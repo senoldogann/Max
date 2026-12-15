@@ -45,6 +45,7 @@ public struct EngineRollbackPass: Equatable, Sendable {
 public struct EngineRollbackState: Equatable, Sendable {
     /// The marker's database version from before the switch; nil when there was no database.
     public let databaseBefore: Int?
+    public let archiveNewStore: Bool
     public let liveDatabase: EngineStoreReading
     /// The backup the marker names; `.missing` also when the marker names none.
     public let backup: EngineStoreReading
@@ -63,9 +64,10 @@ public struct EngineRollbackState: Equatable, Sendable {
     public init(
         databaseBefore: Int?, liveDatabase: EngineStoreReading, backup: EngineStoreReading,
         restoreBegun: Bool, replacedHoldsStore: Bool, liveMatchesBackup: Bool, restoreVerified: Bool,
-        trees: EngineRollbackTrees, pass: EngineRollbackPass
+        trees: EngineRollbackTrees, pass: EngineRollbackPass, archiveNewStore: Bool = false
     ) {
         self.databaseBefore = databaseBefore
+        self.archiveNewStore = archiveNewStore
         self.liveDatabase = liveDatabase
         self.backup = backup
         self.restoreBegun = restoreBegun
@@ -83,6 +85,7 @@ public enum EngineRollbackStep: Equatable, Sendable {
     /// Move a previous tree that is already in the start path aside before the database moves.
     case parkPreviousTree
     case restoreDatabase
+    case archiveNewStore
     /// Write into the marker that the restored store is verified.
     case recordRestoreVerified
     /// Move the previous tree from `engine.old` into the start path.
@@ -96,6 +99,8 @@ public enum EngineRollbackError: Error, Equatable, Sendable {
     case noRollback
     /// The database must go back, but the backup the marker names is missing or not one Max writes.
     case backupMissing
+    /// A legacy install left a store but no verified record of what preceded it.
+    case databaseOriginUnknown
     /// The backup cannot be read, or does not report the version recorded before the switch.
     case backupUnusable(expected: Int, found: Int?)
     /// The store does not report the version recorded before the switch, after a restore began;
@@ -121,8 +126,12 @@ public func engineRollbackStep(_ state: EngineRollbackState) -> EngineRollbackSt
     if state.trees.failedTree {
         return state.pass.withdrewFailedTree ? .blocked(.treeNotMoved) : .withdrawFailedTree
     }
-    if let before = state.databaseBefore, let step = engineDatabaseStep(state, before: before) {
-        guard step == .restoreDatabase, state.trees.engineInPlace else { return step }
+    let databaseStep: EngineRollbackStep? = state.archiveNewStore ? .archiveNewStore : state.databaseBefore.flatMap {
+        engineDatabaseStep(state, before: $0)
+    }
+    if let step = databaseStep {
+        let movesDatabase = step == .restoreDatabase || step == .archiveNewStore
+        guard movesDatabase, state.trees.engineInPlace else { return step }
         if state.trees.previousAside { return .blocked(.treesConflict) }
         return state.pass.parkedPreviousTree ? .blocked(.treeNotMoved) : .parkPreviousTree
     }

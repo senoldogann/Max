@@ -136,7 +136,10 @@ struct EngineRollbackFixture {
     }
 
     func resumePlan() throws -> EngineResumePlan {
-        engineResumePlan(marker: try layout.readInstallMarker(), installedBuild: layout.build, treePending: layout.isPending)
+        engineResumePlan(
+            marker: try layout.readInstallMarker(), installedBuild: layout.build,
+            treePending: layout.isPending, failedBuild: layout.failedBuild
+        )
     }
 
     /// Every path under the data directory with its contents, to show a repeat changed nothing.

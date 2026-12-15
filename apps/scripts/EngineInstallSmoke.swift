@@ -56,7 +56,8 @@ struct EngineInstallSmoke {
             let backup = try EngineDatabaseBackup(root: layout.root).save(oldVersion: layout.build, now: Date())
             if let backup { try layout.recordDatabaseBackup(backup, in: stage) }
             try layout.writeInstallMarker(EngineInstallMarker(
-                build: build, databaseVersion: stored, databaseBackup: backup?.lastPathComponent, rollingBack: false
+                build: build, databaseVersion: stored, databaseBackup: backup?.lastPathComponent,
+                rollingBack: false, databaseWasAbsent: stored == nil
             ))
         }
         print("installed \(build)")

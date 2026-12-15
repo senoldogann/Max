@@ -173,20 +173,14 @@ final class EngineRollbackResumeTests: XCTestCase {
         XCTAssertEqual(try fixture.liveVersion(), 16)
     }
 
-    /// A relaunch after the previous tree came back finds only the marker left: it is cleared
-    /// without stopping the engine that may already run on the restored store. Any other state
-    /// needs the full pass with MaxAgent stopped.
-    func testOnlyAMarkerLeftIsSettledWithoutStoppingTheEngine() throws {
+    /// Re-enter the actual leased resume path when only the marker is left.
+    func testOnlyAMarkerLeftDoesNotRestoreTheStoreAgain() throws {
         let restored = try restoredButNotVerified()
-        XCTAssertNil(try EngineRollback(layout: restored.layout).settle { _ in })
         try restored.layout.writeInstallMarker(try XCTUnwrap(restored.marker()).databaseRestoreVerified())
-        XCTAssertNil(try EngineRollback(layout: restored.layout).settle { _ in }, "the previous tree is still aside")
-        XCTAssertTrue(restored.layout.hasInstallMarker)
-
         try restored.layout.restorePreviousTree()
         try EngineRollbackFixture.writeStore(restored.live, version: 15, note: "written by the previous engine")
         let before = try restored.snapshot()
-        let outcome = try XCTUnwrap(try EngineRollback(layout: restored.layout).settle { _ in })
+        let outcome = try EngineRollback(layout: restored.layout).run(starting: nil, now: second) { _ in }
 
         XCTAssertTrue(outcome.previousEngine)
         XCTAssertFalse(restored.layout.hasInstallMarker)

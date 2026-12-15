@@ -39,8 +39,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   engine is left alone, and later launches of the same app re-check that receipt without preparing again.
   Just before the switch it writes `.engine-install-verifying` in the data directory (the build and the
   database version with the old engine stopped, and the backup's name) and removes it once the health verdict
-  is in. A failed verdict first rewrites the marker as rolling back; then, with MaxAgent stopped, the failed
-  tree is renamed out of the start path (to `.engine-discard-<uuid>`, deleted later with the abandoned stages),
+  is in. After a failed verdict, the installer stops MaxAgent and takes the data lease before recording
+  that rollback has begun. The journal is flushed before the failed tree is renamed out of the start path
+  (to `.engine-discard-<uuid>`, later collected during a successful rollback or installation),
   so no engine can start while the store moves: MaxAgent exits at every start until a tree is back. The database
   goes back from a backup at the recorded version and is verified: it must report that version, and its main
   file and `-wal` must still be byte for byte the backup's (`-shm` is an index a read-only read may rewrite, so
@@ -56,6 +57,30 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   Before activation or rollback mutates the engine tree or database, the installer also takes the daemon's
   nonblocking `maxd.lock`. If another engine holds it, the operation reports busy instead of replacing files.
   The lease is released before starting the replacement engine.
+  The installer can resume an older half-completed rollback when the failed build matches the journal and
+  the previous tree is already in place. A previous-version backup named in a legacy tree receipt is read
+  before use. If the recorded pre-install store did not exist, the new database and sidecars are moved
+  into `database-replaced-*` instead of being deleted. A missing marker does not establish that the store
+  was absent. If the correct store cannot be verified, recovery stops without deleting the data.
+
+  [APFS atomic safe-save](https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/APFS_Guide/Features/Features.html)
+  protects a single namespace operation; it does not document persistence ordering across unrelated
+  renames after power loss. The installer uses [`F_FULLFSYNC`](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html)
+  for marker and backup bytes, for SQLite recovery files when copied or moved, and for their affected
+  directories before proceeding to dependent steps. Flush failures stop the transition and are logged.
+  macOS accepted the calls on files and directories on the tested APFS Data volume; that does not
+  establish a universal drive guarantee, or substitute for a power-loss test.
+
+  **Blocked recovery:** Open Recovery Folder shows the existing data directory; Open engine logs
+  explains which step blocked. Do not remove the journal or replace just one SQLite file to force
+  startup. To preserve everything, quit Max, stop MaxAgent and any manually started maxd, confirm
+  none is running, and copy the entire recovery directory to a private location. Keep that export.
+  If recovery needs its missing backup, put the verified pre-update backup back under the exact
+  name in `backups/`, together with the `-wal` and `-shm` files from that same set when present.
+  Do not mix sidecars between copies. Leave the live files, engine trees and marker in place so Max
+  can validate and resume. If the exact set is unavailable, keep the export and ask for help rather
+  than discarding recovery. Retry only after the reported condition is fixed.
+
   The installer does not rewrite user data or roll back database migrations, except as described under
   Operations. A symlinked development engine and the existing Login Items approval are never overwritten.
 - **Grants:** Accessibility, Screen Recording, Automation per scripted app. Input Monitoring only if an event tap is

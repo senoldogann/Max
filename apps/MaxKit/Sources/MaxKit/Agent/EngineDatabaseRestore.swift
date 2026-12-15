@@ -1,5 +1,6 @@
 #if os(macOS)
 import Foundation
+import Darwin
 
 /// Puts a pre-update backup back in place of the live store, only while MaxAgent cannot run.
 /// Used when an engine is rolled back after the failed one migrated the database, which the
@@ -37,23 +38,57 @@ public struct EngineDatabaseRestore: Sendable {
             let target = stage.appendingPathComponent(live.lastPathComponent + suffix)
             try files.copyItem(atPath: backup.path + suffix, toPath: target.path)
             try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
+            try flushEngineFile(target)
         }
-        if !files.fileExists(atPath: replaced.path) {
-            try files.createDirectory(at: replaced, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        try flushEngineDirectory(stage)
+        if hasEntry(replaced.path) {
+            let folder = try replaced.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard folder.isDirectory == true, folder.isSymbolicLink == false else { throw EngineLayoutError.invalidBackup }
         }
         try removeStagedSidecars(live: live, replaced: replaced, backup: backup)
-        for suffix in Self.suffixes where files.fileExists(atPath: live.path + suffix) {
-            try files.moveItem(
-                atPath: live.path + suffix, toPath: replaced.appendingPathComponent(live.lastPathComponent + suffix).path
-            )
-        }
+        try preserveLiveFiles(into: replaced)
         // The main file goes last: while it is missing the restore reads as not done and runs
         // again from the backup, so an interruption never leaves its WAL behind in the stage.
         for suffix in present.reversed() {
             try files.moveItem(
                 atPath: stage.appendingPathComponent(live.lastPathComponent + suffix).path, toPath: live.path + suffix
             )
+            try flushEngineDirectory(root)
         }
+    }
+
+    /// Keep a newly created store or a replaced store and its sidecars in one folder.
+    /// A repeat never overwrites a file already archived by an earlier pass.
+    func preserveLiveFiles(into replaced: URL) throws {
+        let files = FileManager.default
+        let live = EngineDatabaseSchema.store(in: root)
+        if !files.fileExists(atPath: replaced.path) {
+            try files.createDirectory(at: replaced, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            try flushEngineDirectory(root)
+        }
+        let info = try replaced.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard info.isDirectory == true, info.isSymbolicLink == false else { throw EngineLayoutError.invalidBackup }
+        for suffix in Self.suffixes where hasEntry(live.path + suffix) {
+            let from = URL(fileURLWithPath: live.path + suffix)
+            let metadata = try from.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard metadata.isRegularFile == true, metadata.isSymbolicLink == false else { throw EngineLayoutError.invalidBackup }
+            try flushEngineFile(from)
+            try files.moveItem(at: from, to: replaced.appendingPathComponent(from.lastPathComponent))
+            try flushEngineDirectory(replaced)
+            try flushEngineDirectory(root)
+        }
+        try flushEngineDirectory(replaced)
+        try flushEngineDirectory(root)
+    }
+
+    var hasLiveFiles: Bool {
+        let live = EngineDatabaseSchema.store(in: root)
+        return Self.suffixes.contains { hasEntry(live.path + $0) }
+    }
+
+    private func hasEntry(_ path: String) -> Bool {
+        var info = stat()
+        return lstat(path, &info) == 0 || errno != ENOENT
     }
 
     /// A pass cut off after the backup's sidecars moved in, before its main file did: the live main

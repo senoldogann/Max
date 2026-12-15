@@ -9,6 +9,8 @@ public struct EngineInstallMarker: Codable, Equatable, Sendable {
     public let build: String
     /// The database's `PRAGMA user_version` with the old engine stopped; nil without a database.
     public let databaseVersion: Int?
+    /// A missing legacy marker is unknown, not proof the store was absent.
+    public let databaseWasAbsent: Bool
     /// The file name in `backups/` of the copy taken before the switch; nil without one.
     public let databaseBackup: String?
     /// The verdict failed and the rollback has begun; the next launch finishes it.
@@ -25,19 +27,22 @@ public struct EngineInstallMarker: Codable, Equatable, Sendable {
     }
 
     /// A marker with no database restore begun.
-    public init(build: String, databaseVersion: Int?, databaseBackup: String?, rollingBack: Bool) {
+    public init(build: String, databaseVersion: Int?, databaseBackup: String?, rollingBack: Bool,
+        databaseWasAbsent: Bool = false
+    ) {
         self.init(
             build: build, databaseVersion: databaseVersion, databaseBackup: databaseBackup, rollingBack: rollingBack,
-            databaseReplaced: nil, databaseRestored: false
+            databaseReplaced: nil, databaseRestored: false, databaseWasAbsent: databaseWasAbsent
         )
     }
 
     public init(
         build: String, databaseVersion: Int?, databaseBackup: String?, rollingBack: Bool,
-        databaseReplaced: String?, databaseRestored: Bool
+        databaseReplaced: String?, databaseRestored: Bool, databaseWasAbsent: Bool = false
     ) {
         self.build = build
         self.databaseVersion = databaseVersion
+        self.databaseWasAbsent = databaseWasAbsent && databaseVersion == nil && databaseBackup == nil
         self.databaseBackup = databaseBackup
         self.rollingBack = rollingBack
         self.databaseReplaced = databaseReplaced
@@ -53,8 +58,20 @@ public struct EngineInstallMarker: Codable, Equatable, Sendable {
             databaseBackup: try container.decodeIfPresent(String.self, forKey: .databaseBackup),
             rollingBack: try container.decodeIfPresent(Bool.self, forKey: .rollingBack) ?? false,
             databaseReplaced: try container.decodeIfPresent(String.self, forKey: .databaseReplaced),
-            databaseRestored: try container.decodeIfPresent(Bool.self, forKey: .databaseRestored) ?? false
+            databaseRestored: try container.decodeIfPresent(Bool.self, forKey: .databaseRestored) ?? false,
+            databaseWasAbsent: try container.decodeIfPresent(Bool.self, forKey: .databaseWasAbsent) ?? false
         )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(build, forKey: .build)
+        try container.encodeIfPresent(databaseVersion, forKey: .databaseVersion)
+        try container.encodeIfPresent(databaseBackup, forKey: .databaseBackup)
+        try container.encode(rollingBack, forKey: .rollingBack)
+        try container.encodeIfPresent(databaseReplaced, forKey: .databaseReplaced)
+        try container.encode(databaseRestored, forKey: .databaseRestored)
+        if databaseWasAbsent { try container.encode(true, forKey: .databaseWasAbsent) }
     }
 
     /// The same install, now being rolled back; `backup` names the copy to restore, if any.
@@ -62,7 +79,7 @@ public struct EngineInstallMarker: Codable, Equatable, Sendable {
     public func beginningRollback(backup: String?) -> EngineInstallMarker {
         EngineInstallMarker(
             build: build, databaseVersion: databaseVersion, databaseBackup: backup, rollingBack: true,
-            databaseReplaced: databaseReplaced, databaseRestored: databaseRestored
+            databaseReplaced: databaseReplaced, databaseRestored: databaseRestored, databaseWasAbsent: databaseWasAbsent
         )
     }
 
@@ -70,7 +87,7 @@ public struct EngineInstallMarker: Codable, Equatable, Sendable {
     public func restoringDatabase(into folder: String) -> EngineInstallMarker {
         EngineInstallMarker(
             build: build, databaseVersion: databaseVersion, databaseBackup: databaseBackup, rollingBack: rollingBack,
-            databaseReplaced: folder, databaseRestored: false
+            databaseReplaced: folder, databaseRestored: false, databaseWasAbsent: databaseWasAbsent
         )
     }
 
@@ -78,21 +95,37 @@ public struct EngineInstallMarker: Codable, Equatable, Sendable {
     public func databaseRestoreVerified() -> EngineInstallMarker {
         EngineInstallMarker(
             build: build, databaseVersion: databaseVersion, databaseBackup: databaseBackup, rollingBack: rollingBack,
-            databaseReplaced: databaseReplaced, databaseRestored: true
+            databaseReplaced: databaseReplaced, databaseRestored: true, databaseWasAbsent: databaseWasAbsent
         )
     }
+    func withInferredDatabaseVersion(_ version: Int) -> EngineInstallMarker {
+        EngineInstallMarker(
+            build: build, databaseVersion: version, databaseBackup: databaseBackup, rollingBack: rollingBack,
+            databaseReplaced: databaseReplaced, databaseRestored: databaseRestored
+        )
+    }
+
 }
 
 /// The marker a failed verdict writes before anything is undone: the recorded marker when it
-/// belongs to the failed build, otherwise one without a database version (nothing is known about
-/// the database before the switch, so it is left alone). The backup is the one the marker names,
+/// belongs to the failed build, otherwise one with an unknown pre-switch database state.
+/// The backup is the one the marker names,
 /// or else the one the failed tree's receipt names.
 public func engineRollbackMarker(
     recorded: EngineInstallMarker?, failedBuild: String, receiptBackup: String?
 ) -> EngineInstallMarker {
-    let marker = recorded.flatMap { $0.build == failedBuild ? $0 : nil }
-        ?? EngineInstallMarker(build: failedBuild, databaseVersion: nil)
-    return marker.beginningRollback(backup: marker.databaseBackup ?? receiptBackup)
+    if let recorded, recorded.build == failedBuild {
+        let backup = recorded.databaseBackup ?? receiptBackup
+        // A matching original pre-switch record, unlike a synthetic legacy rollback marker,
+        // could only omit the version and the backup when the database did not yet exist.
+        if !recorded.rollingBack, recorded.databaseVersion == nil, backup == nil {
+            return EngineInstallMarker(
+                build: failedBuild, databaseVersion: nil, databaseBackup: nil, rollingBack: true, databaseWasAbsent: true
+            )
+        }
+        return recorded.beginningRollback(backup: backup)
+    }
+    return EngineInstallMarker(build: failedBuild, databaseVersion: nil, databaseBackup: receiptBackup, rollingBack: true)
 }
 
 /// What a launch does about an earlier install before deciding on a new one.
@@ -101,28 +134,24 @@ public struct EngineResumePlan: Equatable, Sendable {
     public let verify: Bool
     /// The marker belongs to that tree; it carries the pre-activation database version.
     public let markerApplies: Bool
-    /// The marker outlived its install (the switch never happened, or the verdict is in).
-    public let discardMarker: Bool
     /// A rollback was cut off; it is finished before anything else is decided.
     public let finishRollback: Bool
 }
 
-/// The tree's own pending flag decides whether to verify, as it did before the marker existed
-/// (an install from an older app has a pending tree and no marker). The marker applies only to
-/// the pending tree whose build it names; any other marker is stale. A marker that cannot be
-/// read never reaches this decision: reading it fails, and the file stays for the owner to see.
-/// A rolling-back marker is never stale, whatever tree is in place: it is all that is left to
-/// tell the next launch that the database or the tree still has to go back.
+/// A matching legacy failed-build receipt distinguishes an interrupted rollback from a switch
+/// that never happened. Validate the database and backup later, under the data lease.
 public func engineResumePlan(
-    marker: EngineInstallMarker?, installedBuild: String?, treePending: Bool
+    marker: EngineInstallMarker?, installedBuild: String?, treePending: Bool, failedBuild: String? = nil
 ) -> EngineResumePlan {
-    if let marker, marker.rollingBack {
-        return EngineResumePlan(verify: false, markerApplies: true, discardMarker: false, finishRollback: true)
+    if let marker, marker.rollingBack || isLegacyRollback(marker, installedBuild, treePending, failedBuild) {
+        return EngineResumePlan(verify: false, markerApplies: true, finishRollback: true)
     }
     let applies = marker != nil && treePending && marker?.build == installedBuild
-    return EngineResumePlan(
-        verify: treePending, markerApplies: applies, discardMarker: marker != nil && !applies, finishRollback: false
-    )
+    return EngineResumePlan(verify: treePending, markerApplies: applies, finishRollback: false)
+}
+
+private func isLegacyRollback(_ marker: EngineInstallMarker, _ installed: String?, _ pending: Bool, _ failed: String?) -> Bool {
+    !pending && installed != nil && installed != marker.build && failed == marker.build
 }
 
 #if os(macOS)
@@ -148,11 +177,14 @@ extension EngineInstallLayout {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         try encoder.encode(marker).write(to: installMarkerURL, options: .atomic)
+        try flushEngineFile(installMarkerURL)
+        try flushEngineDirectory(root)
     }
 
     public func clearInstallMarker() throws {
         do {
             try FileManager.default.removeItem(at: installMarkerURL)
+            try flushEngineDirectory(root)
         } catch let error as CocoaError where error.code == .fileNoSuchFile {
             // Already cleared.
         }

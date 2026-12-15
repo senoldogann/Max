@@ -44,6 +44,7 @@ enum EngineInstallFailure: Error, Sendable {
     case rolledBack(URL?)
     case firstInstallFailed(URL?)
     case rollbackFailed(URL?)
+    case recoveryBlocked(EngineRollbackError?, backup: URL?)
     /// The bundled engine knows fewer migrations than the database has; nothing was replaced.
     case olderThanDatabase
     /// The database's schema could not be read, so the guard could not clear the install.

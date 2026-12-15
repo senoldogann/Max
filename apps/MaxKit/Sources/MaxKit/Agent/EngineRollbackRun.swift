@@ -16,19 +16,6 @@ public struct EngineRollback: Sendable {
         self.layout = layout
     }
 
-    /// Clears a settled marker only when the data directory is idle. Nil when a rollback step remains.
-    public func settle(log: (String) -> Void) throws -> EngineRollbackOutcome? {
-        try layout.withDataDirectoryLock { try settleLocked(log: log) }
-    }
-
-    private func settleLocked(log: (String) -> Void) throws -> EngineRollbackOutcome? {
-        let marker = try rollingBackMarker()
-        let state = try state(marker, backup: try backupURL(marker), pass: Self.noStepsYet, log: log)
-        guard engineRollbackStep(state) == .clearMarker else { return nil }
-        try layout.clearInstallMarker()
-        return EngineRollbackOutcome(previousEngine: layout.hasEngineTree, replacedDatabase: nil)
-    }
-
     /// Runs only while MaxAgent cannot start maxd (the caller holds the gate and the running lock).
     /// `log` receives a line for a restore and for every read error the decision treats as a state.
     public func run(now: Date, log: (String) -> Void) throws -> EngineRollbackOutcome {
@@ -45,14 +32,76 @@ public struct EngineRollback: Sendable {
         }
     }
 
+    /// The app begins fresh and legacy rollback under the launcher gate and the same data lease.
+    public func run(starting failedBuild: String?, now: Date, log: (String) -> Void) throws -> EngineRollbackOutcome {
+        try layout.withDataDirectoryLock {
+            let marker = try plannedMarker(starting: failedBuild)
+            if let failedBuild {
+                do {
+                    try layout.recordFailedBuild(failedBuild)
+                } catch {
+                    log("Could not save failed-build receipt (\(error)).")
+                }
+            }
+            if marker != (try layout.readInstallMarker()) {
+                try layout.writeInstallMarker(marker)
+                log("Recorded the rollback before changing the engine or database.")
+            }
+            return try runLocked(now: now, log: log)
+        }
+    }
+
+    /// The path displayed for either a fresh verdict or a persisted rollback uses the same plan.
+    /// No missing or symlinked backup is offered to the owner.
+    public func existingBackup(starting failedBuild: String?) -> URL? {
+        guard let marker = try? plannedMarker(starting: failedBuild),
+              let url = try? backupURL(marker),
+              let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              info.isRegularFile == true, info.isSymbolicLink == false else { return nil }
+        return url
+    }
+
+    private func plannedMarker(starting failedBuild: String?) throws -> EngineInstallMarker {
+        let marker = try layout.readInstallMarker()
+        if let failedBuild {
+            return engineRollbackMarker(recorded: marker, failedBuild: failedBuild, receiptBackup: layout.databaseBackupName)
+        }
+        guard let marker else { throw EngineRollbackError.noRollback }
+        if marker.rollingBack { return marker }
+        let plan = engineResumePlan(
+            marker: marker, installedBuild: layout.build, treePending: layout.isPending, failedBuild: layout.failedBuild
+        )
+        guard plan.finishRollback else { throw EngineRollbackError.noRollback }
+        let named = layout.legacyDatabaseBackupName(for: marker.build)
+            ?? layout.build.map { EngineDatabaseBackup.fileName($0) }
+        return engineRollbackMarker(recorded: marker, failedBuild: marker.build, receiptBackup: named)
+    }
+
     private func runLocked(now: Date, log: (String) -> Void) throws -> EngineRollbackOutcome {
         var marker = try rollingBackMarker()
-        let backup = try backupURL(marker)
+        let store = EngineDatabaseRestore(root: layout.root)
         var pass = Self.noStepsYet
+        var retired: Set<URL> = []
+        if layout.hasFailedTree {
+            retired.formUnion(try layout.withdrawFailedTreeLocked(now: now))
+            pass.withdrewFailedTree = true
+        }
+        let backup = try backupURL(marker)
+        if marker.databaseVersion == nil, !marker.databaseWasAbsent {
+            do {
+                marker = try resolveUnknownOrigin(marker, backup: backup, store: store, log: log)
+            } catch {
+                // In an uncertain legacy state, never put the previous engine back on this store.
+                if layout.hasEngineTree && !layout.hasPreviousTreeAside {
+                    try layout.parkPreviousTreeLocked()
+                }
+                throw error
+            }
+        }
         while true {
             switch engineRollbackStep(try state(marker, backup: backup, pass: pass, log: log)) {
             case .withdrawFailedTree:
-                try layout.withdrawFailedTreeLocked()
+                retired.formUnion(try layout.withdrawFailedTreeLocked(now: now))
                 pass.withdrewFailedTree = true
             case .parkPreviousTree:
                 try layout.parkPreviousTreeLocked()
@@ -64,6 +113,12 @@ public struct EngineRollback: Sendable {
                 try EngineDatabaseRestore(root: layout.root).restore(backup: backup, into: replaced, log: log)
                 log("Restored the database backup \(backup.lastPathComponent); the replaced database is in \(replaced.lastPathComponent).")
                 pass.restoredDatabase = true
+            case .archiveNewStore:
+                marker = try beginRestore(marker, now: now)
+                let replaced = try replacedFolder(marker)
+                try store.preserveLiveFiles(into: replaced)
+                log("Preserved the new database in \(replaced.lastPathComponent).")
+                pass.restoredDatabase = true
             case .recordRestoreVerified:
                 marker = marker.databaseRestoreVerified()
                 try layout.writeInstallMarker(marker)
@@ -72,14 +127,33 @@ public struct EngineRollback: Sendable {
                 pass.restoredPreviousTree = true
             case .clearMarker:
                 try layout.clearInstallMarker()
+                layout.removeStaleDiscards(now: now, excluding: retired, log: log)
                 return EngineRollbackOutcome(
                     previousEngine: layout.hasEngineTree,
-                    replacedDatabase: pass.restoredDatabase ? try replacedFolder(marker) : nil
+                    replacedDatabase: pass.restoredDatabase || (marker.databaseWasAbsent && marker.databaseReplaced != nil)
+                        ? try replacedFolder(marker) : nil
                 )
             case .blocked(let error):
                 throw error
             }
         }
+    }
+
+    private func resolveUnknownOrigin(
+        _ marker: EngineInstallMarker, backup: URL?, store: EngineDatabaseRestore, log: (String) -> Void
+    ) throws -> EngineInstallMarker {
+        if let backup {
+            let reading = read(backup, role: "database backup", log: log)
+            guard let version = reading.version else {
+                if reading == .missing { throw EngineRollbackError.backupMissing }
+                throw EngineRollbackError.databaseOriginUnknown
+            }
+            let inferred = marker.withInferredDatabaseVersion(version)
+            try layout.writeInstallMarker(inferred)
+            return inferred
+        }
+        guard !store.hasLiveFiles else { throw EngineRollbackError.databaseOriginUnknown }
+        return marker
     }
 
     private func rollingBackMarker() throws -> EngineInstallMarker {
@@ -102,7 +176,8 @@ public struct EngineRollback: Sendable {
                 failedTree: layout.hasFailedTree, engineInPlace: layout.hasEngineTree,
                 previousAside: layout.hasPreviousTreeAside
             ),
-            pass: pass
+            pass: pass,
+            archiveNewStore: marker.databaseWasAbsent && EngineDatabaseRestore(root: layout.root).hasLiveFiles
         )
     }
 
@@ -160,6 +235,17 @@ public struct EngineRollback: Sendable {
     private func backupURL(_ marker: EngineInstallMarker) throws -> URL? {
         guard let name = marker.databaseBackup else { return nil }
         guard let url = layout.databaseBackup(named: name) else { throw EngineRollbackError.backupMissing }
+        let directory = url.deletingLastPathComponent()
+        if FileManager.default.fileExists(atPath: directory.path) {
+            let info = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard info.isDirectory == true, info.isSymbolicLink == false else { throw EngineLayoutError.invalidBackup }
+        }
+        for suffix in ["", "-wal", "-shm"] {
+            let file = URL(fileURLWithPath: url.path + suffix)
+            if (try? FileManager.default.destinationOfSymbolicLink(atPath: file.path)) != nil {
+                throw EngineLayoutError.invalidBackup
+            }
+        }
         return url
     }
 }

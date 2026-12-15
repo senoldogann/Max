@@ -210,7 +210,7 @@ final class EngineInstallLayoutTests: XCTestCase {
             XCTAssertThrowsError(try rollback.run(now: now) { _ in }) { error in
                 XCTAssertEqual(error as? EngineLayoutError, .busy)
             }
-            XCTAssertThrowsError(try rollback.settle { _ in }) { error in
+            XCTAssertThrowsError(try rollback.run(starting: "2", now: now) { _ in }) { error in
                 XCTAssertEqual(error as? EngineLayoutError, .busy)
             }
             XCTAssertEqual(try fixture.snapshot(), before)

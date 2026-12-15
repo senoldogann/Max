@@ -6,41 +6,41 @@ final class EngineInstallMarkerTests: XCTestCase {
 
     func testNothingInterruptedMeansNothingToDo() {
         let plan = engineResumePlan(marker: nil, installedBuild: "old", treePending: false)
-        XCTAssertEqual(plan, EngineResumePlan(verify: false, markerApplies: false, discardMarker: false, finishRollback: false))
+        XCTAssertEqual(plan, EngineResumePlan(verify: false, markerApplies: false, finishRollback: false))
     }
 
     func testAKilledInstallAfterTheSwitchIsVerifiedWithItsMarker() {
         let plan = engineResumePlan(marker: marker, installedBuild: "new", treePending: true)
-        XCTAssertEqual(plan, EngineResumePlan(verify: true, markerApplies: true, discardMarker: false, finishRollback: false))
+        XCTAssertEqual(plan, EngineResumePlan(verify: true, markerApplies: true, finishRollback: false))
     }
 
-    func testAKilledInstallBeforeTheSwitchOnlyDropsTheMarker() {
+    func testAKilledInstallBeforeTheSwitchDoesNotRollBack() {
         let plan = engineResumePlan(marker: marker, installedBuild: "old", treePending: false)
-        XCTAssertEqual(plan, EngineResumePlan(verify: false, markerApplies: false, discardMarker: true, finishRollback: false))
+        XCTAssertEqual(plan, EngineResumePlan(verify: false, markerApplies: false, finishRollback: false))
     }
 
     func testAMarkerThatOutlivedItsVerdictIsStale() {
         // Verified, but removing the marker failed: the tree is settled on its build.
         let settled = engineResumePlan(marker: marker, installedBuild: "new", treePending: false)
-        XCTAssertEqual(settled, EngineResumePlan(verify: false, markerApplies: false, discardMarker: true, finishRollback: false))
+        XCTAssertEqual(settled, EngineResumePlan(verify: false, markerApplies: false, finishRollback: false))
     }
 
     func testAPendingTreeFromAnOlderAppIsStillVerifiedWithoutAMarker() {
         let plan = engineResumePlan(marker: nil, installedBuild: "new", treePending: true)
-        XCTAssertEqual(plan, EngineResumePlan(verify: true, markerApplies: false, discardMarker: false, finishRollback: false))
+        XCTAssertEqual(plan, EngineResumePlan(verify: true, markerApplies: false, finishRollback: false))
     }
 
     /// An unreadable marker no longer reaches the plan: reading it throws (see the layout test).
-    func testAMarkerForAnotherBuildIsDiscardedButThePendingTreeIsVerified() {
+    func testAMarkerForAnotherBuildIsIgnoredButThePendingTreeIsVerified() {
         let other = engineResumePlan(marker: marker, installedBuild: "else", treePending: true)
-        XCTAssertEqual(other, EngineResumePlan(verify: true, markerApplies: false, discardMarker: true, finishRollback: false))
+        XCTAssertEqual(other, EngineResumePlan(verify: true, markerApplies: false, finishRollback: false))
     }
 
     /// Task 347: a marker left by a cut-off rollback was dropped as stale once the previous tree
     /// was back, and with it the record that the database still had to be restored.
     func testARollingBackMarkerIsFinishedWhateverTreeIsInPlace() {
         let rolling = marker.beginningRollback(backup: "maxd-old.sqlite3")
-        let expected = EngineResumePlan(verify: false, markerApplies: true, discardMarker: false, finishRollback: true)
+        let expected = EngineResumePlan(verify: false, markerApplies: true, finishRollback: true)
         for (installed, pending) in [("new", true), ("old", false), ("else", true)] {
             let plan = engineResumePlan(marker: rolling, installedBuild: installed, treePending: pending)
             XCTAssertEqual(plan, expected)

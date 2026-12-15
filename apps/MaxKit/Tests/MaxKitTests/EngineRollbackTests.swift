@@ -77,7 +77,6 @@ final class EngineRollbackTests: XCTestCase {
 
         let plan = try fixture.resumePlan()
         XCTAssertTrue(plan.finishRollback)
-        XCTAssertFalse(plan.discardMarker)
         _ = try fixture.rollBack(at: second)
 
         XCTAssertEqual(fixture.layout.build, "1")
