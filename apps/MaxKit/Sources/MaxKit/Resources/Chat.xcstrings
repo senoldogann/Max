@@ -121,6 +121,22 @@
         }
       }
     },
+    "(no subject)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "(no subject)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "(konu yok)"
+          }
+        }
+      }
+    },
     "A chat you wrote in was deleted on another device. Your unsent text is in this new chat’s message field." : {
       "localizations" : {
         "en" : {
@@ -557,6 +573,22 @@
         }
       }
     },
+    "Draft in Mail" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Draft in Mail"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mail’de taslak"
+          }
+        }
+      }
+    },
     "Editing your message" : {
       "localizations" : {
         "en" : {
@@ -601,6 +633,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "İleri"
+          }
+        }
+      }
+    },
+    "From %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimden: %@"
           }
         }
       }
@@ -909,6 +957,22 @@
         }
       }
     },
+    "Not sent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not sent"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gönderilmedi"
+          }
+        }
+      }
+    },
     "OK" : {
       "localizations" : {
         "en" : {
@@ -937,6 +1001,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Çevrimdışı. Max dönünce gönderilir."
+          }
+        }
+      }
+    },
+    "Open in Mail" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in Mail"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mail’de aç"
           }
         }
       }
@@ -1139,6 +1219,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sesli mesaj kaydet"
+          }
+        }
+      }
+    },
+    "Reply in Mail" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reply in Mail"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mail’de yanıt"
           }
         }
       }
@@ -1661,6 +1757,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu istek artık beklemiyor."
+          }
+        }
+      }
+    },
+    "To %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kime: %@"
           }
         }
       }
