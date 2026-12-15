@@ -27,11 +27,22 @@ from maxd.store.runs import Run, RunEvent
 
 _RUN_COLUMNS = (
     "id, conversation_id, status, created_at, finished_at, approval_mode, provider, schedule_id, "
-    "steered_into"
+    "steered_into, activity_title, activity_outcome, activity_narrative"
 )
 
 type _RunRow = tuple[
-    str, str, str, str, str | None, ApprovalMode, str | None, str | None, str | None
+    str,
+    str,
+    str,
+    str,
+    str | None,
+    ApprovalMode,
+    str | None,
+    str | None,
+    str | None,
+    str | None,
+    str | None,
+    str | None,
 ]
 
 
@@ -46,6 +57,9 @@ def _row_to_run(row: _RunRow) -> Run:
         provider=row[6],
         schedule_id=row[7],
         steered_into=row[8],
+        activity_title=row[9],
+        activity_outcome=row[10],
+        activity_narrative=row[11],
     )
 
 

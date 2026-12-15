@@ -40,6 +40,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   Just before the switch it writes `.engine-install-verifying` in the data directory (the build and the
   database version with the old engine stopped) and removes it once the health verdict is in. Restarting
   Max resumes verification after an interrupted switch, and discards a marker whose switch never happened.
+  Before activation or rollback mutates the engine tree or database, the installer also takes the daemon's
+  nonblocking `maxd.lock`. If another engine holds it, the operation reports busy instead of replacing files.
+  The lease is released before starting the replacement engine.
   The installer does not rewrite user data or roll back database migrations, except as described under
   Operations. A symlinked development engine and the existing Login Items approval are never overwritten.
 - **Grants:** Accessibility, Screen Recording, Automation per scripted app, and Full Disk Access to read
