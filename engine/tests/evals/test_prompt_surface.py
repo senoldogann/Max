@@ -105,6 +105,9 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "calendar_events",
         "reminders_list",
         "web_fetch",
+        # Task 616: the flight search is asked for on demand, so it waits
+        # behind the ToolSearch lookup like web_fetch.
+        "flight_search",
         # Task 321: the shell tools are deferred like the goal tools;
         # the prompt names shell_run, so ToolSearch loads it on demand.
         "shell_run",

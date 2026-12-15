@@ -25,6 +25,7 @@ from maxd.tool_steps import (
     ToolStepReason,
     approval_step,
 )
+from maxd.travel.kiwi import KIWI_HOST
 
 if TYPE_CHECKING:
     from maxd.agent.run_context import RunContext
@@ -39,6 +40,9 @@ _LOG = logging.getLogger(__name__)
 #: a SOUL.md write is a ``soul_write``, not a memory write.
 TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "web_search": "web_search",
+    # Kiwi.com's flight search is a public web read; the step names the
+    # endpoint's host, never the route, the dates or the party (task 616).
+    "flight_search": "web_search",
     "browser_navigate": "page_open",
     "browser_look": "page_read",
     "browser_find": "page_search",
@@ -214,6 +218,9 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
     match tool:
         case "browser_navigate" | "web_fetch" | "watch_video":
             return host_target(arguments.get("url"))
+        case "flight_search":
+            # The one host the tool calls, from its fixed endpoint.
+            return KIWI_HOST
         case "browser_tabs" if arguments.get("action") == "open":
             return host_target(arguments.get("url"))
         case "desktop_look":

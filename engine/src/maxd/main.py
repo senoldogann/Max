@@ -21,6 +21,7 @@ from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.ask import AskOwner
 from maxd.agent.tools.browser_actions import ReplayRunner
 from maxd.agent.tools.calendar import CalendarTools
+from maxd.agent.tools.flight_search import FlightSearchTools
 from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.generate_image import GenerateImage
 from maxd.agent.tools.goals import GoalTools
@@ -214,6 +215,7 @@ def tool_registry(
         .combined(RecallTools(settings.database_path, gate).registry())
         .combined(CalendarTools.on_this_mac(gate).registry())
         .combined(WebSearchTools.on_this_mac(gate).registry())
+        .combined(FlightSearchTools.on_this_mac(gate).registry())
         .combined((shell_tools or _shell_tools(settings, gate)).registry())
         .combined(WebFetchTools.on_this_mac(gate).registry())
         .combined(WatchVideoTools.on_this_mac(gate).registry())

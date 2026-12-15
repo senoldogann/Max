@@ -55,6 +55,7 @@ EXPECTED_TOOLS = {
     "calendar_events",
     "reminders_list",
     "web_fetch",
+    "flight_search",
     "shell_run",
     "shell_poll",
     "shell_kill",
