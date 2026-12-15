@@ -5,7 +5,7 @@ import XCTest
 final class SettingsCatalogTests: XCTestCase {
 
     /// Only the built rows are listed, in one group: Devices, Permissions,
-    /// Appearance, Dictation, About, Privacy. A row for an unbuilt screen
+    /// Approvals, Appearance, Dictation, About, Privacy. A row for an unbuilt screen
     /// returns when it is built.
     func testGroupsListOnlyTheBuiltRows() {
         let titles = SettingsCatalog.groups.map { $0.map(\.title) }
@@ -14,6 +14,7 @@ final class SettingsCatalogTests: XCTestCase {
             [
                 String(localized: "Devices", bundle: .module),
                 String(localized: "Permissions", bundle: .module),
+                String(localized: "Approvals", bundle: .module),
                 String(localized: "Appearance", bundle: .module),
                 String(localized: "Dictation", bundle: .module),
                 String(localized: "About", bundle: .module),
@@ -30,6 +31,7 @@ final class SettingsCatalogTests: XCTestCase {
 
         XCTAssertEqual(icons[String(localized: "Devices", bundle: .module)], .smartphone)
         XCTAssertEqual(icons[String(localized: "Permissions", bundle: .module)], .hand)
+        XCTAssertEqual(icons[String(localized: "Approvals", bundle: .module)], .shieldCheck)
         XCTAssertEqual(icons[String(localized: "Appearance", bundle: .module)], .brush)
         XCTAssertEqual(icons[String(localized: "Dictation", bundle: .module)], .microphone)
         XCTAssertEqual(icons[String(localized: "Privacy", bundle: .module)], .shieldCheck)
@@ -42,6 +44,7 @@ final class SettingsCatalogTests: XCTestCase {
     func testSettingsTitlesAreEnglishInEnglishLocale() {
         XCTAssertEqual(englishString("Devices"), "Devices")
         XCTAssertEqual(englishString("Permissions"), "Permissions")
+        XCTAssertEqual(englishString("Approvals"), "Approvals")
         XCTAssertEqual(englishString("Appearance"), "Appearance")
         XCTAssertEqual(englishString("Dictation"), "Dictation")
         XCTAssertEqual(englishString("Privacy"), "Privacy")
@@ -63,7 +66,7 @@ final class SettingsCatalogTests: XCTestCase {
         XCTAssertFalse(withoutExport.contains { $0.id == "Privacy" })
         XCTAssertEqual(
             withoutExport.map(\.id),
-            ["Devices", "Permissions", "Appearance", "Dictation", "About"]
+            ["Devices", "Permissions", "Approvals", "Appearance", "Dictation", "About"]
         )
 
         let withExport = SettingsCatalog.rows(for: Set(EngineFeature.allCases))
@@ -94,7 +97,7 @@ final class SettingsCatalogTests: XCTestCase {
 
         XCTAssertEqual(
             identifiers,
-            ["Devices", "Permissions", "Appearance", "Dictation", "About", "Privacy"]
+            ["Devices", "Permissions", "Approvals", "Appearance", "Dictation", "About", "Privacy"]
         )
     }
 }

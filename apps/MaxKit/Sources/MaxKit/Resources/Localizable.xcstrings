@@ -177,6 +177,22 @@
         }
       }
     },
+    "Approvals" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approvals"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylar"
+          }
+        }
+      }
+    },
     "Ask before risky actions" : {
       "localizations" : {
         "en" : {
@@ -301,6 +317,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Resmi kopyala"
+          }
+        }
+      }
+    },
+    "Couldn’t load approvals" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load approvals"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylar yüklenemedi"
           }
         }
       }
@@ -481,6 +513,22 @@
         }
       }
     },
+    "Loading approvals" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading approvals"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylar yükleniyor"
+          }
+        }
+      }
+    },
     "Mac control" : {
       "localizations" : {
         "en" : {
@@ -589,6 +637,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hafıza dosyası"
+          }
+        }
+      }
+    },
+    "No approvals yet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No approvals yet."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz onay yok."
           }
         }
       }

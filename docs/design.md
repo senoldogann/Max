@@ -334,8 +334,9 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   refused before any card carries the same refused line as the chat row, in `caption` `textSecondary` under those
   lines, so a scheduled or goal run nobody watched still says why the step did not happen. Approvals:
   the open chat's ask-first switch, "Waiting for you" cards with equal Deny (`surfaceMuted`) and Allow
-  (`userBubble`) capsules, then "Approval history" rows on the background: the localized question, the
-  engine's summary in two lines, the source, and a status dot with "status · time". Live view: a Browser
+  (`userBubble`) capsules, then "Approval history" rows on the background: the connector or app icon
+  tile, the localized question, the site or app it touched, the source, and a status dot with
+  "status · time". Live view: a Browser
   and a Desktop card, each a 16:10 `surfaceMuted` preview with an "Open browser" / "Show desktop" capsule
   at its bottom right; Show desktop streams in place, with Stop in the card's title row. A tap on either live
   picture, or the `maximize-2` control in its corner, opens it full screen: the picture on black, the stream's
@@ -383,6 +384,10 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   Permissions lists the policy rows (category title over a one-line description, the choice in a pop-up), one
   footer that explains Default, then the grants with a status word beside a colored dot (green granted,
   destructive not granted, no dot when not asked).
+  Approvals lists the past decisions on their own, newest first, in one grouped card: the connector or
+  app icon tile, the localized question, the site or app it touched, and a status dot with
+  "status · time"; it decides nothing, and the waiting approvals stay in the profile segment (the
+  inspector on the Mac).
   Dictation lists the languages this iPhone's Speech models dictate in, each named in its own language, with an
   accent check on the current one, and a footer saying the speech becomes text on the device. The list is the
   device's own, so it is longer than the Mac's two-language picker; the choice is stored per device.
@@ -458,7 +463,7 @@ Live view, Soul and Memory) at the right.
   running" or "Max needs an update" as a `MaxStateView` with "Try again", centered in the detail column.
 
 Settings is a `Settings` scene with a
-sidebar of sections — Devices, Permissions, Appearance and Dictation first, matching the iOS Settings list,
+sidebar of sections — Devices, Permissions, Approvals, Appearance and Dictation first, matching the iOS Settings list,
 then the Mac-only Claude, Reports and Setup — opening on Devices. Every section is a `Form(.grouped)`, Permissions
 included; Appearance keeps its live preview beside the form and moves it into the form when the window is narrow.
 The sidebar has no toggle, its glyphs are 16 pt, and the selected section's name is the window title. No 44 pt

@@ -138,6 +138,11 @@ struct MacSettingsView: View {
                 PermissionPolicyScreen(client: client, surface: .mac)
                     .id(token)
             }
+        case .approvals:
+            connected { client, token in
+                ApprovalHistoryScreen(client: client)
+                    .id(token)
+            }
         case .appearance:
             AppearanceSettingsScreen()
         case .privacy:
@@ -272,12 +277,13 @@ struct MacSettingsView: View {
     }
 }
 
-/// One sidebar section. Devices, Permissions, Appearance, Dictation, About and
+/// One sidebar section. Devices, Permissions, Approvals, Appearance, Dictation, About and
 /// Privacy mirror the iOS catalog, in its order; Engine, Quick ask, Claude, Reports
 /// and Setup exist only on the Mac.
 enum MacSettingsPane: String, CaseIterable, Identifiable {
     case devices
     case permissions
+    case approvals
     case appearance
     case privacy
     case claude
@@ -304,7 +310,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     /// The iOS Settings row this section mirrors, when it has one.
     var catalogItem: SettingsItem? {
         switch self {
-        case .devices, .permissions, .appearance, .dictation, .about, .privacy:
+        case .devices, .permissions, .approvals, .appearance, .dictation, .about, .privacy:
             SettingsCatalog.rows.first { $0.id == rawValue.capitalized }
         case .skills:
             SettingsCatalog.skillsItem
@@ -328,7 +334,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return String(localized: "Reports")
         case .setup:
             return String(localized: "Setup")
-        case .devices, .permissions, .appearance, .dictation, .skills, .about, .privacy:
+        case .devices, .permissions, .approvals, .appearance, .dictation, .skills, .about, .privacy:
             return rawValue.capitalized
         }
     }
@@ -346,7 +352,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return .zap
         case .reports:
             return .reportProblem
-        case .setup, .devices, .permissions, .appearance, .dictation, .skills, .about, .privacy:
+        case .setup, .devices, .permissions, .approvals, .appearance, .dictation, .skills, .about, .privacy:
             return .listChecks
         }
     }
