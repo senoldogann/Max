@@ -1,0 +1,27 @@
+{
+  "name": "browser_wait_text",
+  "description": "Wait until the text shows on the current page, then read the page.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "text": {
+        "maxLength": 200,
+        "minLength": 1,
+        "title": "Text",
+        "type": "string"
+      },
+      "timeout_s": {
+        "default": 10.0,
+        "maximum": 30.0,
+        "minimum": 1.0,
+        "title": "Timeout S",
+        "type": "number"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "title": "_WaitText",
+    "type": "object"
+  }
+}
