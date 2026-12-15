@@ -42,5 +42,9 @@
   {
     "route": "POST /v1/privacy/erase",
     "capability": "data_export"
+  },
+  {
+    "route": "GET /v1/runs/{run_id}/steps",
+    "capability": "activity_run_steps"
   }
 ]

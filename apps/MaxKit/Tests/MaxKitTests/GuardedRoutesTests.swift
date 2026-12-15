@@ -77,6 +77,10 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.eraseAllData(confirm: "erase", proof: nil, engine: engine)
             }
+        case "GET /v1/runs/{run_id}/steps":
+            return GuardedCall(request: "GET /v1/runs/run-old/steps") { client, engine in
+                _ = try await client.listRunSteps(runID: "run-old", engine: engine)
+            }
         default:
             return nil
         }

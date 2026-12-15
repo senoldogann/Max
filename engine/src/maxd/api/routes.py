@@ -93,6 +93,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "scheduler_hold",
     "data_export",
     "run_resume",
+    "activity_run_steps",
 )
 
 
@@ -436,7 +437,11 @@ def register_routes(
         settings.provider,
         hook_lock,
     )
-    register_activity(protected, ActivityStore(settings.database_path, resume_supported))
+    register_activity(
+        protected,
+        ActivityStore(settings.database_path, resume_supported),
+        RunStore(settings.database_path),
+    )
     register_feed(protected, settings.database_path)
     register_ideas(protected, parts.ideas, parts.schedules, parts.schedules_changed)
     register_memory(protected, parts.files, parts.memory_writer)
