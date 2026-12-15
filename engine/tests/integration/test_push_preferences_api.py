@@ -50,8 +50,7 @@ def _kinds(body: dict[str, object]) -> list[tuple[str, bool, str | None]]:
 
 
 def test_the_switches_need_the_device_token(tmp_path: Path) -> None:
-    client, _, _ = _client(tmp_path)
-    anonymous = cast(httpx.Client, TestClient(client.app))
+    anonymous = cast(httpx.Client, TestClient(create_app(Settings(data_dir=tmp_path), None)))
     bad = {"X-Max-API": "3", "Authorization": "Bearer nope"}
     assert anonymous.get(_PATH).status_code == 401
     assert anonymous.get(_PATH, headers=bad).status_code == 401
