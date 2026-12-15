@@ -99,6 +99,8 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "goal_update_progress": "trusted",
     "schedule_list": "trusted",
     "schedule_create": "trusted",
+    # Names the owner's own schedule; a delete always asks on its card.
+    "schedule_delete": "trusted",
     "memory_write": "trusted",
     "memory_append": "trusted",
     "memory_edit": "trusted",
