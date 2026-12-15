@@ -130,6 +130,7 @@ extension ChatSession {
                 markPendingForReview(post)
             }
         }
+        restoreNotificationReplyBubbles()
     }
 
     /// Drops the deleted chat's unaccepted sends, journal included, so the

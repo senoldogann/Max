@@ -1,6 +1,86 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Max stopped the engine to protect your data." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, verilerini korumak için motoru durdurdu."
+          }
+        }
+      }
+    },
+    "Max could not find the database backup needed for recovery." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, kurtarma için gereken veritabanı yedeğini bulamadı."
+          }
+        }
+      }
+    },
+    "Max could not verify the restored database. Your recovery files were kept." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, geri yüklenen veritabanını doğrulayamadı. Kurtarma dosyaların korundu."
+          }
+        }
+      }
+    },
+    "Max could not identify which database belongs to the previous engine." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, hangi veritabanının önceki motora ait olduğunu belirleyemedi."
+          }
+        }
+      }
+    },
+    "Max could not read its recovery record. Your recovery files were kept." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, kurtarma kaydını okuyamadı. Kurtarma dosyaların korundu."
+          }
+        }
+      }
+    },
+    "Max could not finish engine recovery. Check the engine logs before trying again." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, motoru kurtaramadı. Tekrar denemeden önce motor günlüklerini kontrol et."
+          }
+        }
+      }
+    },
+    "Open Recovery Folder" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kurtarma klasörünü aç"
+          }
+        }
+      }
+    },
+    "Try again after repair" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onardıktan sonra tekrar dene"
+          }
+        }
+      }
+    },
     "Expanded" : {
       "localizations" : {
         "en" : {
