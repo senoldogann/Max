@@ -11,6 +11,9 @@ import SwiftUI
 /// when the chat provides `maxCardActions`, and its link otherwise.
 public struct CardsBlock: View {
     private let list: CardList
+    /// Where a card's fetched picture loads from, or nil in previews:
+    /// every card then draws its letter tile.
+    private let images: CardImageLoader?
 
     @Environment(\.openURL) private var openURL
     @Environment(\.maxCardActions) private var actions
@@ -33,8 +36,9 @@ public struct CardsBlock: View {
         @State private var maxOffset: CGFloat = .infinity
     #endif
 
-    public init(_ list: CardList) {
+    public init(_ list: CardList, images: CardImageLoader? = nil) {
         self.list = list
+        self.images = images
     }
 
     private var look: CardRowLook {
@@ -113,22 +117,10 @@ public struct CardsBlock: View {
         .contentShape(cardShape)
     }
 
-    /// The v1 letter tile: the site's initial until the card carries an image
-    /// (the engine writes no media id yet, `docs/rich-replies.md`).
+    /// The card's picture slot: its fetched picture, or the site's initial
+    /// while it loads and when it cannot be had (task 626).
     private func tile(_ card: RichCard) -> some View {
-        RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-            .fill(MaxTheme.ColorToken.assistantBubble.color)
-            .overlay(
-                Text(card.initial)
-                    .font(MaxTheme.TextStyle.rowTitle.font)
-                    .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
-            )
-            .frame(width: tileSize, height: tileSize)
-            .overlay(
-                RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-                    .stroke(MaxTheme.ColorToken.controlStroke.color, lineWidth: 1)
-            )
-            .accessibilityHidden(true)
+        CardTile(card: card, images: images, size: tileSize)
     }
 
     private var tileSize: CGFloat {
@@ -345,6 +337,55 @@ public struct CardsBlock: View {
         } else {
             openURL(list.cards[index].url)
         }
+    }
+}
+
+/// One card's picture slot: the fetched picture when it loads, the
+/// site's initial while it loads and when it cannot be had, so the
+/// row never has a hole and never shifts (task 626). Decorative: the
+/// card's spoken label already names it.
+private struct CardTile: View {
+    let card: RichCard
+    let images: CardImageLoader?
+    let size: CGFloat
+
+    @State private var picture: CGImage?
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
+            .fill(MaxTheme.ColorToken.assistantBubble.color)
+            .overlay {
+                if let picture {
+                    Image(decorative: picture, scale: 1)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Text(card.initial)
+                        .font(MaxTheme.TextStyle.rowTitle.font)
+                        .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
+                }
+            }
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
+                    .stroke(MaxTheme.ColorToken.controlStroke.color, lineWidth: 1)
+            )
+            .accessibilityHidden(true)
+            .task(id: loadKey) { await load() }
+    }
+
+    /// Reloads when the card or the engine's capability changes: a
+    /// version answer arriving after first paint must not leave the
+    /// letter tile up for good.
+    private var loadKey: String {
+        "\(card.imageID ?? "")|\(images?.isAvailable == true)"
+    }
+
+    private func load() async {
+        picture = nil
+        guard let images, let imageID = card.imageID else { return }
+        picture = await images.picture(id: imageID)
     }
 }
 
