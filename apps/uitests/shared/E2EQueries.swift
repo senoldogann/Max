@@ -13,6 +13,20 @@ extension E2EHarness {
         )
     }
 
+    /// Identity cards stay compact at the runner's default text size, remain
+    /// tappable and still open the intended document (task 594).
+    static func assertCompactMemoryCards(in app: XCUIApplication) {
+        for file in ["soul", "memory"] {
+            let card = app.buttons["memory-card-\(file)"].firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 10))
+            XCTAssertGreaterThanOrEqual(card.frame.height, 44)
+            XCTAssertLessThanOrEqual(card.frame.height, 100)
+            XCTAssertTrue(card.isHittable)
+        }
+        activate(app.buttons["memory-card-memory"].firstMatch)
+        assertExists("memory-viewer-memory", in: app)
+    }
+
     /// A one-line failure (`MaxInlineError`) appears and says `text`: the
     /// owner-facing sentence, not the raw diagnostic.
     static func assertInlineError(_ text: String, in app: XCUIApplication) {

@@ -179,6 +179,14 @@ ROUTES: tuple[Route, ...] = (
     _route("settings", "GET", "/v1/settings", "EngineSettingsOut", "json"),
     _route("settings-save", "PUT", "/v1/settings", "EngineSettingsSaved", "json"),
     _route("settings-claude", "PUT", "/v1/settings/claude", "Void", "void"),
+    # A card picture's bytes: no JSON body to decode, so the fixture
+    # records the status only, as a void route's does (task 626).
+    _route("card-picture", "GET", "/v1/media/{media_id}", "Data", "void"),
+    # Composer attachments (task 574): the upload's receipt and the
+    # delete answer no body the client decodes, so both record the
+    # status only. The read is the "attachment-read" bytes row above.
+    _route("attachment-upload", "PUT", "/v1/attachments/{attachment_id}", "Void", "void"),
+    _route("attachment-delete", "DELETE", "/v1/attachments/{attachment_id}", "Void", "void"),
 )
 
 #: Routes in the schema MaxKit does not call. Each needs its reason;
@@ -188,10 +196,6 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/goals/{goal_id}"): "the goal list carries every goal the app shows",
     ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
-    ("PUT", "/v1/attachments/{attachment_id}"): "no MaxKit call site uploads an attachment yet",
-    ("DELETE", "/v1/attachments/{attachment_id}"): (
-        "no MaxKit call site deletes an attachment yet"
-    ),
     ("GET", "/v1/pairing/events"): "the pairing stream is not opened through MaxClient",
     ("POST", "/v1/pairing/exchange"): "the pre-auth exchange is not a MaxClient call",
     ("PUT", "/v1/schedules/{schedule_id}/claude"): (
@@ -207,6 +211,9 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("DELETE", "/v1/schedules/{schedule_id}/hook-secret"): (
         "no MaxKit call site removes a hook secret yet"
     ),
+    ("GET", "/v1/feed/prompt"): "no MaxKit call site reads the feed prompt yet (task 659)",
+    ("PUT", "/v1/feed/prompt"): "no MaxKit call site sets the feed prompt yet (task 659)",
+    ("POST", "/v1/feed/generate"): "no MaxKit call site generates a feed post yet (task 659)",
 }
 
 
@@ -229,6 +236,7 @@ _CATEGORIES = (
     "send",
     "delete",
     "system_settings",
+    "run_commands",
 )
 _DETAIL_KINDS = (
     "owner_stopped",
@@ -326,6 +334,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "memory_edit",
             "goal_read",
             "goal_update",
+            "schedule_create",
             "generic",
         ),
     ),
@@ -362,6 +371,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "memory_edit",
             "goal_read",
             "goal_update",
+            "schedule_create",
             "generic",
         ),
     ),
@@ -370,7 +380,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("conversations", "[].title_kind", ("literal", "ideas", "memory_tidy")),
     _slot("conversations", "[].preview_kind", _TEXT_KINDS),
     _slot("conversations", "[].approval_mode", ("full_auto", "ask_risky")),
-    _slot("messages", "[].attachments[].kind", ("image", "pdf", "text")),
+    _slot("messages", "[].attachments[].kind", ("image", "pdf", "text", "video")),
     _slot("messages", "[].run_state", _RUN_STATES),
     _slot("messages", "[].text_kind", _TEXT_KINDS),
     _slot("messages", "[].failure.code", _ERROR_CODES),
