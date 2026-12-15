@@ -108,7 +108,7 @@ def load_cut_off(path: Path, run_id: str) -> CutOffRun | None:
         if row is None:
             return None
         run = run_from_row(row[:10])
-        latest, literal, is_resume = bool(row[9]), bool(row[10]), bool(row[11])
+        latest, literal, is_resume = bool(row[10]), bool(row[11]), bool(row[12])
         events = [
             event_from_dict(cast(JsonObject, json.loads(data)))
             for (data,) in cast(
