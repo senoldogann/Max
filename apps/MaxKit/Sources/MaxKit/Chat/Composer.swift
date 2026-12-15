@@ -21,8 +21,9 @@ import SwiftUI
 /// 64 pt pill of `docs/mac-design.md` instead: the same `surface` and hairline, the
 /// softer pill shadow, and the chat text at `macChatBody`.
 ///
-/// While the drawer covers the composer, the field leaves the accessibility tree
-/// and gives up the keyboard, so VoiceOver stays in the drawer (task 301).
+/// While the drawer covers the composer, the field and each trailing button
+/// leave the accessibility tree one by one and the field gives up the
+/// keyboard, so VoiceOver stays in the drawer (tasks 301 and 656).
 public struct Composer: View {
     /// The appearance store, when an app root injected one; previews and
     /// components without it draw the default look.
@@ -215,9 +216,14 @@ public struct Composer: View {
             .accessibilitySortPriority(1)
             // The field is hidden on its own, not only with the capsule around it:
             // a first-responder field kept its element under a hidden container.
-            .accessibilityHidden(coveredByDrawer)
+            .accessibilityHidden(isCovered)
             .accessibilityIdentifier("chat-composer-field")
             .padding(.vertical, ComposerMetrics.fieldVerticalPadding)
+    }
+
+    /// Whether the open drawer covers this composer (its covered case).
+    private var isCovered: Bool {
+        DrawerCoveredControl.composer.isCovered(drawerOpen: coveredByDrawer)
     }
 
     /// Dictation holds the field: recording, or finalizing the last words.
@@ -295,7 +301,10 @@ public struct Composer: View {
                 ),
                 id: \.self
             ) { control in
+                // Hidden at the button's own leaf under the composer's
+                // case, not only with the capsule (task 656).
                 trailingControl(control)
+                    .accessibilityHidden(isCovered)
             }
         }
     }
