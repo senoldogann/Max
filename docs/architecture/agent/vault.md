@@ -25,3 +25,10 @@ Part of [Max architecture: agent and approvals](../agent.md).
   `vault_fill` run event carrying the length only (see `docs/vault.md` section (b)).
   Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
+  An entry lives in two stores (the Keychain item and the SQLite row), so every write and
+  delete journals its intent in `vault_pending_ops` before the helper is called and clears
+  it in the transaction that settles the row; at startup, before runs resume, the engine
+  replays only that journaled intent (a staged item with no row is taken back, a journaled
+  delete finishes). Nothing is inferred from the helper's account list, and a row whose
+  item is missing without a journaled delete stays fail-closed for the owner to see
+  (task 427).

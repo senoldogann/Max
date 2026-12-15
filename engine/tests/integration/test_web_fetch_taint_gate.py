@@ -20,6 +20,7 @@ from maxd.agent.tools.taint import tainting
 from maxd.agent.tools.web_fetch import WebFetchTools
 from maxd.api.go_run import public_go_tools
 from maxd.approvals.types import Approval
+from maxd.live.handoff import OwnerControl
 from maxd.net.fetch import Fetched
 from maxd.schedules.models import ApprovalMode
 from maxd.store.conversation_taint import ConversationTaintStore
@@ -243,7 +244,7 @@ def test_the_go_registry_marks_the_conversation_too(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = PolicyFixture(tmp_path, 3)
         run = _run(fixture, "full_auto", tainted=False)
-        tools = public_go_tools(fixture.broker, fixture.policy)
+        tools = public_go_tools(fixture.broker, fixture.policy, OwnerControl())
         result = await tools._registry.call(run, "web_fetch", {})  # pyright: ignore[reportPrivateUsage]
         assert result.is_error
         assert run.taint.is_set()

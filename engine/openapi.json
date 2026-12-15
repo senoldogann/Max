@@ -4933,7 +4933,8 @@
               "interrupted",
               "timed_out",
               "too_late",
-              "no_progress"
+              "no_progress",
+              "owner_hold_expired"
             ],
             "title": "Code"
           },
@@ -5894,7 +5895,8 @@
               "interrupted",
               "timed_out",
               "too_late",
-              "no_progress"
+              "no_progress",
+              "owner_hold_expired"
             ],
             "title": "Code"
           },

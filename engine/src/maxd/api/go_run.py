@@ -9,6 +9,7 @@ from typing import cast
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.dispatch import dispatch_tool
+from maxd.agent.tools.owner_control import OwnerControlGate
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolSpec
 from maxd.agent.tools.taint import tainting
 from maxd.agent.tools.web_fetch import WebFetchTools
@@ -16,6 +17,7 @@ from maxd.agent.tools.web_search import WebSearchTools
 from maxd.approvals.broker import ApprovalBroker
 from maxd.attachments.records import PromptAttachment
 from maxd.attachments.render import UnreadableAttachment
+from maxd.live.handoff import OwnerControl
 from maxd.providers._opencode_stream import GoTool
 from maxd.providers.base import (
     ChatMessage,
@@ -79,7 +81,9 @@ class PublicGoPrompt:
         return ProviderPrompt([ChatMessage("user", self.text, self.attachments)], system)
 
 
-def public_go_tools(broker: ApprovalBroker, policy: PolicyStore) -> "GoTools":
+def public_go_tools(
+    broker: ApprovalBroker, policy: PolicyStore, control: OwnerControl
+) -> "GoTools":
     """The one Go tool set: ``web_search`` and ``web_fetch`` behind Max's approval gate,
     nothing else: the same search tool the Claude runs get (task 351).
 
@@ -88,14 +92,14 @@ def public_go_tools(broker: ApprovalBroker, policy: PolicyStore) -> "GoTools":
     fetch chosen after that asks as a send.
     """
     access = GoToolAccess()
-    gate = ApprovalGate(broker, access, policy)
+    gate = OwnerControlGate(ApprovalGate(broker, access, policy), control)
     registry = (
         WebSearchTools.on_this_mac(gate)
         .registry()
         .combined(WebFetchTools.on_this_mac(gate).registry())
         .wrapped(tainting(ConversationTaintStore(policy.database_path)))
     )
-    return GoTools(access, registry)
+    return GoTools(access, registry, control)
 
 
 def _definition(spec: ToolSpec) -> dict[str, object]:
@@ -147,8 +151,9 @@ class GoToolAccess:
 class GoTools:
     """Only these same guarded, strictly validated handlers are advertised and invoked."""
 
-    def __init__(self, access: GoToolAccess, registry: ToolRegistry) -> None:
+    def __init__(self, access: GoToolAccess, registry: ToolRegistry, control: OwnerControl) -> None:
         self.access = access
+        self.control = control
         self._registry = registry.restricted(_PUBLIC_TOOLS)
         self._specs = {spec.name: spec for spec in self._registry.specs}
         self._definitions = tuple(_definition(spec) for spec in self._registry.specs)
@@ -231,7 +236,7 @@ class GoTools:
                     return
                 yield ToolCall(call.id, call.name)
                 result = await dispatch_tool(
-                    run, self._registry, call.name, cast(JsonObject, call.arguments)
+                    run, self._registry, call.name, cast(JsonObject, call.arguments), self.control
                 )
                 result_bytes += len(result.text.encode("utf-8"))
                 if result.images or result_bytes > _MAX_RESULT_BYTES:
