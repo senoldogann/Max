@@ -79,18 +79,21 @@
   sit on the same store and validation as the routes (cron gap, future one-off, the enabled cap,
   home chat). Create and delete ask on a card in every mode, even Full Auto: a schedule runs the agent
   unattended later, so it has the blast radius of a command, and until conversation taint (task 319)
-  lands every chat counts as tainted. The card's rows name the prompt, when it runs (the cron or local
-  time and the zone) and its approval mode, under the category's generic title (a new title kind
+  lands every chat counts as tainted. The card's rows show the whole prompt, exact and split across
+  rows, then when it runs (the cron or local time and the zone) and its approval mode, under the category's generic title (a new title kind
   waits until a stable tag lists `title_key` among the fields older apps read openly); create is under System settings until task 320's
   `run_commands` category exists, delete under Delete. An approved schedule starts switched on, pinned
   to the configured provider, and is stored with `created_by = 'agent'` and the chat it came from in
   `source_conversation_id` (`ON DELETE SET NULL`); every other schedule, older ones included, reads
   `created_by = 'owner'`. The apps show "Max created this" on its row and treat it like any other
-  schedule. Its `approval_mode` (default `ask_risky`) is never freer than the run's mode and the
-  conversation's current mode, read in the insert's transaction; the card approval stands in for the
-  device proof an app needs for a Full Auto create, and approving is itself signed on a device with a
-  proof key. The agent keeps at most 20 active schedules of its own (switched on and not a one-off that
-  already fired); one more is refused with an error naming the cap. The scheduler picks a new
+  schedule. An agent's schedule is always `ask_risky`: a `full_auto` one from the agent is refused
+  with an error, in every chat mode, Full Auto included, and the store refuses it too. Only the owner's
+  own route, with a device proof, creates or switches a schedule to Full Auto; the card approval never
+  stands in for that proof. The agent's prompt is at most 2000 characters (the owner's routes keep
+  8192), so the card can show all of it; a longer one is refused with an error naming both lengths.
+  The agent keeps at most 10 active schedules of its own (switched on and not a one-off that already
+  fired), half the owner's 20 enabled, so it can never fill them; one more is refused with an error
+  naming the cap. The scheduler picks a new
   schedule up at its next check, within a minute. A scheduled run's create still asks, and waits on
   the card like any scheduled approval.
 - **Feed and ideas:** `GET /v1/feed?limit=N` lists finished scheduled runs, newest first. It derives titles

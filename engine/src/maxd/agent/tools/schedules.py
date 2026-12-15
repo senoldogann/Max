@@ -4,18 +4,27 @@ A schedule runs the agent unattended later, so creating or deleting one
 goes through the gate's card every time (``approval_gate``), and the card
 shows the prompt, when it runs and its approval mode. A created schedule
 starts switched on: the owner approved it on the card. It is marked
-``created_by='agent'`` with the chat it came from, its approval mode is
-never freer than the conversation's, and the agent keeps at most
-``MAX_AGENT_SCHEDULES`` active ones (``schedules.agent_rules``). The
+``created_by='agent'`` with the chat it came from, it is always Ask Risky
+(a Full Auto one is refused), its prompt is at most 2000 characters, and
+the agent keeps at most ``MAX_AGENT_SCHEDULES`` active ones
+(``schedules.agent_rules``). The
 store's own validation (cron gap, future one-off, enabled cap) applies.
 """
 
 import asyncio
 from collections.abc import Callable
 from datetime import datetime
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, StrictBool, ValidationError
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    StrictBool,
+    StringConstraints,
+    ValidationError,
+)
 
 from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.agent.run_context import RunContext
@@ -23,18 +32,16 @@ from maxd.agent.tools.gate import Gate, ScheduleFacts, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.agent.tools.tool_data import first_error, model_spec, wrapped
 from maxd.schedules.agent_rules import (
+    MAX_AGENT_SCHEDULE_PROMPT_CHARS,
     agent_cap_reached,
     cap_refusal,
-    ceiling_refusal,
-    mode_ceiling,
-    within_ceiling,
+    full_auto_refusal,
+    prompt_refusal,
 )
 from maxd.schedules.home import dedicated_home_title
 from maxd.schedules.models import (
-    ApprovalMode,
     Cron,
     Line,
-    Prompt,
     ProviderName,
     ScheduleKind,
     ScheduleOut,
@@ -45,7 +52,7 @@ from maxd.schedules.rules import MAX_ENABLED_SCHEDULES
 from maxd.store.agent_schedules import (
     AgentScheduleRequest,
     AgentScheduleStore,
-    ModeAboveCeilingError,
+    FullAutoFromAgentError,
     TooManyAgentSchedulesError,
 )
 from maxd.store.goals import ScheduleStore, TooManyEnabledSchedulesError, UnknownGoalError
@@ -55,8 +62,17 @@ _CREATE_DESCRIPTION = (
     "owner approves it on a card; then it is on. A one-off runs in this chat; a "
     "recurring one in its own new chat, which the result names. Cron: five fields, "
     "runs at least 15 minutes apart. One-off: run_at with a UTC offset. Timezone "
-    "defaults to the owner's. approval_mode is at most this chat's mode."
+    "defaults to the owner's. Prompt: at most 2000 characters. It always asks "
+    "before risky actions; only the owner can make it Full Auto."
 )
+
+#: The agent's prompt: shorter than the owner's, so the card shows it whole.
+_AgentPrompt = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=MAX_AGENT_SCHEDULE_PROMPT_CHARS
+    ),
+]
 
 
 class _Args(BaseModel):
@@ -68,14 +84,14 @@ class _ScheduleList(_Args):
 
 
 class _ScheduleCreate(_Args):
-    prompt: Prompt
+    prompt: _AgentPrompt
     kind: ScheduleKind
     cron: Cron | None = None
     run_at: AwareDatetime | None = None
     timezone: Zone | None = None
     goal_id: Line | None = None
     needs_desktop: StrictBool = False
-    approval_mode: ApprovalMode = "ask_risky"
+    approval_mode: Literal["ask_risky"] = "ask_risky"
 
 
 class _ScheduleDelete(_Args):
@@ -91,8 +107,20 @@ def schedule_when(schedule: ScheduleSpec) -> str:
 
 
 def _target(tool: str, schedule: ScheduleSpec) -> ToolTarget:
-    facts = ScheduleFacts(schedule_when(schedule), schedule.approval_mode)
+    facts = ScheduleFacts(schedule_when(schedule), schedule.approval_mode, schedule.prompt)
     return ToolTarget("", tool, name=schedule.prompt[:100], schedule=facts)
+
+
+def _create_error(error: ValidationError, arguments: JsonObject) -> str:
+    """Why the arguments are refused, worded for the two agent-only limits."""
+    first = error.errors(include_url=False)[0]
+    field = first["loc"][0] if first["loc"] else None
+    prompt = arguments.get("prompt")
+    if field == "prompt" and first["type"] == "string_too_long" and isinstance(prompt, str):
+        return prompt_refusal(len(prompt.strip()))
+    if field == "approval_mode":
+        return full_auto_refusal()
+    return f"Invalid schedule: {first_error(error)}"
 
 
 def _created_text(schedule: ScheduleOut, run: RunContext) -> str:
@@ -196,15 +224,12 @@ class ScheduleTools:
         try:
             args = _ScheduleCreate.model_validate(arguments)
         except ValidationError as error:
-            return ToolResult(f"Invalid schedule: {first_error(error)}", True)
+            return ToolResult(_create_error(error, arguments), True)
         spec = self._spec(args)
         if isinstance(spec, str):
             return ToolResult(spec, True)
         # Refuse early what the store would refuse, so no card asks for it;
         # the store checks again under its write lock.
-        ceiling = mode_ceiling((run.approval_mode,))
-        if not within_ceiling(spec.approval_mode, ceiling):
-            return ToolResult(ceiling_refusal(spec.approval_mode, ceiling), True)
         if agent_cap_reached(await asyncio.to_thread(self._agent.active_count)):
             return ToolResult(cap_refusal(), True)
         if denied := await self._refused(run, "schedule_create", _target("schedule_create", spec)):
@@ -212,11 +237,11 @@ class ScheduleTools:
         # A one-off an owner run creates homes in this chat; a scheduled
         # run's creates get a dedicated chat, as do recurring ones.
         calling_chat = run.conversation_id if run.schedule_id is None else None
-        request = AgentScheduleRequest(spec, run.approval_mode, run.conversation_id, calling_chat)
+        request = AgentScheduleRequest(spec, run.conversation_id, calling_chat)
         try:
             schedule = await asyncio.to_thread(self._agent.create, request, self._now())
-        except ModeAboveCeilingError as error:
-            return ToolResult(ceiling_refusal(spec.approval_mode, error.ceiling), True)
+        except FullAutoFromAgentError:
+            return ToolResult(full_auto_refusal(), True)
         except TooManyAgentSchedulesError:
             return ToolResult(cap_refusal(), True)
         except TooManyEnabledSchedulesError:

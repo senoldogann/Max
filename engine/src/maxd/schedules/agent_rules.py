@@ -1,26 +1,27 @@
 """What the agent may do with its own schedules (task 326), as pure rules.
 
-The agent's schedule never runs with more freedom than the conversation
-that made it: its approval mode is at most the lowest of the run's mode
-and the conversation's current mode. And it may keep at most
-``MAX_AGENT_SCHEDULES`` active schedules of its own: switched on and not
-a one-off that has already fired.
+The agent's schedule always asks before risky actions: it is created in
+Ask Risky mode, and a Full Auto one from the agent is refused whatever
+the chat's mode (review-524). Only the owner's own route, with a device
+proof, sets Full Auto. Its prompt is at most
+``MAX_AGENT_SCHEDULE_PROMPT_CHARS`` characters, so the approval card can
+show all of it. And the agent may keep at most ``MAX_AGENT_SCHEDULES``
+active schedules of its own: switched on and not a one-off that has
+already fired. That cap sits below the owner's enabled cap, so the agent
+never fills it.
 """
 
 from maxd.schedules.models import ApprovalMode
 from maxd.schedules.rules import MAX_AGENT_SCHEDULES
 
-#: Higher means more freedom: Full Auto runs risky actions without asking.
-_FREEDOM: dict[ApprovalMode, int] = {"ask_risky": 0, "full_auto": 1}
+#: The only approval mode an agent-created schedule may have.
+AGENT_SCHEDULE_MODE: ApprovalMode = "ask_risky"
+#: The longest prompt the agent may give a schedule; the card shows it whole.
+MAX_AGENT_SCHEDULE_PROMPT_CHARS = 2000
 
 
-def mode_ceiling(modes: tuple[ApprovalMode, ...]) -> ApprovalMode:
-    """The least free of ``modes``; Ask Risky when none is known."""
-    return "full_auto" if modes and all(mode == "full_auto" for mode in modes) else "ask_risky"
-
-
-def within_ceiling(requested: ApprovalMode, ceiling: ApprovalMode) -> bool:
-    return _FREEDOM[requested] <= _FREEDOM[ceiling]
+def agent_mode_allowed(mode: ApprovalMode) -> bool:
+    return mode == AGENT_SCHEDULE_MODE
 
 
 def agent_cap_reached(active: int) -> bool:
@@ -28,10 +29,19 @@ def agent_cap_reached(active: int) -> bool:
     return active >= MAX_AGENT_SCHEDULES
 
 
-def ceiling_refusal(requested: ApprovalMode, ceiling: ApprovalMode) -> str:
+def full_auto_refusal() -> str:
     return (
-        f"approval_mode {requested} is higher than this conversation's mode, {ceiling}. "
-        f"A schedule you create can use {ceiling} at most."
+        "A schedule you create always uses approval_mode ask_risky, so its risky "
+        "actions wait for the owner. Only the owner can switch a schedule to Full "
+        "Auto, in the app. Nothing was created."
+    )
+
+
+def prompt_refusal(length: int) -> str:
+    return (
+        f"The prompt is {length} characters; a schedule you create holds at most "
+        f"{MAX_AGENT_SCHEDULE_PROMPT_CHARS}, so the owner can read all of it on the "
+        "approval card. Shorten it. Nothing was created."
     )
 
 

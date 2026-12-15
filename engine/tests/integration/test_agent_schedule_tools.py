@@ -163,3 +163,76 @@ def test_a_blocked_schedule_step_carries_its_typed_refusal(tmp_path: Path) -> No
         assert schedules.get(owners.id) == owners
 
     asyncio.run(scenario())
+
+
+async def _refused_without_card(
+    fixture: PolicyFixture, call: Coroutine[None, None, ToolResult]
+) -> ToolResult:
+    """The call's result when it ends before any card opens; a card fails the test."""
+    task = asyncio.create_task(call)
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        while not task.done():
+            if pending := fixture.store.list(["pending"], 10):
+                fixture.broker.decide(pending[0].id, False, fixture.device_id, None)
+                await task
+                raise AssertionError("a card opened for a call that must be refused first")
+            await asyncio.sleep(0.01)
+    return task.result()
+
+
+def _long_prompt(length: int) -> str:
+    return ("Check the mail " * length)[: length - 1] + "."
+
+
+def test_the_card_shows_the_whole_prompt_across_rows(tmp_path: Path) -> None:
+    """Found by review-524: the card cut the prompt at 100 characters with no sign of it."""
+
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 30)
+        schedules, tools = _tools(fixture)
+        prompt = _long_prompt(2000)
+        assert len(prompt) == 2000
+        call = tools.call(fixture.run("ask_risky"), "schedule_create", {**_DAILY, "prompt": prompt})
+        card, created = await _answered(fixture, call, True)
+        assert not created.is_error, created.text
+        shown = [row for row in card.details if row.label.startswith("Schedule")]
+        assert len(shown) > 1
+        assert "".join(row.value for row in shown) == prompt
+        [stored] = schedules.list(None)
+        assert stored.prompt == prompt
+
+    asyncio.run(scenario())
+
+
+def test_an_agent_prompt_over_2000_characters_is_refused(tmp_path: Path) -> None:
+    """Found by review-524: the agent could create an 8192-character prompt the card hid."""
+
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 30)
+        schedules, tools = _tools(fixture)
+        arguments: JsonObject = {**_DAILY, "prompt": _long_prompt(2001)}
+        result = await _refused_without_card(
+            fixture, tools.call(fixture.run("ask_risky"), "schedule_create", arguments)
+        )
+        assert result.is_error
+        assert "2000" in result.text and "2001" in result.text
+        assert schedules.list(None) == []
+
+    asyncio.run(scenario())
+
+
+def test_full_auto_from_the_agent_is_refused_even_in_a_full_auto_chat(tmp_path: Path) -> None:
+    """Found by review-524: only the owner's own route, with device proof, sets Full Auto."""
+
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 30)
+        schedules, tools = _tools(fixture)
+        arguments: JsonObject = {**_DAILY, "approval_mode": "full_auto"}
+        result = await _refused_without_card(
+            fixture, tools.call(fixture.run("full_auto"), "schedule_create", arguments)
+        )
+        assert result.is_error
+        assert "ask_risky" in result.text and "owner" in result.text
+        assert schedules.list(None) == []
+
+    asyncio.run(scenario())

@@ -1,9 +1,8 @@
-"""The agent's own schedules: its cap and its mode ceiling, checked where it writes.
+"""The agent's own schedules: its cap and its Ask Risky mode, checked where it writes.
 
-The count, the conversation's current mode and the insert share one
-``BEGIN IMMEDIATE`` transaction, so two runs creating at once cannot both
-take the last place under the cap, and a mode the owner lowered a moment
-ago is the one that bounds the new schedule.
+The count and the insert share one ``BEGIN IMMEDIATE`` transaction, so two
+runs creating at once cannot both take the last place under the cap. A
+Full Auto spec is refused here too, whatever the chat's mode (review-524).
 """
 
 import sqlite3
@@ -13,8 +12,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from maxd.schedules.agent_rules import agent_cap_reached, mode_ceiling, within_ceiling
-from maxd.schedules.models import ApprovalMode, ScheduleOut, ScheduleSpec
+from maxd.schedules.agent_rules import agent_cap_reached, agent_mode_allowed
+from maxd.schedules.models import ScheduleOut, ScheduleSpec
 from maxd.store.db import connect
 from maxd.store.schedule_insert import insert_schedule
 
@@ -31,12 +30,8 @@ class TooManyAgentSchedulesError(Exception):
     """The agent already has ``MAX_AGENT_SCHEDULES`` active schedules."""
 
 
-class ModeAboveCeilingError(Exception):
-    """The requested approval mode is freer than the conversation's."""
-
-    def __init__(self, ceiling: ApprovalMode) -> None:
-        super().__init__(ceiling)
-        self.ceiling: ApprovalMode = ceiling
+class FullAutoFromAgentError(Exception):
+    """The agent asked for a Full Auto schedule; only the owner sets that."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,7 +39,6 @@ class AgentScheduleRequest:
     """One schedule_create call: the spec and the run it came from."""
 
     spec: ScheduleSpec
-    run_mode: ApprovalMode
     source_conversation_id: str
     #: The chat a one-off homes in; None for a scheduled run's create.
     calling_chat_id: str | None
@@ -62,15 +56,9 @@ def _active(db: sqlite3.Connection) -> int:
     return int(row[0]) if row is not None else 0
 
 
-def _conversation_mode(db: sqlite3.Connection, conversation_id: str) -> ApprovalMode | None:
-    row = db.execute(
-        "SELECT approval_mode FROM conversations WHERE id = ?", (conversation_id,)
-    ).fetchone()
-    if row is None:
-        return None
-    mode = str(row[0])
-    # An unreadable stored mode bounds as the least free one.
-    return "full_auto" if mode == "full_auto" else "ask_risky"
+def _conversation_exists(db: sqlite3.Connection, conversation_id: str) -> bool:
+    row = db.execute("SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)).fetchone()
+    return row is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,21 +72,19 @@ class AgentScheduleStore:
     def create(self, request: AgentScheduleRequest, now: datetime) -> ScheduleOut:
         """Insert an agent schedule, or raise before writing anything.
 
-        Raises ``ModeAboveCeilingError``, ``TooManyAgentSchedulesError``,
+        Raises ``FullAutoFromAgentError``, ``TooManyAgentSchedulesError``,
         and the insert's own ``TooManyEnabledSchedulesError`` and
         ``UnknownGoalError``.
         """
         spec = request.spec
+        if not agent_mode_allowed(spec.approval_mode):
+            raise FullAutoFromAgentError
         spec.require_future_run_at(now)
         with _connection(self.database_path) as db:
             db.execute("BEGIN IMMEDIATE")
-            stored = _conversation_mode(db, request.source_conversation_id)
-            modes = (request.run_mode,) if stored is None else (request.run_mode, stored)
-            ceiling = mode_ceiling(modes)
-            if not within_ceiling(spec.approval_mode, ceiling):
-                raise ModeAboveCeilingError(ceiling)
             if agent_cap_reached(_active(db)):
                 raise TooManyAgentSchedulesError
             # A chat deleted mid-run leaves no source to name.
-            source = request.source_conversation_id if stored is not None else None
+            exists = _conversation_exists(db, request.source_conversation_id)
+            source = request.source_conversation_id if exists else None
             return insert_schedule(db, spec, request.calling_chat_id, "agent", source)

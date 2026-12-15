@@ -14,12 +14,13 @@ from maxd.step_refused import StepRefusal
 
 @dataclass(frozen=True, slots=True)
 class ScheduleFacts:
-    """What a schedule card shows beside its prompt (task 326): when it
+    """What a schedule card shows (task 326): the whole prompt, when it
     runs, as the stored cron or one-off time with its zone, and how its
     risky actions run."""
 
     when: str
     approval_mode: str
+    prompt: str = field(default="", repr=False)
 
 
 @dataclass(frozen=True, slots=True)
