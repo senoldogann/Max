@@ -18,9 +18,9 @@ struct LiveExpandButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(MaxPressedOpacityStyle())
-        .accessibilityLabel(Text(localized("Full screen")))
+        .accessibilityLabel(Text(localized("Full screen", table: "Live")))
         #if os(macOS)
-            .help(Text(localized("Full screen")))
+            .help(Text(localized("Full screen", table: "Live")))
         #endif
     }
 }
@@ -67,10 +67,10 @@ struct LiveViewerCanvas<Content: View>: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(label))
             .accessibilityValue(Text(verbatim: zoomValueText))
-            .accessibilityAction(named: Text(localized("Fit to screen"))) {
+            .accessibilityAction(named: Text(localized("Fit to screen", table: "Live"))) {
                 commit(LiveViewerZoom.fit)
             }
-            .accessibilityAction(named: Text(localized("Actual size"))) {
+            .accessibilityAction(named: Text(localized("Actual size", table: "Live"))) {
                 commit(
                     zoom.zoomed(
                         to: zoom.actualSizeMagnification(viewSize: viewSize, frameSize: frameSize),
@@ -247,9 +247,9 @@ struct LiveViewerScreen<Content: View>: View {
                 .contentShape(Circle())
         }
         .buttonStyle(MaxPressedOpacityStyle())
-        .accessibilityLabel(Text(localized("Close full screen")))
+        .accessibilityLabel(Text(localized("Close full screen", table: "Live")))
         #if os(macOS)
-            .help(Text(localized("Close full screen")))
+            .help(Text(localized("Close full screen", table: "Live")))
         #endif
     }
 
@@ -270,9 +270,9 @@ struct LiveViewerScreen<Content: View>: View {
 
     private var zoomHint: LocalizedStringResource {
         #if os(macOS)
-            localized("Double click for 100%")
+            localized("Double click for 100%", table: "Live")
         #else
-            localized("Double tap for 100%")
+            localized("Double tap for 100%", table: "Live")
         #endif
     }
 
@@ -282,7 +282,7 @@ struct LiveViewerScreen<Content: View>: View {
                 Circle()
                     .fill(MaxTheme.ColorToken.statusGreen.color)
                     .frame(width: 8, height: 8)
-                MaxTheme.text(localized("Live"), style: .caption, color: .cardText)
+                MaxTheme.text(localized("Live", table: "Live"), style: .caption, color: .cardText)
                 MaxTheme.verbatim(
                     liveFrameAgeText(captureDate: captureDate, now: context.date, locale: .current),
                     style: .caption,

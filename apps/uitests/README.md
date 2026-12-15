@@ -116,7 +116,7 @@ run of `e2e-maxd.sh` does not check them.
 ## The screen tour
 
 `apps/scripts/mac-screen-tour.sh` saves one screenshot of every Mac page, so the
-Mac can be compared with `docs/design.md` (macOS) and the Mac mockup without
+Mac can be compared with `docs/design/macos.md` (macOS) and the Mac mockup without
 launching it. A plain `xcodebuild test` skips the tour; `MAX_E2E_TOUR` picks its
 pass:
 
@@ -439,11 +439,13 @@ Settings → Permissions from the drawer (`settings-row-permissions`).
 
 iOS problem report (`MaxIOSReportUITests`): Settings → Report a
 problem (`settings-row-report-problem`, the entry XCUITest can reach —
-it cannot shake), type a unique note, Send, and the shared
-`ReportStore` helper (`shared/ReportStore.swift`, agreed with the Mac
-report test) polls the test maxd's `maxd.sqlite3` until the
-`problem_reports` table holds that note. No guard: it runs in the
-shared chat phase and the unique note keeps it independent.
+it cannot shake), type a unique note through the shared
+`NoteTyping.typeNote` helper (`shared/NoteTyping.swift`, which reads the
+field back until it holds the note; agreed with the Mac report test),
+Send, and the shared `ReportStore` helper (`shared/ReportStore.swift`)
+polls the test maxd's `maxd.sqlite3` until the `problem_reports` table
+holds that note. No guard: it runs in the shared chat phase and the
+unique note keeps it independent.
 
 iOS ideas and feed (`MaxIOSIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
 the same two tests as Mac, with iOS differences — Hide is in a row's
@@ -513,3 +515,56 @@ one (`E2EHarness.assertOnlyMainWindow`).
   text, so a sidebar preview of the same reply also satisfies it. A stale
   cached history containing the identical reply text could satisfy it too;
   use a fresh data directory (as above) to avoid that.
+
+## Reply timing baseline (Task 600, opt-in)
+
+Use a disposable Mac runner and a fixed iPhone simulator; do **not** run this
+measurement on a personal Mac or a production Max instance. On the baseline
+checkout, regenerate the Xcode project as usual and run in separate Mac and
+iPhone jobs, or one after the other:
+
+```sh
+MAX_E2E_REPLY_TIMING=1 apps/scripts/run-ui-tests.sh mac
+MAX_UI_TEST_SIMULATOR=<fixed-iPhone-simulator-UDID> MAX_E2E_REPLY_TIMING=1 \
+  apps/scripts/run-ui-tests.sh ios
+```
+
+This builds both test bundles from the existing product, runs only the baseline
+phases, then keeps the JSON attachments under
+`UI_TEST_ARTIFACTS_DIR/reply-timing-measurements` (or
+`MAX_REPLY_TIMING_OUTPUT_DIR`). It prints the same JSON as `REPLY_TIMING`
+lines in the job log. Use a fresh artifact directory for each run. Each platform
+writes 24 samples: short reply, approval Allow, simulated browser work, and
+untouched long-reply control; three repetitions each while following the bottom
+and while reading an older row. The seeded history consumes no scripted turns:
+each measured conversation has the same 12 seeded message pairs, with
+identifiers differing only to distinguish those fixture rows. The simulated
+browser case includes a two-second scripted hold, does not navigate a real
+page, and does not establish that the real live preview works.
+
+Keep Reduce Motion off, standard type size, and Mac window geometry fixed for
+the normal run. The captures use the existing Turkish UI harness and report
+the actual viewport/window size and Reduce Motion setting. Use the same
+destination/geometry/type size for variants. For the one control sample per
+platform, turn on Reduce Motion on the disposable runner, choose a new output
+directory, and add `MAX_REPLY_TIMING_REDUCE_MOTION_CONTROL=1`. That mode
+expects Reduce Motion to actually be on and runs only the long-reply control.
+`MAX_REPLY_TIMING_CASE=short|approval|browser|long` selects one case for a
+follow-up run without rebuilding any product behavior.
+
+Timestamps are monotonic milliseconds relative to invoking Send. The terminal
+engine poll measures when the reply is observable in the test store; XCTest
+appearance measures accessibility-tree materialization, not a CoreAnimation
+frame. Viewport visibility is separate. Unobserved timestamps are absent, not
+zero. Report the maximum interval between UI samples because the runner can
+coalesce fast changes. Each tick reads one accessibility snapshot so a live
+message or approval insertion cannot invalidate an indexed element between
+its label and frame reads. Report unavailable snapshot/viewport ticks and
+empty transcript ticks separately; neither proves a reading anchor moved.
+Compare baselines only when their sampling method matches. The fixtures have no separate textual acknowledgment;
+report it as absent, and count the browser status and approval separately.
+Anchor shift is the older fixture row's change in screen points; disappearance
+is a separate result, not a zero shift. A deliberate jump to finish an approval
+or inspect censored offscreen content is recorded as such and is not an
+involuntary scroll. Approval click time is separate from the card's appearance.
+No speed threshold or product behavior is changed by the measurement.

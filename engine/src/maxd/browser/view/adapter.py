@@ -40,9 +40,15 @@ from maxd.browser.view.readers import (
     render_console,
     render_records,
 )
-from maxd.browser.view.render import PreviousView, RenderedView, render_find, render_view
+from maxd.browser.view.render import (
+    PreviousView,
+    RenderedView,
+    redacted_snapshot,
+    render_find,
+    render_redacted,
+)
 from maxd.browser.view.uploads import UploadsView
-from maxd.browser.view.verify import page_state, render_verification, wants_check
+from maxd.browser.view.verify import redacted_states, render_verification, wants_check
 from maxd.local_network import is_local_url, served_locally
 
 #: How long an act or navigation waits for the downloads it started to finish.
@@ -65,9 +71,10 @@ def _outcome_line(result: StepResult) -> str:
 class BrowserView(UploadsView, NavigationView):
     """The model-facing browser: navigate, look, find, and act for a settled diff."""
 
-    def __init__(self, session: ChromeSession, run_id: str) -> None:
+    def __init__(self, session: ChromeSession, run_id: str, redact: Callable[[str], str]) -> None:
         self._session = session
         self._run_id = run_id
+        self._redact = redact  # before any clip (task 639); the registry redacts again
         self._previous: PreviousView | None = None
         # The page a find read before any view existed: its refs are actable
         # against this URL, while the diff base stays unset.
@@ -243,7 +250,8 @@ class BrowserView(UploadsView, NavigationView):
         """Merge matching refs without changing the diff base."""
         snapshot, token = await self._approved_snapshot(approved)
         notes = self._notes(snapshot.url)
-        found = render_find(snapshot, text, secrets.token_hex(8))
+        redacted = redacted_snapshot(snapshot, self._redact)
+        found = render_find(redacted, text, secrets.token_hex(8), self._redact)
         self._issue_found(snapshot, found.refs, token)
         return notes + found.text
 
@@ -279,9 +287,8 @@ class BrowserView(UploadsView, NavigationView):
             url = await self.current_url()
         except BrowserDriverError as error:
             return error_line(error.code, str(error))
-        return render_console(
-            url, self._session.console(self._run_id), level, limit, secrets.token_hex(8)
-        )
+        entries = self._session.console(self._run_id)
+        return render_console(url, entries, level, limit, secrets.token_hex(8), self._redact)
 
     async def network(self, needle: str, limit: int) -> str:
         """The XHR and fetch calls the run's tab made, newest first, ``needle`` at most."""
@@ -291,9 +298,8 @@ class BrowserView(UploadsView, NavigationView):
             url = await self.current_url()
         except BrowserDriverError as error:
             return error_line(error.code, str(error))
-        return render_calls(
-            url, self._session.calls(self._run_id), needle, limit, secrets.token_hex(8)
-        )
+        calls = self._session.calls(self._run_id)
+        return render_calls(url, calls, needle, limit, secrets.token_hex(8), self._redact)
 
     async def network_answer(self, number: int) -> str:
         """What one kept call's server answered, with the values that name a secret hidden."""
@@ -301,7 +307,7 @@ class BrowserView(UploadsView, NavigationView):
         self._bump()
         try:
             url = await self.current_url()
-            answer = await self._session.answer(self._run_id, number)
+            answer = await self._session.answer(self._run_id, number, self._redact)
         except BrowserDriverError as error:
             return error_line(error.code, str(error))
         return render_answer(url, number, answer, secrets.token_hex(8))
@@ -373,11 +379,9 @@ class BrowserView(UploadsView, NavigationView):
         lines.append(view)
         return "\n".join(lines)
 
-    @staticmethod
-    def _step_check(before: PreviousView | None, after: PreviousView) -> str:
+    def _step_check(self, before: PreviousView | None, after: PreviousView) -> str:
         """What the steps changed, fenced as page text (see ``maxd.browser.view.verify``)."""
-        earlier = None if before is None else page_state(before.url, before.body)
-        check = render_verification(earlier, page_state(after.url, after.body))
+        check = render_verification(*redacted_states(before, after, self._redact))
         return fence_untrusted(after.url, check, secrets.token_hex(8))
 
     async def _full_view(self, gate_saw_local: bool) -> str:
@@ -394,15 +398,18 @@ class BrowserView(UploadsView, NavigationView):
     ) -> str:
         """The notices, then the view, unless the page is withheld."""
         nonce = secrets.token_hex(8)
-        notes = render_notices(snapshot.url, self._session.notices(self._run_id), nonce)
+        notes = render_notices(
+            snapshot.url, self._session.notices(self._run_id), nonce, self._redact
+        )
         if refused := withheld(snapshot, gate_saw_local, self._session.engine_ports):
             self._forget()
             return notes + refused + "\n" + fence_untrusted(snapshot.url, "# not read", nonce)
-        rendered: RenderedView = render_view(snapshot, previous, nonce)
+        rendered = render_redacted(snapshot, previous, nonce, self._redact)
         self._remember(rendered, page_is_local(snapshot), token)
         self._remember_marks(snapshot)
         self._replay_refs = locator_index(snapshot.text) if self.track_replay else {}
         return notes + rendered.text
 
     def _notes(self, url: str) -> str:
-        return render_notices(url, self._session.notices(self._run_id), secrets.token_hex(8))
+        notices = self._session.notices(self._run_id)
+        return render_notices(url, notices, secrets.token_hex(8), self._redact)

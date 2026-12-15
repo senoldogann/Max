@@ -33,9 +33,9 @@ public struct NotificationReplyNotice: Equatable, Sendable {
     public func title(locale: Locale) -> String {
         switch reason {
         case .waiting:
-            String(localized: LocalizedStringResource("Your reply is waiting to send", locale: locale, bundle: .module))
+            String(localized: LocalizedStringResource("Your reply is waiting to send", table: "Push", locale: locale, bundle: .module))
         case .notSent:
-            String(localized: LocalizedStringResource("Your answer didn’t reach Max", locale: locale, bundle: .module))
+            String(localized: LocalizedStringResource("Your answer didn’t reach Max", table: "Push", locale: locale, bundle: .module))
         }
     }
 
@@ -45,14 +45,14 @@ public struct NotificationReplyNotice: Equatable, Sendable {
         case .waiting:
             return String(
                 localized: LocalizedStringResource(
-                    "Max will send it when the connection is back.", locale: locale, bundle: .module
+                    "Max will send it when the connection is back.", table: "Push", locale: locale, bundle: .module
                 )
             )
         case .notSent:
             let excerpt = Self.excerpt(of: reply.text)
             return String(
                 localized: LocalizedStringResource(
-                    "Max couldn’t send “\(excerpt)”. Open the chat to write it again.",
+                    "Max couldn’t send “\(excerpt)”. Open the chat to write it again.", table: "Push",
                     locale: locale, bundle: .module
                 )
             )

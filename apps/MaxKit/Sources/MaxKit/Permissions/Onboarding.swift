@@ -76,12 +76,12 @@ public func onboardingIsComplete(_ steps: [OnboardingStep]) -> Bool {
 /// The status line for the dictation model row.
 public func dictationModelStatusText(_ state: DictationModelState) -> String {
     switch state {
-    case .unknown: return String(localized: "Checking…", bundle: .module)
-    case .installed: return String(localized: "Installed", bundle: .module)
-    case .missing: return String(localized: "Not installed", bundle: .module)
-    case .downloading: return String(localized: "Downloading…", bundle: .module)
+    case .unknown: return String(localized: "Checking…", table: "Shared", bundle: .module)
+    case .installed: return String(localized: "Installed", table: "Permissions", bundle: .module)
+    case .missing: return String(localized: "Not installed", table: "Permissions", bundle: .module)
+    case .downloading: return String(localized: "Downloading…", table: "Permissions", bundle: .module)
     case .failed(let cause):
-        return String(localized: "Could not download. \(cause)", bundle: .module)
+        return String(localized: "Could not download. \(cause)", table: "Permissions", bundle: .module)
     }
 }
 

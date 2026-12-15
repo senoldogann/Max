@@ -32,8 +32,8 @@ final class MemoryDocumentTests: XCTestCase {
         XCTAssertEqual(memoryFirstLine(content: "\n  Plain words.  \nMore"), "Plain words.")
         XCTAssertEqual(memoryFirstLine(content: "## Notes\n"), "Notes")
         XCTAssertEqual(memoryFirstLine(content: "#hashtag\n"), "#hashtag")
-        XCTAssertEqual(memoryFirstLine(content: ""), String(localized: "This file is empty.", bundle: .module))
-        XCTAssertEqual(memoryFirstLine(content: "\n \n"), String(localized: "This file is empty.", bundle: .module))
+        XCTAssertEqual(memoryFirstLine(content: ""), String(localized: "This file is empty.", table: "Memory", bundle: .module))
+        XCTAssertEqual(memoryFirstLine(content: "\n \n"), String(localized: "This file is empty.", table: "Memory", bundle: .module))
     }
 
     func testFirstLineStripsMarkdownMarks() {
@@ -52,7 +52,7 @@ final class MemoryDocumentTests: XCTestCase {
     /// (The updated text pins its own English copy by passing en_US
     /// to production.)
     func testEmptyFileLineIsEnglishInEnglishLocale() {
-        XCTAssertEqual(englishString("This file is empty."), "This file is empty.")
+        XCTAssertEqual(englishString("This file is empty.", table: "Memory"), "This file is empty.")
     }
 
     func testUpdatedText() {
@@ -102,6 +102,6 @@ final class MemoryDocumentTests: XCTestCase {
 
 /// The catalog's English value for a key, so a test can pin the key's
 /// English copy without depending on the machine's locale.
-private func englishString(_ key: String.LocalizationValue) -> String {
-    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
+private func englishString(_ key: String.LocalizationValue, table: String) -> String {
+    String(localized: LocalizedStringResource(key, table: table, locale: Locale(identifier: "en_US"), bundle: .module))
 }
