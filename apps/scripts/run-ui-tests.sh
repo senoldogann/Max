@@ -40,9 +40,9 @@
 # The phase a cancelled job stopped in is the exception: its files are kept as
 # the run left them, without the token search or the size bound.
 #
-# Mac: chat, approvals 120/30, ideas, bubbles, permissions, pairing, offline,
-# live, recover, stopped. iOS: chat, approvals 120/30, ideas, bubbles,
-# permissions, recover.
+# Mac: chat, approvals 120/30, ideas, bubbles, attachments, permissions,
+# pairing, offline, live, recover, stopped. iOS: chat, approvals 120/30,
+# ideas, bubbles, attachments, permissions, recover.
 set -eu
 
 apps_dir=$(cd "$(dirname "$0")/.." && pwd)

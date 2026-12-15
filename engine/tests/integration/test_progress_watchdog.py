@@ -141,7 +141,7 @@ class _RepeatingProvider:
         registry = self.tool.registry()
         for _ in range(5):
             result = await registry.call(run, "fixture_click", {"ref": "e1"})
-            self.results.append(observed_result(run, "fixture_click", {"ref": "e1"}, result))
+            self.results.append(observed_result(run, "fixture_click", {"ref": "e1"}, result, False))
         yield TextDelta("done anyway")
         yield Done()
 
@@ -216,14 +216,14 @@ def test_the_mcp_endpoint_appends_the_verdict_and_refuses_after_stop(tmp_path: P
             async with (
                 _serve(listener, settings, mcp) as endpoint,
                 mcp_http_client(token) as http,
-                streamable_http_client(endpoint, http_client=http) as (read, write, _),
+                streamable_http_client(endpoint, http_client=http) as (read, write),
                 ClientSession(read, write) as session,
             ):
                 await session.initialize()
                 texts: list[str] = []
                 for _ in range(6):
                     result = await session.call_tool("fixture_click", {"ref": "e1"})
-                    assert result.isError
+                    assert result.is_error
                     texts.append(
                         "\n".join(
                             item.text

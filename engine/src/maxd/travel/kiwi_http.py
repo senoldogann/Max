@@ -18,23 +18,25 @@ from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from typing import Literal, cast, override
 
-import httpx
-from mcp import McpError
+import httpx2
+from mcp import MCPError
 from mcp.client.streamable_http import StreamableHTTPError
 
 #: The most bytes one Kiwi.com response body may carry.
 MAX_RESPONSE_BYTES: int = 2_000_000
 #: The MCP SDK's own code for a request that waited past its read timeout.
-MCP_REQUEST_TIMEOUT: int = int(httpx.codes.REQUEST_TIMEOUT)
+MCP_REQUEST_TIMEOUT: int = int(httpx2.codes.REQUEST_TIMEOUT)
+#: JSON-RPC's parse error, which mcp 2.x raises for a malformed answer body.
+MCP_PARSE_ERROR: int = -32700
 _TRANSPORT_ERRORS: tuple[type[BaseException], ...] = (
-    httpx.TransportError,
+    httpx2.TransportError,
     StreamableHTTPError,
 )
 
 type FailureKind = Literal["transport", "timeout", "refused", "http", "too_large", "unusable"]
 
 
-class AnswerTooLarge(httpx.RequestError):
+class AnswerTooLarge(httpx2.RequestError):
     """A Kiwi.com body over :data:`MAX_RESPONSE_BYTES`, or a compressed one."""
 
 
@@ -77,7 +79,7 @@ def classify_failure(error: BaseException) -> Failure:
             "kiwi_flight_search_too_large",
             {"limit_bytes": MAX_RESPONSE_BYTES},
         )
-    statuses = [leaf for leaf in leaves if isinstance(leaf, httpx.HTTPStatusError)]
+    statuses = [leaf for leaf in leaves if isinstance(leaf, httpx2.HTTPStatusError)]
     if statuses:
         return Failure(
             "http",
@@ -85,13 +87,20 @@ def classify_failure(error: BaseException) -> Failure:
             "kiwi_flight_search_http_refused",
             {"status": statuses[0].response.status_code},
         )
-    refusals = [leaf for leaf in leaves if isinstance(leaf, McpError)]
+    refusals = [leaf for leaf in leaves if isinstance(leaf, MCPError)]
     if any(refusal.error.code == MCP_REQUEST_TIMEOUT for refusal in refusals):
         return Failure(
             "timeout",
             "Kiwi.com did not answer the flight search in time.",
             "kiwi_flight_search_timed_out",
             {"code": MCP_REQUEST_TIMEOUT},
+        )
+    if any(refusal.error.code == MCP_PARSE_ERROR for refusal in refusals):
+        return Failure(
+            "unusable",
+            "Kiwi.com returned an unusable flight-search answer.",
+            "kiwi_flight_search_unusable",
+            {"code": MCP_PARSE_ERROR},
         )
     if refusals:
         return Failure(
@@ -115,20 +124,20 @@ def classify_failure(error: BaseException) -> Failure:
     )
 
 
-def _declared_too_large(response: httpx.Response) -> bool:
+def _declared_too_large(response: httpx2.Response) -> bool:
     declared = response.headers.get("content-length", "").strip()
     return declared.isdigit() and int(declared) > MAX_RESPONSE_BYTES
 
 
-def _compressed(response: httpx.Response) -> bool:
+def _compressed(response: httpx2.Response) -> bool:
     encoding = response.headers.get("content-encoding", "identity").strip().lower()
     return encoding not in {"", "identity"}
 
 
-class _CappedStream(httpx.AsyncByteStream):
+class _CappedStream(httpx2.AsyncByteStream):
     """A response stream that stops with :class:`AnswerTooLarge` past the cap."""
 
-    def __init__(self, inner: httpx.AsyncByteStream, request: httpx.Request) -> None:
+    def __init__(self, inner: httpx2.AsyncByteStream, request: httpx2.Request) -> None:
         self._inner = inner
         self._request = request
 
@@ -146,18 +155,25 @@ class _CappedStream(httpx.AsyncByteStream):
         await self._inner.aclose()
 
 
-class CappedTransport(httpx.AsyncBaseTransport):
+class CappedTransport(httpx2.AsyncBaseTransport):
     """An HTTP transport whose response bodies never exceed :data:`MAX_RESPONSE_BYTES`."""
 
-    def __init__(self, inner: httpx.AsyncBaseTransport) -> None:
+    def __init__(self, inner: httpx2.AsyncBaseTransport) -> None:
         self._inner = inner
 
     @override
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         response = await self._inner.handle_async_request(request)
         if _declared_too_large(response) or _compressed(response):
             await response.aclose()
             raise AnswerTooLarge("Kiwi.com response refused before reading", request=request)
+        if response.status_code >= 300:
+            # mcp 2.x folds non-2xx responses into a generic MCPError; keep the
+            # HTTP failure distinct so classify_failure reports its status.
+            await response.aclose()
+            raise httpx2.HTTPStatusError(
+                f"HTTP status {response.status_code}", request=request, response=response
+            )
         stream = _CappedStream(response.stream, request)  # pyright: ignore[reportArgumentType]
         if request.method != "POST":
             # The GET stream stays open for server notifications; cap it as it flows.
@@ -165,7 +181,7 @@ class CappedTransport(httpx.AsyncBaseTransport):
             return response
         body = b"".join([chunk async for chunk in stream])
         await stream.aclose()
-        return httpx.Response(
+        return httpx2.Response(
             response.status_code,
             headers=response.headers,
             content=body,
@@ -178,10 +194,10 @@ class CappedTransport(httpx.AsyncBaseTransport):
         await self._inner.aclose()
 
 
-def kiwi_http_client(timeout_seconds: float) -> httpx.AsyncClient:
+def kiwi_http_client(timeout_seconds: float) -> httpx2.AsyncClient:
     """The client for Kiwi.com: no redirects, no environment proxies, capped bodies."""
-    return httpx.AsyncClient(
-        transport=CappedTransport(httpx.AsyncHTTPTransport(trust_env=False)),
+    return httpx2.AsyncClient(
+        transport=CappedTransport(httpx2.AsyncHTTPTransport(trust_env=False)),
         timeout=timeout_seconds,
         follow_redirects=False,
         trust_env=False,

@@ -45,6 +45,7 @@ def test_valid_signature_starts_the_schedule_now(
         assert run.conversation_id == body["conversation_id"]
         assert run.approval_mode == "ask_risky"
         # The payload is untrusted: the hook run's chat is tainted.
+        assert run.conversation_id is not None
         taint = ConversationTaintStore(fixture.settings.database_path)
         assert taint.is_tainted(run.conversation_id)
         # No slot was consumed: the schedule's own timing is untouched.

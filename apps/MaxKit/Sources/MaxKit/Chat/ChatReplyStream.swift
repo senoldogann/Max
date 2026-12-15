@@ -6,8 +6,8 @@ import Foundation
 /// The collecting segment is hidden until it completes, so a text delta
 /// after the first changes nothing on screen. Holding those deltas here
 /// keeps the observed transcript still while a reply streams; the text
-/// joins the transcript when the segment completes (a tool call, an
-/// approval, the end of the run) or the stream stops.
+/// joins the transcript when the run or its stream ends. A tool call
+/// discards it because the model was not writing the final answer yet.
 public struct ChatPendingReply: Equatable, Sendable {
     /// The text not yet in the collecting message.
     var text: String
@@ -45,7 +45,11 @@ func streaming(
     switch event {
     case .textDelta(let text) where isCollectingReply(transcript):
         return holdingReplyText(text, in: transcript, pending: pending)
-    case .recoveryStep:
+    case .toolCall:
+        return ChatStreamStep(
+            transcript: applying(event, at: date, to: transcript, locale: locale), pending: .empty
+        )
+    case .recoveryStep, .approvalRequested, .secretRequested, .stepRefused:
         return ChatStreamStep(
             transcript: applying(event, at: date, to: transcript, locale: locale), pending: pending
         )
@@ -53,14 +57,33 @@ func streaming(
         // Token counts and the step account change nothing on screen
         // and complete no segment.
         return ChatStreamStep(transcript: transcript, pending: pending)
-    case .started, .textDelta, .toolCall, .approvalRequested, .approvalResolved,
-        .secretRequested, .secretResolved, .stepRefused, .done, .error:
+    case .started, .textDelta, .approvalResolved, .secretResolved, .done, .error:
         break
     }
     let flushed = publishingPendingReply(pending, in: transcript)
     return ChatStreamStep(
         transcript: applying(event, at: date, to: flushed, locale: locale), pending: .empty
     )
+}
+
+/// A tool starts a new candidate reply. Earlier deltas described work;
+/// the tool state and cards represent that work separately.
+func discardingProvisionalReply(in transcript: ChatTranscript) -> ChatTranscript {
+    var next = transcript
+    if let id = next.collectingReplyID {
+        next.messages.removeAll { $0.id == id }
+    }
+    next.collectingReplyID = nil
+    next.interruptedReplyID = nil
+    next.streamedTextLength = 0
+    return next
+}
+
+/// Cards must be visible while the candidate bubble is hidden and remain
+/// under the same message if that candidate is discarded.
+func lastVisibleMessageBeforeReply(in transcript: ChatTranscript) -> UUID? {
+    transcript.messages.prefix(replyInsertionIndex(transcript))
+        .last { $0.id != transcript.collectingReplyID }?.id
 }
 
 /// The transcript with the held-back text in its collecting message and

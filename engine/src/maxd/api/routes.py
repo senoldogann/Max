@@ -27,16 +27,19 @@ from maxd.api.hooks import delete_hook_secret_quietly, register_hooks
 from maxd.api.ideas import register_ideas
 from maxd.api.library import register_library
 from maxd.api.live import register_live_route
+from maxd.api.media import register_media
 from maxd.api.memory import register_memory
 from maxd.api.message_attachments import (
     attachment_limits,
 )
 from maxd.api.message_routes import register_literal_message_route, register_message_route
+from maxd.api.needs_you import register_needs_you
 from maxd.api.pairing import register_devices, register_exchange, register_local_pairing
 from maxd.api.parts import EngineParts
-from maxd.api.permissions import register_permissions
+from maxd.api.permissions import register_permission_request, register_permissions
 from maxd.api.policy import register_policy
 from maxd.api.privacy import register_privacy
+from maxd.api.providers import register_provider_models
 from maxd.api.reports import register_reports
 from maxd.api.responses import (
     ActiveRunOut,
@@ -56,6 +59,7 @@ from maxd.build import ENGINE_BUILD_FILE, read_engine_build
 from maxd.settings import Settings
 from maxd.store import RunStore
 from maxd.store.activity import ActivityStore
+from maxd.store.media import MediaStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_resume import provider_supports_resume
 from maxd.store.skills import SkillStore
@@ -74,6 +78,7 @@ from maxd.store.skills import SkillStore
 #: ``library``: ``GET /v1/library`` lists the files the owner sent and
 #: Max wrote; the apps' Library tab asks only when this name is listed
 #: (task 572).
+#: ``feed_generate``: feed prompt card and Generate button (task 659).
 VERSION_FEATURES: tuple[str, ...] = (
     "message_edit",
     "attachments",
@@ -82,11 +87,19 @@ VERSION_FEATURES: tuple[str, ...] = (
     "claude_model_choice",
     "live_remote_input",
     "scheduler_hold",
+    # ``card_media``: ``GET /v1/media/{media_id}`` serves a card's
+    # fetched picture; the app asks only when this name is listed.
+    "card_media",
     "data_export",
     "run_resume",
     "activity_run_steps",
     "run_artifacts",
+    "permission_request",
     "library",
+    #: ``provider_models``: ``GET /v1/providers/{provider_id}/models`` lists the
+    #: models and efforts the selected provider accepts (task 629).
+    "provider_models",
+    "feed_generate",
 )
 
 
@@ -97,6 +110,8 @@ def _register_run_stop_routes(
 
     @protected.get("/v1/runs/active")
     def list_active_runs() -> list[ActiveRunOut]:
+        # A background memory pass has no row here, as in Activity;
+        # stop-all still ends it. Keyed on kind, never on NULL.
         return [
             ActiveRunOut(
                 id=run.id,
@@ -106,6 +121,10 @@ def _register_run_stop_routes(
                 created_at=run.created_at,
             )
             for run in run_store.list_in_flight()
+            # Kind decides; the conversation check only narrows the
+            # response type (a background pass has none to name).
+            if run.kind not in ("memory_reflection", "memory_review")
+            and run.conversation_id is not None
         ]
 
     @protected.post("/v1/runs/stop")
@@ -178,6 +197,7 @@ def _conversations(w: RouteWiring) -> None:
         chat_deleted=w.parts.chat_deleted,
         resume_supported=w.resume_supported,
         pending_skills=w.skills.pending_references if w.skills is not None else None,
+        media_root=w.settings.media_dir,
         erase_gate=w.parts.launcher.erase_gate,
     )
 
@@ -192,7 +212,12 @@ def _live(w: RouteWiring) -> None:
     for surface in (w.app, w.tailnet):
         parts = w.parts
         register_live_route(
-            surface, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control
+            surface,
+            parts.sessions,
+            parts.live_hub,
+            parts.desktop,
+            parts.owner_control,
+            parts.launcher.is_active,
         )
 
 
@@ -282,13 +307,15 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     _schedules,
     _hooks,
     _activity,
-    lambda w: register_feed(w.protected, w.settings.database_path),
+    lambda w: register_feed(w.protected, w.parts.launcher),
     lambda w: register_library(w.protected, w.settings.database_path),
+    lambda w: register_needs_you(w.protected, w.settings.database_path),
     lambda w: register_ideas(
         w.protected, w.parts.ideas, w.parts.schedules, w.parts.schedules_changed
     ),
     lambda w: register_memory(w.protected, w.parts.files, w.parts.memory_writer),
     lambda w: register_permissions(w.protected),
+    lambda w: register_provider_models(w.protected),
     lambda w: register_policy(
         w.protected, PolicyStore(w.settings.database_path), w.parts.approval_broker
     ),
@@ -297,9 +324,13 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     lambda w: register_reports(w.protected, w.settings),
     lambda w: register_privacy(w.protected, w.settings, w.parts),
     lambda w: register_attachments(w.protected, w.parts.attachments),
+    lambda w: register_media(
+        w.protected, MediaStore(w.settings.database_path, w.settings.media_dir)
+    ),
     lambda w: register_devices(w.protected, w.parts.sessions, w.parts.pairing),
     _include_routers,
     lambda w: register_local_pairing(w.app.router, w.parts.pairing, w.settings.public_url),
+    lambda w: register_permission_request(w.app.router),
     lambda w: register_settings(w.app.router, w.settings, w.parts.run_store, w.restart),
     _local_claude_schedule,
     _exchange,
