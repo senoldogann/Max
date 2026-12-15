@@ -123,8 +123,9 @@ The chat is the home screen and the one the reference leads with.
   circle and a `…` menu (Copy link, Share), then the page dots. The left and right arrow keys page
   through the reply's cards; Escape closes. A sheet rather than the inspector: the inspector's
   segments stay about the run, and the detail belongs to one reply.
-- **Reply chip.** "Reply to this card" sits in each card's right-click menu and in the detail. The
-  chip sits above the composer pill in the column: thumbnail, "Replying to Max", the title and
+- **Reply chip.** "Reply" sits in a message's right-click menu and hover actions, ⌘R replies to the
+  most recent message, and "Reply to this card" sits in each card's menu and in the detail. The chip
+  sits above the composer pill in the column: who it answers, the snippet or the card's title and
   price, and an `x`; Escape clears it while it shows.
 - **In-app browser.** An `https` link in a reply or a card opens in a sheet over the window (at
   least 720 × 520 pt) instead of the default browser: a toolbar with back (`⌘[`), forward (`⌘]`),
@@ -134,10 +135,9 @@ The chat is the home screen and the one the reference leads with.
 - **Suggested replies** render as dashed-outline rounded boxes inside the assistant bubble
   (1 pt dashed `controlStroke`, radius 12), stacked full-width, when the engine offers them.
   Until the engine sends suggestions, nothing shows.
-- **Hover actions.** Hovering a message shows small icon buttons beside the bubble: copy,
-  reply (once replying exists), and `ellipsis` for the rest (speak, report a problem, delete
-  where supported). They appear on hover only, never shift the layout, and every action is
-  also in the right-click menu.
+- **Hover actions.** Hovering a message shows small icon buttons beside the bubble: reply, copy,
+  and `ellipsis` for the rest. They appear on hover only, never shift the layout, and every action
+  is also in the right-click menu.
 - **Composer.** A floating white pill at the bottom of the column, 64 pt tall, `surface` fill,
   hairline border, soft shadow: `plus` on the left (hidden until attachments work, per the
   unbuilt-parts rule), placeholder "Message", `mic` on the right; with text present, a filled

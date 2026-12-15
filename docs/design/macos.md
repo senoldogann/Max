@@ -17,8 +17,8 @@ Live view, Soul and Memory) at the right.
   Chat dress (step 2): bubbles at radius 18 with 16/12 padding and `macChatBody` text
   (16 pt, 1.45 line height; iOS keeps radius 22 and `body`), the composer a floating
   64 pt pill (`surface`, hairline, the pill shadow), hover actions beside a bubble
-  (`copy`, and `ellipsis` for the same items the right-click menu holds; reply joins
-  once replying exists), and date separators centered `caption` in the column.
+  (`reply`, `copy`, and `ellipsis` for the same items the right-click menu holds), and date
+  separators centered `caption` in the column.
 - **Rail:** 24 pt `textPrimary` glyphs, no labels, tooltips and accessibility labels with the
   destination names, ⌘1 to ⌘6 in rail order, ⌘K search, ⌘N new chat. The selected icon sits
   on a soft `surfaceMuted` circle (44 pt), never the accent. Search and the "Chats" pill open
