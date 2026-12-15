@@ -47,6 +47,7 @@ OUTWARD_TOOLS: frozenset[str] = frozenset(
         "goal_create",
         "goal_update_progress",
         "schedule_create",
+        "schedule_delete",
         "memory_write",
         "memory_append",
         "run_commands",
