@@ -19,13 +19,13 @@ extension LiveClientError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unauthorized:
-            return String(localized: "maxd rejected the device token", bundle: .module)
+            return String(localized: "maxd rejected the device token", table: "Live", bundle: .module)
         case .serverError(let message), .codedError(_, let message):
-            return String(localized: "maxd live view failed: \(message)", bundle: .module)
+            return String(localized: "maxd live view failed: \(message)", table: "Live", bundle: .module)
         case .closed(let code):
-            return String(localized: "the live view connection closed with code \(code)", bundle: .module)
+            return String(localized: "the live view connection closed with code \(code)", table: "Live", bundle: .module)
         case .invalidMessage(let message):
-            return String(localized: "maxd sent an unexpected live view message: \(message)", bundle: .module)
+            return String(localized: "maxd sent an unexpected live view message: \(message)", table: "Live", bundle: .module)
         }
     }
 }

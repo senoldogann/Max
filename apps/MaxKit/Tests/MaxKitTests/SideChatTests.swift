@@ -217,13 +217,13 @@ final class SideChatTests: XCTestCase {
 
     /// The fallback title's English copy, pinned in en_US.
     func testTheFallbackTitleIsEnglishInEnglishLocale() {
-        XCTAssertEqual(englishString("New chat"), "New chat")
-        XCTAssertEqual(englishString("Scheduled work"), "Scheduled work")
+        XCTAssertEqual(englishString("New chat", table: "Shared"), "New chat")
+        XCTAssertEqual(englishString("Scheduled work", table: "Shared"), "Scheduled work")
     }
 }
 
 /// The catalog's English value for a key, so a test can pin the key's
 /// English copy without depending on the machine's locale.
-private func englishString(_ key: String.LocalizationValue) -> String {
-    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
+private func englishString(_ key: String.LocalizationValue, table: String) -> String {
+    String(localized: LocalizedStringResource(key, table: table, locale: Locale(identifier: "en_US"), bundle: .module))
 }

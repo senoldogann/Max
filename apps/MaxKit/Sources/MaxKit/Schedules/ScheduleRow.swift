@@ -25,7 +25,7 @@ struct ScheduleRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(MaxPressedOpacityStyle())
-            .accessibilityHint(Text(localized("Opens the schedule to edit it")))
+            .accessibilityHint(Text(localized("Opens the schedule to edit it", table: "Schedules")))
             // VoiceOver reads the switch by when the schedule runs.
             Toggle(isOn: enabled) {
                 Text(verbatim: scheduleWhenText(schedule, calendar: .current, locale: .current))
@@ -35,6 +35,9 @@ struct ScheduleRow: View {
             menu
         }
         .padding(.vertical, MaxTheme.Spacing.listRowVertical)
+        .maxRowHover()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("schedule-row-\(schedule.id)")
     }
 
     private var words: some View {
@@ -50,7 +53,7 @@ struct ScheduleRow: View {
                 ScheduleHighTokenLabel()
             }
             if schedule.createdByMax {
-                MaxTheme.text(localized("Max created this"), style: .caption)
+                MaxTheme.text(localized("Max created this", table: "Schedules"), style: .caption)
                     .accessibilityIdentifier("schedule.createdByMax")
             }
             if let blockedLine = scheduleBlockedLine(schedule.blocked, locale: .current) {
@@ -76,14 +79,15 @@ struct ScheduleRow: View {
     private var menu: some View {
         Menu {
             Picker(selection: approvalMode) {
-                Text(localized("Ask before risky actions")).tag(ApprovalMode.askRisky)
-                Text(localized("Run without asking")).tag(ApprovalMode.fullAuto)
+                Text(localized("Ask before risky actions", table: "Schedules")).tag(ApprovalMode.askRisky)
+                Text(localized("Run without asking", table: "Schedules")).tag(ApprovalMode.fullAuto)
             } label: {
-                Text(localized("Risky actions"))
+                Text(localized("Risky actions", table: "Schedules"))
             }
             .pickerStyle(.inline)
             Divider()
-            Button(role: .destructive, action: onDelete) { Text("Delete", bundle: .module) }
+            Button(role: .destructive, action: onDelete) { Text("Delete", tableName: "Shared", bundle: .module) }
+                .accessibilityIdentifier("schedule-delete")
         } label: {
             MaxIcon.more.image
                 .renderingMode(.template)
@@ -103,11 +107,12 @@ struct ScheduleRow: View {
         // The 44 pt target reaches past the row's text column on the right.
         .padding(.trailing, -10)
         .accessibilityLabel(menuLabel)
+        .accessibilityIdentifier("schedule-options-\(schedule.id)")
     }
 
     /// "Options for Check the inbox", read for the ellipsis menu.
     private var menuLabel: Text {
-        Text(localized("Options for \(activityPromptTitle(schedule.prompt))"))
+        Text(localized("Options for \(activityPromptTitle(schedule.prompt))", table: "Shared"))
     }
 
     /// The menu's checkmarked choice; choosing the other mode asks the

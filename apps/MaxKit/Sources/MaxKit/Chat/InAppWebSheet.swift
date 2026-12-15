@@ -37,15 +37,15 @@
 
         private func toolbar(_ model: InAppWebModel) -> some View {
             HStack(spacing: 4) {
-                control(.arrowLeft, label: localized("Back"), id: "in-app-browser-back", enabled: model.canGoBack) {
+                control(.arrowLeft, label: localized("Back", table: "Chat"), id: "in-app-browser-back", enabled: model.canGoBack) {
                     model.webView.goBack()
                 }
                 .keyboardShortcut("[", modifiers: .command)
-                control(.arrowRight, label: localized("Forward"), id: "in-app-browser-forward", enabled: model.canGoForward) {
+                control(.arrowRight, label: localized("Forward", table: "Chat"), id: "in-app-browser-forward", enabled: model.canGoForward) {
                     model.webView.goForward()
                 }
                 .keyboardShortcut("]", modifiers: .command)
-                control(.refresh, label: localized("Reload"), id: "in-app-browser-reload", enabled: true) {
+                control(.refresh, label: localized("Reload", table: "Memory"), id: "in-app-browser-reload", enabled: true) {
                     model.webView.reload()
                 }
                 .keyboardShortcut("r", modifiers: .command)
@@ -56,12 +56,12 @@
                     .truncationMode(.middle)
                     .frame(maxWidth: .infinity)
                     .accessibilityIdentifier("in-app-browser-host")
-                Button(String(localized: "Open in browser", bundle: .module)) {
+                Button(String(localized: "Open in browser", table: "Chat", bundle: .module)) {
                     NSWorkspace.shared.open(model.currentURL ?? url)
                 }
                 .buttonStyle(MaxSecondaryCapsuleStyle())
                 .accessibilityIdentifier("in-app-browser-open-external")
-                control(.close, label: localized("Close"), id: "in-app-browser-close", enabled: true, action: onClose)
+                control(.close, label: localized("Close", table: "Shared"), id: "in-app-browser-close", enabled: true, action: onClose)
                     .keyboardShortcut("w", modifiers: .command)
             }
             .padding(.horizontal, 12)

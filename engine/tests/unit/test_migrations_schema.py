@@ -24,8 +24,8 @@ def test_fresh_database_matches_the_recorded_schema() -> None:
     with sqlite3.connect(":memory:") as connection:
         db.migrate(connection)
         version = connection.execute("PRAGMA user_version").fetchone()[0]
-        assert version == len(migrations.MIGRATIONS)
-        assert header == f"-- user_version {len(migrations.MIGRATIONS)}"
+        assert version == migrations.known_count()
+        assert header == f"-- user_version {migrations.known_count()}"
         assert body == schema_dump(connection)
 
 
@@ -44,7 +44,7 @@ def test_skills_upgrade_keeps_the_existing_scheduler_hold(
         )
         connection.commit()
         db.migrate(connection)
-        assert connection.execute("PRAGMA user_version").fetchone() == (len(shipped),)
+        assert connection.execute("PRAGMA user_version").fetchone() == (migrations.known_count(),)
         assert connection.execute(
             "SELECT paused, updated_at FROM scheduler_state WHERE id = 1"
         ).fetchone() == (1, "fixture")

@@ -6,30 +6,42 @@ from dataclasses import dataclass, field, replace
 from threading import Lock
 from urllib.parse import urlsplit
 
+from maxd.agent.progress import (
+    HistoryEntry,
+    ObservedCall,
+    ObservedResult,
+    Verdict,
+    history_entry,
+    observe,
+)
 from maxd.rich_items import MessageItem
 from maxd.schedules.models import ApprovalMode
 from maxd.step_refused import RefusalKey, StepRefused
 from maxd.tool_steps import ToolStepEvent, step_call_id
 from maxd.vault.redaction import redact_text
 
+#: How many finished calls the progress watchdog remembers. Every pattern
+#: it judges is a suffix far shorter than this; the cap only bounds memory.
+_HISTORY_LIMIT = 64
+
 
 @dataclass
 class RunActivity:
     """What a run has done so far, shared by every tool call it makes.
 
-    Two facts live here, and both need a lock: the cards a typed tool
-    presented (written once, at the end of the run, with the reply) and how
-    many tool calls are running at this moment. MCP calls for one run arrive
-    on separate requests, so "another tool call is in flight" is a count, not
-    a flag. Counting is what the drawn-too-early rule reads: a card presented
-    in the same model step as another tool call is refused, because its
-    results are not back yet.
+    The facts here need a lock: the cards a typed tool presented (written
+    once, at the end of the run, with the reply), how many tool calls are
+    running at this moment, and the finished calls the progress watchdog
+    judges. MCP calls for one run arrive on separate requests, so "another
+    tool call is in flight" is a count, not a flag. Counting is what the
+    drawn-too-early rule reads: a card presented in the same model step as
+    another tool call is refused, because its results are not back yet.
 
-    A third fact joins them: the secrets a run filled (task 310). The run
-    keeps each filled value in memory for redaction — it does not "drop it"
-    — so every model-bound string for the rest of the run has the value
-    stripped out of it. The values never leave this object except into the
-    page they were filled in. The hosts those fills landed on join them
+    The secrets a run filled live here too (task 310). The run keeps each
+    filled value in memory for redaction — it does not "drop it" — so every
+    model-bound string for the rest of the run has the value stripped out
+    of it. The values never leave this object except into the page they
+    were filled in. The hosts those fills landed on join them
     (task 359): a screenshot on a filled host is refused for the rest of
     the run, because the page may show the filled value.
     """
@@ -69,6 +81,8 @@ class RunActivity:
     #: Set when the run's stream has ended: it names no further call.
     _stream_closed: bool = False
     _in_flight: int = 0
+    _history: list[HistoryEntry] = field(default_factory=list)
+    _stop_reason: str | None = None
     _turn_ended: bool = False
     _lock: Lock = field(default_factory=Lock)
     #: repr=False: printing a RunContext or its activity (a pytest
@@ -88,6 +102,11 @@ class RunActivity:
     def end(self) -> None:
         with self._lock:
             self._in_flight = max(0, self._in_flight - 1)
+
+    def tool_working(self) -> bool:
+        """Whether any tool call is running right now (the silence watch)."""
+        with self._lock:
+            return self._in_flight > 0
 
     def record_step(self, step: ToolStepEvent) -> None:
         """Persist one tool step, when the executor wired a sink.
@@ -210,6 +229,27 @@ class RunActivity:
         with self._lock:
             return tuple(self.presented)
 
+    def observe(self, call: ObservedCall, result: ObservedResult) -> Verdict:
+        """Judge one finished call and record it, atomically.
+
+        Parallel calls finish in completion order; judging and recording
+        under one lock keeps the history the order the verdicts saw. A stop
+        verdict sticks: ``stop_reason`` then ends the run and refuses every
+        later tool call.
+        """
+        with self._lock:
+            verdict = observe(tuple(self._history), call, result)
+            self._history.append(history_entry(call, result))
+            del self._history[:-_HISTORY_LIMIT]
+            if verdict.kind == "stop" and self._stop_reason is None:
+                self._stop_reason = verdict.text
+            return verdict
+
+    def stop_reason(self) -> str | None:
+        """Why the progress watchdog stopped this run, once it has."""
+        with self._lock:
+            return self._stop_reason
+
     def add_secret(self, value: str) -> None:
         """Remember a filled value so later model-bound strings redact it."""
         with self._lock:
@@ -287,8 +327,9 @@ class RunContext:
     #: The chat the run runs in, so schedule_create knows its calling
     #: chat and can home a one-off there (task 566).
     conversation_id: str
-    #: The run's ledger (cards presented, calls in flight). It is state, not
-    #: identity, so two contexts for the same run compare equal.
+    #: The run's ledger (cards presented, calls in flight, watchdog history).
+    #: It is state, not identity, so two contexts for the same run compare
+    #: equal.
     activity: RunActivity = field(default_factory=RunActivity, compare=False)
 
     #: Trusted runtime metadata, not part of the tool token identity.
