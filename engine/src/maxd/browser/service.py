@@ -13,6 +13,7 @@ from maxd.browser.driver.types import ElementRef
 from maxd.browser.view import BrowserView
 from maxd.erase_gate import EraseGate
 from maxd.live.handoff import OwnerControl
+from maxd.safari.desk import SafariDesk
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,9 @@ class BrowserService:
         #: live route and the run's tools share this service, and a run's end
         #: reaches it through ``close_run``.
         self.owner_control = OwnerControl()
+        #: Each run's tab in the owner's Safari (task 634). It lives here for
+        #: the same reason: a run's end forgets its tab through ``close_run``.
+        self.safari = SafariDesk()
         #: Shared with the run launcher; up while the owner's erase runs.
         self.erase_gate = EraseGate()
 
@@ -182,6 +186,7 @@ class BrowserService:
         time runs out, so the owner can finish what the run handed over.
         """
         self.owner_control.forget(run_id)
+        self.safari.forget(run_id)
         # A held tab stays open for the owner with no sign that Max drove it.
         await self._session.hide_cursor(run_id)
         if run_id in self._held and not self._closed:

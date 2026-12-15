@@ -82,6 +82,14 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # A vault fill types into a field on the page as browser_act does; its
     # target stays None, so neither the entry nor the field names a step.
     "fill_secret": "page_act",
+    # A made login types a password into a sign-up form; the password and
+    # the refs never name a step's target (task 634).
+    "browser_create_login": "page_act",
+    # The owner's own Safari opens, reads and acts like Chrome (task 634);
+    # the tab's address is the target, never the page's text.
+    "safari_open": "page_open",
+    "safari_read": "page_read",
+    "safari_act": "page_act",
     "web_fetch": "web_fetch",
     # Captions are a public web read through the same fetch; the step
     # names the video's site, never the video.
@@ -94,6 +102,11 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # Reminders have no read kind of their own; the list reads the same
     # Mac store the calendar does, so it shares the kind.
     "reminders_list": "calendar_read",
+    # Mail is an app Max reads and drafts in (task 612); the step names
+    # the app, never a query, an address or a subject.
+    "mail_search": "app_read",
+    "mail_read": "app_read",
+    "mail_draft": "app_act",
     # Messages is a Mac app: reading chats or a code reads it, a send acts
     # in it. No recipient, chat or code ever names a step (task 611).
     "messages_read": "app_read",
@@ -252,6 +265,8 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
             )
         case "memory_append" | "memory_edit":
             return "MEMORY.md"
+        case "mail_search" | "mail_read" | "mail_draft":
+            return "Mail"
         case _:
             return None
 

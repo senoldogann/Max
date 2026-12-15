@@ -21,22 +21,6 @@
         }
       }
     },
-    "Scheduled work: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scheduled work: %@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zamanlanmış iş: %@"
-          }
-        }
-      }
-    },
     "%@ will be deleted." : {
       "localizations" : {
         "en" : {
@@ -65,16 +49,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@. %@"
-          }
-        }
-      }
-    },
-    "About" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hakkında"
           }
         }
       }
@@ -439,6 +413,22 @@
         }
       }
     },
+    "Stopped: Max kept repeating the same step without getting further." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped: Max kept repeating the same step without getting further."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durduruldu: Max ilerlemeden aynı adımı tekrarlayıp durdu."
+          }
+        }
+      }
+    },
     "This scheduled run failed." : {
       "localizations" : {
         "en" : {
@@ -697,12 +687,22 @@
         }
       }
     },
-    "No approvals yet." : {
+    "No approvals yet" : {
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Henüz onay yok."
+            "value" : "Henüz onay yok"
+          }
+        }
+      }
+    },
+    "When Max asks before a risky step, your answer is kept here." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max riskli bir adımdan önce sorduğunda verdiğin cevap burada saklanır."
           }
         }
       }
@@ -2129,6 +2129,38 @@
         }
       }
     },
+    "Dictation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dikte"
+          }
+        }
+      }
+    },
+    "Loading languages" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading languages"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diller yükleniyor"
+          }
+        }
+      }
+    },
     "Allow camera access in Settings to scan the code on your Mac." : {
       "localizations" : {
         "en" : {
@@ -2161,34 +2193,28 @@
         }
       }
     },
-    "Dictation" : {
+    "Scheduled work: %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dictation"
+            "value" : "Scheduled work: %@"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dikte"
+            "value" : "Zamanlanmış iş: %@"
           }
         }
       }
     },
-    "Loading languages" : {
+    "About" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Loading languages"
-          }
-        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diller yükleniyor"
+            "value" : "Hakkında"
           }
         }
       }

@@ -77,19 +77,18 @@ public struct MessageBubble: View {
         self.hasHoverMenu = hoverActions?.menu != nil
     }
 
-    /// Whether the reply draws anything beside its text, and so keeps
-    /// separate children for VoiceOver: a card, an option and a
-    /// picture are each their own button.
+    /// Whether the reply draws anything beside its text, and so keeps separate
+    /// children for VoiceOver: a card, an option and a picture are each a button.
     private var hasItems: Bool {
         !message.cardLists.isEmpty || !message.questions.isEmpty
-            || !message.pictures.isEmpty
+            || !message.pictures.isEmpty || !message.mailCards.isEmpty
     }
 
-    /// Whether the bubble takes the whole lane width. Cards and
-    /// questions need it; a picture keeps its own width, so a reply
+    /// Whether the bubble takes the whole lane width. Cards, mail cards
+    /// and questions need it; a picture keeps its own width, so a reply
     /// that is only a picture hugs it instead of stretching.
     private var takesLaneWidth: Bool {
-        !message.cardLists.isEmpty || !message.questions.isEmpty
+        !message.cardLists.isEmpty || !message.questions.isEmpty || !message.mailCards.isEmpty
     }
 
     /// The reply's display parts; the owner's messages never split.
@@ -166,6 +165,10 @@ public struct MessageBubble: View {
     private func partBubble(_ part: String, index: Int) -> some View {
         let isLast = index == parts.count - 1
         return VStack(alignment: .leading, spacing: 10) {
+            // An owner reply draws its quote above its text (task 642).
+            if index == 0, let quote = message.replyQuote {
+                ReplyQuoteView(quote: quote, foreground: foregroundColor)
+            }
             if !part.isEmpty {
                 content(part)
             }
@@ -181,6 +184,7 @@ public struct MessageBubble: View {
                 ForEach(message.cardLists) { list in
                     CardsBlock(list)
                 }
+                ForEach(message.mailCards) { MailCardBlock($0) }
                 ForEach(message.questions) { question in
                     QuestionBlock(
                         question,
@@ -363,6 +367,11 @@ public struct MessageBubble: View {
     private var spokenText: String {
         if message.text.isEmpty {
             return ""
+        }
+        if message.role.isOwner, let quote = message.replyQuote {
+            return String(
+                localized: "You, replying to \(replyQuoteSpokenTitle(quote)): \(message.text)", bundle: .module
+            )
         }
         return message.role.isOwner
             ? String(localized: "You: \(message.text)", bundle: .module)
