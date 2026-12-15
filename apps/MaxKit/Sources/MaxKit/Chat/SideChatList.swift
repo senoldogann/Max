@@ -162,5 +162,5 @@ public final class SideChatList {
 /// What the owner reads when maxd refuses to delete a chat with a run in
 /// flight (409): stop it first.
 func workingChatDeleteRefusal() -> String {
-    String(localized: "This chat is still working. Stop it first, then delete it.", bundle: .module)
+    String(localized: "This chat is still working. Stop it first, then delete it.", table: "Chat", bundle: .module)
 }

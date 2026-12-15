@@ -197,7 +197,7 @@ public struct AppearanceSettingsScreen: View {
 }
 
 /// The hairline between the rows of one phone card, inset 16 pt from both
-/// edges as `docs/design.md` asks, so it never runs to the card's edge.
+/// edges as `docs/design/settings.md` asks, so it never runs to the card's edge.
 struct AppearanceDivider: View {
     @Environment(\.displayScale) private var displayScale
 

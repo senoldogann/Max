@@ -47,20 +47,20 @@ final class AppearanceChoiceTests: XCTestCase {
     func testTitles() {
         XCTAssertEqual(
             AppearanceChoice.allCases.map(\.title),
-            [String(localized: "System", bundle: .module), String(localized: "Light", bundle: .module), String(localized: "Dark", bundle: .module)]
+            [String(localized: "System", table: "Appearance", bundle: .module), String(localized: "Light", table: "Appearance", bundle: .module), String(localized: "Dark", table: "Appearance", bundle: .module)]
         )
     }
 
     /// The choices' English copy, pinned in en_US.
     func testTitlesAreEnglishInEnglishLocale() {
-        XCTAssertEqual(englishString("System"), "System")
-        XCTAssertEqual(englishString("Light"), "Light")
-        XCTAssertEqual(englishString("Dark"), "Dark")
+        XCTAssertEqual(englishString("System", table: "Appearance"), "System")
+        XCTAssertEqual(englishString("Light", table: "Appearance"), "Light")
+        XCTAssertEqual(englishString("Dark", table: "Appearance"), "Dark")
     }
 }
 
 /// The catalog's English value for a key, so a test can pin the key's
 /// English copy without depending on the machine's locale.
-private func englishString(_ key: String.LocalizationValue) -> String {
-    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
+private func englishString(_ key: String.LocalizationValue, table: String) -> String {
+    String(localized: LocalizedStringResource(key, table: table, locale: Locale(identifier: "en_US"), bundle: .module))
 }

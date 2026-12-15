@@ -31,9 +31,9 @@ public enum ComposerMicLook: Equatable, Sendable {
         /// What VoiceOver says while the phase runs.
         public var label: LocalizedStringResource {
             switch self {
-            case .starting: localized("Starting dictation…")
-            case .downloading: localized("Downloading the dictation model…")
-            case .finishing: localized("Finishing dictation…")
+            case .starting: localized("Starting dictation…", table: "Chat")
+            case .downloading: localized("Downloading the dictation model…", table: "Chat")
+            case .finishing: localized("Finishing dictation…", table: "Chat")
             }
         }
     }

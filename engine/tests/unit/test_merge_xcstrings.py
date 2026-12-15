@@ -66,6 +66,20 @@ def test_a_key_both_sides_changed_differently_is_a_conflict() -> None:
     assert merge.merge_catalogs(base, ours, theirs).conflicts == ("A",)
 
 
+def test_the_merge_is_canonical_even_when_one_side_is_not() -> None:
+    """Task 647: a merge result is sorted, so the per-feature tables stay canonical."""
+    base = _catalog({"A": _entry("a")})
+    ours = (
+        json.dumps({"strings": {"C": _entry("c"), "A": _entry("a")}, "version": "1.0"}, indent=4)
+        + "\n"
+    )
+    theirs = _catalog({"A": _entry("a"), "B": _entry("b")})
+    result = merge.merge_catalogs(base, ours, theirs)
+    assert result.conflicts == ()
+    assert list(json.loads(result.text)["strings"]) == ["A", "B", "C"]
+    assert result.text == merge.canonical_text(result.text)
+
+
 def test_identical_duplicates_collapse_and_differing_ones_refuse() -> None:
     text = '{\n  "strings" : {\n    "A" : {},\n    "A" : {}\n  }\n}\n'
     assert list(merge.parse_catalog(text)["strings"]) == ["A"]
@@ -90,7 +104,7 @@ def test_driver_writes_ours_and_reports_conflicts_by_exit_code(tmp_path: Path) -
     script = _SCRIPTS / "merge_xcstrings.py"
     run = [sys.executable, "-I", str(script), str(base), str(ours), str(theirs)]
     assert subprocess.run(run, check=False).returncode == 0
-    assert list(json.loads(ours.read_text(encoding="utf-8"))["strings"]) == ["A", "C", "B"]
+    assert list(json.loads(ours.read_text(encoding="utf-8"))["strings"]) == ["A", "B", "C"]
     theirs.write_text(_catalog({"A": _entry("x"), "C": _entry("c")}), encoding="utf-8")
     ours.write_text(_catalog({"A": _entry("y")}), encoding="utf-8")
     assert subprocess.run(run, check=False, capture_output=True).returncode == 1

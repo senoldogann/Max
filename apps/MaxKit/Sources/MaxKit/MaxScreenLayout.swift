@@ -8,12 +8,18 @@ import SwiftUI
 /// and under the floating tab bar, and pull to refresh.
 public struct MaxScreenScroll<Content: View>: View {
     private let refresh: @Sendable () async -> Void
+    /// The Mac column measure: the chat width by default, the wider page
+    /// column inside the Mac page frame.
+    private let columnWidth: CGFloat
     private let content: Content
 
     public init(
-        refresh: @escaping @Sendable () async -> Void, @ViewBuilder content: () -> Content
+        refresh: @escaping @Sendable () async -> Void,
+        columnWidth: CGFloat = MaxReadableColumn.width,
+        @ViewBuilder content: () -> Content
     ) {
         self.refresh = refresh
+        self.columnWidth = columnWidth
         self.content = content()
     }
 
@@ -25,7 +31,7 @@ public struct MaxScreenScroll<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
             .padding(.bottom, MaxTheme.Spacing.sectionGap)
-            .readableColumn()
+            .readableColumn(width: columnWidth)
         }
         .scrollIndicators(.hidden)
         .scrollEdgeEffectStyle(.soft, for: .vertical)

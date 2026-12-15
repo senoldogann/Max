@@ -79,7 +79,7 @@ def test_a_fill_is_refused_while_the_owner_has_control(tmp_path: Path) -> None:
         tools, browser, _, run_context, entry, _ = await setup_vault_tools(
             tmp_path, urls.resolver_rules, FullAutoGate()
         )
-        view = browser.view(run_context.run_id)
+        view = browser.view(run_context.run_id, str)
         try:
             first = await view.navigate(urls[0])
             ref = ref_for(first, "textbox", "Password")
@@ -108,7 +108,7 @@ def test_a_stop_after_the_gate_checks_refuses_at_the_last_check(tmp_path: Path) 
         tools, browser, _, run_context, entry, _ = await setup_vault_tools(
             tmp_path, urls.resolver_rules, _LiveDiesGate()
         )
-        view = browser.view(run_context.run_id)
+        view = browser.view(run_context.run_id, str)
         try:
             first = await view.navigate(urls[0])
             ref = ref_for(first, "textbox", "Password")
@@ -134,7 +134,7 @@ def test_the_owner_taking_control_during_the_snapshot_refuses_the_fill(
         tools, browser, _, run_context, entry, _ = await setup_vault_tools(
             tmp_path, urls.resolver_rules, FullAutoGate()
         )
-        view = browser.view(run_context.run_id)
+        view = browser.view(run_context.run_id, str)
         original = fill_secret_module.resolve_ref
 
         async def take_over_then_resolve(
@@ -177,7 +177,7 @@ def test_a_block_during_the_helper_read_refuses_the_fill(tmp_path: Path) -> None
             helper=helper,
             run_context=run_context,
         )
-        view = browser.view(run_context.run_id)
+        view = browser.view(run_context.run_id, str)
         try:
             first = await view.navigate(urls[0])
             ref = ref_for(first, "textbox", "Password")
@@ -208,7 +208,7 @@ def test_a_url_change_during_the_helper_read_refuses_as_changed(tmp_path: Path) 
         tools, browser, _, run_context, entry, _ = await setup_vault_tools(
             tmp_path, urls.resolver_rules, FullAutoGate(), helper=helper
         )
-        view = browser.view(run_context.run_id)
+        view = browser.view(run_context.run_id, str)
         try:
             first = await view.navigate(urls[0])
             ref = ref_for(first, "textbox", "Password")

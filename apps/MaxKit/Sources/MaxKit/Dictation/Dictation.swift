@@ -79,17 +79,17 @@ extension DictationError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .microphoneDenied:
-            return String(localized: "Max needs the microphone. Turn it on in System Settings → Privacy & Security → Microphone.", bundle: .module)
+            return String(localized: "Max needs the microphone. Turn it on in System Settings → Privacy & Security → Microphone.", table: "Dictation", bundle: .module)
         case .microphoneUnavailable:
-            return String(localized: "Max could not find a microphone on this device.", bundle: .module)
+            return String(localized: "Max could not find a microphone on this device.", table: "Dictation", bundle: .module)
         case .modelDownloadFailed(let cause):
-            return String(localized: "Max could not download the dictation model. Check the connection and try again. \(cause)", bundle: .module)
+            return String(localized: "Max could not download the dictation model. Check the connection and try again. \(cause)", table: "Dictation", bundle: .module)
         case .startFailed(let cause):
-            return String(localized: "Max could not start dictation. \(cause)", bundle: .module)
+            return String(localized: "Max could not start dictation. \(cause)", table: "Dictation", bundle: .module)
         case .stopFailed(let cause):
-            return String(localized: "Max could not finish dictation. \(cause)", bundle: .module)
+            return String(localized: "Max could not finish dictation. \(cause)", table: "Dictation", bundle: .module)
         case .noAudioFormat:
-            return String(localized: "Max could not find an audio format for this dictation model.", bundle: .module)
+            return String(localized: "Max could not find an audio format for this dictation model.", table: "Dictation", bundle: .module)
         }
     }
 }

@@ -54,7 +54,7 @@ final class MaxMacPairingUITests: XCTestCase {
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear; the chat is the landing screen"
         )
-        openSettings(in: app)
+        try openSettings(in: app)
         openPairingSheet(in: app)
         XCTAssertTrue(
             E2EHarness.element(ID.needsTailscale, in: app).waitForExistence(timeout: 10),
@@ -73,7 +73,7 @@ final class MaxMacPairingUITests: XCTestCase {
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear; the chat is the landing screen"
         )
-        openSettings(in: app)
+        try openSettings(in: app)
         openPairingSheet(in: app)
         XCTAssertTrue(
             E2EHarness.element(ID.needsTailscale, in: app).waitForExistence(timeout: 10),
@@ -156,7 +156,7 @@ final class MaxMacPairingUITests: XCTestCase {
         for (choice, message) in [
             ("light", "E2E light"), ("dark", "E2E dark"), ("system", "E2E system"),
         ] {
-            openSettings(in: app)
+            try openSettings(in: app)
             let segment = app.buttons[ID.appearanceMode(choice)].firstMatch
             XCTAssertTrue(
                 segment.waitForExistence(timeout: 10),
@@ -198,7 +198,7 @@ final class MaxMacPairingUITests: XCTestCase {
             "Turkish composer did not appear after relaunch"
         )
         XCTAssertEqual(turkishComposer.label, "Mesaj", "the composer is not named in Turkish")
-        E2EHarness.sendMessageAndAwaitReply(in: app)
+        try E2EHarness.sendMessageAndAwaitReply(in: app)
     }
 
     // MARK: - Phase guard and navigation
@@ -220,8 +220,8 @@ final class MaxMacPairingUITests: XCTestCase {
     /// so an earlier test that left it on Devices must not decide where this
     /// one starts.
     @MainActor
-    private func openSettings(in app: XCUIApplication) {
-        E2EHarness.openSettings(in: app)
+    private func openSettings(in app: XCUIApplication) throws {
+        try E2EHarness.openSettings(in: app)
         selectSettingsSection("appearance", in: app)
         XCTAssertTrue(
             app.descendants(matching: .any)["appearance-settings"].waitForExistence(timeout: 10),
