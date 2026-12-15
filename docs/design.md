@@ -160,8 +160,9 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   - Activity rows: `message-circle` (chat), `clock-3` (scheduled work), `circle-alert` (failed and
     interrupted runs). On the Mac, Activity is its own rail icon (`list`).
   - Feed rows: `clock`, tinted by status (green done, destructive failed, badge yellow interrupted).
-    Ideas rows follow Activity: `message-circle` in `textSecondary` for a chat idea, `clock-3` in `statusBlue` for a
-    schedule idea. "New ideas": `refresh-cw`. Goal row options: `ellipsis-vertical`.
+    Ideas rows follow Activity: every kind the engine names draws its own glyph, `message-circle` in
+    `textSecondary` for a chat idea and `clock-3` in `statusBlue` for a schedule idea; a kind this build does not
+    know draws `ellipsis` in `textSecondary`. "New ideas": `refresh-cw`. Goal row options: `ellipsis-vertical`.
   - Menu bar status: `circle-dot` (idle), `zap` (working), `bell` (needs you), `circle-alert` (not running).
     Menu rows: `app-window` (Open Max), `panel-right` (Show live view).
   - Settings: `plug` (connectors), `smartphone` (devices), `vibrate` (shake to report),
@@ -255,7 +256,9 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   space" with a `textSecondary` paragraph; CHANNELS, which shows nothing until a channel exists; SIDE CHATS, which
   lists the conversations other than the open one, newest activity first: a 20 pt `textSecondary` `message-circle`,
   then `display_title` (or "New chat") in `body` over a one-line `textSecondary` preview, each at least 52 pt tall,
-  its text starting at the 56 pt label inset; a row opens that chat and closes the drawer, a swipe left reveals
+  its text starting at the 56 pt label inset, then a fixed 16 pt trailing slot: a 12 pt `textSecondary` `clock-3`
+  for a schedule's home chat (VoiceOver reads the row as scheduled work), empty for every other row, so every
+  title is cut at the same place; a row opens that chat and closes the drawer, a swipe left reveals
   Delete, and a long press offers Rename (a new title, 1 to 120 characters, saved with `PATCH`) and Delete chat.
   Delete is a `destructive` capsule at the row's trailing end: the row keeps its leading edge and gives up to 88 pt
   to the action, so its one-line text is cut at the trailing end and never clipped at the left, and the capsule's
@@ -324,8 +327,9 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   edits it. Above the rows, a "Pause all schedules" row — clock glyph, `rowTitle`, a switch on the right
   with the same track as a row's own — holds every schedule at once; while it is on, a `caption` under the
   title says that no schedule will start and that tasks already running keep going, and the row is not
-  drawn at all while the engine does not list `scheduler_hold` in its version features. With none, a muted clock circle, one
-  sentence and a primary Create capsule. Creating and editing share one large sheet: a navigation bar with
+  drawn at all while the engine does not list `scheduler_hold` in its version features. With none, a muted clock circle and one
+  sentence. The one add control is a 44 pt plus (32 pt `surfaceMuted` circle, `textPrimary` glyph) at the
+  trailing end of the title row, or alone on that row where the host names the screen. Creating and editing share one large sheet: a navigation bar with
   Cancel and Create or Save and no title, then the centered `sheetTitle` heading the page (it wraps, never
   truncates, at every Dynamic Type size), then `groupedSurface` cards on `groupedBackground` — the prompt,
   focused on a new schedule, and when: every day, weekdays, weekly with day chips (chosen: `userBubble`
