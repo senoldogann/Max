@@ -14,21 +14,25 @@ public struct CardImageOut: Codable, Equatable, Hashable, Sendable {
 
 /// What a create-message body replies to (`docs/rich-replies.md`, "API").
 ///
-/// `item_id` names one `cards` entry by its id; nil when the reply targets
-/// the whole message. A nil field is left out of the JSON, never sent as
-/// null, so a reply to a message sends exactly `{"message_id": …}`.
+/// `item_id` names one `cards` entry; nil targets the whole message.
+/// `option_id` names the one card in it by its 1-based place, without
+/// which the engine refuses a reply to one card of a longer list
+/// (task 275, fixing #566). Nil fields are left out of the JSON.
 public struct ReplyToIn: Codable, Equatable, Hashable, Sendable {
     public var messageID: String
     public var itemID: String?
+    public var optionID: String?
 
-    public init(messageID: String, itemID: String?) {
+    public init(messageID: String, itemID: String?, optionID: String? = nil) {
         self.messageID = messageID
         self.itemID = itemID
+        self.optionID = optionID
     }
 
     enum CodingKeys: String, CodingKey {
         case messageID = "message_id"
         case itemID = "item_id"
+        case optionID = "option_id"
     }
 }
 

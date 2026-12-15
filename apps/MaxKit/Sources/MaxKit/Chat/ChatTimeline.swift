@@ -1,8 +1,8 @@
 import Foundation
 
 /// Every visible item has its own identity in the lazy chat stack.
-/// The reply segment still being collected has no row: it pops in whole
-/// once it completes, and the typing indicator stands in until then.
+/// A collecting reply has no row during a live run. It appears when the
+/// segment completes, or as an unfinished answer after a connection loss.
 enum ChatTimelineRow: Identifiable, Equatable {
     enum ID: Hashable {
         case message(UUID)
@@ -54,10 +54,10 @@ func chatTimelineRows(_ transcript: ChatTranscript) -> [ChatTimelineRow] {
     return rows
 }
 
-/// A reply shows only once its segment is complete; the owner's messages
-/// and finished replies always show.
+/// Live candidate text is provisional. If the connection drops, the
+/// current candidate stays readable but is still excluded from the cache.
 func isChatReplyVisible(_ message: ChatMessage, in transcript: ChatTranscript) -> Bool {
-    message.id != transcript.collectingReplyID
+    message.id != transcript.collectingReplyID || message.id == transcript.interruptedReplyID
 }
 
 /// The last item the owner can see, in the order the chat stack draws

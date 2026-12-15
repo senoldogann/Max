@@ -41,7 +41,9 @@ public struct ChatReplyTarget: Codable, Hashable, Sendable, Identifiable {
     public var reply: ReplyToIn
     public var quote: ChatReplyQuote
 
-    public var id: String { "\(reply.messageID):\(reply.itemID ?? "")" }
+    public var id: String {
+        "\(reply.messageID):\(reply.itemID ?? ""):\(reply.optionID ?? "")"
+    }
 
     public init(conversationID: String, reply: ReplyToIn, quote: ChatReplyQuote) {
         self.conversationID = conversationID
@@ -50,16 +52,44 @@ public struct ChatReplyTarget: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// The target a card sets: the reply's engine message id and the card
-/// entry's id (`item_id`), quoted with the card's own title, price and image.
+/// The target a card sets: message id, entry id (`item_id`) and the
+/// card's 1-based place (`option_id`), quoted with its title and price.
 func cardReplyTarget(for card: RichCard, in list: CardList, conversationID: String) -> ChatReplyTarget {
-    ChatReplyTarget(
+    return ChatReplyTarget(
         conversationID: conversationID,
-        reply: ReplyToIn(messageID: list.messageID, itemID: list.id),
+        reply: ReplyToIn(messageID: list.messageID, itemID: list.id, optionID: String(card.place)),
         quote: ChatReplyQuote(
             isOwnerAuthor: false, snippet: "", itemTitle: card.title,
             itemPrice: card.price.isEmpty ? nil : card.price,
             imageID: card.imageID, initial: card.initial
+        )
+    )
+}
+
+/// The chip's snippet: folded to one line, cut at 160 characters,
+/// the rule the engine resolves a stored quote with.
+func replySnippet(_ text: String) -> String {
+    let folded = text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    guard folded.count > 160 else { return folded }
+    return String(folded.prefix(159)) + "…"
+}
+
+/// The target a whole message sets (task 275): its engine id alone,
+/// quoted with its snippet, or its first card/question/mail subject
+/// when it has no text.
+func messageReplyTarget(for message: ChatMessage, conversationID: String) -> ChatReplyTarget {
+    let named = message.cardLists.first?.cards.first?.title
+        ?? message.questions.first?.question ?? message.mailCards.first?.subject
+        ?? (message.pictures.isEmpty
+            ? "" : String(localized: "Picture", table: "Chat", bundle: .module))
+    let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let snippet = replySnippet(text.isEmpty ? named : message.text)
+    return ChatReplyTarget(
+        conversationID: conversationID,
+        reply: ReplyToIn(messageID: engineMessageID(message.id), itemID: nil),
+        quote: ChatReplyQuote(
+            isOwnerAuthor: message.role.isOwner, snippet: snippet,
+            initial: snippet.first.map { String($0).uppercased() } ?? "?"
         )
     )
 }
