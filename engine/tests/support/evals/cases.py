@@ -8,7 +8,7 @@ from maxd.providers.base import ChatMessage
 from support.evals.tool_cases import ExpectedCall, ToolCase
 
 #: The tools the cases name that no registry serves yet, with the task that adds each.
-PLANNED_TOOLS: dict[str, str] = {"file_write": "task 322", "app_open": "task 323"}
+PLANNED_TOOLS: dict[str, str] = {"app_open": "task 323"}
 #: The CLI's own tools, as run events name them: served by no Max registry, but a
 #: case may still forbid one (the recall case forbids searching the web instead).
 BUILTIN_TOOLS: frozenset[str] = frozenset({"web_search"})
