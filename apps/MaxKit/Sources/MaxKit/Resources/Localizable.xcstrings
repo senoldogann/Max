@@ -281,6 +281,22 @@
         }
       }
     },
+    "Current chat" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Current chat"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geçerli sohbet"
+          }
+        }
+      }
+    },
     "Data controls" : {
       "localizations" : {
         "en" : {
@@ -431,6 +447,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Markdown metni"
+          }
+        }
+      }
+    },
+    "Max could not keep this share. Open Max, then try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max could not keep this share. Open Max, then try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu paylaşımı saklayamadı. Max’i açıp tekrar dene."
           }
         }
       }
@@ -707,6 +739,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Canlı izle"
+          }
+        }
+      }
+    },
+    "What should Max do with it?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What should Max do with it?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bununla ne yapsın?"
           }
         }
       }

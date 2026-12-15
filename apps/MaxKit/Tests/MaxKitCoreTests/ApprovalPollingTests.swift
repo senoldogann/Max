@@ -65,8 +65,8 @@ final class ApprovalPollingTests: XCTestCase {
 }
 
 /// The pure notification-category choice (review-424-r2, r3): a card
-/// with a command-kind row gets no Allow or Deny action, so a tap opens
-/// the card; missing details fail closed.
+/// with a command-kind row gets no Allow action, so the card is opened
+/// before allowing; missing details fail closed.
 final class ApprovalNotificationKindTests: XCTestCase {
 
     func testACommandRowOpensTheCardInsteadOfOfferingAllow() {
