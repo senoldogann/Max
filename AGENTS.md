@@ -129,14 +129,20 @@ mockup shows both platforms.
   After a Mac build, run `apps/scripts/install-smoke.sh /path/to/Max.app` to test the bundled uv and relocated
   engine without starting the owner's daemon or using a real provider. Before a release, also run
   `apps/scripts/upgrade-smoke.sh /path/to/OLD.app /path/to/OLD-checkout /path/to/NEW.app` from NEW's
-  checkout. OLD is built from a `stable-YYYYMMDD` tag's own checkout (normally the newest; a build installed on the
-  owner's Mac), OLD-checkout is that same checkout, clean and at the tag, and only `stable-20261211` and
-  later are supported as OLD. OLD is installed by its own installer code compiled from that checkout, seeded
+  checkout. OLD is built from a `stable-YYYYMMDD` tag's own checkout (normally the newest; a build
+  installed on the owner's Mac), OLD-checkout is that same checkout, clean and at the tag, and only
+  `stable-20261211` and later are supported as OLD.
+  OLD is installed by its own installer code compiled from that checkout, seeded
   with real-shaped data through its public API, upgraded by NEW's installer, and afterwards compared field by
   field: conversation and message rows, approvals, the permission policy, goals, ideas, schedules, devices,
   the values in `settings.json`, both memory files, and the problem report's stored row and screenshot file.
+  Before the real upgrade, a planted NEW that fails the health verdict is rolled back as the app does and the
+  OLD data afterwards is compared against the same seed, so a failed update is proven to lose nothing and the
+  good update still installs after it (task 394).
   What the smoke cannot cover prints as a `skip -` line instead of passing silently: attachments, push
-  tokens and `push_environment`, vault entries, runs and run events, policy challenges, and the derived
+  tokens and `push_environment`, vault entries, runs and run events, policy challenges, a policy change made
+  between the backup and a rollback (lost with the failed engine's writes when the database is restored, kept
+  when NEW adds no migration), and the derived
   fields it ignores by name (device `last_seen_at`/`current`, schedule `blocked`, env/default settings). It
   needs Internet access (the first install downloads the
   pinned Python and locked dependencies) and `swiftc` from Xcode. `UPGRADE_SMOKE_KEEP=1` keeps the scratch

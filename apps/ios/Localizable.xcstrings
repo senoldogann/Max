@@ -413,6 +413,22 @@
         }
       }
     },
+    "Stopped: Max kept repeating the same step without getting further." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped: Max kept repeating the same step without getting further."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durduruldu: Max ilerlemeden aynı adımı tekrarlayıp durdu."
+          }
+        }
+      }
+    },
     "This scheduled run failed." : {
       "localizations" : {
         "en" : {

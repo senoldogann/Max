@@ -44,9 +44,13 @@ class _FakeShell:
 
     def __init__(self) -> None:
         self.killed: list[str] = []
+        self.killed_all = 0
 
     async def kill_chat_jobs(self, conversation_id: str) -> None:
         self.killed.append(conversation_id)
+
+    async def kill_all_jobs(self) -> None:
+        self.killed_all += 1
 
 
 def _app(
