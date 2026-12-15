@@ -118,6 +118,8 @@ ROUTES: tuple[Route, ...] = (
     _route("schedule-delete", "DELETE", "/v1/schedules/{schedule_id}", "Void", "void"),
     _route("scheduler-hold", "GET", "/v1/schedules/hold", "SchedulerHold", "json"),
     _route("scheduler-hold-set", "PUT", "/v1/schedules/hold", "SchedulerHold", "json"),
+    _route("schedule-run", "POST", "/v1/schedules/{schedule_id}/run", "ScheduleRunStart", "json"),
+    _route("schedule-runs", "GET", "/v1/schedules/{schedule_id}/runs", "[ScheduleRun]", "json"),
     _route("privacy", "GET", "/v1/privacy", "PrivacySummary", "json"),
     _route("privacy-erase", "POST", "/v1/privacy/erase", "EraseReport", "json"),
     # A zip the app saves to a file and never decodes: only its status is recorded.
@@ -214,12 +216,6 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/feed/prompt"): "no MaxKit call site reads the feed prompt yet (task 659)",
     ("PUT", "/v1/feed/prompt"): "no MaxKit call site sets the feed prompt yet (task 659)",
     ("POST", "/v1/feed/generate"): "no MaxKit call site generates a feed post yet (task 659)",
-    ("POST", "/v1/schedules/{schedule_id}/run"): (
-        "no MaxKit call site runs a schedule now yet (task 541)"
-    ),
-    ("GET", "/v1/schedules/{schedule_id}/runs"): (
-        "no MaxKit call site reads a schedule's run history yet (task 541)"
-    ),
 }
 
 
@@ -450,6 +446,8 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("message-send", ".run_state", _RUN_STATES),
     _slot("message-edit", ".run_state", _RUN_STATES),
     _slot("message-regenerate", ".run_state", _RUN_STATES),
+    _slot("schedule-run", ".state", ("started", "queued")),
+    _slot("schedule-runs", "[].status", ("queued", "running", "done", "error")),
 )
 
 #: The run-event stream is not in the schema, so its enum fields are

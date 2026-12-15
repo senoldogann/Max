@@ -543,6 +543,9 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// The library listing: `GET /v1/library`, the files the owner sent
     /// and Max wrote, behind the Library tab (task 572).
     case library = "library"
+    /// A schedule's Run now and run history (task 541):
+    /// `POST /v1/schedules/{id}/run` and `GET /v1/schedules/{id}/runs`.
+    case scheduleRunNow = "schedule_run_now"
 }
 
 /// The engine health check.

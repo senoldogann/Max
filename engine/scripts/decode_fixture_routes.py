@@ -638,6 +638,30 @@ def capture_schedules(client: Client, capture: Capture) -> None:
     capture.synthesise_body(
         "scheduler-hold-set", {"paused": True, "updated_at": "2026-01-02T03:04:05Z"}
     )
+    # The created schedule is disabled, so a live Run now would refuse
+    # with 409; both answers are built here and the enum variants for
+    # `state` and `status` follow from ENUM_SLOTS in the capture.
+    capture.synthesise_body(
+        "schedule-run",
+        {
+            "run_id": "fixture-run",
+            "conversation_id": "fixture-chat",
+            "schedule_id": schedule_id,
+            "state": "started",
+        },
+        status=202,
+    )
+    capture.synthesise_body(
+        "schedule-runs",
+        [
+            {
+                "id": "fixture-run",
+                "status": "done",
+                "created_at": "2026-01-01T00:00:00+00:00",
+                "finished_at": "2026-01-01T00:01:00+00:00",
+            }
+        ],
+    )
 
 
 # One secret card as the routes answer it. The seeded engine has no

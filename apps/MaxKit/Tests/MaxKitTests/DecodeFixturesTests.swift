@@ -409,6 +409,8 @@ final class DecodeFixturesTests: XCTestCase {
         case "EngineSettingsSaved":
             _ = try decoder.decode(EngineSettingsSavedMirror.self, from: data)
         case "SchedulerHold": _ = try decoder.decode(SchedulerHoldMirror.self, from: data)
+        case "ScheduleRunStart": _ = try decoder.decode(ScheduleRunStart.self, from: data)
+        case "[ScheduleRun]": _ = try decoder.decode([ScheduleRun].self, from: data)
         case "PrivacySummary": _ = try decoder.decode(PrivacySummaryMirror.self, from: data)
         case "EraseReport": _ = try decoder.decode(EraseReportMirror.self, from: data)
         case "RunSteps": _ = try decoder.decode(RunStepsMirror.self, from: data)

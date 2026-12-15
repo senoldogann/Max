@@ -19,6 +19,7 @@ struct ScheduleEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft: ScheduleDraft
     @State private var saving = false
+    @State private var historySchedule: Schedule?
     @FocusState private var promptFocused: Bool
 
     init(
@@ -52,6 +53,7 @@ struct ScheduleEditorSheet: View {
                         .accessibilityAddTraits(.isHeader)
                     promptCard
                     ScheduleTimingCard(draft: $draft, timeZone: timeZone)
+                    runActions
                     openChatButton
                     notes
                 }
@@ -67,6 +69,9 @@ struct ScheduleEditorSheet: View {
         }
         .tint(MaxTheme.ColorToken.textPrimary.color)
         .presentationDetents([.large])
+        .sheet(item: $historySchedule) { schedule in
+            ScheduleRunHistorySheet(session: session, schedule: schedule)
+        }
         .interactiveDismissDisabled(saving)
         .onAppear {
             if schedule == nil { promptFocused = true }
@@ -140,6 +145,59 @@ struct ScheduleEditorSheet: View {
         }
     }
 
+    /// "Run now" and "See run history" for a stored schedule, on an engine
+    /// that lists `schedule_run_now` (task 541). Run now is off while the
+    /// schedule is paused, blocked or under a hold, because the engine
+    /// would refuse it with a 409; the history stays reachable for any
+    /// stored schedule. Both apps get the same controls from this sheet.
+    @ViewBuilder
+    private var runActions: some View {
+        if let schedule, session.engineHasScheduleRunNow {
+            VStack(spacing: 12) {
+                Button {
+                    Task { await session.runNow(schedule) }
+                } label: {
+                    HStack(spacing: 8) {
+                        if session.isRunningNow {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            MaxIcon.play.image
+                                .renderingMode(.template)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 18, height: 18)
+                                .accessibilityHidden(true)
+                        }
+                        Text(localized("Run now", table: "Schedules"))
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(MaxSecondaryCapsuleStyle())
+                .disabled(
+                    session.isRunningNow || !schedule.enabled || schedule.blocked != nil
+                        || session.holdPaused == true
+                )
+                .accessibilityIdentifier("schedule-run-now")
+                Button {
+                    historySchedule = schedule
+                } label: {
+                    HStack(spacing: 8) {
+                        MaxIcon.clockThree.image
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 18, height: 18)
+                            .accessibilityHidden(true)
+                        Text(localized("See run history", table: "Schedules"))
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(MaxSecondaryCapsuleStyle())
+                .accessibilityIdentifier("schedule-run-history")
+            }
+        }
+    }
+
     private var promptCard: some View {
         TextField(text: $draft.prompt, prompt: Text(localized("What should Max do?", table: "Schedules")), axis: .vertical) {
             Text(localized("What should Max do?", table: "Schedules"))
@@ -182,6 +240,15 @@ struct ScheduleEditorSheet: View {
             }
             if schedule == nil {
                 MaxTheme.text(localized("Scheduled work asks before risky actions.", table: "Schedules"), style: .caption)
+            }
+            if let notice = session.runNowNotice {
+                MaxTheme.verbatim(notice, style: .caption)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("schedule-run-now-notice")
+            }
+            if let failure = session.runNowFailure {
+                ScheduleSheetFailure(message: failure)
+                    .accessibilityIdentifier("schedule-run-now-failure")
             }
             if let failure = session.sheetFailure {
                 ScheduleSheetFailure(message: failure)

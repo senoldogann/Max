@@ -54,5 +54,13 @@
   {
     "route": "GET /v1/library",
     "capability": "library"
+  },
+  {
+    "route": "POST /v1/schedules/{schedule_id}/run",
+    "capability": "schedule_run_now"
+  },
+  {
+    "route": "GET /v1/schedules/{schedule_id}/runs",
+    "capability": "schedule_run_now"
   }
 ]
