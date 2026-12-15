@@ -15,6 +15,7 @@ from maxd.approvals.types import (
     resolution_of,
     title_key_of,
 )
+from maxd.files.arguments import stored_arguments
 from maxd.json_types import JsonObject, JsonValue
 from maxd.providers.base import (
     Done,
@@ -48,8 +49,9 @@ def _vault_fill_dict(event: VaultFill) -> JsonObject:
 
 def _tool_call_dict(call: ToolCall) -> JsonObject:
     data: JsonObject = {"type": "tool_call", "id": call.id, "name": call.name}
-    if call.arguments_json is not None:
-        data["arguments_json"] = call.arguments_json
+    stored = stored_arguments(call.name, call.arguments_json)
+    if stored is not None:
+        data["arguments_json"] = stored
     if call.agent:
         # A sub-agent's call (task 547); the main agent's calls keep
         # the shape they always had.

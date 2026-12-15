@@ -22,6 +22,7 @@ from maxd.approvals.card_rows import category_row as _category
 from maxd.approvals.card_rows import row as _row
 from maxd.approvals.card_rows import rows as _rows
 from maxd.approvals.card_rows import site_icon as _site_icon
+from maxd.approvals.file_card import file_rows, file_title
 from maxd.approvals.fill_card import fill_secret_card
 from maxd.approvals.message_card import message_presentation, messages_read_presentation
 from maxd.approvals.presentation_mail import mail_presentation
@@ -245,6 +246,16 @@ def _goal(
     )
 
 
+def _file(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
+    """A file tool's card: the path, elided so its name shows, and what a change writes."""
+    return ApprovalPresentation(
+        "generic",
+        ApprovalTitleArgs(control=file_title(target)),
+        "generic",
+        _rows(*file_rows(target), _category(category)),
+    )
+
+
 def _generic(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
     return ApprovalPresentation(
         "generic",
@@ -318,6 +329,8 @@ def approval_presentation(
             card = schedule_card(target)
             rows = (*card.rows, _category(category))
             return ApprovalPresentation(card.title_key, card.title_args, "goal", rows)
+        case "file_read" | "file_list" | "file_write" | "file_edit" | "file_trash" | "file_undo":
+            return _file(category, target)
         case "messages_send":
             return message_presentation(_category(category), target)
         case "messages_read" | "one_time_code":
