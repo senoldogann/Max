@@ -119,10 +119,37 @@ extension PushTests {
             "kind": "approval",
             "approval_id": "appr_123",
             "summary": "Pay the invoice",
+            "title_key": "browser_submit_form",
         ]
         XCTAssertEqual(
             pushKind(userInfo: payload),
-            .approval(id: "appr_123", summary: "Pay the invoice")
+            .approval(
+                id: "appr_123", summary: "Pay the invoice", titleKey: .browserSubmitForm
+            )
+        )
+    }
+
+    func testDecodesAStoredTextApprovalTitleKey() {
+        // Task 319 round 2: the title key rides the payload so the app
+        // can refuse an Allow for a stored-text approval even if the
+        // category said otherwise; an older engine sent none.
+        let payload: [String: Any] = [
+            "aps": ["category": "APPROVAL_OPEN"],
+            "kind": "approval",
+            "approval_id": "appr_124",
+            "summary": "Memory: memory_append",
+            "title_key": "memory_append",
+        ]
+        XCTAssertEqual(
+            pushKind(userInfo: payload),
+            .approval(id: "appr_124", summary: "Memory: memory_append", titleKey: .memoryAppend)
+        )
+        let older: [String: Any] = [
+            "kind": "approval", "approval_id": "appr_125", "summary": "Pay?",
+        ]
+        XCTAssertEqual(
+            pushKind(userInfo: older),
+            .approval(id: "appr_125", summary: "Pay?", titleKey: nil)
         )
     }
 
@@ -358,7 +385,7 @@ extension PushTests {
     /// old notice tapped after the owner updated drops nothing.
     func testTapDestinations() {
         XCTAssertEqual(
-            pushDestination(for: .approval(id: "a", summary: nil)), .approvals
+            pushDestination(for: .approval(id: "a", summary: nil, titleKey: nil)), .approvals
         )
         XCTAssertEqual(
             pushDestination(for: .approvalDecisionFailed(id: "a")), .approvals
@@ -501,7 +528,7 @@ extension PushTests {
     func testAnApprovalAlwaysBanners() {
         XCTAssertEqual(
             pushPresentation(
-                kind: .approval(id: "appr_1", summary: nil),
+                kind: .approval(id: "appr_1", summary: nil, titleKey: nil),
                 openConversationID: "c7"
             ),
             .banner

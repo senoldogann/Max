@@ -4,9 +4,10 @@ Without attachments the prompt is the transcript the CLI always got. With
 attachments, stdin carries one JSON ``user`` message whose content blocks are
 the files themselves: an image as a base64 image block, a PDF as a base64
 document block, a text file as fenced text (docs/composer-attachments.md,
-"Model input"). Each file sits inside a nonce fence, so its content can
-neither close the fence nor pass for instructions, and the transcript follows
-the files as the last text block.
+"Model input"). A video is the exception: Max cannot watch videos, so it is
+a fenced stub and its bytes are never a block (task 574). Each file sits
+inside a nonce fence, so its content can neither close the fence nor pass
+for instructions, and the transcript follows the files as the last text block.
 """
 
 import base64
@@ -76,7 +77,7 @@ def build_input(messages: Sequence[ChatMessage], nonce: str) -> CliInput:
     content: list[JsonValue] = []
     for index, (attachment, turn) in enumerate(files, start=1):
         content.append(_text_block(fence_open(attachment, index, len(files), turn, nonce)))
-        if attachment.data is None:
+        if attachment.kind == "video" or attachment.data is None:
             content.append(_text_block(stub_section(attachment, turn)))
         elif attachment.kind == "text":
             body = attachment.data.decode("utf-8-sig")

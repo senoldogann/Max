@@ -96,6 +96,16 @@ extension MaxClient {
         _ = try await send(request, path: path)
     }
 
+    /// A GET whose answer is bytes, not JSON: a card's picture. The
+    /// status is checked exactly as for a decoding call; what the
+    /// bytes are is the caller's to judge.
+    func performData(_ method: Method, path: String, accept: String) async throws -> Data {
+        var request = try authorizedRequest(method: method, path: path, query: [])
+        request.timeoutInterval = Self.readTimeout
+        request.setValue(accept, forHTTPHeaderField: "Accept")
+        return try await send(request, path: path)
+    }
+
     private func jsonRequest<B: Encodable>(
         method: Method, path: String, body: B
     ) throws -> URLRequest {
