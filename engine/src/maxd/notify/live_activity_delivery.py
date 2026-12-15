@@ -98,6 +98,36 @@ class LiveActivityDelivery:
             for device_id in devices:
                 await self._reconcile_device(device_id, starts.get(device_id), rows, desired)
 
+    async def end_row(
+        self, row: LiveActivityRow, state: LiveActivityState, dismissal_seconds: int
+    ) -> bool:
+        """End an activity row the planner does not own (task 617 layer 7).
+
+        Startup-sweep and late-token rows have no sent record; a live
+        sent record refuses, so reconcile stays the single ender there.
+        Backoff (with its one end bypass) and outcome handling are the
+        reconcile path's: ``sent``/``unregistered`` delete the row,
+        ``failed`` keeps it. Never raises.
+        """
+        decision = ActivityDecision(
+            "end",
+            row.run_id,
+            state,
+            priority=10,
+            dismissal_seconds=dismissal_seconds,
+            delete_row=True,
+        )
+        async with self._lock:
+            sent = self._sent.get(row.device_id)
+            if sent is not None and sent.run_id == row.run_id and not sent.ended:
+                return False
+            now = self._clock()
+            if self._backed_off(row.device_id, now, (decision,)):
+                return False
+            return await self._execute(
+                row.device_id, decision, None, {(row.device_id, row.run_id): row}, now, None
+            )
+
     async def _reconcile_device(
         self,
         device_id: int,
