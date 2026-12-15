@@ -28,7 +28,7 @@ from maxd.agent.prompt import (
     current_time_line,
     with_current_time,
 )
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
@@ -260,7 +260,13 @@ async def run_case(provider: Provider, case: ToolCase, scratch: Path) -> tuple[T
         listener.bind(("127.0.0.1", 0))
         url = f"http://127.0.0.1:{listener.getsockname()[1]}{MCP_PATH}"
         token = mcp.tokens.mint(
-            RunContext(f"eval-{case.id}", case.approval_mode, None, "fixture-chat")
+            RunContext(
+                f"eval-{case.id}",
+                case.approval_mode,
+                None,
+                "fixture-chat",
+                ConversationTaint(False),
+            )
         )
         connection = McpConnection(url, token)
         async with _served(listener, mcp), asyncio.timeout(CASE_TIMEOUT_SECONDS):
