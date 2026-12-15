@@ -121,7 +121,10 @@ class _BlockingWrites:
         self._original = StagedUpload.write
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(StagedUpload, "write", lambda upload, chunk: self._write(upload, chunk))
+        def write(upload: StagedUpload, chunk: bytes) -> None:
+            self._write(upload, chunk)
+
+        monkeypatch.setattr(StagedUpload, "write", write)
 
     def _write(self, upload: StagedUpload, chunk: bytes) -> None:
         self._original(upload, chunk)
