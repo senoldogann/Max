@@ -59,7 +59,7 @@ package func isSafeAttachmentID(_ id: String) -> Bool {
 
 /// The pictures one stored message carries, in the engine's order.
 package func chatPictures(from message: MessageOut) -> [ChatPicture] {
-    (message.attachments ?? []).compactMap { attachment in
+    message.attachments.compactMap { attachment in
         guard attachment.kind == .image, isSafeAttachmentID(attachment.id) else { return nil }
         return ChatPicture(
             id: attachment.id,

@@ -22,6 +22,9 @@ from maxd.agent.tool_effect import tool_effect
         "memory_recall",
         "calendar_events",
         "reminders_list",
+        # Task 626 review: the picture fetch is gate-checked and
+        # https-only, so present_items does not stop a scheduled
+        # run's one automatic retry (task 491).
         "present_items",
     ],
 )

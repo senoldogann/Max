@@ -7,6 +7,7 @@ the size rule; ``RunLauncher.close`` refuses new work, then calls this.
 import asyncio
 from dataclasses import dataclass
 
+from maxd.api.run_progress_stop import NoProgressStop
 from maxd.api.run_stop import RunStopper
 from maxd.api.run_tabs import RunTabCloser
 from maxd.api.run_watchdogs import RunWatchdogs
@@ -26,6 +27,7 @@ class LauncherWork:
     watchdogs: RunWatchdogs
     shutdown_cancelled: set[asyncio.Task[None]]
     stop_alls: set[asyncio.Task[list[str]]]
+    progress_stops: NoProgressStop
     push_tasks: set[asyncio.Task[None]]
     tabs: RunTabCloser
     keep_awake: KeepAwake
@@ -48,6 +50,8 @@ async def wind_down(work: LauncherWork) -> None:
     can end without ending its run task (the run had already
     finished, or the finalization failed), so the next pass takes
     that task: shutdown never returns with a run task still running.
+    A progress stop (task 370) is gathered the same way, chat push
+    included; one reported during the drains is gathered there too.
     A stop everything still running is gathered too, so its
     remaining stops finish before shutdown returns; its resume is
     paused while closing, so it starts nothing.
@@ -68,9 +72,17 @@ async def wind_down(work: LauncherWork) -> None:
             *watchdogs,
             *work.stopper.active(),
             *work.stop_alls,
+            *work.progress_stops.tasks,
             return_exceptions=True,
         )
-        if not work.stopper.active() and not work.run_tasks and not work.stop_alls:
+        # ``gather`` of only finished tasks completes eagerly (Python 3.13),
+        # so the await above never yields; a finished task's done callback,
+        # which drops it from the sets read below, would then never run and
+        # this loop would spin forever. Yield once per pass.
+        await asyncio.sleep(0)
+        if not (
+            work.stopper.active() or work.run_tasks or work.stop_alls or work.progress_stops.tasks
+        ):
             break
     # A crashed run's push is a queued delivery, not durable state, and
     # the notifier method returns before the network is touched, so
@@ -78,6 +90,10 @@ async def wind_down(work: LauncherWork) -> None:
     if work.push_tasks:
         await asyncio.gather(*work.push_tasks, return_exceptions=True)
     await work.tabs.drain()
+    while work.progress_stops.tasks:
+        await asyncio.gather(*tuple(work.progress_stops.tasks), return_exceptions=True)
+        await asyncio.sleep(0)  # Let done callbacks run; see the loop above.
+    work.progress_stops.closed = True
     # Done callbacks may not have run yet; release the assertion here
     # so engine shutdown never leaves it held. Their later run_ended
     # calls are ignored once keep-awake is closed.

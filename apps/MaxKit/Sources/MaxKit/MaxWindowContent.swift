@@ -28,6 +28,10 @@ import SwiftUI
 /// zero width, and the field sat at y 842). The ideal size (no width and no
 /// height) and the maximum size (infinite) still get what the content
 /// reports.
+///
+/// It takes one content view, the view the builder gives it (several views
+/// become one `TupleView`). It measures that view and places only that one;
+/// placing every subview would lay out views it never measured (task 382).
 public struct MaxWindowContent: Layout {
     /// The shortest the window may become.
     public let minHeight: CGFloat
@@ -60,8 +64,7 @@ public struct MaxWindowContent: Layout {
     public func placeSubviews(
         in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
     ) {
-        for content in subviews {
-            content.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
-        }
+        guard let content = subviews.first else { return }
+        content.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
