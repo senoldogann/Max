@@ -142,6 +142,17 @@ mac_bubbles() {
   unset TEST_RUNNER_MAX_E2E_BUBBLES
 }
 
+# The pictures phase: a fresh chat-fixture maxd, because the test
+# seeds a chat carrying a picture over the API and that consumes a
+# scripted turn (task 623).
+mac_pictures() {
+  TEST_RUNNER_MAX_E2E_PICTURES=1
+  export TEST_RUNNER_MAX_E2E_PICTURES
+  ui_test MaxMac 'platform=macOS' \
+    -only-testing:MaxMacUITests/MaxMacPictureUITests
+  unset TEST_RUNNER_MAX_E2E_PICTURES
+}
+
 # The permissions phase: the policy is engine state, so the
 # test needs a fresh maxd whose revision is 1; it tightens Send to Block
 # and reads the engine's own answer.
@@ -297,6 +308,15 @@ ios_bubbles() {
   unset TEST_RUNNER_MAX_E2E_BUBBLES
 }
 
+# The pictures phase on the Simulator, on its own fresh maxd.
+ios_pictures() {
+  TEST_RUNNER_MAX_E2E_PICTURES=1
+  export TEST_RUNNER_MAX_E2E_PICTURES
+  ui_test MaxIOS "$ios_destination" \
+    -only-testing:MaxIOSUITests/MaxIOSPictureUITests
+  unset TEST_RUNNER_MAX_E2E_PICTURES
+}
+
 # The permissions phase on the Simulator, on its own fresh maxd.
 ios_permissions() {
   TEST_RUNNER_MAX_E2E_PERMISSIONS=1
@@ -308,7 +328,7 @@ ios_permissions() {
 
 # The Mac phases, in order. Each one is recorded; none stops the others.
 # Every phase needs the Mac build, so a failed build leaves them not run.
-MAC_PHASE_COUNT=12
+MAC_PHASE_COUNT=13
 run_mac_phases() {
   chat="$apps_dir/uitests/fixtures/chat-reply.json"
   run_recorded_phase "$phase_results" "" mac-build build_mac
@@ -320,6 +340,8 @@ run_mac_phases() {
     run_phase "$apps_dir/uitests/fixtures/ideas.json" mac_ideas
   run_recorded_phase "$phase_results" "$blocker" mac-bubbles \
     run_phase "$apps_dir/uitests/fixtures/long-reply.json" mac_bubbles
+  run_recorded_phase "$phase_results" "$blocker" mac-pictures \
+    run_phase "$chat" mac_pictures
   run_recorded_phase "$phase_results" "$blocker" mac-permissions run_phase "$chat" mac_permissions
   run_recorded_phase "$phase_results" "$blocker" mac-pairing run_pairing mac_pairing
   run_recorded_phase "$phase_results" "$blocker" mac-offline run_phase "$chat" mac_offline
@@ -331,7 +353,7 @@ run_mac_phases() {
 # The iOS phases, in order. They need the iOS build and the booted
 # simulator. The boot is waited for here, not in a phase's subshell: only
 # the shell that started it can wait for it.
-IOS_PHASE_COUNT=9
+IOS_PHASE_COUNT=10
 run_ios_phases() {
   chat="$apps_dir/uitests/fixtures/chat-reply.json"
   run_recorded_phase "$phase_results" "" ios-build build_ios
@@ -351,6 +373,8 @@ run_ios_phases() {
     run_phase "$apps_dir/uitests/fixtures/ideas.json" ios_ideas
   run_recorded_phase "$phase_results" "$blocker" ios-bubbles \
     run_phase "$apps_dir/uitests/fixtures/long-reply.json" ios_bubbles
+  run_recorded_phase "$phase_results" "$blocker" ios-pictures \
+    run_phase "$chat" ios_pictures
   run_recorded_phase "$phase_results" "$blocker" ios-permissions run_phase "$chat" ios_permissions
   run_recorded_phase "$phase_results" "$blocker" ios-recover run_phase "$chat" ios_recover
 }

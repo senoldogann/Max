@@ -230,6 +230,13 @@ public struct MessageOut: Codable, Equatable, Sendable {
     public var itemsSchema: Int?
     public var items: [MessageItemOut]?
     public var skillProposal: SkillProposalReferenceOut?
+    /// The files the message carries: the owner's uploads, and the
+    /// pictures Max drew for a reply (task 623). Optional, because an
+    /// engine before attachments omits it and a chat cache written by
+    /// an older build has none; either way the message is its text.
+    /// The bytes are fetched only when the engine lists the
+    /// `attachments` version feature.
+    public var attachments: [MessageAttachmentOut]?
     /// `scheduled_event` on a scheduled run's user turn in its home chat
     /// (task 567), absent on every other message and from an older engine.
     /// An open field: a kind this build does not know decodes as
@@ -269,6 +276,7 @@ public struct MessageOut: Codable, Equatable, Sendable {
         case itemsSchema = "items_schema"
         case items
         case skillProposal = "skill_proposal"
+        case attachments
         case kind
         case replyTo = "reply_to"
     }
@@ -382,6 +390,11 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// Editing a sent message and asking for another answer: the
     /// `…/messages/{id}/edit` and `…/regenerate` routes.
     case messageEdit = "message_edit"
+    /// Stored message attachments: the `…/attachments/{id}` routes, and
+    /// the `attachments` rows a message carries, drawn pictures
+    /// included. The chat fetches a picture's bytes only when this
+    /// name is listed (task 623).
+    case attachments = "attachments"
     /// Polling `GET /v1/conversations/{id}/change` for messages posted from
     /// another device; absent from older engines, which the live-update
     /// poll then leaves alone.

@@ -28,6 +28,7 @@ extension ChatSession {
     public func shutDown() async {
         lifecycle = .shutDown
         stopWatching()
+        clearPictureCache()
         postTask?.cancel()
         await postTask?.value
         await cacheWrite?.value

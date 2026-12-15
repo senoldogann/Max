@@ -26,6 +26,7 @@ REPO = Path(__file__).parents[3]
 sys.path.insert(0, str(REPO / "engine" / "scripts"))
 from decode_fixture_routes import (  # noqa: E402
     Capture,
+    _capture_attachment,  # pyright: ignore[reportPrivateUsage]
     _capture_conversation_change,  # pyright: ignore[reportPrivateUsage]
     _capture_run_resume,  # pyright: ignore[reportPrivateUsage]
     _capture_secret_settings,  # pyright: ignore[reportPrivateUsage]
@@ -129,6 +130,35 @@ def test_a_server_error_still_fails_the_capture(
         _capture_conversation_change(client, capture, "conversation-1")
 
     assert capture.entries == []
+
+
+def test_the_attachment_read_is_captured_as_bytes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Task 623: MaxKit reads a picture's bytes, so the capture stores
+    one picture and records the read as a bytes fixture, not JSON."""
+    png = b"\x89PNG\r\n\x1a\nfixture"
+    seen: list[str] = []
+
+    def urlopen(request: urllib.request.Request, timeout: float | None = None) -> _Response:
+        seen.append(f"{request.get_method()} {request.full_url}")
+        assert "/v1/attachments/" in request.full_url
+        if request.get_method() == "PUT":
+            return _Response(201, b"{}")
+        return _Response(200, png)
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    client = Client("http://127.0.0.1:8770", "fixture-token", 3, {})
+    capture = Capture(tmp_path)
+
+    _capture_attachment(client, capture, "conversation-1")
+
+    assert [line.split(" ")[0] for line in seen] == ["PUT", "GET"]
+    entry = _entry(capture, "attachment-read")
+    assert entry["kind"] == "bytes"
+    assert entry["file"] == "attachment-read.bin"
+    assert entry["source"] == "live"
+    assert (tmp_path / "attachment-read.bin").read_bytes() == png
 
 
 def test_teach_fixtures_cover_every_response_without_opening_chrome(
