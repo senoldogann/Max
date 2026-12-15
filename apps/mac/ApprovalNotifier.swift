@@ -90,14 +90,19 @@ final class ApprovalNotifier: NSObject {
     /// Deny only, so the banner never offers to allow an action this
     /// build cannot describe.
     nonisolated static let denyOnlyCategoryID = "approval-waiting-deny-only"
-    /// The category with no actions, for a card with a Command row:
-    /// a tap opens the full card instead of offering Allow for a
-    /// command the banner cannot show whole (review-424-r2).
-    nonisolated static let openCategoryID = "approval-waiting-open"
+    /// Open and Deny only, no Allow: the card shows the whole stored
+    /// text the owner approves, the notification only its summary
+    /// (task 319 round 2), or a command the banner cannot show whole
+    /// (review-424-r2).
+    nonisolated static let openCategoryID = "approval-open"
     nonisolated static let failedCategoryID = "approval-decision-failed"
     static let allowActionID = "approval-allow"
+    static let openActionID = "approval-open-action"
     static let denyActionID = "approval-deny"
     nonisolated static let approvalIDKey = "approval_id"
+    /// The approval's title kind, carried so the Allow action can be
+    /// re-checked when it arrives (task 319 round 3).
+    nonisolated static let titleKeyKey = "title_key"
     /// What tapping a failure notice does: `update` re-runs the connect
     /// and version check, `approvals` opens the Approvals panel.
     nonisolated static let failureTapKey = "failure_tap"
@@ -135,9 +140,13 @@ final class ApprovalNotifier: NSObject {
             intentIdentifiers: [],
             options: []
         )
+        let open = UNNotificationAction(
+            identifier: Self.openActionID, title: String(localized: "Open"),
+            options: [.foreground]
+        )
         let openCategory = UNNotificationCategory(
             identifier: Self.openCategoryID,
-            actions: [],
+            actions: [open, deny],
             intentIdentifiers: [],
             options: []
         )
@@ -241,17 +250,24 @@ final class ApprovalNotifier: NSObject {
         // The localized question, never the engine's English debug summary.
         content.body = approvalListTitle(for: approval, locale: .current)
         content.sound = .default
-        // A Command row opens the full card (no actions); an approval
-        // that does not offer Allow gets Deny only; the rest get both.
-        // Open wins when both apply: the card it opens offers Deny only.
+        // A Command row, or a title kind whose summary does not name the
+        // whole action (task 319 round 2), opens the full card; an
+        // approval that does not offer Allow (a category this build cannot
+        // describe) gets Deny only; the rest get both. Open wins when both
+        // apply: the card it opens offers Deny only.
         content.categoryIdentifier =
             approvalNotificationKind(details: approval.details) == .openOnly
+                || !approvalNotificationOffersAllow(approval.titleKey)
             ? Self.openCategoryID
             : approvalOffersAllow(approval) ? Self.categoryID : Self.denyOnlyCategoryID
-        content.userInfo = [
+        var userInfo: [AnyHashable: Any] = [
             Self.approvalIDKey: approval.id,
             "summary": approvalListTitle(for: approval, locale: .current),
         ]
+        if let titleKey = approval.titleKey {
+            userInfo[Self.titleKeyKey] = titleKey.rawValue
+        }
+        content.userInfo = userInfo
         let request = UNNotificationRequest(
             identifier: "approval-\(approval.id)", content: content, trigger: nil
         )

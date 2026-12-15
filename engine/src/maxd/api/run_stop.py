@@ -39,14 +39,14 @@ class RunStopper:
         shutdown_cancelled: Callable[[asyncio.Task[None]], bool],
         close_tab: Callable[[str], None],
         advance: Callable[[str], None],
-        timed_out_schedule: Callable[[Run, Error], Awaitable[None]],
+        watchdog_ended_schedule: Callable[[Run, Error], Awaitable[None]],
     ) -> None:
         self._database_path = database_path
         self._run_task = run_task
         self._shutdown_cancelled = shutdown_cancelled
         self._close_tab = close_tab
         self._advance = advance
-        self._timed_out_schedule = timed_out_schedule
+        self._watchdog_ended_schedule = watchdog_ended_schedule
         self._finalizations: dict[str, asyncio.Task[StopOutcome]] = {}
 
     async def end(self, run_id: str, event: Error) -> StopOutcome:
@@ -107,12 +107,13 @@ class RunStopper:
         started = self._run_task(run_id) if task is None else None
         if started is not None:
             await self._cancel_and_wait(started)
-        if ended or task is not None or started is not None:
+        if (ended or task is not None or started is not None) and (run.conversation_id is not None):
+            # A reflection run has no chat queue to advance.
             self._advance(run.conversation_id)
         if not ended:
             return "finished"
-        if event.code == "timed_out" and run.schedule_id is not None:
-            await self._timed_out_schedule(run, event)
+        if event.code in ("timed_out", "no_progress") and run.schedule_id is not None:
+            await self._watchdog_ended_schedule(run, event)
         return "stopped"
 
     async def _cancel_and_wait(self, task: asyncio.Task[None]) -> None:
@@ -144,7 +145,7 @@ class RunStopper:
         finish: when the retry returns ``False`` after a failed first
         try, the run's terminal event decides, and this finalization's
         own event (code and message) means it ended the run, so the caller
-        still reports ``stopped`` and a timeout still feeds its streak.
+        still reports ``stopped`` and a watchdog end still feeds its streak.
         """
         try:
             return await asyncio.to_thread(run_store.try_end_run, run_id, event)

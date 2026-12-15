@@ -197,10 +197,18 @@ class AttachmentStore:
     def create(self, upload: PreparedAttachment, now: datetime) -> StoreResult:
         """Store the validated bytes and their row in one writer transaction.
 
-        The bytes are already synced under a temporary name, so the lock only
-        holds the lookup, the insert and the rename.
+        The bytes are already synced under a temporary name — written from
+        memory, or the staged file itself for a video — so the lock only
+        holds the lookup, the insert and the rename. The temporary is
+        unlinked afterwards whatever the outcome: after a rename that is
+        a no-op, and a conflict, a replay or a refusal leaves no copy.
         """
-        temporary = publish_bytes(self.root, upload.data)
+        if upload.data is not None:
+            temporary = publish_bytes(self.root, upload.data)
+        elif upload.staged_path is not None:
+            temporary = upload.staged_path
+        else:
+            raise ValueError("a prepared attachment carries no bytes")
         try:
             with self._writer() as db:
                 return self._create_locked(db, upload, now, temporary)
@@ -227,7 +235,7 @@ class AttachmentStore:
         # The chat may have been deleted while the body streamed.
         _require_conversation(db, upload.conversation_id)
         stored = _stored_bytes(db)
-        if stored + len(upload.data) > MAX_STORED_BYTES:
+        if stored + upload.byte_size > MAX_STORED_BYTES:
             raise AttachmentCapacity(stored, MAX_STORED_BYTES)
         db.execute(
             f"INSERT INTO attachments ({_FIELDS}) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -237,7 +245,7 @@ class AttachmentStore:
                 upload.kind,
                 upload.name,
                 upload.media_type,
-                len(upload.data),
+                upload.byte_size,
                 upload.raw_sha256,
                 upload.width,
                 upload.height,

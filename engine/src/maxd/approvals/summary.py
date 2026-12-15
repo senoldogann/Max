@@ -219,6 +219,7 @@ def approval_summary(category: ApprovalCategory, details: JsonObject) -> str:
         "send": "Send",
         "delete": "Delete",
         "system_settings": "System settings",
+        "run_commands": "Run commands",
     }[category]
     parts = [f"{title}: {quoted('action')}"]
     raw_command = details["command"]

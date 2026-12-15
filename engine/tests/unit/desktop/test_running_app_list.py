@@ -2,7 +2,7 @@
 
 import asyncio
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.desktop_apps import DesktopApps, app_rows
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.desktop.apps import AppInfo
@@ -35,5 +35,7 @@ def test_blocked_listing_carries_its_typed_refusal() -> None:
             return False
 
     tools = DesktopApps(_Blocked(), running=lambda: [])
-    result = asyncio.run(tools.list_apps(RunContext("run-1", "full_auto", None, "c"), {}))
+    result = asyncio.run(
+        tools.list_apps(RunContext("run-1", "full_auto", None, "c", ConversationTaint(False)), {})
+    )
     assert result.is_error and result.refusal == refusal
