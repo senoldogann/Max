@@ -25,6 +25,7 @@ from maxd.tool_steps import (
     ToolStepReason,
     approval_step,
 )
+from maxd.travel.kiwi import KIWI_HOST
 
 if TYPE_CHECKING:
     from maxd.agent.run_context import RunContext
@@ -39,6 +40,9 @@ _LOG = logging.getLogger(__name__)
 #: a SOUL.md write is a ``soul_write``, not a memory write.
 TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "web_search": "web_search",
+    # Kiwi.com's flight search is a public web read; the step names the
+    # endpoint's host, never the route, the dates or the party (task 616).
+    "flight_search": "web_search",
     # The CLI's sub-agent start (task 547), named by its parser; its step comes
     # from the stream (``stream_step``), since it never reaches the MCP server.
     "subagent": "subagent_start",
@@ -104,6 +108,7 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "goal_update_progress": "goal_write",
     "schedule_list": "schedule_read",
     "schedule_create": "schedule_write",
+    "schedule_delete": "schedule_write",
     # Cards and a question are part of the answer itself, so they record
     # no step, like the activity feed reads them as a reply. The secret
     # card is one of those cards, and its label, reason and site never
@@ -224,6 +229,9 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
     match tool:
         case "browser_navigate" | "web_fetch" | "watch_video":
             return host_target(arguments.get("url"))
+        case "flight_search":
+            # The one host the tool calls, from its fixed endpoint.
+            return KIWI_HOST
         case "browser_tabs" if arguments.get("action") == "open":
             return host_target(arguments.get("url"))
         case "desktop_look" | "desktop_search":
@@ -318,6 +326,9 @@ def _ask_target(tool: str, target: ToolTarget) -> str | None:
             return host_target(target.url)
         case "desktop_look" | "desktop_search":
             return app_target(target.app_bundle_id)
+        case "flight_search":
+            # The card names the fixed endpoint host alone (task 616).
+            return KIWI_HOST
         case "memory_write":
             return {"soul": "SOUL.md", "memory": "MEMORY.md"}.get(target.name or "")
         case _:

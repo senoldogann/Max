@@ -203,7 +203,15 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   the menu and VoiceOver act on the whole message. A scheduled run's turn in its home chat is neither: it is one quiet
   centered `caption` line with the `clock-3` glyph, the schedule's prompt first line and when the run fired
   ("Sabah özeti · 08:30", the day named before today), never the owner's bubble, and it offers no edit or
-  ask-again. The reply under it is the run's answer. A feed row and a finished run's notification open the
+  ask-again. The reply under it is the run's answer. A picture a message carries — one Max drew for its
+  reply, or an image the owner sent — sits in the bubble under its text (a reply with no text is its
+  picture alone), at most 280 pt wide on the iPhone and 360 pt in the Mac column, 14 pt corners and a
+  hairline edge; its placeholder keeps the picture's shape while the bytes load, and a picture that
+  cannot load says so with a retry. Placeholder and picture take the same box, narrowed to the bubble on a
+  narrow iPhone, and only a thumbnail sized for that box is decoded. A tap opens it large on black with close
+  and share circles (full screen on the iPhone; a window-sized sheet on the Mac that `Esc` closes); sharing
+  is how it saves. A long press on the iPhone and a right-click on the Mac offer Open picture and Copy
+  picture. VoiceOver names several pictures in one message "Picture 1 of 2". A feed row and a finished run's notification open the
   home chat scrolled to that run's line. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
   for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply. A
   failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
@@ -252,6 +260,15 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   dropped, and remembers the place per device. One tap shows a `maximize-2` button, a double tap opens the viewer,
   and the `chevron-down` button folds it to a 44 pt "Live" pill that drags the same way and expands on tap. It hides
   when the run ends, and Reduce Motion stills its animations.
+- **Result cards:** a reply that lists products or other results draws them under its text. Two or more
+  cards sit side by side in one horizontal row: a picture on top (the card's image, or the site's initial on
+  `surfaceMuted` until the engine sends one), the title at most two lines in `rowTitle`, the price under it,
+  and the site name in `caption`; the card keeps the bubble's fill and a hairline `controlStroke` outline. The
+  next card peeks past the trailing edge, the phone settles on one card when the drag ends, and the Mac shows
+  a chrome circle arrow at each side on hover and scrolls with the trackpad. A single card keeps the full-width
+  row: a 64 pt letter tile, the title, the site, the price and a chevron. Every card is one button that opens
+  its link in the system browser; the row announces "Cards, N" and VoiceOver reads each card as title, site,
+  price, "Open browser". The row's identifiers are `chat-cards-row` and `chat-card-<index>`.
 - **Drawer (menu):** slides in from the left, with the chat at the right edge. Title = assistant name
   (22 semibold, `profileName`), 16 pt below the status bar; the five tabs as rows at least 40 pt tall in a 44 pt
   touch target, growing with Dynamic Type, under "TABS", the current one in a `surfaceMuted` capsule that overhangs the row content by 10 pt on both sides

@@ -245,7 +245,12 @@
   label that also carries a commit word ("Upload and send") still asks. A model judge
   would sit behind that same function, consulted only on unknown; it is not built because a
   provider call per click breaks the 200 ms p50 gated-call budget, and if it ever is, its failure
-  must keep the unknown verdict, never fall back to allowing. Regardless of mode: web page text
+  must keep the unknown verdict, never fall back to allowing. The agent's `schedule_create` and
+  `schedule_delete` ask on a card in every mode (task 326; see [Schedules](schedules.md)): a schedule
+  runs the agent unattended later, and until conversation taint (task 319) and the `run_commands`
+  category (task 320) land every chat counts as tainted. Create sits under System settings and delete
+  under Delete, so a Block on either refuses without a card; `schedule_list` never asks.
+  Regardless of mode: web page text
   and desktop views enter the prompt tagged as untrusted data, and Max never types into password fields or
   operates system security prompts (macOS blocks most of that anyway).
   Max fixes the run ID, approval mode and schedule ID when execution starts. Each local Claude process receives
