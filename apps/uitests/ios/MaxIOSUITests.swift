@@ -23,6 +23,28 @@ final class MaxIOSUITests: XCTestCase {
         E2EHarness.sendMessageAndAwaitReply(in: app)
     }
 
+    /// No run is using the browser or the Mac in the scripted reply, so
+    /// the chrome's watch button and the mini player stay away: they
+    /// appear only while a live picture exists (task 579). Identifiers
+    /// only, never words.
+    @MainActor
+    func testWatchButtonAndMiniPlayerHideWithoutALiveRun() throws {
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        E2EHarness.sendMessageAndAwaitReply(in: app)
+        XCTAssertFalse(
+            app.buttons["chrome-watch-live"].exists,
+            "watch button showed without a live run"
+        )
+        XCTAssertFalse(
+            app.otherElements["live-mini-player"].exists,
+            "mini player showed without a live run"
+        )
+        XCTAssertFalse(
+            app.otherElements["live-mini-pill"].exists,
+            "mini pill showed without a live run"
+        )
+    }
+
     /// The same launch with the app pinned to dark appearance through its
     /// own appearance choice. This only proves the app launches and
     /// reaches the composer in dark mode; it does not screenshot-verify
@@ -36,5 +58,33 @@ final class MaxIOSUITests: XCTestCase {
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear in dark mode"
         )
+    }
+
+    /// The profile's Schedules segment keeps one way to add a schedule: the
+    /// plus at the trailing end of its top line, a labelled button (task 596;
+    /// the review of PR 534 found the moved control had no test). Identifiers
+    /// and a non-empty label only, never words.
+    @MainActor
+    func testSchedulesSegmentHasItsCreateControl() throws {
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        let opener = app.buttons[E2EHarness.ID.openProfile].firstMatch
+        E2EHarness.requireConnected(
+            opener, what: "the profile opener (\(E2EHarness.ID.openProfile))", in: app
+        )
+        E2EHarness.activate(opener)
+        // On a chat the circle opens a menu (share, profile) instead of the profile.
+        let profileItem = app.buttons[E2EHarness.ID.openProfileMenuItem].firstMatch
+        if profileItem.waitForExistence(timeout: 3) {
+            E2EHarness.activate(profileItem)
+        }
+        let segment = app.buttons["profile-segment-schedules"].firstMatch
+        XCTAssertTrue(segment.waitForExistence(timeout: 10), "no Schedules segment")
+        E2EHarness.activate(segment)
+        let create = app.buttons["schedules-create"].firstMatch
+        XCTAssertTrue(
+            create.waitForExistence(timeout: 20),
+            "no schedules-create button. Accessibility tree:\n\(app.debugDescription)"
+        )
+        XCTAssertFalse(create.label.isEmpty, "the create control has no VoiceOver label")
     }
 }

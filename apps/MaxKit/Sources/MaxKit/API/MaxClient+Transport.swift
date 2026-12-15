@@ -72,6 +72,16 @@ extension MaxClient {
         _ = try await send(request, path: path)
     }
 
+    /// A call whose answer is a file rather than JSON, such as the export
+    /// archive. The status is checked like any other call, and the bytes
+    /// are handed back as they arrived.
+    func download(path: String) async throws -> Data {
+        var request = try authorizedRequest(method: .get, path: path, query: [])
+        request.setValue("application/zip", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = Self.downloadTimeout
+        return try await send(request, path: path)
+    }
+
     /// A body-carrying call whose answer has no body to decode.
     func performVoid<B: Encodable>(
         _ method: Method, path: String, body: B

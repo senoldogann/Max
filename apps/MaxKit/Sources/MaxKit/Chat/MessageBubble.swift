@@ -22,6 +22,11 @@ public struct MessageBubble: View {
     /// The appearance store, when an app root injected one; previews and
     /// components without it draw the default look.
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
+    /// The pointer is over the bubble, or over its hover actions: either
+    /// keeps the actions shown, so crossing the gap to a button never
+    /// hides it under the pointer.
+    @State private var bubbleHovered = false
+    @State private var actionsHovered = false
 
     private let message: ChatMessage
     private let popsIn: Bool
@@ -40,6 +45,13 @@ public struct MessageBubble: View {
     /// A further part just showed during a live arrival, by index, so the
     /// screen can scroll its top into view.
     private let onPartRevealed: (Int) -> Void
+    /// The Mac hover actions; nil on iOS and for a message with no text.
+    private let hoverActions: MessageHoverActions?
+    /// Which hover buttons show, kept as plain values for `==`: the
+    /// closures in `hoverActions` are not Sendable, so the nonisolated
+    /// equality may not read them.
+    private let hasHoverActions: Bool
+    private let hasHoverMenu: Bool
 
     public init(
         _ message: ChatMessage,
@@ -49,7 +61,8 @@ public struct MessageBubble: View {
         pictureLoader: ChatPictureLoader? = nil,
         onChooseQuestion: @escaping (AskQuestion, QuestionOption) -> Void = { _, _ in },
         onPopped: @escaping () -> Void = {},
-        onPartRevealed: @escaping (Int) -> Void = { _ in }
+        onPartRevealed: @escaping (Int) -> Void = { _ in },
+        hoverActions: MessageHoverActions? = nil
     ) {
         self.message = message
         self.popsIn = popsIn
@@ -59,6 +72,9 @@ public struct MessageBubble: View {
         self.onChooseQuestion = onChooseQuestion
         self.onPopped = onPopped
         self.onPartRevealed = onPartRevealed
+        self.hoverActions = hoverActions
+        self.hasHoverActions = hoverActions != nil
+        self.hasHoverMenu = hoverActions?.menu != nil
     }
 
     /// Whether the reply draws anything beside its text, and so keeps
@@ -99,6 +115,12 @@ public struct MessageBubble: View {
                         .accessibilityLabel(Text(localized("Max is typing")))
                 }
             }
+            // Beside the bubble, over the column's empty side: an overlay,
+            // so showing them never shifts the layout.
+            .overlay(
+                alignment: message.role.isOwner ? .topLeading : .topTrailing
+            ) { hoverActionsView }
+            .onHover { bubbleHovered = $0 }
         }
         .scaleEffect(popsIn && !popped && !reduceMotion ? 0.85 : 1)
         .opacity(popsIn && !popped ? 0 : 1)
@@ -178,7 +200,7 @@ public struct MessageBubble: View {
         .padding(.vertical, 12)
         .background(
             backgroundColor,
-            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.bubble, style: .continuous)
+            in: RoundedRectangle(cornerRadius: bubbleRadius, style: .continuous)
         )
         // VoiceOver reads the parts as one message: the first part carries
         // the whole spoken text and the rest say nothing. The identifier
@@ -199,6 +221,7 @@ public struct MessageBubble: View {
             MarkdownBlocksView(
                 content: part,
                 lists: false,
+                textStyle: chatTextStyle,
                 foreground: foregroundColor,
                 codeForeground: nil,
                 linkColor: linkColor
@@ -207,6 +230,7 @@ public struct MessageBubble: View {
             MarkdownBlocksView(
                 content: part,
                 headingScale: .bubble,
+                textStyle: chatTextStyle,
                 foreground: foregroundColor,
                 // The code face marks inline code; textSecondary would miss
                 // 4.5:1 on the light assistant bubble.
@@ -214,6 +238,103 @@ public struct MessageBubble: View {
                 linkColor: linkColor
             )
         }
+    }
+
+    /// The Mac bubble radius is its own token; iOS keeps the shared one
+    /// (`docs/mac-design.md`, "Tokens"). The padding is the shared
+    /// 16 horizontal / 12 vertical on both.
+    private var bubbleRadius: CGFloat {
+        #if os(macOS)
+            MaxTheme.Radius.bubbleMac
+        #else
+            MaxTheme.Radius.bubble
+        #endif
+    }
+
+    /// The chat text style: `macChatBody` on the Mac, `body` on iOS.
+    private var chatTextStyle: MaxTheme.TextStyle {
+        #if os(macOS)
+            .macChatBody
+        #else
+            .body
+        #endif
+    }
+
+    /// The hover buttons beside the bubble, shown while the pointer is
+    /// over the bubble or the buttons themselves. They stay in the
+    /// accessibility tree while faded out, so VoiceOver reaches the same
+    /// actions the right-click menu holds.
+    @ViewBuilder
+    private var hoverActionsView: some View {
+        #if os(macOS)
+        if let hoverActions {
+            let shown = bubbleHovered || actionsHovered
+            HStack(spacing: 4) {
+                hoverButton(
+                    icon: .copy, label: localized("Copy text"),
+                    identifier: "chat-message-hover-copy", action: hoverActions.copy
+                )
+                if let menu = hoverActions.menu {
+                    Menu {
+                        menu()
+                    } label: {
+                        hoverButtonLabel(icon: .more)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityLabel(Text(localized("Message actions")))
+                    .accessibilityIdentifier("chat-message-hover-menu")
+                }
+            }
+            // The padding on the bubble's side bridges the gap, so the
+            // pointer stays inside this frame on its way to a button.
+            .padding(message.role.isOwner ? .trailing : .leading, 4)
+            .offset(x: hoverActionsOffset(hasMenu: hoverActions.menu != nil))
+            .opacity(shown ? 1 : 0)
+            .allowsHitTesting(shown)
+            .animation(
+                reduceMotion ? nil : .easeOut(duration: 0.15), value: shown
+            )
+            .onHover { actionsHovered = $0 }
+        }
+        #endif
+    }
+
+    /// How far the actions sit from the bubble's edge: their own width
+    /// (28 pt buttons, 4 pt apart, 4 pt of bridging padding), outward —
+    /// right of an assistant bubble, left of the owner's.
+    private func hoverActionsOffset(hasMenu: Bool) -> CGFloat {
+        let width: CGFloat = (hasMenu ? 60 : 28) + 4
+        return message.role.isOwner ? -width : width
+    }
+
+    private func hoverButton(
+        icon: MaxIcon, label: LocalizedStringResource, identifier: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            hoverButtonLabel(icon: icon)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(label))
+        .accessibilityIdentifier(identifier)
+    }
+
+    /// One hover button's drawing: a small `surface` circle with the
+    /// hairline and the floating pills' shadow, so it reads over the
+    /// transcript and over a bubble it overlaps on a narrow window.
+    private func hoverButtonLabel(icon: MaxIcon) -> some View {
+        icon.view(size: 16)
+            .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+            .frame(width: 28, height: 28)
+            .maxRaisedSurface(
+                Circle(), fill: .surface, border: .separator,
+                shadowOpacity: MaxTheme.Shadow.pillOpacity,
+                shadowRadius: MaxTheme.Shadow.pillRadius,
+                shadowY: MaxTheme.Shadow.pillY
+            )
+            .contentShape(Circle())
     }
 
     private var backgroundColor: Color {
@@ -257,12 +378,16 @@ extension MessageBubble: Equatable {
     /// message's id. The picture loader counts by its presence only:
     /// its arrival after the version check must redraw a placeholder
     /// into a loading picture, a new closure for the same engine
-    /// must not.
+    /// must not. Which hover buttons show is drawn, though: the
+    /// `ellipsis` comes and goes with the session (an owner message can
+    /// be revised only once its run ends), not with the message.
     public nonisolated static func == (lhs: MessageBubble, rhs: MessageBubble) -> Bool {
         lhs.message == rhs.message && lhs.popsIn == rhs.popsIn
             && lhs.partBudget == rhs.partBudget
             && lhs.numberedQuestionID == rhs.numberedQuestionID
             && (lhs.pictureLoader == nil) == (rhs.pictureLoader == nil)
+            && lhs.hasHoverActions == rhs.hasHoverActions
+            && lhs.hasHoverMenu == rhs.hasHoverMenu
     }
 }
 

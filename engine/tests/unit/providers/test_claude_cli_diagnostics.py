@@ -140,9 +140,13 @@ exit 3
     ("connection", "tools"),
     [
         # Search is Max's own web_search over MCP (task 351): no run is handed the
-        # CLI's WebSearch. A run with Max's tools gets ToolSearch alone, so its
+        # CLI's WebSearch. A chat or scheduled run may also start sub-agents (task 547).
+        (
+            McpConnection("http://127.0.0.1:8770/mcp", _TOKEN, sub_agents=True),
+            "ToolSearch,Agent",
+        ),
+        # A run with Max's tools and no sub-agents gets ToolSearch alone, so its
         # rarely used definitions stay deferred (task 343).
-        (McpConnection("http://127.0.0.1:8770/mcp", _TOKEN), "ToolSearch"),
         (McpConnection("http://127.0.0.1:8770/memory-mcp", _TOKEN), "ToolSearch"),
         (None, ""),
     ],
