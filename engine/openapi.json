@@ -2407,6 +2407,76 @@
         }
       }
     },
+    "/v1/privacy": {
+      "get": {
+        "summary": "Privacy Summary",
+        "operationId": "privacy_summary_v1_privacy_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacySummaryOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/privacy/export": {
+      "get": {
+        "summary": "Export Data",
+        "operationId": "export_data_v1_privacy_export_get",
+        "responses": {
+          "200": {
+            "description": "One zip archive of the owner's data.",
+            "content": {
+              "application/zip": {}
+            }
+          }
+        }
+      }
+    },
+    "/v1/privacy/erase": {
+      "post": {
+        "summary": "Erase Data",
+        "operationId": "erase_data_v1_privacy_erase_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EraseBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EraseOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/attachments/{attachment_id}": {
       "put": {
         "summary": "Put Attachment",
@@ -4406,6 +4476,68 @@
           "high"
         ]
       },
+      "EraseBody": {
+        "properties": {
+          "confirm": {
+            "type": "string",
+            "title": "Confirm"
+          },
+          "proof": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProofBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "confirm"
+        ],
+        "title": "EraseBody",
+        "description": "The typed confirmation, plus the proof a paired device must sign."
+      },
+      "EraseOut": {
+        "properties": {
+          "erased": {
+            "type": "boolean",
+            "title": "Erased"
+          },
+          "removed_rows": {
+            "type": "integer",
+            "title": "Removed Rows"
+          },
+          "removed_paths": {
+            "type": "integer",
+            "title": "Removed Paths"
+          },
+          "unpaired_devices": {
+            "type": "integer",
+            "title": "Unpaired Devices"
+          },
+          "failed_paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Failed Paths"
+          }
+        },
+        "type": "object",
+        "required": [
+          "erased",
+          "removed_rows",
+          "removed_paths",
+          "unpaired_devices",
+          "failed_paths"
+        ],
+        "title": "EraseOut",
+        "description": "What the erase removed; ``failed_paths`` are named to the owner."
+      },
       "ErrorEvent": {
         "properties": {
           "type": {
@@ -5541,6 +5673,45 @@
         ],
         "title": "PolicyPatchBody",
         "description": "One complete category choice; partial or extra fields are refused."
+      },
+      "PrivacySummaryOut": {
+        "properties": {
+          "conversations": {
+            "type": "integer",
+            "title": "Conversations"
+          },
+          "messages": {
+            "type": "integer",
+            "title": "Messages"
+          },
+          "goals": {
+            "type": "integer",
+            "title": "Goals"
+          },
+          "schedules": {
+            "type": "integer",
+            "title": "Schedules"
+          },
+          "paired_devices": {
+            "type": "integer",
+            "title": "Paired Devices"
+          },
+          "memory_bytes": {
+            "type": "integer",
+            "title": "Memory Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "conversations",
+          "messages",
+          "goals",
+          "schedules",
+          "paired_devices",
+          "memory_bytes"
+        ],
+        "title": "PrivacySummaryOut",
+        "description": "What Max keeps on this Mac, as counts and a size."
       },
       "ProofBody": {
         "properties": {
