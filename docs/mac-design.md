@@ -241,6 +241,28 @@ settings sections and destinations locally. `↑`/`↓` move, `Return` opens, `E
 the local matches exist, the palette searches chats only and says so in its footer; it does not
 show dead rows.
 
+## Quick Ask and the live viewer
+
+Quick Ask is the global-shortcut panel (560×168 pt) that floats over the owner's current app on
+every Space without activating Max. It wears the palette's dress: a `surface` panel at radius 24
+(`Radius.panel`) with a `separator` hairline and the window's own shadow. The header is the chat
+icon, "Quick ask" and the shortcut that opened it; the field reads at `macChatBody`, the size of
+the composer it feeds, and `⌘Return` sends while `Esc` (or a click outside) closes it and returns
+focus to the app underneath. Cancel and Ask are the 28 pt Mac capsules, Ask in the theme accent.
+Sending brings the main window forward with the reply; the shortcut itself is set in
+Settings → Quick ask.
+
+The live viewer has two dresses, by surface. In its own window (the inspector's "Expand" or a
+double click on the picture) it is the near-white sheet dress on `background`: the "Live view"
+title, the Browser / Desktop choice, the picture and its caption and controls, sharing the
+inspector's streams so closing it stops nothing behind it. The window hides its title bar, so the
+in-content title is the only one and the traffic lights float over the background; before the
+inspector hands it a stream it shows the shared empty state (`MaxStateView`, `monitor` icon)
+instead of a plain line. The full-screen viewer, opened from a picture's expand control, is the
+black dress the iPhone shares: the picture on black between scrimmed title and footer bars (name
+and close above, age and zoom readout below), pinch, drag and double-click to zoom — and on the
+Mac also `⌘+` / `⌘-` to step the magnification about the center and `⌘0` to return to fit.
+
 ## Settings
 
 Settings becomes a centered modal card over the dimmed app (~940×700 pt, radius 28, `surface`),
