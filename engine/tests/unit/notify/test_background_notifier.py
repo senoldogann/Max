@@ -11,6 +11,7 @@ from maxd.secret_requests.types import SecretRequest
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, Run
 from maxd.store.goals import ScheduleStore
+from maxd.store.push_preferences import PushPreferenceStore
 from support.push_fixture import APPROVAL_SECONDS, DEVICE_A, RecordingSender, Sent
 
 
@@ -23,7 +24,12 @@ def _notifier(tmp_path: Path) -> tuple[PushNotifier, RecordingSender]:
     devices.set_push_token(phone, DEVICE_A, "sandbox")
     sender = RecordingSender("sent")
     notifier = PushNotifier(
-        sender, devices, ScheduleStore(settings.database_path), APPROVAL_SECONDS, RunWatchers()
+        sender,
+        devices,
+        ScheduleStore(settings.database_path),
+        APPROVAL_SECONDS,
+        RunWatchers(),
+        PushPreferenceStore(settings.database_path),
     )
     return notifier, sender
 
