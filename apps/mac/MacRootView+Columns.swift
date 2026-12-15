@@ -177,7 +177,8 @@ extension MacRootView {
                 onClose: { showInspector = false },
                 onOpenApproval: openApprovalFromActivity,
                 onOpenConversation: { openSideChat($0) },
-                onOpenSchedules: { selection = .schedules }
+                onOpenSchedules: { selection = .schedules },
+                viewerState: liveViewerState
             )
             .frame(width: width)
             .frame(maxHeight: .infinity)

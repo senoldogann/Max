@@ -23,6 +23,28 @@ final class MaxIOSUITests: XCTestCase {
         E2EHarness.sendMessageAndAwaitReply(in: app)
     }
 
+    /// No run is using the browser or the Mac in the scripted reply, so
+    /// the chrome's watch button and the mini player stay away: they
+    /// appear only while a live picture exists (task 579). Identifiers
+    /// only, never words.
+    @MainActor
+    func testWatchButtonAndMiniPlayerHideWithoutALiveRun() throws {
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        E2EHarness.sendMessageAndAwaitReply(in: app)
+        XCTAssertFalse(
+            app.buttons["chrome-watch-live"].exists,
+            "watch button showed without a live run"
+        )
+        XCTAssertFalse(
+            app.otherElements["live-mini-player"].exists,
+            "mini player showed without a live run"
+        )
+        XCTAssertFalse(
+            app.otherElements["live-mini-pill"].exists,
+            "mini pill showed without a live run"
+        )
+    }
+
     /// The same launch with the app pinned to dark appearance through its
     /// own appearance choice. This only proves the app launches and
     /// reaches the composer in dark mode; it does not screenshot-verify
