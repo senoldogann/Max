@@ -28,6 +28,31 @@ def testorigin_refusal_rejects_plain_http() -> None:
     assert origin_refusal("http://bank.example/", "bank.example") == "not_https"
 
 
+def testorigin_refusal_folds_the_page_host_like_a_browser() -> None:
+    """review-553 finding 1: the fill gate compared the page's IDNA 2003
+    host with the saved entry's host, so a browser-folded spelling of the
+    same site was refused as another site."""
+    assert origin_refusal("https://127.0.0.1\u3164/", "127.0.0.1") is None
+    assert (
+        origin_refusal(
+            "https://foo.\U0001f13b\U0001f13e\U0001f132\U0001f130\U0001f13b/", "foo.local"
+        )
+        is None
+    )
+    assert (
+        origin_refusal(
+            "https://\U0001d7cf\U0001d7ce\U0001d7d1.\U0001d7ce.\U0001d7ce.\U0001d7cf/", "103.0.0.1"
+        )
+        is None
+    )
+
+
+def testorigin_refusal_keeps_sharp_s_and_ss_apart() -> None:
+    """A browser opens straße.de as its own IDN, not as strasse.de."""
+    assert origin_refusal("https://straße.de/", "strasse.de") == "host_mismatch"
+    assert origin_refusal("https://straße.de/", "xn--strae-oqa.de") is None
+
+
 def testorigin_refusal_rejects_a_lookalike_host() -> None:
     assert origin_refusal("https://bank.example.evil.test/", "bank.example") == "host_mismatch"
     assert origin_refusal("https://evil-bank.example/", "bank.example") == "host_mismatch"

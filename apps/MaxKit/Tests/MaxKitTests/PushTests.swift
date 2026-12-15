@@ -19,11 +19,93 @@ final class PushTests: XCTestCase {
 
     // MARK: - Environment
 
-    func testEnvironmentMapping() {
-        XCTAssertEqual(pushEnvironment(isDebugBuild: true), .sandbox)
-        XCTAssertEqual(pushEnvironment(isDebugBuild: false), .production)
+    /// A sample `embedded.mobileprovision` as the signed build embeds it:
+    /// a binary signature around the XML plist naming `aps-environment`.
+    private func provisioningProfile(environment: String) -> Data {
+        let plist = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <plist version="1.0">
+            <dict>
+                <key>Entitlements</key>
+                <dict>
+                    <key>aps-environment</key>
+                    <string>\(environment)</string>
+                </dict>
+            </dict>
+            </plist>
+            """
+        return Data([0x30, 0x82, 0x01, 0x00, 0xbe, 0xef])
+            + Data(plist.utf8)
+            + Data([0x00, 0x01, 0xff])
+    }
+
+    func testDevelopmentProfileReadsSandbox() throws {
+        let environment = try pushEnvironment(
+            provisioningProfile: provisioningProfile(environment: "development")
+        )
+        XCTAssertEqual(environment, .sandbox)
         XCTAssertEqual(PushEnvironment.sandbox.rawValue, "sandbox")
+    }
+
+    func testDistributionProfileReadsProduction() throws {
+        let environment = try pushEnvironment(
+            provisioningProfile: provisioningProfile(environment: "production")
+        )
+        XCTAssertEqual(environment, .production)
         XCTAssertEqual(PushEnvironment.production.rawValue, "production")
+    }
+
+    /// App Store and TestFlight builds ship with no embedded profile;
+    /// their tokens belong to production, not a guess.
+    func testNoProfileReadsProduction() throws {
+        XCTAssertEqual(try pushEnvironment(provisioningProfile: nil), .production)
+    }
+
+    /// The bytes hold a `<?xml` ... `</plist>` range, but the XML inside it
+    /// is malformed, so the property list decoder rejects it.
+    func testUnreadableProfileThrows() {
+        let malformed = Data(
+            "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>a</plist>".utf8
+        )
+        XCTAssertThrowsError(
+            try pushEnvironment(provisioningProfile: malformed)
+        ) { error in
+            XCTAssertEqual(error as? PushProvisioningError, .unreadableProfile)
+        }
+    }
+
+    func testProfileWithoutPlistThrows() {
+        XCTAssertThrowsError(
+            try pushEnvironment(
+                provisioningProfile: Data([0x30, 0x82, 0x01, 0x00])
+            )
+        ) { error in
+            XCTAssertEqual(error as? PushProvisioningError, .missingPlist)
+        }
+    }
+
+    func testProfileWithoutEnvironmentThrows() {
+        let profile = Data("""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <plist version="1.0">
+            <dict>
+                <key>Entitlements</key>
+                <dict/>
+            </dict>
+            </plist>
+            """.utf8)
+        XCTAssertThrowsError(try pushEnvironment(provisioningProfile: profile)) { error in
+            XCTAssertEqual(error as? PushProvisioningError, .missingEnvironment)
+        }
+    }
+
+    func testProfileWithUnknownEnvironmentThrows() {
+        let profile = provisioningProfile(environment: "staging")
+        XCTAssertThrowsError(try pushEnvironment(provisioningProfile: profile)) { error in
+            XCTAssertEqual(
+                error as? PushProvisioningError, .unknownEnvironment("staging")
+            )
+        }
     }
 }
 
@@ -37,10 +119,37 @@ extension PushTests {
             "kind": "approval",
             "approval_id": "appr_123",
             "summary": "Pay the invoice",
+            "title_key": "browser_submit_form",
         ]
         XCTAssertEqual(
             pushKind(userInfo: payload),
-            .approval(id: "appr_123", summary: "Pay the invoice")
+            .approval(
+                id: "appr_123", summary: "Pay the invoice", titleKey: .browserSubmitForm
+            )
+        )
+    }
+
+    func testDecodesAStoredTextApprovalTitleKey() {
+        // Task 319 round 2: the title key rides the payload so the app
+        // can refuse an Allow for a stored-text approval even if the
+        // category said otherwise; an older engine sent none.
+        let payload: [String: Any] = [
+            "aps": ["category": "APPROVAL_OPEN"],
+            "kind": "approval",
+            "approval_id": "appr_124",
+            "summary": "Memory: memory_append",
+            "title_key": "memory_append",
+        ]
+        XCTAssertEqual(
+            pushKind(userInfo: payload),
+            .approval(id: "appr_124", summary: "Memory: memory_append", titleKey: .memoryAppend)
+        )
+        let older: [String: Any] = [
+            "kind": "approval", "approval_id": "appr_125", "summary": "Pay?",
+        ]
+        XCTAssertEqual(
+            pushKind(userInfo: older),
+            .approval(id: "appr_125", summary: "Pay?", titleKey: nil)
         )
     }
 
@@ -276,7 +385,7 @@ extension PushTests {
     /// old notice tapped after the owner updated drops nothing.
     func testTapDestinations() {
         XCTAssertEqual(
-            pushDestination(for: .approval(id: "a", summary: nil)), .approvals
+            pushDestination(for: .approval(id: "a", summary: nil, titleKey: nil)), .approvals
         )
         XCTAssertEqual(
             pushDestination(for: .approvalDecisionFailed(id: "a")), .approvals
@@ -419,7 +528,7 @@ extension PushTests {
     func testAnApprovalAlwaysBanners() {
         XCTAssertEqual(
             pushPresentation(
-                kind: .approval(id: "appr_1", summary: nil),
+                kind: .approval(id: "appr_1", summary: nil, titleKey: nil),
                 openConversationID: "c7"
             ),
             .banner

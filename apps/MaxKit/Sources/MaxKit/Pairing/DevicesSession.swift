@@ -40,6 +40,10 @@ public final class DevicesSession {
     @ObservationIgnored private var failedGeneration = 0
     /// The loads still waiting for maxd, so `isLoading` covers them all.
     @ObservationIgnored private var loadsInFlight = 0
+    /// The failure of an older load kept while a newer load was on its way,
+    /// shown only when every load ended with no list and no failure of its
+    /// own (an older load failed, the newer one was cancelled).
+    @ObservationIgnored private var keptFailure: (generation: Int, message: String)?
 
     public init(client: MaxClient) {
         self.client = client
@@ -54,9 +58,12 @@ public final class DevicesSession {
     /// allowed the phone, may still be on its way or being cancelled.
     /// Dropping the newer load left the new phone off the list (Mac UI test
     /// `testPairAndRevokeDevice`, CI run 48966734928). An answer is shown
-    /// unless a newer answer already is; a failure is shown only when it is
-    /// the newest load's and no newer answer was shown, and only a newer
-    /// answer clears it.
+    /// unless a newer answer already is; a failure is shown when it is the
+    /// newest load's and no newer answer was shown, and only a newer answer
+    /// clears it. An older load's failure that raced a newer one is kept and
+    /// shown when the newer load is cancelled and nothing is on screen.
+    /// A failed revoke or rename is tied to the loads asked for up to its own
+    /// reload, so a load that started before it cannot clear its message.
     public func load() async {
         loadGeneration += 1
         let generation = loadGeneration
@@ -65,6 +72,9 @@ public final class DevicesSession {
         defer {
             loadsInFlight -= 1
             isLoading = loadsInFlight > 0
+            if !isLoading {
+                showKeptFailure()
+            }
         }
         do {
             let fetched = try await client.devices()
@@ -73,16 +83,44 @@ public final class DevicesSession {
                 devices = fetched
                 hasLoaded = true
             }
+            if let kept = keptFailure, generation > kept.generation {
+                keptFailure = nil
+            }
             if generation > failedGeneration {
                 errorText = nil
             }
         } catch is CancellationError {
         } catch let error as URLError where error.code == .cancelled {
         } catch {
-            guard generation == loadGeneration, generation > appliedGeneration else { return }
-            failedGeneration = generation
-            errorText = ownerFacingErrorText(for: error)
+            guard generation > appliedGeneration else { return }
+            let message = ownerFacingErrorText(for: error)
+            if generation == loadGeneration {
+                failedGeneration = generation
+                keptFailure = nil
+                errorText = message
+            } else if keptFailure == nil || generation > keptFailure!.generation {
+                keptFailure = (generation, message)
+            }
         }
+    }
+
+    /// Shows the failure of an older load when no newer load is left and
+    /// nothing is on screen: an older load failed, the newer one was
+    /// cancelled, and the screen would otherwise show a spinner for ever.
+    private func showKeptFailure() {
+        guard !hasLoaded, errorText == nil, let kept = keptFailure else { return }
+        failedGeneration = kept.generation
+        keptFailure = nil
+        errorText = kept.message
+    }
+
+    /// Shows a failed revoke or rename over the list's error. The failure is
+    /// tied to the loads asked for up to `generation`, so a load that started
+    /// before the action cannot clear its message; a later load can.
+    private func showActionFailure(_ message: String, through generation: Int) {
+        keptFailure = nil
+        failedGeneration = max(failedGeneration, generation)
+        errorText = message
     }
 
     /// Withdraws the previous receipt immediately. Let a request already
@@ -140,9 +178,10 @@ public final class DevicesSession {
             failure = ownerFacingErrorText(for: error)
         }
         revokingIDs.remove(id)
+        let loadsBefore = loadGeneration
         await load()
         if let failure {
-            errorText = failure
+            showActionFailure(failure, through: loadsBefore + 1)
         }
     }
 
@@ -156,9 +195,10 @@ public final class DevicesSession {
         } catch {
             failure = ownerFacingErrorText(for: error)
         }
+        let loadsBefore = loadGeneration
         await load()
         if let failure {
-            errorText = failure
+            showActionFailure(failure, through: loadsBefore + 1)
         }
     }
 }

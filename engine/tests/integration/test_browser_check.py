@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.browser.driver import BrowserConfig
@@ -18,8 +18,7 @@ from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
-
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _CHECKBOX = """<!doctype html>
 <html><head><title>Fixture</title></head><body>
 <button id="go">I'm not a robot</button>
@@ -338,7 +337,7 @@ def test_a_long_check_in_one_run_does_not_hold_another_run(tmp_path: Path) -> No
     async def run(url: str, counter: dict[str, int]) -> None:
         service = _service(tmp_path)
         tools = BrowserTools(service, FullAutoGate())
-        other = RunContext("other", "full_auto", None, "fixture-chat")
+        other = RunContext("other", "full_auto", None, "fixture-chat", ConversationTaint(False))
         try:
             assert not (await tools.navigate(_RUN, {"url": url + "/hold-slow"})).is_error
             # The longest budget, past the guard: the check keeps holding
@@ -452,7 +451,7 @@ def test_blocked_page_is_unfinished_with_picture(tmp_path: Path) -> None:
             assert len(result.images) == 1
             assert result.images[0].data[:2] == b"\xff\xd8"
             assert counter["pressed"] == 0
-            assert await service.view(_RUN.run_id).current_url() == url + "/blocked"
+            assert await service.view(_RUN.run_id, str).current_url() == url + "/blocked"
             # The tab left open for the owner outlives the run, bounded.
             await service.close_run(_RUN.run_id)
             assert service.has_tab(_RUN.run_id) and service.handoff_count == 1
@@ -494,7 +493,7 @@ def test_stubborn_check_is_unfinished_after_three_presses(tmp_path: Path) -> Non
             assert counter["pressed"] == 3
             assert len(result.images) == 1
             assert result.images[0].data[:2] == b"\xff\xd8"
-            assert await service.view(_RUN.run_id).current_url() == url + "/stubborn"
+            assert await service.view(_RUN.run_id, str).current_url() == url + "/stubborn"
             # The crop is twice the check's own size.
             match = re.search(r"box=(\d+),(\d+) (\d+)x(\d+)", result.text)
             assert match is not None

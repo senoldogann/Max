@@ -38,7 +38,7 @@ _VIEWPORT = Viewport(1280, 800, 0, 0)
 
 
 def test_hidden_and_non_web_links_are_left_out_and_off_view_ones_marked() -> None:
-    found = page_links(parse_snapshot(_SNAPSHOT), _URL, _VIEWPORT, 50)
+    found = page_links(parse_snapshot(_SNAPSHOT), _URL, _VIEWPORT, 50, str)
     listed = [(link.ref, link.label, link.url, link.in_view) for link in found.links]
     assert listed == [
         ("e2", "Visible", "https://shop.example/a", True),
@@ -55,22 +55,22 @@ def test_hidden_and_non_web_links_are_left_out_and_off_view_ones_marked() -> Non
 def test_a_page_scrolled_sideways_keeps_links_left_of_the_view() -> None:
     lines = parse_snapshot("""- link "Left" [ref=e1] [box=-300,8,40,17]:
   - /url: /left""")
-    scrolled = page_links(lines, _URL, Viewport(1280, 800, 400, 0), 10)
+    scrolled = page_links(lines, _URL, Viewport(1280, 800, 400, 0), 10, str)
     assert [(link.ref, link.in_view) for link in scrolled.links] == [("e1", False)]
-    assert page_links(lines, _URL, _VIEWPORT, 10).hidden == 1
+    assert page_links(lines, _URL, _VIEWPORT, 10, str).hidden == 1
 
 
 def test_the_limit_bounds_the_list_and_says_there_are_more() -> None:
-    found = page_links(parse_snapshot(_SNAPSHOT), _URL, _VIEWPORT, 1)
+    found = page_links(parse_snapshot(_SNAPSHOT), _URL, _VIEWPORT, 1, str)
     assert [link.ref for link in found.links] == ["e2"]
     assert found.total == 4
-    rendered = render_links(_raw(_SNAPSHOT), 1, "n0nce")
+    rendered = render_links(_raw(_SNAPSHOT), 1, "n0nce", str)
     assert "# 4 links, the first 1;" in rendered.text
     assert rendered.refs == ("e2",)
 
 
 def test_the_list_is_fenced_and_names_off_view_links() -> None:
-    rendered = render_links(_raw(_SNAPSHOT), 50, "n0nce")
+    rendered = render_links(_raw(_SNAPSHOT), 50, "n0nce", str)
     assert rendered.text.startswith(f'<web_content nonce="n0nce" url="{_URL}">')
     assert "e2  Visible -> https://shop.example/a\n" in rendered.text
     assert "e6  Below -> https://other.example/below [off view]" in rendered.text
@@ -79,7 +79,7 @@ def test_the_list_is_fenced_and_names_off_view_links() -> None:
 
 
 def test_a_page_without_links_says_so() -> None:
-    rendered = render_links(_raw('- heading "Empty" [ref=e1] [box=0,0,10,10]'), 50, "n0nce")
+    rendered = render_links(_raw('- heading "Empty" [ref=e1] [box=0,0,10,10]'), 50, "n0nce", str)
     assert "# no visible web links on this page" in rendered.text
     assert rendered.refs == ()
 
@@ -111,14 +111,14 @@ def test_links_no_scroll_reaches_are_hidden() -> None:
 - link "Edge" [ref=e4] [box=1270,10,30,17]:
   - /url: /edge""")
     page = Viewport(1280, 800, 0, 0, (Box(100000, 10, 30, 17), Box(10, 1283, 40, 17)))
-    found = page_links(lines, _URL, page, 10)
+    found = page_links(lines, _URL, page, 10, str)
     assert [(link.ref, link.in_view) for link in found.links] == [
         ("e3", False),
         ("e4", True),
     ]
     assert found.hidden == 2
     # Without the reach read, only the older rules apply.
-    assert page_links(lines, _URL, _VIEWPORT, 10).hidden == 0
+    assert page_links(lines, _URL, _VIEWPORT, 10, str).hidden == 0
 
 
 def test_the_script_decides_reach_over_the_page_scroll() -> None:
@@ -127,8 +127,8 @@ def test_the_script_decides_reach_over_the_page_scroll() -> None:
     page's script has judged reach, only the boxes it names are hidden."""
     lines = parse_snapshot("""- link "Top" [ref=e1] [box=0,-3000,30,17]:
   - /url: /top""")
-    assert page_links(lines, _URL, Viewport(1280, 800, 0, 0, ()), 10).hidden == 0
-    assert page_links(lines, _URL, _VIEWPORT, 10).hidden == 1
+    assert page_links(lines, _URL, Viewport(1280, 800, 0, 0, ()), 10, str).hidden == 0
+    assert page_links(lines, _URL, _VIEWPORT, 10, str).hidden == 1
 
 
 def test_the_reach_facts_reach_the_rendered_list() -> None:
@@ -137,7 +137,7 @@ def test_the_reach_facts_reach_the_rendered_list() -> None:
   - /url: /far"""),
         unreachable_links=((5000, 10, 30, 17),),
     )
-    rendered = render_links(raw, 10, "n0nce")
+    rendered = render_links(raw, 10, "n0nce", str)
     assert "Far" not in rendered.text and "# 1 hidden links left out" in rendered.text
 
 

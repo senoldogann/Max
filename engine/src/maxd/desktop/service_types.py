@@ -13,6 +13,8 @@ class Snapshot:
     pid: int
     root: AxNode
     truncated: bool
+    #: Internal dispatch context; never derived from accessibility text or tool arguments.
+    tainted_input: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,4 +64,5 @@ class LookBase:
 @dataclass(frozen=True, slots=True)
 class PreparedControl:
     identity: ActionIdentity
-    act: Callable[[], None]
+    #: Sends the step; returns its path note (task 609), or ``None``.
+    act: Callable[[], str | None]

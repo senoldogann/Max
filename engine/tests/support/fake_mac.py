@@ -159,6 +159,10 @@ class FakeMac:
     def ax_frontmost(self, pid: int) -> bool:
         return self.ax_front is not None and self.ax_front.pid == pid
 
+    def switch_front(self, app: FakeApp) -> None:
+        """The owner brings ``app`` forward themselves, at once."""
+        self.front, self._pending = app, None
+
     # Front
     def front_pid(self) -> int | None:
         front = self._read()
@@ -171,6 +175,17 @@ class FakeMac:
     def has_window(self, pid: int) -> bool:
         return not any(app.pid == pid and app.windowless for app in self.running_apps)
 
+    #: Front window per pid for the background driver; a default frame
+    #: unless a test sets ``window_frames[pid]`` (``None``: no window).
+    window_frames: dict[int, tuple[int, tuple[float, float, float, float]] | None] = field(
+        default_factory=dict
+    )
+
+    def window_frame(self, pid: int) -> tuple[int, tuple[float, float, float, float]] | None:
+        if pid in self.window_frames:
+            return self.window_frames[pid]
+        return 1000 + pid, (0.0, 0.0, 800.0, 600.0)
+
 
 class NoWindowAX:
     """Fake AX: the target has no focused window (task 226)."""
@@ -179,3 +194,67 @@ class NoWindowAX:
         self, element: object, name: str, options: object
     ) -> tuple[int, None]:
         return -25212, None  # kAXErrorNoValue
+
+
+class FakeEvents:
+    """Quartz events, recorded: pid posts, HID posts, pointer warps."""
+
+    kCGMouseButtonLeft = 0
+    kCGEventLeftMouseDown = 1
+    kCGEventLeftMouseUp = 2
+    kCGScrollEventUnitPixel = 0
+    kCGHIDEventTap = 0
+    kCGEventSourceStateHIDSystemState = 1
+    kCGAnyInputEventType = 0xFFFFFFFF
+
+    def __init__(self) -> None:
+        self.pid_posts: list[tuple[int, object]] = []
+        self.hid_posts: list[object] = []
+        self.warps: list[tuple[float, float]] = []
+        self.location: tuple[float, float] = (10.0, 20.0)
+        self.idle: float | None = 0.0
+
+    def CGEventCreateKeyboardEvent(self, source: None, keycode: int, down: bool) -> object:
+        return ("key", keycode, down)
+
+    def CGEventSetFlags(self, event: object, flags: int) -> None:
+        return None
+
+    def CGEventKeyboardSetUnicodeString(self, event: object, size: int, text: str) -> None:
+        return None
+
+    def CGEventCreateMouseEvent(
+        self, source: None, kind: int, point: tuple[float, float], button: int
+    ) -> object:
+        return ("mouse", kind, point, button)
+
+    def CGEventCreateScrollWheelEvent(
+        self, source: None, unit: int, count: int, delta: int
+    ) -> object:
+        return ("scroll", unit, count, delta)
+
+    def CGEventSetLocation(self, event: object, point: tuple[float, float]) -> None:
+        return None
+
+    def CGEventPostToPid(self, pid: int, event: object) -> None:
+        self.pid_posts.append((pid, event))
+
+    def CGEventPost(self, tap: int, event: object) -> None:
+        assert tap == self.kCGHIDEventTap
+        self.hid_posts.append(event)
+
+    def CGEventCreate(self, source: None) -> object:
+        return ("location",)
+
+    def CGEventGetLocation(self, event: object) -> tuple[float, float]:
+        return self.location
+
+    def CGWarpMouseCursorPosition(self, point: tuple[float, float]) -> int:
+        self.warps.append(point)
+        self.location = point
+        return 0
+
+    def CGEventSourceSecondsSinceLastEventType(self, state: int, event_type: int) -> float:
+        if self.idle is None:
+            raise RuntimeError("no idle clock")
+        return self.idle

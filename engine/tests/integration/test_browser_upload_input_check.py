@@ -27,7 +27,7 @@ async def _open_chooser(service: BrowserService, run_id: str) -> None:
     assert page is not None
     await page.evaluate("document.querySelector('input[type=file]').click()")
     async with asyncio.timeout(10):
-        while service.view(run_id).chooser() is None:
+        while service.view(run_id, str).chooser() is None:
             await asyncio.sleep(0.05)
 
 
@@ -54,7 +54,7 @@ async def _folder_upload(tmp_path: Path, chooser_path: bool) -> None:
         assert "uploads files only" in refused.text, refused.text
         assert "may already have" not in refused.text, refused.text
         assert fixture.store.list(["pending"], 10) == []
-        assert "nothing chosen" in await service.view(ask_risky.run_id).look()
+        assert "nothing chosen" in await service.view(ask_risky.run_id, str).look()
     finally:
         await service.close()
 
@@ -104,7 +104,7 @@ async def _replaced_upload(tmp_path: Path, chooser_path: bool) -> None:
             "document.querySelector('input[type=file]').files.length"
         )
         assert chosen == 0
-        assert "nothing chosen" in await service.view(ask_risky.run_id).look()
+        assert "nothing chosen" in await service.view(ask_risky.run_id, str).look()
     finally:
         await service.close()
 

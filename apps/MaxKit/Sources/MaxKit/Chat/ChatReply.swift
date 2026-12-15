@@ -1,0 +1,100 @@
+import Foundation
+
+/// The quote a reply draws above the owner's text, and the chip above the
+/// composer before it is sent (`docs/rich-replies.md`, "Replying to a
+/// message"). Codable because a queued message keeps it in the journal, so
+/// its bubble draws the quote again after a relaunch.
+public struct ChatReplyQuote: Codable, Hashable, Sendable {
+    /// Whether the owner wrote the original; false for Max.
+    public var isOwnerAuthor: Bool
+    /// Up to 160 characters of the original's text; may be empty for a card.
+    public var snippet: String
+    public var itemTitle: String?
+    public var itemPrice: String?
+    /// The engine media id of the card's image, when it has one.
+    public var imageID: String?
+    /// The letter tile drawn while there is no image.
+    public var initial: String
+    /// The original was deleted; the quote says so instead of its text.
+    public var deleted: Bool
+
+    public init(
+        isOwnerAuthor: Bool, snippet: String, itemTitle: String? = nil,
+        itemPrice: String? = nil, imageID: String? = nil, initial: String = "?",
+        deleted: Bool = false
+    ) {
+        self.isOwnerAuthor = isOwnerAuthor
+        self.snippet = snippet
+        self.itemTitle = itemTitle
+        self.itemPrice = itemPrice
+        self.imageID = imageID
+        self.initial = initial
+        self.deleted = deleted
+    }
+}
+
+/// The card the owner is replying to: what the create body sends and what
+/// the chip and the queued bubble draw. It names its chat, so a target set
+/// in one chat never rides a message sent in another.
+public struct ChatReplyTarget: Codable, Hashable, Sendable, Identifiable {
+    public var conversationID: String
+    public var reply: ReplyToIn
+    public var quote: ChatReplyQuote
+
+    public var id: String { "\(reply.messageID):\(reply.itemID ?? "")" }
+
+    public init(conversationID: String, reply: ReplyToIn, quote: ChatReplyQuote) {
+        self.conversationID = conversationID
+        self.reply = reply
+        self.quote = quote
+    }
+}
+
+/// The target a card sets: the reply's engine message id and the card
+/// entry's id (`item_id`), quoted with the card's own title, price and image.
+func cardReplyTarget(for card: RichCard, in list: CardList, conversationID: String) -> ChatReplyTarget {
+    ChatReplyTarget(
+        conversationID: conversationID,
+        reply: ReplyToIn(messageID: list.messageID, itemID: list.id),
+        quote: ChatReplyQuote(
+            isOwnerAuthor: false, snippet: "", itemTitle: card.title,
+            itemPrice: card.price.isEmpty ? nil : card.price,
+            imageID: card.imageID, initial: card.initial
+        )
+    )
+}
+
+/// The `reply_to` a send carries: the target's, only when it belongs to the
+/// chat the message goes to. Nil leaves the field out of the body.
+func replyToField(target: ChatReplyTarget?, conversationID: String) -> ReplyToIn? {
+    guard let target, target.conversationID == conversationID else { return nil }
+    return target.reply
+}
+
+/// The quote a stored reply draws, from the engine's resolved target.
+func chatReplyQuote(from out: ReplyToOut) -> ChatReplyQuote {
+    let item = out.item
+    let source = item?.subtitle.flatMap { $0.isEmpty ? nil : $0 } ?? item?.title ?? out.snippet ?? ""
+    return ChatReplyQuote(
+        isOwnerAuthor: out.author == "user" || out.author == "owner",
+        snippet: String((out.snippet ?? "").prefix(160)),
+        itemTitle: item?.title.flatMap { $0.isEmpty ? nil : $0 },
+        itemPrice: item?.price.flatMap { $0.isEmpty ? nil : $0 },
+        imageID: item?.image?.id,
+        initial: source.first.map { String($0).uppercased() } ?? "?",
+        deleted: out.deleted == true
+    )
+}
+
+/// What "Buy with Max" does with the composer as it stands. It sends at once
+/// only when nothing the owner typed or is reviewing would be replaced;
+/// otherwise the request goes into the composer for the owner to send.
+enum BuyWithMaxAction: Equatable {
+    case sendNow
+    case putInComposer
+}
+
+func buyWithMaxAction(draft: String, isEditing: Bool, isReviewingPost: Bool) -> BuyWithMaxAction {
+    let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    return empty && !isEditing && !isReviewingPost ? .sendNow : .putInComposer
+}

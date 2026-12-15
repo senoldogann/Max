@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// The Soul and Memory document viewer, per `docs/design.md` "Document
+/// The Soul and Memory document viewer, per `docs/design/documents.md` "Document
 /// viewer": a collapse control on the left, the file's title centered, an
 /// Edit capsule on the right, the italic "About this file" note, and the
 /// rendered Markdown. Editing opens `MemoryDocumentEditPage` in its own
@@ -53,7 +53,7 @@ public struct MemoryDocumentEditor: View {
             HStack {
                 MemoryCloseButton(action: onDone)
                 Spacer()
-                MemoryCapsuleButton(title: localized("Edit"), icon: .pencil, fill: .surfaceMuted, ink: .textPrimary) {
+                MemoryCapsuleButton(title: localized("Edit", table: "Shared"), icon: .pencil, fill: .surfaceMuted, ink: .textPrimary) {
                     session.beginEdit()
                     showingEditor = true
                 }
@@ -66,7 +66,7 @@ public struct MemoryDocumentEditor: View {
     /// so the note never outweighs the document under it.
     private var about: some View {
         VStack(alignment: .leading, spacing: 2) {
-            MaxTheme.text(localized("About this file"), style: .rowSubtitle).bold().italic()
+            MaxTheme.text(localized("About this file", table: "Memory"), style: .rowSubtitle).bold().italic()
             MaxTheme.verbatim(session.file.about, style: .rowSubtitle).italic()
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -95,13 +95,13 @@ public struct MemoryDocumentEditPage: View {
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
                 HStack {
-                    MemoryCapsuleButton(title: localized("Cancel"), icon: nil, fill: .surfaceMuted, ink: .textPrimary) {
+                    MemoryCapsuleButton(title: localized("Cancel", table: "Shared"), icon: nil, fill: .surfaceMuted, ink: .textPrimary) {
                         session.cancel()
                     }
                     .keyboardShortcut(.cancelAction)
                     .disabled(session.working)
                     Spacer()
-                    MemoryCapsuleButton(title: localized("Save"), icon: nil, fill: .userBubble, ink: .background) {
+                    MemoryCapsuleButton(title: localized("Save", table: "Shared"), icon: nil, fill: .userBubble, ink: .background) {
                         Task { await session.save() }
                     }
                     .keyboardShortcut(.defaultAction)
@@ -159,7 +159,7 @@ private struct MemoryDocumentNotice: View {
     private var reload: MaxStateAction {
         MaxStateAction(
             title: session.conflict && session.editing
-                ? localized("Discard draft and reload") : localized("Reload"),
+                ? localized("Discard draft and reload", table: "Memory") : localized("Reload", table: "Memory"),
             isRunning: session.working
         ) {
             Task { await session.load() }
@@ -188,9 +188,9 @@ private struct MemoryCloseButton: View {
             }
             .buttonStyle(MaxPressedOpacityStyle())
             .keyboardShortcut(.cancelAction)
-            .accessibilityLabel(Text(localized("Close")))
+            .accessibilityLabel(Text(localized("Close", table: "Shared")))
         #else
-            MemoryCapsuleButton(title: localized("Done"), icon: nil, fill: .surfaceMuted, ink: .textPrimary, action: action)
+            MemoryCapsuleButton(title: localized("Done", table: "Shared"), icon: nil, fill: .surfaceMuted, ink: .textPrimary, action: action)
                 .keyboardShortcut(.cancelAction)
         #endif
     }
@@ -244,7 +244,7 @@ private struct MemoryMarkdown: View {
         ScrollView {
             Group {
                 if content.isEmpty {
-                    MaxTheme.text(localized("This file is empty."), style: .body, color: .textSecondary)
+                    MaxTheme.text(localized("This file is empty.", table: "Memory"), style: .body, color: .textSecondary)
                 } else {
                     MarkdownBlocksView(
                         content: content,
