@@ -4667,7 +4667,8 @@
               "unavailable",
               "interrupted",
               "timed_out",
-              "too_late"
+              "too_late",
+              "no_progress"
             ],
             "title": "Code"
           },
@@ -5330,7 +5331,8 @@
               "unavailable",
               "interrupted",
               "timed_out",
-              "too_late"
+              "too_late",
+              "no_progress"
             ],
             "title": "Code"
           },
@@ -6041,7 +6043,8 @@
               "timed_out_chat",
               "timed_out_scheduled",
               "timed_out_tidy",
-              "timed_out_text_job"
+              "timed_out_text_job",
+              "timed_out_silent"
             ],
             "title": "Kind"
           },

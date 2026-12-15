@@ -2,13 +2,15 @@
 and to the run that view was issued to (task 353)."""
 
 import asyncio
-from collections.abc import Callable
+import contextlib
+from collections.abc import AsyncGenerator, Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from typing import Protocol, runtime_checkable
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity, matches_identity
 from maxd.desktop.input import OBSERVE_STEPS, Step
+from maxd.desktop.pointer import PointerOverlay
 from maxd.desktop.types import (
     ACTION_STOPPED,
     APP_STEPS,
@@ -55,8 +57,13 @@ class DragDriver(Protocol):
 
 
 class DesktopService:
-    def __init__(self, driver: Driver, clock: Callable[[], float]) -> None:
+    def __init__(
+        self, driver: Driver, clock: Callable[[], float], pointer: PointerOverlay | None = None
+    ) -> None:
         self._driver = driver
+        #: Max's own coloured pointer while acting (task 607); ``None``
+        #: where there is no desktop to draw on (tests, non-Mac).
+        self.pointer = pointer
         self._clock = clock
         self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="desktop")
         self.actions = asyncio.Lock()
@@ -90,6 +97,8 @@ class DesktopService:
         its methods run; a driver without one is simply dropped. A
         second close is a no-op (task 609 review finding 10).
         """
+        if self.pointer is not None:
+            await self.pointer.aclose()
         async with self.actions:
             if self._closed:
                 return
@@ -100,6 +109,18 @@ class DesktopService:
                     await self._call(close)
             finally:
                 await asyncio.to_thread(self._worker.shutdown)
+
+    @contextlib.asynccontextmanager
+    async def pointer_hidden(self) -> AsyncGenerator[None]:
+        """The agent pointer off screen for a screenshot the model is
+        shown (task 607): a model capture wraps itself in this, so the
+        arrow is never in the picture, whatever bundle exclusion the
+        capture also applies. The owner's live view does not."""
+        if self.pointer is None:
+            yield
+        else:
+            async with self.pointer.hidden():
+                yield
 
     async def _call[T](self, call: Callable[[], T]) -> T:
         return await asyncio.get_running_loop().run_in_executor(self._worker, call)

@@ -15,7 +15,7 @@ final class MaxMacUITests: XCTestCase {
     @MainActor
     func testChatSendAndScriptedReply() throws {
         let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
-        E2EHarness.sendMessageAndAwaitReply(in: app)
+        try E2EHarness.sendMessageAndAwaitReply(in: app)
     }
 
     /// The inspector's live panel carries its status line and Expand

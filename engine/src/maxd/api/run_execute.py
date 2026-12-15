@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from maxd.agent.local_time import LocalTimeUnavailable
+from maxd.agent.progress import SILENCE_LIMIT_SECONDS as SILENCE_LIMIT_SECONDS
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.schedule_actions import ScheduleAttempt, ScheduledActions
 from maxd.api.run_crash import FinalWriteFailed
@@ -160,6 +161,7 @@ GO_TOTAL_SECONDS = 15 * 60
 async def _stream_with_lease(
     settings: Settings,
     provider: Provider,
+    broker: ApprovalBroker,
     run: RunContext,
     plan: RunPlan,
     prompt: ProviderPrompt,
@@ -188,7 +190,15 @@ async def _stream_with_lease(
                             ToolCall(f"scheduled-replay-{run.run_id}", "browser_action_run"),
                         )
                 outcome = await stream_run(
-                    settings, provider, run, plan, connection, prompt, attempt
+                    settings,
+                    provider,
+                    run,
+                    plan,
+                    connection,
+                    prompt,
+                    attempt,
+                    approval_waiting=lambda: broker.waiting(run.run_id),
+                    silence_limit=SILENCE_LIMIT_SECONDS,
                 )
                 return outcome, attempt
     except TimeoutError:
@@ -221,7 +231,7 @@ async def _run_outcome(
         return RunOutcome(Error("unavailable", "This run cannot use OpenCode Go.")), None
     try:
         prompt = plan.prompt()
-        return await _stream_with_lease(settings, provider, run, plan, prompt, scheduled)
+        return await _stream_with_lease(settings, provider, broker, run, plan, prompt, scheduled)
     except TextJobInvalid as error:
         logger.warning("text_job_invalid_output", extra={"run_id": run.run_id})
         return RunOutcome(Error("malformed", str(error)), ""), None
