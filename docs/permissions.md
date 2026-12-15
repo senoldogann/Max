@@ -5,9 +5,9 @@
 enforces the stored policy in the approval gate: explicit Ask and Block apply in every
 mode, Block beats Ask beats Allow across the applicable categories, an unreadable policy
 fails closed for categorized tools, a mid-run change to Block expires pending cards in
-that category, Memory Block/Ask reaches the nightly consolidation, and `desktop_act`
+that category, Memory Block/Ask reaches the background memory passes, and `desktop_act`
 against Max or MaxAgent is hard-denied. The device API is API 3 (see
-[Architecture](architecture/engine-api.md), Versions).
+[Architecture](architecture/engine-api/versions.md), Versions).
 Loosening needs a biometric device proof ([Device proof](device-proof.md)): a `PATCH` that
 would loosen any mode without a valid proof answers 403 `needs_device_proof` and writes
 nothing, while tightening needs no proof.
@@ -25,11 +25,11 @@ under the rows says what Default means in each chat mode.
 
 | ID | English / Turkish | Covered operations |
 | --- | --- | --- |
-| `web_browsing` | Web browsing / Web’de gezinme | All agent browser tools, including reading and navigation, and `web_fetch`, which reads a page over plain HTTP; Block also turns off the provider's own web search for runs that start after it. The owner opening a browser is not an agent action. |
-| `desktop_control` | Mac control / Mac’i kontrol etme | All `desktop_look` and `desktop_act` variants. The owner's native live view is separate. |
-| `memory` | Memory / Hafıza | `memory_write` and `memory_append`, including SOUL.md writes and the bounded nightly consolidation's rewrite. |
+| `web_browsing` | Web browsing / Web’de gezinme | All agent browser tools, including reading and navigation, `web_fetch`, which reads a page over plain HTTP, and `web_search`, Max's own web search (task 351); the provider's own search is never offered. The owner opening a browser is not an agent action. |
+| `desktop_control` | Mac control / Mac’i kontrol etme | All `desktop_look`, `desktop_search` and `desktop_act` variants, and the Messages tools (`messages_read`, `messages_send`, `one_time_code`; task 611), and the Apple Mail tools (`mail_search`, `mail_read`, `mail_draft`; task 612), which control the Mail app. Until conversation taint (task 319) lands, every Mail call asks in every mode, Full Auto included, and so does a `desktop_look`, `desktop_search` or `desktop_act` on the Mail or Messages app; Allow cannot relax it below Ask, and a Block refuses it. A Block also stops the Mail reply sweep. The owner's native live view is separate. |
+| `memory` | Memory / Hafıza | `memory_edit`, `memory_write` and `memory_append`, including SOUL.md writes and the background reflection and review passes. |
 | `payment` | Payments / Ödemeler | A resolved payment commit or payment credential field. Merely viewing a checkout does not pay. |
-| `send` | Sending / Gönderim | A resolved send or publish control or shortcut, or a Confirm, Submit or Sign in a form with a non-search field or in a messaging app or page; giving a page's file chooser any file but one the run downloaded itself. Viewing and draft typing are not sending. |
+| `send` | Sending / Gönderim | A resolved send or publish control or shortcut, or a Confirm, Submit or Sign in a form with a non-search field or in a messaging app or page; giving a page any file but a download going back to the origin it came from — a download given to another origin, or one whose origin is unknown, is a send and always asks, Full Auto included. `messages_send` asks in every mode while the chat is tainted (task 611; every chat until taint lands). Viewing and draft typing are not sending. |
 | `delete` | Deleting / Silme işlemleri | A resolved destructive control or deletion shortcut. Editing text with Backspace is not deleting a file. |
 | `system_settings` | System settings / Sistem ayarları | A resolved mutation in System Settings; also Return in a terminal, or Run or Cmd+R in a script app, which runs code; opening or reading a browser page on the owner's own network (loopback, private, link-local or tailnet addresses, `localhost` and `.local` names); and a SOUL.md write, which changes standing behavior; it is Memory too, so a Block on either refuses it. A SOUL.md write asks in every mode, Full Auto included; Allow cannot relax it below Ask. |
 
@@ -44,10 +44,11 @@ is **best effort** while Mac control is Allow: a custom control or shortcut may 
 recognizable. Mac control Block is the way to rule out agent desktop input;
 unknown potentially committing actions must not be silently treated as safe.
 
-Memory Block also skips a nightly consolidation before dispatch and supersedes any
-in-flight tidy write whose commit was not yet authorized; it does not delete memory
-or the backups. Memory Ask is honored through the same broker before a rewrite,
-including a nightly rewrite; if nobody answers, no rewrite occurs. The owner's own
+Memory Block means no memory writes at all: in-chat edits are refused and the
+background reflection and review passes are skipped before dispatch; it does not
+delete memory or the backups. Under Memory Ask, in-chat edits ask on a card and
+the background passes are skipped and logged, since no card may appear without a
+chat. Under taint, `memory_edit` asks in every mode. The owner's own
 Memory/Soul editor is not an assistant tool. Existing password/security prompt bans
 and OS grants remain. Hard-deny `desktop_act` whose target is Max or MaxAgent, by
 bundle ID and by process ID, on the initial check and immediately before each native
@@ -157,11 +158,21 @@ modes are not rewritten. Corrupt policy or a newer schema fails closed for
 affected tools, never silently restores Allow. Recovery must be deliberate on
 the Mac; keep accounts, OS grants, saved modes and history unchanged.
 
+## Erase
+
+An erase started from the iPhone leaves three things on the Mac until the Mac app
+catches up: the Mac window's live chat still shows the erased transcript, the chat
+cache (`~/Library/Caches/Max/chat-cache.json`) keeps its copy, and the Spotlight
+entries for the erased chats stay. The Mac clears its live chat and cache itself only
+when the erase is started on the Mac; Spotlight is cleared only when the window
+reconnects and reloads the chat list. [Privacy](privacy.md) lists everything an erase
+removes and keeps.
+
 ## Acceptance
 
 - Exercise real LocalMcp requests on an isolated store. Block a desktop action and
   verify no step is applied; block browser navigation with a local fixture server;
-  block Memory and verify MEMORY.md is unchanged, including nightly tidy. Test
+  block Memory and verify MEMORY.md is unchanged, including the background passes. Test
   overlapping effects, explicit Block and Ask in Full Auto, and a mid-run Block
   that expires the card and refuses the next step. Use one opt-in native
   `-m live` blocked-call test under the lead, not a real external write.

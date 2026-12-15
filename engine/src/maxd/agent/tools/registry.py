@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from maxd.agent.run_context import RunContext
+from maxd.step_refused import StepRefusal
 
 type JsonValue = bool | int | float | str | list[JsonValue] | dict[str, JsonValue] | None
 type JsonObject = dict[str, JsonValue]
@@ -34,6 +35,15 @@ class ToolResult:
     # Images the model can see, in order: the MCP server renders each as an
     # image block after the text. Empty for text-only results.
     images: tuple[ToolImage, ...] = ()
+    #: Why this step was refused before any card, when it was (task 387):
+    #: the registry wrapper records it as a ``step_refused`` run event.
+    #: ``None`` for an ordinary result or failure, and for a refusal the
+    #: resolved card or the run's end already accounts for.
+    refusal: StepRefusal | None = None
+    #: The tool is still waiting on something outside the run (task 339
+    #: review): a background job still running, a text code not arrived
+    #: yet. The progress watchdog never counts such a result as a repeat.
+    pending: bool = False
 
 
 class ToolRegistry:

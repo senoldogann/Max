@@ -1,0 +1,291 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Settings → Privacy, the same screen on iPhone and Mac: the counts of
+/// what Max keeps, a download of everything as one zip, and the erase.
+///
+/// The erase takes two steps everywhere: the owner types the word `erase`,
+/// then confirms. The Mac's confirmation is its own alert; the phone adds a
+/// Face ID or Touch ID prompt, because a paired device signs a device proof
+/// over the erase (`docs/privacy.md`). A failed erase says what happened and
+/// leaves the typed word in place, so nothing has to be retyped after a
+/// cancelled prompt.
+public struct PrivacyScreen: View {
+
+    let client: MaxClient
+    let surface: PrivacySurface
+    /// Called after a successful erase; the phone uses it to unpair itself,
+    /// because the engine revoked its token in the same call.
+    let onErased: () -> Void
+
+    @Environment(\.locale) var locale
+    @State var summary: PrivacySummary?
+    /// The version answer the page loaded with; every privacy route is
+    /// guarded by its `data_export` feature (task 526).
+    @State var engine: VersionOut?
+    @State var failure: String?
+    @State var isLoading = false
+    @State var notice: String?
+    @State var typedConfirmation = ""
+    @State var isErasing = false
+    @State var isExporting = false
+    @State var isConfirmingErase = false
+    @State var archive = PrivacyArchiveDocument(data: Data())
+    @State var archiveName = ""
+    @State var showsExporter = false
+
+    let keyStore: DeviceProofKeyStore
+    let proofFlow: DeviceProofFlow
+
+    public init(client: MaxClient, surface: PrivacySurface, onErased: @escaping () -> Void) {
+        self.client = client
+        self.surface = surface
+        self.onErased = onErased
+        let keyStore = DeviceProofKeyStore()
+        self.keyStore = keyStore
+        self.proofFlow = DeviceProofFlow.live(client: client, keyStore: keyStore)
+    }
+
+    public var body: some View {
+        content
+            .task { await load() }
+            .fileExporter(
+                isPresented: $showsExporter,
+                document: archive,
+                contentType: .zip,
+                defaultFilename: archiveName
+            ) { result in
+                if case .failure = result {
+                    notice = privacySentence("The archive could not be saved.", locale: locale)
+                }
+            }
+            .alert(
+                privacySentence("Erase Max?", locale: locale), isPresented: $isConfirmingErase
+            ) {
+                Button(privacySentence("Cancel", table: "Shared", locale: locale), role: .cancel) {}
+                Button(privacySentence("Erase Max", locale: locale), role: .destructive) {
+                    Task { await erase() }
+                }
+            } message: {
+                Text(
+                    verbatim: privacySentence(
+                        "Your data is deleted and the iPhone is unpaired. This cannot be undone.",
+                        locale: locale
+                    )
+                )
+            }
+            .accessibilityIdentifier("privacy-settings")
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let summary {
+            loadedLayout(summary)
+        } else if let failure {
+            failureLayout(failure)
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityLabel(privacySentence("Loading privacy", locale: locale))
+        }
+    }
+
+    // MARK: - Actions
+
+    func load() async {
+        guard !isLoading else { return }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let info = try await client.serverInfo()
+            summary = try await client.privacySummary(engine: info)
+            engine = info
+            failure = nil
+        } catch {
+            if !Task.isCancelled {
+                failure = failureText(for: error)
+            }
+        }
+    }
+
+    /// Asks the engine for the archive, then opens the system's save panel
+    /// or share sheet with it. A failure keeps the page as it was.
+    func downloadArchive() async {
+        guard !isExporting else { return }
+        isExporting = true
+        defer { isExporting = false }
+        do {
+            let data = try await client.exportArchive(engine: try loadedEngine())
+            archive = PrivacyArchiveDocument(data: data)
+            archiveName = privacyArchiveFileName(at: Date())
+            showsExporter = true
+            notice = nil
+        } catch {
+            if !Task.isCancelled {
+                notice = failureText(for: error)
+            }
+        }
+    }
+
+    func requestErase() {
+        guard confirmationMatches, !isErasing else { return }
+        isConfirmingErase = true
+    }
+
+    func erase() async {
+        guard confirmationMatches, !isErasing else { return }
+        isErasing = true
+        defer { isErasing = false }
+        do {
+            let report = try await signedErase()
+            typedConfirmation = ""
+            notice = eraseOutcome(report)
+            if let engine, let refreshed = try? await client.privacySummary(engine: engine) {
+                summary = refreshed
+            }
+            onErased()
+        } catch let refusal as DeviceProofFailure {
+            notice = looseningFailureText(for: refusal, locale: locale)
+        } catch {
+            if !Task.isCancelled {
+                notice = failureText(for: error)
+            }
+        }
+    }
+
+    /// The erase, signed on a paired device and plain on the Mac. The Mac
+    /// has no proof key requirement because a Mac without Touch ID must
+    /// still be able to erase; the typed word is its confirmation.
+    private func signedErase() async throws -> EraseReport {
+        let engine = try loadedEngine()
+        #if os(macOS)
+        return try await client.eraseAllData(confirm: typedConfirmation, proof: nil, engine: engine)
+        #else
+        let word = typedConfirmation
+        let reason = privacySentence("Confirm erasing Max", locale: locale)
+        return try await proofFlow.loosening(
+            target: .erase, purpose: .erase, old: "none", new: "none", revision: nil,
+            reason: reason
+        ) { [client] proof in
+            try await client.eraseAllData(confirm: word, proof: proof, engine: engine)
+        }
+        #endif
+    }
+
+    /// The version answer `load()` read; before it, the guarded routes are
+    /// treated as missing, the same as on an engine without `data_export`.
+    private func loadedEngine() throws -> VersionOut {
+        guard let engine else {
+            throw EngineCapabilityMissing(capability: EngineFeature.dataExport.rawValue)
+        }
+        return engine
+    }
+
+    var confirmationMatches: Bool {
+        privacyConfirmationMatches(typedConfirmation)
+    }
+
+    private func eraseOutcome(_ report: EraseReport) -> String {
+        guard !report.failedPaths.isEmpty else {
+            return privacySentence("Max erased your data.", locale: locale)
+        }
+        return String(
+            format: privacySentence("%@ could not be removed.", locale: locale),
+            report.failedPaths.joined(separator: ", ")
+        )
+    }
+
+    /// The owner's words for a failed call: the Mac talks to Max on the
+    /// same Mac, the phone to a Mac somewhere else.
+    private func failureText(for error: Error) -> String {
+        switch surface {
+        case .mac: return localEngineErrorText(for: error)
+        case .phone: return ownerFacingErrorText(for: error)
+        }
+    }
+
+    /// One row of the counts: what Max keeps, and how much.
+    struct CountRow: Identifiable {
+        let id: String
+        let label: String
+        let value: String
+    }
+
+    var countRows: [CountRow] {
+        guard let summary else { return [] }
+        return [
+            CountRow(
+                id: "chats", label: privacySentence("Chats", locale: locale),
+                value: "\(summary.conversations)"
+            ),
+            CountRow(
+                id: "messages", label: privacySentence("Messages", locale: locale),
+                value: "\(summary.messages)"
+            ),
+            CountRow(
+                id: "goals", label: privacySentence("Goals", table: "Shared", locale: locale),
+                value: "\(summary.goals)"
+            ),
+            CountRow(
+                id: "schedules", label: privacySentence("Scheduled work", table: "Shared", locale: locale),
+                value: "\(summary.schedules)"
+            ),
+            CountRow(
+                id: "devices", label: privacySentence("Paired devices", locale: locale),
+                value: "\(summary.pairedDevices)"
+            ),
+            CountRow(
+                id: "memory", label: privacySentence("Memory", table: "Shared", locale: locale),
+                value: privacyBytesText(summary.memoryBytes)
+            ),
+        ]
+    }
+
+    var keepsFooter: String {
+        privacySentence(
+            "Everything stays on this Mac. The work you ask for goes to the model you chose; nothing else leaves it.",
+            locale: locale
+        )
+    }
+
+    var downloadSentence: String {
+        privacySentence(
+            "Download everything Max knows as one zip file: your chats, SOUL.md and MEMORY.md, your goals and schedules, and the settings Max runs with.",
+            locale: locale
+        )
+    }
+
+    var eraseSentence: String {
+        privacySentence(
+            "Erase deletes your chats, memory, goals, schedules, problem reports and backups, and unpairs the iPhone. Your settings and this Mac’s own connection stay, so Max can keep running.",
+            locale: locale
+        )
+    }
+
+    var confirmationSentence: String {
+        privacySentence("Type erase to confirm.", locale: locale)
+    }
+
+    var progressLabel: String {
+        privacySentence("Max is erasing your data…", locale: locale)
+    }
+}
+
+/// A downloaded archive handed to the system's save panel or share sheet.
+public struct PrivacyArchiveDocument: FileDocument {
+    public static var readableContentTypes: [UTType] { [.zip] }
+
+    public var data: Data
+
+    public init(data: Data) {
+        self.data = data
+    }
+
+    public init(configuration: ReadConfiguration) throws {
+        data = configuration.file.regularFileContents ?? Data()
+    }
+
+    public func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}

@@ -3,9 +3,142 @@
   "info": {
     "title": "Max engine",
     "version": "0.1.0",
-    "x-max-api-version": 3
+    "x-max-api-version": 3,
+    "x-max-response-required": "sent"
   },
   "paths": {
+    "/v1/browser-teach/start": {
+      "post": {
+        "summary": "Start",
+        "operationId": "start_v1_browser_teach_start_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeachState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/browser-teach/stop": {
+      "post": {
+        "summary": "Stop",
+        "operationId": "stop_v1_browser_teach_stop_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeachLessonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeachState"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/browser-teach/discard": {
+      "post": {
+        "summary": "Discard",
+        "operationId": "discard_v1_browser_teach_discard_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeachLessonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeachState"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/browser-teach/save": {
+      "post": {
+        "summary": "Save",
+        "operationId": "save_v1_browser_teach_save_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeachSaveBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeachState"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/health": {
       "get": {
         "summary": "Health",
@@ -24,6 +157,81 @@
         }
       }
     },
+    "/hooks/{schedule_id}": {
+      "post": {
+        "summary": "Call Hook",
+        "operationId": "call_hook_hooks__schedule_id__post",
+        "parameters": [
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Schedule Id"
+            }
+          },
+          {
+            "name": "X-Max-Hook-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Unix seconds when the caller signed."
+          },
+          {
+            "name": "X-Max-Hook-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "sha256=<hex HMAC-SHA256(secret, \"<timestamp>.\" + raw body)>"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HookRunOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, stale or invalid hook signature."
+          },
+          "409": {
+            "description": "The schedule is switched off or cannot run."
+          },
+          "413": {
+            "description": "Payload exceeds 64 KiB."
+          },
+          "422": {
+            "description": "Payload is not UTF-8 text."
+          },
+          "429": {
+            "description": "Hook rate limit exceeded; see Retry-After."
+          },
+          "503": {
+            "description": "The hook secret cannot be read, or Max is stopping."
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/version": {
       "get": {
         "summary": "Version",
@@ -35,6 +243,24 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/VersionOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/browser-teach": {
+      "get": {
+        "summary": "Status",
+        "operationId": "status_v1_browser_teach_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeachState"
                 }
               }
             }
@@ -409,7 +635,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MessageText"
+                "$ref": "#/components/schemas/PutMessageBody"
               }
             }
           }
@@ -624,6 +850,9 @@
                       "$ref": "#/components/schemas/ToolStepEventOut"
                     },
                     {
+                      "$ref": "#/components/schemas/StepRefusedEvent"
+                    },
+                    {
                       "$ref": "#/components/schemas/SecretRequestedEvent"
                     },
                     {
@@ -645,6 +874,7 @@
                       "approval_resolved": "#/components/schemas/ApprovalResolvedEvent",
                       "vault_fill": "#/components/schemas/VaultFillEvent",
                       "tool_step": "#/components/schemas/ToolStepEventOut",
+                      "step_refused": "#/components/schemas/StepRefusedEvent",
                       "secret_requested": "#/components/schemas/SecretRequestedEvent",
                       "secret_resolved": "#/components/schemas/SecretResolvedEvent",
                       "started": "#/components/schemas/StartedEvent"
@@ -681,6 +911,62 @@
             }
           }
         }
+      }
+    },
+    "/v1/runs/{run_id}/artifacts/{artifact_id}": {
+      "get": {
+        "summary": "Get Run Artifact",
+        "operationId": "get_run_artifact_v1_runs__run_id__artifacts__artifact_id__get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "artifact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Artifact Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Completed run artifact",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Run or artifact not found"
+          },
+          "429": {
+            "description": "Too many active file downloads"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-max-requires-capability": "run_artifacts"
       }
     },
     "/v1/runs/active": {
@@ -741,6 +1027,45 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/runs/{run_id}/resume": {
+      "post": {
+        "summary": "Resume Run",
+        "operationId": "resume_run_v1_runs__run_id__resume_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedRun"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -1487,6 +1812,95 @@
         }
       }
     },
+    "/v1/schedules/{schedule_id}/hook-secret": {
+      "post": {
+        "summary": "Rotate Hook Secret",
+        "operationId": "rotate_hook_secret_v1_schedules__schedule_id__hook_secret_post",
+        "parameters": [
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Schedule Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/HookSecretIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HookSecretOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A Full Auto schedule needs a device proof."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Hook Secret",
+        "operationId": "delete_hook_secret_v1_schedules__schedule_id__hook_secret_delete",
+        "parameters": [
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Schedule Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/activity": {
       "get": {
         "summary": "List Activity",
@@ -1525,6 +1939,45 @@
                     "$ref": "#/components/schemas/ActivityItemOut"
                   },
                   "title": "Response List Activity V1 Activity Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/runs/{run_id}/steps": {
+      "get": {
+        "summary": "List Run Steps",
+        "operationId": "list_run_steps_v1_runs__run_id__steps_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunStepsOut"
                 }
               }
             }
@@ -1585,6 +2038,52 @@
             }
           }
         }
+      }
+    },
+    "/v1/library": {
+      "get": {
+        "summary": "Get Library",
+        "operationId": "get_library_v1_library_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LibraryItemOut"
+                  },
+                  "title": "Response Get Library V1 Library Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-max-requires-capability": "library"
       }
     },
     "/v1/ideas": {
@@ -1995,6 +2494,76 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/privacy": {
+      "get": {
+        "summary": "Privacy Summary",
+        "operationId": "privacy_summary_v1_privacy_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacySummaryOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/privacy/export": {
+      "get": {
+        "summary": "Export Data",
+        "operationId": "export_data_v1_privacy_export_get",
+        "responses": {
+          "200": {
+            "description": "One zip archive of the owner's data.",
+            "content": {
+              "application/zip": {}
+            }
+          }
+        }
+      }
+    },
+    "/v1/privacy/erase": {
+      "post": {
+        "summary": "Erase Data",
+        "operationId": "erase_data_v1_privacy_erase_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EraseBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EraseOut"
+                }
               }
             }
           },
@@ -2759,6 +3328,7 @@
                 "updated_goals",
                 "read_memory",
                 "updated_memory",
+                "started_subagent",
                 "replied"
               ]
             },
@@ -2779,6 +3349,48 @@
           "is_main_chat": {
             "type": "boolean",
             "title": "Is Main Chat"
+          },
+          "subagents": {
+            "type": "integer",
+            "title": "Subagents",
+            "default": 0
+          },
+          "can_resume": {
+            "type": "boolean",
+            "title": "Can Resume",
+            "default": false
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivityRefusalOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "narrative": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrative"
           }
         },
         "type": "object",
@@ -2799,10 +3411,46 @@
           "engine_title_kind",
           "actions",
           "conversation_title",
-          "is_main_chat"
+          "is_main_chat",
+          "subagents",
+          "can_resume",
+          "refusal",
+          "outcome",
+          "narrative"
         ],
         "title": "ActivityItemOut",
-        "description": "One activity timeline row: what Max did in a run, or is doing.\n\n``approval_id`` names the approval a waiting or running run asked for\nand has not had answered, so the apps can open it; every other row\ncarries ``None``.\n\n``state`` says what the row is: ``waiting`` while the approval is\npending, ``running`` while the run is still in flight (only with\n``include_running=true``), then ``finished``, ``failed`` or\n``interrupted`` once the run ends.\n``approval_summary`` carries the raw approval summary without the\nEnglish prefix in ``detail``, so the apps can format their own\nlocalized prefix around it; every other row carries ``None``.\n``detail`` keeps the English sentence for older clients.\n\n``title_kind`` says what ``title`` is: the run's prompt, or one of\nthe engine's own fallbacks (``scheduled`` and ``chat`` when no prompt\nis left, ``restarted`` when a restart cut the run short,\n``memory_tidy`` for the memory tidy run). The apps format the\nfallbacks from their catalog; ``title`` keeps the English text for\nolder clients.\n\n``actions`` says what Max did, one kind per kind of tool the run used,\nin the order it used them; the apps localize the kinds, so no raw tool\nid reaches the screen. It is empty for a waiting, failed or\ninterrupted row. ``detail`` keeps the raw tool ids for older clients.\n\n``conversation_title`` is the side chat's own title and\n``is_main_chat`` says the run belongs to the owner's main chat, so a\nrow named by what was asked can still say which chat it came from.\nOlder clients ignore both keys."
+        "description": "One activity timeline row: what Max did in a run, or is doing.\n\n``approval_id`` names the approval a waiting or running run asked for\nand has not had answered, so the apps can open it; every other row\ncarries ``None``.\n\n``state`` says what the row is: ``waiting`` while the approval is\npending, ``running`` while the run is still in flight (only with\n``include_running=true``), then ``finished``, ``failed`` or\n``interrupted`` once the run ends.\n``approval_summary`` carries the raw approval summary without the\nEnglish prefix in ``detail``, so the apps can format their own\nlocalized prefix around it; every other row carries ``None``.\n``detail`` keeps the English sentence for older clients.\n\n``title_kind`` says what ``title`` is: the run's prompt, or one of\nthe engine's own fallbacks (``scheduled`` and ``chat`` when no prompt\nis left, ``restarted`` when a restart cut the run short,\n``memory_tidy`` for the memory tidy run). The apps format the\nfallbacks from their catalog; ``title`` keeps the English text for\nolder clients.\n\n``actions`` says what Max did, one kind per kind of tool the run used,\nin the order it used them; the apps localize the kinds, so no raw tool\nid reaches the screen. It is empty for a waiting, failed or\ninterrupted row. ``detail`` keeps the raw tool ids for older clients.\n\n``conversation_title`` is the side chat's own title and\n``is_main_chat`` says the run belongs to the owner's main chat, so a\nrow named by what was asked can still say which chat it came from.\nOlder clients ignore both keys.\n\n``subagents`` counts the sub-agents the run started (task 547); their\nwork shows in ``actions``. Older clients ignore the key."
+      },
+      "ActivityRefusalOut": {
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/RefusalReason"
+          },
+          "title_key": {
+            "$ref": "#/components/schemas/ApprovalTitleKey",
+            "default": "generic"
+          },
+          "title_args": {
+            "$ref": "#/components/schemas/ApprovalTitleArgsOut",
+            "default": {
+              "site": "",
+              "app": "",
+              "control": "",
+              "goal": "",
+              "file": "",
+              "entry": "",
+              "username": ""
+            }
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason",
+          "title_key",
+          "title_args"
+        ],
+        "title": "ActivityRefusalOut",
+        "description": "The last step refused before any card in a run (task 387).\n\n``reason`` is the closed refusal kind; ``title_key`` and\n``title_args`` name the step the way its approval card would have,\nso the apps word it in the owner's language. No page text, path or\ntyped value rides here. Additive: older clients ignore the field."
       },
       "ApprovalCategory": {
         "type": "string",
@@ -2830,14 +3478,27 @@
             "type": "boolean",
             "title": "Sensitive",
             "default": false
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ApprovalDetailKind",
+            "default": "detail"
           }
         },
         "type": "object",
         "required": [
           "label",
-          "value"
+          "value",
+          "sensitive",
+          "kind"
         ],
         "title": "ApprovalDetailEvent"
+      },
+      "ApprovalDetailKind": {
+        "type": "string",
+        "enum": [
+          "detail",
+          "command"
+        ]
       },
       "ApprovalDetailOut": {
         "properties": {
@@ -2853,12 +3514,18 @@
             "type": "boolean",
             "title": "Sensitive",
             "default": false
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ApprovalDetailKind",
+            "default": "detail"
           }
         },
         "type": "object",
         "required": [
           "label",
-          "value"
+          "value",
+          "sensitive",
+          "kind"
         ],
         "title": "ApprovalDetailOut"
       },
@@ -2994,7 +3661,9 @@
               "app": "",
               "control": "",
               "goal": "",
-              "file": ""
+              "file": "",
+              "entry": "",
+              "username": ""
             }
           },
           "icon": {
@@ -3021,7 +3690,15 @@
           "status",
           "created_at",
           "decided_at",
-          "decided_by_device"
+          "decided_by_device",
+          "decided_credential_kind",
+          "conversation_id",
+          "conversation_title",
+          "schedule_id",
+          "title_key",
+          "title_args",
+          "icon",
+          "details"
         ],
         "title": "ApprovalOut"
       },
@@ -3062,7 +3739,9 @@
               "app": "",
               "control": "",
               "goal": "",
-              "file": ""
+              "file": "",
+              "entry": "",
+              "username": ""
             }
           },
           "icon": {
@@ -3084,7 +3763,11 @@
           "approval_id",
           "category",
           "categories",
-          "summary"
+          "summary",
+          "title_key",
+          "title_args",
+          "icon",
+          "details"
         ],
         "title": "ApprovalRequestedEvent"
       },
@@ -3154,9 +3837,28 @@
             "type": "string",
             "title": "File",
             "default": ""
+          },
+          "entry": {
+            "type": "string",
+            "title": "Entry",
+            "default": ""
+          },
+          "username": {
+            "type": "string",
+            "title": "Username",
+            "default": ""
           }
         },
         "type": "object",
+        "required": [
+          "site",
+          "app",
+          "control",
+          "goal",
+          "file",
+          "entry",
+          "username"
+        ],
         "title": "ApprovalTitleArgsEvent",
         "description": "The typed values a card title may name; empty means unnamed."
       },
@@ -3186,9 +3888,28 @@
             "type": "string",
             "title": "File",
             "default": ""
+          },
+          "entry": {
+            "type": "string",
+            "title": "Entry",
+            "default": ""
+          },
+          "username": {
+            "type": "string",
+            "title": "Username",
+            "default": ""
           }
         },
         "type": "object",
+        "required": [
+          "site",
+          "app",
+          "control",
+          "goal",
+          "file",
+          "entry",
+          "username"
+        ],
         "title": "ApprovalTitleArgsOut"
       },
       "ApprovalTitleKey": {
@@ -3323,6 +4044,12 @@
             "title": "Price",
             "default": ""
           },
+          "original_price": {
+            "type": "string",
+            "maxLength": 24,
+            "title": "Original Price",
+            "default": ""
+          },
           "url": {
             "type": "string",
             "maxLength": 2048,
@@ -3344,10 +4071,14 @@
         "type": "object",
         "required": [
           "title",
-          "url"
+          "subtitle",
+          "price",
+          "original_price",
+          "url",
+          "image"
         ],
         "title": "Card",
-        "description": "One result card. ``url`` opens in the system browser, never a WebView."
+        "description": "One result card. A tap opens its detail sheet; links open inside the app."
       },
       "CardImage": {
         "properties": {
@@ -3404,6 +4135,7 @@
         "required": [
           "id",
           "type",
+          "fallback",
           "cards"
         ],
         "title": "CardsItem",
@@ -3692,6 +4424,16 @@
             "type": "array",
             "maxItems": 5,
             "title": "Attachment Ids"
+          },
+          "reply_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyToBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -3899,6 +4641,68 @@
           "high"
         ]
       },
+      "EraseBody": {
+        "properties": {
+          "confirm": {
+            "type": "string",
+            "title": "Confirm"
+          },
+          "proof": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProofBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "confirm"
+        ],
+        "title": "EraseBody",
+        "description": "The typed confirmation, plus the proof a paired device must sign."
+      },
+      "EraseOut": {
+        "properties": {
+          "erased": {
+            "type": "boolean",
+            "title": "Erased"
+          },
+          "removed_rows": {
+            "type": "integer",
+            "title": "Removed Rows"
+          },
+          "removed_paths": {
+            "type": "integer",
+            "title": "Removed Paths"
+          },
+          "unpaired_devices": {
+            "type": "integer",
+            "title": "Unpaired Devices"
+          },
+          "failed_paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Failed Paths"
+          }
+        },
+        "type": "object",
+        "required": [
+          "erased",
+          "removed_rows",
+          "removed_paths",
+          "unpaired_devices",
+          "failed_paths"
+        ],
+        "title": "EraseOut",
+        "description": "What the erase removed; ``failed_paths`` are named to the owner."
+      },
       "ErrorEvent": {
         "properties": {
           "type": {
@@ -3918,7 +4722,8 @@
               "unavailable",
               "interrupted",
               "timed_out",
-              "too_late"
+              "too_late",
+              "no_progress"
             ],
             "title": "Code"
           },
@@ -3952,7 +4757,8 @@
         "required": [
           "type",
           "code",
-          "message"
+          "message",
+          "error_detail"
         ],
         "title": "ErrorEvent",
         "description": "The run failed; no more events follow.\n\n``resets_at`` is the epoch second a used-up usage window resets, when\nthe provider said so; only a ``quota`` error carries one."
@@ -4139,6 +4945,10 @@
         "required": [
           "title",
           "category",
+          "status",
+          "progress_note",
+          "parent_id",
+          "previous_status",
           "id",
           "created_at"
         ],
@@ -4308,6 +5118,95 @@
         "title": "HealthOut",
         "description": "The engine health check."
       },
+      "HookRunOut": {
+        "properties": {
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "schedule_id": {
+            "type": "string",
+            "title": "Schedule Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "started",
+              "queued"
+            ],
+            "title": "State"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "conversation_id",
+          "schedule_id",
+          "state"
+        ],
+        "title": "HookRunOut",
+        "description": "A hook call was admitted; ``queued`` waits for a scheduled slot."
+      },
+      "HookSecretIn": {
+        "properties": {
+          "proof": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProofBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "HookSecretIn",
+        "description": "The optional rotate body: the proof a Full Auto schedule needs."
+      },
+      "HookSecretOut": {
+        "properties": {
+          "schedule_id": {
+            "type": "string",
+            "title": "Schedule Id"
+          },
+          "hook_path": {
+            "type": "string",
+            "title": "Hook Path"
+          },
+          "secret": {
+            "type": "string",
+            "title": "Secret"
+          }
+        },
+        "type": "object",
+        "required": [
+          "schedule_id",
+          "hook_path",
+          "secret"
+        ],
+        "title": "HookSecretOut",
+        "description": "A freshly rotated hook secret, shown once and never stored here."
+      },
       "IdeaOut": {
         "properties": {
           "id": {
@@ -4362,6 +5261,190 @@
           "created_at"
         ],
         "title": "IdeaOut"
+      },
+      "LibraryItemOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "file",
+              "media"
+            ],
+            "title": "Kind"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "you",
+              "max",
+              "web"
+            ],
+            "title": "Source"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "content_type": {
+            "type": "string",
+            "title": "Content Type"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "source",
+          "name",
+          "content_type",
+          "size",
+          "created_at",
+          "conversation_id"
+        ],
+        "title": "LibraryItemOut",
+        "description": "One library item: what it is, where it came from, when it landed."
+      },
+      "MailDraftItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "const": "mail_draft",
+            "title": "Type"
+          },
+          "fallback": {
+            "type": "string",
+            "maxLength": 8192,
+            "title": "Fallback",
+            "default": ""
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Subject",
+            "default": ""
+          },
+          "to": {
+            "items": {
+              "type": "string",
+              "maxLength": 320
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "To"
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 280,
+            "title": "Preview",
+            "default": ""
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 998,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "fallback",
+          "subject",
+          "to",
+          "preview",
+          "message_id"
+        ],
+        "title": "MailDraftItem",
+        "description": "One entry of the stored array: a draft Max saved in Apple Mail (task 612).\n\nThe draft sits in the owner's own Drafts; Max never sends it. The app\nopens it in Mail by ``message_id`` (``message://<id>``), or opens Mail\nwhen the id is unknown. ``preview`` is the start of Max's own text."
+      },
+      "MailReplyItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "const": "mail_reply",
+            "title": "Type"
+          },
+          "fallback": {
+            "type": "string",
+            "maxLength": 8192,
+            "title": "Fallback",
+            "default": ""
+          },
+          "sender": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Sender",
+            "default": ""
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Subject",
+            "default": ""
+          },
+          "message_id": {
+            "type": "string",
+            "maxLength": 998,
+            "minLength": 1,
+            "title": "Message Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "fallback",
+          "sender",
+          "subject",
+          "message_id"
+        ],
+        "title": "MailReplyItem",
+        "description": "One entry of the stored array: a reply to a draft Max saved (task 612).\n\nPosted into the chat that drafted it; the app opens the reply in Mail.\n``sender`` and ``subject`` are the reply's own header words, bounded."
       },
       "MemoryDocumentOut": {
         "properties": {
@@ -4487,7 +5570,8 @@
               "unavailable",
               "interrupted",
               "timed_out",
-              "too_late"
+              "too_late",
+              "no_progress"
             ],
             "title": "Code"
           },
@@ -4504,15 +5588,22 @@
                 "type": "null"
               }
             ]
+          },
+          "can_resume": {
+            "type": "boolean",
+            "title": "Can Resume",
+            "default": false
           }
         },
         "type": "object",
         "required": [
           "code",
-          "message"
+          "message",
+          "error_detail",
+          "can_resume"
         ],
         "title": "MessageFailureOut",
-        "description": "The error that ended the run a user message started, when it left no reply."
+        "description": "The error that ended the run a user message started, when it left no reply.\n\n``can_resume`` says the run was cut off and the owner may resume it\nthrough ``POST /v1/runs/{run_id}/resume`` (task 333); additive, and\nfalse for every failure an older engine would have shown."
       },
       "MessageOut": {
         "properties": {
@@ -4625,12 +5716,20 @@
                     },
                     {
                       "$ref": "#/components/schemas/PageItem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MailDraftItem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MailReplyItem"
                     }
                   ],
                   "discriminator": {
                     "propertyName": "type",
                     "mapping": {
                       "cards": "#/components/schemas/CardsItem",
+                      "mail_draft": "#/components/schemas/MailDraftItem",
+                      "mail_reply": "#/components/schemas/MailReplyItem",
                       "page": "#/components/schemas/PageItem",
                       "question": "#/components/schemas/QuestionItem"
                     }
@@ -4662,6 +5761,26 @@
               }
             ],
             "title": "Kind"
+          },
+          "skill_proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillProposalCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reply_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyToOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -4671,7 +5790,8 @@
           "role",
           "text",
           "created_at",
-          "failure"
+          "failure",
+          "attachments"
         ],
         "title": "MessageOut",
         "description": "One message, as returned by the message routes.\n\n``failure`` is set on a user message whose run ended in error before an\nassistant message was stored, so the chat can say why no reply came."
@@ -4730,6 +5850,7 @@
         "required": [
           "id",
           "type",
+          "fallback",
           "title",
           "html"
         ],
@@ -4847,6 +5968,9 @@
           },
           "reminders": {
             "$ref": "#/components/schemas/EventGrant"
+          },
+          "full_disk_access": {
+            "$ref": "#/components/schemas/Grant"
           }
         },
         "type": "object",
@@ -4855,7 +5979,8 @@
           "screen_recording",
           "automation",
           "calendar",
-          "reminders"
+          "reminders",
+          "full_disk_access"
         ],
         "title": "Permissions"
       },
@@ -4926,6 +6051,45 @@
         ],
         "title": "PolicyPatchBody",
         "description": "One complete category choice; partial or extra fields are refused."
+      },
+      "PrivacySummaryOut": {
+        "properties": {
+          "conversations": {
+            "type": "integer",
+            "title": "Conversations"
+          },
+          "messages": {
+            "type": "integer",
+            "title": "Messages"
+          },
+          "goals": {
+            "type": "integer",
+            "title": "Goals"
+          },
+          "schedules": {
+            "type": "integer",
+            "title": "Schedules"
+          },
+          "paired_devices": {
+            "type": "integer",
+            "title": "Paired Devices"
+          },
+          "memory_bytes": {
+            "type": "integer",
+            "title": "Memory Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "conversations",
+          "messages",
+          "goals",
+          "schedules",
+          "paired_devices",
+          "memory_bytes"
+        ],
+        "title": "PrivacySummaryOut",
+        "description": "What Max keeps on this Mac, as counts and a size."
       },
       "ProofBody": {
         "properties": {
@@ -5010,6 +6174,33 @@
         ],
         "title": "PushTokenBody"
       },
+      "PutMessageBody": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 100000,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "reply_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyToBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "PutMessageBody",
+        "description": "Body of the idempotent message PUT: the text and what it replies to.\n\nA retry compares ``reply_to`` as well as ``text``: the same message id\nwith a different target is a conflict (task 641)."
+      },
       "QuestionItem": {
         "properties": {
           "id": {
@@ -5050,6 +6241,7 @@
         "required": [
           "id",
           "type",
+          "fallback",
           "question",
           "options"
         ],
@@ -5082,10 +6274,21 @@
         "type": "object",
         "required": [
           "id",
-          "label"
+          "label",
+          "description"
         ],
         "title": "QuestionOption",
         "description": "One answer of a question. ``id`` is the number the owner taps."
+      },
+      "RefusalReason": {
+        "type": "string",
+        "enum": [
+          "blocked_by_policy",
+          "policy_unreadable",
+          "owner_control",
+          "hard_denied",
+          "unshowable"
+        ]
       },
       "RenameDeviceBody": {
         "properties": {
@@ -5108,6 +6311,230 @@
           "active"
         ]
       },
+      "ReplyItemOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "card",
+              "question",
+              "page"
+            ],
+            "title": "Type"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "original_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Price"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardImage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
+          "option": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyOptionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "type"
+        ],
+        "title": "ReplyItemOut",
+        "description": "The one card, question or page a reply names; each field only where it applies."
+      },
+      "ReplyOptionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "ReplyOptionOut",
+        "description": "The chosen option of a question a reply names."
+      },
+      "ReplyToBody": {
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Message Id"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "option_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[1-9][0-9]?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "message_id"
+        ],
+        "title": "ReplyToBody",
+        "description": "The message, and optionally the one item and choice in it, a message replies to.\n\n``option_id`` is the chosen option of a question, or the card's 1-based\nplace in a card list (needed unless the list holds one card); it names\nnothing without ``item_id``. Unknown fields are refused, so a typo is a\n422 instead of a reply sent without its target."
+      },
+      "ReplyToOut": {
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "title": "Message Id"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "owner",
+                  "max",
+                  "schedule",
+                  "idea"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "snippet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snippet"
+          },
+          "item": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyItemOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deleted": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "const": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message_id"
+        ],
+        "title": "ReplyToOut",
+        "description": "What a message replies to, resolved; ``deleted`` when the target is gone."
+      },
       "RunErrorDetail": {
         "properties": {
           "kind": {
@@ -5124,7 +6551,8 @@
               "timed_out_chat",
               "timed_out_scheduled",
               "timed_out_tidy",
-              "timed_out_text_job"
+              "timed_out_text_job",
+              "timed_out_silent"
             ],
             "title": "Kind"
           },
@@ -5169,6 +6597,50 @@
           "configured_provider"
         ],
         "title": "RunErrorDetail"
+      },
+      "RunStepGroupOut": {
+        "properties": {
+          "agent": {
+            "type": "integer",
+            "title": "Agent"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ToolStepOut"
+            },
+            "type": "array",
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "agent",
+          "steps"
+        ],
+        "title": "RunStepGroupOut",
+        "description": "One agent's steps: agent 0 is MAIN, 1.. are SUBAGENT 01.. in\nstart order."
+      },
+      "RunStepsOut": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/RunStepGroupOut"
+            },
+            "type": "array",
+            "title": "Groups"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "groups"
+        ],
+        "title": "RunStepsOut",
+        "description": "A run's steps, grouped by agent (task 539)."
       },
       "ScheduleBlocked": {
         "properties": {
@@ -5324,6 +6796,13 @@
         "title": "ScheduleCreate",
         "description": "The create body: a Full Auto schedule carries a device proof.\n\nCreating in ``full_auto`` is a loosening (``docs/device-proof.md``\nsection 4): the proof rides beside the spec, never inside the\nstored row, so ``ScheduleOut`` does not carry it back."
       },
+      "ScheduleCreator": {
+        "type": "string",
+        "enum": [
+          "owner",
+          "agent"
+        ]
+      },
       "ScheduleKind": {
         "type": "string",
         "enum": [
@@ -5475,16 +6954,50 @@
               }
             ],
             "title": "Conversation Id"
+          },
+          "hook_enabled": {
+            "type": "boolean",
+            "title": "Hook Enabled",
+            "default": false
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/ScheduleCreator",
+            "default": "owner"
+          },
+          "source_conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Conversation Id"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "goal_id",
           "prompt",
           "kind",
+          "cron",
+          "run_at",
+          "timezone",
+          "needs_desktop",
+          "approval_mode",
+          "provider",
+          "enabled",
+          "model",
+          "effort",
           "id",
           "last_slot",
-          "created_at"
+          "created_at",
+          "consecutive_failures",
+          "blocked",
+          "hook_enabled",
+          "created_by"
         ],
         "title": "ScheduleOut"
       },
@@ -5772,7 +7285,9 @@
           "entry_ref",
           "created_at",
           "decided_at",
-          "decided_by_device"
+          "decided_by_device",
+          "decided_credential_kind",
+          "conversation_id"
         ],
         "title": "SecretRequestOut"
       },
@@ -5862,7 +7377,8 @@
         "required": [
           "type",
           "request_id",
-          "status"
+          "status",
+          "entry_ref"
         ],
         "title": "SecretResolvedEvent"
       },
@@ -6064,6 +7580,23 @@
         "title": "SettingsPutOut",
         "description": "The saved file. The engine stops after this response and starts again."
       },
+      "SkillProposalCard": {
+        "properties": {
+          "proposal_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Proposal Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "proposal_id"
+        ],
+        "title": "SkillProposalCard",
+        "description": "Pending review reference, independent of the legacy reply items envelope.\n\nThe dedicated owner-device review route resolves this id to exact plain\ntext and digest. No model-supplied content is part of the chat projection."
+      },
       "StartedEvent": {
         "properties": {
           "type": {
@@ -6077,6 +7610,56 @@
           "type"
         ],
         "title": "StartedEvent"
+      },
+      "StepRefusedEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "step_refused",
+            "title": "Type"
+          },
+          "tool": {
+            "type": "string",
+            "title": "Tool"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/RefusalReason"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovalCategory"
+            },
+            "type": "array",
+            "title": "Categories"
+          },
+          "title_key": {
+            "$ref": "#/components/schemas/ApprovalTitleKey",
+            "default": "generic"
+          },
+          "title_args": {
+            "$ref": "#/components/schemas/ApprovalTitleArgsEvent",
+            "default": {
+              "site": "",
+              "app": "",
+              "control": "",
+              "goal": "",
+              "file": "",
+              "entry": "",
+              "username": ""
+            }
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "tool",
+          "reason",
+          "categories",
+          "title_key",
+          "title_args"
+        ],
+        "title": "StepRefusedEvent",
+        "description": "One step refused before any approval card (task 387).\n\n``reason`` is a closed set the apps read openly, so a newer\nengine's value decodes as unknown there; an older app skips the\nwhole event type, which is how this member joins the union\nwithout an API version bump. Categories and card keys only: no\npage text, path or typed value rides in it."
       },
       "StoppedRunsOut": {
         "properties": {
@@ -6105,6 +7688,128 @@
             "const": "invalid"
           }
         ]
+      },
+      "TeachIssue": {
+        "type": "string",
+        "enum": [
+          "address",
+          "sensitive",
+          "upload",
+          "popup",
+          "frame",
+          "ambiguous",
+          "limit",
+          "empty",
+          "interrupted"
+        ],
+        "title": "TeachIssue"
+      },
+      "TeachLessonBody": {
+        "properties": {
+          "lesson_id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Lesson Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lesson_id"
+        ],
+        "title": "TeachLessonBody"
+      },
+      "TeachPhase": {
+        "type": "string",
+        "enum": [
+          "recording",
+          "review",
+          "unsupported"
+        ],
+        "title": "TeachPhase"
+      },
+      "TeachSaveBody": {
+        "properties": {
+          "lesson_id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Lesson Id"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$",
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lesson_id",
+          "name"
+        ],
+        "title": "TeachSaveBody"
+      },
+      "TeachState": {
+        "properties": {
+          "phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeachPhase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lesson_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lesson Id"
+          },
+          "steps": {
+            "type": "integer",
+            "title": "Steps",
+            "default": 0
+          },
+          "issue": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeachIssue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "review": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "click",
+                "type",
+                "scroll"
+              ]
+            },
+            "type": "array",
+            "title": "Review",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "phase",
+          "lesson_id",
+          "steps",
+          "issue",
+          "review"
+        ],
+        "title": "TeachState"
       },
       "TextDeltaEvent": {
         "properties": {
@@ -6151,6 +7856,28 @@
               }
             ],
             "title": "Arguments Json"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "depth": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth"
           }
         },
         "type": "object",
@@ -6212,6 +7939,63 @@
         },
         "type": "object",
         "title": "ToolStepCountsEvent",
+        "description": "How much a step touched, where the call itself said so."
+      },
+      "ToolStepCountsOut": {
+        "properties": {
+          "results": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Results"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files"
+          },
+          "tabs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tabs"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "results",
+          "files",
+          "tabs",
+          "items"
+        ],
+        "title": "ToolStepCountsOut",
         "description": "How much a step touched, where the call itself said so."
       },
       "ToolStepEventOut": {
@@ -6333,6 +8117,87 @@
           "subagent_start"
         ]
       },
+      "ToolStepOut": {
+        "properties": {
+          "call_id": {
+            "type": "string",
+            "title": "Call Id"
+          },
+          "agent": {
+            "type": "integer",
+            "title": "Agent"
+          },
+          "depth": {
+            "type": "integer",
+            "title": "Depth"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ToolStepKind"
+          },
+          "tool": {
+            "type": "string",
+            "title": "Tool"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ToolStepOutcome"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolStepReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ToolStepCountsOut"
+          },
+          "started_at": {
+            "type": "string",
+            "title": "Started At"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "call_id",
+          "agent",
+          "depth",
+          "kind",
+          "tool",
+          "target",
+          "outcome",
+          "reason",
+          "counts",
+          "started_at",
+          "duration_ms"
+        ],
+        "title": "ToolStepOut",
+        "description": "One recorded step: an account plus technical details, never\nraw arguments, secrets or page text (tasks 548 and 539)."
+      },
       "ToolStepOutcome": {
         "type": "string",
         "enum": [
@@ -6387,6 +8252,28 @@
               }
             ],
             "title": "Output Tokens"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "depth": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth"
           }
         },
         "type": "object",
@@ -6396,7 +8283,7 @@
           "output_tokens"
         ],
         "title": "UsageEvent",
-        "description": "Token usage for the run so far; either count may be unknown."
+        "description": "Token usage; either count may be unknown.\n\nWithout ``agent`` it is the run's usage so far, every agent counted.\nWith ``agent`` it is what that one sub-agent used, reported when it\nhanded back (task 547); the run's total already includes it."
       },
       "ValidationError": {
         "properties": {
@@ -6536,6 +8423,11 @@
             "type": "boolean",
             "title": "Goal Hierarchy",
             "default": true
+          },
+          "reply_to": {
+            "type": "boolean",
+            "title": "Reply To",
+            "default": true
           }
         },
         "type": "object",
@@ -6543,7 +8435,11 @@
           "api_version",
           "engine_version",
           "engine_build",
-          "chat_queue"
+          "chat_queue",
+          "push_available",
+          "attachment_limits",
+          "goal_hierarchy",
+          "reply_to"
         ],
         "title": "VersionOut",
         "description": "The engine and API versions.\n\n``engine_build`` identifies the exact installed engine source; it is null in a\ndevelopment checkout, which has no build id. ``push_available`` is whether\nthis Mac is configured for APNs (key id, team id and topic set); the key\nitself is checked once at startup, and a bad key still logs\n``push_disabled``. The apps ask for notification permission only when it\nis true, so a Mac that sends no pushes says so instead of asking. The\nengine always sends it; the field carries a schema default only so that\nadding it is compatible with an app built against an engine without it.\n``features`` names the optional route families this engine has, so an app\nreaches one of those routes only when its name is listed and hides the\naction on a Mac that has not updated; an engine that predates it omits it.\n``attachment_limits`` is set when ``features`` lists ``attachments``.\n``conversation_change`` there says the engine serves\n``GET /v1/conversations/{id}/change``, so a device polls it only when the\nname is listed and never reads an older engine's unknown route as a\ndeleted chat."

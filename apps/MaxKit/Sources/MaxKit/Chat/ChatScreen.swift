@@ -1,4 +1,8 @@
+import Combine
 import SwiftUI
+#if canImport(UIKit)
+    import UIKit
+#endif
 
 /// The chat column: the transcript, the run's failure if any, and the composer.
 ///
@@ -20,7 +24,8 @@ public struct ChatScreen: View {
     // Internal, not private: the composer area in
     // `ChatScreen+Composer.swift` reads the locale too.
     @Environment(\.locale) var locale
-    /// The open drawer hides the composer; it keeps its place so the transcript never moves.
+    /// The open drawer hides the composer and the jump-to-end circle; they keep
+    /// their place so the transcript never moves.
     @Environment(\.maxIsBehindDrawer) var isBehindDrawer
     /// The inspector's Live segment shows the stream instead of the
     /// card while it is open (decision 3319).
@@ -49,10 +54,16 @@ public struct ChatScreen: View {
     @State private var revealedPart: ChatReplyPartID?
     /// One body line at the owner's text size, for the reply budget.
     @ScaledMetric(relativeTo: .body) private var bodyLineHeight: CGFloat = 22
-    /// The full browser sheet, on the same shared model as the live card.
+    /// The full live viewer, on the same shared models as the live card.
     // Internal, not private: the sheet is presented from
-    // `ChatScreen+Composer.swift`.
-    @State var showingBrowserSheet = false
+    // `ChatScreen+Composer.swift`, and the mini player in
+    // `ChatScreen+Live.swift` reads it.
+    @State var showingLiveViewer = false
+    /// Which stream the viewer opens on: the picture the run offers.
+    @State var liveViewerChoice: LiveStreamChoice = .browser
+    /// The composer area's top edge in global coordinates, reported by
+    /// `composerArea`, so the mini player floats above it.
+    @State var composerTopY: CGFloat = .infinity
     /// Whether an empty chat centres the mascot above its prompt. The
     /// iPhone always does; the Mac stands it down while the inspector
     /// header shows the large mascot instead (task 537).
@@ -70,15 +81,35 @@ public struct ChatScreen: View {
 
     public var body: some View {
         transcript
+            .overlay {
+                liveMiniPlayerOverlay
+                    .opacity(isBehindDrawer ? 0 : 1)
+                    .accessibilityHidden(isBehindDrawer)
+                    .allowsHitTesting(!isBehindDrawer)
+            }
+            // The chrome's watch button asks for the full viewer; the
+            // screen that owns the sheet answers.
+            .onChange(of: session.liveViewerRequests) { _, _ in openLiveViewer() }
             .background(MaxTheme.ColorToken.background.color)
+            // Cards open their detail, links the in-app browser (task 642).
+            .chatProductCards(session: session)
+            #if canImport(UIKit)
+                // Picture bytes are the chat's largest memory; the system
+                // asking for memory back drops them (task 623).
+                .onReceive(
+                    NotificationCenter.default.publisher(
+                        for: UIApplication.didReceiveMemoryWarningNotification
+                    )
+                ) { _ in session.clearPictureCache() }
+            #endif
             // The notice travels with the alert, so its sentence stays on
             // screen while the alert closes.
             .alert(
-                Text(localized("Chat deleted")),
+                Text(localized("Chat deleted", table: "Chat")),
                 isPresented: noticeBinding,
                 presenting: session.notice
             ) { _ in
-                Button(String(localized: "OK", bundle: .module)) { session.dismissNotice() }
+                Button(String(localized: "OK", table: "Chat", bundle: .module)) { session.dismissNotice() }
             } message: { notice in
                 Text(verbatim: notice.text)
             }
@@ -101,7 +132,7 @@ public struct ChatScreen: View {
                 failureLine(failure, alignment: .leading)
                     .id(ChatTimelineRow.ID.runFailure)
             }
-            liveBrowserCard
+            liveCard
         }
     }
 
@@ -126,10 +157,20 @@ public struct ChatScreen: View {
                         ChatJumpToEndButton { jumpToEnd(proxy) }
                             .padding(.bottom, 8)
                             .transition(.opacity)
+                            // Hidden on its own, not only with the screen behind
+                            // the drawer: a circle that was just used stayed in
+                            // the tree under a hidden container (task 483).
+                            .accessibilityHidden(
+                                DrawerCoveredControl.jumpToEnd.isCovered(
+                                    drawerOpen: isBehindDrawer
+                                )
+                            )
                     }
                 }
                 // Only the circle fades; the transcript itself never animates.
                 .animation(.easeOut(duration: 0.2), value: showsJumpToEnd)
+                .opacity(isBehindDrawer ? 0 : 1)
+                .allowsHitTesting(!isBehindDrawer)
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(sizeChangeAnchor.unitPoint, for: .sizeChanges)
@@ -215,6 +256,8 @@ public struct ChatScreen: View {
         case .recoveryStep(let step):
             ChatRecoveryRow(step: step, locale: locale)
                 .frame(maxWidth: .infinity, alignment: .leading)
+        case .refusedStep(let step):
+            ChatRefusedStepRow(step: step)
         case .approval(let approval):
             pendingCardTracked(
                 ApprovalCard(approval: approval) { allow in
@@ -261,7 +304,8 @@ public struct ChatScreen: View {
     }
 
     /// Whether the message is a reply the owner can copy, share or hear.
-    private func offersReplyActions(_ message: ChatMessage) -> Bool {
+    /// Internal: the hover actions in `ChatScreen+HoverActions.swift` read it too.
+    func offersReplyActions(_ message: ChatMessage) -> Bool {
         !message.role.isOwner && !message.text.isEmpty
     }
 
@@ -275,6 +319,10 @@ public struct ChatScreen: View {
             popsIn: popsIn(message),
             partBudget: replyPartBudget,
             numberedQuestionID: numberedQuestionID(for: message),
+            // Behind the `attachments` version feature: before the
+            // check answers, and on an engine without it, a picture
+            // is its placeholder and no bytes are requested.
+            pictureLoader: session.pictureLoader,
             onChooseQuestion: { question, option in answer(question, option) },
             onPopped: {
                 // Mark it after the pop, so the mark cannot cut it short.
@@ -285,7 +333,8 @@ public struct ChatScreen: View {
             },
             onPartRevealed: { index in
                 revealedPart = ChatReplyPartID(messageID: message.id, index: index)
-            }
+            },
+            hoverActions: hoverActions(for: message)
         )
         .equatable()
         if session.canRevise(message) || offersReplyActions(message) {
@@ -297,16 +346,18 @@ public struct ChatScreen: View {
 
     /// What the owner can do with one message: edit their own text, or ask for
     /// another answer to the turn, from either side of it.
+    /// Internal: the hover `ellipsis` menu in `ChatScreen+HoverActions.swift`
+    /// shows these same items.
     @ViewBuilder
-    private func messageMenu(_ message: ChatMessage) -> some View {
+    func messageMenu(_ message: ChatMessage) -> some View {
         if offersReplyActions(message) {
-            Button { copyToClipboard(MarkdownRenderCache.spokenText(for: message.text)) } label: { Text(localized("Copy text")) }
-            Button { copyToClipboard(message.text) } label: { Text(localized("Copy Markdown")) }
-            ShareLink(item: message.text) { Text(localized("Share")) }
+            Button { copyToClipboard(MarkdownRenderCache.spokenText(for: message.text)) } label: { Text(localized("Copy text", table: "Chat")) }
+            Button { copyToClipboard(message.text) } label: { Text(localized("Copy Markdown", table: "Chat")) }
+            ShareLink(item: message.text) { Text(localized("Share", table: "Chat")) }
             if session.isSpeakingReply {
-                Button { toggleReadAloud(message) } label: { Text(localized("Stop speaking")) }
+                Button { toggleReadAloud(message) } label: { Text(localized("Stop speaking", table: "Chat")) }
             } else {
-                Button { toggleReadAloud(message) } label: { Text(localized("Read Aloud")) }
+                Button { toggleReadAloud(message) } label: { Text(localized("Read Aloud", table: "Chat")) }
             }
         }
         if session.canRevise(message) {
@@ -314,7 +365,7 @@ public struct ChatScreen: View {
                 Button {
                     session.beginEditingMessage(message.id)
                 } label: {
-                    Text(localized("Edit"))
+                    Text(localized("Edit", table: "Shared"))
                 }
                 // The message's text goes into the composer, so it waits for an
                 // empty one: a half-typed message is never thrown away.
@@ -323,7 +374,7 @@ public struct ChatScreen: View {
             Button {
                 Task { await session.askAgain(messageID: message.id) }
             } label: {
-                Text(localized("Ask again"))
+                Text(localized("Ask again", table: "Chat"))
             }
         }
     }
@@ -352,13 +403,33 @@ public struct ChatScreen: View {
                 messageBubble(message)
             }
             queuedCaptionLine(for: message)
+            if session.supportsSkills, session.isConnected, !session.isReadOnly,
+               let proposalID = message.skillProposalID {
+                skillProposalCard(proposalID)
+            }
             if let failure = message.failure {
                 failureLine(failure, alignment: message.role.isOwner ? .trailing : .leading)
+            }
+            if session.canResume(message) {
+                // The cut-off run's way onward, under its failure on the
+                // owner's side. The capsule is the shared state action:
+                // 44 pt, the label at the owner's text size, a spinner
+                // while the call is in flight so a double tap cannot
+                // send a second resume (task 346).
+                MaxStateButton(
+                    action: MaxStateAction(
+                        title: localized("Resume", table: "Chat"),
+                        isRunning: session.resumingMessageID == message.id,
+                        perform: { Task { await session.resumeRun(messageID: message.id) } }
+                    )
+                )
+                .accessibilityIdentifier("chat-message-resume")
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
             if message.needsSendReview {
                 MaxStateButton(
                     action: MaxStateAction(
-                        title: localized("Review draft"), isRunning: false,
+                        title: localized("Review draft", table: "Chat"), isRunning: false,
                         perform: { session.reviewPendingMessage(message.id) }
                     )
                 )
@@ -390,16 +461,48 @@ public struct ChatScreen: View {
             runState: message.runState, runID: message.runID, isOffline: session.isReadOnly
         ) {
         case .waitingInLine:
-            MaxTheme.text(localized("Waiting in line"), style: .caption, color: .textSecondary)
+            MaxTheme.text(localized("Waiting in line", table: "Chat"), style: .caption, color: .textSecondary)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityIdentifier("chat-message-queued")
         case .waitingToSend:
-            MaxTheme.text(localized("Waiting to send"), style: .caption, color: .textSecondary)
+            MaxTheme.text(localized("Waiting to send", table: "Chat"), style: .caption, color: .textSecondary)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityIdentifier("chat-message-waiting-to-send")
         case nil:
             EmptyView()
         }
+    }
+
+    private func skillProposalCard(_ proposalID: String) -> some View {
+        let selection = session.selectionGeneration
+        let scope = session.skillScope
+        return SkillProposalCard(
+            proposalID: proposalID,
+            load: { id in
+                guard canReviewSkill(selection: selection, scope: scope) else { throw CancellationError() }
+                let proposal = try await session.client.skillProposal(id: id)
+                try Task.checkCancellation()
+                guard canReviewSkill(selection: selection, scope: scope) else { throw CancellationError() }
+                return proposal
+            },
+            decide: { id, digest, decision in
+                guard canReviewSkill(selection: selection, scope: scope) else { throw CancellationError() }
+                let outcome = try await session.client.decideSkillProposal(
+                    id: id, digest: digest, decision: decision
+                )
+                if outcome.status == "approved", canReviewSkill(selection: selection, scope: scope) {
+                    session.invalidateSkillCatalog()
+                }
+                return outcome
+            }
+        )
+        .id(proposalID)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func canReviewSkill(selection: UInt64, scope: UUID) -> Bool {
+        session.selectionGeneration == selection && session.skillScope == scope && session.supportsSkills
+            && session.isConnected && !session.isReadOnly && !session.isDiscarded
     }
 
     /// The question the Mac number keys answer: the newest one still waiting.
@@ -478,25 +581,10 @@ public struct ChatScreen: View {
             && !poppedReplyIDs.contains(message.id)
     }
 
-    /// The live card as the transcript's last item: the run's browser, while
-    /// it is still going. Nothing when the run never browsed, or has ended.
-    @ViewBuilder
-    private var liveBrowserCard: some View {
-        if !liveViewShownElsewhere, showsLiveBrowserCard(session.transcript),
-            let model = session.liveBrowserModel,
-            let step = liveBrowserStepText(for: session.transcript, locale: locale)
-        {
-            LiveBrowserCard(model: model, stepText: step) {
-                showingBrowserSheet = true
-            }
-            .id(ChatTimelineRow.ID.liveBrowserCard)
-        }
-    }
-
     private var typingIndicator: some View {
         TypingDots()
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(localized("Max is typing")))
+            .accessibilityLabel(Text(localized("Max is typing", table: "Chat")))
     }
 
     private func failureLine(_ text: String, alignment: HorizontalAlignment) -> some View {

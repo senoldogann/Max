@@ -4,14 +4,16 @@ import asyncio
 import logging
 from collections.abc import Callable
 
-from playwright.async_api import Page
+from playwright.async_api import CDPSession, Page
 
 from maxd.browser.driver import BrowserConfig, ChromeSession
 from maxd.browser.driver.extensions import ExtensionLoader
 from maxd.browser.driver.fill_secret import FillSecretResult, fill_secret_field
 from maxd.browser.driver.types import ElementRef
 from maxd.browser.view import BrowserView
+from maxd.erase_gate import EraseGate
 from maxd.live.handoff import OwnerControl
+from maxd.safari.desk import SafariDesk
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +26,14 @@ HANDOFF_KEEP_SECONDS = 600.0
 #: not wait for them, and the bound only guards against a wedged session
 #: close holding exit open.
 CLOSE_TIMEOUT_SECONDS = 7.0
+
+
+class BrowserServiceClosed(RuntimeError):
+    """The browser service has already shut down."""
+
+
+class BrowserErasing(BrowserServiceClosed):
+    """The owner's erase runs: Chrome is not launched on the profile about to go."""
 
 
 class BrowserService:
@@ -48,6 +58,11 @@ class BrowserService:
         #: live route and the run's tools share this service, and a run's end
         #: reaches it through ``close_run``.
         self.owner_control = OwnerControl()
+        #: Each run's tab in the owner's Safari (task 634). It lives here for
+        #: the same reason: a run's end forgets its tab through ``close_run``.
+        self.safari = SafariDesk()
+        #: Shared with the run launcher; up while the owner's erase runs.
+        self.erase_gate = EraseGate()
 
     def actions(self, run_id: str) -> asyncio.Lock:
         """The lock for this run's page work.
@@ -65,9 +80,18 @@ class BrowserService:
     async def session(self) -> ChromeSession:
         async with self._lifecycle:
             if self._closed:
-                raise RuntimeError("Max browser service is closed")
+                raise BrowserServiceClosed("Max browser service is closed")
+            if self.erase_gate.up:
+                # No action or lesson relaunches Chrome on the old profile
+                # while the erase removes it (recheck-386-r2, fix 1).
+                raise BrowserErasing("Max is erasing its data")
             await self._session.start()
             return self._session
+
+    async def open_teach_tab(self) -> tuple[Page, CDPSession]:
+        """A lesson tab isn't registered with any run or the live-browser selector."""
+        session = await self.session()
+        return await session.new_teach_page()
 
     async def fill_secret(
         self,
@@ -119,11 +143,12 @@ class BrowserService:
 
         return await session.on_page(run_id, _fill)
 
-    def view(self, run_id: str) -> BrowserView:
-        """The calling run's own view; never another run's."""
+    def view(self, run_id: str, redact: Callable[[str], str]) -> BrowserView:
+        """The calling run's own view; never another run's. ``redact`` is the
+        run's secret redaction, applied before the view clips page text."""
         view = self._views.get(run_id)
         if view is None:
-            view = BrowserView(self._session, run_id)
+            view = BrowserView(self._session, run_id, redact)
             self._views[run_id] = view
         return view
 
@@ -161,6 +186,9 @@ class BrowserService:
         time runs out, so the owner can finish what the run handed over.
         """
         self.owner_control.forget(run_id)
+        self.safari.forget(run_id)
+        # A held tab stays open for the owner with no sign that Max drove it.
+        await self._session.hide_cursor(run_id)
         if run_id in self._held and not self._closed:
             self._held.discard(run_id)
             previous = self._keep.pop(run_id, None)
@@ -191,6 +219,25 @@ class BrowserService:
         keep = self._keep.pop(run_id, None)
         if keep is not None:
             keep.cancel()
+
+    async def reset(self) -> bool:
+        """Close Chrome and forget every tab, held ones included, but stay usable:
+        the next browser action launches Chrome again on the profile then on disk
+        (the owner erase removes the profile only after this, review-386 finding 4).
+
+        Returns False when the close timed out, so the erase names the
+        profile as not cleanly removed (recheck-386-r2, F2)."""
+        try:
+            async with asyncio.timeout(CLOSE_TIMEOUT_SECONDS), self._lifecycle:
+                for run_id in (*self._views, *self._keep, *self._held):
+                    self._forget_run(run_id)
+                await self._session.close()
+        except TimeoutError:
+            logger.warning(
+                "browser_reset_timeout", extra={"timeout_seconds": CLOSE_TIMEOUT_SECONDS}
+            )
+            return False
+        return True
 
     async def close(self) -> None:
         try:

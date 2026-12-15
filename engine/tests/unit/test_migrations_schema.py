@@ -9,7 +9,10 @@ review; ``finish_merge.sh`` regenerates it after a merge.
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from maxd.store import db, migrations
+from maxd.store.skills_migration import SKILLS_SCHEMA
 from support.schema_fixture import schema_dump
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "schema.sql"
@@ -21,6 +24,29 @@ def test_fresh_database_matches_the_recorded_schema() -> None:
     with sqlite3.connect(":memory:") as connection:
         db.migrate(connection)
         version = connection.execute("PRAGMA user_version").fetchone()[0]
-        assert version == len(migrations.MIGRATIONS)
-        assert header == f"-- user_version {len(migrations.MIGRATIONS)}"
+        assert version == migrations.known_count()
+        assert header == f"-- user_version {migrations.known_count()}"
         assert body == schema_dump(connection)
+
+
+def test_skills_upgrade_keeps_the_existing_scheduler_hold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Task 236 merge review: scheduler hold and skills must not share a version."""
+    shipped = migrations.MIGRATIONS
+    prior = shipped[: shipped.index(SKILLS_SCHEMA)]
+    with sqlite3.connect(":memory:") as connection:
+        with monkeypatch.context() as earlier:
+            earlier.setattr(migrations, "MIGRATIONS", prior)
+            db.migrate(connection)
+        connection.execute(
+            "INSERT INTO scheduler_state (id, paused, updated_at) VALUES (1, 1, 'fixture')"
+        )
+        connection.commit()
+        db.migrate(connection)
+        assert connection.execute("PRAGMA user_version").fetchone() == (migrations.known_count(),)
+        assert connection.execute(
+            "SELECT paused, updated_at FROM scheduler_state WHERE id = 1"
+        ).fetchone() == (1, "fixture")
+        assert connection.execute("SELECT COUNT(*) FROM saved_skills").fetchone() == (0,)
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []

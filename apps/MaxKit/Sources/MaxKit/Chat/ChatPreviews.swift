@@ -56,7 +56,7 @@ private struct ComposerPreviewHost: View {
 
     var body: some View {
         Composer(
-            text: $text, placeholder: localized("Message"), onSend: { text = "" }, onMic: {},
+            text: $text, placeholder: localized("Message", table: "Shared"), onSend: { text = "" }, onMic: {},
             onStop: nil, dictation: .idle, coveredByDrawer: false
         )
             .padding(MaxTheme.Spacing.screenMargin)
@@ -97,7 +97,7 @@ private struct ChatTranscriptPreview: View {
                     action: {}
                 )
                 ChatDateSeparator(date: Date.now.addingTimeInterval(-86_400))
-                MaxTheme.text(localized("No messages on this day."), style: .caption)
+                MaxTheme.text(localized("No messages on this day.", table: "Chat"), style: .caption)
                     .frame(maxWidth: .infinity)
             }
             .padding(MaxTheme.Spacing.screenMargin)
@@ -122,8 +122,8 @@ private struct ScheduledEventPreview: View {
             ScheduledEventLine("Morning summary · Yesterday 08:30")
             HStack(spacing: 8) {
                 MaxTheme.verbatim("Morning summary", style: .body)
-                ScheduleChatBadge()
                 Spacer()
+                ScheduleChatIcon(isScheduled: true)
             }
         }
         .padding(MaxTheme.Spacing.screenMargin)

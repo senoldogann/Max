@@ -10,13 +10,19 @@ from maxd.schedules.slots import valid_cron
 MIN_SCHEDULE_GAP_MINUTES = 15
 #: How many schedules may be on at once; a 21st enabled one is refused.
 MAX_ENABLED_SCHEDULES = 20
+#: How many active schedules the agent may have created; one more is refused.
+#: Below MAX_ENABLED_SCHEDULES, so the agent never fills the owner's room.
+MAX_AGENT_SCHEDULES = 10
 #: Consecutive failures after which a schedule switches itself off.
 MAX_CONSECUTIVE_SCHEDULE_FAILURES = 10
 
 #: Error codes that never count toward the failure rule: a used-up
-#: usage window (`quota`/`reset`) already pushes once per window and
-#: is not the schedule's fault, and an owner stop is not a failure.
-_UNCOUNTED_FAILURE_CODES = frozenset({"quota", "reset", "interrupted", "too_late"})
+#: usage window (`quota`/`reset`) already pushes once per window, and
+#: account or network state (`auth`/`entitlement`/`transient`) is not
+#: the schedule's fault either; an owner stop is not a failure.
+_UNCOUNTED_FAILURE_CODES = frozenset(
+    {"quota", "reset", "auth", "entitlement", "transient", "interrupted", "too_late"}
+)
 
 
 def counts_toward_schedule_failure(code: str) -> bool:

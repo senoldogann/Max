@@ -16,6 +16,16 @@ struct ProfileSegmentedBar: View {
 
         var id: String { rawValue }
 
+        var reportSegment: ReportPanelSegment {
+            switch self {
+            case .activity: return .activity
+            case .approvals: return .approvals
+            case .liveView: return .live
+            case .schedules: return .schedules
+            case .soulAndMemory: return .identity
+            }
+        }
+
         var icon: MaxIcon {
             switch self {
             case .activity: return .list

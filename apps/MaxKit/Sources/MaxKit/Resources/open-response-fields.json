@@ -150,5 +150,41 @@
   {
     "field": "PUT /v1/memory/{file} response 200.file",
     "type": "MemoryDocumentFile"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<step_refused>.reason",
+    "type": "StepRefusalReason"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<step_refused>.categories[]",
+    "type": "ApprovalCategory"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<step_refused>.title_key",
+    "type": "ApprovalTitleKey"
+  },
+  {
+    "field": "GET /v1/activity response 200[].refusal.reason",
+    "type": "StepRefusalReason"
+  },
+  {
+    "field": "GET /v1/activity response 200[].refusal.title_key",
+    "type": "ApprovalTitleKey"
+  },
+  {
+    "field": "GET /v1/conversations/{conversation_id}/messages response 200[].attachments[].kind",
+    "type": "AttachmentKind"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/steps response 200.groups[].steps[].kind",
+    "type": "ToolStepKind"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/steps response 200.groups[].steps[].outcome",
+    "type": "ToolStepOutcome"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/steps response 200.groups[].steps[].reason",
+    "type": "ToolStepReason"
   }
 ]

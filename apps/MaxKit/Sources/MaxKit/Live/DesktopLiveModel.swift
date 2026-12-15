@@ -27,6 +27,9 @@ public final class DesktopLiveViewModel: Identifiable {
     public private(set) var errorMessage: String?
     /// The capture time of the newest enqueued frame, for the caption.
     public private(set) var latestFrameDate: Date?
+    /// The socket dropped and the client is retrying: the caption says
+    /// so instead of "Live" while the last frame stays on screen.
+    public private(set) var isReconnecting = false
     /// Frames handed to the display layer since this model started; the
     /// rendered frame rate is measured from this against wall time.
     public private(set) var enqueuedFrameCount = 0
@@ -37,6 +40,13 @@ public final class DesktopLiveViewModel: Identifiable {
     public private(set) var timeToFirstKeyFrame: TimeInterval?
     /// The size of the newest enqueued frame: the stream's aspect ratio. Nil until the first frame.
     public private(set) var streamSize: CGSize?
+
+    /// The stream's width over its height; 16:10 until a frame says what the
+    /// Mac's display is. The mini player sizes its desktop picture from it.
+    var streamAspectRatio: CGFloat {
+        guard let size = streamSize, size.height > 0 else { return 16 / 10 }
+        return size.width / size.height
+    }
 
     /// The layer the view hosts. Owned here so frames enqueue even while
     /// SwiftUI rebuilds the representable around it. One view hosts it at a
@@ -50,7 +60,7 @@ public final class DesktopLiveViewModel: Identifiable {
     /// Whether a stream is connected or connecting.
     public var isStreaming: Bool { streamTask != nil }
 
-    private let client: LiveClient
+    private let client: any LiveStreamClient
     private let connector: LiveStreamConnector
     private let maxWidth: Int
     private let maxHeight: Int
@@ -76,7 +86,7 @@ public final class DesktopLiveViewModel: Identifiable {
     private var frameRateWindowStartCount = 0
 
     public convenience init(
-        client: LiveClient,
+        client: any LiveStreamClient,
         baseURL: URL,
         token: String,
         maxWidth: Int,
@@ -89,14 +99,15 @@ public final class DesktopLiveViewModel: Identifiable {
             connector: { stream, width, height in
                 client.connect(
                     baseURL: baseURL, token: token, stream: stream,
-                    maxWidth: width, maxHeight: height
+                    maxWidth: width, maxHeight: height,
+                    reconnectPolicy: LiveReconnectPolicy()
                 )
             }
         )
     }
 
     init(
-        client: LiveClient,
+        client: any LiveStreamClient,
         maxWidth: Int,
         maxHeight: Int,
         connector: @escaping LiveStreamConnector
@@ -165,6 +176,7 @@ public final class DesktopLiveViewModel: Identifiable {
         frameRateWindowStart = nil
         frameRateWindowStartCount = enqueuedFrameCount
         errorMessage = nil
+        isReconnecting = false
         playback.reset()
         formatDescription = nil
         formatConfiguration = nil
@@ -175,9 +187,20 @@ public final class DesktopLiveViewModel: Identifiable {
         streamTask = Task {
             do {
                 for try await event in events {
-                    guard case .frame(let frame) = event else { continue }
                     guard streamGeneration == generation else { return }
-                    await handle(frame)
+                    switch event {
+                    case .reconnecting:
+                        isReconnecting = true
+                        // A new connection restarts the engine's sequences
+                        // at 0: reset the ACK state, or the ACKs stall.
+                        lastAckedSequence = nil
+                        flush(removeImage: false)
+                    case .frame(let frame):
+                        isReconnecting = false
+                        await handle(frame)
+                    case .browserIdle, .ended, .control, .inputRefused:
+                        continue
+                    }
                 }
             } catch is CancellationError {
                 // Stopped: not an error.
@@ -210,6 +233,7 @@ public final class DesktopLiveViewModel: Identifiable {
         guard streamGeneration == generation else { return }
         flush(removeImage: true)
         latestFrameDate = nil
+        isReconnecting = false
         renderedFramesPerSecond = 0
         frameRateWindowStart = nil
         startedAt = nil

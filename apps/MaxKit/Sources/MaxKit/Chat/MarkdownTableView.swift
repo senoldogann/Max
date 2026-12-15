@@ -11,6 +11,7 @@ import SwiftUI
 struct MarkdownTableView: View {
     let table: StyledMarkdownTable
     let foreground: Color
+    var textStyle = MaxTheme.TextStyle.body
 
     @Environment(\.displayScale) private var displayScale
     @ScaledMetric(relativeTo: .body) private var cellHorizontalPadding: CGFloat = 12
@@ -35,7 +36,7 @@ struct MarkdownTableView: View {
             shape.strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: hairline)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(localized("Table")))
+        .accessibilityLabel(Text(localized("Table", table: "Chat")))
     }
 
     private var hairline: CGFloat {
@@ -46,7 +47,7 @@ struct MarkdownTableView: View {
         Text(cell.text)
             .font(
                 cell.row == 0
-                    ? MaxTheme.TextStyle.body.font.weight(.semibold) : MaxTheme.TextStyle.body.font
+                    ? textStyle.font.weight(.semibold) : textStyle.font
             )
             .foregroundStyle(foreground)
             .multilineTextAlignment(textAlignment(cell.alignment))
@@ -76,8 +77,8 @@ struct MarkdownTableView: View {
 
     private func cellPosition(_ cell: MarkdownTableCellItem) -> LocalizedStringResource {
         cell.row == 0
-            ? localized("Column \(cell.column)")
-            : localized("Row \(cell.row), column \(cell.column)")
+            ? localized("Column \(cell.column)", table: "Chat")
+            : localized("Row \(cell.row), column \(cell.column)", table: "Chat")
     }
 
     private func textAlignment(_ alignment: MarkdownColumnAlignment) -> TextAlignment {

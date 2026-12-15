@@ -2,7 +2,7 @@
     import XCTest
 
     /// The screen tour: one screenshot of every Mac page, named after the page,
-    /// so the lead can compare the real app with `docs/design.md` (macOS) and
+    /// so the lead can compare the real app with `docs/design/macos.md` (macOS) and
     /// the Mac mockup without launching it (task 578).
     ///
     /// The tour takes two passes against a real scripted maxd. `chat` walks the
@@ -110,7 +110,7 @@
         @MainActor
         private func walkChatPages(in app: XCUIApplication) async throws {
             E2EHarness.assertExists(E2EHarness.ID.composer, in: app)
-            E2EHarness.sendMessageAndAwaitReply(in: app)
+            try E2EHarness.sendMessageAndAwaitReply(in: app)
             capture(Page.chat)
 
             E2EHarness.activate(app.buttons["mac-chats-pill"].firstMatch)
@@ -138,6 +138,8 @@
             captureDestination("ideas", Page.ideas, in: app)
             captureDestination("goals", Page.goals, in: app)
             captureDestination("schedules", Page.schedules, in: app)
+            // The page's one add control, the plus in its title row (task 596).
+            E2EHarness.assertExists("schedules-create", in: app)
 
             captureSettings(in: app)
             captureMenuBar(in: app)

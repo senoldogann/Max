@@ -74,7 +74,7 @@ private struct SettingsHeader: ViewModifier {
     }
 }
 
-/// The header's close or back circle: the sheet circle of `docs/design.md`,
+/// The header's close or back circle: the sheet circle of `docs/design/spacing.md`,
 /// glass over the grouped page, falling back to `groupedSurface` so it
 /// stands off the page in dark mode too.
 private struct SettingsHeaderCircle: View {

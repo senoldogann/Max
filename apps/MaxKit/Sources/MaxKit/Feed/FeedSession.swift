@@ -15,9 +15,10 @@ public final class FeedSession {
     public private(set) var isLoading = false
     /// Why the last fetch failed, or nil.
     public private(set) var failure: String?
-    /// True once a fetch has finished, so the screen can tell an empty
-    /// feed from an unloaded one.
-    public private(set) var hasLoaded = false
+    /// True once a fetch has succeeded, so the screen can tell an
+    /// empty feed from an unloaded one. Derived from `loadedAt`, so
+    /// the two never disagree.
+    public var hasLoaded: Bool { loadedAt != nil }
 
     /// When the last fetch succeeded; a failed one leaves it, so the next
     /// appearance tries again. Not observed: no view reads it.
@@ -39,7 +40,6 @@ public final class FeedSession {
         failure = nil
         do {
             items = try await client.feed(limit: limit)
-            hasLoaded = true
             loadedAt = .now
         } catch {
             failure = ownerFacingErrorText(for: error)

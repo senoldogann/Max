@@ -9,7 +9,7 @@ func approvalDecisionErrorText(for error: Error) -> String {
         return looseningFailureText(for: error, locale: .current)
     }
     if let clientError = error as? MaxClientError, case .http(409, _) = clientError {
-        return String(localized: "This approval is no longer pending.", bundle: .module)
+        return String(localized: "This approval is no longer pending.", table: "Chat", bundle: .module)
     }
     return ownerFacingErrorText(for: error)
 }
@@ -59,12 +59,16 @@ extension ChatSession {
     public func setApprovalMode(_ mode: ApprovalMode) async {
         guard approvalMode != mode else { return }
         let previous = approvalMode
-        var target = conversationID
+        // The ticket is the one staleness rule: the switch applies only
+        // while its chat is still the open one under the same selection.
+        // It is re-issued for the created conversation once there is one,
+        // under the same generation.
+        var ticket = continuingTicket()
         do {
             // Nil: another chat was selected while this one's conversation
             // was created, so the switch has no chat left to change.
             guard let conversationID = try await ensureConversationID() else { return }
-            target = conversationID
+            ticket = continuingTicket(for: conversationID)
             let updated: ConversationOut
             if let previous, approvalModeIsLoosening(from: previous, to: mode) {
                 updated = try await proofFlow.loosening(
@@ -75,7 +79,7 @@ extension ChatSession {
                     revision: nil,
                     reason: String(
                         localized: LocalizedStringResource(
-                            "Allow this chat to run risky actions without asking",
+                            "Allow this chat to run risky actions without asking", table: "Chat",
                             bundle: .module
                         )
                     ),
@@ -90,7 +94,7 @@ extension ChatSession {
                     conversationID: conversationID, mode: mode, proof: nil
                 )
             }
-            guard self.conversationID == conversationID else {
+            guard applies(ticket) else {
                 dropStaleLoad("approval mode change", failure: nil)
                 return
             }
@@ -99,7 +103,7 @@ extension ChatSession {
         } catch {
             // Only the chat the switch was for shows its failure: another
             // chat opened meanwhile keeps its own mode and its own state.
-            guard conversationID == target else {
+            guard applies(ticket) else {
                 dropStaleLoad("approval mode change", failure: error)
                 return
             }

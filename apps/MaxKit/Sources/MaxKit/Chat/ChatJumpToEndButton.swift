@@ -20,7 +20,7 @@ struct ChatJumpToEndButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(MaxPressedOpacityStyle())
-        .accessibilityLabel(Text(localized("Scroll to the latest message")))
+        .accessibilityLabel(Text(localized("Scroll to the latest message", table: "Chat")))
         .accessibilityIdentifier("chat-jump-to-end")
     }
 }

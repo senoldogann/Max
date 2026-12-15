@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// How big a heading renders: a chat bubble keeps every level at
-/// `rowTitle`, so a reply never grows a title larger than its own text;
+/// How big a heading renders: a chat bubble keeps every level at its
+/// own text size in semibold (`body` on iOS, `macChatBody` on the Mac),
+/// so a reply never grows a title larger than its own text;
 /// a document gives level 1 the `profileName` size.
 enum MarkdownHeadingScale {
     case bubble
@@ -12,8 +13,9 @@ enum MarkdownHeadingScale {
 /// document: headings, lists, tasks, quotes, tables, code, rules and every
 /// inline style match.
 ///
-/// Lines sit at the body text's own height (design: chat at 1.3x, which is
-/// SF Pro's default leading plus one point); the rhythm comes from the gaps
+/// Lines sit at the text style's own height (design: chat at 1.3x, which is
+/// SF Pro's default leading plus one point; the Mac chat style carries its
+/// 1.45 in `TextStyle.lineSpacing`); the rhythm comes from the gaps
 /// between blocks, which `markdownBlockSpacing` sets.
 struct MarkdownBlocksView: View {
     let content: String
@@ -21,6 +23,8 @@ struct MarkdownBlocksView: View {
     /// False renders the whole text as one inline paragraph, list markers
     /// and all — the owner's bubble.
     var lists = true
+    /// The paragraph text style: `body`, or `macChatBody` in a Mac bubble.
+    var textStyle = MaxTheme.TextStyle.body
     var foreground: Color = MaxTheme.TextStyle.body.colorToken.color
     /// Inline code takes the secondary color, except on the owner's
     /// inverted bubble, where it keeps the bubble's ink.
@@ -35,7 +39,8 @@ struct MarkdownBlocksView: View {
                 style: MarkdownStyle(lists: lists, linkColor: linkColor, codeForeground: codeForeground)
             ),
             headingScale: headingScale,
-            foreground: foreground
+            foreground: foreground,
+            textStyle: textStyle
         )
     }
 }
@@ -46,6 +51,7 @@ struct MarkdownRowsView: View {
     let rows: [StyledMarkdownRow]
     let headingScale: MarkdownHeadingScale
     let foreground: Color
+    var textStyle = MaxTheme.TextStyle.body
 
     @ScaledMetric(relativeTo: .body) private var lineSpacing: CGFloat = 1
     @ScaledMetric(relativeTo: .body) private var indentStep: CGFloat = 16
@@ -67,7 +73,7 @@ struct MarkdownRowsView: View {
             inlineText(text, font: headingFont(level: level))
                 .accessibilityAddTraits(.isHeader)
         case .paragraph(let text):
-            inlineText(text, font: MaxTheme.TextStyle.body.font)
+            inlineText(text, font: textStyle.font)
         case .bullet(let text, let indent):
             listRow(text: text, indent: indent) { markerText("•") }
         case .numbered(let number, let text, let indent):
@@ -79,7 +85,7 @@ struct MarkdownRowsView: View {
         case .quote(let inner):
             quote(inner)
         case .table(let table):
-            MarkdownTableView(table: table, foreground: foreground)
+            MarkdownTableView(table: table, foreground: foreground, textStyle: textStyle)
         case .rule:
             Rectangle()
                 .fill(MaxTheme.ColorToken.separator.color)
@@ -92,7 +98,10 @@ struct MarkdownRowsView: View {
     private func headingFont(level: Int) -> Font {
         switch headingScale {
         case .bubble:
-            return MaxTheme.TextStyle.rowTitle.font
+            // The bubble's own text size, semibold: on iOS that is the
+            // `rowTitle` size, and on the Mac it tracks `macChatBody`
+            // instead of shrinking under it.
+            return textStyle.font.weight(.semibold)
         case .document:
             return level == 1 ? MaxTheme.TextStyle.profileName.font : MaxTheme.TextStyle.rowTitle.font
         }
@@ -100,7 +109,7 @@ struct MarkdownRowsView: View {
 
     private func markerText(_ marker: String) -> some View {
         Text(verbatim: marker)
-            .font(MaxTheme.TextStyle.body.font)
+            .font(textStyle.font)
             .foregroundStyle(foreground)
     }
 
@@ -109,7 +118,7 @@ struct MarkdownRowsView: View {
     ) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             marker()
-            inlineText(text, font: MaxTheme.TextStyle.body.font)
+            inlineText(text, font: textStyle.font)
         }
         .padding(.leading, indentStep * CGFloat(indent))
     }
@@ -123,7 +132,10 @@ struct MarkdownRowsView: View {
                 .fill(MaxTheme.ColorToken.controlStroke.color)
                 .frame(width: 3)
                 .accessibilityHidden(true)
-            AnyView(MarkdownRowsView(rows: rows, headingScale: headingScale, foreground: foreground))
+            AnyView(MarkdownRowsView(
+                rows: rows, headingScale: headingScale, foreground: foreground,
+                textStyle: textStyle
+            ))
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -156,7 +168,10 @@ struct MarkdownRowsView: View {
         Text(text)
             .font(font)
             .foregroundStyle(foreground)
-            .lineSpacing(lineSpacing)
+            // The scaled 1 pt is the body chat spacing; a style with its
+            // own line height (`macChatBody`) carries it unscaled, as its
+            // size is fixed too.
+            .lineSpacing(textStyle == .body ? lineSpacing : textStyle.lineSpacing)
     }
 }
 
@@ -186,6 +201,6 @@ struct MarkdownCheckbox: View {
             }
             // Sits the box on the text's x-height instead of its baseline.
             .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + size * 0.3 }
-            .accessibilityLabel(Text(done ? localized("Checked") : localized("Not checked")))
+            .accessibilityLabel(Text(done ? localized("Checked", table: "Chat") : localized("Not checked", table: "Chat")))
     }
 }

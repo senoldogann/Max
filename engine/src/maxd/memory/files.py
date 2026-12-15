@@ -7,12 +7,14 @@ through the same adapter and replace a file atomically, so a run never
 reads a half-written SOUL.md or MEMORY.md.
 """
 
+import fcntl
 import logging
 import os
 import shutil
 import tempfile
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -20,6 +22,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Literal
 
+from maxd.erase_generation import ERASE_GENERATION
 from maxd.private_data import PRIVATE_FILE_MODE, ensure_private_data_dir
 
 logger = logging.getLogger(__name__)
@@ -131,6 +134,10 @@ class MemoryFiles:
         self._data_dir = data_dir
         self._templates_dir = templates_dir
 
+    @property
+    def data_dir(self) -> Path:
+        return self._data_dir
+
     def ensure_seeded(self) -> None:
         """Copy each template into the data dir only when the file is missing.
 
@@ -178,9 +185,11 @@ class MemoryFiles:
             updated_at = datetime.fromtimestamp(os.fstat(handle.fileno()).st_mtime, UTC)
         return MemorySnapshot(data, updated_at)
 
-    def write_if_current(self, file: MemoryFile, content: str, base_sha256: str) -> MemorySnapshot:
+    def write_if_current(
+        self, file: MemoryFile, content: str, base_sha256: str, read_at: int | None = None
+    ) -> MemorySnapshot:
         """Replace only the reviewed revision; check again immediately before replace."""
-        return self.replace_if_current(file, content, base_sha256, _keep_nothing)
+        return self.replace_if_current(file, content, base_sha256, _keep_nothing, read_at)
 
     def replace_if_current(
         self,
@@ -188,10 +197,13 @@ class MemoryFiles:
         content: str,
         base_sha256: str,
         keep: Callable[[bytes], None],
+        read_at: int | None = None,
     ) -> MemorySnapshot:
         """Like :meth:`write_if_current`, and hand the replaced bytes to ``keep``
         after the last check passed, right before the replace: a write whose
-        check fails never reaches ``keep``."""
+        check fails never reaches ``keep``. ``read_at`` is as in :meth:`locked`:
+        the template the erase reseeds matches an unedited base, so the hash
+        alone guards nothing (recheck-386-r2, fix 2)."""
         path = self._data_dir / _FILE_NAME_BY_KEY[file]
 
         def check_revision() -> bytes:
@@ -204,9 +216,37 @@ class MemoryFiles:
             keep(check_revision())
 
         with _WRITES:
+            if ERASE_GENERATION.moved_since(read_at):
+                raise MemoryChangedError(self.snapshot(file).sha256)
             _ = check_revision()
             _ = self._write_atomically(path, normalize_trailing_newline(content), check_and_keep)
             return self.snapshot(file)
+
+    @contextmanager
+    def locked(self, read_at: int | None = None, file: MemoryFile = "memory") -> Generator[None]:
+        """Hold the process-wide memory write lock across a whole write:
+        reconcile, checks, backup, pending rows, replace, commit.
+
+        ``read_at`` is the erase generation when the writer read ``file``;
+        a write read before an owner erase is refused as changed, so a run
+        stopped by the erase cannot bring back what it read (review-386).
+        """
+        with _WRITES:
+            if ERASE_GENERATION.moved_since(read_at):
+                raise MemoryChangedError(self.snapshot(file).sha256)
+            yield
+
+    def replace_locked(
+        self, file: MemoryFile, content: str, check: Callable[[], None] | None = None
+    ) -> MemorySnapshot:
+        """Replace one file atomically; the caller holds :meth:`locked`.
+
+        ``check`` runs after staging, immediately before the replace, so an
+        edit made outside Max while the new text was staged is caught.
+        """
+        path = self._data_dir / _FILE_NAME_BY_KEY[file]
+        _ = self._write_atomically(path, normalize_trailing_newline(content), check)
+        return self.snapshot(file)
 
     def write(self, file: MemoryFile, content: str) -> int:
         """Replace one memory file atomically; return its size in bytes."""
@@ -240,7 +280,32 @@ class MemoryFiles:
             if before_replace is not None:
                 before_replace()
             os.replace(temp_path, path)
+            self._fsync_directory()
         except BaseException:
             temp_path.unlink(missing_ok=True)
             raise
         return len(content.encode("utf-8"))
+
+    def _fsync_directory(self) -> None:
+        """Make the replace itself durable before the caller commits.
+
+        The file's bytes were fsynced before the replace; the rename
+        needs the directory synced too, with F_FULLFSYNC where the
+        platform has it (macOS) and a plain fsync elsewhere. A failure
+        here is logged, not raised: the file has landed, and failing
+        the write would invite a duplicate retry.
+        """
+        try:
+            descriptor = os.open(self._data_dir, os.O_RDONLY)
+        except OSError as error:
+            logger.warning("memory_directory_fsync_failed", extra={"error": type(error).__name__})
+            return
+        try:
+            if hasattr(fcntl, "F_FULLFSYNC"):
+                fcntl.fcntl(descriptor, fcntl.F_FULLFSYNC)
+            else:
+                os.fsync(descriptor)
+        except OSError as error:
+            logger.warning("memory_directory_fsync_failed", extra={"error": type(error).__name__})
+        finally:
+            os.close(descriptor)

@@ -7,12 +7,14 @@ when that is clearly smaller, and fit the whole fenced result to the character
 budget. Page text only ever leaves inside ``fence_untrusted``.
 """
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 
 from maxd.browser.driver.types import RawSnapshot
 from maxd.browser.snapshot import (
     VIEW_BUDGET_CHARS,
     VIEWPORT_MARGIN_PX,
+    Box,
     SnapshotLine,
     ViewDiff,
     diff_views,
@@ -29,6 +31,7 @@ from maxd.browser.snapshot import (
     render_lines,
     viewport_filter,
 )
+from maxd.browser.snapshot.links import Viewport, page_links
 
 _MAX_TITLE_CHARS = 300
 
@@ -61,6 +64,17 @@ class RenderedFind:
     refs: tuple[str, ...]
 
 
+def redacted_snapshot(snapshot: RawSnapshot, redact: Callable[[str], str]) -> RawSnapshot:
+    """``snapshot`` with its page text and title passed through ``redact`` in full.
+
+    The view clips a line, a title and a find hit, so a filled secret is
+    redacted before any of that: redacting the clipped result afterwards
+    misses a value cut at the clip and shows its prefix (task 639). The URL
+    stays as read: the gate and the diff base compare it.
+    """
+    return replace(snapshot, text=redact(snapshot.text), title=redact(snapshot.title))
+
+
 def _compose(lines: tuple[SnapshotLine, ...], width: int, height: int) -> str:
     """The rendered lines with any overlay (dialog, consent banner) first: what
     stands in front of the page takes the clicks until it is answered."""
@@ -76,8 +90,9 @@ def _compose(lines: tuple[SnapshotLine, ...], width: int, height: int) -> str:
     return "\n".join(part for part in parts if part)
 
 
-_SCROLL_NOTE = "scroll, then look again"
+_SCROLL_NOTE = "scroll with browser_act; its result shows what comes into view"
 _NARROWER_NOTE = "search with narrower text"
+_LINKS_NOTE = "search the links with browser_find"
 
 
 def _fit(body: str, available: int, cut_note: str) -> str:
@@ -168,6 +183,22 @@ def render_view(snapshot: RawSnapshot, previous: PreviousView | None, nonce: str
     )
 
 
+def render_redacted(
+    snapshot: RawSnapshot,
+    previous: PreviousView | None,
+    nonce: str,
+    redact: Callable[[str], str],
+) -> RenderedView:
+    """``render_view`` of the redacted snapshot against the redacted diff base.
+
+    The base is redacted again with the run's current secrets, so a value
+    filled since it was kept reads the same on both sides of the diff
+    (task 639).
+    """
+    base = None if previous is None else replace(previous, body=redact(previous.body))
+    return render_view(redacted_snapshot(snapshot, redact), base, nonce)
+
+
 def _body_budget(snapshot: RawSnapshot, nonce: str) -> int:
     """Characters the unfenced body may use so the fenced result fits the budget."""
     return VIEW_BUDGET_CHARS - len(fence_untrusted(snapshot.url, "", nonce))
@@ -183,7 +214,9 @@ def _limit_note(count: int) -> str:
     return f" (the first {_FIND_LIMIT}; there may be more)"
 
 
-def render_find(snapshot: RawSnapshot, needle: str, nonce: str) -> RenderedFind:
+def render_find(
+    snapshot: RawSnapshot, needle: str, nonce: str, redact: Callable[[str], str]
+) -> RenderedFind:
     """The lines and links of the whole page that contain ``needle``.
 
     Unlike the budgeted view this searches past the viewport and the
@@ -193,7 +226,7 @@ def render_find(snapshot: RawSnapshot, needle: str, nonce: str) -> RenderedFind:
     """
     lines = fold_options(hide_values(parse_snapshot(snapshot.text), snapshot.secret_refs))
     hits = find_lines(lines, needle, _FIND_LIMIT)
-    links = link_lines(lines, snapshot.url, needle, _FIND_LIMIT)
+    links = link_lines(lines, snapshot.url, needle, _FIND_LIMIT, redact)
     if not hits and not links:
         body = "# no matches on this page; try different text, or browser_look"
     else:
@@ -214,5 +247,45 @@ def render_find(snapshot: RawSnapshot, needle: str, nonce: str) -> RenderedFind:
         line.split(maxsplit=1)[0]
         for line in text.splitlines()
         if " -> " in line and line.split(maxsplit=1)[0] in link_refs
+    ]
+    return RenderedFind(text=text, refs=tuple(dict.fromkeys(shown)))
+
+
+def render_links(
+    snapshot: RawSnapshot, limit: int, nonce: str, redact: Callable[[str], str]
+) -> RenderedFind:
+    """Every web link of the whole page as ``ref  text -> URL``, marked when outside
+    the viewport; links the hiding rules catch are counted, not listed (see
+    ``snapshot.links``).
+    Fenced as untrusted and fitted to the view's budget; only the refs that
+    survived the fit are returned as shown."""
+    viewport = Viewport(
+        snapshot.viewport_width,
+        snapshot.viewport_height,
+        snapshot.scroll_x,
+        snapshot.scroll_y,
+        None
+        if snapshot.unreachable_links is None
+        else tuple(Box(*box) for box in snapshot.unreachable_links),
+    )
+    found = page_links(parse_snapshot(snapshot.text), snapshot.url, viewport, limit, redact)
+    if not found.links:
+        body = "# no visible web links on this page"
+    else:
+        more = f", the first {len(found.links)}" if found.total > len(found.links) else ""
+        header = f"# {found.total} links{more}; [off view] means scroll to see it first"
+        rows = [
+            f"{link.ref}  {link.label} -> {link.url}{'' if link.in_view else ' [off view]'}"
+            for link in found.links
+        ]
+        body = "\n".join([header, *rows])
+    if found.hidden:
+        body += f"\n# {found.hidden} hidden links left out"
+    text = _fenced(snapshot.url, body, nonce, _LINKS_NOTE)
+    listed = {link.ref for link in found.links}
+    shown = [
+        line.split(maxsplit=1)[0]
+        for line in text.splitlines()
+        if " -> " in line and line.split(maxsplit=1)[0] in listed
     ]
     return RenderedFind(text=text, refs=tuple(dict.fromkeys(shown)))

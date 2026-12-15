@@ -1,9 +1,11 @@
 """The prompt surface snapshot: what Max tells the model is reviewed as a diff (task 337)."""
 
+import re
 from pathlib import Path
 
 from maxd.agent.tools.mcp_server import CORE_TOOLS
 from maxd.agent.tools.registry import ToolSpec
+from maxd.memory import DEFAULT_TEMPLATES_DIR
 from support.evals.surface import (
     PROMPT_VERSION_FILE,
     REGENERATE_COMMAND,
@@ -86,22 +88,50 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
     # carry anthropic/alwaysLoad; every other served tool is deferred behind
     # the CLI's ToolSearch lookup. A new tool lands in the deferred set here
     # on purpose, so this test makes that choice reviewed, not accidental.
+    # desktop_act loads upfront since task 628: deferred, it cost every
+    # desktop run a ToolSearch turn before its first open step.
     # request_secret (task 576) stays deferred: asking for a secret is rare,
     # and the prompt line naming it is what sends the model to ToolSearch.
     served = {spec.name for spec in served_tools()}
     assert served >= CORE_TOOLS
     assert served - CORE_TOOLS == {
+        # Task 634: the owner's Safari and a made login are rare. No prompt
+        # line names them; the model finds them through ToolSearch by their
+        # descriptions, and neither loads upfront beside the browser tools.
+        "safari_open",
+        "safari_read",
+        "safari_act",
+        "browser_create_login",
         "browser_action_save",
         "browser_action_run",
-        "desktop_act",
+        "desktop_apps",
         "goal_list",
         "goal_create",
         "goal_update_progress",
         "schedule_list",
         "schedule_create",
+        # Task 326: deleting a schedule is rare and asks on a card, so it
+        # stays deferred like its siblings.
+        "schedule_delete",
         "calendar_events",
         "reminders_list",
+        # Task 612: Mail is loaded on request, like the calendar.
+        "mail_search",
+        "mail_read",
+        "mail_draft",
         "web_fetch",
+        # Task 616: the flight search is asked for on demand, so it waits
+        # behind the ToolSearch lookup like web_fetch.
+        "flight_search",
+        # Task 321: the shell tools are deferred like the goal tools;
+        # the prompt names shell_run, so ToolSearch loads it on demand.
+        "shell_run",
+        "shell_poll",
+        "shell_kill",
+        # Task 331: reading a video and drawing a picture are rare; their
+        # prompt lines name them, which sends the model to ToolSearch.
+        "watch_video",
+        "generate_image",
         "vault_list",
         "fill_secret",
         "present_page",
@@ -117,4 +147,31 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "browser_console",
         "browser_network",
         "browser_extract",
+        # Task 611: Messages is read or sent on request, and the prompt line
+        # naming one_time_code sends the model to ToolSearch for it.
+        "messages_read",
+        "messages_send",
+        "one_time_code",
+        # Task 615: history, links, viewport, tabs and text waits are asked
+        # for when a look is not enough, like the readers above.
+        "browser_history",
+        "browser_links",
+        "browser_viewport",
+        "browser_tabs",
+        "browser_wait_text",
     }
+
+
+def test_the_soul_template_claims_only_access_max_has() -> None:
+    """Task 216, from the external review: the shipped SOUL.md template claimed
+    access Max did not have, so the model could claim abilities it lacks. Every
+    tool name it mentions must be served, and its access claims stay qualified
+    the way the lead ruled: calendar (task 286), files shared in chat or in
+    granted Mac folders, and messages the owner shares."""
+    template = (DEFAULT_TEMPLATES_DIR / "SOUL.md").read_text(encoding="utf-8")
+    mentioned = set(re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", template))
+    served = {spec.name for spec in served_tools()}
+    assert mentioned <= served, f"SOUL.md mentions unserved tools: {sorted(mentioned - served)}"
+    assert "calendar" in template
+    assert "shared files and messages" in template
+    assert "granted Mac folders" in template

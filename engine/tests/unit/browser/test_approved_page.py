@@ -31,6 +31,7 @@ class _Page:
         self.context = self
         self.browser = self
         self.cancelled: list[str] = []
+        self.main_frame = _MainFrame(self.url)
 
     def is_connected(self) -> bool:
         return True
@@ -48,6 +49,15 @@ class _Page:
         """Call every listener of ``name``, as Playwright does."""
         for callback in list(self.listeners[name]):
             callback(*args)
+
+    def commit(self, response: "_LocalResponse") -> None:
+        """A navigation that commits: its response, then Playwright's and Chrome's
+        reports of the new document (review 523 r2)."""
+        response.url = self.url
+        self.fire("response", response)
+        self.main_frame.url = self.url
+        self.fire("framenavigated", self.main_frame)
+        self.fire("Page.frameNavigated", {"frame": {"id": "main", "url": self.url}})
 
     def remove_listener(self, name: str, callback: Callable[..., None]) -> None:
         self.listeners[name].remove(callback)
@@ -70,6 +80,13 @@ class _Page:
         return {"title": "", "width": 1280, "height": 800, "scrollX": 0, "scrollY": 0}
 
 
+class _MainFrame:
+    parent_frame = None
+
+    def __init__(self, url: str) -> None:
+        self.url = url
+
+
 class _Session(ChromeSession):
     async def start(self) -> None:
         """The fake already has a connected page."""
@@ -78,10 +95,13 @@ class _Session(ChromeSession):
     def events(self) -> PageEvents:
         return self._events
 
-    def record(self, page: _Page) -> None:
+    async def record(self, page: _Page) -> None:
+        """Give the run ``page``, served from a public address as a real page would be."""
         tab = cast(Page, page)
         self._pages.record(_ID, tab)
         self._watch(_ID, tab)
+        await self._events.track_opens(_ID, tab)
+        page.commit(_PublicResponse())
 
 
 def _config(path: Path) -> BrowserConfig:
@@ -111,7 +131,7 @@ def test_redirect_after_gate(tmp_path: Path, tool: str, redirect: str, reason: s
 
         config = _config(tmp_path)
         session = Redirect(config)
-        session.record(page)
+        await session.record(page)
         browser = BrowserService(config, session, 60)
         tools = BrowserTools(browser, FullAutoGate())
         if tool == "screenshot":
@@ -128,7 +148,7 @@ def test_redirect_after_gate(tmp_path: Path, tool: str, redirect: str, reason: s
             )
         assert result.is_error and reason in result.text
         assert "Private" not in result.text
-        assert browser.view(_ID).issued_ref("e2") is None
+        assert browser.view(_ID, str).issued_ref("e2") is None
 
     asyncio.run(run())
 
@@ -154,7 +174,7 @@ def test_background_confirm(tmp_path: Path) -> None:
     async def run() -> None:
         session = _Session(_config(tmp_path))
         page, other = _Page(), _Page()
-        session.record(page)
+        await session.record(page)
         page.fire("popup", other)
         events = session.events
         events.begin_act(_ID)
@@ -173,7 +193,7 @@ def test_unowned_popup(tmp_path: Path) -> None:
     async def run() -> None:
         session = _Session(_config(tmp_path))
         page, popup = _Page(), _Page()
-        session.record(page)
+        await session.record(page)
         await session.close_page(_ID)
         page.fire("popup", popup)
         await asyncio.sleep(0)
@@ -189,7 +209,7 @@ def test_unmatched_open(tmp_path: Path, background: bool) -> None:
     async def run() -> None:
         session = _Session(_config(tmp_path))
         page, other = _Page(), _Page()
-        session.record(page)
+        await session.record(page)
         events = session.events
         source = other if background else page
         await events.track_opens(_ID, cast(Page, source))
@@ -232,7 +252,7 @@ def test_late_download(tmp_path: Path) -> None:
     async def run() -> None:
         page = _Page()
         session = _Session(_config(tmp_path))
-        session.record(page)
+        await session.record(page)
         await session.close_page(_ID)
         source = tmp_path / "source"
         source.write_bytes(b"test")
@@ -251,7 +271,7 @@ def test_same_name_downloads_each_enforce_cap(tmp_path: Path) -> None:
     async def run() -> None:
         page = _Page()
         session = _Session(_config(tmp_path))
-        session.record(page)
+        await session.record(page)
         await session.files.track(_ID, cast(Page, page))
         for guid in ("first", "second"):
             page.fire(
@@ -268,15 +288,17 @@ def test_same_name_downloads_each_enforce_cap(tmp_path: Path) -> None:
         page.fire("download", _Download(source))
         await session.files.finish(_ID, 1)
         assert (session.files.downloads_dir(_ID) / "file.txt").read_bytes() == b"small"
-        assert "Max saved it" in session.notices(_ID)[0]
+        assert "Max saved it" in str(session.notices(_ID)[0])
 
     asyncio.run(run())
 
 
 class _LocalResponse:
+    url = _PUBLIC
     service_worker = None
     parent_frame = None
     resource_type = "document"
+    address = "192.168.1.1"
 
     def __init__(self) -> None:
         self.frame = self
@@ -286,7 +308,11 @@ class _LocalResponse:
         return True
 
     async def server_addr(self) -> dict[str, str]:
-        return {"ipAddress": "192.168.1.1"}
+        return {"ipAddress": self.address}
+
+
+class _PublicResponse(_LocalResponse):
+    address = "93.184.216.34"
 
 
 def test_same_url_changes_server_during_capture(tmp_path: Path) -> None:
@@ -294,13 +320,13 @@ def test_same_url_changes_server_during_capture(tmp_path: Path) -> None:
 
     class Rebound(_Page):
         async def screenshot(self, type: str, timeout: int) -> bytes:
-            self.fire("response", _LocalResponse())
+            self.commit(_LocalResponse())
             return b"Private"
 
     async def run() -> None:
         config = _config(tmp_path)
         session = _Session(config)
-        session.record(Rebound())
+        await session.record(Rebound())
         browser = BrowserService(config, session, 60)
         files = BrowserFileTools.on_this_mac(browser, FullAutoGate(), tmp_path, tmp_path / "data")
         result = await files.screenshot(_RUN, {})

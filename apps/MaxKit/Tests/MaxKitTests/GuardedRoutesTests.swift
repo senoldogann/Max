@@ -1,0 +1,223 @@
+import Foundation
+import Synchronization
+import XCTest
+@testable import MaxKit
+
+/// Task 526: the guarded-routes list the engine's contract gate reads from
+/// HEAD. The gate calls a route added at the same API version compatible for
+/// this app against an older engine only when the list names it with a
+/// capability on `GET /v1/version`; this file is what makes that true. Per
+/// entry, the one client method that builds the route's request is called
+/// with a version answer that lacks the capability and must throw
+/// `EngineCapabilityMissing` naming it, with no request sent; with the
+/// capability the same call must reach the route. A listed route with no
+/// call below fails, so the list cannot claim a guard the build does not have.
+final class GuardedRoutesTests: XCTestCase {
+
+    private struct Entry: Decodable {
+        let route: String
+        let capability: String
+    }
+
+    /// One guarded route's client call: the request key the engine sees
+    /// ("PUT /v1/schedules/hold") and the client method that builds it.
+    private struct GuardedCall {
+        let request: String
+        let call: @Sendable (MaxClient, VersionOut) async throws -> Void
+    }
+
+    /// A lesson id in the shape the engine accepts (32 hex digits).
+    private static let lesson = String(repeating: "a", count: 32)
+
+    /// The client call per listed route. A new entry adds its case here.
+    private static func call(for route: String) -> GuardedCall? {
+        switch route {
+        case "GET /v1/schedules/hold":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.schedulerHold(engine: engine)
+            }
+        case "PUT /v1/schedules/hold":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.setSchedulerHold(paused: true, engine: engine)
+            }
+        case "GET /v1/browser-teach":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.browserTeachState(engine: engine)
+            }
+        case "POST /v1/browser-teach/start":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.startBrowserTeach(engine: engine)
+            }
+        case "POST /v1/browser-teach/stop":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.stopBrowserTeach(lessonID: Self.lesson, engine: engine)
+            }
+        case "POST /v1/browser-teach/discard":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.discardBrowserTeach(lessonID: Self.lesson, engine: engine)
+            }
+        case "POST /v1/browser-teach/save":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.saveBrowserTeach(lessonID: Self.lesson, name: "lesson", engine: engine)
+            }
+        case "POST /v1/runs/{run_id}/resume":
+            // The engine sees the filled-in path, not the route template.
+            return GuardedCall(request: "POST /v1/runs/run-old/resume") { client, engine in
+                _ = try await client.resumeRun(id: "run-old", engine: engine)
+            }
+        case "GET /v1/privacy":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.privacySummary(engine: engine)
+            }
+        case "GET /v1/privacy/export":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.exportArchive(engine: engine)
+            }
+        case "POST /v1/privacy/erase":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.eraseAllData(confirm: "erase", proof: nil, engine: engine)
+            }
+        case "GET /v1/runs/{run_id}/steps":
+            return GuardedCall(request: "GET /v1/runs/run-old/steps") { client, engine in
+                _ = try await client.listRunSteps(runID: "run-old", engine: engine)
+            }
+        case "GET /v1/library":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.library(limit: 1, engine: engine)
+            }
+        default:
+            return nil
+        }
+    }
+
+    private func entries() throws -> [Entry] {
+        let url = try XCTUnwrap(
+            Bundle.module.url(forResource: "guarded-routes", withExtension: "json")
+        )
+        return try JSONDecoder().decode([Entry].self, from: Data(contentsOf: url))
+    }
+
+    func testEveryListedRouteHasACheck() throws {
+        for entry in try entries() where Self.call(for: entry.route) == nil {
+            XCTFail("guarded-routes.json lists \(entry.route) with no client call in GuardedRoutesTests")
+        }
+    }
+
+    func testNoListedRouteIsRequestedWithoutItsCapability() async throws {
+        for entry in try entries() {
+            let check = try XCTUnwrap(Self.call(for: entry.route), entry.route)
+            let (client, host) = RefusingEngine.makeClient()
+            defer { RefusingEngine.release(host: host) }
+            let engine = try Self.version(listing: nil)
+            do {
+                try await check.call(client, engine)
+                XCTFail("\(entry.route) returned without \(entry.capability)")
+            } catch let missing as EngineCapabilityMissing {
+                XCTAssertEqual(missing.capability, entry.capability, entry.route)
+            } catch {
+                XCTFail("\(entry.route) failed with \(error), not a missing capability")
+            }
+            XCTAssertEqual(RefusingEngine.requests(host: host), [], entry.route)
+        }
+    }
+
+    /// The same call with the capability reaches the route, so the check
+    /// above guards the request the entry names and not some other one.
+    func testEveryListedRouteIsRequestedWithItsCapability() async throws {
+        for entry in try entries() {
+            let check = try XCTUnwrap(Self.call(for: entry.route), entry.route)
+            let (client, host) = RefusingEngine.makeClient()
+            defer { RefusingEngine.release(host: host) }
+            let engine = try Self.version(listing: entry.capability)
+            do {
+                try await check.call(client, engine)
+            } catch is EngineCapabilityMissing {
+                XCTFail("\(entry.route) refused although the engine reports \(entry.capability)")
+            } catch {
+                // The refusing engine answers 500; the request is what counts.
+            }
+            XCTAssertTrue(
+                RefusingEngine.requests(host: host).contains(check.request),
+                "\(entry.route) was not requested with \(entry.capability)"
+            )
+        }
+    }
+
+    /// A version answer that reports `capability`, or none when nil: a name
+    /// this build knows as a feature goes into `features`, any other name is
+    /// a boolean on the answer itself, which is how the gate reads it.
+    private static func version(listing capability: String?) throws -> VersionOut {
+        var answer: [String: Any] = [
+            "api_version": 3, "engine_version": "0.1.0", "chat_queue": false,
+            "features": [String](),
+        ]
+        if let capability {
+            if EngineFeature(rawValue: capability) != nil {
+                answer["features"] = [capability]
+            } else {
+                answer[capability] = true
+            }
+        }
+        let data = try JSONSerialization.data(withJSONObject: answer)
+        return try JSONDecoder().decode(VersionOut.self, from: data)
+    }
+}
+
+/// An engine that records every request's method and path and answers each
+/// with a 500 at once, so a call that should not have been sent shows in the
+/// record instead of hanging the test. One host per client, so tests that
+/// run in parallel never see each other's requests.
+final class RefusingEngine: URLProtocol {
+    private static let records = Mutex<[String: [String]]>([:])
+
+    override static func canInit(with request: URLRequest) -> Bool {
+        true
+    }
+
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        let key = "\(request.httpMethod ?? "GET") \(request.url?.path ?? "")"
+        let host = request.url?.host() ?? ""
+        Self.records.withLock { $0[host, default: []].append(key) }
+        guard
+            let url = request.url,
+            let response = HTTPURLResponse(
+                url: url, statusCode: 500, httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Type": "application/json"]
+            )
+        else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(#"{"detail":"refused"}"#.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+
+    static func makeClient() -> (client: MaxClient, host: String) {
+        let host = "refusing-\(UUID().uuidString.lowercased()).test"
+        records.withLock { $0[host] = [] }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [RefusingEngine.self]
+        let client = MaxClient(
+            baseURL: URL(string: "http://\(host)")!,
+            deviceToken: "test-token",
+            session: URLSession(configuration: configuration),
+            diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 200)
+        )
+        return (client, host)
+    }
+
+    static func requests(host: String) -> [String] {
+        records.withLock { $0[host] ?? [] }
+    }
+
+    static func release(host: String) {
+        records.withLock { $0[host] = nil }
+    }
+}

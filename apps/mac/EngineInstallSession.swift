@@ -40,8 +40,11 @@ final class EngineInstallSession {
                     await Self.register(agent)
                 }
                 receive(result)
-            } catch EngineInstallFailure.rolledBack(let backup) {
-                receive(.restored(message(for: EngineInstallFailure.rolledBack(backup))))
+            } catch let failure as EngineInstallFailure {
+                // Only a recovery that kept files to resume from carries the
+                // recovery folder and a retry after repair; a rollback with
+                // nothing left to resume is a plain failure with the logs.
+                receive(engineInstallFailureStage(failure.kind, message: message(for: failure)))
             } catch {
                 receive(.failed(message(for: error)))
             }
@@ -77,8 +80,14 @@ final class EngineInstallSession {
             String(localized: "This copy of Max is older than your data, so Max kept the engine that was running. Install the latest Max to update.")
         case .databaseUnreadable:
             String(localized: "Max could not read its database, so it kept the engine that was running. Open the logs before trying again.")
-        case .rollbackFailed(let backup):
+        case .rollbackFailed(let backup, resumable: true):
+            withBackup(String(localized: "Max could not finish restoring the previous engine. Your recovery files were kept."), backup)
+        case .rollbackFailed(let backup, resumable: false):
             withBackup(String(localized: "Max could not restart the engine safely. Open the logs before trying again."), backup)
+        case .recoveryBlocked(let reason, let backup, let engineStopped):
+            withBackup(recoveryMessage(reason, engineStopped: engineStopped), backup)
+        case .recoveryFilesUnavailable(let backup, let engineStopped):
+            withBackup(recoveryMessage(.backupMissing, engineStopped: engineStopped), backup)
         case nil:
             if (error as? CocoaError)?.code == .fileWriteOutOfSpace || (error as? POSIXError)?.code == .ENOSPC {
                 String(localized: "Free up some disk space, then try again.")
@@ -87,8 +96,41 @@ final class EngineInstallSession {
             }
         }
     }
+    var recoveryFolder: URL? {
+        let folder = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Max")
+        guard let info = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+              info.isDirectory == true, info.isSymbolicLink == false else { return nil }
+        return folder
+    }
+
+    private func recoveryMessage(_ reason: EngineRollbackError, engineStopped: Bool) -> String {
+        let reasonText = switch reason {
+        case .backupMissing:
+            String(localized: "Max could not find the database backup needed for recovery.")
+        case .backupUnusable, .databaseNotRestored, .restoreNotVerifiable:
+            String(localized: "Max could not verify the restored database. Your recovery files were kept.")
+        case .databaseOriginUnknown:
+            String(localized: "Max could not identify which database belongs to the previous engine.")
+        case .invalidMarker:
+            String(localized: "Max could not read its recovery record. Your recovery files were kept.")
+        case .treeNotMoved:
+            String(localized: "Max could not move its engine files to finish recovery. Your recovery files were kept.")
+        case .treesConflict:
+            String(localized: "Max found two copies of its previous engine and stopped recovery to protect your data. Your recovery files were kept.")
+        default:
+            String(localized: "Max could not finish engine recovery. Check the engine logs before trying again.")
+        }
+        if engineStopped {
+            return reasonText + "\n" + String(localized: "Max stopped the engine to protect your data.")
+        }
+        return reasonText
+    }
+
     private func withBackup(_ message: String, _ backup: URL?) -> String {
-        guard let backup else { return message }
+        guard let backup,
+              let info = try? backup.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              info.isRegularFile == true, info.isSymbolicLink == false else { return message }
         return message + "\n" + String(localized: "Database backup: \(backup.path)")
     }
 
@@ -109,12 +151,20 @@ struct EngineInstallStatusView: View {
             ProgressView("Starting the Max engine…")
         case .awaitingApproval:
             MaxTheme.text("Allow Max to run in the background to finish setup.", style: .caption)
-        case .restored(let reason), .failed(let reason):
+        case .restored(let reason), .failed(let reason), .recoveryBlocked(let reason):
             VStack(alignment: .leading, spacing: 6) {
                 MaxTheme.verbatim(reason, style: .caption, color: .destructive)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    Button("Try again", action: retry)
+                    if session.stage.isRecoveryBlocked {
+                        if let folder = session.recoveryFolder {
+                            Button("Open Recovery Folder") { openURL(folder) }
+                                .accessibilityIdentifier("engine-open-recovery-folder")
+                        }
+                        Button("Try again after repair", action: retry)
+                    } else {
+                        Button("Try again", action: retry)
+                    }
                     Button("Open engine logs") {
                         openURL(
                             FileManager.default.homeDirectoryForCurrentUser

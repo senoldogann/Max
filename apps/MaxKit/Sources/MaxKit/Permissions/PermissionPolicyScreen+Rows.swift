@@ -74,6 +74,7 @@ extension PermissionPolicyScreen {
         case .accessibility: return .hand
         case .screenRecording: return .monitor
         case .automation: return .zap
+        case .fullDiskAccess: return .chat
         }
     }
 
@@ -100,9 +101,9 @@ extension PermissionPolicyScreen {
     func failureLayout(_ failure: String) -> some View {
         ScrollView {
             MaxStateView(
-                icon: .alert, title: localized("Couldn’t load permissions"), failure: failure,
+                icon: .alert, title: localized("Couldn’t load permissions", table: "Permissions"), failure: failure,
                 action: MaxStateAction(
-                    title: localized("Try again"), isRunning: isLoading,
+                    title: localized("Try again", table: "Shared"), isRunning: isLoading,
                     perform: { Task { await load() } }
                 )
             )

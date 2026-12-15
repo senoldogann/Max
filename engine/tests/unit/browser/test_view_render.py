@@ -150,7 +150,7 @@ _FIND_PAGE: str = """\
 
 
 def test_find_searches_the_whole_page_and_resolves_link_targets() -> None:
-    found = render_find(_snapshot(_FIND_PAGE, "https://shop.example/cart"), "shoes", "n1")
+    found = render_find(_snapshot(_FIND_PAGE, "https://shop.example/cart"), "shoes", "n1", str)
     assert found.text.startswith('<web_content nonce="n1" url="https://shop.example/cart">')
     assert found.text.endswith('</web_content nonce="n1">')
     assert len(found.text) <= VIEW_BUDGET_CHARS
@@ -160,7 +160,7 @@ def test_find_searches_the_whole_page_and_resolves_link_targets() -> None:
 
 
 def test_find_with_no_match_says_so_inside_the_fence() -> None:
-    found = render_find(_snapshot(_FIND_PAGE, "https://shop.example/"), "missing", "n1")
+    found = render_find(_snapshot(_FIND_PAGE, "https://shop.example/"), "missing", "n1", str)
     assert "# no matches on this page" in found.text
     assert found.refs == ()
 
@@ -169,12 +169,12 @@ def test_find_over_budget_says_search_narrower_and_names_the_limit() -> None:
     page = "\n".join(
         f'- button "shoes {"x" * 380} {n}" [ref=e{n}] [box=10,{n * 40},200,32]' for n in range(35)
     )
-    found = render_find(_snapshot(page, "https://shop.example/"), "shoes", "n1")
+    found = render_find(_snapshot(page, "https://shop.example/"), "shoes", "n1", str)
     assert len(found.text) <= VIEW_BUDGET_CHARS
     assert "# 30 matching lines (the first 30; there may be more)" in found.text
     assert "# truncated:" in found.text
     assert "search with narrower text" in found.text
-    assert "scroll, then look again" not in found.text
+    assert "scroll with browser_act" not in found.text
 
 
 _SECRET_PAGE: str = """\
@@ -200,11 +200,11 @@ def test_a_secret_field_value_is_hidden_in_the_view() -> None:
 
 def test_a_secret_field_value_is_hidden_in_find() -> None:
     snapshot = _snapshot(_SECRET_PAGE, "https://shop.example/")
-    found = render_find(replace(snapshot, secret_refs=frozenset({"e4"})), "s3cret", "n1")
+    found = render_find(replace(snapshot, secret_refs=frozenset({"e4"})), "s3cret", "n1", str)
     assert found.text.startswith('<web_content nonce="n1"')
     assert "s3cret-value-123" not in found.text
     assert found.refs == ()
-    named = render_find(replace(snapshot, secret_refs=frozenset({"e4"})), "Password", "n1")
+    named = render_find(replace(snapshot, secret_refs=frozenset({"e4"})), "Password", "n1", str)
     assert '- textbox "Password" [ref=e4]: [hidden]' in named.text
     assert named.refs == ("e4",)
 

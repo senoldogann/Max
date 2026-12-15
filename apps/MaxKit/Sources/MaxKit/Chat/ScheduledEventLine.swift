@@ -5,7 +5,7 @@ import SwiftUI
 /// (task 567): the schedule's prompt first line and when the run fired,
 /// centered in `caption` like a time separator, with the schedule glyph.
 /// It is not the owner's bubble: the owner did not write this turn, and
-/// the reply under it is the run's answer. See `docs/design.md`,
+/// the reply under it is the run's answer. See `docs/design/chat.md`,
 /// "Screens and components → Chat".
 public struct ScheduledEventLine: View {
     private let title: String
@@ -46,7 +46,7 @@ public func scheduledEventText(
     let title = firstLine.flatMap(oneLineText)
         ?? String(
             localized: LocalizedStringResource(
-                "Scheduled work", locale: locale, bundle: .module
+                "Scheduled work", table: "Shared", locale: locale, bundle: .module
             )
         )
     let when = ChatTimeSeparator(date: message.date, includesDay: true)
@@ -64,29 +64,30 @@ public func scheduledRunMessageID(in messages: [ChatMessage], runID: String?) ->
     return messages.first { $0.runID == runID }?.id
 }
 
-/// The badge a schedule's home chat carries in the chat list (task
-/// 567): the schedule glyph and its name in a quiet capsule, so the one
-/// row a schedule keeps reads as scheduled work at a glance. Shared by
-/// the iPhone drawer and the Mac sidebar, so both name it the same.
-public struct ScheduleChatBadge: View {
-    public init() {}
+/// The schedule glyph a schedule's home chat carries in the chat list
+/// (task 596): icon only, in a fixed trailing slot, so the chip's words no
+/// longer push one row's title out of line with the next. The hosting
+/// row's own VoiceOver label already says "Scheduled work"; every other
+/// row keeps the same empty slot, so the titles are cut at the same place.
+public struct ScheduleChatIcon: View {
+    /// The slot's width, the same for every row whether or not it is a
+    /// schedule's home chat.
+    public static let slotWidth: CGFloat = 16
+
+    private let isScheduled: Bool
+
+    /// `isScheduled` whether this row is a schedule's home chat; a false
+    /// row draws the empty slot and nothing for VoiceOver.
+    public init(isScheduled: Bool) {
+        self.isScheduled = isScheduled
+    }
 
     public var body: some View {
-        HStack(spacing: 4) {
-            MaxIcon.clockThree.image
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 12, height: 12)
-                .accessibilityHidden(true)
-            MaxTheme.text(localized("Scheduled"), style: .caption, color: .textSecondary)
-                .lineLimit(1)
-        }
-        .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 2)
-        .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(localized("Scheduled work")))
+        MaxIcon.clockThree.view(size: 12)
+            .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+            .frame(width: Self.slotWidth, alignment: .trailing)
+            .opacity(isScheduled ? 1 : 0)
+            .accessibilityHidden(!isScheduled)
+            .accessibilityLabel(Text(localized("Scheduled", table: "Chat")))
     }
 }
