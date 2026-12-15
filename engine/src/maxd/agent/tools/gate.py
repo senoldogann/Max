@@ -52,6 +52,8 @@ class ToolTarget:
     drop_target: str | None = None
     #: The schedule a schedule_create or schedule_delete card is about.
     schedule: ScheduleFacts | None = None
+    #: Second desktop control on the same approved operation: (role, label).
+    desktop_destination: tuple[str, str] | None = None
     #: The saved login a fill_secret fills (task 359): the entry label,
     #: its username hint and the field ref, for the approval card. The
     #: secret itself never reaches the target.
