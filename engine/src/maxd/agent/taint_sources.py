@@ -27,6 +27,7 @@ TAINT_SOURCE_TOOLS: frozenset[str] = frozenset(
         "safari_open",
         "safari_read",
         "safari_act",
+        "flight_search",
     }
 )
 
