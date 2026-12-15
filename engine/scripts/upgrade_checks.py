@@ -13,6 +13,7 @@ from upgrade_data import POLICY_CHOICES
 from upgrade_ideas import is_starter
 from upgrade_json import JsonObject, optional_text
 from upgrade_manifest import Manifest, row_differences, row_id
+from upgrade_runs import RunHistory
 
 #: STARTER_IDEA_CRON (upgrade_ideas) names the morning summary starter
 #: by its slot: stable-20261211 has no such idea and the new engine
@@ -180,6 +181,16 @@ def report_checks(
     return checks
 
 
+def run_history_checks(before: RunHistory, now: RunHistory) -> list[Check]:
+    return [
+        check
+        for section in sorted(before.keys() | now.keys())
+        for check in _rows_check(
+            f"{section} unchanged", before.get(section, []), now.get(section, [])
+        )
+    ]
+
+
 def manifest_checks(before: Manifest, now: Manifest) -> list[Check]:
     checks: list[Check] = []
     checks += _rows_check(
@@ -188,6 +199,7 @@ def manifest_checks(before: Manifest, now: Manifest) -> list[Check]:
         [item.row for item in now.conversations],
     )
     checks += _messages_check(before, now)
+    checks += run_history_checks(before.run_history, now.run_history)
     checks += _rows_check("approvals unchanged", before.approvals, now.approvals)
     checks += _policy_checks(before, now)
     checks += _rows_check("goals unchanged", before.goals, now.goals)

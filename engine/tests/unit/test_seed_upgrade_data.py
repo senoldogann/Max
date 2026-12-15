@@ -153,6 +153,7 @@ def _manifest() -> Manifest:
         report_row=_seed_report_row(),
         report_screenshot_sha256="e" * 64,
         skips=list(upgrade_data.SKIPS),
+        run_history={"runs": [], "events": [], "replay": [], "activity": []},
     )
 
 
