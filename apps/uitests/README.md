@@ -30,7 +30,12 @@ mutate engine state:
    test keeps the short window, so a long one there fails it instead of
    hiding an expiry regression. The Mac act window also runs the menu bar
    status test (task 446), which needs one waiting approval to see the
-   needs-you state.
+   needs-you state. The Mac waiting-approval phase follows on the same
+   fixture, on a fresh maxd, with the longest window (`600`): the script seeds a one-off
+   `ask_risky` schedule naming the scripted provider, waits until its
+   run pends on an approval, then runs
+   `testWaitingScheduledRunRowOpensApprovals` alone with
+   `MAX_E2E_WAITING_APPROVAL=1`.
 3. The ideas fixture (`fixtures/ideas.json`, `MAX_E2E_IDEAS=1`) with only
    the Mac ideas tests, then the ideas fixture again, fresh, with only the
    iOS ideas tests.
@@ -290,8 +295,9 @@ Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
   button plus the empty state or a row; a failed load shows an error line
   instead and fails the test).
 - `testWaitingScheduledRunRowOpensApprovals` — taps a waiting scheduled
-  run's activity row and asserts the Onaylar panel opens on its pending
-  section. Guarded, see below.
+  run's activity row (`activity-row-approval`) and asserts the Onaylar
+  panel opens on its pending section. It runs in the waiting-approval
+  phase above and skips without `MAX_E2E_WAITING_APPROVAL=1`.
 
 Mac approvals (`MaxMacApprovalUITests`; fixture
 `fixtures/approvals.json`, every turn asks through the real approval
@@ -493,15 +499,14 @@ so the phase needs a fresh maxd on the chat fixture per platform;
 
 ## Known limits
 
-- These tests were written on Linux and have not run under Xcode yet; the
-  first Mac/CI run is the proof. CI wiring (`apps.yml`) is a separate
-  slice, after the targets run green on a Mac.
 - The waiting-approval test is guarded by `MAX_E2E_WAITING_APPROVAL=1`
-  (pass `TEST_RUNNER_MAX_E2E_WAITING_APPROVAL=1`). Seeding a scheduled run
-  that waits on an approval needs engine support that does not exist yet,
-  so the test skips unless the runner arranged that state itself. The row
-  it taps is matched by the engine's English waiting detail ("Waiting for
-  your approval: …"), which is not localized.
+  (pass `TEST_RUNNER_MAX_E2E_WAITING_APPROVAL=1`); `run-ui-tests.sh`
+  arranges that state in its waiting-approval phase. By hand, the seed
+  is a one-off `ask_risky` schedule that names `provider: "scripted"`
+  explicitly — a create body that omits the provider is refused while
+  maxd runs the scripted provider, because a schedule left to follow
+  settings could never run there. The row the test taps is matched by
+  accessibility identifier, never by its waiting detail text.
 - The ideas tests are guarded by `MAX_E2E_IDEAS=1`
   (`TEST_RUNNER_MAX_E2E_IDEAS=1`) and need a fresh maxd running
   `fixtures/ideas.json`; `run-ui-tests.sh` arranges that per platform.
