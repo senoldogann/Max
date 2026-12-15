@@ -17,6 +17,7 @@ from maxd.browser.profile.holder import refuse_launch_over_held_profile
 from maxd.browser.view import BrowserView
 from maxd.erase_gate import EraseGate
 from maxd.live.handoff import OwnerControl
+from maxd.safari.desk import SafariDesk
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +64,9 @@ class BrowserService:
         #: live route and the run's tools share this service, and a run's end
         #: reaches it through ``close_run``.
         self.owner_control = OwnerControl()
+        #: Each run's tab in the owner's Safari (task 634). It lives here for
+        #: the same reason: a run's end forgets its tab through ``close_run``.
+        self.safari = SafariDesk()
         #: Shared with the run launcher; up while the owner's erase runs.
         self.erase_gate = EraseGate()
 
@@ -131,7 +135,10 @@ class BrowserService:
         session = await self.session()
 
         def check() -> str | None:
-            if self.owner_control.get(run_id).owners:
+            state = self.owner_control.get(run_id)
+            if state.ended:
+                return "run_ended"
+            if state.owners:
                 return "owner_control"
             if not live():
                 return "run_ended"
@@ -201,11 +208,12 @@ class BrowserService:
             await self._session.close()
             yield
 
-    def view(self, run_id: str) -> BrowserView:
-        """The calling run's own view; never another run's."""
+    def view(self, run_id: str, redact: Callable[[str], str]) -> BrowserView:
+        """The calling run's own view; never another run's. ``redact`` is the
+        run's secret redaction, applied before the view clips page text."""
         view = self._views.get(run_id)
         if view is None:
-            view = BrowserView(self._session, run_id)
+            view = BrowserView(self._session, run_id, redact)
             self._views[run_id] = view
         return view
 
@@ -243,6 +251,7 @@ class BrowserService:
         time runs out, so the owner can finish what the run handed over.
         """
         self.owner_control.forget(run_id)
+        self.safari.forget(run_id)
         # A held tab stays open for the owner with no sign that Max drove it.
         await self._session.hide_cursor(run_id)
         if run_id in self._held and not self._closed:
@@ -304,6 +313,9 @@ class BrowserService:
         return True
 
     async def close(self) -> None:
+        # Wake tool calls waiting out an owner hold (task 597) first:
+        # shutdown must not leave them parked on a hold nobody hands back.
+        self.owner_control.close()
         try:
             async with asyncio.timeout(CLOSE_TIMEOUT_SECONDS), self._lifecycle:
                 self._closed = True

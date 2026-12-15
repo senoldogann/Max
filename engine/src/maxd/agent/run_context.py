@@ -6,30 +6,43 @@ from dataclasses import dataclass, field, replace
 from threading import Lock
 from urllib.parse import urlsplit
 
+from maxd.agent.progress import (
+    HistoryEntry,
+    ObservedCall,
+    ObservedResult,
+    Verdict,
+    history_entry,
+    observe,
+)
+from maxd.net.addresses import browser_host
 from maxd.rich_items import MessageItem
 from maxd.schedules.models import ApprovalMode
 from maxd.step_refused import RefusalKey, StepRefused
 from maxd.tool_steps import ToolStepEvent, step_call_id
 from maxd.vault.redaction import redact_text
 
+#: How many finished calls the progress watchdog remembers. Every pattern
+#: it judges is a suffix far shorter than this; the cap only bounds memory.
+_HISTORY_LIMIT = 64
+
 
 @dataclass
 class RunActivity:
     """What a run has done so far, shared by every tool call it makes.
 
-    Two facts live here, and both need a lock: the cards a typed tool
-    presented (written once, at the end of the run, with the reply) and how
-    many tool calls are running at this moment. MCP calls for one run arrive
-    on separate requests, so "another tool call is in flight" is a count, not
-    a flag. Counting is what the drawn-too-early rule reads: a card presented
-    in the same model step as another tool call is refused, because its
-    results are not back yet.
+    The facts here need a lock: the cards a typed tool presented (written
+    once, at the end of the run, with the reply), how many tool calls are
+    running at this moment, and the finished calls the progress watchdog
+    judges. MCP calls for one run arrive on separate requests, so "another
+    tool call is in flight" is a count, not a flag. Counting is what the
+    drawn-too-early rule reads: a card presented in the same model step as
+    another tool call is refused, because its results are not back yet.
 
-    A third fact joins them: the secrets a run filled (task 310). The run
-    keeps each filled value in memory for redaction — it does not "drop it"
-    — so every model-bound string for the rest of the run has the value
-    stripped out of it. The values never leave this object except into the
-    page they were filled in. The hosts those fills landed on join them
+    The secrets a run filled live here too (task 310). The run keeps each
+    filled value in memory for redaction — it does not "drop it" — so every
+    model-bound string for the rest of the run has the value stripped out
+    of it. The values never leave this object except into the page they
+    were filled in. The hosts those fills landed on join them
     (task 359): a screenshot on a filled host is refused for the rest of
     the run, because the page may show the filled value.
     """
@@ -49,6 +62,9 @@ class RunActivity:
     refusal_sink: Callable[[StepRefused], None] | None = field(
         default=None, compare=False, repr=False
     )
+    #: Where the first stop verdict is reported, so the run ends at once
+    #: (task 370); set by the executor, and the sink never raises.
+    stop_sink: Callable[[str], None] | None = field(default=None, compare=False, repr=False)
     _refusal_keys: set[RefusalKey] = field(default_factory=set[RefusalKey], repr=False)
     #: Whether the run may start the provider's sub-agents (task 547), set when its tool
     #: lease is minted. Such a run refuses a call without a provider id, since only that
@@ -69,6 +85,8 @@ class RunActivity:
     #: Set when the run's stream has ended: it names no further call.
     _stream_closed: bool = False
     _in_flight: int = 0
+    _history: list[HistoryEntry] = field(default_factory=list)
+    _stop_reason: str | None = None
     _turn_ended: bool = False
     _lock: Lock = field(default_factory=Lock)
     #: repr=False: printing a RunContext or its activity (a pytest
@@ -88,6 +106,11 @@ class RunActivity:
     def end(self) -> None:
         with self._lock:
             self._in_flight = max(0, self._in_flight - 1)
+
+    def tool_working(self) -> bool:
+        """Whether any tool call is running right now (the silence watch)."""
+        with self._lock:
+            return self._in_flight > 0
 
     def record_step(self, step: ToolStepEvent) -> None:
         """Persist one tool step, when the executor wired a sink.
@@ -210,6 +233,33 @@ class RunActivity:
         with self._lock:
             return tuple(self.presented)
 
+    def observe(self, call: ObservedCall, result: ObservedResult) -> tuple[Verdict, bool]:
+        """Judge one finished call and record it, atomically.
+
+        Parallel calls finish in completion order; judging and recording
+        under one lock keeps the history the order the verdicts saw. A stop
+        verdict sticks: ``stop_reason`` then refuses every later tool call,
+        and the first one reports to ``stop_sink`` so the run ends at once
+        (task 370). Returns whether it was that first stop, decided under
+        the lock so parallel calls cannot both claim it; the sink runs after.
+        """
+        with self._lock:
+            verdict = observe(tuple(self._history), call, result)
+            self._history.append(history_entry(call, result))
+            del self._history[:-_HISTORY_LIMIT]
+            first_stop = verdict.kind == "stop" and self._stop_reason is None
+            if first_stop:
+                self._stop_reason = verdict.text
+            sink = self.stop_sink if first_stop else None
+        if sink is not None:
+            sink(verdict.text)
+        return verdict, first_stop
+
+    def stop_reason(self) -> str | None:
+        """Why the progress watchdog stopped this run, once it has."""
+        with self._lock:
+            return self._stop_reason
+
     def add_secret(self, value: str) -> None:
         """Remember a filled value so later model-bound strings redact it."""
         with self._lock:
@@ -279,6 +329,41 @@ class RunActivity:
             return self._turn_ended
 
 
+class ConversationTaint:
+    """Whether untrusted text has entered the run's conversation.
+
+    A latch: it starts from the stored flag when the run starts and only
+    ever sets (``maxd.agent.taint``). The gate and the tools read it on
+    every call; the store keeps the flag for later runs and restarts.
+    """
+
+    def __init__(self, tainted: bool) -> None:
+        self._tainted = tainted
+        # A run that starts tainted read the flag from the store, so the
+        # stored flag is already known set and marking writes nothing.
+        self._stored = tainted
+        self._lock = Lock()
+
+    def mark(self) -> None:
+        with self._lock:
+            self._tainted = True
+
+    def is_set(self) -> bool:
+        with self._lock:
+            return self._tainted
+
+    def is_stored(self) -> bool:
+        """Whether the latch knows the store already carries the flag."""
+        with self._lock:
+            return self._stored
+
+    def mark_stored(self) -> None:
+        """Record that the store now carries the flag (which also sets it)."""
+        with self._lock:
+            self._tainted = True
+            self._stored = True
+
+
 @dataclass(frozen=True, slots=True)
 class RunContext:
     run_id: str
@@ -287,8 +372,12 @@ class RunContext:
     #: The chat the run runs in, so schedule_create knows its calling
     #: chat and can home a one-off there (task 566).
     conversation_id: str
-    #: The run's ledger (cards presented, calls in flight). It is state, not
-    #: identity, so two contexts for the same run compare equal.
+    #: The conversation's taint, shared by every tool call of the run. It is
+    #: state, not identity, so two contexts for the same run compare equal.
+    taint: ConversationTaint = field(compare=False)
+    #: The run's ledger (cards presented, calls in flight, watchdog history).
+    #: It is state, not identity, so two contexts for the same run compare
+    #: equal.
     activity: RunActivity = field(default_factory=RunActivity, compare=False)
 
     #: Trusted runtime metadata, not part of the tool token identity.
@@ -296,8 +385,11 @@ class RunContext:
 
 
 def _normalized_host(host: str) -> str:
-    """A host as fills and screenshots compare it: lowercase, no trailing dot."""
-    return host.strip().lower().rstrip(".")
+    """A host as fills and screenshots compare it: the browser's fold."""
+    try:
+        return browser_host(host)
+    except (UnicodeError, ValueError):
+        return host.strip().lower().rstrip(".")
 
 
 def _url_host(url: str) -> str | None:

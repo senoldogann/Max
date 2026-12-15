@@ -1,9 +1,9 @@
-"""Byte-level fixtures for attachments: a JPEG, a PNG and a PDF, made by hand.
+"""Byte-level fixtures for attachments: a JPEG, a PNG, a PDF and a video.
 
 No image or PDF library runs in the engine, so the tests build the smallest
 files that carry what the engine reads: a frame header, metadata segments, a
-page tree. Each builder returns bytes, and the metadata builders make the
-segments a strip has to remove.
+page tree, an ``ftyp`` box. Each builder returns bytes, and the metadata
+builders make the segments a strip has to remove.
 """
 
 import zlib
@@ -101,3 +101,13 @@ def progressive_jpeg(width: int, height: int) -> bytes:
     parts.append(b"\x33\x44\x55")
     parts.append(b"\xff\xd9")
     return b"".join(parts)
+
+
+def video(major: bytes = b"isom", compatible: tuple[bytes, ...] = (b"isom", b"avc1")) -> bytes:
+    """The smallest ISO-BMFF file the sniff accepts: an ftyp box, then mdat.
+
+    Nothing decodes it; the engine reads the brands and stores the bytes.
+    """
+    brands = major + (512).to_bytes(4, "big") + b"".join(compatible)
+    ftyp = (len(brands) + 8).to_bytes(4, "big") + b"ftyp" + brands
+    return ftyp + (16).to_bytes(4, "big") + b"mdat" + b"\x00" * 8

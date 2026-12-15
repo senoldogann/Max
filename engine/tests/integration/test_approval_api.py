@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
@@ -29,6 +29,7 @@ from maxd.store.approvals import ApprovalStore
 from maxd.store.chat_queue import claim_next_chat_message
 from maxd.store.device_proof import canonical_proof_bytes, encode_base64url
 from maxd.store.goals import ScheduleStore
+from maxd.store.migrations import known_count
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
 from support.approval_fixture import (
@@ -354,7 +355,9 @@ def test_listing_names_the_chat_or_scheduled_job(tmp_path: Path) -> None:
     )
     assert scheduled_run is not None
     # Stored queued in its home chat (task 566); claim it first.
-    claimed = claim_next_chat_message(settings.database_path, scheduled_run.conversation_id)
+    claimed = claim_next_chat_message(
+        settings.database_path, scheduled_run.require_conversation_id()
+    )
     assert claimed is not None and claimed.id == scheduled_run.id
     scheduled_approval = approvals.open(
         ApprovalRequest(
@@ -397,7 +400,7 @@ def test_approval_schema_upgrade_preserves_conversations_and_runs(tmp_path: Path
         )
     create_app(settings, None)
     with closing(sqlite3.connect(settings.database_path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (len(MIGRATIONS),)
+        assert db.execute("PRAGMA user_version").fetchone() == (known_count(),)
         assert db.execute("SELECT title, approval_mode FROM conversations").fetchall() == [
             ("old title", "full_auto")
         ]
@@ -417,7 +420,13 @@ def test_soul_approval_expires_as_a_permit_when_the_run_token_is_revoked(tmp_pat
             MessageRun(conversation.id, "fixture", "claude-subscription", "full_auto", None),
         )
         assert record is not None
-        run = RunContext(record.id, record.approval_mode, None, record.conversation_id)
+        run = RunContext(
+            record.id,
+            record.approval_mode,
+            None,
+            record.require_conversation_id(),
+            ConversationTaint(False),
+        )
         store = ApprovalStore(settings.database_path)
         tokens = RunTokens()
         token = tokens.mint(run)

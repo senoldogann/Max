@@ -2,7 +2,7 @@ import MaxKit
 import SwiftUI
 
 /// The feed column: finished scheduled work, newest first, following
-/// `docs/design.md` "Ideas / Feed" at Mac size: a 40 pt tile, a two-line
+/// `docs/design/feed.md` "Ideas / Feed" at Mac size: a 40 pt tile, a two-line
 /// title and a subtitle, separated by dividers, in the readable column.
 ///
 /// The session and the row words come from the shared MaxKit layer
@@ -93,12 +93,12 @@ struct MacRowTile: View {
             .renderingMode(.template)
             .resizable()
             .scaledToFit()
-            .frame(width: 18, height: 18)
+            .frame(width: MaxTheme.Spacing.tileIconSize, height: MaxTheme.Spacing.tileIconSize)
             .foregroundStyle(tint.color)
             .frame(width: 40, height: 40)
             .background(
                 MaxTheme.ColorToken.surfaceMuted.color,
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                in: RoundedRectangle(cornerRadius: MaxTheme.Radius.rowHover, style: .continuous)
             )
             .accessibilityHidden(true)
     }

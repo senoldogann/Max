@@ -37,6 +37,7 @@ ROUTES: tuple[Route, ...] = (
     _route("health", "GET", "/v1/health", "HealthOut", "json"),
     _route("version", "GET", "/v1/version", "VersionOut", "json"),
     _route("permissions", "GET", "/v1/permissions", "Permissions", "json"),
+    _route("permission-request", "POST", "/v1/permissions/request", "Permissions", "json"),
     _route("conversations-create", "POST", "/v1/conversations", "ConversationOut", "json"),
     _route("conversations", "GET", "/v1/conversations", "[ConversationOut]", "json"),
     _route(
@@ -124,6 +125,7 @@ ROUTES: tuple[Route, ...] = (
     _route("privacy-export", "GET", "/v1/privacy/export", "Void", "void"),
     _route("activity", "GET", "/v1/activity", "[ActivityItem]", "json"),
     _route("feed", "GET", "/v1/feed", "[FeedItem]", "json"),
+    _route("library", "GET", "/v1/library", "[LibraryItem]", "json"),
     _route("ideas", "GET", "/v1/ideas", "[Idea]", "json"),
     _route("ideas-refresh", "POST", "/v1/ideas/refresh", "CreatedRun", "json"),
     _route("idea-dismiss", "POST", "/v1/ideas/{idea_id}/dismiss", "Void", "void"),
@@ -192,6 +194,14 @@ ROUTES: tuple[Route, ...] = (
         "SignInWindowResult",
         "json",
     ),
+    # A card picture's bytes: no JSON body to decode, so the fixture
+    # records the status only, as a void route's does (task 626).
+    _route("card-picture", "GET", "/v1/media/{media_id}", "Data", "void"),
+    # Composer attachments (task 574): the upload's receipt and the
+    # delete answer no body the client decodes, so both record the
+    # status only. The read is the "attachment-read" bytes row above.
+    _route("attachment-upload", "PUT", "/v1/attachments/{attachment_id}", "Void", "void"),
+    _route("attachment-delete", "DELETE", "/v1/attachments/{attachment_id}", "Void", "void"),
 )
 
 #: Routes in the schema MaxKit does not call. Each needs its reason;
@@ -201,10 +211,6 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/goals/{goal_id}"): "the goal list carries every goal the app shows",
     ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
-    ("PUT", "/v1/attachments/{attachment_id}"): "no MaxKit call site uploads an attachment yet",
-    ("DELETE", "/v1/attachments/{attachment_id}"): (
-        "no MaxKit call site deletes an attachment yet"
-    ),
     ("GET", "/v1/pairing/events"): "the pairing stream is not opened through MaxClient",
     ("POST", "/v1/pairing/exchange"): "the pre-auth exchange is not a MaxClient call",
     ("PUT", "/v1/schedules/{schedule_id}/claude"): (
@@ -213,6 +219,9 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/runs/{run_id}/artifacts/{artifact_id}"): (
         "no MaxKit call site downloads a run artifact yet"
     ),
+    ("GET", "/v1/needs-you"): (
+        "the Needs you screen lands in a later task; no MaxKit call site lists it"
+    ),
     ("POST", "/hooks/{schedule_id}"): "signed hooks are called by outside callers, not MaxKit",
     ("POST", "/v1/schedules/{schedule_id}/hook-secret"): (
         "no MaxKit call site rotates a hook secret yet"
@@ -220,6 +229,9 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("DELETE", "/v1/schedules/{schedule_id}/hook-secret"): (
         "no MaxKit call site removes a hook secret yet"
     ),
+    ("GET", "/v1/feed/prompt"): "no MaxKit call site reads the feed prompt yet (task 659)",
+    ("PUT", "/v1/feed/prompt"): "no MaxKit call site sets the feed prompt yet (task 659)",
+    ("POST", "/v1/feed/generate"): "no MaxKit call site generates a feed post yet (task 659)",
 }
 
 
@@ -242,6 +254,7 @@ _CATEGORIES = (
     "send",
     "delete",
     "system_settings",
+    "run_commands",
 )
 _DETAIL_KINDS = (
     "owner_stopped",
@@ -256,6 +269,7 @@ _DETAIL_KINDS = (
     "timed_out_scheduled",
     "timed_out_tidy",
     "timed_out_text_job",
+    "timed_out_silent",
 )
 _ERROR_CODES = (
     "auth",
@@ -268,6 +282,8 @@ _ERROR_CODES = (
     "interrupted",
     "timed_out",
     "too_late",
+    "no_progress",
+    "owner_hold_expired",
 )
 _PROVIDERS = ("claude-subscription", "claude-api", "opencode-go")
 _RUN_STATES = ("queued", "running", "done", "error")
@@ -286,7 +302,8 @@ _STEP_KINDS = (
 )
 _STEP_REASONS = (
     *("owner_denied", "approval_expired", "already_asking", "policy_blocked"),
-    *("policy_unreadable", "hard_denied", "owner_control", "run_ended", "cancelled"),
+    *("policy_unreadable", "hard_denied", "unshowable", "owner_control", "run_ended"),
+    "cancelled",
     "tool_error",
 )
 
@@ -337,6 +354,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "memory_edit",
             "goal_read",
             "goal_update",
+            "schedule_create",
             "generic",
         ),
     ),
@@ -373,6 +391,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "memory_edit",
             "goal_read",
             "goal_update",
+            "schedule_create",
             "generic",
         ),
     ),
@@ -381,15 +400,19 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("conversations", "[].title_kind", ("literal", "ideas", "memory_tidy")),
     _slot("conversations", "[].preview_kind", _TEXT_KINDS),
     _slot("conversations", "[].approval_mode", ("full_auto", "ask_risky")),
-    _slot("messages", "[].attachments[].kind", ("image", "pdf", "text")),
+    _slot("messages", "[].attachments[].kind", ("image", "pdf", "text", "video")),
     _slot("messages", "[].run_state", _RUN_STATES),
     _slot("messages", "[].text_kind", _TEXT_KINDS),
     _slot("messages", "[].failure.code", _ERROR_CODES),
     _slot("messages", "[].failure.error_detail.kind", _DETAIL_KINDS),
+    _slot("messages", "[].reply_to.author", ("owner", "max", "schedule", "idea")),
+    _slot("messages", "[].reply_to.item.type", ("card", "question", "page")),
     _slot("devices", "[].kind", ("local", "paired")),
     _slot("feed", "[].status", ("done", "failed", "interrupted")),
     _slot("feed", "[].title_kind", ("prompt", "scheduled")),
     _slot("feed", "[].error_detail.kind", _DETAIL_KINDS),
+    _slot("library", "[].kind", ("file", "media")),
+    _slot("library", "[].source", ("you", "max", "web")),
     _slot("goals", "[].status", ("tracking", "active", "done")),
     _slot("goals", "[].previous_status", ("tracking", "active")),
     _slot("ideas", "[].kind", ("chat", "schedule")),
@@ -479,6 +502,7 @@ RUN_ERROR_PAIRS: tuple[tuple[str, str], ...] = (
     ("timed_out", "timed_out_scheduled"),
     ("timed_out", "timed_out_tidy"),
     ("timed_out", "timed_out_text_job"),
+    ("timed_out", "timed_out_silent"),
     ("unavailable", "schedule_provider_mismatch"),
     ("unavailable", "desktop_locked"),
     ("unavailable", "display_asleep"),

@@ -5,14 +5,22 @@ import Observation
 import OSLog
 import ServiceManagement
 
-/// The UserDefaults key that keeps the first-launch registration to one attempt,
-/// so an owner who turns Max off in Login Items is not fought on every launch.
+/// The UserDefaults key recording that a launch has handled registration
+/// (the agent read on), so an owner who turns Max off in Login Items is not
+/// fought on every launch. Written only once the agent is on, never before
+/// registering: a failed first registration is retried at the next launch.
 let agentRegistrationAttemptedKey = "agentRegistrationAttempted"
 
 /// The UserDefaults key holding the SHA-256 of the plist the agent was last
 /// registered with. launchd keeps the plist it got at registration, so a
 /// changed plist (such as a new ProcessType) only applies after registering again.
 let agentPlistDigestKey = "agentPlistDigest"
+
+/// The UserDefaults key holding the digest a changed-plist re-register set
+/// out to apply, recorded before unregistering. If registering then fails
+/// or the app is killed, the next launch finishes the re-register instead
+/// of leaving the agent off; cleared once the agent reads on.
+let agentPlistReregisterDigestKey = "agentPlistReregisterDigest"
 
 private let agentPlistName = "dev.senoldogan.max.agent.plist"
 
@@ -39,33 +47,52 @@ final class AgentRegistration {
         status = agentStatus(rawValue: service.status.rawValue)
     }
 
-    /// Registers the agent on first launch. Later launches only register
-    /// again when the bundled plist differs from the one launchd was given.
+    /// Registers the agent on first launch, retrying at later launches
+    /// until it takes. Later launches otherwise only register again when
+    /// the bundled plist differs from the one launchd was given, or to
+    /// finish a re-register that was cut off after unregistering. The
+    /// decision is `agentRegistrationAction`; this only carries it out.
     ///
-    /// A failed registration stays visible as `errorText` and is not retried
-    /// on its own; the onboarding step offers the retry.
+    /// A failed registration stays visible as `errorText`; the onboarding
+    /// step offers the retry now, and the next launch retries on its own.
     func registerOnLaunch() async {
         refresh()
-        guard defaults.bool(forKey: agentRegistrationAttemptedKey) else {
-            defaults.set(true, forKey: agentRegistrationAttemptedKey)
-            guard status.canRegister else { return }
+        let bundledDigest = Self.bundledPlistDigest()
+        switch agentRegistrationAction(
+            status: status,
+            attempted: defaults.bool(forKey: agentRegistrationAttemptedKey),
+            registeredDigest: defaults.string(forKey: agentPlistDigestKey),
+            bundledDigest: bundledDigest,
+            reregisterDigest: defaults.string(forKey: agentPlistReregisterDigestKey)
+        ) {
+        case .register:
             register()
-            return
+        case .markHandled:
+            defaults.set(true, forKey: agentRegistrationAttemptedKey)
+        case .reregisterPlist:
+            if let bundledDigest { await registerChangedPlist(digest: bundledDigest) }
+        case .finishReregister:
+            defaults.removeObject(forKey: agentPlistReregisterDigestKey)
+            defaults.set(true, forKey: agentRegistrationAttemptedKey)
+        case .none:
+            break
         }
-        await registerChangedPlist()
     }
 
     /// Unregisters and registers the enabled agent once after an update that
     /// changed its plist, so launchd runs the job as this build ships it.
-    private func registerChangedPlist() async {
-        guard status == .enabled, let digest = Self.bundledPlistDigest(),
-              defaults.string(forKey: agentPlistDigestKey) != digest
-        else { return }
+    /// The intent is recorded first, so a failure after unregistering is
+    /// finished at the next launch rather than leaving the agent off.
+    private func registerChangedPlist(digest: String) async {
+        defaults.set(digest, forKey: agentPlistReregisterDigestKey)
         do {
             try await service.unregister()
         } catch {
             Logger(subsystem: "dev.senoldogan.max", category: "engine")
                 .error("Could not unregister the agent to apply its new plist: \(error.localizedDescription, privacy: .public)")
+            // Still enabled on the old plist; clearing the intent lets the
+            // next launch decide on the changed plist again.
+            defaults.removeObject(forKey: agentPlistReregisterDigestKey)
             return
         }
         register()
@@ -88,12 +115,15 @@ final class AgentRegistration {
         }
     }
 
-    /// Registers the agent now, for the onboarding step's retry.
+    /// Registers the agent now, for the onboarding step's retry. Once it
+    /// reads on, registration is handled and any re-register intent is done;
+    /// what is written when is `agentRegistrationRecord`.
     func register() {
+        var registered = false
         do {
             try service.register()
+            registered = true
             errorText = nil
-            defaults.set(Self.bundledPlistDigest(), forKey: agentPlistDigestKey)
         } catch {
             // The system's reason ("Operation not permitted") is not for the
             // owner; the sentence says what they can do.
@@ -102,6 +132,14 @@ final class AgentRegistration {
             )
         }
         refresh()
+        let record = agentRegistrationRecord(registered: registered, statusAfter: status)
+        if record != .nothing {
+            defaults.set(Self.bundledPlistDigest(), forKey: agentPlistDigestKey)
+        }
+        if record == .handled {
+            defaults.set(true, forKey: agentRegistrationAttemptedKey)
+            defaults.removeObject(forKey: agentPlistReregisterDigestKey)
+        }
     }
 
     /// Reads the status again, for when Max becomes active after the owner

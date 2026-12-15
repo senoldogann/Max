@@ -14,7 +14,7 @@ sessions, are never shown.
 import json
 import time
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Response
@@ -107,18 +107,22 @@ def _size(call: Fetched) -> str:
     return f" {call.size} B" if call.size < _KB else f" {call.size / _KB:.1f} KB"
 
 
-def call_lines(calls: Iterable[Fetched], needle: str, limit: int) -> list[str]:
+def call_lines(
+    calls: Iterable[Fetched], needle: str, limit: int, redact: Callable[[str], str]
+) -> list[str]:
     """The calls whose hidden address contains ``needle`` (case-insensitive), newest
     first, ``limit`` at most.
 
     Each line starts with the number :func:`read_answer` reads the call by. The
     match is made on what is shown, never on what is hidden: a run that asked for
     ``access_token=a`` and then ``access_token=ab`` cannot read a hidden value
-    letter by letter from which calls are listed.
+    letter by letter from which calls are listed. ``redact`` (the run's filled
+    values) runs on the address before the match, so a value a GET submit put in
+    a URL under any name cannot be read the same way (task 639).
     """
     shown: list[str] = []
     for call in reversed(list(calls)):
-        url: str = hidden_address(call.url)
+        url: str = redact(hidden_address(call.url))
         if needle.casefold() not in url.casefold():
             continue
         kind: str = f" {call.content_type}" if call.content_type else ""
@@ -128,7 +132,7 @@ def call_lines(calls: Iterable[Fetched], needle: str, limit: int) -> list[str]:
     return shown
 
 
-async def answer_text(call: Fetched) -> str:
+async def answer_text(call: Fetched, redact: Callable[[str], str]) -> str:
     """What the server answered to ``call``: JSON compactly, any other text as it came.
 
     A page that let go of the answer (it went on to another document) or an
@@ -147,7 +151,7 @@ async def answer_text(call: Fetched) -> str:
         raise CallGoneError(
             f"the answer is not text ({call.content_type or 'unknown type'})"
         ) from error
-    return read_answer(text)
+    return read_answer(text, redact)
 
 
 def _json(text: str) -> str | None:
@@ -158,12 +162,15 @@ def _json(text: str) -> str | None:
     return json.dumps(hidden_json(parsed), ensure_ascii=False, separators=(",", ":"))
 
 
-def read_answer(text: str) -> str:
+def read_answer(text: str, redact: Callable[[str], str]) -> str:
     """An answer as the model reads it, with the values that name a secret hidden.
 
     A JSON body is written compactly once a guard prefix is off; an answer of
     JSON lines is written one to a line; any other text comes as it came. The
-    whole answer is cut at :data:`ANSWER_CHARS`.
+    whole answer is cut at :data:`ANSWER_CHARS`, after ``redact`` (the run's
+    filled values) ran on all of it: a value the cut split would no longer
+    match whole, and only values under a secret's name are hidden here, so a
+    card number under ``pan`` would leak in part (task 639).
     """
     bare: str = text
     for guard in _GUARDS:
@@ -172,12 +179,12 @@ def read_answer(text: str) -> str:
             break
     whole: str | None = _json(bare)
     if whole is not None:
-        return _cap(whole)
+        return _cap(redact(whole))
     lines: list[str] = [line for line in bare.splitlines() if line.strip()]
     each: list[str | None] = [_json(line) for line in lines]
     if lines and all(line is not None for line in each):
-        return _cap("\n".join(line for line in each if line is not None))
-    return _cap(hidden_text(text))
+        return _cap(redact("\n".join(line for line in each if line is not None)))
+    return _cap(redact(hidden_text(text)))
 
 
 def _cap(text: str) -> str:

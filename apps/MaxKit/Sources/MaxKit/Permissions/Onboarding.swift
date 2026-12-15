@@ -46,9 +46,9 @@ public enum DictationModelState: Equatable, Sendable {
 }
 
 /// The grant steps in order: Accessibility and Screen Recording, which
-/// Max needs, then the optional Full Disk Access row (only reading
-/// Messages needs it) and one optional Automation row per app the engine
-/// reports.
+/// Max needs, then the optional Full Disk Access, Calendar and Reminders
+/// rows (only their tools need them) and one optional Automation row per
+/// app the engine reports.
 ///
 /// Pure: the app passes the engine's grants and the app names it resolved.
 public func onboardingSteps(
@@ -61,8 +61,8 @@ public func onboardingSteps(
             detail: permissionDetail(for: row.pane),
             status: row.status,
             pane: row.pane,
-            requirement: row.pane == .automation || row.pane == .fullDiskAccess
-                ? .optional : .required
+            requirement: row.pane == .accessibility || row.pane == .screenRecording
+                ? .required : .optional
         )
     }
 }
@@ -73,15 +73,42 @@ public func onboardingIsComplete(_ steps: [OnboardingStep]) -> Bool {
         && steps.filter { $0.requirement == .required }.allSatisfy { $0.status == .granted }
 }
 
+/// True once an engine is serving: the installed one, a development one,
+/// or the previous one a failed update restored. Only then can maxd read
+/// the grants; before that its silence is not a missing grant.
+public func setupCanReadGrants(_ stage: EngineInstallStage) -> Bool {
+    switch stage {
+    case .ready, .development, .restored: return true
+    case .idle, .preparing, .starting, .awaitingApproval, .failed, .recoveryBlocked: return false
+    }
+}
+
+/// Whether the welcome window should open at launch: only once the engine
+/// can read the grants, the read succeeded (`isComplete` is not nil), a
+/// required grant is missing, and the owner has not kept the window closed.
+///
+/// `isComplete` is nil until a read succeeds, for "not read yet" and for
+/// "the read failed": unknown never reads as incomplete. When the engine
+/// never starts, the menu bar and the install progress already say so; the
+/// welcome window stays closed.
+public func shouldOpenOnboarding(
+    stage: EngineInstallStage,
+    isComplete: Bool?,
+    dismissed: Bool
+) -> Bool {
+    guard setupCanReadGrants(stage), !dismissed else { return false }
+    return isComplete == false
+}
+
 /// The status line for the dictation model row.
 public func dictationModelStatusText(_ state: DictationModelState) -> String {
     switch state {
-    case .unknown: return String(localized: "Checking…", bundle: .module)
-    case .installed: return String(localized: "Installed", bundle: .module)
-    case .missing: return String(localized: "Not installed", bundle: .module)
-    case .downloading: return String(localized: "Downloading…", bundle: .module)
+    case .unknown: return String(localized: "Checking…", table: "Shared", bundle: .module)
+    case .installed: return String(localized: "Installed", table: "Permissions", bundle: .module)
+    case .missing: return String(localized: "Not installed", table: "Permissions", bundle: .module)
+    case .downloading: return String(localized: "Downloading…", table: "Permissions", bundle: .module)
     case .failed(let cause):
-        return String(localized: "Could not download. \(cause)", bundle: .module)
+        return String(localized: "Could not download. \(cause)", table: "Permissions", bundle: .module)
     }
 }
 

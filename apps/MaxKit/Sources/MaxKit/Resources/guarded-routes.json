@@ -28,6 +28,10 @@
     "capability": "browser_teach"
   },
   {
+    "route": "GET /v1/media/{media_id}",
+    "capability": "card_media"
+  },
+  {
     "route": "POST /v1/runs/{run_id}/resume",
     "capability": "run_resume"
   },
@@ -46,6 +50,14 @@
   {
     "route": "GET /v1/runs/{run_id}/steps",
     "capability": "activity_run_steps"
+  },
+  {
+    "route": "POST /v1/permissions/request",
+    "capability": "permission_request"
+  },
+  {
+    "route": "GET /v1/library",
+    "capability": "library"
   },
   {
     "route": "POST /v1/browser/import-chrome",

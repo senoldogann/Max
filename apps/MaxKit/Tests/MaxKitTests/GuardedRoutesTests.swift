@@ -60,6 +60,10 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.saveBrowserTeach(lessonID: Self.lesson, name: "lesson", engine: engine)
             }
+        case "GET /v1/media/{media_id}":
+            return GuardedCall(request: "GET /v1/media/abc123") { client, engine in
+                _ = try await client.cardPicture(id: "abc123", engine: engine)
+            }
         case "POST /v1/browser/import-chrome":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.importChromeSignIns(engine: engine)
@@ -88,6 +92,14 @@ final class GuardedRoutesTests: XCTestCase {
         case "GET /v1/runs/{run_id}/steps":
             return GuardedCall(request: "GET /v1/runs/run-old/steps") { client, engine in
                 _ = try await client.listRunSteps(runID: "run-old", engine: engine)
+            }
+        case "POST /v1/permissions/request":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.requestPermission(.calendar, engine: engine)
+            }
+        case "GET /v1/library":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.library(limit: 1, engine: engine)
             }
         default:
             return nil
