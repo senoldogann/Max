@@ -89,8 +89,8 @@ final class EngineInstallSession {
             withBackup(String(localized: "Max could not restart the engine safely. Open the logs before trying again."), backup)
         case .recoveryBlocked(let reason, let backup, let engineStopped):
             withBackup(recoveryMessage(reason, engineStopped: engineStopped), backup)
-        case .recoveryFilesUnavailable(let backup):
-            withBackup(recoveryMessage(.backupMissing, engineStopped: true), backup)
+        case .recoveryFilesUnavailable(let backup, let engineStopped):
+            withBackup(recoveryMessage(.backupMissing, engineStopped: engineStopped), backup)
         case nil:
             if (error as? CocoaError)?.code == .fileWriteOutOfSpace || (error as? POSIXError)?.code == .ENOSPC {
                 String(localized: "Free up some disk space, then try again.")

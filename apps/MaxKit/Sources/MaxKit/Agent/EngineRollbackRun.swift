@@ -119,8 +119,13 @@ public struct EngineRollback: Sendable {
             case .clearMarker:
                 return try finish(marker, pass: pass, now: now, retired: retired, log: log)
             case .blocked(let error):
-                if error == .backupMissing && layout.hasEngineTree && !layout.hasPreviousTreeAside {
-                    try layout.parkPreviousTreeLocked()
+                if error == .backupMissing {
+                    if marker.databaseBackup == nil {
+                        log("No recorded backup receipt identifies a safe file to restore. Keep the recovery folder; do not guess a backup name.")
+                    }
+                    if layout.hasEngineTree && !layout.hasPreviousTreeAside {
+                        try layout.parkPreviousTreeLocked()
+                    }
                 }
                 throw error
             }
@@ -131,16 +136,7 @@ public struct EngineRollback: Sendable {
         _ marker: EngineInstallMarker, backup: URL?, store: EngineDatabaseRestore, log: (String) -> Void
     ) throws -> EngineInstallMarker {
         if marker.databaseWasAbsent {
-            guard !marker.databaseRestored, marker.databaseReplaced != nil else { return marker }
-            if !store.hasLiveFiles || (layout.hasEngineTree && !layout.hasPreviousTreeAside && !layout.hasFailedTree) {
-                // An interrupted archive may already have moved the last file. The previous
-                // tree in the start path is also evidence that the earlier updater finished moving it.
-                // Do not move a fresh store made by that now-running previous version.
-                try flushEngineDirectory(try replacedFolder(marker))
-                try flushEngineDirectory(layout.root)
-                return try recordDatabaseVerified(marker)
-            }
-            return marker
+            return try finishAbsentDatabaseStep(marker, store: store, log: log)
         }
         guard marker.databaseVersion == nil else { return marker }
         do {
@@ -153,6 +149,27 @@ public struct EngineRollback: Sendable {
         }
     }
 
+    private func finishAbsentDatabaseStep(
+        _ marker: EngineInstallMarker, store: EngineDatabaseRestore, log: (String) -> Void
+    ) throws -> EngineInstallMarker {
+        guard !marker.databaseRestored else { return marker }
+        let previousIsBack = layout.build.map { $0 != marker.build } == true
+            && !layout.hasPreviousTreeAside && !layout.hasFailedTree
+        guard !store.hasLiveFiles || previousIsBack else { return marker }
+        // A settled previous tree in the start path could already have created its own store.
+        // Old journals may lack a verdict even when there was nothing to archive.
+        if marker.databaseReplaced != nil {
+            let replaced = try replacedFolder(marker)
+            if FileManager.default.fileExists(atPath: replaced.path) {
+                try flushEngineDirectory(replaced)
+                try flushEngineDirectory(layout.root)
+            }
+        }
+        let verified = try recordDatabaseVerified(marker)
+        log("Recorded the completed absent-database rollback step.")
+        return verified
+    }
+
     private func recordDatabaseVerified(_ marker: EngineInstallMarker) throws -> EngineInstallMarker {
         let verified = marker.databaseRestoreVerified()
         try layout.writeInstallMarker(verified)
@@ -163,7 +180,8 @@ public struct EngineRollback: Sendable {
         _ marker: EngineInstallMarker, pass: EngineRollbackPass, now: Date, retired: Set<URL>, log: (String) -> Void
     ) throws -> EngineRollbackOutcome {
         let archived = pass.restoredDatabase || (marker.databaseWasAbsent && marker.databaseReplaced != nil)
-        let replaced = archived ? try replacedFolder(marker) : nil
+        let candidate = archived ? try replacedFolder(marker) : nil
+        let replaced = candidate.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
         do {
             try layout.clearInstallMarker()
         } catch {

@@ -61,7 +61,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   the previous tree is already in place. A previous-version backup named in a legacy tree receipt is read
   before use; a guessed filename is not enough. If the recorded pre-install store did not exist,
   the new database and sidecars are moved into `database-replaced-*` instead of being deleted. Completion
-  of that move is recorded before the previous tree returns, so a later retry will not move its new store. A missing marker does not establish that the store
+  of that step is recorded before the previous tree returns, even if there were no files to move. A
+  later retry will not move the previous engine's new store. When an older app has already put its
+  settled previous tree back, its live store is kept. A missing marker does not establish that the store
   was absent. If the correct store cannot be verified, recovery stops without deleting the data.
 
   [APFS atomic safe-save](https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/APFS_Guide/Features/Features.html)
@@ -80,8 +82,10 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   If recovery needs its missing backup, put the verified pre-update backup back under the exact
   name in `backups/`, together with the `-wal` and `-shm` files from that same set when present.
   Do not mix sidecars between copies. Leave the live files, engine trees and marker in place so Max
-  can validate and resume. A successful recovery with only journal cleanup left still reports success;
-  a retained journal cannot repeat a verified move. If the exact set is unavailable, keep the export and ask for help rather
+  can validate and resume. If an older install did not record a backup receipt, copying a file to a
+  guessed name cannot repair this state; keep the export and contact support. A successful recovery
+  with only journal cleanup left still reports success; a retained journal cannot repeat a verified move.
+  If the exact set is unavailable, keep the export and ask for help rather
   than discarding recovery. Retry only after the reported condition is fixed.
 
   The installer does not rewrite user data or roll back database migrations, except as described under

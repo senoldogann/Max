@@ -210,10 +210,10 @@ actor EngineInstaller {
                 : "No rolling-back marker is recorded; the next launch will recheck the install."
             writeEngineInstallLog("Rollback stopped (\(error)). \(status)", to: log)
             if let reason = error as? EngineRollbackError, reason != .noRollback {
-                throw EngineInstallFailure.recoveryBlocked(reason, backup: backup, engineStopped: true)
+                throw EngineInstallFailure.recoveryBlocked(reason, backup: backup, engineStopped: !layout.hasEngineTree)
             }
             if error as? EngineLayoutError == .invalidBackup {
-                throw EngineInstallFailure.recoveryFilesUnavailable(backup: backup)
+                throw EngineInstallFailure.recoveryFilesUnavailable(backup: backup, engineStopped: !layout.hasEngineTree)
             }
             throw EngineInstallFailure.rollbackFailed(backup)
         }

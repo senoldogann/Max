@@ -189,12 +189,74 @@ final class EngineRollbackLeftoverTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.backup.path))
         let rollback = EngineRollback(layout: layout)
         XCTAssertNil(rollback.existingBackup(starting: nil))
-        XCTAssertThrowsError(try rollback.run(starting: nil, now: now) { _ in }) {
+        var log: [String] = []
+        XCTAssertThrowsError(try rollback.run(starting: nil, now: now) { log.append($0) }) {
             XCTAssertEqual($0 as? EngineRollbackError, .backupMissing)
         }
+        XCTAssertTrue(log.contains { $0.contains("No recorded backup receipt") })
         XCTAssertEqual(try fixture.liveVersion(), 16)
         XCTAssertEqual(try fixture.rows(), ["before the update", "written by the failed engine"])
         XCTAssertTrue(layout.hasInstallMarker)
+    }
+
+    /// Task 357 R2: the old engine may create its first store before a no-op rollback journal is cleared.
+    func testResumedRollbackWithoutAnArchiveKeepsThePreviousEnginesNewStore() throws {
+        let layout = try makeLayout(previousTree: true)
+        try layout.activate(EngineRollbackFixture.stage(layout, build: "2"))
+        let live = EngineDatabaseSchema.store(in: layout.root)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: live.path))
+        try layout.writeInstallMarker(EngineInstallMarker(
+            build: "2", databaseVersion: nil, databaseBackup: nil, rollingBack: true, databaseWasAbsent: true
+        ))
+
+        // Recreate the interrupted state: the failed engine never made a store; the previous engine
+        // is back in the start path, but the old journal with no archive or verdict survived.
+        try layout.withdrawFailedTree()
+        try layout.restorePreviousTree()
+        try EngineRollbackFixture.writeStore(live, version: 15, note: "written after recovery")
+
+        let result = try EngineRollback(layout: layout).run(starting: nil, now: now) { _ in }
+        XCTAssertEqual(layout.build, "1")
+        XCTAssertTrue(result.previousEngine)
+        XCTAssertNil(result.replacedDatabase)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: live.path))
+        XCTAssertEqual(try EngineRollbackFixture.rows(in: live), ["written after recovery"])
+        XCTAssertFalse(layout.hasInstallMarker)
+    }
+
+    func testRollbackRecordsThatThereWasNoStoreToMoveBeforeRestoringTheTree() throws {
+        let layout = try makeLayout(previousTree: true)
+        try layout.activate(EngineRollbackFixture.stage(layout, build: "2"))
+        try layout.writeInstallMarker(EngineInstallMarker(
+            build: "2", databaseVersion: nil, databaseBackup: nil, rollingBack: true, databaseWasAbsent: true
+        ))
+        var persisted: EngineInstallMarker?
+        let outcome = try EngineRollback(layout: layout).run(starting: nil, now: now) { line in
+            guard line.hasPrefix("Recorded the completed absent-database") else { return }
+            persisted = try? layout.readInstallMarker()
+            XCTAssertFalse(layout.hasEngineTree, "record the no-op database verdict before reopening the start path")
+        }
+        let marker = try XCTUnwrap(persisted)
+        XCTAssertTrue(marker.databaseRestored)
+        XCTAssertNil(marker.databaseReplaced)
+        XCTAssertTrue(outcome.previousEngine)
+        XCTAssertEqual(layout.build, "1")
+        XCTAssertFalse(layout.hasInstallMarker)
+    }
+
+    func testARecordedButMissingArchiveFolderDoesNotParkThePreviousTree() throws {
+        let layout = try makeLayout(previousTree: true)
+        let marker = EngineInstallMarker(
+            build: "2", databaseVersion: nil, databaseBackup: nil, rollingBack: true, databaseWasAbsent: true
+        ).restoringDatabase(into: "database-replaced-missing")
+        try layout.writeInstallMarker(marker)
+        let live = EngineDatabaseSchema.store(in: layout.root)
+        try EngineRollbackFixture.writeStore(live, version: 15, note: "retained")
+        let result = try EngineRollback(layout: layout).run(starting: nil, now: now) { _ in }
+        XCTAssertNil(result.replacedDatabase)
+        XCTAssertEqual(layout.build, "1")
+        XCTAssertEqual(try EngineRollbackFixture.rows(in: live), ["retained"])
+        XCTAssertFalse(layout.hasInstallMarker)
     }
 
     private func makeLayout(previousTree: Bool) throws -> EngineInstallLayout {
