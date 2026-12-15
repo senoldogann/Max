@@ -11,8 +11,9 @@ import Foundation
 public enum ApprovalDecisionFailureNotice: Equatable, Sendable {
     /// A 426 refused the answer: one side speaks another API version.
     /// The body is the same update-needed sentence the screens show,
-    /// naming the side to update, and tapping opens Approvals through
-    /// the version gate (`updateNoticeTapAction`).
+    /// naming the side to update. On the iPhone tapping opens Approvals
+    /// through the version gate (`updateNoticeTapAction`); on the Mac it
+    /// reconnects, and the queued answer goes out on the next poll.
     case updateNeeded(side: UpdateSide)
     /// The answer could not be sent for any other reason. Tapping opens
     /// Approvals, where the approval still waits for the owner.
@@ -203,16 +204,16 @@ public func approvalDecisionFailureOutcome(
         return .openApprovalsPanel
     }
     if let clientError = error as? MaxClientError {
-        switch clientError {
-        case .http(409, _):
+        if case .http(409, _) = clientError {
             return .alreadyDecided
-        case .policy(let failure)
-        where failure.reason == .needsDeviceProof || failure.reason == .needsDeviceKey:
-            // A proof refusal the flow did not convert: the approval
-            // stays pending and the panel is where it is answered.
+        }
+        // A proof refusal the flow did not convert, typed or as the
+        // approval route's raw 403: the approval stays pending and the
+        // panel is where it is answered.
+        if let reason = DeviceProofFlow.refusalReason(clientError),
+            reason == .needsDeviceProof || reason == .needsDeviceKey
+        {
             return .openApprovalsPanel
-        default:
-            break
         }
     }
     // The notice builder answers nil only for a device proof failure

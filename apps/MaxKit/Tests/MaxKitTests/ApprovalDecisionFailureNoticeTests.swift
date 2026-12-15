@@ -79,6 +79,27 @@ final class ApprovalDecisionFailureNoticeTests: XCTestCase {
         )
     }
 
+    /// Found by review-468: the approval route answers a proof refusal as
+    /// the raw 403, not a typed `.policy`, so it posted the notice instead
+    /// of opening the panel.
+    func testARaw403ProofRefusalOpensThePanel() {
+        for code in ["needs_device_proof", "needs_device_key"] {
+            let refusal = MaxClientError.http(
+                statusCode: 403, body: #"{"detail":{"code":"\#(code)","error":"proof"}}"#
+            )
+            XCTAssertEqual(
+                approvalDecisionFailureOutcome(for: refusal), .openApprovalsPanel, code
+            )
+        }
+        // The same body with another status is not a proof refusal.
+        let notForbidden = MaxClientError.http(
+            statusCode: 400, body: #"{"detail":{"code":"needs_device_proof","error":"proof"}}"#
+        )
+        XCTAssertEqual(
+            approvalDecisionFailureOutcome(for: notForbidden), .postNotice(.couldNotSend)
+        )
+    }
+
     func testAnyOtherRefusalPostsTheOpenMaxNotice() {
         for error in [
             MaxClientError.http(statusCode: 401, body: "no"),
