@@ -61,6 +61,8 @@ extension IOSRootView {
         Task { await reportCenter.flushQueued() }
         await startOwnerNotes(client: client)
         guard !isLeavingPairing, connection.client === client else { return }
+        // The needs-you list and the icon badge follow the same connection.
+        await startNeedsYou(client: client)
         // Pushes start on every usable connection too, so a token issued
         // while maxd was away is sent on the next one.
         Task { await startPush(client: client) }
@@ -103,6 +105,7 @@ extension IOSRootView {
         let previous = chatSession
         push.stop()
         ownerNotes = nil
+        clearNeedsYou()
         becomeUnavailable(reason: "", transition: .waitingForPairing)
         await previous?.shutDown()
         guard (try? PairedDeviceStore.load()) == captured else {
@@ -303,6 +306,7 @@ extension IOSRootView {
     /// of on an object nothing shows any more. The drawer hides the rows
     /// itself while the Mac is out of reach.
     func switchToOffline(session: ChatSession, reason: String) {
+        clearNeedsYou()
         goalsSession = nil
         feedSession = nil
         ideasSession = nil
@@ -320,6 +324,7 @@ extension IOSRootView {
         chatSession?.stopWatching()
         chatSession = nil
         sideChatList = nil
+        clearNeedsYou()
         goalsSession = nil
         feedSession = nil
         ideasSession = nil

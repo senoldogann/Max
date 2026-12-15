@@ -40,6 +40,10 @@ struct IOSRootView: View {
     @State var ideasSession: IdeasSession?
     /// The "What should I call you?" question; nil until the first usable connection.
     @State var ownerNotes: OwnerNotesSession?
+    /// The needs-you list and the icon badge count; nil until the first usable connection.
+    @State var needsYou: IOSNeedsYouModel?
+    /// Whether the Needs you list sheet is showing.
+    @State var isNeedsYouPresented = false
     /// Internal, not private, because the report logic in
     /// `IOSRootView+Reports.swift` reads the visible screen and
     /// dismisses sheets before the report sheet opens.
@@ -147,6 +151,11 @@ struct IOSRootView: View {
         }
         .sheet(isPresented: ownerNotesPresented) {
             if let ownerNotes { OwnerNotesSheet(session: ownerNotes) }
+        }
+        .sheet(isPresented: $isNeedsYouPresented) {
+            if let needsYou, let client = connection.client {
+                NeedsYouSheet(model: needsYou, client: client)
+            }
         }
         .sheet(item: reportCenter.presentationBinding) { reportSheet($0) }
         .environment(toastAnchor)
