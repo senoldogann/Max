@@ -2390,6 +2390,26 @@
           }
         }
       }
+    },
+    "Watch live" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canlı izle"
+          }
+        }
+      }
+    },
+    "Open desktop" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masaüstünü aç"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
