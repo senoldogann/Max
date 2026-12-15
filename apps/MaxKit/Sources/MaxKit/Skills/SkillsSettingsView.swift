@@ -34,7 +34,7 @@ public struct SkillsSettingsView: View {
             VStack(alignment: .leading, spacing: 16) {
                 if failed { loadError }
                 if let skills {
-                    if skills.isEmpty, !failed { Text(localized("No saved skills")) }
+                    if skills.isEmpty, !failed { Text(localized("No saved skills", table: "Shared")) }
                     if !skills.isEmpty { catalog(skills) }
                 } else if !failed {
                     ProgressView()
@@ -44,7 +44,7 @@ public struct SkillsSettingsView: View {
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity, alignment: .center)
         }
-        .navigationTitle(Text(localized("Skills")))
+        .navigationTitle(Text(localized("Skills", table: "Shared")))
         .accessibilityIdentifier("skills-settings")
         .task(id: attempt) { await reload() }
         .refreshable { attempt += 1 }
@@ -57,8 +57,8 @@ public struct SkillsSettingsView: View {
 
     private var loadError: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SkillInlineNotice(resource: localized("Couldn’t load skills."), id: "skills-load-error")
-            Button { attempt += 1 } label: { Text(localized("Try again")) }
+            SkillInlineNotice(resource: localized("Couldn’t load skills.", table: "Skills"), id: "skills-load-error")
+            Button { attempt += 1 } label: { Text(localized("Try again", table: "Shared")) }
                 .buttonStyle(MaxSecondaryCapsuleStyle())
         }
     }
@@ -123,10 +123,10 @@ private struct SkillDetailSheet: View {
                     .frame(maxWidth: 620)
                     .frame(maxWidth: .infinity, alignment: .center)
             }
-            .navigationTitle(Text(localized("Skills")))
+            .navigationTitle(Text(localized("Skills", table: "Shared")))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Text(localized("Close")) }
+                    Button { dismiss() } label: { Text(localized("Close", table: "Shared")) }
                         .disabled(deleting)
                 }
             }
@@ -142,9 +142,9 @@ private struct SkillDetailSheet: View {
                 }
             }
         }
-        .alert(Text(localized("Delete skill?")), isPresented: $confirmingDelete, presenting: pendingDeletion) { snapshot in
-            Button(role: .cancel) { pendingDeletion = nil } label: { Text(localized("Cancel")) }
-            Button(role: .destructive) { remove(snapshot) } label: { Text(localized("Delete")) }
+        .alert(Text(localized("Delete skill?", table: "Skills")), isPresented: $confirmingDelete, presenting: pendingDeletion) { snapshot in
+            Button(role: .cancel) { pendingDeletion = nil } label: { Text(localized("Cancel", table: "Shared")) }
+            Button(role: .destructive) { remove(snapshot) } label: { Text(localized("Delete", table: "Shared")) }
                 .accessibilityIdentifier("skill-delete-confirm")
         } message: { snapshot in
             Text(verbatim: "\(snapshot.title ?? "")\n/\(snapshot.slug)")
@@ -157,16 +157,16 @@ private struct SkillDetailSheet: View {
             if let deleteError {
                 SkillInlineNotice(resource: deleteMessage(deleteError), id: "skill-delete-error")
                 if deleteError == .changed {
-                    Button { attempt += 1 } label: { Text(localized("Review current version")) }
+                    Button { attempt += 1 } label: { Text(localized("Review current version", table: "Skills")) }
                         .buttonStyle(MaxSecondaryCapsuleStyle())
                 }
             }
             actions
         } else if missing {
-            Text(localized("This skill is no longer available."))
+            Text(localized("This skill is no longer available.", table: "Skills"))
         } else if failed {
-            SkillInlineNotice(resource: localized("Couldn’t load the skill."), id: "skill-detail-load-error")
-            Button { attempt += 1 } label: { Text(localized("Try again")) }
+            SkillInlineNotice(resource: localized("Couldn’t load the skill.", table: "Skills"), id: "skill-detail-load-error")
+            Button { attempt += 1 } label: { Text(localized("Try again", table: "Shared")) }
                 .buttonStyle(MaxSecondaryCapsuleStyle())
         } else {
             ProgressView()
@@ -182,14 +182,14 @@ private struct SkillDetailSheet: View {
     }
 
     @ViewBuilder private var actionButtons: some View {
-        Button { showingEditor = true } label: { Text(localized("Edit skill")) }
+        Button { showingEditor = true } label: { Text(localized("Edit skill", table: "Skills")) }
             .buttonStyle(MaxSecondaryCapsuleStyle())
             .accessibilityIdentifier("skill-edit")
         Button(role: .destructive) {
             guard let revision else { return }
             pendingDeletion = revision
             confirmingDelete = true
-        } label: { Text(localized("Delete")) }
+        } label: { Text(localized("Delete", table: "Shared")) }
             .buttonStyle(MaxSecondaryCapsuleStyle())
             .accessibilityIdentifier("skill-delete")
     }
@@ -231,9 +231,9 @@ private struct SkillDetailSheet: View {
 
     private func deleteMessage(_ failure: SkillFailure) -> LocalizedStringResource {
         switch failure {
-        case .changed: localized("Skill changed. Review it before deleting.")
-        case .unavailable: localized("This skill is no longer available.")
-        default: localized("Couldn’t delete the skill.")
+        case .changed: localized("Skill changed. Review it before deleting.", table: "Skills")
+        case .unavailable: localized("This skill is no longer available.", table: "Skills")
+        default: localized("Couldn’t delete the skill.", table: "Skills")
         }
     }
 }

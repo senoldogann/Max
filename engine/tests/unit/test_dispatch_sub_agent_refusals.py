@@ -69,12 +69,16 @@ def test_only_the_main_agent_may_generate_images_for_the_reply() -> None:
     run.activity.note_call_agent("worker-call", 1, 1, "max-worker")
     run.activity.note_call_agent("main-call", 0, 0)
     registry = _registry("generate_image", called)
-    denied = asyncio.run(dispatch_tool(run, registry, "generate_image", {}, "worker-call"))
+    denied = asyncio.run(
+        dispatch_tool(run, registry, "generate_image", {}, OwnerControl(), "worker-call")
+    )
     assert denied.is_error and "report" in denied.text
     assert called == []
     assert refused == [StepRefused("generate_image", StepRefusal("hard_denied"))]
 
-    result = asyncio.run(dispatch_tool(run, registry, "generate_image", {}, "main-call"))
+    result = asyncio.run(
+        dispatch_tool(run, registry, "generate_image", {}, OwnerControl(), "main-call")
+    )
     assert result == ToolResult("ok", False)
     assert called == ["generate_image"]
 

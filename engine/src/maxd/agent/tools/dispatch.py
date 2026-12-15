@@ -30,6 +30,7 @@ from maxd.agent.tools.owner_control import (
     look_first_refusal,
     owner_step_refusal,
 )
+from maxd.agent.tools.progress_watch import observed_result, stop_refusal
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.lines import ToolStep
@@ -358,20 +359,26 @@ async def dispatch_tool(
     ``call_id`` is the provider's id for the call, when the client sent
     one, so its steps name the agent (main or sub-agent) that made it
     (task 547)."""
-    # Count this call so an item tool can tell whether another tool is
-    # still running in the same model step (the drawn-too-early rule).
-    alongside = run.activity.begin()
     started = perf_counter()
     started_at = utc_now_iso()
     clear_step_refusal()
     note_step_call(call_id)
+    # A run the progress watchdog stopped runs no more tools; the
+    # refusal repeats the reason until the stream ends the run.
+    refusal = stop_refusal(run)
+    if refusal is not None:
+        _sink_step(run.run_id, registry, name, refusal, started)
+        _record_step(run, registry, name, arguments, refusal, started_at, started, False)
+        return refusal
+    # Count this call so an item tool can tell whether another tool is
+    # still running in the same model step (the drawn-too-early rule).
+    alongside = run.activity.begin()
     result = ToolResult("", True)
     cancelled = False
     try:
         result = await _call_waiting_out_a_hold(
             run, registry, name, arguments, control, alongside, call_id
         )
-        return result
     except asyncio.CancelledError:
         cancelled = True
         raise
@@ -381,3 +388,9 @@ async def dispatch_tool(
         # The agent wait came before the call, so the step names its agent here; a
         # stop during that wait still records the step (found in review 529 r1).
         _record_step(run, registry, name, arguments, result, started_at, started, cancelled)
+    # An owner hold is a wait, not a loop: a call refused because the owner holds
+    # the run, or because it ended, never counts toward a repeat or a failure
+    # streak, however often the model retries it.
+    if _owner_refused(result) or result.text == ENDED_REFUSAL:
+        return result
+    return observed_result(run, name, arguments, result)

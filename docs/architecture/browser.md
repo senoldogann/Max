@@ -185,6 +185,49 @@ never judged is withheld as after an act, and then whether the text showed is no
 soon as the tab reaches such a page, so its length says nothing about that page either. History, tabs and
 viewport are input tools under owner control, and a sequence that used them is not saved as a browser action.
 
+## The owner's own Safari, and a made login (task 634)
+
+Max's browser is Chrome on its own profile. Some work has to happen where the owner is already signed in, so
+`safari_open`, `safari_read` and `safari_act` drive the owner's Safari through AppleScript and Safari's
+`do JavaScript`, one tab per run. A window and an index only name a place, so the run's tab carries a marker:
+a random token per pin that the page script keeps in the page's `sessionStorage` and window, and checks before
+it reads, writes or does anything. A tab without it (a fresh pin, or the run's tab after it went to another
+site) is taken on only while the window's other tabs stand as they did at the run's last look (a digest of
+their addresses and its index, never the addresses themselves), so a tab closed or moved before the run's own,
+which shifts its index onto a tab of the owner's, is refused as lost; a step never takes a tab on.
+`safari_open` loads an address into the tab Max opened for the run while it still shows what Max last saw
+there and still carries the marker, else into a new tab, never over a tab the owner had open. `safari_read`
+returns the tab's address, title, its interactive elements with refs (`s1`, `s2`, … kept in the page's window,
+so a ref survives from one read to the next and dies with the navigation) and the start of its visible text,
+250 elements and 6,000 characters. `safari_act` takes up to ten steps — click, fill, select, check, uncheck,
+press — each naming a ref from the latest read, and returns the page's answer for each and where the tab
+settled. The gate judges every step on the tab's address (room `web_browsing`): an Ask asks, a Block refuses,
+and the read is a gated look, judged again on the address it read when the tab went on since. A step runs only while the tab still shows the address Max read; a tab that
+moved or closed is reported, never acted on, and a page that shows no page any more is read again first.
+`url` is http or https without credentials, never maxd's own pages. No step types into a password or
+one-time-code field: the page's mark for the field (a password input, or its `current-password`,
+`new-password` or `one-time-code` autocomplete token, or text masked by `-webkit-text-security`) refuses the
+step with the same words `browser_act` uses, and the page script refuses it again at the step from what the
+field is then. The value of such a field, or of a card field (a `cc-*` token), never leaves the page: the read
+says only that it is filled, and the view drops a value the page sends anyway. Results are page text, so the conversation is marked tainted like any browser read.
+
+Safari needs two settings the owner turns on once, never Max: macOS's Automation permission for Max to send
+Apple events to Safari, and Safari's "Allow JavaScript from Apple Events" (Settings › Advanced, “Show
+features for web developers”, then Settings › Developer). Without either, the tool says which one and stops;
+no setting is changed by Max.
+
+`browser_create_login` makes a new account's password with `secrets` (20 characters, one of each class, no
+`l`, `1`, `O`, `0` or `I`), keeps the login in the vault for the page's host and the username the model passes,
+and fills the sign-up form's password field and its repeat field through the vault fill path, which checks
+the field in its own frame. The model never chooses, sees or records the password: it is held as a secret
+before either field is filled, so a page echo of it is redacted and a screenshot on that host is refused. It
+always asks, Full Auto included, and the vault must be available: the password goes into the Keychain before
+the page is touched, so an unavailable vault refuses with nothing typed. The login's row is added only once
+every field filled, in one transaction with the removal of the login it replaces; a fill that fails empties
+the fields already filled and takes the password back, so the old login stays and no form keeps a password
+nothing kept. A login that already exists for the host and username is refused unless `replace` is true, and only a
+`https` page on the default port is filled. The trail records the made login and its length, never its value.
+
 ## Max's pointer in the page
 
 While a run drives a tab, the page shows Max's own pointer: a Max-blue arrow with a white edge, a soft halo,

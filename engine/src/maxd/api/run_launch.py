@@ -39,6 +39,7 @@ from maxd.engine_closing import EngineClosing as EngineClosing
 from maxd.erase_gate import EraseGate
 from maxd.live.handoff import OwnerControl
 from maxd.providers.base import ChatMessage, Error, Provider
+from maxd.reply_to import ReplyTarget
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot
 from maxd.secret_requests.broker import SecretBroker
@@ -94,7 +95,7 @@ class RunLauncher:
         self._scheduled = ScheduledQueue(
             limits.scheduled_concurrency,
             lambda item: self._schedules.launch_queued(item),
-            self._paused,
+            self.stopping,
             self._scheduler_held,
         )
         self._retry = self._scheduled_retry(limits)
@@ -110,7 +111,7 @@ class RunLauncher:
         self._owner_control = owner_control
         self._watchdogs = RunWatchdogs(limits, self._end, owner_control)
         self._chats = self._chat_queue()
-        self._stop_all = self._stop_everything()
+        self.stops = self._stop_everything()
         self._private = PrivateRuns(settings, provider, self._start)
         #: Up while the owner's erase runs: nothing starts (recheck-386-r2).
         self.erase_gate = erase_gate if erase_gate is not None else EraseGate()
@@ -119,7 +120,7 @@ class RunLauncher:
     def _resume_after_erase(self) -> None:
         """Resume the queues once the erase gate lowers, but keep a chat a
         failed stop everything held held (recheck-386-r3)."""
-        held = self._stop_all.held_chats
+        held = self.stops.held_chats
         if held is None:
             # The stop could not read its snapshot: resuming no chat starts
             # nothing the failed stop meant to keep held (task 587).
@@ -134,7 +135,7 @@ class RunLauncher:
             limits.scheduled_retry_seconds,
             limits.scheduled_concurrency,
             self.advances.advance,
-            self._paused,
+            self.stopping,
             self._now,
         )
 
@@ -170,7 +171,7 @@ class RunLauncher:
             self._plans,
             self.advances,
             self._scheduled,
-            self._paused,
+            self.stopping,
             self._scheduler_held,
             lambda: self.skills_enabled,
             self._spawn,
@@ -190,8 +191,8 @@ class RunLauncher:
         """The runs still in flight, as a read-only view of the one task map."""
         return self._run_tasks.values()
 
-    def _paused(self) -> bool:
-        return self._closing or self._stop_all.stopping or self.erase_gate.up
+    def stopping(self) -> bool:
+        return self._closing or self.stops.stopping or self.erase_gate.up
 
     def _task_done(self, run: Run, task: asyncio.Task[None]) -> None:
         shutdown_cancelled = task in self._shutdown_cancelled
@@ -259,7 +260,7 @@ class RunLauncher:
 
     async def stop_all(self) -> list[str]:
         """Stop every in-flight run, oldest first (see ``StopAll.stop_all``)."""
-        return await self._stop_all.stop_all()
+        return await self.stops.stop_all()
 
     def _spawn(
         self,
@@ -345,10 +346,11 @@ class RunLauncher:
         *,
         skill: SkillInvocation | None = None,
         literal: bool = False,
+        reply_to: ReplyTarget | None = None,
     ) -> str | None:
         self.refuse_when_closing()
         return self._chats.interactive(
-            conversation_id, text, message_id, attachment_ids, skill, literal
+            conversation_id, text, message_id, attachment_ids, skill, literal, reply_to
         )
 
     def revise(self, conversation_id: str, message_id: str, text: str | None) -> str | None:
@@ -408,7 +410,7 @@ class RunLauncher:
                 self._run_tasks,
                 self._watchdogs,
                 self._shutdown_cancelled,
-                self._stop_all.tasks,
+                self.stops.tasks,
                 self._schedules.push_tasks,
                 self._tabs,
                 self._keep_awake,

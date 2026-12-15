@@ -62,12 +62,12 @@ public struct LivePanelView: View {
         // No title: the Mac inspector's segmented bar already names the panel.
         VStack(alignment: .leading, spacing: 12) {
             Picker(
-                localized("Live view"),
+                localized("Live view", table: "Live"),
                 selection: Binding(get: { selection.choice }, set: { selection.select($0) })
             ) {
-                MaxTheme.text(localized("Browser"), style: .body)
+                MaxTheme.text(localized("Browser", table: "Shared"), style: .body)
                     .tag(LiveStreamChoice.browser)
-                MaxTheme.text(localized("Desktop"), style: .body)
+                MaxTheme.text(localized("Desktop", table: "Shared"), style: .body)
                     .tag(LiveStreamChoice.desktop)
             }
             .pickerStyle(.segmented)
@@ -107,7 +107,7 @@ public struct LivePanelView: View {
         return Button {
             selection.open()
         } label: {
-            Text(browserSelected ? localized("Open browser") : localized("Show desktop"))
+            Text(browserSelected ? localized("Open browser", table: "Shared") : localized("Show desktop", table: "Live"))
         }
         .accessibilityIdentifier(browserSelected ? "inspector-open-browser" : "inspector-show-desktop")
     }

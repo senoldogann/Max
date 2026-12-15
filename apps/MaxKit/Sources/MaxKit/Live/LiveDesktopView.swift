@@ -33,7 +33,7 @@ public struct LiveDesktopView: View {
                 if let error = model.errorMessage {
                     LiveStreamNotice(kind: .failed(error), retry: retry)
                 } else if model.latestFrameDate == nil {
-                    LiveStreamNotice(kind: .waiting(localized("Waiting for the Mac desktop…")), retry: retry)
+                    LiveStreamNotice(kind: .waiting(localized("Waiting for the Mac desktop…", table: "Live")), retry: retry)
                 } else if !isViewerOpen {
                     LiveExpandButton { expand() }
                         .padding(8)
@@ -114,7 +114,7 @@ public struct LiveDesktopView: View {
 
     /// Starts the stream again after it failed; a stream still running is left alone.
     private var retry: MaxStateAction {
-        MaxStateAction(title: localized("Try again"), isRunning: false) {
+        MaxStateAction(title: localized("Try again", table: "Shared"), isRunning: false) {
             Task { await model.retry() }
         }
     }
@@ -138,9 +138,9 @@ public struct LiveDesktopView: View {
                     )
                     .frame(width: 8, height: 8)
                 if model.isReconnecting {
-                    MaxTheme.text(localized("Reconnecting…"), style: .caption)
+                    MaxTheme.text(localized("Reconnecting…", table: "Live"), style: .caption)
                 } else {
-                    MaxTheme.text(localized("Live"), style: .caption)
+                    MaxTheme.text(localized("Live", table: "Live"), style: .caption)
                     MaxTheme.verbatim(
                         liveFrameAgeText(
                             captureDate: date, now: context.date, locale: .current),

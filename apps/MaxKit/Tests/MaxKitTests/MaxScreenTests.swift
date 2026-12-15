@@ -23,11 +23,11 @@ final class MaxScreenTests: XCTestCase {
     func testFeedAndIdeasResolveInTurkish() {
         let turkish = Locale(identifier: "tr")
         XCTAssertEqual(
-            String(localized: LocalizedStringResource("Feed", locale: turkish, bundle: .module)),
+            String(localized: LocalizedStringResource("Feed", table: "Intents", locale: turkish, bundle: .module)),
             "Akış"
         )
         XCTAssertEqual(
-            String(localized: LocalizedStringResource("Ideas", locale: turkish, bundle: .module)),
+            String(localized: LocalizedStringResource("Ideas", table: "Intents", locale: turkish, bundle: .module)),
             "Fikirler"
         )
     }

@@ -205,14 +205,14 @@ public func pairingCountdownText(expiresAt: Date, now: Date, locale: Locale) -> 
     let remaining = expiresAt.timeIntervalSince(now)
     guard remaining > 0 else {
         return String(
-            localized: LocalizedStringResource("Code expired", locale: locale, bundle: .module)
+            localized: LocalizedStringResource("Code expired", table: "Pairing", locale: locale, bundle: .module)
         )
     }
     let seconds = Int(remaining.rounded(.up))
     let clock = String(format: "%d:%02d", seconds / 60, seconds % 60)
     return String(
         localized: LocalizedStringResource(
-            "Expires in \(clock)", locale: locale, bundle: .module
+            "Expires in \(clock)", table: "Pairing", locale: locale, bundle: .module
         )
     )
 }
@@ -283,7 +283,7 @@ public func deviceRowPresentation(
         lastSeenText = relativeTimeText(date, now: now, calendar: calendar, locale: locale)
     } else {
         lastSeenText = String(
-            localized: LocalizedStringResource("Never seen", locale: locale, bundle: .module)
+            localized: LocalizedStringResource("Never seen", table: "Pairing", locale: locale, bundle: .module)
         )
     }
     switch device.kind {
@@ -291,7 +291,7 @@ public func deviceRowPresentation(
         return DeviceRowPresentation(
             nameText: device.name,
             kindText: String(
-                localized: LocalizedStringResource("This Mac", locale: locale, bundle: .module)
+                localized: LocalizedStringResource("This Mac", table: "Pairing", locale: locale, bundle: .module)
             ),
             lastSeenText: lastSeenText,
             isCurrent: device.current,
@@ -304,7 +304,7 @@ public func deviceRowPresentation(
             nameText: device.name,
             kindText: String(
                 localized: LocalizedStringResource(
-                    "Paired device", locale: locale, bundle: .module
+                    "Paired device", table: "Pairing", locale: locale, bundle: .module
                 )
             ),
             lastSeenText: lastSeenText,
@@ -318,7 +318,7 @@ public func deviceRowPresentation(
             nameText: device.name,
             kindText: String(
                 localized: LocalizedStringResource(
-                    "Paired device", locale: locale, bundle: .module
+                    "Paired device", table: "Pairing", locale: locale, bundle: .module
                 )
             ),
             lastSeenText: lastSeenText,
