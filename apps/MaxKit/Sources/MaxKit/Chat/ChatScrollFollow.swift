@@ -20,12 +20,28 @@ struct ChatScrollDrag: Equatable {
     /// still up. A drag that begins while the inset is already moving
     /// still measures the keyboard's whole fall from it.
     var smallestViewport: Double
+    /// The largest bottom inset seen since the drag began. iOS reports the
+    /// keyboard's fall as a shorter bottom inset in some builds and as a
+    /// taller viewport in others; the drag takes the larger of the two
+    /// growths as its room, never their sum.
+    var largestBottomInset: Double
 
     init(start: ChatScrollMetrics, startedAtEnd: Bool) {
         self.start = start
         self.startedAtEnd = startedAtEnd
         smallestViewport = start.containerHeight
+        largestBottomInset = start.bottomInset
     }
+}
+
+/// The geometry a drag starts from: the last one at rest, which is the last
+/// frame before the finger came down. A phase reported only after the
+/// keyboard began its fall must not become the drag's start, or the fall's
+/// room is lost and a dismiss drag reads as leaving the end (task 318).
+func chatDragStart(
+    resting: ChatScrollMetrics?, last: ChatScrollMetrics?, reported: ChatScrollMetrics
+) -> ChatScrollMetrics {
+    resting ?? last ?? reported
 }
 
 /// The drag after a scroll phase change: it begins when the owner's finger,
@@ -40,11 +56,17 @@ func chatScrollDrag(
 }
 
 /// The drag after one geometry change under the owner's finger: it
-/// remembers the smallest viewport, so the keyboard's whole fall counts.
-/// Nothing changes when the viewport did not shrink below it.
+/// remembers the smallest viewport and the largest bottom inset, so the
+/// keyboard's whole fall counts whichever way iOS reports it. Nothing
+/// changes when neither moved further.
 func chatScrollDragFollowing(_ drag: ChatScrollDrag?, to metrics: ChatScrollMetrics) -> ChatScrollDrag? {
-    guard var drag, metrics.containerHeight < drag.smallestViewport else { return drag }
-    drag.smallestViewport = metrics.containerHeight
+    guard var drag else { return nil }
+    if metrics.containerHeight < drag.smallestViewport {
+        drag.smallestViewport = metrics.containerHeight
+    }
+    if metrics.bottomInset > drag.largestBottomInset {
+        drag.largestBottomInset = metrics.bottomInset
+    }
     return drag
 }
 
@@ -57,17 +79,37 @@ func chatScrollDragFollowing(_ drag: ChatScrollDrag?, to metrics: ChatScrollMetr
 /// keyboard. With no keyboard change (a hardware keyboard, the Mac) the
 /// rule is the plain `chatIsAtBottom`.
 func chatDragLeavesEnd(from start: ChatScrollMetrics, to new: ChatScrollMetrics) -> Bool {
-    chatDragLeavesEnd(smallestViewport: start.containerHeight, to: new)
+    chatDragLeavesEnd(smallestViewport: start.containerHeight, largestBottomInset: start.bottomInset, to: new)
+}
+
+/// The room the keyboard's fall made for the content: the viewport grew, or
+/// the bottom inset shrank by as much. iOS 26 reports a keyboard dismissal
+/// through `contentInsets.bottom` in some builds and as a taller viewport in
+/// others, so the drag takes the larger of the two and never their sum (a
+/// build that changes both would otherwise count the keyboard twice).
+func chatKeyboardRoom(smallestViewport: Double, largestBottomInset: Double, to new: ChatScrollMetrics) -> Double {
+    let viewportGrew = max(0, new.containerHeight - smallestViewport)
+    let insetFell = max(0, largestBottomInset - new.bottomInset)
+    return max(viewportGrew, insetFell)
+}
+
+func chatDragLeavesEnd(smallestViewport: Double, largestBottomInset: Double, to new: ChatScrollMetrics) -> Bool {
+    let room = chatKeyboardRoom(smallestViewport: smallestViewport, largestBottomInset: largestBottomInset, to: new)
+    return chatScrollDistanceFromEnd(new) > room + chatScrollEndSlack
 }
 
 func chatDragLeavesEnd(smallestViewport: Double, to new: ChatScrollMetrics) -> Bool {
-    let viewportGrew = max(0, new.containerHeight - smallestViewport)
-    return chatScrollDistanceFromEnd(new) > viewportGrew + chatScrollEndSlack
+    chatDragLeavesEnd(smallestViewport: smallestViewport, largestBottomInset: 0, to: new)
 }
 
 /// Whether the owner still reads at the end during a drag that began there.
+/// The drag first takes this frame's viewport and inset, so a frame that
+/// reports the keyboard's fall late still measures the whole fall.
 func chatDragKeepsEnd(_ drag: ChatScrollDrag, to new: ChatScrollMetrics) -> Bool {
-    drag.startedAtEnd && !chatDragLeavesEnd(smallestViewport: min(drag.smallestViewport, new.containerHeight), to: new)
+    guard drag.startedAtEnd else { return false }
+    let smallestViewport = min(drag.smallestViewport, new.containerHeight)
+    let largestBottomInset = max(drag.largestBottomInset, new.bottomInset)
+    return !chatDragLeavesEnd(smallestViewport: smallestViewport, largestBottomInset: largestBottomInset, to: new)
 }
 
 /// What the transcript remembers between two callbacks. None of it is a

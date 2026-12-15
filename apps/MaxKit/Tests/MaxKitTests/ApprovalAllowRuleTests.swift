@@ -119,6 +119,17 @@ final class ApprovalAllowRuleTests: ApprovalTestCase {
         XCTAssertFalse(approvalOffersAllow(approval(id: "a1", category: .unknown(raw: "x"), categories: [])))
     }
 
+    /// Task 459: this app knows Run Commands and can show its approval
+    /// in-app. The engine's separate notification policy does not offer
+    /// Allow for command details on the lock screen.
+    func testRunCommandsIsKnownToTheInAppApprovalRule() throws {
+        let row = #"{"id":"a1","run_id":"r1","tool":"t","category":"run_commands","categories":[],"summary":"S","status":"pending","created_at":"2026-12-13T08:00:00+00:00"}"#
+        let approval = try decoded(row)
+        XCTAssertEqual(approval.category, .runCommands)
+        XCTAssertEqual(approval.categories, [.runCommands])
+        XCTAssertTrue(approvalOffersAllow(approval))
+    }
+
     /// The chat card's approval reads the same rule.
     func testChatApprovalReadsTheSameRule() {
         func card(_ categories: [ApprovalCategory]) -> ChatApproval {

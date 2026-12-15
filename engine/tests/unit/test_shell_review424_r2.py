@@ -150,13 +150,13 @@ def test_close_kills_every_background_job(tmp_path: Path) -> None:
 
 
 def test_the_shell_says_it_has_no_network(tmp_path: Path) -> None:
-    """review-424-r2 M2: the shell_run description and the prompt both
-    say the shell has no network until the taint signal lands."""
-    sentence = "The shell has no network until the taint signal lands."
+    """Task 687 keeps the served shell's no-network promise."""
     specs = {spec.name: spec for spec in _tools(tmp_path).registry().specs}
-    assert sentence in specs["shell_run"].description
+    assert "shell cannot use the network" in specs["shell_run"].description
+    assert "asks under Run commands unless blocked" in specs["shell_run"].description
     prompt = " ".join(base_system_prompt().split())
-    assert sentence in prompt
+    assert "shell cannot use the network" in prompt
+    assert "asks under Run commands unless blocked" in prompt
 
 
 @pytest.mark.parametrize(

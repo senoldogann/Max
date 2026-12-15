@@ -64,6 +64,10 @@
     "type": "Permissions.fullDiskAccess"
   },
   {
+    "field": "GET /v1/permissions response 200.contacts",
+    "type": "Permissions.contacts"
+  },
+  {
     "field": "GET /v1/schedules response 200[].hook_enabled",
     "type": "Schedule (not read)"
   },
@@ -113,6 +117,10 @@
   },
   {
     "field": "GET /v1/version response 200.reply_to",
+    "type": "VersionOut (not read)"
+  },
+  {
+    "field": "GET /v1/version response 200.always_allow_site",
     "type": "VersionOut (not read)"
   },
   {
