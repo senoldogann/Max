@@ -2273,22 +2273,6 @@
         }
       }
     },
-    "Update Max on your Mac to keep working with this app." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Update Max on your Mac to keep working with this app."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu uygulamayla çalışmaya devam etmek için Mac’teki Max’i güncelle."
-          }
-        }
-      }
-    },
     "Update needed" : {
       "localizations" : {
         "en" : {
@@ -2301,22 +2285,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Güncelleme gerekiyor"
-          }
-        }
-      }
-    },
-    "Update this app to keep working with Max on your Mac." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Update this app to keep working with Max on your Mac."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mac’teki Max’le çalışmaya devam etmek için bu uygulamayı güncelle."
           }
         }
       }
