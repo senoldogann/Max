@@ -11,13 +11,16 @@ final class DrawerCoverageTests: XCTestCase {
     /// buttons follow for the same reason (task 656, from the review of
     /// patch 1305): each has its own case, while the avatar identity and
     /// the composer's trailing buttons reuse their parents' cases
-    /// (`topChrome` and `composer`) at the leaf.
+    /// (`topChrome` and `composer`) at the leaf. The mini player's root
+    /// element (with its caption) and the name pill's text get cases too
+    /// (task 656 follow-up): one rule for all of it, every control the
+    /// drawer covers leaves the accessibility tree.
     func testAnOpenDrawerCoversEveryFloatingControlLeafByLeaf() {
         XCTAssertEqual(
             Set(DrawerCoveredControl.allCases.map(\.rawValue)),
             Set([
-                "topChrome", "composer", "jumpToEnd",
-                "liveMiniFold", "liveMiniMaximize", "liveMiniPill",
+                "topChrome", "namePillText", "composer", "jumpToEnd",
+                "liveMiniPlayer", "liveMiniFold", "liveMiniMaximize", "liveMiniPill",
             ])
         )
         for control in DrawerCoveredControl.allCases {

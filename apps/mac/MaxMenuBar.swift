@@ -72,7 +72,8 @@ struct MaxMenuBar: View {
         .task { await refreshBackgroundState() }
         // A new opening starts with no stop line: a stop that finished after
         // the last close must not greet the owner here.
-        .onAppear { session.clearResult() }
+        .onAppear { session.panelOpened() }
+        .onDisappear { session.panelClosed() }
     }
 
     /// "Stop everything" asks inside the panel: the first click opens the
@@ -192,7 +193,7 @@ struct MenuRowButtonStyle: ButtonStyle {
                 .background(
                     MaxTheme.ColorToken.surfaceMuted.color
                         .opacity(isHovered || configuration.isPressed ? 1 : 0),
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: MaxTheme.Radius.rowHover / 2, style: .continuous)
                 )
                 .contentShape(Rectangle())
                 .onHover { isHovered = $0 }

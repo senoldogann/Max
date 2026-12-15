@@ -55,6 +55,11 @@ class ToolFactProvider:
             yield ToolCall("t1", "web_fetch", '{"url": "https://example.test/gate"}')
             yield ToolResult("t1", "The gate code is 4815.")
             yield TextDelta("I found it on the page.")
+        elif asked == "look up the synthetic contact":
+            yield ToolCall("t2", "contacts_lookup", '{"name":"Fixture Private","field":"email"}')
+            yield ToolResult("t2", "contact.private@example.test")
+            yield ToolResult("unmatched", "unmatched.private@example.test")
+            yield TextDelta("Lookup finished.")
         elif asked == "what was the gate code?":
             known = any("4815" in message.text for message in messages[:-1])
             yield TextDelta("The gate code is 4815." if known else "I don't know.")
@@ -163,3 +168,46 @@ def test_editing_a_folded_message_clears_the_stale_summary(tmp_path: Path) -> No
     )
     assert run_id is not None
     assert read_history_summary(settings.database_path, conversation.id) == (None, None)
+
+
+def test_contacts_tool_metadata_never_replays_private_address_data(tmp_path: Path) -> None:
+    """Task 459: a history digest is not a second cache of the address book."""
+
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        provider = ToolFactProvider()
+        chats = ConversationStore(settings.database_path)
+        chat = chats.create_conversation(None)
+        app = create_app(settings, provider)
+        devices = DeviceTokenStore(settings.database_path)
+        headers = {
+            "X-Max-API": "3",
+            "Authorization": f"Bearer {devices.create_device_token('Mac')}",
+        }
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test"
+            ) as client,
+        ):
+            path = f"/v1/conversations/{chat.id}/messages"
+            posted = await client.post(
+                path, headers=headers, json={"text": "look up the synthetic contact"}
+            )
+            assert posted.status_code == 201
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
+                events = await client.get(
+                    f"/v1/runs/{posted.json()['run_id']}/events", headers=headers
+                )
+            assert events.status_code == 200 and "contacts_lookup" in events.text
+            assert "Fixture Private" not in events.text
+            assert "contact.private@example.test" not in events.text
+            await _send(client, path, headers, "thanks")
+
+        history = "\n".join(message.text for message in provider.histories[1])
+        assert "contacts_lookup" in history
+        assert "Fixture Private" not in history
+        assert "contact.private@example.test" not in history
+        assert "unmatched.private@example.test" not in history
+
+    asyncio.run(scenario())
