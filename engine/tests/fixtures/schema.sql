@@ -1,4 +1,4 @@
--- user_version 39
+-- user_version 40
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -249,6 +249,13 @@ CREATE TABLE chrome_history (
     visit_count INTEGER NOT NULL,
     imported_at TEXT NOT NULL,
     source_profile TEXT NOT NULL
+);
+
+-- table chrome_history_consent on chrome_history_consent
+CREATE TABLE chrome_history_consent (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+    updated_at TEXT NOT NULL
 );
 
 -- table conversations on conversations

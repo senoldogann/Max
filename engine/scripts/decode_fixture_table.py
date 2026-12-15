@@ -207,6 +207,13 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("DELETE", "/v1/schedules/{schedule_id}/hook-secret"): (
         "no MaxKit call site removes a hook secret yet"
     ),
+    ("GET", "/v1/privacy/chrome-history"): "no MaxKit call site reads chrome history yet",
+    ("PUT", "/v1/privacy/chrome-history/consent"): (
+        "no MaxKit call site sets chrome history consent yet"
+    ),
+    ("POST", "/v1/privacy/chrome-history/import"): (
+        "no MaxKit call site imports chrome history yet"
+    ),
 }
 
 
