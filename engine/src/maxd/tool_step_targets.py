@@ -80,6 +80,7 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # A vault fill types into a field on the page as browser_act does; its
     # target stays None, so neither the entry nor the field names a step.
     "fill_secret": "page_act",
+    "find_help": None,
     # Kiwi.com's flight search is a public web read; the step names the
     # endpoint's host, never the route, the dates or the party (task 616).
     "flight_search": "web_search",
@@ -111,6 +112,9 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # Reminders have no read kind of their own; the list reads the same
     # Mac store the calendar does, so it shares the kind.
     "reminders_list": "calendar_read",
+    # The help request is part of the answer itself, like the secret card;
+    # its kind never enters a step.
+    "request_owner_help": None,
     "request_secret": None,
     # The owner's own Safari opens, reads and acts like Chrome (task 634);
     # the tab's address is the target, never the page's text.

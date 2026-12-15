@@ -22,6 +22,8 @@
 	<array>
 		<string>dev.senoldogan.max.refresh</string>
 	</array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>dev.senoldogan.max.chat</string>

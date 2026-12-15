@@ -168,6 +168,7 @@ _SEALED_HOME: tuple[str, ...] = (
     ".config/configstore",
     ".wrangler",
     ".config/.wrangler",
+    "Library/Preferences/.wrangler",
     ".config/rclone",
     ".s3cfg",
 )

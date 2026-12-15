@@ -61,6 +61,9 @@ class RunActivity:
     refusal_sink: Callable[[StepRefused], None] | None = field(
         default=None, compare=False, repr=False
     )
+    #: Where the first stop verdict is reported, so the run ends at once
+    #: (task 370); set by the executor, and the sink never raises.
+    stop_sink: Callable[[str], None] | None = field(default=None, compare=False, repr=False)
     _refusal_keys: set[RefusalKey] = field(default_factory=set[RefusalKey], repr=False)
     #: Whether the run may start the provider's sub-agents (task 547), set when its tool
     #: lease is minted. Such a run refuses a call without a provider id, since only that
@@ -229,21 +232,27 @@ class RunActivity:
         with self._lock:
             return tuple(self.presented)
 
-    def observe(self, call: ObservedCall, result: ObservedResult) -> Verdict:
+    def observe(self, call: ObservedCall, result: ObservedResult) -> tuple[Verdict, bool]:
         """Judge one finished call and record it, atomically.
 
         Parallel calls finish in completion order; judging and recording
         under one lock keeps the history the order the verdicts saw. A stop
-        verdict sticks: ``stop_reason`` then ends the run and refuses every
-        later tool call.
+        verdict sticks: ``stop_reason`` then refuses every later tool call,
+        and the first one reports to ``stop_sink`` so the run ends at once
+        (task 370). Returns whether it was that first stop, decided under
+        the lock so parallel calls cannot both claim it; the sink runs after.
         """
         with self._lock:
             verdict = observe(tuple(self._history), call, result)
             self._history.append(history_entry(call, result))
             del self._history[:-_HISTORY_LIMIT]
-            if verdict.kind == "stop" and self._stop_reason is None:
+            first_stop = verdict.kind == "stop" and self._stop_reason is None
+            if first_stop:
                 self._stop_reason = verdict.text
-            return verdict
+            sink = self.stop_sink if first_stop else None
+        if sink is not None:
+            sink(verdict.text)
+        return verdict, first_stop
 
     def stop_reason(self) -> str | None:
         """Why the progress watchdog stopped this run, once it has."""

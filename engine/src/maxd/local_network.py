@@ -27,8 +27,14 @@ _LOCAL_SUFFIXES: tuple[str, ...] = (
     ".localhost",
     ".local",
     ".lan",
+    ".home",
+    ".corp",
     ".internal",
+    ".intranet",
     ".home.arpa",
+    # Special-use, never a public DNS name (task 246): a rule or a
+    # plain Web card must never treat an onion service as a site.
+    ".onion",
 )
 #: Full stops that IDNA maps to "." before Chrome resolves a host (ideographic,
 #: fullwidth and halfwidth ideographic).

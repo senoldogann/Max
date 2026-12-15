@@ -65,6 +65,11 @@ struct MacRootView: View {
     @State private var spotlightIndex = SpotlightChatIndex(sink: CoreSpotlightChatIndex())
     @State var isRetrying = false
     @Binding var showInspector: Bool
+    /// Whether the settings card floats over this window; the app owns
+    /// it so the app menu's `⌘,` and the rail icon agree.
+    @Binding var showSettings: Bool
+    /// The settings panes' dependencies, for the card.
+    let settingsDependencies: MacSettingsDependencies
     /// Bumped by the menu bar's "Show live view": the segment choice
     /// is this window's own, so the menu bar asks instead of setting.
     let liveViewRequestCount: Int
@@ -88,6 +93,7 @@ struct MacRootView: View {
             reduceMotion ? nil : .easeOut(duration: 0.15), value: isCommandPaletteShown
         )
         .background(MaxTheme.ColorToken.background.color)
+        .focusedSceneValue(\.maxNewChat, newChatCommand)
         .toolbar(removing: .title)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         // The toolbar shows no title, but the Window menu and Mission
@@ -294,10 +300,21 @@ struct MacRootView: View {
         }
     }
 
+    private var newChatCommand: MacNewChatCommand {
+        MacNewChatCommand(isEnabled: canUseNewChatCommand) {
+            guard canUseNewChatCommand else { return }
+            startNewChat()
+        }
+    }
+
+    private var canUseNewChatCommand: Bool {
+        guard case .ready = connection else { return false }
+        return sideChatListAvailable
+    }
+
     /// Starts a new chat in the Chat destination and refreshes the list, so
     /// the chat it replaced shows up there once it has a message. The rail
-    /// and the chat list panel are its entry points; there is no toolbar
-    /// button for it.
+    /// and the chat list panel share this action with File → New chat.
     func startNewChat() {
         selection = .chat
         connection.session?.startNewConversation()
@@ -384,6 +401,16 @@ struct MacRootView: View {
         reportCenter: MacReportCenter(),
         ownerErase: OwnerEraseSignal(),
         showInspector: .constant(false),
+        showSettings: .constant(false),
+        settingsDependencies: MacSettingsDependencies(
+            onboarding: OnboardingSession(), agent: AgentRegistration(defaults: .standard),
+            loginItem: LoginItemRegistration(defaults: .standard),
+            engineInstall: EngineInstallSession(), reportCenter: MacReportCenter(),
+            quickAsk: QuickAskController(
+                store: QuickAskShortcutStore(), pending: PendingQuickAskStore()
+            ),
+            ownerErase: OwnerEraseSignal()
+        ),
         liveViewRequestCount: 0,
         liveViewerState: LiveViewerWindowState()
     )
