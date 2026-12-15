@@ -18,6 +18,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   bundle id, hardened runtime, secure timestamp. Grants stick to bundle id + team id, so updates keep them. It never
   disclaims responsibility, never starts maxd through `open`, never double-forks. Its Info.plist carries every usage
   string maxd can trigger, and it has the Apple Events entitlement.
+  Forwarded signals wait until the child has been assigned at startup. At exit, the launcher observes the child
+  without reaping it, disarms forwarding, then releases the PID. `bash apps/scripts/test-launcher-signals.sh`
+  checks this ordering with an instrumented fixture that never starts the packaged launcher or engine.
 - **Python lives outside the bundle**: a uv-managed runtime and the engine in `~/Library/Application Support/Max/`.
   The launcher finds it there. This avoids signing every PyObjC and Playwright library for library validation.
   Max.app ships engine source, its lockfile and initial memory templates, plus a pinned uv binary checked at
