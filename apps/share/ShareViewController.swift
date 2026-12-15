@@ -81,10 +81,6 @@ private struct ShareSheet: View {
     }
 }
 
-/// The most files one share keeps, matching the engine's per-message
-/// attachment limit (`docs/composer-attachments.md`).
-private let maxFiles = 5
-
 @MainActor
 @Observable
 final class ShareModel {
@@ -122,38 +118,39 @@ final class ShareModel {
     }
 
     /// Reads the shared items in the order shared. A file first: a photo
-    /// arrives as a file address too, which is no page to read. An item
-    /// that cannot be read is left out and the sheet says so.
+    /// arrives as a file address too, which is no page to read. A file
+    /// maxd cannot take, or one over the per-message limits, is left out
+    /// and the sheet says why; the rest can still be sent.
     func read() async {
         guard isReading, lines.isEmpty else { return }
-        var unread = 0
+        var admission = ShareAdmission()
+        var problems: [String] = []
         for provider in items.flatMap({ $0.attachments ?? [] }) {
             do {
-                // A movie first: it also conforms to fileURL, and loading
-                // it as one can hand back an address the sandbox cannot
-                // read. loadFileRepresentation copies into the container.
-                if let fileType = [UTType.movie, UTType.fileURL].first(where: {
-                    provider.hasItemConformingToTypeIdentifier($0.identifier)
-                }) {
-                    guard files.count < maxFiles else { unread += 1; continue }
+                if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                    // loadFileRepresentation copies into the container, so
+                    // the sandbox can read what another app shared.
                     let url = try await provider.loadFileRepresentation(
-                        forTypeIdentifier: fileType.identifier
+                        forTypeIdentifier: UTType.fileURL.identifier
                     )
-                    let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                    guard size <= 20 * 1024 * 1024 else {
-                        throw CocoaError(.fileReadTooLarge)
-                    }
-                    let data = try Data(contentsOf: url)
                     let name = url.lastPathComponent
-                    files.append((
-                        SharedFile(
-                            name: name,
-                            contentType: UTType(filenameExtension: url.pathExtension)?
-                                .preferredMIMEType ?? "application/octet-stream",
-                            storedName: "\(files.count)-\(name)"
-                        ),
-                        data
-                    ))
+                    let contentType = UTType(filenameExtension: url.pathExtension)?
+                        .preferredMIMEType ?? "application/octet-stream"
+                    let kind = ShareFileKind.of(name: name, contentType: contentType)
+                    guard let kind else {
+                        problems.append(ShareAdmissionRefusal.unsupported.message(fileName: name))
+                        continue
+                    }
+                    let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                    guard size <= ShareAdmission.maxTotalBytes else {
+                        problems.append(ShareAdmissionRefusal.tooLarge.message(fileName: name))
+                        continue
+                    }
+                    try keep(
+                        name: name, contentType: contentType, kind: kind,
+                        data: Data(contentsOf: url), admission: &admission,
+                        problems: &problems
+                    )
                 } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
                     let item = try await provider.loadItem(
                         forTypeIdentifier: UTType.url.identifier
@@ -168,30 +165,59 @@ final class ShareModel {
                         throw CocoaError(.fileReadCorruptFile)
                     }
                     texts.append(text)
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier),
-                    files.count < maxFiles
-                {
+                } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
                     let item = try await provider.loadItem(
                         forTypeIdentifier: UTType.image.identifier
                     )
                     guard let data = item as? Data else { throw CocoaError(.fileReadCorruptFile) }
-                    files.append((
-                        SharedFile(
-                            name: "shared-\(files.count + 1).jpg",
-                            contentType: "image/jpeg",
-                            storedName: "\(files.count)-shared.jpg"
-                        ),
-                        data
-                    ))
+                    try keep(
+                        name: "shared-\(files.count + 1).jpg", contentType: "image/jpeg",
+                        kind: .image, data: data, admission: &admission, problems: &problems
+                    )
+                } else {
+                    // A movie or anything else maxd cannot take: say so
+                    // instead of dropping it silently.
+                    problems.append(
+                        ShareAdmissionRefusal.unsupported.message(fileName: provider.suggestedName ?? "")
+                    )
                 }
             } catch {
-                unread += 1
+                problems.append(ShareInbox.keepFailedMessage)
             }
         }
-        if unread > 0 {
-            problem = ShareInbox.keepFailedMessage
-        }
+        problem = problems.first
         isReading = false
+    }
+
+    /// Converts an image to what the engine takes, checks the limits on
+    /// the bytes that will be kept, and keeps the file or records why not.
+    private func keep(
+        name: String, contentType: String, kind: ShareFileKind, data: Data,
+        admission: inout ShareAdmission, problems: inout [String]
+    ) throws {
+        var name = name
+        var contentType = contentType
+        var data = data
+        if kind == .image {
+            let image = try normalizedShareImage(data)
+            name = shareImageName(name, isJPEG: image.isJPEG)
+            contentType = image.contentType
+            data = image.data
+        } else if kind == .text, String(data: data, encoding: .utf8) == nil {
+            problems.append(ShareAdmissionRefusal.unsupported.message(fileName: name))
+            return
+        }
+        if let refusal = admission.admit(kind: kind, bytes: data.count) {
+            problems.append(refusal.message(fileName: name))
+            return
+        }
+        files.append((
+            SharedFile(
+                name: name, contentType: contentType,
+                storedName: "\(files.count)-\(name)"
+            ),
+            data
+        ))
     }
 
     /// Keeps the share in the App Group inbox and closes the sheet. Max
