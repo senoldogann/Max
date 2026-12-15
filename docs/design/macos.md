@@ -51,8 +51,8 @@ Live view, Soul and Memory) at the right.
   running" or "Max needs an update" as a `MaxStateView` with "Try again", centered in the detail column.
 
 Settings is a `Settings` scene with a
-sidebar of sections — first the iOS Settings list in its order (Devices, Permissions, Appearance,
-Dictation, About, and Privacy while the engine lists data export, plus Skills while the engine
+sidebar of sections — first the iOS Settings list in its order (Devices, Permissions, Approvals,
+Appearance, Dictation, About, and Privacy while the engine lists data export, plus Skills while the engine
 advertises it), then, after a separator, the Mac-only Engine, Quick ask, Claude, Reports and
 Setup — opening on Devices. Every section is a `Form(.grouped)`, Permissions
 included; Appearance keeps its live preview beside the form and moves it into the form when the window is narrow.

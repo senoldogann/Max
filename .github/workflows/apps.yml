@@ -236,6 +236,9 @@ jobs:
       - name: Check the iPhone to Mac parity matrix
         run: apps/scripts/test-check-mac-parity.sh
 
+      - name: Check the install smoke helper's Swift sources
+        run: apps/scripts/test-install-helper-sources.sh
+
       - name: End-to-end UI tests (Mac) against a scripted maxd
         env:
           UI_TEST_ARTIFACTS_DIR: ${{ runner.temp }}/max-ui-artifacts
@@ -389,9 +392,11 @@ jobs:
         env:
           MAX_DECODE_FIXTURES_DIR: ${{ runner.temp }}/head-fixtures
           MAX_DECODE_FIXTURES_REQUIRED: "1"
+          MAX_DECODE_FIXTURES_BASELINE_APP: "1"
         run: |
           git worktree add "$RUNNER_TEMP/baseline" "${{ steps.pairing.outputs.tag }}"
           cp apps/MaxKit/Tests/MaxKitTests/DecodeFixturesTests.swift \
+            apps/MaxKit/Tests/MaxKitTests/DecodeFixtureRunErrors.swift \
             "$RUNNER_TEMP/baseline/apps/MaxKit/Tests/MaxKitTests/"
           cd "$RUNNER_TEMP/baseline/apps/MaxKit"
           swift test --build-system swiftbuild --filter DecodeFixturesTests
@@ -411,6 +416,7 @@ jobs:
             "$RUNNER_TEMP/baseline/engine/scripts/capture_decode_fixtures.py" \
             --engine-dir "$RUNNER_TEMP/baseline/engine" \
             --out "$RUNNER_TEMP/baseline-fixtures" \
+            --reference-openapi "$GITHUB_WORKSPACE/engine/openapi.json" \
             --expect-api "${{ steps.pairing.outputs.baseline_api }}" \
             --port 8770 --tailnet-port 18773
 

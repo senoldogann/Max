@@ -1,10 +1,13 @@
 """The typed shapes of an attachment, as the store and the prompt see them."""
 
 from dataclasses import dataclass
-from typing import Literal
+from pathlib import Path
+from typing import Literal, Protocol
 
-#: What the bytes are: a JPEG or PNG image, a PDF, or a UTF-8 text file.
-AttachmentKind = Literal["image", "pdf", "text"]
+#: What the bytes are: a JPEG or PNG image, a PDF, a UTF-8 text file, or an
+#: MP4/QuickTime video (task 574). A video is stored and shown back to the
+#: owner; no provider receives its bytes, only a fenced stub.
+AttachmentKind = Literal["image", "pdf", "text", "video"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,9 +29,47 @@ class AttachmentRecord:
     created_at: str
 
 
+class StagedBody(Protocol):
+    """One streamed upload on disk, as validation reads it.
+
+    The body is never held whole unless its kind's limit bounds it: a
+    video (200 MiB) is sniffed from its first bytes and published
+    file-to-file, so only :meth:`prefix` and :meth:`publish` touch it.
+    """
+
+    @property
+    def byte_size(self) -> int: ...
+
+    @property
+    def sha256(self) -> str: ...
+
+    def prefix(self, size: int) -> bytes:
+        """The first ``size`` bytes (fewer at end of file), for sniffing."""
+        ...
+
+    def read_all(self) -> bytes:
+        """The whole body; only for kinds whose limit already bounds it."""
+        ...
+
+    def publish(self) -> Path:
+        """A synced temporary file holding the body, ready to rename.
+
+        Ownership passes to the caller, who renames it into place or
+        unlinks it; the stage no longer deletes it.
+        """
+        ...
+
+
 @dataclass(frozen=True, slots=True)
 class PreparedAttachment:
-    """One upload after validation: what the store writes and records."""
+    """One upload after validation: what the store writes and records.
+
+    Exactly one of ``data`` and ``staged_path`` carries the stored bytes:
+    ``data`` for the kinds validation holds in memory (an image with its
+    metadata removed, a bounded PDF or text file), ``staged_path`` for a
+    video, whose synced temporary file the store renames into place
+    without the bytes ever entering memory.
+    """
 
     key: str
     conversation_id: str
@@ -40,8 +81,10 @@ class PreparedAttachment:
     page_count: int | None
     #: The bytes as received, hashed for the replay check.
     raw_sha256: str
-    #: What is stored: the same bytes, or an image with its metadata removed.
-    data: bytes
+    #: The stored size in bytes, whichever carrier holds them.
+    byte_size: int
+    data: bytes | None = None
+    staged_path: Path | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,9 +92,10 @@ class PromptAttachment:
     """One attachment as a provider call sees it.
 
     ``data`` is null when this run does not send the content: a file from an
-    earlier message, whose content went with that message's run, or a row
-    whose file is gone. The prompt then carries a fenced stub naming the file
-    and its id instead of the blocks, so the model knows it existed.
+    earlier message, whose content went with that message's run, a row
+    whose file is gone, or a video, whose bytes no provider ever receives.
+    The prompt then carries a fenced stub naming the file and its id instead
+    of the blocks, so the model knows it existed.
     """
 
     id: str
