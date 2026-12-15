@@ -102,7 +102,8 @@ extension MacRootView {
                     onSearch: toggleCommandPalette,
                     onNewChat: startNewChat,
                     onAvatar: toggleInspector,
-                    onStopEverything: stopEverythingAction
+                    onStopEverything: stopEverythingAction,
+                    onSettings: { showSettings.toggle() }
                 )
                 Rectangle()
                     .fill(MaxTheme.ColorToken.separator.color)
@@ -132,7 +133,12 @@ extension MacRootView {
                     )
                     .transition(inspectorTransition)
             }
-            if showInspector {
+            if showSettings {
+                MacSettingsCard(dependencies: settingsDependencies) {
+                    showSettings = false
+                }
+            }
+            if showInspector, !showSettings {
                 // `Esc` closes the panel, wherever focus sits in it.
                 Button("") { showInspector = false }
                     .keyboardShortcut(.cancelAction)
@@ -143,6 +149,9 @@ extension MacRootView {
         }
         .animation(
             reduceMotion ? nil : .easeOut(duration: 0.2), value: showInspector
+        )
+        .animation(
+            reduceMotion ? nil : .easeOut(duration: 0.2), value: showSettings
         )
     }
 

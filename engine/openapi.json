@@ -2688,6 +2688,52 @@
         }
       }
     },
+    "/v1/media/{media_id}": {
+      "get": {
+        "summary": "Get Media",
+        "operationId": "get_media_v1_media__media_id__get",
+        "parameters": [
+          {
+            "name": "media_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Media Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No picture with that id"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/devices": {
       "get": {
         "summary": "Devices",
@@ -3981,6 +4027,18 @@
             },
             "type": "array",
             "title": "Text Suffixes"
+          },
+          "video_max_bytes": {
+            "type": "integer",
+            "title": "Video Max Bytes",
+            "default": 0
+          },
+          "video_media_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Video Media Types"
           }
         },
         "type": "object",
@@ -3995,7 +4053,9 @@
           "pdf_max_bytes",
           "pdf_max_pages",
           "text_max_bytes",
-          "text_suffixes"
+          "text_suffixes",
+          "video_max_bytes",
+          "video_media_types"
         ],
         "title": "AttachmentLimitsOut",
         "description": "The composer attachment limits this engine enforces.\n\nThe apps read these instead of keeping their own copy, so a limit changes\nwith the engine alone (docs/composer-attachments.md, \"Limits\"). Sizes are\nbytes; ``text_suffixes`` are lowercased with their dot."
@@ -5522,7 +5582,8 @@
             "enum": [
               "image",
               "pdf",
-              "text"
+              "text",
+              "video"
             ],
             "title": "Kind"
           },
@@ -5567,7 +5628,7 @@
           "height"
         ],
         "title": "MessageAttachmentOut",
-        "description": "One stored file a message carries.\n\n``width`` and ``height`` are set for an image and null for a PDF or a\ntext file, which have no dimensions to show."
+        "description": "One stored file a message carries.\n\n``width`` and ``height`` are set for an image and null for a PDF, a text\nfile or a video (task 574), which have no dimensions the engine reads."
       },
       "MessageFailureOut": {
         "properties": {
