@@ -190,6 +190,10 @@ struct MaxMacApp: App {
                 .macAppearance(appearance.settings.mode)
         }
         .defaultSize(width: 960, height: 640)
+        // No system title duplicating the viewer's own "Live view" title;
+        // the traffic lights float over the background as in the main
+        // window (`docs/mac-design.md`).
+        .windowStyle(.hiddenTitleBar)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .windowResizability(.contentMinSize)
