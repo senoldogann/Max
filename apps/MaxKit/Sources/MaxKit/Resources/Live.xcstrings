@@ -623,6 +623,22 @@
         }
       }
     },
+    "The live view frame could not be shown." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The live view frame could not be shown."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canlı görünüm karesi gösterilemedi."
+          }
+        }
+      }
+    },
     "The live view stopped." : {
       "localizations" : {
         "en" : {
