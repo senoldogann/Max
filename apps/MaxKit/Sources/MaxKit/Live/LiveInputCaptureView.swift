@@ -156,6 +156,10 @@ private struct LiveInputCaptureRepresentable: UIViewRepresentable {
     func updateUIView(_ view: LiveInputCaptureUIView, context: Context) {
         view.onEvents = onEvents
     }
+
+    static func dismantleUIView(_ view: LiveInputCaptureUIView, coordinator: ()) {
+        view.releaseDrag()
+    }
 }
 
 /// The iPhone capture: one finger taps or drags on the page, two fingers
@@ -272,10 +276,14 @@ private final class LiveInputCaptureUIView: UIView {
         lastPoint = nil
     }
 
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+    func releaseDrag() {
         if drag.isDown, let lastPoint, let place = fraction(of: lastPoint) {
             onEvents(drag.end(x: place.x, y: place.y))
         }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        releaseDrag()
         touchStart = nil
         lastPoint = nil
         scrollCentroid = nil

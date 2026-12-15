@@ -1039,6 +1039,22 @@
         }
       }
     },
+    "Trackpad" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trackpad"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzleme dörtgeni"
+          }
+        }
+      }
+    },
     "Typed text" : {
       "localizations" : {
         "en" : {
