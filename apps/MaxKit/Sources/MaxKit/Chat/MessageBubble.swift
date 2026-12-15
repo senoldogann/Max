@@ -61,6 +61,11 @@ public struct MessageBubble: View {
     private let onPartRevealed: (Int) -> Void
     /// The Mac hover actions; nil on iOS and for a message with no text.
     private let hoverActions: MessageHoverActions?
+    /// Which hover buttons show, kept as plain values for `==`: the
+    /// closures in `hoverActions` are not Sendable, so the nonisolated
+    /// equality may not read them.
+    private let hasHoverActions: Bool
+    private let hasHoverMenu: Bool
 
     public init(
         _ message: ChatMessage,
@@ -80,6 +85,8 @@ public struct MessageBubble: View {
         self.onPopped = onPopped
         self.onPartRevealed = onPartRevealed
         self.hoverActions = hoverActions
+        self.hasHoverActions = hoverActions != nil
+        self.hasHoverMenu = hoverActions?.menu != nil
     }
 
     /// Whether the reply draws anything beside its text, and so needs the
@@ -369,8 +376,8 @@ extension MessageBubble: Equatable {
         lhs.message == rhs.message && lhs.popsIn == rhs.popsIn
             && lhs.partBudget == rhs.partBudget
             && lhs.numberedQuestionID == rhs.numberedQuestionID
-            && (lhs.hoverActions == nil) == (rhs.hoverActions == nil)
-            && (lhs.hoverActions?.menu == nil) == (rhs.hoverActions?.menu == nil)
+            && lhs.hasHoverActions == rhs.hasHoverActions
+            && lhs.hasHoverMenu == rhs.hasHoverMenu
     }
 }
 

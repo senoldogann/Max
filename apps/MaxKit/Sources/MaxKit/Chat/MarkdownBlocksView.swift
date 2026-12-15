@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// How big a heading renders: a chat bubble keeps every level at
-/// `rowTitle`, so a reply never grows a title larger than its own text;
+/// How big a heading renders: a chat bubble keeps every level at its
+/// own text size in semibold (`body` on iOS, `macChatBody` on the Mac),
+/// so a reply never grows a title larger than its own text;
 /// a document gives level 1 the `profileName` size.
 enum MarkdownHeadingScale {
     case bubble

@@ -14,6 +14,9 @@ final class MessageBubbleHoverTests: XCTestCase {
     /// equality left the hover actions out, so an owner message whose
     /// run ended (it becomes revisable, and gains the `ellipsis` menu)
     /// kept the stale body without the button until the message changed.
+    /// The review of PR 489 then found that `==` read the non-Sendable
+    /// closures from a nonisolated context; it now compares two Bools
+    /// stored at init, and these tests pin that they still track the menu.
     func testGainingTheHoverMenuRedrawsTheBubble() {
         let copyOnly = MessageBubble(message, hoverActions: MessageHoverActions(copy: {}))
         let withMenu = MessageBubble(
