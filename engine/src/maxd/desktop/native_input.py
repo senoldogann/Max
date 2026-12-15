@@ -46,7 +46,7 @@ def _went_away(ax: AX, element: object) -> bool:
     return False
 
 
-def _ready(event: object | None) -> object:
+def ready_event(event: object | None) -> object:
     if event is None:
         raise DesktopError("Could not make a Mac input event.")
     return event
@@ -54,7 +54,7 @@ def _ready(event: object | None) -> object:
 
 def _keys(events: Events, pid: int, code: int, flags: int, text: tuple[int, str] | None) -> None:
     for down in (True, False):
-        event = _ready(events.CGEventCreateKeyboardEvent(None, code, down))
+        event = ready_event(events.CGEventCreateKeyboardEvent(None, code, down))
         events.CGEventSetFlags(event, flags)
         if text is not None:
             events.CGEventKeyboardSetUnicodeString(event, *text)
@@ -67,7 +67,7 @@ def send_chord(events: Events, pid: int, key: str) -> None:
     _keys(events, pid, code, flags, None)
 
 
-def _pointer_target(ax: AX, element: object, node: AxNode, scroll: bool) -> tuple[float, float]:
+def pointer_target(ax: AX, element: object, node: AxNode, scroll: bool) -> tuple[float, float]:
     frame = node.frame
     if frame is None or frame.width <= 0 or frame.height <= 0:
         raise DesktopError("This Mac control has no visible position.")
@@ -111,15 +111,17 @@ def click(ax: AX, events: Events, pid: int, element: object, node: AxNode) -> No
         "AXTab",
     }:
         raise DesktopError("This Mac control does not support clicking.")
-    point = _pointer_target(ax, element, node, False)
+    point = pointer_target(ax, element, node, False)
     for kind in (events.kCGEventLeftMouseDown, events.kCGEventLeftMouseUp):
-        event = _ready(events.CGEventCreateMouseEvent(None, kind, point, events.kCGMouseButtonLeft))
+        event = ready_event(
+            events.CGEventCreateMouseEvent(None, kind, point, events.kCGMouseButtonLeft)
+        )
         events.CGEventPostToPid(pid, event)
 
 
 def scroll(ax: AX, events: Events, pid: int, element: object, node: AxNode, delta: int) -> None:
-    point = _pointer_target(ax, element, node, True)
-    event = _ready(
+    point = pointer_target(ax, element, node, True)
+    event = ready_event(
         events.CGEventCreateScrollWheelEvent(None, events.kCGScrollEventUnitPixel, 1, delta)
     )
     events.CGEventSetLocation(event, point)

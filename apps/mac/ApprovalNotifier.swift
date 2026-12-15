@@ -25,16 +25,24 @@ final class ApprovalNotifier: NSObject {
     /// while no root view was on screen to hear the bump.
     private(set) var openRequestCount = 0
     private(set) var pendingOpenRequest = false
+    /// Bumped when the 426 failure notice is tapped, so the root view
+    /// re-runs its connect and version check. It never forces the update
+    /// screen: what the check finds decides. `pendingReconnectRequest`
+    /// covers a tap that arrived while no root view was on screen.
+    /// Set in `ApprovalNotifier+FailureNotice.swift`, like `failedNoticeIDs`.
+    var reconnectRequestCount = 0
+    var pendingReconnectRequest = false
     /// The approval a notification click named, so the panel opens on
     /// its row; nil for a plain open.
     private var pendingOpenApprovalID: String?
     /// Bumped when a finished run's notification is clicked, so the
     /// root view can open its home chat scrolled to that run (task
     /// 567); the pending request covers a click with no root view up.
-    private(set) var runOpenRequestCount = 0
-    private(set) var pendingRunOpenRequest: (conversationID: String, runID: String?)?
-    /// Bumped after a decision made from a notification, so an open panel
-    /// reloads without waiting for its next poll.
+    /// Set in `ApprovalNotifier+RunOpen.swift`, like `failedNoticeIDs`.
+    var runOpenRequestCount = 0
+    var pendingRunOpenRequest: (conversationID: String, runID: String?)?
+    /// Bumped after a decision made from a notification was sent, so an
+    /// open panel reloads without waiting for its next poll.
     private(set) var decisionCount = 0
     /// How many approvals the last poll listed: the badge on the main
     /// window's inspector toggle. A lost engine leaves the last count, which
@@ -48,6 +56,10 @@ final class ApprovalNotifier: NSObject {
     /// Ids with a delivered notification still up, so it can be taken down
     /// once the approval is decided somewhere else.
     private var notifiedIDs: Set<String> = []
+    /// Ids with a delivered failure notice still up, taken down the same
+    /// way once the approval is no longer pending. Internal, because the
+    /// notice itself is posted from `ApprovalNotifier+FailureNotice.swift`.
+    var failedNoticeIDs: Set<String> = []
     /// Decisions clicked while maxd could not be reached or refused
     /// with a 426, as when a notification outlives the app and its Allow
     /// relaunches Max before maxd is up. The same persistent queue and
@@ -61,12 +73,18 @@ final class ApprovalNotifier: NSObject {
     /// Guards the queued-decision flush against a second one starting while
     /// the first is awaiting maxd, which would send a decision twice.
     private var isFlushingQueuedDecisions = false
-    private let logger = Logger(subsystem: "dev.senoldogan.max", category: "ApprovalNotifier")
-    /// The remembered ids, as UserDefaults keys. Both sets are saved
+    /// Internal, not private, because the failure notice lives in
+    /// `ApprovalNotifier+FailureNotice.swift`.
+    let logger = Logger(subsystem: "dev.senoldogan.max", category: "ApprovalNotifier")
+    /// The remembered ids, as UserDefaults keys. The sets are saved
     /// together after every poll and every notification decision.
     private static let seenIDsKey = "approvalNotifier.seenIDs"
     private static let notifiedIDsKey = "approvalNotifier.notifiedIDs"
+    private static let failedNoticeIDsKey = "approvalNotifier.failedNoticeIDs"
 
+    /// The categories, action ids and user-info keys are internal, not
+    /// private, because the notification delegate lives in
+    /// `ApprovalNotifier+Delegate.swift`.
     nonisolated static let categoryID = "approval-waiting"
     /// For an approval that does not offer Allow (`approvalOffersAllow`):
     /// Deny only, so the banner never offers to allow an action this
@@ -80,6 +98,11 @@ final class ApprovalNotifier: NSObject {
     static let allowActionID = "approval-allow"
     static let denyActionID = "approval-deny"
     nonisolated static let approvalIDKey = "approval_id"
+    /// What tapping a failure notice does: `update` re-runs the connect
+    /// and version check, `approvals` opens the Approvals panel.
+    nonisolated static let failureTapKey = "failure_tap"
+    nonisolated static let failureTapUpdate = "update"
+    nonisolated static let failureTapApprovals = "approvals"
 
     override init() {
         replies = NotificationReplySender(notices: SystemNotificationReplyNotices())
@@ -87,6 +110,7 @@ final class ApprovalNotifier: NSObject {
         let defaults = UserDefaults.standard
         seenIDs = Set(defaults.stringArray(forKey: Self.seenIDsKey) ?? [])
         notifiedIDs = Set(defaults.stringArray(forKey: Self.notifiedIDsKey) ?? [])
+        failedNoticeIDs = Set(defaults.stringArray(forKey: Self.failedNoticeIDsKey) ?? [])
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         // Allow brings Max forward: with an enrolled proof key, maxd asks
@@ -117,6 +141,7 @@ final class ApprovalNotifier: NSObject {
             intentIdentifiers: [],
             options: []
         )
+        // The failure notice has no actions: tapping it is the action.
         let failed = UNNotificationCategory(
             identifier: Self.failedCategoryID,
             actions: [],
@@ -139,33 +164,20 @@ final class ApprovalNotifier: NSObject {
         return pendingOpenApprovalID
     }
 
-    /// The finished run whose notification was clicked, once.
-    func consumeRunOpenRequest() -> (conversationID: String, runID: String?)? {
-        defer { pendingRunOpenRequest = nil }
-        return pendingRunOpenRequest
-    }
-
-    /// A click on a finished run's notification: focus the main window
-    /// and ask the root view to open the run's home chat at that run.
-    func openRun(conversationID: String, runID: String?) {
-        pendingRunOpenRequest = (conversationID, runID)
-        runOpenRequestCount += 1
-        NSApp.activate()
-        AppWindows.main?.makeKeyAndOrderFront(nil)
-    }
-
     /// One poll's pending list: notify about approvals never seen before, take
     /// down banners whose approval is no longer pending, and send the decisions
     /// that were queued while maxd could not be reached, with the token maxd
-    /// accepts now.
-    func applyPolled(_ pending: [Approval]) async {
+    /// accepts now. `pendingLimit` is the page size the poll asked for: a
+    /// full page may leave pending approvals out, so it decides nothing.
+    func applyPolled(_ pending: [Approval], pendingLimit: Int) async {
         pendingCount = pending.count
         // Saved on every exit below, so a relaunch never re-posts an
         // approval this poll already remembered.
         defer { saveRememberedIDs() }
         await flushQueuedDecisions()
-        takeDownDecidedNotifications(pending: pending)
-        await notifyFresh(pending: pending)
+        let pendingIDs = pending.map(\.id)
+        takeDownDecidedNotifications(pendingIDs: pendingIDs, pendingLimit: pendingLimit)
+        await notifyFresh(pending: pending, pendingIDs: pendingIDs, pendingLimit: pendingLimit)
         // After the banners: a slow reply PUT must not hold back an
         // approval, which waits only minutes.
         await drainQueuedReplies()
@@ -173,12 +185,16 @@ final class ApprovalNotifier: NSObject {
 
     /// Posts a banner for each approval never seen before, while the main
     /// window is not key and notifications are allowed.
-    private func notifyFresh(pending: [Approval]) async {
+    private func notifyFresh(pending: [Approval], pendingIDs: [String], pendingLimit: Int) async {
         let fresh = newPendingApprovals(seenIDs: seenIDs, pending: pending)
         seenIDs.formUnion(fresh.map(\.id))
         // The remembered ids only cover what is still pending: a decided
         // approval never comes back, so its id leaves the stored set.
-        seenIDs = seenIDs.intersection(pending.map(\.id))
+        seenIDs.subtract(
+            decidedApprovalIDs(
+                remembered: seenIDs, pendingApprovalIDs: pendingIDs, pendingLimit: pendingLimit
+            )
+        )
         guard !fresh.isEmpty, !AppWindows.mainIsKey else { return }
         guard await NotificationPermission.granted() else { return }
         for approval in fresh {
@@ -189,20 +205,34 @@ final class ApprovalNotifier: NSObject {
     /// The remembered ids, as UserDefaults arrays, so a relaunch keeps
     /// them. An approval that was decided meanwhile leaves `seenIDs` on
     /// the next poll, which prunes it to the pending list.
-    private func saveRememberedIDs() {
+    func saveRememberedIDs() {
         let defaults = UserDefaults.standard
         defaults.set(Array(seenIDs), forKey: Self.seenIDsKey)
         defaults.set(Array(notifiedIDs), forKey: Self.notifiedIDsKey)
+        defaults.set(Array(failedNoticeIDs), forKey: Self.failedNoticeIDsKey)
     }
 
-    private func takeDownDecidedNotifications(pending: [Approval]) {
-        let stillPending = Set(pending.map(\.id))
-        let decided = notifiedIDs.subtracting(stillPending)
-        guard !decided.isEmpty else { return }
-        notifiedIDs.subtract(decided)
-        UNUserNotificationCenter.current().removeDeliveredNotifications(
-            withIdentifiers: decided.map { "approval-\($0)" }
+    private func takeDownDecidedNotifications(pendingIDs: [String], pendingLimit: Int) {
+        let decided = decidedApprovalIDs(
+            remembered: notifiedIDs, pendingApprovalIDs: pendingIDs, pendingLimit: pendingLimit
         )
+        if !decided.isEmpty {
+            notifiedIDs.subtract(decided)
+            UNUserNotificationCenter.current().removeDeliveredNotifications(
+                withIdentifiers: decided.map { "approval-\($0)" }
+            )
+        }
+        // A failure notice comes down with its approval: once the
+        // request is no longer pending there is nothing left to answer.
+        let failedDecided = decidedApprovalIDs(
+            remembered: failedNoticeIDs, pendingApprovalIDs: pendingIDs, pendingLimit: pendingLimit
+        )
+        if !failedDecided.isEmpty {
+            failedNoticeIDs.subtract(failedDecided)
+            UNUserNotificationCenter.current().removeDeliveredNotifications(
+                withIdentifiers: failedDecided.map(approvalDecisionFailureNoticeIdentifier)
+            )
+        }
     }
 
     private func post(_ approval: Approval) async {
@@ -303,9 +333,11 @@ final class ApprovalNotifier: NSObject {
     /// Only a decision that could not reach maxd or was refused with a
     /// 426 queues, as on the iPhone; any other refusal drops the entry
     /// and posts the failure notice, except a 409, which is final and
-    /// silent. Returns the queue outcome for the caller. An allow is
-    /// sent only when the approval offers it (`notificationAllowDecision`),
-    /// checked before any proof starts, on the queued path too.
+    /// silent. `approvalDecisionFailureOutcome` sorts the failure into
+    /// queue, panel, already decided or notice (`reportDecisionFailure`).
+    /// Returns the queue outcome for the caller. An allow is sent only
+    /// when the approval offers it (`notificationAllowDecision`), checked
+    /// before any proof starts, on the queued path too.
     private func send(
         _ decision: QueuedApprovalDecision, with client: MaxClient, fromQueue: Bool = false
     ) async -> ApprovalDecisionSendOutcome {
@@ -344,93 +376,9 @@ final class ApprovalNotifier: NSObject {
             logger.warning(
                 "approval decision failed: \(error.localizedDescription, privacy: .public)"
             )
-            let outcome = approvalDecisionSendOutcome(for: error)
-            if let notice = approvalDecisionFailureNotice(for: error) {
-                // A queued entry's notice was posted when it queued; a
-                // flush that still cannot reach maxd does not repost it
-                // on every poll.
-                if !(fromQueue && outcome == .retryLater) {
-                    await postFailure(notice, approvalID: decision.approvalID)
-                }
-            } else {
-                // A 409 is final and silent; a stale notice comes down.
-                removeFailureNotice(approvalID: decision.approvalID)
-            }
+            let outcome = await reportDecisionFailure(error, decision: decision, fromQueue: fromQueue)
             decisionCount += 1
             return outcome
-        }
-    }
-
-    /// Posts one failed answer's local notice, the same notice the
-    /// iPhone posts; tapping it opens the Approvals panel.
-    private func postFailure(
-        _ notice: ApprovalDecisionFailureNotice, approvalID: String
-    ) async {
-        let content = UNMutableNotificationContent()
-        content.title = notice.title(locale: .current)
-        content.body = notice.body(locale: .current)
-        content.sound = .default
-        content.categoryIdentifier = Self.failedCategoryID
-        content.userInfo = [Self.approvalIDKey: approvalID]
-        let request = UNNotificationRequest(
-            identifier: notice.requestIdentifier(approvalID: approvalID),
-            content: content,
-            trigger: nil
-        )
-        do {
-            try await UNUserNotificationCenter.current().add(request)
-        } catch {
-            logger.error(
-                "posting the failed-answer notice for approval \(approvalID, privacy: .public) failed: \(error.localizedDescription, privacy: .public)"
-            )
-        }
-    }
-
-    private func removeFailureNotice(approvalID: String) {
-        let identifier = approvalDecisionFailureNoticeIdentifier(approvalID: approvalID)
-        let center = UNUserNotificationCenter.current()
-        center.removeDeliveredNotifications(withIdentifiers: [identifier])
-        center.removePendingNotificationRequests(withIdentifiers: [identifier])
-    }
-
-    /// The outcome that stops a notification's Allow, or nil when it may
-    /// go out. A refusal sends nothing and opens Approvals. A failed read
-    /// takes the send path's own classification: an unreachable maxd or
-    /// a 426 queues the allow again, with the failure notice that error
-    /// earns unless it already queued once; any other failure refuses.
-    /// None of them counts as offering Allow.
-    private func allowBlockedOutcome(
-        _ decision: QueuedApprovalDecision, with client: MaxClient, fromQueue: Bool
-    ) async -> ApprovalDecisionSendOutcome? {
-        let pending: [Approval]
-        do {
-            pending = try await client.listApprovals(
-                status: .pending, limit: notificationAllowLookupLimit
-            )
-        } catch {
-            logger.warning(
-                "approval allow not sent, lookup failed: \(error.localizedDescription, privacy: .public)"
-            )
-            let outcome = approvalDecisionSendOutcome(for: error)
-            if let notice = approvalDecisionFailureNotice(for: error) {
-                if !(fromQueue && outcome == .retryLater) {
-                    await postFailure(notice, approvalID: decision.approvalID)
-                }
-            } else {
-                removeFailureNotice(approvalID: decision.approvalID)
-            }
-            return outcome
-        }
-        switch notificationAllowDecision(approvalID: decision.approvalID, pending: pending) {
-        case .send:
-            return nil
-        case .refuse(let unknownCategories):
-            logger.warning(
-                "approval allow refused, unknown categories: \(unknownCategories.joined(separator: ","), privacy: .public)"
-            )
-            removeFailureNotice(approvalID: decision.approvalID)
-            openApprovals(approvalID: decision.approvalID)
-            return .refused
         }
     }
 
