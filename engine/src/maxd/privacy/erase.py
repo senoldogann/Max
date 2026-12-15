@@ -45,7 +45,9 @@ logger = logging.getLogger(__name__)
 #: skill, and a sub-goal goes before its parent, because goals.parent_id is ON
 #: DELETE RESTRICT. The keyed memory history goes with MEMORY.md, because its
 #: rows hold the entries' text. A fetched card picture's row (``media``, task
-#: 626) points at nothing and holds the address's hash, so it goes too.
+#: 626) points at nothing and holds the address's hash, so it goes too. The
+#: workspace paths a tainted chat wrote (``tainted_files``, task 322) point at
+#: nothing and name the owner's files, so they go too.
 ERASE_TABLES: tuple[str, ...] = (
     "secret_requests",
     "run_resumes",
@@ -75,6 +77,7 @@ ERASE_TABLES: tuple[str, ...] = (
     "schedules",
     "goals",
     "feed_state",
+    "tainted_files",
 )
 #: Every table the erase keeps, with the reason. A migration that adds a
 #: table fails the classification test until the table is named here or in
