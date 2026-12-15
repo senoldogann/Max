@@ -61,11 +61,14 @@ final class PushTests: XCTestCase {
         XCTAssertEqual(try pushEnvironment(provisioningProfile: nil), .production)
     }
 
+    /// The bytes hold a `<?xml` ... `</plist>` range, but the XML inside it
+    /// is malformed, so the property list decoder rejects it.
     func testUnreadableProfileThrows() {
+        let malformed = Data(
+            "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>a</plist>".utf8
+        )
         XCTAssertThrowsError(
-            try pushEnvironment(
-                provisioningProfile: Data("<?xml><not-a-plist></not-a-plist>".utf8)
-            )
+            try pushEnvironment(provisioningProfile: malformed)
         ) { error in
             XCTAssertEqual(error as? PushProvisioningError, .unreadableProfile)
         }
