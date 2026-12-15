@@ -83,6 +83,7 @@ KIND_RUN_FINISHED = "run_finished"
 KIND_RUN_BLOCKED = "run_blocked"
 KIND_SOUL_CHANGED = "soul_changed"
 KIND_RUN_FAILED = "run_failed"
+KIND_DAILY_IDEAS = "daily_ideas"
 KIND_SCHEDULE_DISABLED = "schedule_disabled"
 
 
@@ -334,6 +335,11 @@ def soul_changed_payload(run_id: str, conversation_id: str | None = None) -> Jso
     """A run changed SOUL.md: a fixed title only, never the file's text."""
     alert: JsonObject = {"title-loc-key": SOUL_CHANGED_TITLE_KEY}
     return {"aps": _aps(alert, None, conversation_id), "kind": KIND_SOUL_CHANGED, "run_id": run_id}
+
+
+def daily_ideas_payload() -> JsonObject:
+    """A fixed localized title, never any idea text, identifier or count."""
+    return {"aps": _aps({"title-loc-key": "Ideas"}, None, None), "kind": KIND_DAILY_IDEAS}
 
 
 def _failed_payload(
