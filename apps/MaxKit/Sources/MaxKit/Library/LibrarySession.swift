@@ -1,0 +1,110 @@
+import Foundation
+import Observation
+
+/// The Library screen's items: the newest page loads on appear, and the
+/// window grows when the owner scrolls to the end. The engine's listing is
+/// one window of the newest rows (there is no cursor yet), so loading more
+/// asks again with a bigger limit; the engine caps the limit at 200.
+///
+/// A thin adapter over `MaxClient`: the grouping the screen reads is the
+/// pure `libraryDaySections` and `splitLibraryItems`. The listing sits
+/// behind the `library` version feature, so an engine that does not list
+/// it gets no request.
+@MainActor
+@Observable
+public final class LibrarySession {
+    /// The items, newest first.
+    public private(set) var items: [LibraryEntry] = []
+    /// True while a fetch is in flight.
+    public private(set) var isLoading = false
+    /// True while a load-more fetch is in flight, apart from a fresh
+    /// load: the end of the list rests without the screen reading as
+    /// loading.
+    public private(set) var isLoadingMore = false
+    /// Why the last fetch failed, or nil.
+    public private(set) var failure: String?
+    /// True once a fetch has succeeded, so the screen can tell an
+    /// empty list from an unloaded one. Derived from `loadedAt`, so
+    /// the two never disagree.
+    public var hasLoaded: Bool { loadedAt != nil }
+
+    /// When the last fetch succeeded; a failed one leaves it, so the next
+    /// appearance tries again. Not observed: no view reads it.
+    @ObservationIgnored private var loadedAt: Date?
+    /// The engine's version answer, fetched on the first load: the listing
+    /// is served only when it lists the `library` feature, so an engine
+    /// without it is never asked. Not observed: no view reads it.
+    @ObservationIgnored private var engine: VersionOut?
+
+    private let client: MaxClient
+    /// How many rows one load asks for; a load-more asks again for this
+    /// many more, up to the engine's cap.
+    private let pageLimit: Int
+
+    public init(client: MaxClient, limit: Int) {
+        self.client = client
+        self.pageLimit = limit
+    }
+
+    /// Fetches the newest page. A failure keeps the rows already shown and
+    /// sets `failure`; an engine that does not list the `library` feature
+    /// shows no failure, because its screen is never reached. A second
+    /// load while one is running is ignored, and a load-more in flight
+    /// finishes first.
+    public func load() async {
+        guard !isLoading, !isLoadingMore else { return }
+        isLoading = true
+        failure = nil
+        do {
+            items = try await fetch(limit: pageLimit)
+            loadedAt = .now
+        } catch is EngineCapabilityMissing {
+            // An engine without the feature never shows the screen, so
+            // its empty state is not a failure to read.
+        } catch {
+            failure = ownerFacingErrorText(for: error)
+        }
+        isLoading = false
+    }
+
+    /// Loads when the screen appears, unless the last load is younger than
+    /// `screenFreshnessInterval`: switching back to the screen shows the
+    /// rows already there instead of fetching and rebuilding them.
+    public func loadIfStale(now: Date) async {
+        guard needsReloadOnAppear(
+            loadedAt: loadedAt, now: now, maxAge: screenFreshnessInterval
+        ) else { return }
+        await load()
+    }
+
+    /// Grows the window when the list reaches its end. A failure keeps the
+    /// rows and sets `failure`. Ignored before a load and while a fetch is
+    /// in flight.
+    public func loadMore() async {
+        guard hasLoaded, !isLoading, !isLoadingMore else { return }
+        isLoadingMore = true
+        failure = nil
+        defer { isLoadingMore = false }
+        do {
+            let fetched = try await fetch(limit: items.count + pageLimit)
+            guard fetched.count > items.count else { return }
+            items = fetched
+        } catch is EngineCapabilityMissing {
+        } catch {
+            failure = ownerFacingErrorText(for: error)
+        }
+    }
+
+    /// One listing request behind the `library` feature. The version answer
+    /// is fetched once and reused.
+    private func fetch(limit: Int) async throws -> [LibraryEntry] {
+        let version: VersionOut
+        if let engine {
+            version = engine
+        } else {
+            version = try await client.serverInfo()
+            engine = version
+        }
+        return try await client.library(limit: limit, engine: version)
+    }
+}

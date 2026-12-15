@@ -53,6 +53,7 @@ def _limits(seconds: float, concurrency: int) -> RunLimits:
         scheduled_seconds=seconds,
         tidy_seconds=seconds,
         text_job_seconds=seconds,
+        memory_reflection_seconds=seconds,
         scheduled_concurrency=concurrency,
         advance_retry_seconds=(0.0, 0.0, 0.0),
     )
@@ -327,8 +328,16 @@ def _start(launcher: RunLauncher, settings: Settings, kind: RunKind) -> str:
             run_id = launcher.text_job(job)
         case "scheduled":
             raise AssertionError("test_run_lifecycle covers the scheduled watchdog")
+        case "memory_reflection":
+            run_id = launcher.memory_reflection(_hang_reflection)
+        case "memory_review":
+            raise AssertionError("the review pass has no launcher entry yet")
     assert run_id is not None
     return run_id
+
+
+async def _hang_reflection(run: Run) -> None:
+    await asyncio.Event().wait()
 
 
 class _Hanging(_Provider):
@@ -346,7 +355,7 @@ class _Hanging(_Provider):
         yield Done()
 
 
-@pytest.mark.parametrize("kind", ["chat", "tidy", "text_job"])
+@pytest.mark.parametrize("kind", ["chat", "tidy", "text_job", "memory_reflection"])
 def test_a_run_past_its_limit_times_out(tmp_path: Path, kind: RunKind) -> None:
     settings = _settings(tmp_path)
 

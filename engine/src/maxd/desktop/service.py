@@ -42,6 +42,7 @@ from maxd.desktop.view import (
     build_view,
     expand_presentation,
     present,
+    redacted_view,
     search_presentation,
 )
 from maxd.desktop.view.fence import LOOK_MAX_CHARS as LOOK_MAX_CHARS
@@ -148,11 +149,13 @@ class DesktopService:
         """
         return await self._call(lambda: self._driver.resolve_open(app))
 
-    async def look(self, app: str | None, run_id: str | None) -> str:
+    async def look(self, app: str | None, run_id: str | None, redact: Callable[[str], str]) -> str:
         """Read an app and present it: a skeleton when the window is dense, a
         diff on a repeat look at the same window within ``run_id``, else the
         full view. Without a ``run_id`` every look is a first look, so bench
-        scripts that search the view never get a diff."""
+        scripts that search the view never get a diff. ``redact`` (the run's
+        filled secrets) runs on every full label and value before the
+        presentation clips them (task 639)."""
         previous, previous_issued = self._base, frozenset(self._issued)
         previous_regions = frozenset(self._regions_shown)
         withdrawn, recover = frozenset(self._withdrawn), self._recover_withdrawn
@@ -172,9 +175,10 @@ class DesktopService:
             and previous.root_key == focused_window_key(snapshot.root)
         )
         diff_base = previous if same_window and not recover else None
+        shown = redacted_view(view, redact)
         presentation = present(
-            view,
-            diff_base.view if diff_base is not None else None,
+            shown,
+            None if diff_base is None else redacted_view(diff_base.view, redact),
             diff_base.skeleton_presented if diff_base is not None else False,
             previous_issued if same_window else frozenset(),
             previous_regions if same_window else frozenset(),
@@ -182,7 +186,7 @@ class DesktopService:
         if same_window:
             withdrawn |= presentation.withdrawn
             if presentation.kind == "diff" and not presentation.has_changes and withdrawn:
-                presentation = present(view, None, False, frozenset(), frozenset())
+                presentation = present(shown, None, False, frozenset(), frozenset())
             still_present = {f"a{node.ref}" for node in view.nodes}
             self._withdrawn = (set(withdrawn) & still_present) - presentation.issued
         self._snapshot, self._view = snapshot, view
@@ -214,20 +218,24 @@ class DesktopService:
         search is not a look: it leaves no diff base and nothing
         expandable, so the next look presents the window whole instead
         of diffing against a view the model never saw. ``redact`` is the
-        run's secret redaction, applied before matching so the hit count is
-        no oracle on a filled value."""
+        run's secret redaction, applied to every full label and value
+        before matching and before a hit line clips them, the same redacted
+        view the look presents (task 639), so neither a hit nor the count
+        shows any part of a filled value."""
         self.invalidate()
         snapshot = await self._call(lambda: self._driver.read(app))
         limits = ViewLimits(max_chars=presentation_budget(snapshot.app))
         view, refs = build_view(snapshot.root, limits, self._refs)
         self._refs = RefTable({n.key: n.ref for n in view.nodes}, refs.next_ref)
         view = replace(view, truncated=view.truncated or snapshot.truncated)
-        presentation = search_presentation(view, query, redact)
+        presentation = search_presentation(redacted_view(view, redact), query, redact)
         self._snapshot, self._view = snapshot, view
         self._issued = dict.fromkeys(presentation.issued, run_id)
         return fenced_view(snapshot.app, presentation, view.truncated)
 
-    async def expand(self, app: str | None, run_id: str | None, ref: str) -> str:
+    async def expand(
+        self, app: str | None, run_id: str | None, ref: str, redact: Callable[[str], str]
+    ) -> str:
         """Read inside region ``ref`` of the skeleton the same run was last
         shown, from the snapshot already held: no new accessibility walk. The
         caller has already gated ``app`` as the app that skeleton came from,
@@ -247,7 +255,7 @@ class DesktopService:
         if await self._call(lambda: self._driver.window_key(app)) != base.root_key:
             raise DesktopError(EXPAND_STALE)
         presentation = expand_presentation(
-            view, ref, frozenset(self._issued), frozenset(self._expandable)
+            redacted_view(view, redact), ref, frozenset(self._issued), frozenset(self._expandable)
         )
         if presentation is None:
             raise DesktopError("Expand a region reference from the latest skeleton view.")
@@ -325,7 +333,7 @@ class DesktopService:
         return await self.apply_checked(target, step, None)
 
     async def apply_checked(
-        self, target: Target, step: Step, live: Callable[[], bool] | None
+        self, target: Target, step: Step, live: Callable[[], bool] | None, *, tainted: bool = False
     ) -> StepOutcome:
         """Run one approved step: a focus or open step reports the bundle it
         brought forward, an input step the path it took."""
@@ -342,13 +350,16 @@ class DesktopService:
 
         if target.epoch != self._epoch:
             raise DesktopError(DESKTOP_TARGET_CHANGED)
-        if target.snapshot is not None and step.action in OBSERVE_STEPS:
-            await self._observe(target.snapshot, step, still_live)
+        snapshot = target.snapshot
+        if snapshot is not None and tainted:
+            snapshot = replace(snapshot, tainted_input=True)
+        if snapshot is not None and step.action in OBSERVE_STEPS:
+            await self._observe(snapshot, step, still_live)
             return StepOutcome()
-        if target.snapshot is not None and target.node is None:
-            note = await self._apply_whole_app(target.snapshot, target.app, step, still_live)
+        if snapshot is not None and target.node is None:
+            note = await self._apply_whole_app(snapshot, target.app, step, still_live)
             return StepOutcome(path_note=note)
-        if target.snapshot is None or target.node is None:
+        if snapshot is None or target.node is None:
             self.invalidate()
 
             def bring_in() -> str:
@@ -358,7 +369,7 @@ class DesktopService:
                 return self._driver.focus(target.app)
 
             return StepOutcome(focused=await self._call(bring_in))
-        snapshot, node = target.snapshot, target.node
+        node = target.node
         destination = target.destination
         fields = (destination.role, destination.label) if destination else ()
         approved = ActionIdentity(target.app, node.role, node.label, fields)

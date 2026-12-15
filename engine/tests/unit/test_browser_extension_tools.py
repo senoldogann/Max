@@ -10,7 +10,7 @@ something that cannot load.
 import asyncio
 from pathlib import Path
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser_extensions import (
     LIST_TOOL,
     LOAD_TOOL,
@@ -21,7 +21,7 @@ from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.browser.driver.extension_rules import ExtensionRefusedError, LoadedExtension
 from maxd.browser.driver.types import BrowserDriverError
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _ID = "a" * 32
 _LOADED = LoadedExtension(_ID, "Demo", "1.0", "/src/demo", "/profile/max-extensions/demo")
 
