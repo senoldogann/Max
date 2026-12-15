@@ -362,3 +362,16 @@ def test_an_open_step_with_a_path_is_refused_before_the_gate() -> None:
             await service.close()
 
     asyncio.run(scenario())
+
+
+def test_the_act_description_says_its_result_is_a_fresh_look() -> None:
+    """Task 628 phase 0: the model looked again after desktop_act although its
+    result ends with a look; the description says so and asks for one batch."""
+    specs = {
+        spec.name: spec.description
+        for spec in DesktopTools(DesktopService(Driver(), monotonic), FullAutoGate())
+        .registry()
+        .specs
+    }
+    assert "The result ends with a fresh look at the app; act on its refs." in specs["desktop_act"]
+    assert "every step those refs already allow goes in one call" in specs["desktop_act"]

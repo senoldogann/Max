@@ -47,6 +47,10 @@ private struct ProofKeyRequest: Encodable {
     }
 }
 
+private struct ProofKeyReceipt: Decodable {
+    let ok: Bool
+}
+
 private struct ScheduleApprovalModeRequest: Encodable {
     var approvalMode: ApprovalMode
     /// Nil sends no field at all: tightening needs no proof.
@@ -75,10 +79,11 @@ extension MaxClient {
     /// call it, and the public key is the DER SPKI, base64url without
     /// padding. An engine without the route answers 404.
     public func enrollProofKey(publicKey: String) async throws {
-        try await performVoid(
+        let receipt: ProofKeyReceipt = try await perform(
             .put, path: "v1/devices/self/proof-key",
             body: ProofKeyRequest(proofPublicKey: publicKey)
         )
+        guard receipt.ok else { throw MaxClientError.invalidResponse }
     }
 
     /// Sets how risky actions run in one schedule and returns it as

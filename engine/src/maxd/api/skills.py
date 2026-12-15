@@ -6,8 +6,10 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import UUID4, BaseModel, ConfigDict, Field
 
+from maxd.api.not_started import erasing_refusal
 from maxd.api.responses import ChatRunState, CreatedRun
 from maxd.api.run_launch import EngineClosing, RunLauncher
+from maxd.engine_closing import EngineErasing
 from maxd.store.chat_queue import MessageIDConflict, SkillInvocation
 from maxd.store.runs import RunStore
 from maxd.store.skills import Proposal, Skill, SkillError, SkillStore
@@ -128,6 +130,8 @@ def register_skills(router: APIRouter, launcher: RunLauncher) -> None:
                 message_id.hex,
                 skill=SkillInvocation(body.skill_id.hex, body.revision),
             )
+        except EngineErasing:
+            raise erasing_refusal() from None
         except EngineClosing:
             raise HTTPException(503, detail={"code": "engine_stopping"}) from None
         except MessageIDConflict:

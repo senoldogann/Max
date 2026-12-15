@@ -122,10 +122,13 @@ def register_approvals(router: APIRouter, broker: ApprovalBroker) -> None:
             else None
         )
         try:
-            broker.note_decision_request(
-                approval_id, request_id_of(request.headers.get("x-max-request-id"))
+            decided = broker.decide(
+                approval_id,
+                body.allow,
+                device_id,
+                proof,
+                request_id_of(request.headers.get("x-max-request-id")),
             )
-            decided = broker.decide(approval_id, body.allow, device_id, proof)
         except DeviceKeyRequiredError:
             # Some device has a proof key, so a bearer alone no longer
             # allows: this device has none and must enroll one first.
