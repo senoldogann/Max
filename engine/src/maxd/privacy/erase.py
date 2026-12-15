@@ -41,7 +41,10 @@ logger = logging.getLogger(__name__)
 #: attachments at its message and its chat), a skill's revisions go before the
 #: skill, and a sub-goal goes before its parent, because goals.parent_id is ON
 #: DELETE RESTRICT. The keyed memory history goes with MEMORY.md, because its
-#: rows hold the entries' text.
+#: rows hold the entries' text. The memory review state row goes too, seeded
+#: singleton and all: the state accessor must re-create it with
+#: INSERT OR IGNORE (1, NULL, NULL) on read/reserve rather than assume the
+#: row the migration seeded survives an erase.
 ERASE_TABLES: tuple[str, ...] = (
     "secret_requests",
     "run_resumes",
@@ -51,6 +54,8 @@ ERASE_TABLES: tuple[str, ...] = (
     "saved_skills",
     "memory_changes",
     "memory_tombstones",
+    "memory_review_state",
+    "memory_review_days",
     "approvals",
     "policy_challenges",
     "problem_report_admissions",

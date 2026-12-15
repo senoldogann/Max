@@ -1,4 +1,4 @@
--- user_version 35
+-- user_version 36
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -111,6 +111,9 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- (implicit);
 
 -- index sqlite_autoindex_goals_1 on goals
+-- (implicit);
+
+-- index sqlite_autoindex_memory_review_days_1 on memory_review_days
 -- (implicit);
 
 -- index sqlite_autoindex_messages_1 on messages
@@ -271,6 +274,20 @@ CREATE TABLE memory_changes (
         file_after_sha256 TEXT NOT NULL,
         created_at TEXT NOT NULL,
         committed_at TEXT
+    );
+
+-- table memory_review_days on memory_review_days
+CREATE TABLE memory_review_days (
+        day TEXT PRIMARY KEY NOT NULL,
+        passes INTEGER NOT NULL DEFAULT 0 CHECK (passes >= 0),
+        updated_at TEXT NOT NULL
+    );
+
+-- table memory_review_state on memory_review_state
+CREATE TABLE memory_review_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        last_finished_at TEXT,
+        loose_fingerprint TEXT
     );
 
 -- table memory_tombstones on memory_tombstones
