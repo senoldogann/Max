@@ -20,7 +20,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   string maxd can trigger, and it has the Apple Events entitlement.
   Forwarded signals wait until the child has been assigned at startup. At exit, the launcher observes the child
   without reaping it, disarms forwarding, then releases the PID. `bash apps/scripts/test-launcher-signals.sh`
-  checks this ordering with an instrumented fixture that never starts the packaged launcher or engine.
+  checks the ordering with an instrumented fixture and two real startup signal cases. The latter builds a
+  throwaway launcher whose account lookup can only return a temporary home. It verifies the lookup substitution
+  in the binary before starting a tiny fake engine. Neither check starts the packaged launcher or engine.
 - **Python lives outside the bundle**: a uv-managed runtime and the engine in `~/Library/Application Support/Max/`.
   The launcher finds it there. This avoids signing every PyObjC and Playwright library for library validation.
   Max.app ships engine source, its lockfile and initial memory templates, plus a pinned uv binary checked at
