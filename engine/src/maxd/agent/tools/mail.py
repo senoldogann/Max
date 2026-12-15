@@ -18,25 +18,27 @@ import re
 import sqlite3
 import unicodedata
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from secrets import token_hex
-from typing import Literal, Protocol, Self
+from typing import Literal, Protocol, Self, cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.gate import Gate, ToolTarget, refusal_off_loop
+from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget, refusal_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.mail.adapter import AppleMail
 from maxd.mail.logic import (
     MailError,
     MailMessage,
+    ReplyRecipients,
     SavedDraft,
     SearchResult,
     format_message,
     format_search,
 )
-from maxd.mail.refs import MailRef, MailScope, decode_ref
+from maxd.mail.refs import MAX_REF_CHARS, MailRef, MailScope, decode_ref
 from maxd.rich_items import MAX_MAIL_ADDRESS, MAX_MAIL_RECIPIENTS, MAX_MAIL_SUBJECT, mail_draft_item
 from maxd.store.mail_drafts import MailDraftStore
 
@@ -70,6 +72,10 @@ def _unsafe_address(address: str) -> bool:
     )
 
 
+class _Precheck(Protocol):
+    async def precheck(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision: ...
+
+
 class MailReader(Protocol):
     def search(
         self, scope: MailScope, query: str, since: datetime | None, limit: int
@@ -85,6 +91,7 @@ class MailReader(Protocol):
         reply_to: MailRef | None,
         reply_all: bool,
     ) -> SavedDraft | None: ...
+    def reply_recipients(self, ref: MailRef) -> ReplyRecipients | None: ...
 
 
 class _Search(BaseModel):
@@ -96,7 +103,7 @@ class _Search(BaseModel):
 
 class _Read(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    ref: str = Field(min_length=1, max_length=2000)
+    ref: str = Field(min_length=1, max_length=MAX_REF_CHARS)
 
 
 class _Draft(BaseModel):
@@ -105,7 +112,7 @@ class _Draft(BaseModel):
     cc: list[str] = Field(default_factory=list[str], max_length=MAX_MAIL_RECIPIENTS)
     subject: str = Field(default="", max_length=MAX_MAIL_SUBJECT)
     body: str = Field(min_length=1, max_length=MAX_BODY_CHARS)
-    reply_to: str | None = Field(default=None, max_length=2000)
+    reply_to: str | None = Field(default=None, max_length=MAX_REF_CHARS)
     reply_all: bool = False
 
     @model_validator(mode="after")
@@ -246,6 +253,8 @@ class MailTools:
             app_bundle_id=MAIL_BUNDLE_ID,
             mail_mailbox=ref.scope,
             mail_message_id=ref.message_id,
+            mail_sender=ref.sender,
+            mail_subject=ref.subject,
         )
         if refusal := await self._refusal(run, "mail_read", target):
             return ToolResult(refusal, True)
@@ -279,6 +288,21 @@ class MailTools:
             mail_reply_to=reply_to.message_id if reply_to is not None else None,
             mail_reply_all=args.reply_all,
         )
+        if reply_to is not None:
+            if callable(getattr(self._gate, "precheck", None)):
+                early = await cast("_Precheck", self._gate).precheck(run, "mail_draft", target)
+                if not early.allowed:
+                    return ToolResult(early.reason or "Mail access denied.", True)
+            recipients = await _off_loop(lambda: self._mail.reply_recipients(reply_to))
+            if isinstance(recipients, ToolResult):
+                return recipients
+            if recipients is None:
+                return ToolResult("Mail no longer has the message to reply to. Search again.", True)
+            target = replace(
+                target,
+                mail_to=(recipients.reply_to or recipients.sender,),
+                mail_cc=recipients.cc if args.reply_all else (),
+            )
         if refusal := await self._refusal(run, "mail_draft", target):
             return ToolResult(refusal, True)
         saved = await _off_loop(

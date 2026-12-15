@@ -62,6 +62,10 @@ def mail_presentation(target: ToolTarget, tool: str, category: str) -> ApprovalP
             ApprovalDetail("Days", str(target.mail_days) if target.mail_days is not None else "")
         )
     else:
+        if target.mail_sender:
+            rows.extend(_chunks("From", visible_command(target.mail_sender)))
+        if target.mail_subject:
+            rows.extend(_chunks("Subject", visible_command(target.mail_subject)))
         rows.append(ApprovalDetail("Mailbox", visible_command(target.mail_mailbox)))
         rows.extend(_chunks("Message-ID", visible_command(target.mail_message_id)))
     rows.append(ApprovalDetail("Category", category))

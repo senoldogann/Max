@@ -54,6 +54,8 @@ A conversation is **tainted** once untrusted text has entered it.
     Full Auto included (review-522-r2): reading the screen there shows the same strangers' words
     a `mail_*` call gates, so "mail always asks" must hold through the desktop path as well. The
     rule is the same list, `_SCREEN_MAIL_BUNDLES`; a Block on Mac control still refuses them.
+    "Always asks" covers Apple Mail (`com.apple.mail`) and Messages (`com.apple.mobilesms`) only:
+    other mail apps, such as Outlook, do not ask under Full Auto (review-522-r3).
 
 ## The `run_commands` permission category (task 320)
 

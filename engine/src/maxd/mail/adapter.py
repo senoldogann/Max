@@ -10,18 +10,26 @@ from datetime import datetime
 
 from maxd.mail.logic import (
     MailMessage,
+    ReplyRecipients,
     ReplyScan,
     SavedDraft,
     SearchResult,
     parse_draft,
     parse_read,
     parse_replies,
+    parse_reply_recipients,
     parse_search,
     script_error,
 )
 from maxd.mail.refs import MailRef, MailScope
 from maxd.mail.runner import Osascript, ScriptFailed, ScriptRunner
-from maxd.mail.scripts import draft_script, read_script, replies_script, search_script
+from maxd.mail.scripts import (
+    draft_script,
+    read_script,
+    replies_script,
+    reply_recipients_script,
+    search_script,
+)
 
 #: How long one script may run before its child is killed.
 SCRIPT_TIMEOUT_SECONDS = 60.0
@@ -67,6 +75,10 @@ class AppleMail:
             to=to, cc=cc, subject=subject, body=body, reply_to=reply_to, reply_all=reply_all
         )
         return parse_draft(self._run(script))
+
+    def reply_recipients(self, ref: MailRef) -> ReplyRecipients | None:
+        """The original's sender, Reply-To and Cc for a reply draft card."""
+        return parse_reply_recipients(self._run(reply_recipients_script(ref)))
 
     def replies(
         self, drafts: tuple[str, ...], since: datetime, until: datetime

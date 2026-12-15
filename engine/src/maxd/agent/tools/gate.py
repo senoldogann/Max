@@ -52,6 +52,7 @@ class ToolTarget:
     mail_to: tuple[str, ...] = ()
     mail_cc: tuple[str, ...] = ()
     mail_subject: str | None = None
+    mail_sender: str | None = None
     mail_body: str | None = None
     mail_reply_to: str | None = None
     mail_reply_all: bool = False
