@@ -1,0 +1,41 @@
+{
+  "turns": [
+    [
+      {
+        "type": "text",
+        "text": "Short fixture reply."
+      }
+    ],
+    [
+      {
+        "type": "tool_call",
+        "id": "cadence-browser-fixture",
+        "name": "browser_navigate",
+        "arguments": {
+          "url": "https://example.invalid/fixture"
+        }
+      },
+      {
+        "type": "wait",
+        "milliseconds": 5000
+      },
+      {
+        "type": "tool_result",
+        "id": "cadence-browser-fixture",
+        "text": "Scripted result: no page requested."
+      },
+      {
+        "type": "text",
+        "text": "Fixture paragraph 1. This is synthetic text used only to fill the transcript. It carries no user message, account data, link or tool instruction. The scroll test needs history long enough that some earlier rows leave the viewport. Keeping the same paragraphs on each platform makes the samples comparable.\n\nFixture paragraph 2. This is synthetic text used only to fill the transcript. It carries no user message, account data, link or tool instruction. The scroll test needs history long enough that some earlier rows leave the viewport. Keeping the same paragraphs on each platform makes the samples comparable.\n\nFixture paragraph 3. This is synthetic text used only to fill the transcript. It carries no user message, account data, link or tool instruction. The scroll test needs history long enough that some earlier rows leave the viewport. Keeping the same paragraphs on each platform makes the samples comparable.\n\nFixture paragraph 4. This is synthetic text used only to fill the transcript. It carries no user message, account data, link or tool instruction. The scroll test needs history long enough that some earlier rows leave the viewport. Keeping the same paragraphs on each platform makes the samples comparable.\n\nFixture paragraph 5. This is synthetic text used only to fill the transcript. It carries no user message, account data, link or tool instruction. The scroll test needs history long enough that some earlier rows leave the viewport. Keeping the same paragraphs on each platform makes the samples comparable.\n\nFixture paragraph 6. This is synthetic text used only to fill the transcript. It carries no user message, account data, link or tool instruction. The scroll test needs history long enough that some earlier rows leave the viewport. Keeping the same paragraphs on each platform makes the samples comparable.\n\nFixture paragraph 7. This is synthetic text used only to fill the transcript. It carries no user message, account data, link or tool instruction. The scroll test needs history long enough that some earlier rows leave the viewport. Keeping the same paragraphs on each platform makes the samples comparable.\n\nFixture paragraph 8. This is synthetic text used only to fill the transcript. It carries no user message, account data, link or tool instruction. The scroll test needs history long enough that some earlier rows leave the viewport. Keeping the same paragraphs on each platform makes the samples comparable.\n\nFixture paragraph 9. This is synthetic text used only to fill the transcript. It carries no user message, account data, link or tool instruction. The scroll test needs history long enough that some earlier rows leave the viewport. Keeping the same paragraphs on each platform makes the samples comparable.\n\nFixture paragraph 10. This is synthetic text used only to fill the transcript. It carries no user message, account data, link or tool instruction. The scroll test needs history long enough that some earlier rows leave the viewport. Keeping the same paragraphs on each platform makes the samples comparable.\n\nFixture paragraph 11. This is synthetic text used only to fill the transcript. It carries no user message, account data, link or tool instruction. The scroll test needs history long enough that some earlier rows leave the viewport. Keeping the same paragraphs on each platform makes the samples comparable.\n\nFixture paragraph 12. This is synthetic text used only to fill the transcript. It carries no user message, account data, link or tool instruction. The scroll test needs history long enough that some earlier rows leave the viewport. Keeping the same paragraphs on each platform makes the samples comparable."
+      }
+    ],
+    [
+      {
+        "type": "approval",
+        "label": "Synthetic review step",
+        "allowed_text": "Fixture approval accepted.",
+        "denied_text": "Fixture approval declined."
+      }
+    ]
+  ]
+}

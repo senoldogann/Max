@@ -10,6 +10,16 @@ final class EngineReconnectTests: XCTestCase {
         XCTAssertFalse(shouldReconnectAfterEngineInstall(from: .starting, to: .failed("Failed")))
     }
 
+    /// Task 435: a blocked recovery is its own stage, carrying the way out
+    /// (recovery folder, retry after repair); no engine came back, so no
+    /// reconnect, and a plain failure never claims to be blocked.
+    func testBlockedRecoveryDoesNotReconnectAndIsDistinctFromFailure() {
+        let blocked = EngineInstallStage.recoveryBlocked("Blocked")
+        XCTAssertTrue(blocked.isRecoveryBlocked)
+        XCTAssertFalse(EngineInstallStage.failed("Failed").isRecoveryBlocked)
+        XCTAssertFalse(shouldReconnectAfterEngineInstall(from: .starting, to: blocked))
+    }
+
     func testSuccessfulRetryAfterRollbackReconnects() {
         XCTAssertFalse(shouldReconnectAfterEngineInstall(from: .restored("Restored"), to: .starting))
         XCTAssertTrue(shouldReconnectAfterEngineInstall(from: .starting, to: .ready))

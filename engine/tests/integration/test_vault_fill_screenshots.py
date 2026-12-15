@@ -96,7 +96,7 @@ def test_a_screenshot_after_a_fill_is_refused_on_that_host_only(tmp_path: Path) 
         files = BrowserFileTools(
             browser, FullAutoGate(), UploadFiles.on_this_mac(tmp_path, tmp_path / "data")
         )
-        view = browser.view(run_context.run_id)
+        view = browser.view(run_context.run_id, str)
         try:
             first = await view.navigate(urls[0])
             ref = ref_for(first, "textbox", "Password")

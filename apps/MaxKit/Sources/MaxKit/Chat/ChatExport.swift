@@ -16,8 +16,8 @@ public struct ChatExportLabels {
     /// The labels in the app's language.
     public static func localized(dateText: @escaping (Date) -> String) -> ChatExportLabels {
         ChatExportLabels(
-            owner: String(localized: "You", bundle: .module),
-            assistant: String(localized: "Max", bundle: .module),
+            owner: String(localized: "You", table: "Chat", bundle: .module),
+            assistant: String(localized: "Max", table: "Shared", bundle: .module),
             dateText: dateText
         )
     }

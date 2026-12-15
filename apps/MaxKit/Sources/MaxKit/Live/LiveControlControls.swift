@@ -15,9 +15,9 @@ struct LiveControlControls: View {
     /// What the iPhone keyboard field holds. It is the owner's typing on
     /// its way to the page, kept only here and cleared on hand-back.
     @State private var typedText = ""
-    /// True while the field is cleared by the app, so the clear itself
-    /// sends no backspaces into the page.
-    @State private var clearingField = false
+    #if os(iOS)
+    @FocusState private var keyboardFocused: Bool
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -34,11 +34,11 @@ struct LiveControlControls: View {
                 }
             } else if model.canSendInput {
                 HStack(spacing: 8) {
-                    MaxTheme.text(localized("You have control"), style: .caption)
+                    MaxTheme.text(localized("You have control", table: "Live"), style: .caption)
                         .accessibilityIdentifier("live-you-have-control")
                     Spacer()
                     controlButton("Hand back", identifier: "live-hand-back") {
-                        clearField()
+                        closeKeyboard()
                         Task { await model.handBack() }
                     }
                 }
@@ -53,9 +53,11 @@ struct LiveControlControls: View {
         }
         .onChange(of: model.canSendInput) { _, holding in
             if !holding {
-                clearField()
+                closeKeyboard()
             }
         }
+        .onChange(of: model.controlRunID) { _, _ in closeKeyboard() }
+        .onDisappear { closeKeyboard() }
     }
 
     private func controlButton(
@@ -64,7 +66,7 @@ struct LiveControlControls: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            MaxTheme.text(localized(title), style: .body)
+            MaxTheme.text(localized(title, table: "Live"), style: .body)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .padding(.horizontal, 12)
                 .background(
@@ -81,19 +83,13 @@ struct LiveControlControls: View {
     /// difference, and Return sends Enter and starts the field again.
     private var keyboardField: some View {
         HStack(spacing: 8) {
-            TextField(localized("Type into the page"), text: $typedText)
+            TextField(localized("Type into the page", table: "Live"), text: keyboardText)
+                .focused($keyboardFocused)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled(true)
                 .textInputAutocapitalization(.never)
                 .submitLabel(.return)
                 .onSubmit { submitField() }
-                .onChange(of: typedText) { old, new in
-                    if clearingField {
-                        clearingField = false
-                        return
-                    }
-                    model.sendInput(liveTextDeltaEvents(from: old, to: new))
-                }
                 .accessibilityIdentifier("live-keyboard-field")
             controlButton("Enter", identifier: "live-key-enter") {
                 submitField()
@@ -102,15 +98,30 @@ struct LiveControlControls: View {
         }
     }
 
+    // Only edits through the text field travel. Clearing local state for
+    // Enter, hand-back or reconnect is not a remote deletion.
+    private var keyboardText: Binding<String> {
+        Binding(
+            get: { typedText },
+            set: { new in
+                guard model.canSendInput else { return }
+                let events = liveTextDeltaEvents(from: typedText, to: new)
+                typedText = new
+                model.sendInput(events)
+            }
+        )
+    }
+
     private func submitField() {
         model.sendInput([.key("Enter")])
-        clearField()
+        typedText = ""
     }
     #endif
 
-    private func clearField() {
-        guard !typedText.isEmpty else { return }
-        clearingField = true
+    private func closeKeyboard() {
+        #if os(iOS)
+        keyboardFocused = false
+        #endif
         typedText = ""
     }
 }
