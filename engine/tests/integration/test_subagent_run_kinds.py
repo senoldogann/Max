@@ -35,7 +35,7 @@ from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
 from maxd.store.goals import ScheduleStore
-from maxd.store.skills import Skill
+from maxd.store.skills import Skill, SkillStore
 from support.waits import HANG_GUARD_SECONDS
 
 type Recorded = list[tuple[str, bool]]
@@ -129,7 +129,7 @@ async def _claude_runs(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> d
         return skill
 
     with monkeypatch.context() as patch:
-        patch.setattr(run_launch.SkillStore, "invocation_skill", invocation_skill)
+        patch.setattr(SkillStore, "invocation_skill", invocation_skill)
         launcher.skills_enabled = True
         ids["skill"] = _chat(settings, launcher, "/tidy-desk now")
         await _settle(launcher)
