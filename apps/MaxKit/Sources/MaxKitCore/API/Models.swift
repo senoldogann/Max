@@ -543,6 +543,9 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// The library listing: `GET /v1/library`, the files the owner sent
     /// and Max wrote, behind the Library tab (task 572).
     case library = "library"
+    /// The recent MEMORY.md changes: `GET /v1/memory-changes`, behind
+    /// the Recent changes list (task 545).
+    case memoryChanges = "memory_changes"
 }
 
 /// The engine health check.

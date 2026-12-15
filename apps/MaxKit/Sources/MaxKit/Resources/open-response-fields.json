@@ -226,5 +226,13 @@
   {
     "field": "GET /v1/runs/{run_id}/steps response 200.groups[].steps[].reason",
     "type": "ToolStepReason"
+  },
+  {
+    "field": "GET /v1/memory-changes response 200.changes[].actor",
+    "type": "MemoryChangeActor"
+  },
+  {
+    "field": "GET /v1/memory-changes response 200.changes[].op",
+    "type": "MemoryChangeOp"
   }
 ]
