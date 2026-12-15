@@ -1,6 +1,26 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "This code has expired." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kodun süresi doldu."
+          }
+        }
+      }
+    },
+    "The buttons unlock in a moment, so a stray click cannot answer." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düğmeler birazdan etkinleşecek; böylece yanlışlıkla bir tıklama yanıt veremez."
+          }
+        }
+      }
+    },
     "Max stopped the engine to protect your data." : {
       "localizations" : {
         "tr" : {
