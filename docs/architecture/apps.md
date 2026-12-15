@@ -18,6 +18,11 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   bundle id, hardened runtime, secure timestamp. Grants stick to bundle id + team id, so updates keep them. It never
   disclaims responsibility, never starts maxd through `open`, never double-forks. Its Info.plist carries every usage
   string maxd can trigger, and it has the Apple Events entitlement.
+  Forwarded signals wait until the child has been assigned at startup. At exit, the launcher observes the child
+  without reaping it, disarms forwarding, then releases the PID. `bash apps/scripts/test-launcher-signals.sh`
+  checks the ordering with an instrumented fixture and two real startup signal cases. The latter builds a
+  throwaway launcher whose account lookup can only return a temporary home. It verifies the lookup substitution
+  in the binary before starting a tiny fake engine. Neither check starts the packaged launcher or engine.
 - **Python lives outside the bundle**: a uv-managed runtime and the engine in `~/Library/Application Support/Max/`.
   The launcher finds it there. This avoids signing every PyObjC and Playwright library for library validation.
   Max.app ships engine source, its lockfile and initial memory templates, plus a pinned uv binary checked at
@@ -35,6 +40,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   Just before the switch it writes `.engine-install-verifying` in the data directory (the build and the
   database version with the old engine stopped) and removes it once the health verdict is in. Restarting
   Max resumes verification after an interrupted switch, and discards a marker whose switch never happened.
+  Before activation or rollback mutates the engine tree or database, the installer also takes the daemon's
+  nonblocking `maxd.lock`. If another engine holds it, the operation reports busy instead of replacing files.
+  The lease is released before starting the replacement engine.
   The installer does not rewrite user data or roll back database migrations, except as described under
   Operations. A symlinked development engine and the existing Login Items approval are never overwritten.
 - **Grants:** Accessibility, Screen Recording, Automation per scripted app. Input Monitoring only if an event tap is

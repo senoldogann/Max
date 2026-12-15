@@ -28,6 +28,12 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// Preserve the source in offline history so the current locale can render it on read.
     var failureSource: MessageFailureOut? = nil
     var needsSendReview = false
+    /// The engine says this message's cut-off run may be resumed
+    /// (task 346): its failure carries `can_resume` and the run it
+    /// belongs to is named, so the Resume button has a route to call.
+    var canResumeRun: Bool {
+        failureSource?.canResume == true && runID != nil
+    }
     var runID: String?
     var skillProposalID: String?
     var runState: ChatRunState?

@@ -54,7 +54,7 @@ func streaming(
         // and complete no segment.
         return ChatStreamStep(transcript: transcript, pending: pending)
     case .started, .textDelta, .toolCall, .approvalRequested, .approvalResolved,
-        .secretRequested, .secretResolved, .done, .error:
+        .secretRequested, .secretResolved, .stepRefused, .done, .error:
         break
     }
     let flushed = publishingPendingReply(pending, in: transcript)

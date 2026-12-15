@@ -174,6 +174,23 @@ final class DecodeFixturesTests: XCTestCase {
         }
     }
 
+    // The run-steps route (task 539) arrived after the baseline tag;
+    // its steps decode as MaxKit's own ToolStep, which the tag has.
+    private struct RunStepsMirror: Decodable {
+        struct Group: Decodable {
+            let agent: Int
+            let steps: [ToolStep]
+        }
+
+        let runID: String
+        let groups: [Group]
+
+        enum CodingKeys: String, CodingKey {
+            case groups
+            case runID = "run_id"
+        }
+    }
+
     func testEveryCapturedFixtureDecodes() throws {
         let environment = ProcessInfo.processInfo.environment
         guard let directory = environment["MAX_DECODE_FIXTURES_DIR"] else {
@@ -340,6 +357,7 @@ final class DecodeFixturesTests: XCTestCase {
         case "EngineSettingsSaved":
             _ = try decoder.decode(EngineSettingsSavedMirror.self, from: data)
         case "SchedulerHold": _ = try decoder.decode(SchedulerHoldMirror.self, from: data)
+        case "RunSteps": _ = try decoder.decode(RunStepsMirror.self, from: data)
         case "BrowserTeachState": _ = try decoder.decode(BrowserTeachStateMirror.self, from: data)
         default: XCTFail("no decode case for \(swiftType); add one beside the route table row")
         }

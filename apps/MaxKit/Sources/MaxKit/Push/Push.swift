@@ -28,7 +28,10 @@ public func hexPushToken(_ token: Data) -> String {
 /// `soul_changed`, `run_failed` or `schedule_disabled`) at the top
 /// level, next to `aps`; an approval also carries a string
 /// `approval_id` and `summary`,
-/// and its `aps.category` is `APPROVAL`; the run kinds carry a string
+/// and its `aps.category` is `APPROVAL` (Allow and Deny), or
+/// `APPROVAL_DENY_ONLY` (Deny only) when it covers a category the oldest
+/// supported app cannot describe, or `APPROVAL_OPEN` (no action) when
+/// its card has a Command row; the run kinds carry a string
 /// `run_id`, and a finished run also the string `conversation_id` of the
 /// chat it wrote to. A finished run's `aps.category` is `RUN_FINISHED`
 /// while a blocked run's is `RUN_BLOCKED`, so the lock screen hides their
@@ -177,9 +180,12 @@ public enum PushDestination: Equatable, Sendable {
     /// tapped after the owner updated would drop every session on a
     /// phone and Mac that match.
     case approvalsAfterVersionGate
-    /// The profile sheet on its Soul and Memory segment, where the
-    /// changed SOUL.md reloads.
-    case soulAndMemory
+    /// The profile sheet on its Soul and Memory segment, with the named
+    /// file open in the shared viewer once it reloads (task 276). A
+    /// `soul_changed` push carries no text, so the screen shows the file
+    /// the run left instead of keeping the change behind a second tap.
+    /// The Mac inspector shows the same file for the same destination.
+    case soulAndMemory(showing: MemoryDocumentFile)
 }
 
 /// The destination a tapped notification of this kind opens.
@@ -198,6 +204,6 @@ public func pushDestination(for kind: PushKind) -> PushDestination {
     case .approvalDecisionUpdateNeeded:
         return .approvalsAfterVersionGate
     case .soulChanged:
-        return .soulAndMemory
+        return .soulAndMemory(showing: .soul)
     }
 }

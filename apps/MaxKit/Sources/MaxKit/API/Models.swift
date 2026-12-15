@@ -394,10 +394,17 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// lists no `scheduler_hold`, so the app sends no request and the
     /// contract's 404 probe is not needed (task 448 review, item 3).
     case schedulerHold = "scheduler_hold"
+    /// Resuming a cut-off run: `POST /v1/runs/{run_id}/resume`, behind
+    /// the chat's Resume button. An engine before it lists no
+    /// `run_resume`, so the button never shows and the route is never
+    /// probed with a 404 (task 346).
+    case runResume = "run_resume"
     /// Teaching a browser action: `GET /v1/browser-teach` and its start,
     /// stop, discard and save posts. Listed only when the engine enables
     /// teaching, so the panel and every request wait for it (PR #530).
     case browserTeach = "browser_teach"
+    /// The run sheet's steps: `GET /v1/runs/{id}/steps` (task 539).
+    case activityRunSteps = "activity_run_steps"
 }
 
 /// The engine health check.
