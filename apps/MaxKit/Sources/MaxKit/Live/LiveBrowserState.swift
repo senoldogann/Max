@@ -96,6 +96,46 @@ public struct LiveBrowserStreamState: Sendable, Equatable {
     }
 }
 
+/// Which browser frame decodes next. One JPEG decodes at a time, off the
+/// main actor; frames that arrive while it runs are not dropped outright
+/// (the newest of them is often the last one before the page goes still,
+/// and dropping it left the older picture up as if it were current).
+/// Instead the newest arrival waits, replacing any older waiter, and
+/// decodes as soon as the running decode finishes: at most one frame
+/// waits, so a slow decode still never queues up behind the stream.
+struct LiveFrameDecodeGate: Sendable, Equatable {
+    /// The frame whose decode is running; nil while the gate is idle.
+    private(set) var decoding: LiveFrame?
+    /// The newest frame that arrived while `decoding` runs.
+    private var pending: LiveFrame?
+
+    /// Offers one arrived frame. Returns the frame to start decoding
+    /// now, or nil when the offered frame became the waiter instead.
+    mutating func offer(_ frame: LiveFrame) -> LiveFrame? {
+        guard decoding == nil else {
+            pending = frame
+            return nil
+        }
+        decoding = frame
+        return frame
+    }
+
+    /// The running decode finished. Returns the waiting newest frame to
+    /// decode next, or nil when nothing waited and the gate is idle.
+    mutating func finish() -> LiveFrame? {
+        decoding = pending
+        pending = nil
+        return decoding
+    }
+
+    /// A fresh stream starts from no frame: neither the old stream's
+    /// running decode nor its waiter may surface in the new one.
+    mutating func reset() {
+        decoding = nil
+        pending = nil
+    }
+}
+
 /// What the live view shows once one stream's task is over: the stream
 /// state, and the error text when it ended in an error.
 struct LiveStreamEndOutcome: Sendable, Equatable {

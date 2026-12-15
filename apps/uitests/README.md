@@ -148,6 +148,13 @@ holds the findings read from that artifact.
 The tour needs Automation Mode, like the other Mac UI tests, and 8770/8771 free.
 No Mac UI test runs on the owner's Mac: CI only.
 
+`apps/scripts/ios-screen-tour.sh` is the iOS mirror (task 299): pairing, the
+chat, a long chat at its bottom, the keyboard up, the drawer, Feed, Ideas,
+Goals, the profile sheet's five segments, the schedule editor and Settings,
+light and dark, Turkish and English, exported by the same script into
+`UI_TEST_ARTIFACTS_DIR/ios-screen-tour` and uploaded by the `ui tests (ios)`
+job as the `ios-screen-tour` artifact, pass or fail.
+
 ## What a failed phase keeps
 
 A failed phase keeps what explains it in `UI_TEST_ARTIFACTS_DIR/<phase>`
@@ -535,6 +542,23 @@ so the phase needs a fresh maxd on the chat fixture per platform;
   text, so a sidebar preview of the same reply also satisfies it. A stale
   cached history containing the identical reply text could satisfy it too;
   use a fresh data directory (as above) to avoid that.
+
+### Matched chat cadence (task 600)
+
+On an isolated test Mac, run `MAX_UI_CADENCE_ONLY=1 apps/scripts/run-ui-tests.sh`
+(both platforms; add `mac` or `ios` for one). The optional phase starts its own
+scripted maxd; no signed-in model or page navigation is run. Read
+`cadence-results/chat-cadence-{mac,ios}.json` in the UI test artifact directory.
+Only the bounded JSON attachment is exported on success, not the result bundle.
+Failed runs retain the existing failure evidence. No metric is written into the repo.
+
+For each of short reply, browser work and approval, time starts just before the
+Send control is pressed and ends when the corresponding UI feedback is visible.
+The times include UI automation observation overhead. Counts are visible owner
+and assistant bubbles plus the instrumented typing, browser and approval rows.
+The approval phase measures a specific older row before and after the test engine
+resolves the approval; a lost anchor is recorded rather than scrolled back into view.
+These are baseline observations, not latency or scroll-improvement thresholds.
 
 ## Reply timing baseline (Task 600, opt-in)
 
