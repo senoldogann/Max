@@ -69,6 +69,10 @@ or a dialog's destination cannot be verified, the owner completes that step dire
 input will not mutate protected startup documents in a tainted conversation. A recognizable
 category Block still wins over this approval floor; for an arbitrary Mac control with unknown
 effects, use Mac control Block to prohibit all agent input.
+A tainted action assigned to System settings still asks, including opening a local-network page.
+A browser site's custom action or shortcut may not expose its effect to the browser classifier.
+Web browsing Block, or handling the action yourself, is the reliable boundary when the site
+cannot be treated as read-only.
 
 Memory Block means no memory writes at all: in-chat edits are refused and the
 background reflection and review passes are skipped before dispatch; it does not

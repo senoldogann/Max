@@ -141,7 +141,82 @@ def test_overlong_tainted_desktop_text_is_not_approved_from_an_excerpt(tmp_path:
         )
         result = await fixture.gate.check(run, "desktop_act", target)
         assert not result.allowed
-        assert "type it by hand" in result.reason
+        assert "do it by hand" in result.reason
+        assert result.step_refusal is not None and result.step_refusal.reason == "unshowable"
         assert fixture.store.list(["pending", "allowed", "denied", "expired"], 10) == []
+
+    asyncio.run(scenario())
+
+
+def test_tainted_card_does_not_show_a_known_secret_split_by_formatting(tmp_path: Path) -> None:
+    """A synthetic known secret stays hidden and unusual, meaningful spacing stays reviewable."""
+
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 0)
+        fixture.set_policy("desktop_control", "allow")
+        run = fixture.run("ask_risky")
+        run.taint.mark()
+        run.activity.add_secret("dummy-testing-credential")
+        target = ToolTarget(
+            "",
+            "type",
+            "AXTextArea",
+            "Scratch note",
+            app_bundle_id="com.example.editor",
+            text="dummy-testing-\u200bcredential",
+        )
+        await fixture.gate.check(run, "desktop_act", target)
+        (card,) = fixture.store.list(["pending", "allowed", "denied", "expired"], 10)
+        value = next(row.value for row in card.details if row.label == "Typed text")
+        assert "dummy-testing" not in value and "credential" not in value
+        assert any(row.label == "Status" for row in card.details)
+
+    asyncio.run(scenario())
+
+
+def test_tainted_desktop_card_escapes_non_ascii_spacing(tmp_path: Path) -> None:
+    """Normalizing card formatting must not hide non-ASCII line or space characters."""
+
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 0)
+        fixture.set_policy("desktop_control", "allow")
+        run = fixture.run("ask_risky")
+        run.taint.mark()
+        plain = ToolTarget(
+            "",
+            "type",
+            "AXTextArea",
+            "Scratch note",
+            app_bundle_id="com.example.editor",
+            text="one\u2028two\u2029three\u00a0four",
+        )
+        await fixture.gate.check(run, "desktop_act", plain)
+        cards = fixture.store.list(["pending", "allowed", "denied", "expired"], 10)
+        typed = [
+            row.value for record in cards for row in record.details if row.label == "Typed text"
+        ]
+        assert any("\\u2028" in row and "\\u2029" in row and "\\u00a0" in row for row in typed)
+        assert not any(char in row for row in typed for char in "\u2028\u2029\u00a0")
+
+    asyncio.run(scenario())
+
+
+def test_tainted_menu_card_names_the_full_resolved_path(tmp_path: Path) -> None:
+    """Two harmless scratch menu branches with the same leaf must not look identical."""
+    from maxd.agent.tools.desktop import gate_target
+    from maxd.desktop.input import Step
+    from maxd.desktop.service import Target
+
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 0)
+        fixture.set_policy("desktop_control", "allow")
+        run = fixture.run("ask_risky")
+        run.taint.mark()
+        step = Step(action="menu", path=["Scratch Menu", "Layout", "Preview"])
+        target = gate_target(Target("com.example.editor", "menu", None, None, 1, "Preview"), step)
+        await fixture.gate.check(run, "desktop_act", target)
+        (card,) = fixture.store.list(["pending", "allowed", "denied", "expired"], 10)
+        value = next(row.value for row in card.details if row.label == "Control")
+        assert "Scratch Menu" in value and "Layout" in value and "Preview" in value
 
     asyncio.run(scenario())

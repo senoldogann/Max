@@ -44,6 +44,8 @@ A conversation is **tainted** once untrusted text has entered it.
     memory writes);
   - the shell's sandbox profile switches to `(deny network*)`, which also closes DNS exfiltration;
   - memory, goal and schedule writes ask, on a card showing the full text that will be stored.
+  - steps classified as `system_settings` ask after taint, including accessing a known
+    local network destination. A permission Block still refuses instead of asking.
   - every generic Mac input step asks before dispatch in every mode, even when the target's
     visible label cannot describe its effect; desktop observation still follows its normal policy.
     This covers app and menu actions, shortcuts, editing controls, and activity in a different
@@ -55,6 +57,11 @@ A conversation is **tainted** once untrusted text has entered it.
     documents and leaves app dialogs without a verified destination to the owner; it never
     treats a label as a path. Unrecognized custom surfaces still require a card; they do not
     imply that Max knows what an arbitrary control will do.
+    Browser-owned interactions are still classified from the resolved control and the applicable
+    policy. An approved site or page does not make every application-defined control observable;
+    Max cannot infer all shortcut or custom application effects from a label. Use browser control
+    restrictions or finish sensitive actions yourself. Card redaction recognizes known secrets,
+    not arbitrary sensitive text the model has never registered.
   - removing a browser extension asks in a tainted conversation and names the exact extension
     identifier. Untainted extension removal follows its existing policy.
   - uploading a file the run did not download itself always asks, even in full_auto: the upload

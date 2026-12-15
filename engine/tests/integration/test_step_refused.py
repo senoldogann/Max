@@ -380,14 +380,23 @@ def test_mid_dispatch_block_records_blocked_by_policy(tmp_path: Path) -> None:
             run = harness.fixture.run("full_auto")
             look = await harness.registry.call(run, "desktop_look", {})
             assert not look.is_error
+            assert run.taint.is_set(), "the real desktop look wrapper marks outside content"
             # The Block lands while the step is being prepared, after the
             # gate allowed it: the live re-check refuses the input.
             harness.driver.on_prepare = lambda: harness.fixture.set_policy(
                 "desktop_control", "block"
             )
-            result = await harness.registry.call(
-                run, "desktop_act", {"steps": [{"action": "click", "ref": "a1"}]}
+            task = asyncio.create_task(
+                harness.registry.call(
+                    run, "desktop_act", {"steps": [{"action": "click", "ref": "a1"}]}
+                )
             )
+            pending = await _pending_card(harness.fixture)
+            assert (
+                harness.fixture.broker.decide(pending.id, True, harness.fixture.device_id, None)
+                is not None
+            )
+            result = await task
             assert result.is_error
             assert harness.driver.applied == []
             [event] = harness.refused_events(run)

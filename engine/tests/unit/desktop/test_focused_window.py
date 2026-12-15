@@ -259,7 +259,17 @@ def test_focus_is_rechecked_if_bringing_the_target_forward_clears_the_window(
     assert ax.keys == [7]
 
 
-@pytest.mark.parametrize("relative", [".zshrc", "Library/LaunchAgents/fixture.plist"])
+@pytest.mark.parametrize(
+    "relative",
+    [
+        ".zshrc",
+        ".zprofile",
+        ".bash_profile",
+        ".bashrc",
+        ".profile",
+        "Library/LaunchAgents/fixture.plist",
+    ],
+)
 def test_tainted_desktop_guard_refuses_a_protected_startup_document(
     desktop: tuple[EditorAX, MacDriver],
     tmp_path: Path,

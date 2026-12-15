@@ -61,6 +61,8 @@ class ToolTarget:
     #: A tainted desktop card may show only the already-redacted, reviewable text.
     reviewed_text: str | None = field(default=None, repr=False)
     text_was_redacted: bool = False
+    menu_path: tuple[str, ...] = field(default=(), repr=False)
+    reviewed_menu: str | None = field(default=None, repr=False)
 
     @classmethod
     def fill_secret(

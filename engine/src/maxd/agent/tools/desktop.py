@@ -262,7 +262,14 @@ def gate_target(target: Target, step: Step) -> ToolTarget:
     if step.action == "key_combo":
         return ToolTarget("", "press", app_bundle_id=target.app, key=step.key)
     if step.action == "menu" and step.path is not None:
-        return ToolTarget("", "menu", "AXMenuItem", step.path[-1], app_bundle_id=target.app)
+        return ToolTarget(
+            "",
+            "menu",
+            "AXMenuItem",
+            step.path[-1],
+            app_bundle_id=target.app,
+            menu_path=tuple(step.path),
+        )
     name = node.label if node else target.name
     if step.action == "select" and step.option is not None:
         name = f"{name}: {step.option}" if name else step.option

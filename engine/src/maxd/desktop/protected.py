@@ -157,7 +157,16 @@ def document_refused(
     target = _canonical(path)
     roots = protected_roots(home, data_dir)
     if tainted:
-        roots += (_canonical(home / ".zshrc"), _canonical(home / "Library" / "LaunchAgents"))
+        startup = (
+            ".zshrc",
+            ".zprofile",
+            ".bash_profile",
+            ".bashrc",
+            ".profile",
+            "Library/LaunchAgents",
+        )
+        roots += tuple(_canonical(home / entry) for entry in startup)
+        roots += (_canonical(Path("/Library/LaunchAgents")),)
     return any(_contains(root, target) for root in roots)
 
 

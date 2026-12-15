@@ -66,6 +66,7 @@ _STEP_REASONS: dict[GateReason, ToolStepReason] = {
     "policy_unreadable": "policy_unreadable",
     "ended": "run_ended",
     "hard_deny": "hard_denied",
+    "unshowable": "unshowable",
 }
 
 _ENDED = "This run has ended. The action was not taken."
@@ -240,9 +241,9 @@ class ApprovalGate:
         shown = desktop_card_target(run, tool, target, tainted)
         if shown is None:
             return refused(
-                "The full text does not fit the approval card. Ask the owner to type it by hand.",
+                "The full action does not fit the approval card. Ask the owner to do it by hand.",
                 "unshowable",
-                "hard_deny",
+                "unshowable",
             )
         return await self._ask(run, tool, shown, categories, primary, live, live_refusal)
 
