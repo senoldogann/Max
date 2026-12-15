@@ -229,6 +229,7 @@ def _build_launcher(
         system_keep_awake(),
         secrets,
         go_tools=go_tools,
+        erase_gate=browser.erase_gate,
     )
     return approval_broker, secrets, launcher
 
@@ -311,6 +312,7 @@ def _build_parts(
         ),
         mcp is not None and settings.provider == "claude-subscription",
         shell_tools.kill_chat_jobs if shell_tools is not None else None,
+        browser.reset,
     )
 
 
