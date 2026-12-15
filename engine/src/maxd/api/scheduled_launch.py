@@ -29,7 +29,7 @@ from maxd.store.conversations import Message
 from maxd.store.goals import ScheduleStore
 from maxd.store.run_resume import resume_note_for
 
-#: Builds the run plan for a history: ``RunLauncher._chat_plan``.
+#: Builds the run plan for a history: ``RunPlans.chat_plan``.
 type ChatPlan = Callable[
     [Callable[[], str], list[ChatMessage], ApprovalMode | None, bool, ModelChoice], RunPlan
 ]
