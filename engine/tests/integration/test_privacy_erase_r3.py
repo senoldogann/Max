@@ -154,7 +154,7 @@ def test_background_shell_jobs_die_before_the_erase_starts(
         return original(*args, **kwargs)
 
     monkeypatch.setattr(privacy_module, "erase_max", recording)
-    with TestClient(app, headers=local) as client:
+    with cast(httpx.Client, TestClient(app, headers=local)) as client:
         erased = client.post("/v1/privacy/erase", json=_ERASE)
     assert erased.status_code == 200, erased.text
     assert "kill_all" in shell.events
@@ -172,7 +172,7 @@ def test_every_idea_accept_is_refused_while_the_erase_runs(
     inside, release = _hold_files(monkeypatch)
     erased: list[httpx.Response] = []
     answers: list[tuple[str, httpx.Response]] = []
-    with TestClient(app, headers=local) as client:
+    with cast(httpx.Client, TestClient(app, headers=local)) as client:
         eraser = threading.Thread(
             target=lambda: erased.append(client.post("/v1/privacy/erase", json=_ERASE))
         )
@@ -228,7 +228,7 @@ def test_an_idea_accept_in_flight_does_not_put_the_erased_idea_back(
     monkeypatch.setattr(privacy_module, "erase_max", held_erase)
     answered: list[httpx.Response] = []
     erased: list[httpx.Response] = []
-    with TestClient(app, headers=local) as client:
+    with cast(httpx.Client, TestClient(app, headers=local)) as client:
         accepter = threading.Thread(
             target=lambda: answered.append(client.post(f"/v1/ideas/{chat_id}/accept"))
         )
