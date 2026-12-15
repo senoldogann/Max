@@ -37,5 +37,10 @@ builds, and the sheet says the share could not be kept.
    in total) and converts HEIC and oversized pictures to JPEG at
    2048 px before keeping them; the drain converts again as a guard
    for shares kept earlier.
-6. Wiring: triggers and the refused row.
-7. Simulator check sharing a Safari link; Mac share sheet check.
+6. Wiring triggers: one `ShareDrainCoordinator` per app binds the
+   drain to each usable client and drains on launch, on return to
+   the foreground and when a chat opens.
+7. The refused row: refused shares in one row at the top of each
+   app's root, Try again only where the refusal is retryable, and
+   a dismiss that drops the share.
+8. Simulator check sharing a Safari link; Mac share sheet check.

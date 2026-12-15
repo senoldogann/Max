@@ -22,6 +22,9 @@ struct IOSAppRoot: View {
     /// Problem reports while unpaired; the outbox behind it is the
     /// one the root view's center flushes after pairing.
     @State private var reportCenter = IOSReportCenter(defaults: .standard)
+    /// The app's one share drain (task 444), owned here so pairing
+    /// swaps never build a second one over the same inbox.
+    @State private var shareDrain = ShareDrainCoordinator()
 
     init(launch: IOSLaunch, push: PushRegistrar) {
         self.push = push
@@ -39,7 +42,8 @@ struct IOSAppRoot: View {
                     sessions: sessions,
                     onUnpaired: { unpaired() },
                     onWaitingForPairing: { resumePairing($0) },
-                    push: push
+                    push: push,
+                    shareDrain: shareDrain
                 )
             }
         }
@@ -92,6 +96,7 @@ struct IOSAppRoot: View {
         forgetChatHistory()
         sessions = .none
         reportCenter.connectionLost()
+        shareDrain.unbind()
         connection = .unpaired
     }
 
@@ -102,6 +107,7 @@ struct IOSAppRoot: View {
         pendingPairing = credentials
         sessions = .none
         reportCenter.connectionLost()
+        shareDrain.unbind()
         connection = .unpaired
     }
 

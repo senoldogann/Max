@@ -42,7 +42,12 @@ extension MacRootView {
             return
         }
         switch next {
-        case .ready(_, _, _, _, let client):
+        case .ready(let session, _, _, _, let client):
+            // Shares drain on every usable connection (task 444).
+            shareDrain.bind(client: client, currentChat: { [weak session] in
+                session?.openConversationID
+            })
+            Task { await shareDrain.drain() }
             activitySession = ActivitySession(client: client, limit: 50)
             feedSession = FeedSession(client: client, limit: 50)
             ideasSession = IdeasSession(client: client)
@@ -50,6 +55,7 @@ extension MacRootView {
             approvalsSession = ApprovalsSession(client: client)
             sideChatList = SideChatList(client: client)
         case .offline(let kept) where kept === previous:
+            shareDrain.unbind()
             guard connection.session === kept else { return }
             finishConnect(next)
             if kept.isConnected {
@@ -61,8 +67,10 @@ extension MacRootView {
             // maxd is only away: the list sessions are kept, so an open
             // editor sheet keeps the draft the owner typed while it
             // restarts (task 304). The next ready connect rebuilds them.
+            shareDrain.unbind()
             break
         case .starting, .needsUpdate, .unavailable:
+            shareDrain.unbind()
             dropSessions()
         }
         finishConnect(next)

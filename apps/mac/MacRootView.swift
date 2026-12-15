@@ -61,6 +61,11 @@ struct MacRootView: View {
     /// live viewer window. Internal, not private, because the detail
     /// columns pass it to the inspector.
     let liveViewerState: LiveViewerWindowState
+    /// The app's share drain (task 444): bound in
+    /// `MacRootView+Connection.swift`, drained on activation and
+    /// when a chat opens.
+    let shareDrain: ShareDrainCoordinator
+    @Environment(\.scenePhase) private var scenePhase
     @State private var seenLiveViewRequests = 0
     /// The inspector segment this window last showed, remembered per
     /// window (`docs/mac-design.md` step 4).
@@ -101,6 +106,28 @@ struct MacRootView: View {
             if let request = approvalNotifier.consumeRunOpenRequest() {
                 openSideChat(request.conversationID, runID: request.runID)
             }
+        }
+        // A share kept while away sends on activation; a
+        // current-chat share waits for a chat to open; a sent
+        // share refreshes the open chat and the chat list.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                // The active window owns the drain: rebind to its
+                // client and chat before draining.
+                if case .ready(let session, _, _, _, let client) = connection {
+                    shareDrain.bind(client: client, currentChat: { [weak session] in
+                        session?.openConversationID
+                    })
+                }
+                Task { await shareDrain.drain() }
+            }
+        }
+        .onChange(of: connection.session?.openConversationID) { _, id in
+            if id != nil { Task { await shareDrain.drain() } }
+        }
+        .onChange(of: shareDrain.sentRevision) { _, _ in
+            connection.session?.refreshOpenChat()
+            Task { await reloadSideChats() }
         }
         .onAppear(perform: updateRunNotifierVisibleChat)
         .onChange(of: visibleChatID) { _, _ in updateRunNotifierVisibleChat() }
@@ -324,6 +351,7 @@ struct MacRootView: View {
     /// the sheet and lose the draft the owner typed while maxd restarted
     /// (task 304). They are rebuilt on the new client when it returns.
     func switchToOffline(session: ChatSession) {
+        shareDrain.unbind()
         feedSession = nil
         ideasSession = nil
         sideChatList = nil
@@ -364,6 +392,7 @@ struct MacRootView: View {
         ownerErase: OwnerEraseSignal(),
         showInspector: .constant(false),
         liveViewRequestCount: 0,
-        liveViewerState: LiveViewerWindowState()
+        liveViewerState: LiveViewerWindowState(),
+        shareDrain: ShareDrainCoordinator(inbox: nil)
     )
 }

@@ -14,6 +14,7 @@ extension MacRootView {
         eraseGeneration += 1
         let erased = connection.session
         connection = .starting
+        shareDrain.unbind()
         dropSessions()
         chatSearchText = ""
         await erased?.forgetAfterOwnerErase()

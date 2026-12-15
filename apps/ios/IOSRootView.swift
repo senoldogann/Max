@@ -9,6 +9,10 @@ import SwiftUI
 struct IOSRootView: View {
     /// Push registration and notification taps, owned by the app delegate.
     let push: PushRegistrar
+    /// The app's share drain (task 444): bound in
+    /// `IOSRootView+Connection.swift`, drained on foreground and
+    /// when a chat opens.
+    let shareDrain: ShareDrainCoordinator
     @State var connection: IOSConnection
     /// Hands the app back to pairing once this iPhone is no longer paired.
     let onUnpaired: () -> Void
@@ -77,9 +81,11 @@ struct IOSRootView: View {
         sessions: IOSSessions,
         onUnpaired: @escaping () -> Void,
         onWaitingForPairing: @escaping (PairedCredentials) -> Void,
-        push: PushRegistrar
+        push: PushRegistrar,
+        shareDrain: ShareDrainCoordinator
     ) {
         self.push = push
+        self.shareDrain = shareDrain
         _connection = State(initialValue: connection)
         _currentToken = State(initialValue: connection.token)
         self.onUnpaired = onUnpaired
@@ -120,7 +126,21 @@ struct IOSRootView: View {
             if phase == .active {
                 retryTailnetOnForeground()
                 reloadFeed()
+                // A share kept while away sends now (task 444).
+                Task { await shareDrain.drain() }
             }
+        }
+        // A current-chat share waits for a chat to open; a sent
+        // share refreshes the open chat and the drawer list.
+        .onChange(of: chatSession?.openConversationID) { _, id in
+            if id != nil { Task { await shareDrain.drain() } }
+        }
+        .onChange(of: chatSession?.isConnected) { _, connected in
+            if connected == true { Task { await shareDrain.drain() } }
+        }
+        .onChange(of: shareDrain.sentRevision) { _, _ in
+            chatSession?.refreshOpenChat()
+            Task { await reloadDrawerIfOpen() }
         }
         .onAppear(perform: updatePushVisibleChat)
         .onChange(of: visibleChatID) { _, _ in updatePushVisibleChat() }
@@ -438,6 +458,7 @@ struct IOSRootView: View {
         sessions: .none,
         onUnpaired: {},
         onWaitingForPairing: { _ in },
-        push: PushRegistrar(defaults: .standard)
+        push: PushRegistrar(defaults: .standard),
+        shareDrain: ShareDrainCoordinator(inbox: nil)
     )
 }

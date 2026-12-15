@@ -50,6 +50,10 @@ struct MaxMacApp: App {
     /// The quick-ask shortcut, its panel and the question it keeps. Owned by
     /// the app so the shortcut works with no window open.
     @State private var quickAsk: QuickAskController
+    /// The app's one share drain (task 444), owned here so a second
+    /// main window never drains the same inbox at the same time;
+    /// the root binds it to its usable client.
+    @State private var shareDrain = ShareDrainCoordinator()
 
     init() {
         // The windows take the saved choice before the first one shows, so a
@@ -95,7 +99,8 @@ struct MaxMacApp: App {
                     ownerErase: ownerErase,
                     showInspector: $showInspector,
                     liveViewRequestCount: liveViewRequestCount,
-                    liveViewerState: liveViewerState
+                    liveViewerState: liveViewerState,
+                    shareDrain: shareDrain
                 )
             }
                 .modifier(OnboardingLauncher(session: onboardingSession))
