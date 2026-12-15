@@ -189,6 +189,19 @@ def test_moment_and_due_text_read_in_the_owner_zone() -> None:
     assert due_text(start, _ZONE) == "2026-12-17 15:00"
 
 
+def test_a_multi_day_all_day_event_names_its_first_and_last_day() -> None:
+    """Found by review-429: an all-day event over several days read as its
+    first day only. The end is exclusive midnight from a plan and the last
+    day's 23:59:59 from EventKit; both name the same last day."""
+    first = datetime(2026, 12, 17, tzinfo=_ZONE)
+    assert moment_text(first, first + timedelta(days=1), True, _ZONE) == "2026-12-17 all day"
+    assert moment_text(first, first + timedelta(days=3), True, _ZONE) == (
+        "2026-12-17 to 2026-12-19 all day"
+    )
+    last_second = datetime(2026, 12, 19, 23, 59, 59, tzinfo=_ZONE)
+    assert moment_text(first, last_second, True, _ZONE) == "2026-12-17 to 2026-12-19 all day"
+
+
 def test_access_outcome_names_granted_refused_and_unanswered() -> None:
     """Task 522 (audit D16): a prompt nobody answered is not a refusal."""
     assert access_outcome(True) == "granted"

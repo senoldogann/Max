@@ -172,6 +172,11 @@ def always_asks(tool: str, target: ToolTarget) -> bool:
         return True
     if asks_until_taint(tool):
         return True
+    if tool in CALENDAR_WRITES:
+        # A calendar write after the chat read untrusted text asks in every
+        # mode, Full Auto included (lead decision on review-429): the words
+        # asking for it may be someone else's. A Block still refuses it.
+        return target.tainted
     if tool == "shell_run":
         # osascript always asks, and so does every command in a tainted
         # conversation, safe ones included, Full Auto included (lead

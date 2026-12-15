@@ -5,11 +5,14 @@ reader and writer, so nothing touches EventKit.
 """
 
 import asyncio
+import time
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
 
+from maxd.agent.local_time import system_zone
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.calendar import MAX_RESULT_CHARS, CalendarTools
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
@@ -118,7 +121,11 @@ def _call(
     tool: str,
     arguments: JsonObject,
 ) -> ToolResult:
-    return asyncio.run(CalendarTools(gate, reader, writer).registry().call(_RUN, tool, arguments))
+    return asyncio.run(
+        CalendarTools(gate, reader, writer, lambda run: False)
+        .registry()
+        .call(_RUN, tool, arguments)
+    )
 
 
 def test_calendar_events_fences_the_result_and_passes_the_range() -> None:
@@ -203,8 +210,7 @@ def test_create_event_passes_the_resolved_plan_and_fences_what_was_saved() -> No
     [call] = gate.calls
     assert call[0] == "calendar_create_event"
     assert call[1].name == "Dentist"
-    zone = datetime.now().astimezone().tzinfo
-    assert zone is not None
+    zone = ZoneInfo(system_zone())
     assert call[1].when == moment_text(plan.start, plan.end, plan.all_day, zone)
     assert call[1].place == "Work"
 
@@ -236,8 +242,7 @@ def test_a_card_target_names_the_due_date_but_no_list_when_none_was_given() -> N
     )
     assert not result.is_error, result.text
     [call] = gate.calls
-    zone = datetime.now().astimezone().tzinfo
-    assert zone is not None
+    zone = ZoneInfo(system_zone())
     assert call[1].when == due_text(datetime(2026, 12, 18, 6, tzinfo=UTC), zone)
     assert call[1].place is None
 
@@ -291,3 +296,62 @@ def test_a_failed_write_is_a_typed_error(failure: Exception) -> None:
     )
     assert result.is_error
     assert str(failure) in result.text
+
+
+@pytest.fixture
+def berlin(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The process runs under TZ=Europe/Berlin, the C library's clock included."""
+    monkeypatch.setenv("TZ", "Europe/Berlin")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.mark.usefixtures("berlin")
+def test_an_event_across_a_daylight_saving_change_keeps_its_wall_clock() -> None:
+    """Found by review-429: times were read with the Mac's current UTC offset
+    instead of its named zone, so an event on the other side of a
+    daylight-saving change was written an hour off. Winter and summer are
+    both checked, so the test fails whichever side of the change it runs on;
+    the last event starts before the change and ends after it."""
+    writer = _Writer(None)
+    gate = _RecordingGate()
+    for start, end in (
+        ("2027-01-14T15:00", ""),
+        ("2027-07-14T15:00", ""),
+        ("2027-03-27T23:00", "2027-03-28T10:00"),
+    ):
+        arguments: JsonObject = {"title": "Dentist", "start": start, "end": end}
+        result = _call(_Reader((), ()), writer, gate, "calendar_create_event", arguments)
+        assert not result.is_error, result.text
+    winter, summer, across = writer.events
+    assert winter.start == datetime(2027, 1, 14, 14, tzinfo=UTC)
+    assert summer.start == datetime(2027, 7, 14, 13, tzinfo=UTC)
+    assert across.start == datetime(2027, 3, 27, 22, tzinfo=UTC)
+    assert across.end == datetime(2027, 3, 28, 8, tzinfo=UTC)
+    assert [call[1].when for call in gate.calls] == [
+        "2027-01-14 15:00-16:00",
+        "2027-07-14 15:00-16:00",
+        "2027-03-27 23:00 to 2027-03-28 10:00",
+    ]
+
+
+@pytest.mark.usefixtures("berlin")
+def test_a_reminder_due_after_a_daylight_saving_change_keeps_its_wall_clock() -> None:
+    """Found by review-429: a reminder's due time had the same current-offset
+    bug as an event's start."""
+    writer = _Writer(None)
+    for due in ("2027-01-14T09:00", "2027-07-14T09:00"):
+        result = _call(
+            _Reader((), ()),
+            writer,
+            _RecordingGate(),
+            "reminders_create",
+            {"title": "Call the clinic", "due": due},
+        )
+        assert not result.is_error, result.text
+    assert [plan.due for plan in writer.reminders] == [
+        datetime(2027, 1, 14, 8, tzinfo=UTC),
+        datetime(2027, 7, 14, 7, tzinfo=UTC),
+    ]

@@ -45,7 +45,8 @@ def title_args_from_json(raw: JsonValue) -> ApprovalTitleArgs:
     return ApprovalTitleArgs(
         site=arg("site", 254),
         app=arg("app", 160),
-        control=arg("control", 100),
+        # A calendar write names its item by its whole 200-character title (review-429).
+        control=arg("control", 200),
         goal=arg("goal", 100),
         file=arg("file", 40),
         entry=arg("entry", 100),

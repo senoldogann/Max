@@ -31,6 +31,7 @@ from maxd.approvals.types import (
     ApprovalTitleArgs,
     ApprovalTitleKey,
 )
+from maxd.calendar.logic import MAX_TEXT_CHARS
 from maxd.json_types import JsonObject
 from maxd.memory.diff import LineChange, LineCounts, change_counts
 
@@ -251,15 +252,18 @@ def _calendar_write(
     The headline names the item so the owner recognizes the request; the
     When row is built by the engine from the resolved instants, never from
     the model's words, and the calendar or list row appears only when the
-    owner named one (the default is the Mac's own).
+    owner named one (the default is the Mac's own). A Location row shows
+    where the event happens when one was given (review-429).
     """
     return ApprovalPresentation(
         "calendar_create_event" if event else "calendar_create_reminder",
-        ApprovalTitleArgs(control=clean_label(target.name, 100)),
+        # The whole title the tool accepts, never a cut one (review-429).
+        ApprovalTitleArgs(control=clean_label(target.name, MAX_TEXT_CHARS)),
         "calendar",
         _rows(
             _row("When", clean_label(target.when, 80)),
-            _row("Calendar" if event else "List", clean_label(target.place, 100)),
+            _row("Location", clean_label(target.location, MAX_TEXT_CHARS)),
+            _row("Calendar" if event else "List", clean_label(target.place, MAX_TEXT_CHARS)),
             _category(category),
         ),
     )

@@ -280,6 +280,13 @@ def moment_text(start: datetime, end: datetime, all_day: bool, zone: tzinfo) -> 
     local_start = start.astimezone(zone)
     local_end = end.astimezone(zone)
     if all_day:
+        # The end is exclusive (next midnight) or the last day's 23:59:59,
+        # so the days covered are the span rounded up. A multi-day event
+        # names its first and last day, never only its first (review-429).
+        days = max(1, -(-(local_end - local_start) // timedelta(days=1)))
+        last_day = local_start.date() + timedelta(days=days - 1)
+        if last_day > local_start.date():
+            return f"{local_start:%Y-%m-%d} to {last_day:%Y-%m-%d} all day"
         return f"{local_start:%Y-%m-%d} all day"
     if local_start.date() == local_end.date():
         return f"{local_start:%Y-%m-%d %H:%M}-{local_end:%H:%M}"

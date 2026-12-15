@@ -13,12 +13,15 @@ error naming the Settings pane, and a failed save as EventKit's own reason.
 
 import asyncio
 import re
-from datetime import datetime, tzinfo
+from collections.abc import Callable
+from datetime import datetime
 from secrets import token_hex
 from typing import Protocol, cast
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from maxd.agent.local_time import LocalTimeUnavailable, system_zone
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
@@ -49,8 +52,6 @@ MAX_RESULT_CHARS = 8_000
 #: How long one EventKit call (a permission prompt included) may take.
 #: A save can hang the same way a fetch can, so writes wait as long as reads.
 EVENTKIT_TIMEOUT_SECONDS = 90.0
-#: A card and a result both name the item, so both cut it to this many characters.
-CARD_TITLE_CHARS = 100
 
 
 class CalendarReader(Protocol):
@@ -104,21 +105,43 @@ def _fenced(body: str) -> str:
     return f"{opening}{safe}{closing}"
 
 
-def _local_zone() -> tzinfo | None:
-    """The Mac's own time zone; the owner's wall clock for every bare date."""
-    return datetime.now().astimezone().tzinfo
+def _local_zone() -> ZoneInfo | ToolResult:
+    """The Mac's named time zone, or the error saying it cannot be read.
+
+    A named zone, never today's UTC offset: a moment on the far side of a
+    daylight-saving change has a different offset, and reading it with
+    today's lands it an hour off (review-429).
+    """
+    try:
+        return ZoneInfo(system_zone())
+    except LocalTimeUnavailable as error:
+        return ToolResult(f"The Mac's time zone could not be read: {error}", True)
 
 
 class CalendarTools:
-    def __init__(self, gate: Gate, reader: CalendarReader, writer: CalendarWriter) -> None:
+    """The four calendar tools over one reader and writer.
+
+    ``tainted`` says whether a run's conversation has read untrusted text;
+    a write then asks in every mode, Full Auto included (lead decision on
+    review-429), like a shell command in a tainted chat.
+    """
+
+    def __init__(
+        self,
+        gate: Gate,
+        reader: CalendarReader,
+        writer: CalendarWriter,
+        tainted: Callable[[RunContext], bool],
+    ) -> None:
         self._gate = gate
         self._reader = reader
         self._writer = writer
+        self._tainted = tainted
 
     @classmethod
-    def on_this_mac(cls, gate: Gate) -> "CalendarTools":
+    def on_this_mac(cls, gate: Gate, tainted: Callable[[RunContext], bool]) -> "CalendarTools":
         eventkit = EventKitCalendar()
-        return cls(gate, eventkit, eventkit)
+        return cls(gate, eventkit, eventkit, tainted)
 
     def registry(self) -> ToolRegistry:
         events = ToolSpec(
@@ -170,8 +193,8 @@ class CalendarTools:
         except ValidationError:
             return ToolResult("Give calendar_events from and to, as ISO dates or datetimes.", True)
         zone = _local_zone()
-        if zone is None:  # pragma: no cover - astimezone always sets one
-            return ToolResult("The Mac's time zone could not be read.", True)
+        if isinstance(zone, ToolResult):
+            return zone
         try:
             start, end = parse_range(args.from_, args.to, zone)
         except ValueError as error:
@@ -203,11 +226,10 @@ class CalendarTools:
             return ToolResult(str(error), True)
         except TimeoutError:
             return ToolResult("Reading reminders timed out. Try again.", True)
-        now = datetime.now().astimezone()
-        zone = now.tzinfo
-        if zone is None:  # pragma: no cover - astimezone always sets one
-            return ToolResult("The Mac's time zone could not be read.", True)
-        return ToolResult(_fenced(format_reminders(found, now, zone)), False)
+        zone = _local_zone()
+        if isinstance(zone, ToolResult):
+            return zone
+        return ToolResult(_fenced(format_reminders(found, datetime.now(zone), zone)), False)
 
     async def create_event(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
@@ -219,8 +241,8 @@ class CalendarTools:
                 True,
             )
         zone = _local_zone()
-        if zone is None:  # pragma: no cover - astimezone always sets one
-            return ToolResult("The Mac's time zone could not be read.", True)
+        if isinstance(zone, ToolResult):
+            return zone
         try:
             plan = plan_event(
                 args.title, args.start, args.end, args.all_day, args.location, args.calendar, zone
@@ -233,6 +255,8 @@ class CalendarTools:
             name=plan.title,
             when=moment_text(plan.start, plan.end, plan.all_day, zone),
             place=plan.calendar or None,
+            location=plan.location,
+            tainted=self._tainted(run),
         )
         if refusal := await self._refusal(run, "calendar_create_event", target):
             return refusal
@@ -260,8 +284,8 @@ class CalendarTools:
                 "Give reminders_create a title, and a due date when there is one.", True
             )
         zone = _local_zone()
-        if zone is None:  # pragma: no cover - astimezone always sets one
-            return ToolResult("The Mac's time zone could not be read.", True)
+        if isinstance(zone, ToolResult):
+            return zone
         try:
             plan = plan_reminder(args.title, args.due, args.list, zone)
         except ValueError as error:
@@ -272,6 +296,7 @@ class CalendarTools:
             name=plan.title,
             when=due_text(plan.due, zone) if plan.due is not None else None,
             place=plan.list_name or None,
+            tainted=self._tainted(run),
         )
         if refusal := await self._refusal(run, "reminders_create", target):
             return refusal
@@ -287,7 +312,7 @@ class CalendarTools:
                 "the reminder may already be there.",
                 True,
             )
-        now = datetime.now().astimezone()
+        now = datetime.now(zone)
         return ToolResult(
             _fenced(f"Added to Reminders.\n{format_reminders((created.reminder,), now, zone)}"),
             False,

@@ -213,6 +213,7 @@ private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
     case "File": key = "File"
     case "Goal": key = "Goal"
     case "When": key = "When"
+    case "Location": key = "Location"
     case "Calendar": key = "Calendar"
     case "List": key = "List"
     case "Category": key = "Category"

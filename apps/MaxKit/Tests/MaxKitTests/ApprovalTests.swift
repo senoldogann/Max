@@ -432,9 +432,15 @@ final class ApprovalTests: XCTestCase {
         )
         XCTAssertEqual(approvalIconGlyph(.calendar), .calendar)
         let rows = approvalDetailRows(
-            [ApprovalDetail(label: "When", value: "2026-12-17 15:00-16:00")], locale: turkish
+            [
+                ApprovalDetail(label: "When", value: "2026-12-17 15:00-16:00"),
+                // Found by review-429: the card now shows where the event is.
+                ApprovalDetail(label: "Location", value: "Clinic"),
+            ],
+            locale: turkish
         )
         XCTAssertEqual(rows[0].label, "Zaman")
+        XCTAssertEqual(rows[1], ApprovalDetailRow(label: "Konum", value: "Clinic"))
     }
 
     func testDetailRowsMaskSensitiveValuesAndLocalizeLabels() {

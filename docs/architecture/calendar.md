@@ -21,7 +21,10 @@ Dates and times are ISO: `2026-12-17` reads as local midnight in the owner's zon
 `2026-12-17T15:00` as that wall time, the same rule as the read tools, so "Thursday at 3" arrives as
 `2026-12-17T15:00`. `end` is optional because the owner's words rarely carry one: a timed event
 without an end lasts one hour, an all-day one covers its day. An event may not last over the same
-366 days the read tools cap a window at.
+366 days the read tools cap a window at. "The owner's zone" is the Mac's named IANA zone
+(`TZ`, else `/etc/localtime`), never today's UTC offset: a moment on the other side of a
+daylight-saving change has a different offset, and reading it with today's lands it an hour off
+(review-429).
 
 A calendar or list name is optional, matched case-insensitively against the owner's own names; with
 no name the Mac's default calendar or list for new items is used. A name that matches nothing
@@ -47,6 +50,10 @@ and docs/permissions.md):
 - The effects follow the existing rules without a special case: Inherit asks under Ask Risky and
   allows under Full Auto, an explicit Ask asks in every mode, a Block refuses without a card, and
   an unreadable policy fails closed.
+- After a chat has read untrusted text (tainted), a write asks in every mode, Full Auto included,
+  and a Block still refuses it (lead decision on review-429): the words asking for the event may be
+  someone else's. Until conversation taint (task 319) lands every chat counts as tainted, as for the
+  shell, so a write asks in every mode today.
 
 Reads stay uncategorised, exactly as today: `calendar_events` and `reminders_list` are owner data
 Max already shows, and a Block on System settings does not take them away.
@@ -63,12 +70,14 @@ system settings?") would misdescribe the action:
 
 - Event: **"Allow Max to add “Dentist” to your calendar?"** /
   "Max, takvimine “Dentist” etkinliğini eklesin mi?" with rows When (`2026-12-17 15:00-16:00`,
-  or `2026-12-17 all day`) and Calendar (the name asked for), and the category row.
+  `2026-12-17 all day`, or `2026-12-17 to 2026-12-19 all day` for a multi-day all-day event),
+  Location (when one was given), Calendar (the name asked for), and the category row.
 - Reminder: **"Allow Max to add “Buy milk” to your reminders?"** /
   "Max, anımsatıcılarına “Buy milk” eklesin mi?" with a When row when a due date
   was given and a List row when a list was named.
 
-Only values reach the card: the event title is cleaned and cut to 100 characters, and the When
+Only values reach the card: the title is cleaned and shown whole, up to the 200 characters the tool
+accepts, and the When
 string is built by the engine from the resolved instants, never from the model's words. An older
 app that does not know the kind yet reads it as the generic category question, with the same rows
 and the same Deny, so nothing breaks before the app catches up. `icon` and `title_key` are open

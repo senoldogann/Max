@@ -101,7 +101,9 @@ def tool_registry(
         )
         .combined(memory_tools.registry())
         .combined(RecallTools(settings.database_path, gate).registry())
-        .combined(CalendarTools.on_this_mac(gate).registry())
+        # Calendar writes ask in a tainted chat (review-429); until taint
+        # (task 319) lands every chat counts as tainted, like the shell's.
+        .combined(CalendarTools.on_this_mac(gate, tainted=lambda run: True).registry())
         .combined(MessagesTools.on_this_mac(gate, BrowserPageHost(browser)).registry())
         .combined(WebSearchTools.on_this_mac(gate).registry())
         .combined((shell_tools or shell_tools_on_this_mac(settings, gate)).registry())
