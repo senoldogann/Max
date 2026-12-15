@@ -272,7 +272,7 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   writes and unbuilt lines are counted apart (`failed_writes`, `unbuilt_lines`, their sum `failures`) so a
   manifest reader can tell a broken file from a line that was never built.
 - **Store:** one SQLite file (conversations, messages, run events, activity, approvals, goals, schedules, devices).
-  Migrations: a closed numbered list of 37, then one module per migration named by its UTC creation time
+  Migrations: a closed numbered list of 38, then one module per migration named by its UTC creation time
   (`m<YYYYMMDDHHMMSS>_<slug>`), run in id order; the `keyed_migrations` table records each applied id, so one
   that lands late still runs once. `PRAGMA user_version` counts applied migrations, and `maxd --schema-version`
   prints how many this build knows (task 650). No ORM. A chat or scheduled run records `prompt_version`, the

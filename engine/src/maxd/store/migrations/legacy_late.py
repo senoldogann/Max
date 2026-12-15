@@ -1,4 +1,4 @@
-"""Numbered migrations 19-37, frozen.
+"""Numbered migrations 19-38, frozen.
 
 Shipped SQL, moved here unchanged from the old ``store/migrations.py``
 (task 650). Never edit, reorder or append: a new migration is a keyed

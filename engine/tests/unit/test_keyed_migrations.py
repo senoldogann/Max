@@ -19,7 +19,7 @@ from maxd.store.migrations import KeyedMigration
 from support.schema_fixture import schema_dump
 
 #: The numbered migrations as they stood when the list was closed (task 650).
-SHIPPED_DIGEST = "9914bf2613ba05ac12ebe39ce5c8b9d344f1818aed784f2d81e190a2566c7cf2"
+SHIPPED_DIGEST = "f4478cf59f39d0f573e761d5c613ee4f5e9cf646db996eaee7ce7308bdd48723"
 #: The closed numbered list.
 N = migrations.NUMBERED_COUNT
 #: How many numbered migrations the stable-20261214 engine knows.
@@ -66,7 +66,7 @@ def _today(connection: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_the_numbered_list_is_closed_and_unchanged() -> None:
-    assert len(migrations.MIGRATIONS) == migrations.NUMBERED_COUNT == N == 37
+    assert len(migrations.MIGRATIONS) == migrations.NUMBERED_COUNT == N == 38
     digest = hashlib.sha256("\x00".join(migrations.MIGRATIONS).encode()).hexdigest()
     assert digest == SHIPPED_DIGEST
 

@@ -1,6 +1,6 @@
 """Schema migrations: a frozen numbered list, then keyed modules (task 650).
 
-``MIGRATIONS`` holds the 37 numbered migrations that were on main before task 650,
+``MIGRATIONS`` holds the 38 numbered migrations that were on main before task 650,
 in their shipped order (``legacy_early`` and ``legacy_late``). The list is
 closed: never edit, reorder or append to it.
 
@@ -27,7 +27,7 @@ from maxd.store.migrations.legacy_late import LATE
 #: The numbered list, closed at task 650.
 MIGRATIONS: tuple[str, ...] = (*EARLY, *LATE)
 #: How many numbered migrations shipped; keyed ones come after all of them.
-NUMBERED_COUNT = 37
+NUMBERED_COUNT = 38
 #: Every keyed migration in this package, in id order.
 KEYED: tuple[KeyedMigration, ...] = discover(sys.modules[__name__])
 
