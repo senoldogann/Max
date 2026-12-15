@@ -13,6 +13,7 @@ from maxd.browser.driver.types import RawSnapshot
 from maxd.browser.snapshot import (
     VIEW_BUDGET_CHARS,
     VIEWPORT_MARGIN_PX,
+    Box,
     SnapshotLine,
     ViewDiff,
     diff_views,
@@ -29,6 +30,7 @@ from maxd.browser.snapshot import (
     render_lines,
     viewport_filter,
 )
+from maxd.browser.snapshot.links import Viewport, page_links
 
 _MAX_TITLE_CHARS = 300
 
@@ -76,8 +78,9 @@ def _compose(lines: tuple[SnapshotLine, ...], width: int, height: int) -> str:
     return "\n".join(part for part in parts if part)
 
 
-_SCROLL_NOTE = "scroll, then look again"
+_SCROLL_NOTE = "scroll with browser_act; its result shows what comes into view"
 _NARROWER_NOTE = "search with narrower text"
+_LINKS_NOTE = "search the links with browser_find"
 
 
 def _fit(body: str, available: int, cut_note: str) -> str:
@@ -214,5 +217,43 @@ def render_find(snapshot: RawSnapshot, needle: str, nonce: str) -> RenderedFind:
         line.split(maxsplit=1)[0]
         for line in text.splitlines()
         if " -> " in line and line.split(maxsplit=1)[0] in link_refs
+    ]
+    return RenderedFind(text=text, refs=tuple(dict.fromkeys(shown)))
+
+
+def render_links(snapshot: RawSnapshot, limit: int, nonce: str) -> RenderedFind:
+    """Every web link of the whole page as ``ref  text -> URL``, marked when outside
+    the viewport; links the hiding rules catch are counted, not listed (see
+    ``snapshot.links``).
+    Fenced as untrusted and fitted to the view's budget; only the refs that
+    survived the fit are returned as shown."""
+    viewport = Viewport(
+        snapshot.viewport_width,
+        snapshot.viewport_height,
+        snapshot.scroll_x,
+        snapshot.scroll_y,
+        None
+        if snapshot.unreachable_links is None
+        else tuple(Box(*box) for box in snapshot.unreachable_links),
+    )
+    found = page_links(parse_snapshot(snapshot.text), snapshot.url, viewport, limit)
+    if not found.links:
+        body = "# no visible web links on this page"
+    else:
+        more = f", the first {len(found.links)}" if found.total > len(found.links) else ""
+        header = f"# {found.total} links{more}; [off view] means scroll to see it first"
+        rows = [
+            f"{link.ref}  {link.label} -> {link.url}{'' if link.in_view else ' [off view]'}"
+            for link in found.links
+        ]
+        body = "\n".join([header, *rows])
+    if found.hidden:
+        body += f"\n# {found.hidden} hidden links left out"
+    text = _fenced(snapshot.url, body, nonce, _LINKS_NOTE)
+    listed = {link.ref for link in found.links}
+    shown = [
+        line.split(maxsplit=1)[0]
+        for line in text.splitlines()
+        if " -> " in line and line.split(maxsplit=1)[0] in listed
     ]
     return RenderedFind(text=text, refs=tuple(dict.fromkeys(shown)))

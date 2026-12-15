@@ -26,6 +26,9 @@ class RunPages[P]:
         self._background: dict[str, list[P]] = {}
         self._generations: dict[str, int] = {}
         self._order: list[str] = []
+        # Each run's tabs in the order they opened: a tab's number is its
+        # place here plus one, stable while the run lives (task 615).
+        self._numbered: dict[str, list[P]] = {}
 
     def get(self, run_id: str) -> P | None:
         """The run's current tab, or ``None`` when it has none that still lives."""
@@ -47,6 +50,7 @@ class RunPages[P]:
         if run_id in self._pages:
             self._bump(run_id)
         self._pages[run_id] = [page]
+        self._numbered[run_id] = [page]
         self.touch(run_id)
 
     def adopt(self, run_id: str, page: P) -> None:
@@ -56,12 +60,61 @@ class RunPages[P]:
             self.record(run_id, page)
             return
         stack.append(page)
+        self._number(run_id, page)
         self._bump(run_id)
         self.touch(run_id)
 
     def keep(self, run_id: str, page: P) -> None:
         """Hold a tab a page opened by itself until the run ends, without acting on it."""
         self._background.setdefault(run_id, []).append(page)
+        self._number(run_id, page)
+
+    def _number(self, run_id: str, page: P) -> None:
+        numbered = self._numbered.setdefault(run_id, [])
+        if all(item is not page for item in numbered):
+            numbered.append(page)
+
+    def tabs(self, run_id: str) -> tuple[tuple[int, P], ...]:
+        """The run's open tabs with their numbers, in the order they opened."""
+        return tuple(
+            (number, page)
+            for number, page in enumerate(self._numbered.get(run_id, ()), start=1)
+            if self.owns(run_id, page) and not self._is_closed(page)
+        )
+
+    def select(self, run_id: str, page: P) -> bool:
+        """Make one of the run's own tabs its current tab; another run's never.
+
+        A change of the current tab is a new generation; selecting the
+        current tab again changes nothing.
+        """
+        stack = self._pages.get(run_id)
+        if stack is None or not self.owns(run_id, page):
+            return False
+        if stack and stack[-1] is page:
+            return True
+        self._remove(run_id, page)
+        stack.append(page)
+        self._bump(run_id)
+        self.touch(run_id)
+        return True
+
+    def drop(self, run_id: str, page: P) -> bool:
+        """Forget one of the run's tabs for the caller to close; closing the
+        current tab makes the one under it current, a new generation."""
+        stack = self._pages.get(run_id)
+        if stack is None or not self.owns(run_id, page):
+            return False
+        current = stack[-1] if stack else None
+        self._remove(run_id, page)
+        if current is page:
+            self._bump(run_id)
+        return True
+
+    def _remove(self, run_id: str, page: P) -> None:
+        for pages in (self._pages.get(run_id), self._background.get(run_id)):
+            if pages is not None:
+                pages[:] = [item for item in pages if item is not page]
 
     def fall_back(self, run_id: str) -> P | None:
         """Drop closed tabs from the top; the live tab under them becomes current.
@@ -92,6 +145,7 @@ class RunPages[P]:
         """Forget the run's pages and return them so the caller can close them."""
         stack = self._pages.pop(run_id, [])
         background = self._background.pop(run_id, [])
+        self._numbered.pop(run_id, None)
         with suppress(ValueError):
             self._order.remove(run_id)
         if stack:
@@ -127,6 +181,7 @@ class RunPages[P]:
             self._bump(run_id)
         self._pages.clear()
         self._background.clear()
+        self._numbered.clear()
         self._order.clear()
         return (*pages, *background)
 

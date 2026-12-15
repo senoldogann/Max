@@ -24,25 +24,29 @@ import os
 @MainActor
 @Observable
 final class PairingNotifier {
-    /// The device on screen, the queue behind it and every id taken in.
+    /// The device on screen, queued requests, and unexpired seen requests.
     private(set) var prompt: PairingPromptState = .empty
     /// What the owner should know about requests that ended without their
     /// answer, or answers that may not have reached maxd, oldest first.
     private(set) var notices: [PairingNotice] = []
     /// The device whose answer is on its way to maxd; the buttons wait.
-    private(set) var decidingID: Int?
+    private(set) var deciding: PairingRequestIdentity?
+    private(set) var identityEpoch = UUID()
 
     private var client: MaxClient?
+    private var promptClient: MaxClient?
     private var pollTask: Task<Void, Never>?
     private var failedPolls = 0
+    private var nextRead = 0
+    private var appliedRead = 0
     private var panel: PairingPromptPanel?
     private var shownContent: PairingPanelContent?
     /// Devices with a banner still in Notification Center, taken down once
     /// they are no longer waiting.
-    private var bannerIDs: Set<Int> = []
+    private var banners: [PairingRequestIdentity: String] = [:]
     /// Devices whose answer failed in a way that may still have reached
     /// maxd, such as a timeout.
-    private var unconfirmedIDs: Set<Int> = []
+    private var unconfirmed: Set<PairingRequestIdentity> = []
     private let logger = Logger(subsystem: "dev.senoldogan.max", category: "PairingNotifier")
 
     /// Starts polling, once. Later calls are no-ops.
@@ -57,38 +61,93 @@ final class PairingNotifier {
         }
     }
 
-    /// Sends the owner's answer for device `id`, only while that device is
-    /// the one on screen: a click handled after the screen moved on is
-    /// dropped instead of answering a device the owner did not see. Success
-    /// or a 404 (maxd no longer waits for it) settles that device only, so a
-    /// poll that moved on while the answer was in flight keeps its place.
-    /// Any other failure keeps the question with the reason, because the
-    /// device may still be pending and can be answered again.
-    func decide(id: Int, allow: Bool) async {
-        guard decidingID == nil, let device = pairingAnswerTarget(prompt, id: id) else { return }
-        decidingID = device.id
-        defer { decidingID = nil }
-        guard let client = connectedClient() else {
-            let reason = String(localized: "Couldn’t connect to Max.")
-            replaceNotices(for: [device.id], with: unsentNotice(device, reason: reason))
-            unconfirmedIDs.insert(device.id)
-            refreshPanel()
+    /// Recheck that the displayed request still belongs to the same local
+    /// identity before answering. A replacement needs its own owner click.
+    func decide(device: PendingDevice, epoch: UUID, allow: Bool) async {
+        let request = device.requestIdentity
+        guard deciding == nil, epoch == identityEpoch, let boundClient = promptClient else { return }
+        guard let current = pairingAnswerTarget(prompt, request: request) else {
+            if !prompt.queue.contains(where: { $0.requestIdentity == request }) {
+                reportGone([device])
+                refreshPanel()
+            }
+            return
+        }
+        guard current == device else { return }
+        deciding = request
+        defer { if epoch == identityEpoch { deciding = nil } }
+        let client: MaxClient
+        do {
+            guard let current = try await validateAnswer(device, epoch: epoch, client: boundClient)
+            else { return }
+            client = current
+        } catch {
+            reportUnsentAnswer(device, epoch: epoch, error: error, possiblySent: false)
             return
         }
         do {
             try await client.decidePairing(id: device.id, allow: allow)
-            notices.removeAll { $0.deviceIDs.contains(device.id) }
-            unconfirmedIDs.remove(device.id)
-            prompt = settlePairingPrompt(prompt, id: device.id)
+            guard epoch == identityEpoch else { return }
+            notices.removeAll { $0.requests.contains(request) }
+            unconfirmed.remove(request)
+            prompt = settlePairingPrompt(prompt, request: request)
         } catch where isPairingNoLongerPending(error) {
-            replaceNotices(for: [device.id], with: lapsedNotice([device]))
-            unconfirmedIDs.remove(device.id)
-            prompt = settlePairingPrompt(prompt, id: device.id)
+            guard epoch == identityEpoch else { return }
+            replaceNotices(for: [request], with: lapsedNotice([device]))
+            unconfirmed.remove(request)
+            prompt = settlePairingPrompt(prompt, request: request)
         } catch {
-            logger.warning("pairing decision failed: \(error.localizedDescription, privacy: .public)")
-            replaceNotices(for: [device.id], with: unsentNotice(device, reason: error.localizedDescription))
-            unconfirmedIDs.insert(device.id)
+            reportUnsentAnswer(device, epoch: epoch, error: error, possiblySent: true)
+            return
         }
+        refreshPanel()
+    }
+
+    private func validateAnswer(
+        _ device: PendingDevice, epoch: UUID, client: MaxClient
+    ) async throws -> MaxClient? {
+        guard let refreshed = connectedClient(refresh: true) else {
+            throw URLError(.cannotConnectToHost)
+        }
+        guard refreshed.usesSameDevice(as: client), epoch == identityEpoch else { return nil }
+        nextRead += 1
+        let read = nextRead
+        let pending = try await client.pendingPairings()
+        let fresh = read >= appliedRead
+        let sameIdentity = epoch == identityEpoch
+        let outcome = pairingAnswerAfterRead(
+            displayed: device, current: pairingAnswerTarget(prompt, request: device.requestIdentity),
+            pending: pending, fresh: fresh, sameIdentity: sameIdentity, now: .now
+        )
+        guard sameIdentity else { return nil }
+        if fresh {
+            appliedRead = read
+            applyPoll(pending)
+        }
+        switch outcome {
+        case .drop:
+            return nil
+        case .lapsed:
+            reportGone([device])
+            prompt = settlePairingPrompt(prompt, request: device.requestIdentity)
+            refreshPanel()
+            return nil
+        case .send:
+            break
+        }
+        guard let current = connectedClient(refresh: true) else {
+            throw URLError(.cannotConnectToHost)
+        }
+        return current.usesSameDevice(as: client) && epoch == identityEpoch ? client : nil
+    }
+
+    private func reportUnsentAnswer(
+        _ device: PendingDevice, epoch: UUID, error: Error, possiblySent: Bool
+    ) {
+        guard epoch == identityEpoch else { return }
+        let request = device.requestIdentity
+        replaceNotices(for: [request], with: unsentNotice(device, reason: ownerFacingErrorText(for: error)))
+        if possiblySent { unconfirmed.insert(request) }
         refreshPanel()
     }
 
@@ -106,14 +165,17 @@ final class PairingNotifier {
     /// rereads maxd's token.
     private func pollOnce() async {
         guard let client = connectedClient() else { return }
+        let epoch = identityEpoch
+        nextRead += 1
+        let read = nextRead
         do {
             let pending = try await client.pendingPairings()
+            guard epoch == identityEpoch, read >= appliedRead else { return }
+            appliedRead = read
             failedPolls = 0
-            let update = applyPendingPairings(prompt, pending: pending)
-            prompt = update.state
-            reportGone(update.lapsed.filter { $0.id != decidingID })
-            refreshPanel()
+            applyPoll(pending)
         } catch {
+            guard epoch == identityEpoch, read >= appliedRead else { return }
             logger.warning("pairing poll failed: \(error.localizedDescription, privacy: .public)")
             failedPolls += 1
             if failedPolls >= 3 {
@@ -123,37 +185,62 @@ final class PairingNotifier {
         }
     }
 
-    /// The client, made from maxd's current token file when there is none.
-    private func connectedClient() -> MaxClient? {
-        if let client { return client }
+    private func applyPoll(_ pending: [PendingDevice]) {
+        let update = applyPendingPairings(prompt, pending: pending)
+        prompt = update.state
+        reportGone(update.lapsed.filter { $0.requestIdentity != deciding })
+        refreshPanel()
+    }
+
+    /// Keep a prompt on transient failures, but never carry it across a
+    /// confirmed change of the local device token.
+    private func connectedClient(refresh: Bool = false) -> MaxClient? {
+        if !refresh, let client { return client }
         do {
-            let connected = try MacConnection.localClient()
-            client = connected
-            return connected
+            let candidate = try MacConnection.localClient()
+            if let bound = promptClient, candidate.usesSameDevice(as: bound) {
+                client = bound
+                return bound
+            }
+            promptClient = candidate
+            client = candidate
+            resetPrompt()
+            return candidate
         } catch {
             logger.warning("pairing could not read maxd's token: \(error.localizedDescription, privacy: .public)")
             return nil
         }
     }
 
+    private func resetPrompt() {
+        identityEpoch = UUID()
+        prompt = .empty
+        deciding = nil
+        unconfirmed = []
+        failedPolls = 0
+        refreshPanel()
+    }
+
     /// Notices for devices maxd stopped waiting for without this Mac's answer
     /// being confirmed.
     private func reportGone(_ gone: [PendingDevice]) {
         guard !gone.isEmpty else { return }
-        let unconfirmed = gone.filter { unconfirmedIDs.contains($0.id) }
-        let lapsed = gone.filter { !unconfirmedIDs.contains($0.id) }
-        unconfirmedIDs.subtract(gone.map(\.id))
-        for device in unconfirmed {
-            replaceNotices(for: [device.id], with: uncertainNotice(device))
+        let uncertain = gone.filter { unconfirmed.contains($0.requestIdentity) }
+        let lapsed = gone.filter { !unconfirmed.contains($0.requestIdentity) }
+        unconfirmed.subtract(gone.map(\.requestIdentity))
+        for device in uncertain {
+            replaceNotices(for: [device.requestIdentity], with: uncertainNotice(device))
         }
-        if !lapsed.isEmpty {
-            notices.append(lapsedNotice(lapsed))
+        let alreadyReported = Set(notices.filter { $0.kind != .unsent }.flatMap(\.requests))
+        let newLapses = lapsed.filter { !alreadyReported.contains($0.requestIdentity) }
+        if !newLapses.isEmpty {
+            replaceNotices(for: Set(newLapses.map(\.requestIdentity)), with: lapsedNotice(newLapses))
         }
     }
 
     /// Drops earlier notices about these devices and adds `notice`.
-    private func replaceNotices(for ids: Set<Int>, with notice: PairingNotice) {
-        notices.removeAll { !$0.deviceIDs.isDisjoint(with: ids) }
+    private func replaceNotices(for ids: Set<PairingRequestIdentity>, with notice: PairingNotice) {
+        notices.removeAll { !$0.requests.isDisjoint(with: ids) }
         notices.append(notice)
     }
 
@@ -168,51 +255,55 @@ final class PairingNotifier {
             shownContent = nil
             return
         }
-        let content = PairingPanelContent(askingID: prompt.asking?.id, noticeIDs: notices.map(\.id))
+        let content = PairingPanelContent(askingRequest: prompt.asking?.requestIdentity, noticeIDs: notices.map(\.id))
         // Shown again while hidden too: hiding Max hides the panel, and a
         // question must not wait unseen until it lapses.
         guard content != shownContent || panel?.isVisible != true else { return }
-        let isNewQuestion = content.askingID != nil && content.askingID != shownContent?.askingID
+        let isNewQuestion = content.askingRequest != nil && content.askingRequest != shownContent?.askingRequest
         shownContent = content
         let panel = self.panel ?? PairingPromptPanel(notifier: self)
         self.panel = panel
         panel.present()
         if isNewQuestion, let device = prompt.asking, !NSApp.isActive {
-            Task { await notifyAsking(device) }
+            let epoch = identityEpoch
+            Task { await notifyAsking(device, epoch: epoch) }
         }
     }
 
     /// Takes down banners for devices that are no longer waiting, answered
     /// here or ended in maxd.
     private func withdrawSettledBanners() {
-        let waiting = Set(([prompt.asking].compactMap { $0 } + prompt.queue).map(\.id))
-        let settled = bannerIDs.subtracting(waiting)
-        guard !settled.isEmpty else { return }
-        bannerIDs.subtract(settled)
-        UNUserNotificationCenter.current()
-            .removeDeliveredNotifications(withIdentifiers: settled.map(pairingBannerID))
+        let waiting = Set(([prompt.asking].compactMap { $0 } + prompt.queue).map(\.requestIdentity))
+        let settled = banners.keys.filter { !waiting.contains($0) }
+        let identifiers = settled.compactMap { banners.removeValue(forKey: $0) }
+        guard !identifiers.isEmpty else { return }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: identifiers)
     }
 
     /// A banner for a device asking while Max is in the background. Clicking
     /// it brings Max forward, where the panel already waits.
-    private func notifyAsking(_ device: PendingDevice) async {
+    private func notifyAsking(_ device: PendingDevice, epoch: UUID) async {
         let center = UNUserNotificationCenter.current()
         let settings = await center.notificationSettings()
         if settings.authorizationStatus == .notDetermined {
             _ = try? await center.requestAuthorization(options: [.alert, .sound])
         }
+        guard epoch == identityEpoch, prompt.asking?.requestIdentity == device.requestIdentity else { return }
         let content = UNMutableNotificationContent()
         content.title = String(format: String(localized: "Pair “%@”?"), device.name)
         content.body = String(localized: "Answer in Max on this Mac.")
         content.sound = .default
         content.categoryIdentifier = PairingNotice.notificationCategory
         let request = UNNotificationRequest(
-            identifier: pairingBannerID(device.id), content: content, trigger: nil
+            identifier: "pairing-\(UUID())", content: content, trigger: nil
         )
         do {
             try await center.add(request)
-            bannerIDs.insert(device.id)
-            withdrawSettledBanners()
+            guard epoch == identityEpoch, prompt.asking?.requestIdentity == device.requestIdentity else {
+                center.removeDeliveredNotifications(withIdentifiers: [request.identifier])
+                return
+            }
+            banners[device.requestIdentity] = request.identifier
         } catch {
             logger.warning("pairing notification failed: \(error.localizedDescription, privacy: .public)")
         }
@@ -226,21 +317,24 @@ struct PairingNotice: Identifiable, Equatable {
     /// delegate leaves them alone.
     static let notificationCategory = "pairing-asking"
 
+    enum Kind: Equatable { case lapsed, unsent, uncertain }
     let id = UUID()
-    let deviceIDs: Set<Int>
+    let kind: Kind
+    let requests: Set<PairingRequestIdentity>
     let text: String
 }
 
 /// What the panel shows, to tell a real change from a repeated poll.
 private struct PairingPanelContent: Equatable {
-    let askingID: Int?
+    let askingRequest: PairingRequestIdentity?
     let noticeIDs: [UUID]
 }
 
 /// The notice for an answer that may not have reached maxd.
 private func unsentNotice(_ device: PendingDevice, reason: String) -> PairingNotice {
     PairingNotice(
-        deviceIDs: [device.id],
+        kind: .unsent,
+        requests: [device.requestIdentity],
         text: String(
             format: String(localized: "Your answer for “%@” may not have reached Max: %@"),
             device.name, reason
@@ -252,7 +346,8 @@ private func unsentNotice(_ device: PendingDevice, reason: String) -> PairingNot
 /// may or may not have arrived.
 private func uncertainNotice(_ device: PendingDevice) -> PairingNotice {
     PairingNotice(
-        deviceIDs: [device.id],
+        kind: .uncertain,
+        requests: [device.requestIdentity],
         text: String(
             format: String(
                 localized: "Max no longer waits for “%@”. Check Devices in Settings to see whether it was paired."
@@ -267,7 +362,8 @@ private func uncertainNotice(_ device: PendingDevice) -> PairingNotice {
 private func lapsedNotice(_ devices: [PendingDevice]) -> PairingNotice {
     let names = devices.map { "“\($0.name)”" }.formatted(.list(type: .and))
     return PairingNotice(
-        deviceIDs: Set(devices.map(\.id)),
+        kind: .lapsed,
+        requests: Set(devices.map(\.requestIdentity)),
         text: String(
             format: String(
                 localized: "The pairing request from %@ ended before it was answered. Pair again from Settings."
@@ -275,9 +371,4 @@ private func lapsedNotice(_ devices: [PendingDevice]) -> PairingNotice {
             names
         )
     )
-}
-
-/// The notification id of the banner for one pending device.
-private func pairingBannerID(_ deviceID: Int) -> String {
-    "pairing-\(deviceID)"
 }

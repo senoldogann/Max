@@ -62,16 +62,23 @@ def run_end_line(
     return run_finalized(run_id, event, _duration_between(created_at, finished_at))
 
 
-def _duration_between(created_at: str, finished_at: str) -> float:
+def _duration_between(created_at: object, finished_at: object) -> float:
     """The two ISO timestamps as milliseconds.
 
-    Raises ``ValueError`` for a timestamp that does not parse, and for a pair
-    of which only one carries a UTC offset: those two cannot be subtracted.
+    Raises ``ValueError`` for a timestamp that is not text (a row damaged
+    into a BLOB reads back as bytes), one that does not parse, a pair of
+    which only one carries a UTC offset, and a pair whose end is before
+    its start: none of those gives a duration anyone measured, and the
+    file never carries one nobody did.
     """
+    if not isinstance(created_at, str) or not isinstance(finished_at, str):
+        raise ValueError(f"A run row time is not text: {created_at!r} to {finished_at!r}.")
     started = datetime.fromisoformat(created_at)
     ended = datetime.fromisoformat(finished_at)
     if (started.tzinfo is None) != (ended.tzinfo is None):
         raise ValueError(f"Only one of {created_at!r} and {finished_at!r} carries a UTC offset.")
+    if ended < started:
+        raise ValueError(f"The run ended at {finished_at!r}, before it started at {created_at!r}.")
     return round((ended - started).total_seconds() * 1000, 3)
 
 

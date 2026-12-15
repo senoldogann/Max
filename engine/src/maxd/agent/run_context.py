@@ -1,8 +1,10 @@
 """Authorization data fixed when a run starts."""
 
+import asyncio
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from threading import Lock
+from urllib.parse import urlsplit
 
 from maxd.agent.progress import (
     HistoryEntry,
@@ -14,7 +16,8 @@ from maxd.agent.progress import (
 )
 from maxd.rich_items import MessageItem
 from maxd.schedules.models import ApprovalMode
-from maxd.tool_steps import ToolStepEvent
+from maxd.step_refused import RefusalKey, StepRefused
+from maxd.tool_steps import ToolStepEvent, step_call_id
 from maxd.vault.redaction import redact_text
 
 #: How many finished calls the progress watchdog remembers. Every pattern
@@ -38,7 +41,9 @@ class RunActivity:
     filled value in memory for redaction — it does not "drop it" — so every
     model-bound string for the rest of the run has the value stripped out
     of it. The values never leave this object except into the page they
-    were filled in.
+    were filled in. The hosts those fills landed on join them
+    (task 359): a screenshot on a filled host is refused for the rest of
+    the run, because the page may show the filled value.
     """
 
     presented: list[MessageItem] = field(default_factory=list)
@@ -50,6 +55,31 @@ class RunActivity:
     step_sink: Callable[[ToolStepEvent], None] | None = field(
         default=None, compare=False, repr=False
     )
+    #: Where a ``step_refused`` event is persisted for a refusal dispatch makes
+    #: before any tool handler runs (a sub-agent's call, task 547); the registry
+    #: wrapper records the handlers' own refusals (task 387).
+    refusal_sink: Callable[[StepRefused], None] | None = field(
+        default=None, compare=False, repr=False
+    )
+    _refusal_keys: set[RefusalKey] = field(default_factory=set[RefusalKey], repr=False)
+    #: Whether the run may start the provider's sub-agents (task 547), set when its tool
+    #: lease is minted. Such a run refuses a call without a provider id, since only that
+    #: id tells a worker's call from the main agent's (found in review 529 r4, M1).
+    sub_agents: bool = False
+    #: The agent (index, depth, subagent_type) that made each provider call,
+    #: by the provider's call id (task 547). The run's stream fills it as
+    #: tool calls arrive; a step a call records reads its agent from here,
+    #: and a sub-agent's type decides what Max lets it call (review 529 r2).
+    _call_agents: dict[str, tuple[int, int, str | None]] = field(
+        default_factory=dict[str, tuple[int, int, str | None]]
+    )
+    #: Calls waiting for the stream to name their agent, each woken on its
+    #: own loop when a call is named or the stream ends (review 529 r3).
+    _call_waiters: list[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = field(
+        default_factory=list[tuple[asyncio.AbstractEventLoop, asyncio.Event]]
+    )
+    #: Set when the run's stream has ended: it names no further call.
+    _stream_closed: bool = False
     _in_flight: int = 0
     _history: list[HistoryEntry] = field(default_factory=list)
     _stop_reason: str | None = None
@@ -59,6 +89,9 @@ class RunActivity:
     #: assertion, a %r log line, a traceback with locals) must never
     #: show a filled password (task 310, third review).
     _secrets: list[str] = field(default_factory=list, repr=False)
+    #: Hosts a fill landed on this run, normalized (lowercase, no
+    #: trailing dot), for the screenshot refusal (task 359).
+    _filled_hosts: set[str] = field(default_factory=set, repr=False)
 
     def begin(self) -> bool:
         """Count one tool call and report whether another was already running."""
@@ -76,9 +109,117 @@ class RunActivity:
             return self._in_flight > 0
 
     def record_step(self, step: ToolStepEvent) -> None:
-        """Persist one tool step, when the executor wired a sink."""
-        if self.step_sink is not None:
-            self.step_sink(step)
+        """Persist one tool step, when the executor wired a sink.
+
+        A step made inside a call whose provider id names a sub-agent's
+        call is stamped with that agent (task 547); every other step keeps
+        the main agent.
+        """
+        if self.step_sink is None:
+            return
+        call_id = step_call_id()
+        agent = self.agent_of(call_id) if call_id is not None else None
+        if agent is not None and agent != (step.agent, step.depth):
+            step = replace(step, agent=agent[0], depth=agent[1])
+        self.step_sink(step)
+
+    def claim_refusal_key(self, key: RefusalKey) -> bool:
+        """Whether ``key`` is the run's first refusal of its kind (task 387). Dispatch and
+        the registry wrapper share this one set, so a key records once per run whichever
+        of them refused (found in review 529 r4, L2)."""
+        with self._lock:
+            if key in self._refusal_keys:
+                return False
+            self._refusal_keys.add(key)
+            return True
+
+    def release_refusal_key(self, key: RefusalKey) -> None:
+        """Forget a key whose write failed, so a later refusal of it records again."""
+        with self._lock:
+            self._refusal_keys.discard(key)
+
+    def record_refusal(self, event: StepRefused) -> None:
+        """Persist one dispatch refusal through the run's sink, once per distinct refusal
+        in the run. A sink that raises releases the key for a later retry; the daemon's
+        sink logs its own write failures instead of raising, so it keeps the key."""
+        if self.refusal_sink is None or not self.claim_refusal_key(event.refusal.key):
+            return
+        try:
+            self.refusal_sink(event)
+        except Exception:
+            self.release_refusal_key(event.refusal.key)
+            raise
+
+    def note_call_agent(
+        self, call_id: str, agent: int, depth: int, agent_type: str | None = None
+    ) -> None:
+        """Remember which agent made the provider call ``call_id``.
+
+        ``agent_type`` is the ``subagent_type`` the stream gave that agent
+        (review 529 r2); absent means the stream never named it, which
+        Max treats as untrusted rather than as the main agent.
+        """
+        with self._lock:
+            self._call_agents[call_id] = (agent, depth, agent_type)
+        self._wake_call_waiters()
+
+    def close_stream(self) -> None:
+        """Mark the run's stream ended: a call it has not named by now never will be."""
+        with self._lock:
+            self._stream_closed = True
+        self._wake_call_waiters()
+
+    def _wake_call_waiters(self) -> None:
+        with self._lock:
+            waiters, self._call_waiters = self._call_waiters, []
+        for loop, event in waiters:
+            # Thread-safe: the stream and the MCP call may not share a thread.
+            loop.call_soon_threadsafe(event.set)
+
+    def agent_of(self, call_id: str) -> tuple[int, int] | None:
+        """The (index, depth) of the agent that made ``call_id``, once the stream named it."""
+        with self._lock:
+            record = self._call_agents.get(call_id)
+        return None if record is None else (record[0], record[1])
+
+    def agent_record(self, call_id: str) -> tuple[int, int, str | None] | None:
+        """The (index, depth, subagent_type) of the agent that made ``call_id``."""
+        with self._lock:
+            return self._call_agents.get(call_id)
+
+    def made_by_main_agent(self, call_id: str | None) -> bool:
+        """Whether ``call_id`` is the main agent's call (review 529 r3, N2).
+
+        A call with no provider id is the main agent's only in a run that
+        starts no sub-agents (review 529 r4, M1); a call with one is the main
+        agent's only once the stream named it agent 0. An id the stream never
+        named is not.
+        """
+        if call_id is None:
+            return not self.sub_agents
+        record = self.agent_record(call_id)
+        return record is not None and record[0] == 0
+
+    async def wait_for_call(self, call_id: str, limit_seconds: float) -> None:
+        """Wait until the stream names the agent of ``call_id`` or ends, at most ``limit_seconds``.
+
+        The CLI writes a call's line before it calls the tool, so an unnamed id
+        means the stream reader is behind: it persists every earlier event first,
+        and a busy database can hold it for seconds (review 529 r3). Waking on each
+        named call, not a short timer, lets a lagged main-agent call run, while a
+        call the stream never names stays unnamed and Max refuses it.
+        """
+        try:
+            async with asyncio.timeout(limit_seconds):
+                while True:
+                    event = asyncio.Event()
+                    with self._lock:
+                        if call_id in self._call_agents or self._stream_closed:
+                            return
+                        self._call_waiters.append((asyncio.get_running_loop(), event))
+                    await event.wait()
+        except TimeoutError:
+            return
 
     def add(self, item: MessageItem) -> None:
         with self._lock:
@@ -119,6 +260,45 @@ class RunActivity:
         with self._lock:
             return bool(self._secrets)
 
+    def add_filled_host(self, host: str) -> None:
+        """Remember a host a fill landed on: no screenshot there this run."""
+        with self._lock:
+            self._filled_hosts.add(_normalized_host(host))
+
+    def filled_on_host(self, host: str) -> bool:
+        """Whether this run filled a secret on ``host`` (task 359)."""
+        with self._lock:
+            return _normalized_host(host) in self._filled_hosts
+
+    def screenshot_refusal(self, url: str) -> str | None:
+        """Why a screenshot of the page at ``url`` is refused, or ``None`` (task 359).
+
+        Decided by t3: masking cannot prove the page does not show the
+        filled value somewhere the mask does not cover, so no
+        screenshot on a filled host for the rest of the run. Other
+        hosts are unaffected; the owner can take control and look. The
+        host is the URL's own hostname, the form the fill recorded
+        (review-516-r2); when it cannot be read after a fill, the
+        screenshot is refused.
+        """
+        host = _url_host(url)
+        with self._lock:
+            filled = bool(self._filled_hosts)
+        if host is None and filled:
+            return (
+                "Max did not allow this screenshot: a saved password was filled "
+                "in this run and Max could not tell this page's host, so the "
+                "page may show the filled value. The owner can take control and "
+                "look at the page directly."
+            )
+        if host is None or not self.filled_on_host(host):
+            return None
+        return (
+            "Max did not allow this screenshot: a saved password was filled on "
+            f"{host} in this run, and the page may show the filled value. "
+            "The owner can take control and look at the page directly."
+        )
+
     def redact(self, text: str) -> str:
         """``text`` with every filled value (and its forms) redacted."""
         with self._lock:
@@ -154,3 +334,17 @@ class RunContext:
 
     #: Trusted runtime metadata, not part of the tool token identity.
     schedule_goal: str | None = field(default=None, repr=False, compare=False)
+
+
+def _normalized_host(host: str) -> str:
+    """A host as fills and screenshots compare it: lowercase, no trailing dot."""
+    return host.strip().lower().rstrip(".")
+
+
+def _url_host(url: str) -> str | None:
+    """``url``'s hostname as the fill records it, or ``None`` when there is none."""
+    try:
+        host = urlsplit(url).hostname
+    except ValueError:
+        return None
+    return _normalized_host(host or "") or None

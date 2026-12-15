@@ -1,8 +1,10 @@
-"""Screenshots after a fill mask every filled secret field (task 310, finding 11).
+"""Screenshots after a fill (tasks 310, 359).
 
-A screenshot on a run with a registered secret masks the locators
-of every password and filled secret field; when the mask cannot be
-built, the screenshot is refused instead of showing the secret.
+On the host a fill landed on, a screenshot is refused for the rest of
+the run: the page may show the filled value where no mask covers it.
+On another host, a screenshot on a run with a registered secret still
+masks the locators of every password and filled secret field; when
+the mask cannot be built, it is refused instead of showing the secret.
 """
 
 import asyncio
@@ -86,7 +88,7 @@ def _colors_in(png: bytes, box: tuple[float, float, float, float]) -> set[tuple[
     return colors
 
 
-def test_a_screenshot_after_a_fill_masks_the_password_field(tmp_path: Path) -> None:
+def test_a_screenshot_after_a_fill_is_refused_on_that_host_only(tmp_path: Path) -> None:
     async def run(urls: FillUrls) -> None:
         tools, browser, _, run_context, entry, _ = await setup_vault_tools(
             tmp_path, urls.resolver_rules, FullAutoGate()
@@ -117,10 +119,30 @@ def test_a_screenshot_after_a_fill_masks_the_password_field(tmp_path: Path) -> N
             region = (box.x, box.y, box.width, box.height)
             plain = await view.screenshot(None, ApprovedRead(await view.current_url(), True))
             assert len(_colors_in(plain.png, region)) > 1
+            # Task 359: no screenshot on the filled host this run, even
+            # though the mask would cover this field.
+            refused = await files.screenshot(run_context, {})
+            assert refused.is_error
+            assert "may show the filled value" in refused.text
+            assert refused.images == ()
+            # Another host is unaffected: its screenshot still masks
+            # the secret fields (task 310).
+            other = await view.navigate(urls.xframe)
+            other_ref = ref_for(other, "textbox", "Frame password")
+            session = await browser.session()
+            other_snapshot = await session.snapshot(run_context.run_id)
+            other_boxes = [
+                line.box
+                for line in parse_snapshot(other_snapshot.text)
+                if line.ref == other_ref and line.box is not None
+            ]
+            assert len(other_boxes) == 1
+            other_box = other_boxes[0]
+            other_region = (other_box.x, other_box.y, other_box.width, other_box.height)
             shot = await files.screenshot(run_context, {})
             assert not shot.is_error, shot.text
             assert len(shot.images) == 1
-            assert len(_colors_in(shot.images[0].data, region)) == 1
+            assert len(_colors_in(shot.images[0].data, other_region)) == 1
         finally:
             await browser.close()
 

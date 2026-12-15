@@ -8,7 +8,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from time import perf_counter
+from typing import Literal
 
+from maxd.agent.firing_frames import HOOK_FIRING_FRAME, SCHEDULED_FIRING_FRAME, with_firing_frame
 from maxd.agent.history import ToolUse, digest_tool_uses
 from maxd.agent.local_time import system_locale
 from maxd.agent.progress import SILENCE_LIMIT_SECONDS, SILENCE_MESSAGE
@@ -17,7 +19,6 @@ from maxd.agent.prompt import (
     context_block,
     current_time_line,
     with_current_time,
-    with_scheduled_frame,
 )
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
@@ -49,46 +50,46 @@ from maxd.rich_items import MessageItem
 from maxd.schedules.due import DueSlot
 from maxd.settings import Settings
 from maxd.store import RunStore
-from maxd.store.policy import PolicyCorruptError, PolicyStore, allows_web_search
-from maxd.tool_steps import utc_now_iso, web_search_step
+from maxd.tool_steps import stream_step, utc_now_iso
 
 logger = logging.getLogger(__name__)
+
+#: The CLI's own tools, as its parser names them, whose steps come from the stream:
+#: only a sub-agent start, since web search is Max's own MCP tool (task 351).
+STREAM_STEP_TOOLS = frozenset({"subagent"})
 
 
 @dataclass(frozen=True, slots=True)
 class RunToolAccess:
-    """A run's tool endpoint; ``web_search`` says whether it offers the provider's search.
+    """A run's tool endpoint and the token set its leases come from.
 
-    The search is offered per run, from the permission policy when the run
-    starts: Web browsing on Block turns it off, and an unreadable policy
-    fails closed. A Block set later in the run cannot reach a CLI that is
-    already running; Max's own browser tools still refuse at once.
+    Web search is one of Max's own tools on that endpoint (task 351), so the
+    permission policy reaches it through the approval gate on every call,
+    like any browser tool: a Block set mid-run refuses the next search.
     """
 
     url: str
     tokens: RunTokens
-    web_search: bool
-    policy: PolicyStore
     scheduled_actions: ScheduledActions | None = None
+    private_diagnostics: bool = False
+    #: Whether its runs may start the provider's sub-agents (task 547): chat,
+    #: scheduled, hook and resume runs, never the memory tidy run or a skill run.
+    sub_agents: bool = False
 
     @contextmanager
     def lease(self, run: RunContext) -> Generator[McpConnection]:
-        web_search = self.web_search and self._search_allowed(run)
+        # Before the token exists, so no call can reach the run without the flag set.
+        run.activity.sub_agents = self.sub_agents
         token = self.tokens.mint(run)
         try:
-            yield McpConnection(self.url, token, web_search=web_search)
+            yield McpConnection(
+                self.url,
+                token,
+                private_diagnostics=self.private_diagnostics,
+                sub_agents=self.sub_agents,
+            )
         finally:
             self.tokens.revoke(token)
-
-    def _search_allowed(self, run: RunContext) -> bool:
-        try:
-            return allows_web_search(self.policy.read(), run.approval_mode)
-        except PolicyCorruptError as error:
-            logger.warning(
-                "web_search_off_policy_unreadable",
-                extra={"run_id": run.run_id, "error": str(error)},
-            )
-            return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,7 +124,7 @@ def owner_prompt(
     now: Callable[[], datetime],
     zone: Callable[[], str],
     history: list[ChatMessage],
-    scheduled: bool = False,
+    frame: Literal["chat", "scheduled", "hook"] = "chat",
 ) -> ProviderPrompt:
     """Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs.
 
@@ -133,21 +134,24 @@ def owner_prompt(
     for a scheduled run. The day goes into the system prompt and the hour
     and minute into the latest user turn, so the system prompt stays the
     same all day. A scheduled run also carries the firing frame in that
-    turn; neither line is stored in the conversation.
+    turn; neither line is stored in the conversation. A hook run
+    carries the signed-hook frame instead of the scheduled one.
     """
     contents = MemoryFiles(data_dir, DEFAULT_TEMPLATES_DIR).read()
     moment, place = now(), zone()
     context = context_block(moment, place, system_locale())
     system = build_system_prompt(base, contents, context)
-    if scheduled:
-        history = with_scheduled_frame(history)
+    if frame == "scheduled":
+        history = with_firing_frame(history, SCHEDULED_FIRING_FRAME)
+    elif frame == "hook":
+        history = with_firing_frame(history, HOOK_FIRING_FRAME)
     return ProviderPrompt(with_current_time(history, current_time_line(moment, place)), system)
 
 
 def keep_event(event: StreamEvent) -> StreamEvent | None:
-    """Preserve tool identity, but never journal newly supplied replay field values."""
-    if isinstance(event, ToolCall) and event.name == "browser_action_run":
-        return ToolCall(event.id, event.name)
+    """Keep tool identity without skill proposal text or supplied replay values."""
+    if isinstance(event, ToolCall) and event.name in {"browser_action_run", "skill_propose"}:
+        return ToolCall(event.id, event.name, agent=event.agent, depth=event.depth)
     return event
 
 
@@ -212,6 +216,8 @@ class ToolLedger:
         if not self.keep:
             return
         call = self.calls.pop(event.id, None)
+        if call is not None and call.name == "skill_propose":
+            return
         self.uses.append(
             ToolUse(
                 call.name if call is not None else "tool",
@@ -234,6 +240,32 @@ def _stopped_outcome(run: RunContext) -> RunOutcome | None:
     # The reason names tools and counts only, never arguments or results.
     logger.warning("run_stopped_no_progress", extra={"run_id": run.run_id, "reason": stopped})
     return RunOutcome(Error("no_progress", stopped), "")
+
+
+async def _keep_event(
+    store: RunStore, run: RunContext, plan: RunPlan, ledger: ToolLedger, event: StreamEvent
+) -> StreamEvent | None:
+    """Persist what the plan keeps of one stream event, and return it."""
+    if isinstance(event, ToolCall):
+        # Before anything awaits: the MCP call this names may
+        # already be running, and its step reads the agent here.
+        run.activity.note_call_agent(event.id, event.agent, event.depth, event.agent_type)
+    kept = plan.keep(event)
+    if isinstance(kept, ToolCall):
+        # The digest records the kept call, so a redacted
+        # replay (keep_event) keeps its field values out of
+        # the digest too, not only out of the journal.
+        ledger.note_call(kept)
+    if kept is None:
+        return None
+    await persist_event(store, run.run_id, kept)
+    if isinstance(kept, ToolCall) and kept.name in STREAM_STEP_TOOLS:
+        # A sub-agent start never reaches the MCP server, so its
+        # step is built here from the stream's tool call: outcome
+        # unknown, no duration, never the sub-agent's instructions.
+        step = stream_step(kept.id, kept.name, utc_now_iso(), agent=kept.agent, depth=kept.depth)
+        await persist_event(store, run.run_id, step)
+    return kept
 
 
 async def stream_run(
@@ -303,20 +335,7 @@ async def stream_run(
                 if isinstance(event, ToolResult):
                     ledger.note_result(event)
                     continue
-                kept = plan.keep(event)
-                if isinstance(kept, ToolCall):
-                    # The digest records the kept call, so a redacted
-                    # replay (keep_event) keeps its field values out of
-                    # the digest too, not only out of the journal.
-                    ledger.note_call(kept)
-                if kept is None:
-                    continue
-                await persist_event(store, run.run_id, kept)
-                if isinstance(kept, ToolCall) and kept.name == "web_search":
-                    # The CLI's own search never reaches the MCP server, so
-                    # its step is built here from the stream's tool call:
-                    # outcome unknown, no duration, never the query.
-                    await persist_event(store, run.run_id, web_search_step(kept.id, utc_now_iso()))
+                kept = await _keep_event(store, run, plan, ledger, event)
                 if isinstance(kept, TextDelta):
                     text.append(kept.text)
         stopped = _stopped_outcome(run)
@@ -339,4 +358,6 @@ async def stream_run(
         code = "transient"
         raise
     finally:
+        # A call the stream has not named by now never will be: refuse it at once.
+        run.activity.close_stream()
         write_line(provider_call(settings.provider, run.run_id, elapsed_ms(started), code))

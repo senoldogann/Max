@@ -73,8 +73,6 @@ def _launcher(
         RunToolAccess(
             "http://127.0.0.1:1/mcp",
             tokens,
-            web_search=True,
-            policy=PolicyStore(settings.database_path),
         ),
         broker,
         _LIMITS,

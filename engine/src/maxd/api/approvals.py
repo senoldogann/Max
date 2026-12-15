@@ -10,12 +10,14 @@ from maxd.api.auth import require_device_token
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.types import (
     ApprovalCategory,
+    ApprovalDetailKind,
     ApprovalIcon,
     ApprovalStatus,
     ApprovalTitleKey,
     DecidedCredentialKind,
 )
 from maxd.diagnostics.current import request_id_of
+from maxd.response_model import ResponseModel
 from maxd.schedules.models import ProofBody
 from maxd.store.approval_credential import DeviceKeyRequiredError
 from maxd.store.device_proof import DeviceProof, DeviceProofError
@@ -23,15 +25,18 @@ from maxd.store.device_proof import DeviceProof, DeviceProofError
 _LOG = logging.getLogger(__name__)
 
 
-class ApprovalDetailOut(BaseModel):
+class ApprovalDetailOut(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     label: str
     value: str
     sensitive: bool = False
+    #: ``command`` rows chunk a shell command; notifications read this,
+    #: never the label (review-424-r3). Additive.
+    kind: ApprovalDetailKind = "detail"
 
 
-class ApprovalTitleArgsOut(BaseModel):
+class ApprovalTitleArgsOut(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     site: str = ""
@@ -39,9 +44,11 @@ class ApprovalTitleArgsOut(BaseModel):
     control: str = ""
     goal: str = ""
     file: str = ""
+    entry: str = ""
+    username: str = ""
 
 
-class ApprovalOut(BaseModel):
+class ApprovalOut(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
@@ -73,7 +80,7 @@ class ApprovalOut(BaseModel):
     title_key: ApprovalTitleKey = "generic"
     title_args: ApprovalTitleArgsOut = ApprovalTitleArgsOut()
     icon: ApprovalIcon = "generic"
-    details: list[ApprovalDetailOut] = []
+    details: list[ApprovalDetailOut] = []  # noqa: RUF012 - pydantic copies the default
 
 
 class DecisionBody(BaseModel):
@@ -116,10 +123,13 @@ def register_approvals(router: APIRouter, broker: ApprovalBroker) -> None:
             else None
         )
         try:
-            broker.note_decision_request(
-                approval_id, request_id_of(request.headers.get("x-max-request-id"))
+            decided = broker.decide(
+                approval_id,
+                body.allow,
+                device_id,
+                proof,
+                request_id_of(request.headers.get("x-max-request-id")),
             )
-            decided = broker.decide(approval_id, body.allow, device_id, proof)
         except DeviceKeyRequiredError:
             # Some device has a proof key, so a bearer alone no longer
             # allows: this device has none and must enroll one first.

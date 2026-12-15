@@ -2,9 +2,11 @@
 
 Downloads need no tool: a download a run's tab starts lands in the run's folder and is reported in
 the next result (see ``maxd.browser.driver.files``). An upload answers the page's file chooser, or
-fills a file input by its ref. Only a file the run itself downloaded goes as web browsing; any
-other file is a send the owner approves, one per call (see ``maxd.agent.tools.upload_plan``), and
-it always asks, Full Auto included. Hidden files and Max's own data are refused, a symbolic link
+fills a file input by its ref. Only a file the run itself downloaded, given back to the origin it
+came from, goes as web browsing; any other file, and a download given to a different origin or one
+whose origin is unknown, is a send the owner approves, one per call for a file outside the downloads
+(see ``maxd.agent.tools.upload_plan``), and it always asks, Full Auto included, with both sites on
+the card (task 398). Hidden files and Max's own data are refused, a symbolic link
 is judged by its target, and a file with more than one hard link is refused (task 395). The card
 names the origin of the frame holding the input, computed in Python from Playwright's frame URL
 (through the chooser's element or the ref), never from page script a page can overwrite; a frame
@@ -27,7 +29,8 @@ unconfirmed. After the last refusal check a file can still land within one bound
 over during that step puts its note on the result. A Stop cancels the call (the file may still
 land). A policy change to Block in that window is not reported. A screenshot is a look: the whole
 tab, or one element of the latest view cropped by its ref. A run that registered a secret gets the
-whole tab with its secret fields masked, and an element screenshot is refused (task 310).
+whole tab with its secret fields masked, and an element screenshot is refused (task 310); on a host
+the run filled a secret on, every screenshot is refused for the rest of the run (task 359).
 """
 
 import logging
@@ -48,7 +51,7 @@ from maxd.agent.tools.browser_upload_checks import (
     recheck,
     single_file_refusal,
 )
-from maxd.agent.tools.gate import Gate, ToolTarget, refusal_off_loop
+from maxd.agent.tools.gate import Gate, ToolTarget, refused_result_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolImage, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.upload_plan import UploadPlan
 from maxd.agent.tools.upload_read import UploadFiles
@@ -126,9 +129,18 @@ def _target(start: UploadStart, plan: UploadPlan) -> ToolTarget:
     """The gate's view of an upload: a send for any file outside the run's downloads.
 
     The card names the file's whole resolved path and its size; the origin
-    of the frame holding the input is the site the file goes to. A drop
-    (task 504) also names the drop zone, so the owner sees where it lands;
-    a chooser whose input is not in the page is named as what is known:
+    of the frame holding the input is the site the file goes to. A run
+    download is a send too when it goes anywhere but back to the origin
+    it came from (task 398): a page on another site may be the one
+    telling the run to hand it a file the run downloaded while signed
+    in elsewhere, so it reaches the gate as ``upload``, which always
+    asks, and the card names where each file came from. A download
+    whose origin is unknown counts as another site's, and so does a
+    file under a kept download's name whose device and inode are not
+    the recorded ones: the name alone never carries the origin, so a
+    download renamed over another's name inherits nothing. A drop (task 504)
+    also names the drop zone, so the owner sees where it lands; a
+    chooser whose input is not in the page is named as what is known:
     the page opened the chooser (task 503).
     """
     element = start.element
@@ -138,13 +150,21 @@ def _target(start: UploadStart, plan: UploadPlan) -> ToolTarget:
         role = "file chooser the page opened (its input is not in the page)"
     else:
         role = "file chooser"
-    action = "upload" if plan.other_files else "upload_run_file"
+    sources: list[str | None] = []
+    for file in plan.browsing_files:
+        origin, device, inode = start.download_origins.get(file.real.name, (None, -1, -1))
+        source = origin if (device, inode) == (file.device, file.inode) else None
+        if source not in sources:
+            sources.append(source)
+    elsewhere = any(source != start.origin for source in sources)
+    action = "upload" if plan.other_files or elsewhere else "upload_run_file"
     return ToolTarget(
         start.origin,
         action,
         role,
         _files_row(plan),
         drop_target=_drop_zone(element) if start.drop else None,
+        downloaded_from=tuple(sources),
     )
 
 
@@ -217,10 +237,12 @@ class BrowserFileTools:
                         "Give files to the page. With a ref, fill that file input directly; "
                         "without one, answer the file chooser the page opened (click its "
                         "upload control with browser_act first). Name files the run "
-                        "downloaded by their bare names; only those go without asking. "
-                        "Any other file needs its absolute path, goes on its own, and "
-                        "the owner approves it as a send. Hidden files and Max's own "
-                        "data are refused. For a drop zone, give its ref with drop.",
+                        "downloaded by their bare names; those go without asking only "
+                        "back to the site they came from, and to any other site the "
+                        "owner approves them as a send. Any other file needs its "
+                        "absolute path, goes on its own, and the owner approves it as "
+                        "a send. Hidden files and Max's own data are refused. "
+                        "For a drop zone, give its ref with drop.",
                         _Upload,
                     ),
                     self.upload,
@@ -247,6 +269,8 @@ class BrowserFileTools:
             return ToolResult("browser_screenshot takes an optional ref.", True)
 
         async def take(view: BrowserView, approved: ApprovedRead) -> ToolResult:
+            if refusal := run.activity.screenshot_refusal(approved.url):
+                return ToolResult(refusal, True)
             element = None
             if ref is not None:
                 issued = view.issued_ref(ref)
@@ -345,8 +369,8 @@ class BrowserFileTools:
             return ToolResult(single_file_refusal(len(parsed.files)), True)
         decision = await self._gate.check(run, "browser_upload", _target(start, plan))
         async with self._browser.actions(run.run_id):
-            if denied := await refusal_off_loop(decision, "Max did not allow this upload."):
-                return ToolResult(denied, True)
+            if denied := await refused_result_off_loop(decision, "Max did not allow this upload."):
+                return denied
             # The files are judged again: one may have moved or become a link meanwhile.
             again = await self._files.plan(parsed.files, start.downloads)
             if again != plan:
@@ -375,9 +399,12 @@ class BrowserFileTools:
                     await view.upload(start.chooser, payloads, refusal, start.detached)
             except ApprovalTargetChangedError:
                 return changed()
+            except UploadRefusedError as error:
+                # Refused between the upload's steps: a Block or an
+                # owner take-over records its event (task 387).
+                return ToolResult(str(error), True, refusal=decision.dispatch_refusal())
             except (
                 UploadUnconfirmedError,
-                UploadRefusedError,
                 UploadReplacedError,
                 BrowserClosedError,
             ) as error:

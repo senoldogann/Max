@@ -52,7 +52,6 @@ from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
 from maxd.store.approvals import ApprovalStore
-from maxd.store.policy import PolicyStore
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
@@ -167,8 +166,6 @@ async def _run(
             RunToolAccess(
                 site + MCP_PATH,
                 tokens,
-                web_search=False,
-                policy=PolicyStore(settings.database_path),
             ),
             broker,
             _LIMITS,
