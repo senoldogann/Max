@@ -59,19 +59,11 @@ def test_the_list_excuses_only_a_response_field() -> None:
     assert _verdicts(base, head, listed)[NEW_APP] == "breaking"
 
 
-def _became_required(
-    base_stamp: bool, head_stamp: bool, *, listed: frozenset[str], optional: frozenset[str]
-) -> dict[str, str]:
+def _became_required(*, optional: frozenset[str]) -> dict[str, str]:
     flag: JsonObject = {"type": "boolean", "default": False}
     base = get(object_schema({"id": {"type": "string"}, "flag": flag}, ["id"], {}))
     head = get(object_schema({"id": {"type": "string"}, "flag": flag}, ["flag", "id"], {}))
-    differences = classify(
-        _stamped(base) if base_stamp else base,
-        _stamped(head) if head_stamp else head,
-        NO_OPEN,
-        optional,
-        listed,
-    )
+    differences = classify(_stamped(base), _stamped(head), NO_OPEN, optional)
     return {item.pair: item.verdict for item in differences}
 
 
@@ -79,32 +71,15 @@ _LISTED = frozenset({_FLAG})
 _NONE: frozenset[str] = frozenset()
 
 
-def test_a_measured_field_re_baselined_onto_the_stamp_is_no_change() -> None:
-    """The newest stable tag predates the stamp: a field measured as
-    always sent reads optional there and required in HEAD, same wire."""
-    verdicts = _became_required(False, True, listed=_LISTED, optional=_NONE)
-    assert verdicts == {OLD_APP: "compatible", NEW_APP: "compatible"}
-
-
-def test_an_unmeasured_field_becoming_required_still_breaks() -> None:
-    """Review of task 530, finding 1: only the measured fields are
-    excused, so a field the old engine omitted that HEAD now marks
-    required stays breaking even before the first stamped tag."""
-    verdicts = _became_required(False, True, listed=_NONE, optional=_NONE)
-    assert verdicts == {OLD_APP: "compatible", NEW_APP: "breaking"}
-
-
-def test_the_measured_list_expires_with_the_stamp() -> None:
-    """Once the baseline carries the stamp, optional means the old
-    engine may omit the field, so the list no longer applies."""
-    verdicts = _became_required(True, True, listed=_LISTED, optional=_NONE)
-    assert verdicts == {OLD_APP: "compatible", NEW_APP: "breaking"}
-    verdicts = _became_required(False, False, listed=_LISTED, optional=_NONE)
+def test_a_field_becoming_required_breaks_the_new_app() -> None:
+    """Review of task 530, finding 1: optional means the old engine may
+    omit the field, so HEAD marking it required breaks the new app."""
+    verdicts = _became_required(optional=_NONE)
     assert verdicts == {OLD_APP: "compatible", NEW_APP: "breaking"}
 
 
 def test_a_field_the_new_app_reads_as_optional_may_become_required() -> None:
     """Review of task 530, finding 5: the new app's optional list
     excuses a field becoming required as it excuses one added."""
-    verdicts = _became_required(True, True, listed=_NONE, optional=_LISTED)
+    verdicts = _became_required(optional=_LISTED)
     assert verdicts == {OLD_APP: "compatible", NEW_APP: "compatible"}

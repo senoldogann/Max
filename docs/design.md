@@ -267,11 +267,14 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   next card peeks past the trailing edge, the phone settles on one card when the drag ends, and the Mac shows
   a chrome circle arrow at each side on hover and scrolls with the trackpad. A single card keeps the full-width
   row: a 64 pt letter tile, the title, the site, the price and a chevron. Every card is one button that opens
-  its link in the system browser; the row announces "Cards, N" and VoiceOver reads each card as title, site,
-  price, "Open browser". The row's identifiers are `chat-cards-row` and `chat-card-<index>`.
+  the product detail (task 642: full screen on the phone with page dots, a sheet on the Mac); the row
+  announces "Cards, N" and VoiceOver reads each card as title, site, price, "Show details", with "Reply to
+  this card" as a custom action and in the context menu. The row's identifiers are `chat-cards-row` and
+  `chat-card-<index>`. The detail, the reply chip and the in-app browser are specified in
+  `docs/rich-replies.md`, "Rendering"; `docs/mockups/product-cards.html` shows both platforms.
 - **Drawer (menu):** slides in from the left, with the chat at the right edge. Title = assistant name
-  (22 semibold, `profileName`), 16 pt below the status bar; the five tabs as 40 pt rows in a 44 pt touch target
-  under "TABS", the current one in a `surfaceMuted` capsule that overhangs the row content by 10 pt on both sides
+  (22 semibold, `profileName`), 16 pt below the status bar; the five tabs as rows at least 40 pt tall in a 44 pt
+  touch target, growing with Dynamic Type, under "TABS", the current one in a `surfaceMuted` capsule that overhangs the row content by 10 pt on both sides
   (the side margin sits inside the scroll view, so nothing clips it; the reference repeats the tabs here); "Create
   space" with a `textSecondary` paragraph; CHANNELS, which shows nothing until a channel exists; SIDE CHATS, which
   lists the conversations other than the open one, newest activity first: a 20 pt `textSecondary` `message-circle`,

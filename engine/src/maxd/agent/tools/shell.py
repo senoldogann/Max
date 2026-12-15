@@ -218,10 +218,17 @@ class ShellTools:
         if outcome is None:
             return ToolResult(f"No shell job {args.job_id}; it may have been forgotten.", True)
         failed = not outcome.running and outcome.exit_code not in (0, None)
-        return ToolResult(_outcome_text(outcome, DEFAULT_TIMEOUT_SECONDS), failed)
+        # A poll of a job that still runs is a wait, not a loop: its header
+        # stays the same until the job prints or ends (task 339 review).
+        pending = tool == "shell_poll" and outcome.running
+        return ToolResult(_outcome_text(outcome, DEFAULT_TIMEOUT_SECONDS), failed, pending=pending)
 
     async def close(self) -> None:
         """Kill every background job: maxd shutdown (review-424-r2)."""
+        await self._runner.close()
+
+    async def kill_all_jobs(self) -> None:
+        """Kill every background job before the owner erase starts (recheck-386-r3)."""
         await self._runner.close()
 
     async def kill_chat_jobs(self, conversation_id: str) -> None:
