@@ -46,14 +46,48 @@ _CURRENCY_AFTER = re.compile(r"\s?(?:tl|try|usd|eur|gbp|lira|dollars?|euros?)\b"
 _DOMAIN_TOKEN = re.compile(r"[a-z0-9](?:[a-z0-9.\-]*[a-z0-9])?")
 
 
-def _continues_word(text: str, index: int) -> bool:
-    """Whether the character at ``index`` is part of a word the token split.
+#: Characters that join a word without being letters: a hyphen, an
+#: underscore and the zero-width joiners sit inside IDN labels, so the
+#: ASCII tail after one is still a tail (``ş-mybank.com`` names no
+#: ``mybank.com``; review 528 r2, N1).
+_JOINERS = "-_"
+#: Label separators, ASCII and the IDNA-mapped full stops: a token next
+#: to one with a letter beyond it is one label of a longer name
+#: (``mybank.com.рф`` names no ``mybank.com``), while a sentence-final
+#: full stop frees it (``mybank.com.`` still names ``mybank.com``).
+_SEPARATORS = ".\u3002\uff0e\uff61"
+
+
+def _is_joiner(char: str) -> bool:
+    # Pd covers the hyphen lookalikes (fullwidth U+FF0D included) that
+    # sit inside a label the way "-" does.
+    return char in _JOINERS or unicodedata.category(char) in ("Cf", "Pc", "Pd")
+
+
+def _continues_word(text: str, index: int, step: int) -> bool:
+    """Whether the word continues past ``index`` in direction ``step``.
 
     A letter or a digit does it, ASCII or not, and so does a combining mark:
     a decomposed ``ü`` is a letter plus U+0308, and the mark sits between
-    that letter and the ASCII tail (review 528 r2, N1).
+    that letter and the ASCII tail. Joiners are looked through, so a
+    hyphen, underscore or zero-width joiner between a non-ASCII letter
+    and the tail does not free the tail either (review 528 r2, N1).
+    A label separator with a letter beyond it continues the name too:
+    ``mybank.com.рф`` is a different registrable domain, not
+    ``mybank.com`` plus punctuation.
     """
+    while 0 <= index < len(text) and _is_joiner(text[index]):
+        index += step
+    if not 0 <= index < len(text):
+        return False
     char = text[index]
+    if char in _SEPARATORS:
+        beyond = index + step
+        while 0 <= beyond < len(text) and _is_joiner(text[beyond]):
+            beyond += step
+        if not 0 <= beyond < len(text):
+            return False
+        char = text[beyond]
     return char.isalnum() or unicodedata.category(char)[0] == "M"
 
 
@@ -69,9 +103,9 @@ def _domain_tokens(text: str) -> list[str]:
     """
     tokens: list[str] = []
     for match in _DOMAIN_TOKEN.finditer(text):
-        if match.start() and _continues_word(text, match.start() - 1):
+        if match.start() and _continues_word(text, match.start() - 1, -1):
             continue
-        if match.end() < len(text) and _continues_word(text, match.end()):
+        if match.end() < len(text) and _continues_word(text, match.end(), 1):
             continue
         tokens.append(match.group())
     return tokens
@@ -157,6 +191,7 @@ def names_page_host(text: str, host: str) -> bool:
     ``host``'s registrable domain (the floor that keeps a bare suffix like
     ``com`` from matching every ``*.com`` page).
     """
+    host = host.strip(".").casefold()
     domain = registrable_domain(host)
     if domain is None:
         return False
@@ -194,18 +229,18 @@ def _age(found: FoundCode, now: datetime) -> str:
 _SENDER_SAFE = re.compile(r"[^\w@.+\- ]")
 
 
-def describe_codes(found: Sequence[FoundCode], now: datetime, domain: str, minutes: int) -> str:
+def describe_codes(found: Sequence[FoundCode], now: datetime, host: str, minutes: int) -> str:
     """The tool's answer: the code and where it came from, never the message."""
     if not found:
         return (
-            f"No one-time code naming {domain} arrived in Messages in the last {minutes} "
+            f"No one-time code naming {host} arrived in Messages in the last {minutes} "
             "minutes. Wait for it and try again, or ask the owner for it."
         )
     if _ambiguous(found):
         return (
-            f"Different senders texted different codes naming {domain}; ask the owner which "
+            f"Different senders texted different codes naming {host}; ask the owner which "
             "one to use."
         )
     newest = found[0]
     sender = _SENDER_SAFE.sub("", newest.sender)[:80] or "unknown sender"
-    return f"Code {newest.code} for {domain} from {sender} in {newest.source}, {_age(newest, now)}."
+    return f"Code {newest.code} for {host} from {sender} in {newest.source}, {_age(newest, now)}."

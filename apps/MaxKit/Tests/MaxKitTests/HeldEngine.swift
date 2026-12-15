@@ -233,12 +233,13 @@ final class HeldRequest: @unchecked Sendable {
         answer(status: 200, body: body)
     }
 
-    func answer(status: Int, body: String) {
+    func answer(status: Int, body: String, headers: [String: String] = [:]) {
         let loader = self.loader
+        let fields = ["Content-Type": "application/json"].merging(headers) { _, rhs in rhs }
         deliver {
             let response = HTTPURLResponse(
                 url: loader.request.url!, statusCode: status, httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
+                headerFields: fields
             )!
             loader.client?.urlProtocol(loader, didReceive: response, cacheStoragePolicy: .notAllowed)
             loader.client?.urlProtocol(loader, didLoad: Data(body.utf8))
@@ -262,6 +263,13 @@ final class HeldRequest: @unchecked Sendable {
     func send(_ chunk: String) {
         let loader = self.loader
         deliver { loader.client?.urlProtocol(loader, didLoad: Data(chunk.utf8)) }
+    }
+
+    /// Ends an open event stream cleanly, as maxd does after a terminal
+    /// event.
+    func finish() {
+        let loader = self.loader
+        deliver { loader.client?.urlProtocolDidFinishLoading(loader) }
     }
 
     func fail(_ code: URLError.Code) {

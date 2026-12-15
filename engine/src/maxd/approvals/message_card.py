@@ -55,21 +55,24 @@ def message_presentation(category_row: ApprovalDetail, target: ToolTarget) -> Ap
 
 
 def messages_read_presentation(
-    category_row: ApprovalDetail, target: ToolTarget
+    tool: str, category_row: ApprovalDetail, target: ToolTarget
 ) -> ApprovalPresentation:
     """The read card for ``messages_read`` and ``one_time_code`` (task 611).
 
-    Worded like the Mail read card (task 612) instead of the raw tool name:
-    a specific action ("read") and the app, so the summary and push read
-    ``Mac control: "read"`` rather than ``"one_time_code"`` (review 528 r2,
-    N4). ``one_time_code`` also names the full page host on a Site row, so
-    the owner sees exactly which site the code goes to (N3), never only the
-    registrable domain.
+    The headline is the desktop app-read wording (English and Turkish
+    in the apps' catalog) naming Messages; a Messages-specific title
+    kind would add title_key enum values the stable-baseline compat
+    gate cannot yet prove old apps tolerate, so the lead deferred it
+    to a follow-up after the next stable tag. The rows and the push
+    body stay specific (review 528 r2, N4): ``one_time_code`` names
+    the full page host on a Site row, so the owner sees exactly which
+    site the code goes to (N3), never only the registrable domain.
     """
     host = clean_label(target.name, 254)
+    code = tool == "one_time_code"
     return ApprovalPresentation(
         "desktop_read_app",
-        ApprovalTitleArgs(app="Messages"),
+        ApprovalTitleArgs(app="Messages", site=host if code else ""),
         "mail",
         (
             ApprovalDetail("App", f"Messages ({clean_label(target.app_bundle_id, 160)})"),

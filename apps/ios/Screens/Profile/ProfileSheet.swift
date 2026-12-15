@@ -19,6 +19,9 @@ struct ProfileSheet: View {
     /// again; nil while unpaired or connected.
     let unavailableButton: IOSUnavailableButton?
     let onVisibleSegment: (ProfileSegmentedBar.Segment) -> Void
+    /// The file a tapped soul_changed push asked to see, opened in the shared
+    /// viewer once Soul and Memory has it.
+    let initialSoulFile: MemoryDocumentFile?
 
     @Environment(\.dismiss) private var dismiss
     @State private var segment: ProfileSegmentedBar.Segment
@@ -30,12 +33,14 @@ struct ProfileSheet: View {
         connection: IOSConnection,
         chatSession: ChatSession?,
         initialSegment: ProfileSegmentedBar.Segment,
+        initialSoulFile: MemoryDocumentFile? = nil,
         onOpenConversation: @escaping (String) -> Void,
         unavailableButton: IOSUnavailableButton?,
         onVisibleSegment: @escaping (ProfileSegmentedBar.Segment) -> Void
     ) {
         self.connection = connection
         self.chatSession = chatSession
+        self.initialSoulFile = initialSoulFile
         self.onOpenConversation = onOpenConversation
         self.unavailableButton = unavailableButton
         self.onVisibleSegment = onVisibleSegment
@@ -222,7 +227,9 @@ struct ProfileSheet: View {
             }
         case .soulAndMemory:
             if case .connected(let client, _) = connection {
-                SoulAndMemorySegment(client: client)
+                SoulAndMemorySegment(
+                    client: client, opensSOULFile: initialSoulFile == .soul
+                )
             } else {
                 unavailable
             }

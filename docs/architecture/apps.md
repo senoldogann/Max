@@ -18,6 +18,11 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   bundle id, hardened runtime, secure timestamp. Grants stick to bundle id + team id, so updates keep them. It never
   disclaims responsibility, never starts maxd through `open`, never double-forks. Its Info.plist carries every usage
   string maxd can trigger, and it has the Apple Events entitlement.
+  Forwarded signals wait until the child has been assigned at startup. At exit, the launcher observes the child
+  without reaping it, disarms forwarding, then releases the PID. `bash apps/scripts/test-launcher-signals.sh`
+  checks the ordering with an instrumented fixture and two real startup signal cases. The latter builds a
+  throwaway launcher whose account lookup can only return a temporary home. It verifies the lookup substitution
+  in the binary before starting a tiny fake engine. Neither check starts the packaged launcher or engine.
 - **Python lives outside the bundle**: a uv-managed runtime and the engine in `~/Library/Application Support/Max/`.
   The launcher finds it there. This avoids signing every PyObjC and Playwright library for library validation.
   Max.app ships engine source, its lockfile and initial memory templates, plus a pinned uv binary checked at
@@ -109,7 +114,12 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   reconnect, is logged and dropped: it never replaces the open chat on screen or in the disk cache, never shows its
   error there and never marks it lost, and the spinner stays until the latest selection's load ends.
 - **Pairing:** the Mac app shows a QR code with the tailnet URL and a one-time code; the phone exchanges it for a
-  device token in the Keychain.
+  pending device token in the Keychain. Only the Mac's authenticated reply completes or refuses pairing. The phone
+  checks again after it wakes; its polling budget pauses the wait without deleting the pending credential. **Check
+  again** resumes the wait. **Start over** forgets this attempt locally; a pending row can remain on the Mac until it
+  expires, or the owner can remove it in Devices. An interrupted exchange can likewise leave a pending row.
+  **Unpair this iPhone** forgets only the captured pairing, after the Mac confirms removal or rejects that exact
+  credential on a retry after a lost response. An ambiguous failure keeps the credentials for another attempt.
 - **Tailnet exposure:** maxd binds two loopback sockets: the Mac app uses 8770; only `MAX_TAILNET_PORT`
   (default 8771) is for `tailscale serve`. The second listener does not mount pairing administration or
   either local MCP endpoint. It alone reads proxy identity headers, which do not grant authorization.

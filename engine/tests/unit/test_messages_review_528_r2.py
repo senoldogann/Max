@@ -16,7 +16,7 @@ from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.messages import MESSAGES_BUNDLE_ID, MessagesTools
 from maxd.agent.tools.registry import ToolResult
 from maxd.approvals.presentation import approval_presentation
-from maxd.approvals.summary import approval_summary, target_details, visible_command
+from maxd.approvals.summary import approval_summary, clean_label, target_details, visible_command
 from maxd.messages.codes import (
     IncomingText,
     matching_codes,
@@ -25,6 +25,7 @@ from maxd.messages.codes import (
     registrable_domain,
 )
 from maxd.messages.logic import Recipient, Thread, text_refusal
+from maxd.notify.payloads import approval_payload
 
 _NOW = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
 _RUN = RunContext("review-528-r2-run", "full_auto", None, "fixture-chat")
@@ -61,6 +62,7 @@ def test_a_whole_domain_token_still_matches() -> None:
     assert names_domain("Your code 482913 @mybank.com", "mybank.com")
     assert names_page_host("Your code 482913 @mybank.com", "mybank.com")
     assert matching_codes((_text("Your code 482913 @mybank.com"),), _NOW, 10, "mybank.com") != ()
+    assert names_page_host("Your code 482913 for mybank.com.", "mybank.com")
 
 
 def test_a_decomposed_idn_name_does_not_match_its_ascii_tail() -> None:
@@ -142,7 +144,7 @@ def test_the_tool_withholds_a_code_from_a_user_content_host() -> None:
     refused, _ = _code("sites.google.com", message)
     assert "482913" not in refused.text
     allowed, [target] = _code("accounts.google.com", message)
-    assert allowed.text.startswith("Code G-482913 for google.com")
+    assert allowed.text.startswith("Code G-482913 for accounts.google.com")
     # The card target is the full page host, never the registrable domain.
     assert target.name == "accounts.google.com"
 
@@ -169,7 +171,7 @@ def test_a_tab_that_moved_under_the_same_domain_gets_no_code() -> None:
         now=lambda: _NOW,
     )
     result = asyncio.run(tools.registry().call(_RUN, "one_time_code", {}))
-    assert not result.is_error and "482913" not in result.text
+    assert result.is_error and "482913" not in result.text
 
 
 # --- N2: variation selectors and default-ignorables --------------------------
@@ -285,6 +287,7 @@ def test_read_cards_name_the_app_action_and_full_host() -> None:
         ToolTarget("", "read", name="sites.google.com", app_bundle_id=MESSAGES_BUNDLE_ID),
     )
     assert code_card.title_key == "desktop_read_app"
+    assert code_card.title_args.site == "sites.google.com"
     rows = {row.label: row.value for row in code_card.details}
     assert rows["Action"] == "read"
     assert rows["Site"] == "sites.google.com"
@@ -295,6 +298,7 @@ def test_read_cards_name_the_app_action_and_full_host() -> None:
         "desktop_control",
         ToolTarget("", "read", app_bundle_id=MESSAGES_BUNDLE_ID),
     )
+    assert read_card.title_key == "desktop_read_app"
     rows = {row.label: row.value for row in read_card.details}
     assert rows["Action"] == "read"
     assert "Site" not in rows
@@ -308,3 +312,81 @@ def test_the_read_summary_names_read_not_the_tool() -> None:
     assert '"read"' in summary
     assert "sites.google.com" in summary
     assert "one_time_code" not in summary and "messages_read" not in summary
+
+
+@pytest.mark.parametrize(
+    ("message", "tail"),
+    [
+        ("Kodunuz 482913 ş-mybank.com", "mybank.com"),
+        ("Kodunuz 482913 giriş-bank.com", "bank.com"),
+        ("Kodunuz 482913 ş_mybank.com", "mybank.com"),
+        ("Kodunuz 482913 ş\u200dmybank.com", "mybank.com"),
+        ("Kodunuz 482913 mybank.com-ş", "mybank.com"),
+        ("Your code 482913 @mybank.com.рф #482913", "mybank.com"),
+        ("Your code 482913 @mybank.com。рф", "mybank.com"),
+        ("Kodunuz 482913 ş\uff0dmybank.com", "mybank.com"),
+        ("Kodunuz 482913 ş.mybank.com", "mybank.com"),
+    ],
+)
+def test_a_joined_idn_name_does_not_match_its_ascii_tail(message: str, tail: str) -> None:
+    """Found in review 528 r2 (N1): a hyphen, underscore or zero-width
+    joiner between a non-ASCII letter and the ASCII tail freed the tail,
+    so an IDN name still named a registrable ASCII domain."""
+    assert not names_domain(message, tail)
+    assert not names_page_host(message, tail)
+    assert matching_codes((_text(message),), _NOW, 10, tail) == ()
+
+
+def test_a_tab_that_moved_to_a_sibling_host_gets_no_code() -> None:
+    """Found in review 528 r2 (N3): the re-check compared registrable
+    domains, so a tab that moved from the approved host to a sibling
+    kept a code whose message named the parent domain."""
+    message = "Your code 482913 @google.com"
+    gate = _Gate()
+    tools = MessagesTools(
+        gate,
+        _Reader((_text(message),)),
+        _Sender(),  # pyright: ignore[reportArgumentType]
+        page_host=_MovingPage("accounts.google.com", "sites.google.com"),
+        now=lambda: _NOW,
+    )
+    result = asyncio.run(tools.registry().call(_RUN, "one_time_code", {}))
+    assert result.is_error and "482913" not in result.text
+
+
+def test_the_card_escapes_blank_glyphs_and_labels_drop_ignorables() -> None:
+    """Found in review 528 r2 (N2): blank glyphs paired with a space are
+    a binary alphabet the card showed as blank rows, and clean_label
+    kept default-ignorable characters raw in card labels."""
+    for char in ("\u2800", "\ufffc", "\U00013441", "\U0001d159"):
+        assert char not in visible_command(f"a{char}b")
+    assert clean_label("a\ufe0f\u3164\U000e0100b", 100) == "ab"
+
+
+def test_the_push_body_is_worded_from_the_title_kind() -> None:
+    """Found in review 528 r2 (N4): the push body was the English summary
+    with the raw bundle id; it now resolves on the phone (en + tr) from
+    a body key naming the read, with the full host for a code."""
+    code = approval_payload(
+        "a1",
+        "summary",
+        "run",
+        None,
+        body_loc=("Max wants to read a code from Messages for %@.", ("sites.google.com",)),
+    )
+    aps = code["aps"]
+    assert isinstance(aps, dict)
+    assert aps["alert"] == {
+        "title-loc-key": "Max is waiting for you",
+        "body-loc-key": "Max wants to read a code from Messages for %@.",
+        "body-loc-args": ["sites.google.com"],
+    }
+    read = approval_payload(
+        "a2", "summary", "run", None, body_loc=("Max wants to read your Messages.", ())
+    )
+    aps = read["aps"]
+    assert isinstance(aps, dict)
+    assert aps["alert"] == {
+        "title-loc-key": "Max is waiting for you",
+        "body-loc-key": "Max wants to read your Messages.",
+    }

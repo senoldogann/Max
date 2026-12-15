@@ -68,6 +68,8 @@ EXPECTED_TOOLS = {
     "messages_send",
     "one_time_code",
     "web_fetch",
+    "watch_video",
+    "generate_image",
     "request_secret",
     "shell_run",
     "shell_poll",

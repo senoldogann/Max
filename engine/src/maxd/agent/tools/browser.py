@@ -14,7 +14,7 @@ from maxd.action_identity import ActionIdentity
 from maxd.agent.gate.classifier import classify
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser_read import ENGINE_PAGE, changed, gated_read
-from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget, refusal_off_loop
+from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget, refused_result_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolImage, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.replay_capture import capture, keep_capture, replayable
 from maxd.agent.tools.replay_guard import REPLAY_BATCH
@@ -194,11 +194,15 @@ class BrowserTools:
             if view.changed_since(previous):
                 return changed()
             try:
-                if denied := await refusal_off_loop(decision, "Max did not allow navigation."):
-                    return ToolResult(denied, True)
+                if denied := await refused_result_off_loop(
+                    decision, "Max did not allow navigation."
+                ):
+                    return denied
                 await self._browser.session()
-                if denied := await refusal_off_loop(decision, "Max did not allow navigation."):
-                    return ToolResult(denied, True)
+                if denied := await refused_result_off_loop(
+                    decision, "Max did not allow navigation."
+                ):
+                    return denied
                 return text_result(await view.navigate(url))
             except PlaywrightError as error:
                 reason = log_browser_failure("browser_navigate", error)
@@ -285,6 +289,7 @@ class BrowserTools:
         except ValidationError:
             return ToolResult("Give browser_act between one and ten valid steps.", True)
         view = self._view(run.run_id)
+        decisions: list[GateDecision] = []
         replay = REPLAY_BATCH.get()
         if replay is not None and len(steps) != len(replay.steps):
             return changed()
@@ -304,11 +309,12 @@ class BrowserTools:
                 risky_batch, self._gate, run, "browser_act", planned.targets
             ):
                 return ToolResult(RISKY_BATCH, True)
-            decisions: list[GateDecision] = []
             for target in planned.targets:
                 decision = await self._gate.check(run, "browser_act", target)
-                if denied := await refusal_off_loop(decision, "Max did not allow this action."):
-                    return ToolResult(denied, True)
+                if denied := await refused_result_off_loop(
+                    decision, "Max did not allow this action."
+                ):
+                    return denied
                 decisions.append(decision)
             # A step the gate passed as a commit may have its own confirm()
             # accepted; every other dialog is dismissed.
@@ -331,7 +337,18 @@ class BrowserTools:
                 return result
         except BrowserDriverError as error:
             _LOG.warning("browser_tool_failed", extra={"tool": "browser_act", "error": error.code})
-            return ToolResult("The browser could not complete these steps. Look again.", True)
+            return ToolResult(
+                "The browser could not complete these steps. Look again.",
+                True,
+                refusal=next(
+                    (
+                        refusal
+                        for decision in decisions
+                        if (refusal := decision.dispatch_refusal()) is not None
+                    ),
+                    None,
+                ),
+            )
         except PlaywrightError as error:
             log_browser_failure("browser_act", error)
             return ToolResult("The browser could not complete these steps. Look again.", True)
@@ -378,12 +395,13 @@ class BrowserTools:
         front = front_check(reading.checks)
         authorized: tuple[str, str] | None = None
         live: Callable[[], bool] | None = None
+        decision: GateDecision | None = None
         if front is not None and front.role in ("checkbox", "hold", "widget") and not front.passed:
             decision = await self._gate.check(
                 run, "browser_check", ToolTarget(url, "browser_check", front.role, front.text)
             )
-            if denied := await refusal_off_loop(decision, "Max did not allow this check."):
-                return ToolResult(denied, True)
+            if denied := await refused_result_off_loop(decision, "Max did not allow this check."):
+                return denied
             authorized = (front.kind, front.role)
             live = decision.live
         try:
@@ -392,7 +410,11 @@ class BrowserTools:
                     return changed()
                 outcome = await view.check(timeout_s, authorized, live)
         except CheckRefusedError as error:
-            return ToolResult(str(error), True)
+            return ToolResult(
+                str(error),
+                True,
+                refusal=decision.dispatch_refusal() if decision is not None else None,
+            )
         except BrowserDriverError as error:
             _LOG.warning(
                 "browser_tool_failed", extra={"tool": "browser_check", "error": error.code}
@@ -406,5 +428,13 @@ class BrowserTools:
             self._browser.hold_for_owner(run.run_id)
         elif outcome.result == "passed":
             self._browser.release_hold(run.run_id)
-        images = (ToolImage(outcome.crop, "image/jpeg"),) if outcome.crop is not None else ()
-        return ToolResult(render_check(outcome), False, images)
+        # The crop is an unmasked picture of the page: on a host where
+        # this run filled a secret it is dropped, like a screenshot
+        # there (security review of #516).
+        refusal = run.activity.screenshot_refusal(url)
+        crop = None if refusal else outcome.crop
+        images = (ToolImage(crop, "image/jpeg"),) if crop is not None else ()
+        text = render_check(outcome)
+        if refusal and outcome.crop is not None:
+            text = f"{text} {refusal}"
+        return ToolResult(text, False, images)

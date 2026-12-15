@@ -8,15 +8,6 @@ from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.types import ApprovalCategory
 from maxd.json_types import JsonObject
 
-
-def clean_label(text: str | None, limit: int) -> str:
-    if text is None:
-        return ""
-    # Remove control and formatting characters, including direction overrides.
-    flat = "".join(char for char in text if unicodedata.category(char)[0] != "C" or char.isspace())
-    return " ".join(flat.split())[:limit]
-
-
 #: Default-ignorable code points that are not in a ``C*`` category, so
 #: ``visible_command`` would otherwise show them raw and invisible: the
 #: combining grapheme joiner, the Khmer and Mongolian variation selectors,
@@ -34,12 +25,32 @@ _DEFAULT_IGNORABLE = (
     (0xFE00, 0xFE0F),  # VARIATION SELECTOR-1..16
     (0xFFA0, 0xFFA0),  # HALFWIDTH HANGUL FILLER
     (0xE0100, 0xE01EF),  # VARIATION SELECTOR SUPPLEMENT
+    # Blank glyphs that are not default-ignorable but carry no ink either:
+    # paired with a space they are a binary alphabet a card cannot show
+    # (review 528 r2, N2 hardening).
+    (0x2800, 0x2800),  # BRAILLE PATTERN BLANK
+    (0xFFFC, 0xFFFC),  # OBJECT REPLACEMENT CHARACTER
+    (0x13441, 0x13442),  # EGYPTIAN HIEROGLYPH FULL/HALF BLANK
+    (0x1D159, 0x1D159),  # MUSICAL SYMBOL NULL NOTEHEAD
 )
 
 
 def _is_default_ignorable(char: str) -> bool:
     code = ord(char)
     return any(start <= code <= end for start, end in _DEFAULT_IGNORABLE)
+
+
+def clean_label(text: str | None, limit: int) -> str:
+    if text is None:
+        return ""
+    # Remove control and formatting characters, including direction overrides.
+    flat = "".join(
+        char
+        for char in text
+        if (unicodedata.category(char)[0] != "C" or char.isspace())
+        and not _is_default_ignorable(char)
+    )
+    return " ".join(flat.split())[:limit]
 
 
 def visible_command(command: str | None) -> str:
@@ -135,6 +146,11 @@ def target_details(target: ToolTarget) -> JsonObject:
         "fields": [
             clean_label(field, 80) for field in target.fields[:20] if clean_label(field, 80)
         ],
+        # The saved login a fill fills (task 359): label, username and
+        # field ref for the card, never the secret.
+        "fill_entry_label": clean_label(target.fill_entry_label, 100),
+        "fill_username": clean_label(target.fill_username, 100),
+        "fill_field_ref": clean_label(target.fill_field_ref, 32),
         # A shell command is what the owner approves, so the audit row
         # stores it whole and exactly as written (the tool caps its
         # length); the card and summary show it visibly (review-424).
@@ -144,6 +160,22 @@ def target_details(target: ToolTarget) -> JsonObject:
 
 
 def approval_summary(category: ApprovalCategory, details: JsonObject) -> str:
+    if details.get("action") == "fill_secret":
+        # The fill card's own sentence (task 359): which saved login,
+        # for which username, on which host. The secret never reaches
+        # the target, so it cannot reach this sentence; the gate also
+        # redacts the summary through the run's filled secrets.
+        label = details.get("fill_entry_label")
+        username = details.get("fill_username")
+        host = details.get("host")
+        if isinstance(label, str) and label:
+            sentence = f"Fill the saved password for {label}"
+            if isinstance(username, str) and username:
+                sentence += f" ({username})"
+            if isinstance(host, str) and host:
+                sentence += f" on {host}"
+            return sentence
+
     def quoted(field: str) -> str:
         value = details[field]
         return json.dumps(value, ensure_ascii=False) if isinstance(value, str) and value else ""

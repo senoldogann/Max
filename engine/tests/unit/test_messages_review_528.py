@@ -199,8 +199,10 @@ def test_a_page_that_changed_while_the_card_waited_gets_no_code() -> None:
     texts = (IncomingText("Messages", "MyBank", _NOW, f"{_BANK} @mybank.com #999111"),)
     result = _call_code(None, None, texts, hosts=["login.mybank.com", "evil.example"])
     assert result.is_error and "999111" not in result.text
+    # Review 528 r2 (N3): the approved host is exact, so a sibling under
+    # the same registrable domain is refused and asked again.
     same = _call_code(None, None, texts, hosts=["login.mybank.com", "www.mybank.com"])
-    assert same.text.startswith("Code 999111 for mybank.com")
+    assert same.is_error and "999111" not in same.text
 
 
 def test_page_host_driver_error_gives_no_code() -> None:

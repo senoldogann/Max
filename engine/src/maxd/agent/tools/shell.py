@@ -37,6 +37,7 @@ from maxd.shell.runner import (
     ShellUnavailableError,
 )
 from maxd.shell.sandbox import sealed_paths
+from maxd.step_refused import StepRefusal
 
 #: The longest command the approval card can show whole, chunked across
 #: its rows. A longer script belongs in a file the command then runs.
@@ -154,7 +155,9 @@ class ShellTools:
             return ToolResult("The command contains a NUL byte; remove it and retry.", True)
         verdict = classify_shell(args.command)
         if verdict.kind == "refused":
-            return ToolResult(verdict.reason, True)
+            # sudo: a hard deny no approval may allow, recorded as one
+            # (task 387). The command itself never enters the event.
+            return ToolResult(verdict.reason, True, refusal=StepRefusal("hard_denied"))
         try:
             self._runner.helper()
             cwd = await asyncio.to_thread(self._cwd, args.cwd)
@@ -170,8 +173,8 @@ class ShellTools:
             tainted=tainted,
         )
         decision = await self._gate.check(run, "shell_run", target)
-        if refusal := decision.refusal("Running this command was denied."):
-            return ToolResult(refusal, True)
+        if refusal := decision.refused_result("Running this command was denied."):
+            return refusal
         timeout = args.timeout_s or DEFAULT_TIMEOUT_SECONDS
         try:
             outcome = await self._runner.run(
@@ -182,8 +185,13 @@ class ShellTools:
                 tainted=tainted,
                 live=self._live(decision),
                 owner=run.conversation_id,
+                safe=verdict.kinds == frozenset({"safe"}),
             )
-        except (ShellUnavailableError, ShellRefusedError) as error:
+        except ShellRefusedError as error:
+            # Stopped before the command was taken: a Block landing
+            # after the gate answered records its refusal (task 387).
+            return ToolResult(str(error), True, refusal=decision.dispatch_refusal())
+        except ShellUnavailableError as error:
             return ToolResult(str(error), True)
         failed = outcome.timed_out or (not outcome.running and outcome.exit_code != 0)
         return ToolResult(_outcome_text(outcome, timeout), failed)
@@ -200,8 +208,8 @@ class ShellTools:
         except ValidationError:
             return ToolResult(f"Give {tool} the job_id shell_run returned.", True)
         decision = await self._gate.check(run, tool, ToolTarget("", tool))
-        if refusal := decision.refusal("This run has ended."):
-            return ToolResult(refusal, True)
+        if refusal := decision.refused_result("This run has ended."):
+            return refusal
         outcome = (
             await self._runner.poll(args.job_id, run.conversation_id)
             if tool == "shell_poll"

@@ -56,6 +56,8 @@ EXPECTED_TOOLS = {
     "shell_run",
     "shell_poll",
     "shell_kill",
+    "watch_video",
+    "generate_image",
     "request_secret",
 }
 

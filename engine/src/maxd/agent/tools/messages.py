@@ -8,8 +8,7 @@ in every mode while the chat is tainted, then through the AppleScript
 adapter. ``one_time_code`` returns only a code, its sender and its age,
 from a text naming the host of the http(s) page the run is on (or a domain
 that host sits under), and nothing without such a page. All three ask in
-every mode until
-conversation taint lands (:mod:`maxd.agent.taint`). No message text or
+every mode until conversation taint lands (:mod:`maxd.agent.taint`). No message text or
 code reaches a log, a step, a diagnostics line or the stored tool digest:
 results go to the model only.
 """
@@ -133,7 +132,8 @@ class MessagesTools:
         )
         code = ToolSpec(
             "one_time_code",
-            "The newest one-time code in Messages from a text naming the open page's domain. "
+            "The newest one-time code in Messages from a text naming the open page's "
+            "host (or a domain it sits under). "
             "Call it when that page asks for a code sent by text.",
             cast(JsonObject, _NoArguments.model_json_schema()),
         )
@@ -183,11 +183,11 @@ class MessagesTools:
         if refusal := await refusal_off_loop(decision, "Messages access denied."):
             return ToolResult(refusal, True)
         # The tab may have moved while the card waited: the code is for
-        # the page the owner approved, and only while it is still open on
-        # the same registrable domain. matching_codes then binds the code
-        # to the current host, so a user-content host never reuses it.
+        # the exact host the owner approved on the card, so any other
+        # host — a sibling under the same registrable domain included —
+        # gets nothing and the owner is asked again (review 528 r2, N3).
         current = (await self._page_host(run) or "").strip(".").lower()
-        if registrable_domain(current) != domain:
+        if current != host:
             return ToolResult("The page changed; call one_time_code again on it.", True)
         now = self._now()
         since = now - timedelta(minutes=DEFAULT_WINDOW_MINUTES)
@@ -199,7 +199,7 @@ class MessagesTools:
             return ToolResult("Reading Messages timed out. Try again.", True)
         note_untrusted_read(run, "one_time_code")
         found = matching_codes(texts, now, DEFAULT_WINDOW_MINUTES, current)
-        return ToolResult(describe_codes(found, now, domain, DEFAULT_WINDOW_MINUTES), False)
+        return ToolResult(describe_codes(found, now, host, DEFAULT_WINDOW_MINUTES), False)
 
     async def send(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
