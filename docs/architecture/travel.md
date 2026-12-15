@@ -24,7 +24,7 @@
   the endpoint host, a Block set mid-run refuses the next search). The run's
   `UntrustedContentHook` is awaited before the result returns, and a failed mark withholds
   it; the same `web_content` fence carries the quotes, and `flight_search` is a taint source
-  (`maxd.agent.taint_sources`). A tool step, and the approval step of an Ask, record the
+  (`maxd.agent.taint`). A tool step, and the approval step of an Ask, record the
   target `mcp.kiwi.com`; the route, the dates and the party never enter a tool step, an
   approval card or an approval summary. The result cards show the airports and local
   departure times by design (below). `flight_search` is read-only for a cut-off run's

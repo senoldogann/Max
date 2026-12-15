@@ -17,22 +17,6 @@
         }
       }
     },
-    "Cancel" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cancel"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vazgeç"
-          }
-        }
-      }
-    },
     "Chats" : {
       "localizations" : {
         "en" : {
@@ -177,22 +161,6 @@
         }
       }
     },
-    "Goals" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Goals"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hedefler"
-          }
-        }
-      }
-    },
     "Loading privacy" : {
       "localizations" : {
         "en" : {
@@ -241,22 +209,6 @@
         }
       }
     },
-    "Memory" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Memory"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hafıza"
-          }
-        }
-      }
-    },
     "Messages" : {
       "localizations" : {
         "en" : {
@@ -289,22 +241,6 @@
         }
       }
     },
-    "Scheduled work" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scheduled work"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zamanlanmış iş"
-          }
-        }
-      }
-    },
     "The archive could not be saved." : {
       "localizations" : {
         "en" : {
@@ -317,22 +253,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Arşiv kaydedilemedi."
-          }
-        }
-      }
-    },
-    "Try again" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Try again"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tekrar dene"
           }
         }
       }

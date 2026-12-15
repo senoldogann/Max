@@ -6,14 +6,14 @@ import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.store.db import initialize_database
 from support.gates import FullAutoGate
 
-RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 BASE = datetime.now(UTC)
 
 
