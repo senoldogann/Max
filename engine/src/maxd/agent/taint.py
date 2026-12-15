@@ -108,6 +108,8 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "shell_run": "untrusted",
     "shell_poll": "untrusted",
     "shell_kill": "untrusted",
+    # Contact names and addresses may come from a shared address book.
+    "contacts_lookup": "untrusted",
     # The owner's own stored rows and write confirmations. A goal or
     # schedule written while tainted was approved by the owner on a card
     # showing its full text, so reading it back does not taint.

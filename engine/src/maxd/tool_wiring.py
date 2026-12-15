@@ -15,6 +15,7 @@ from pathlib import Path
 from maxd.agent.local_time import system_zone
 from maxd.agent.tools.ask import AskOwner
 from maxd.agent.tools.calendar import CalendarTools
+from maxd.agent.tools.contacts import ContactTools
 from maxd.agent.tools.files import FileTools
 from maxd.agent.tools.find_help import with_find_help
 from maxd.agent.tools.flight_search import FlightSearchTools
@@ -124,6 +125,7 @@ TOOL_GROUPS: tuple[ToolGroup, ...] = (
     lambda s: s.memory_tools.registry(),
     lambda s: RecallTools(s.settings.database_path, s.held_gate).registry(),
     lambda s: CalendarTools.on_this_mac(s.held_gate).registry(),
+    lambda s: ContactTools.on_this_mac(s.held_gate).registry(),
     lambda s: MessagesTools.on_this_mac(s.held_gate, BrowserPageHost(s.browser)).registry(),
     lambda s: MailTools.on_this_mac(
         s.held_gate, MailDraftStore(s.settings.database_path)

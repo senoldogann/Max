@@ -37,6 +37,7 @@ REGISTERED_TOOLS: tuple[str, ...] = (
     "browser_viewport",
     "browser_wait_text",
     "calendar_events",
+    "contacts_lookup",
     "desktop_act",
     "desktop_apps",
     "desktop_look",

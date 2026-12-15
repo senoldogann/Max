@@ -4469,6 +4469,15 @@
         "title": "ClaudeSettingsBody",
         "description": "Only Claude settings, separate from the stable API 3 write body."
       },
+      "ContactGrant": {
+        "type": "string",
+        "enum": [
+          "granted",
+          "limited",
+          "denied",
+          "not_asked"
+        ]
+      },
       "ConversationChangeOut": {
         "properties": {
           "change_token": {
@@ -6435,6 +6444,16 @@
           },
           "full_disk_access": {
             "$ref": "#/components/schemas/Grant"
+          },
+          "contacts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContactGrant"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -6444,7 +6463,8 @@
           "automation",
           "calendar",
           "reminders",
-          "full_disk_access"
+          "full_disk_access",
+          "contacts"
         ],
         "title": "Permissions"
       },
