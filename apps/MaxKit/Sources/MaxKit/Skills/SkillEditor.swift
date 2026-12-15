@@ -108,12 +108,12 @@ struct SkillEditor: View {
 
     private var fields: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(verbatim: "/\(draft.source.slug)").font(.subheadline.monospaced())
-            Text(localized("Skill title", table: "Skills")).font(.headline)
+            MaxTheme.verbatim("/\(draft.source.slug)", style: .caption)
+            MaxTheme.text(localized("Skill title", table: "Skills"), style: .rowTitle)
             TextField(text: $draft.title) { Text(localized("Skill title", table: "Skills")) }
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("skill-edit-title")
-            Text(localized("Skill instructions", table: "Skills")).font(.headline)
+            MaxTheme.text(localized("Skill instructions", table: "Skills"), style: .rowTitle)
             TextEditor(text: $draft.instructions)
                 .frame(minHeight: 140)
                 .overlay {
@@ -129,7 +129,7 @@ struct SkillEditor: View {
 
     @ViewBuilder private var conflictReview: some View {
         if let current = draft.current {
-            Text(localized("Current version", table: "Skills")).font(.headline)
+            MaxTheme.text(localized("Current version", table: "Skills"), style: .rowTitle)
             SkillExactText(slug: current.slug, title: current.title, instructions: current.instructions)
             Button {
                 draft.useReviewedRevision()
@@ -137,11 +137,11 @@ struct SkillEditor: View {
             } label: {
                 Text(localized("Use current revision", table: "Skills"))
             }
-            .buttonStyle(MaxSecondaryCapsuleStyle())
+            .buttonStyle(SkillCapsuleStyle())
             .accessibilityIdentifier("skill-edit-rebase")
         } else if !unavailable {
             Button { loadCurrent() } label: { Text(localized("Review current version", table: "Skills")) }
-                .buttonStyle(MaxSecondaryCapsuleStyle())
+                .buttonStyle(SkillCapsuleStyle())
                 .disabled(busy)
                 .accessibilityIdentifier("skill-edit-review-current")
         }
@@ -152,7 +152,7 @@ struct SkillEditor: View {
             Divider()
             SkillExactText(slug: draft.source.slug, title: draft.title, instructions: draft.instructions)
             Button { save() } label: { Text(localized("Save changes", table: "Skills")) }
-                .buttonStyle(MaxPrimaryCapsuleStyle())
+                .buttonStyle(SkillCapsuleStyle(filled: true))
                 .disabled(busy || draft.title.isEmpty || draft.instructions.isEmpty)
                 .accessibilityIdentifier("skill-edit-save")
         }

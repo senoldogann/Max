@@ -77,3 +77,38 @@ public enum PrivacySurface: Sendable {
     case phone
     case mac
 }
+
+/// The Chrome history tick and snapshot (`GET /v1/privacy/chrome-history`):
+/// counts and the snapshot date only, never a title or an address.
+public struct ChromeHistoryStatus: Decodable, Equatable, Sendable {
+    public let consent: Bool
+    public let importedCount: Int
+    public let importedAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case consent
+        case importedCount = "imported_count"
+        case importedAt = "imported_at"
+    }
+}
+
+/// One Chrome history import's counts (`POST …/chrome-history/import`).
+public struct ChromeHistoryImport: Decodable, Equatable, Sendable {
+    public let imported: Int
+    public let skippedNonWeb: Int
+    public let skippedTooOld: Int
+    public let skippedOverCap: Int
+    public let earliestVisitedAt: String?
+    public let latestVisitedAt: String?
+    public let importedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case imported
+        case skippedNonWeb = "skipped_non_web"
+        case skippedTooOld = "skipped_too_old"
+        case skippedOverCap = "skipped_over_cap"
+        case earliestVisitedAt = "earliest_visited_at"
+        case latestVisitedAt = "latest_visited_at"
+        case importedAt = "imported_at"
+    }
+}

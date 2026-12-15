@@ -65,6 +65,8 @@ class ToolTarget:
     fill_entry_label: str | None = None
     fill_username: str | None = None
     fill_field_ref: str | None = None
+    fill_kind: str | None = None
+    fill_first_for_host: bool = False
     #: Keys a memory_edit forgets. The card names these and their count
     #: only; the removed lines are kept out of the change it shows, so
     #: the forgotten text never lands in approvals.target_json.
@@ -88,6 +90,11 @@ class ToolTarget:
     mail_mailbox: str | None = None
     mail_days: int | None = None
     mail_message_id: str | None = None
+    #: A tainted desktop card may show only the already-redacted, reviewable text.
+    reviewed_text: str | None = field(default=None, repr=False)
+    text_was_redacted: bool = False
+    menu_path: tuple[str, ...] = field(default=(), repr=False)
+    reviewed_menu: str | None = field(default=None, repr=False)
 
     @classmethod
     def fill_secret(
@@ -98,8 +105,10 @@ class ToolTarget:
         entry_label: str,
         username: str | None,
         field_ref: str,
+        kind: str = "password",
+        first_for_host: bool = False,
     ) -> "ToolTarget":
-        """The gate's view of a fill: the field, and the saved login it fills."""
+        """The gate's view of a fill: the field, and the saved entry it fills."""
         return cls(
             url,
             "fill_secret",
@@ -108,6 +117,8 @@ class ToolTarget:
             fill_entry_label=entry_label,
             fill_username=username,
             fill_field_ref=field_ref,
+            fill_kind=kind,
+            fill_first_for_host=first_for_host,
         )
 
     @property
