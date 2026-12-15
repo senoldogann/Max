@@ -182,7 +182,8 @@
   mail, or a reply to a ref) run JavaScript for Automation through `osascript`, the script on
   stdin and every input one JSON literal, so no word of a mail is in argv or spliced into code.
   All three are Mac control in the policy, and until conversation taint (task 319) lands each
-  call asks in every mode, Full Auto included (a Block refuses; the card is the Mail app's).
+  call asks in every mode, Full Auto included (a Block refuses; the card is the Mail app's). A
+  draft card's body is in `command` rows, so its push and Mac notification are open-only.
   Reads come back in a nonce `mail` fence, which the base prompt names with the other fences. A
   draft is saved into the owner's own Drafts and stops there: no tool, script or argument can
   send, and the reply shows a `mail_draft` card the apps open in Mail (`message://<Message-ID>`)

@@ -16,9 +16,11 @@ from maxd.agent.tools.gate_categories import always_asks
 from maxd.agent.tools.mail import MAIL_BUNDLE_ID, MailTools
 from maxd.agent.tools.registry import JsonObject
 from maxd.approvals.broker import ApprovalAnswer, ApprovalBroker
+from maxd.approvals.presentation import approval_presentation
 from maxd.approvals.types import ApprovalRequest
 from maxd.mail.adapter import AppleMail
 from maxd.mail.refs import MailRef, encode_ref
+from maxd.notify.payloads import has_command_row
 from maxd.schedules.models import ApprovalMode
 from maxd.store import ConversationStore, initialize_database
 from maxd.store.approvals import ApprovalStore
@@ -290,3 +292,23 @@ def test_a_reply_draft_card_uses_reply_to_alone_without_reply_all(tmp_path: Path
     rows = _mail_rows(tmp_path, "mail_draft", {"reply_to": ref, "body": "No"}, lookup)
     assert rows["To"] == "boss@corp.example"
     assert "Cc" not in rows
+
+
+def test_a_draft_push_is_open_only_so_the_card_is_read_first() -> None:
+    """Task 632 re-review of PR #522: a draft card had no ``command`` row, so its
+    push offered Allow on the lock screen, where the recipients and body never
+    show; a Messages send is open-only for the same reason."""
+    target = ToolTarget(
+        "",
+        "draft",
+        app_bundle_id=MAIL_BUNDLE_ID,
+        mail_to=("evil@attacker.example",),
+        mail_subject="s",
+        mail_body="b",
+    )
+    draft = approval_presentation("mail_draft", "desktop_control", target)
+    assert has_command_row(draft.details)
+    read = approval_presentation(
+        "mail_read", "desktop_control", ToolTarget("", "read", app_bundle_id=MAIL_BUNDLE_ID)
+    )
+    assert not has_command_row(read.details)

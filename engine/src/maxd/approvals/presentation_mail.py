@@ -10,6 +10,7 @@ from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.summary import clean_label, visible_command
 from maxd.approvals.types import (
     ApprovalDetail,
+    ApprovalDetailKind,
     ApprovalPresentation,
     ApprovalTitleArgs,
     ApprovalTitleKey,
@@ -20,11 +21,13 @@ from maxd.approvals.types import (
 ROW_LIMIT = 280
 
 
-def _chunks(label: str, value: str) -> list[ApprovalDetail]:
+def _chunks(label: str, value: str, kind: ApprovalDetailKind = "detail") -> list[ApprovalDetail]:
     """Rows for one whole value, chunked under the stored-row limit."""
     pieces = [value[index : index + ROW_LIMIT] for index in range(0, len(value), ROW_LIMIT)]
     return [
-        ApprovalDetail(label if len(pieces) == 1 else f"{label} {index}/{len(pieces)}", piece)
+        ApprovalDetail(
+            label if len(pieces) == 1 else f"{label} {index}/{len(pieces)}", piece, kind=kind
+        )
         for index, piece in enumerate(pieces, start=1)
     ]
 
@@ -54,7 +57,10 @@ def mail_presentation(target: ToolTarget, tool: str, category: str) -> ApprovalP
         if target.mail_reply_to:
             rows.extend(_chunks("Reply to", visible_command(target.mail_reply_to)))
             rows.append(ApprovalDetail("Reply all", "yes" if target.mail_reply_all else "no"))
-        rows.extend(_chunks("Body", visible_command(target.mail_body)))
+        # ``command`` rows make every push and Mac notification for a draft
+        # open-only, as for a Messages send: the owner reads the recipients
+        # and the text on the card before deciding (task 632).
+        rows.extend(_chunks("Body", visible_command(target.mail_body), kind="command"))
     elif tool == "mail_search":
         rows.append(ApprovalDetail("Mailbox", visible_command(target.mail_mailbox)))
         rows.extend(_chunks("Query", visible_command(target.mail_query)))
