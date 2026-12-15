@@ -151,6 +151,26 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 let row = try JSONDecoder().decode(ConversationOut.self, from: Data(json.utf8))
                 return row.id == "c1" && row.origin == .chat && row.titleKind == .literal
             }
+        case "GET /v1/conversations/{conversation_id}/messages response 200[].items[]<cards>.cards[].original_price":
+            // CardOut decodes original_price as optional (task 641), so a
+            // card from an engine that predates it reads as having none.
+            return {
+                let json =
+                    #"{"title":"Sony XM5","subtitle":"Sony","price":"$299","#
+                    + #""url":"https://shop.example/1"}"#
+                let row = try JSONDecoder().decode(CardOut.self, from: Data(json.utf8))
+                return row.originalPrice == nil && row == CardOut(
+                    title: "Sony XM5", subtitle: "Sony", price: "$299", url: "https://shop.example/1"
+                )
+            }
+        case "GET /v1/version response 200.reply_to":
+            // VersionOut has no reply_to property (task 641): the app does
+            // not read the flag, so an engine without it decodes as before.
+            return {
+                let json = #"{"api_version":3,"engine_version":"0.1.0","chat_queue":true}"#
+                let row = try JSONDecoder().decode(VersionOut.self, from: Data(json.utf8))
+                return row.apiVersion == 3 && row.engineVersion == "0.1.0" && row.chatQueue == true
+            }
         case "GET /v1/schedules response 200[].created_by",
             "GET /v1/schedules/{schedule_id} response 200.created_by",
             "PATCH /v1/schedules/{schedule_id} response 200.created_by",

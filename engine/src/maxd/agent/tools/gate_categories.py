@@ -66,7 +66,7 @@ def tool_category(tool: str, tainted: bool) -> CategoryId | None:
     ``flight_search`` calls Kiwi.com's public MCP (task 616), so it is web
     browsing too.
     """
-    if tool.startswith("browser_") or tool in {
+    if tool.startswith(("browser_", "safari_")) or tool in {
         "web_fetch",
         "watch_video",
         "web_search",
@@ -234,6 +234,10 @@ def always_asks(tool: str, target: ToolTarget) -> bool:
     gate as ``upload``; only a download going back to its own origin
     reaches it as ``upload_run_file``."""
     if tool == "memory_write" and target.name == "soul":
+        return True
+    if tool == "browser_create_login":
+        # A made login writes the owner's vault and types a password into a
+        # page: it asks in every mode, Full Auto included (task 634).
         return True
     if asks_until_taint(tool):
         return True

@@ -38,6 +38,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "browser_look": "untrusted",
     "browser_find": "untrusted",
     "browser_act": "untrusted",
+    # It fills and submits a sign-up form on the page (task 418): the page's
+    # own text comes back like any browser act.
+    "browser_create_login": "untrusted",
     "browser_check": "untrusted",
     "browser_upload": "untrusted",
     "browser_screenshot": "untrusted",
@@ -73,6 +76,10 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "desktop_act": "untrusted",
     # Element names from the app's own view, like a look (task 354).
     "desktop_search": "untrusted",
+    # The owner's own Safari is a page like any other (task 634).
+    "safari_open": "untrusted",
+    "safari_read": "untrusted",
+    "safari_act": "untrusted",
     # Running apps' names (task 518): whoever made an app chose its name,
     # and the result is fenced as untrusted desktop text.
     "desktop_apps": "untrusted",

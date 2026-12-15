@@ -82,6 +82,14 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # A vault fill types into a field on the page as browser_act does; its
     # target stays None, so neither the entry nor the field names a step.
     "fill_secret": "page_act",
+    # A made login types a password into a sign-up form; the password and
+    # the refs never name a step's target (task 634).
+    "browser_create_login": "page_act",
+    # The owner's own Safari opens, reads and acts like Chrome (task 634);
+    # the tab's address is the target, never the page's text.
+    "safari_open": "page_open",
+    "safari_read": "page_read",
+    "safari_act": "page_act",
     "web_fetch": "web_fetch",
     # Captions are a public web read through the same fetch; the step
     # names the video's site, never the video.

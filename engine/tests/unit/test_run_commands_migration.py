@@ -9,7 +9,7 @@ from maxd.approvals.types import categories_of, category_of
 from maxd.store import db, migrations
 from maxd.store.policy import PolicyStore
 
-_RUN_COMMANDS_MIGRATION = 38
+_RUN_COMMANDS_MIGRATION = 39
 
 
 def test_a_fresh_store_inherits_and_checks_the_new_column(tmp_path: Path) -> None:

@@ -44,9 +44,10 @@ def test_no_placeholder_migrations_and_taint_follows_main_migrations() -> None:
     assert "activity_title" in migrations.MIGRATIONS[33]
     assert "run_artifacts" in migrations.MIGRATIONS[34]
     assert "created_by" in migrations.MIGRATIONS[35]
-    assert "tainted" in migrations.MIGRATIONS[36]
-    assert "run_commands" in migrations.MIGRATIONS[37]
-    assert len(migrations.MIGRATIONS) == 38
+    assert "reply_to_message_id" in migrations.MIGRATIONS[36]
+    assert "tainted" in migrations.MIGRATIONS[37]
+    assert "run_commands" in migrations.MIGRATIONS[38]
+    assert len(migrations.MIGRATIONS) == 39
 
 
 def test_skills_upgrade_keeps_the_existing_scheduler_hold(

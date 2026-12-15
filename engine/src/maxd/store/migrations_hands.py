@@ -265,6 +265,20 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
         REFERENCES conversations(id) ON DELETE SET NULL;
     CREATE INDEX schedules_created_by ON schedules(created_by);
     """,
+    # Task 641: replying to a message or to one result card. The target is
+    # the message id, the item entry's id (the tool call that drew it) and,
+    # on a question, the chosen option or, on a card list, the card's
+    # 1-based place in that entry. No foreign key: a deleted target leaves
+    # the reply's columns and the API answers ``deleted: true``. Nullable,
+    # so every existing row reads as no reply. ``origin`` is ``idea`` on
+    # the prompt of an accepted idea's chat, so a quote never calls it the
+    # owner's words; every other row keeps NULL. Additive only.
+    """
+    ALTER TABLE messages ADD COLUMN reply_to_message_id TEXT;
+    ALTER TABLE messages ADD COLUMN reply_to_item_id TEXT;
+    ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
+    ALTER TABLE messages ADD COLUMN origin TEXT CHECK (origin IS NULL OR origin = 'idea');
+    """,
     # No reserved migration numbers and no placeholder migrations, ever
     # (postoffice msg 3786): a migration takes the next free number when
     # its PR lands, so a store never records a version whose real
@@ -290,6 +304,7 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
             CASE WHEN json_valid(e.data) THEN json_extract(e.data, '$.name') END
                 IN ('web_search', 'flight_search', 'web_fetch', 'watch_video', 'desktop_look',
                     'desktop_act', 'desktop_search', 'desktop_apps',
+                    'safari_open', 'safari_read', 'safari_act',
                     'calendar_events',
                     'reminders_list', 'messages_read', 'one_time_code',
                     'memory_recall', 'shell_run', 'shell_poll', 'shell_kill')
