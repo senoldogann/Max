@@ -5,8 +5,9 @@ like the settings routes. The choice and each profile's zoom live in the
 data directory (``browser-profiles.json``), so they survive a restart;
 switching closes the current Chrome and the next browser work starts on
 the chosen profile, Incognito's folder emptied before and after each
-start. The features UI binds to these routes; API stays 3 (additive
-routes only, behind the ``browser_profiles`` feature).
+start; while a run is using the browser the switch answers 409 and
+closes nothing. The features UI binds to these routes; API stays 3
+(additive routes only, behind the ``browser_profiles`` feature).
 """
 
 from typing import Annotated, Literal
@@ -15,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from maxd.api.auth import require_local_device
+from maxd.browser.profile.errors import BrowserInUseError
 from maxd.browser.profiles import (
     MAX_ZOOM_PERCENT,
     MIN_ZOOM_PERCENT,
@@ -94,6 +96,8 @@ def register_browser_profiles(router: APIRouter, browser: BrowserService) -> Non
             return _out(await browser.set_profile(body.name))
         except ProfileNotFoundError as error:
             raise HTTPException(status_code=404, detail=str(error)) from None
+        except BrowserInUseError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from None
 
     @router.put("/v1/browser/profiles/{name}/zoom")
     async def put_browser_profile_zoom(

@@ -97,14 +97,21 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
     assert served - CORE_TOOLS == {
         "browser_action_save",
         "browser_action_run",
+        "desktop_apps",
         "goal_list",
         "goal_create",
         "goal_update_progress",
         "schedule_list",
         "schedule_create",
+        # Task 326: deleting a schedule is rare and asks on a card, so it
+        # stays deferred like its siblings.
+        "schedule_delete",
         "calendar_events",
         "reminders_list",
         "web_fetch",
+        # Task 616: the flight search is asked for on demand, so it waits
+        # behind the ToolSearch lookup like web_fetch.
+        "flight_search",
         # Task 321: the shell tools are deferred like the goal tools;
         # the prompt names shell_run, so ToolSearch loads it on demand.
         "shell_run",
@@ -129,6 +136,11 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "browser_console",
         "browser_network",
         "browser_extract",
+        # Task 611: Messages is read or sent on request, and the prompt line
+        # naming one_time_code sends the model to ToolSearch for it.
+        "messages_read",
+        "messages_send",
+        "one_time_code",
         # Task 615: history, links, viewport, tabs and text waits are asked
         # for when a look is not enough, like the readers above.
         "browser_history",

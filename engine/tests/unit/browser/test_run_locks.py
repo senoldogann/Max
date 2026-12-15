@@ -20,6 +20,7 @@ class _FakeSession:
     def __init__(self) -> None:
         self.closed: list[str] = []
         self.all_closed = False
+        self.active_run_id: str | None = None
 
     def generation(self, run_id: str) -> int:
         return 0
@@ -28,13 +29,16 @@ class _FakeSession:
         return run_id not in self.closed and not self.all_closed
 
     def active_run(self) -> str | None:
-        return None
+        return self.active_run_id
 
     async def start(self) -> None:
         return None
 
     async def close_page(self, run_id: str) -> None:
         self.closed.append(run_id)
+
+    async def hide_cursor(self, run_id: str) -> None:
+        return None
 
     async def close(self) -> None:
         self.all_closed = True
@@ -46,6 +50,12 @@ def _service() -> BrowserService:
     )
     fake = cast(ChromeSession, _FakeSession())
     return BrowserService(config, fake, HANDOFF_KEEP_SECONDS)
+
+
+def _service_in(tmp_path: Path) -> tuple[BrowserService, _FakeSession]:
+    config = BrowserConfig(profile_dir=tmp_path / "chrome-profile", runs_dir=tmp_path / "runs")
+    fake = _FakeSession()
+    return BrowserService(config, cast(ChromeSession, fake), HANDOFF_KEEP_SECONDS), fake
 
 
 def test_each_run_has_its_own_lock() -> None:
@@ -106,5 +116,28 @@ def test_profile_work_refuses_while_a_run_action_is_in_flight() -> None:
                     pass
         async with service.profile_work():
             pass
+
+    asyncio.run(run())
+
+
+def test_switching_profile_refuses_while_a_run_owns_a_tab(tmp_path: Path) -> None:
+    """Found in the task 556 review: switching closed Chrome under a run.
+
+    A run between actions still owns its tab, so the switch must refuse
+    and leave both the session and the persisted choice as they are;
+    once no run owns a tab the switch goes through.
+    """
+
+    async def run() -> None:
+        service, fake = _service_in(tmp_path)
+        fake.active_run_id = "run-a"
+        with pytest.raises(BrowserInUseError):
+            await service.set_profile("incognito")
+        assert not fake.all_closed
+        assert next(view.name for view in await service.profiles() if view.in_use) == "default"
+        fake.active_run_id = None
+        views = await service.set_profile("incognito")
+        assert next(view.name for view in views if view.in_use) == "incognito"
+        assert fake.all_closed
 
     asyncio.run(run())

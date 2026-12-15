@@ -1,4 +1,4 @@
--- user_version 34
+-- user_version 36
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -65,6 +65,9 @@ CREATE INDEX problem_report_admissions_expiry ON problem_report_admissions(recei
 -- index problem_reports_status_received on problem_reports
 CREATE INDEX problem_reports_status_received ON problem_reports(status, received_at);
 
+-- index run_artifacts_run_id on run_artifacts
+CREATE INDEX run_artifacts_run_id ON run_artifacts(run_id);
+
 -- index run_events_run_id on run_events
 CREATE INDEX run_events_run_id ON run_events(run_id, id);
 
@@ -73,6 +76,9 @@ CREATE INDEX runs_conversation_created ON runs(conversation_id, created_at);
 
 -- index runs_status_conversation on runs
 CREATE INDEX runs_status_conversation ON runs(status, conversation_id);
+
+-- index schedules_created_by on schedules
+CREATE INDEX schedules_created_by ON schedules(created_by);
 
 -- index schedules_goal_id on schedules
 CREATE INDEX schedules_goal_id ON schedules(goal_id);
@@ -117,6 +123,9 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- (implicit);
 
 -- index sqlite_autoindex_problem_reports_1 on problem_reports
+-- (implicit);
+
+-- index sqlite_autoindex_run_artifacts_1 on run_artifacts
 -- (implicit);
 
 -- index sqlite_autoindex_run_resumes_1 on run_resumes
@@ -341,6 +350,15 @@ CREATE TABLE problem_reports (
         CHECK (status = 'open' OR has_screenshot = 0)
     );
 
+-- table run_artifacts on run_artifacts
+CREATE TABLE run_artifacts (
+        id TEXT PRIMARY KEY NOT NULL,
+        run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('downloads', 'outputs')),
+        name TEXT NOT NULL,
+        identity TEXT NOT NULL
+    );
+
 -- table run_events on run_events
 CREATE TABLE run_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -405,6 +423,8 @@ CREATE TABLE schedules (
         CHECK (consecutive_failures >= 0), model TEXT
         CHECK (model IS NULL OR length(model) <= 100), effort TEXT
         CHECK (effort IS NULL OR effort IN ('default', 'low', 'medium', 'high')), conversation_id TEXT
+        REFERENCES conversations(id) ON DELETE SET NULL, created_by TEXT NOT NULL DEFAULT 'owner'
+        CHECK (created_by IN ('owner', 'agent')), source_conversation_id TEXT
         REFERENCES conversations(id) ON DELETE SET NULL,
         CHECK (
             (kind = 'cron' AND cron IS NOT NULL AND run_at IS NULL)

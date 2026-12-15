@@ -30,6 +30,12 @@ BLOCKED_CATEGORY = "RUN_BLOCKED"
 #: Localization keys for the fixed titles. The apps look them up in their
 #: string catalog, so the engine never ships an English title to the screen.
 APPROVAL_TITLE_KEY = "Max is waiting for you"
+#: Body keys for the Messages read approvals (task 611): the push names
+#: what is read, in the phone's language, instead of the English summary
+#: with its raw bundle id (review 528 r2, N4). The code body takes the
+#: page's full host as its one argument.
+MESSAGES_READ_BODY_KEY = "Max wants to read your Messages."
+MESSAGES_CODE_BODY_KEY = "Max wants to read a code from Messages for %@."
 #: The secret card's push title; the body names the site, never a value.
 SECRET_TITLE_KEY = "Max needs a secret from you"
 BLOCKED_TITLE_KEY = "Max is blocked"
@@ -129,6 +135,7 @@ def approval_payload(
     categories: Collection[str],
     *,
     actionable: bool = True,
+    body_loc: tuple[str, tuple[str, ...]] | None = None,
 ) -> JsonObject:
     """A push for this approval, its actions per ``approval_push_category``.
 
@@ -143,6 +150,12 @@ def approval_payload(
     """
     body = _body(summary)
     alert: JsonObject = {"title-loc-key": APPROVAL_TITLE_KEY, "body": body}
+    if body_loc is not None:
+        # A body the phone words from its catalog (en + tr); the summary
+        # still rides along for clients that read it.
+        alert = {"title-loc-key": APPROVAL_TITLE_KEY, "body-loc-key": body_loc[0]}
+        if body_loc[1]:
+            alert["body-loc-args"] = list(body_loc[1])
     payload: JsonObject = {
         "aps": _aps(
             alert,

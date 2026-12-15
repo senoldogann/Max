@@ -52,6 +52,17 @@ extension MaxClient {
         return try await decode(try await send(request, path: path))
     }
 
+    /// A call whose answer is bytes, not JSON: an attachment's file.
+    /// The status is checked exactly as for a decoding call, and the
+    /// read timeout applies, as for every other GET.
+    func performData(_ method: Method, path: String) async throws -> Data {
+        var request = try authorizedRequest(method: method, path: path, query: [])
+        if method == .get {
+            request.timeoutInterval = Self.readTimeout
+        }
+        return try await send(request, path: path)
+    }
+
     /// A call whose answer has no body to decode, such as a 204 delete.
     /// The status is checked exactly as for a decoding call.
     func performVoid(
@@ -59,6 +70,16 @@ extension MaxClient {
     ) async throws {
         let request = try authorizedRequest(method: method, path: path, query: query)
         _ = try await send(request, path: path)
+    }
+
+    /// A call whose answer is a file rather than JSON, such as the export
+    /// archive. The status is checked like any other call, and the bytes
+    /// are handed back as they arrived.
+    func download(path: String) async throws -> Data {
+        var request = try authorizedRequest(method: .get, path: path, query: [])
+        request.setValue("application/zip", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = Self.downloadTimeout
+        return try await send(request, path: path)
     }
 
     /// A body-carrying call whose answer has no body to decode.

@@ -41,11 +41,13 @@ EXPECTED_TOOLS = {
     "desktop_look",
     "desktop_search",
     "desktop_act",
+    "desktop_apps",
     "goal_list",
     "goal_create",
     "goal_update_progress",
     "schedule_list",
     "schedule_create",
+    "schedule_delete",
     "memory_recall",
     "memory_write",
     "memory_append",
@@ -55,7 +57,11 @@ EXPECTED_TOOLS = {
     "ask_owner",
     "calendar_events",
     "reminders_list",
+    "messages_read",
+    "messages_send",
+    "one_time_code",
     "web_fetch",
+    "flight_search",
     "shell_run",
     "shell_poll",
     "shell_kill",
@@ -86,8 +92,8 @@ def test_every_registered_tool_has_an_action_kind() -> None:
 
 
 #: Tools a provider brings itself, named by its parser: the Claude CLI's
-#: search and its sub-agent starts (task 539).
-PROVIDER_TOOLS = {"web_search", "Task", "Agent"}
+#: search. Its sub-agent start (``subagent``) is no action of its own (task 547).
+PROVIDER_TOOLS = {"web_search"}
 
 
 def test_the_map_names_only_registered_and_provider_tools() -> None:

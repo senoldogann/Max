@@ -23,6 +23,7 @@ from maxd.browser.profile.errors import BrowserInUseError
 from maxd.browser.profile.holder import refuse_launch_over_held_profile
 from maxd.browser.profiles import INCOGNITO_PROFILE, ProfileStore, ProfileView
 from maxd.browser.view import BrowserView
+from maxd.erase_gate import EraseGate
 from maxd.live.handoff import OwnerControl
 
 logger = logging.getLogger(__name__)
@@ -37,9 +38,17 @@ HANDOFF_KEEP_SECONDS = 600.0
 #: close holding exit open.
 CLOSE_TIMEOUT_SECONDS = 7.0
 
+#: The refusal while a run is using the browser, shared by the profile
+#: work and the profile switch: neither closes Chrome under a run.
+_BROWSER_IN_USE = "Max is using the browser for a task; stop it or wait, then try again"
+
 
 class BrowserServiceClosed(RuntimeError):
     """The browser service has already shut down."""
+
+
+class BrowserErasing(BrowserServiceClosed):
+    """The owner's erase runs: Chrome is not launched on the profile about to go."""
 
 
 class BrowserService:
@@ -69,6 +78,8 @@ class BrowserService:
         #: live route and the run's tools share this service, and a run's end
         #: reaches it through ``close_run``.
         self.owner_control = OwnerControl()
+        #: Shared with the run launcher; up while the owner's erase runs.
+        self.erase_gate = EraseGate()
 
     def actions(self, run_id: str) -> asyncio.Lock:
         """The lock for this run's page work.
@@ -92,6 +103,10 @@ class BrowserService:
         async with self._lifecycle:
             if self._closed:
                 raise BrowserServiceClosed("Max browser service is closed")
+            if self.erase_gate.up:
+                # No action or lesson relaunches Chrome on the old profile
+                # while the erase removes it (recheck-386-r2, fix 1).
+                raise BrowserErasing("Max is erasing its data")
             if not self._session.is_started:
                 # A sign-in window may hold Max's profile (task 555).
                 await asyncio.to_thread(refuse_launch_over_held_profile, self._config.profile_dir)
@@ -181,9 +196,7 @@ class BrowserService:
             if self._closed:
                 raise BrowserServiceClosed("Max browser service is closed")
             if self._run_in_browser():
-                raise BrowserInUseError(
-                    "Max is using the browser for a task; stop it or wait, then try again"
-                )
+                raise BrowserInUseError(_BROWSER_IN_USE)
             self._forget_tabs()
             await self._session.close()
             yield
@@ -221,10 +234,16 @@ class BrowserService:
     async def set_profile(self, name: str) -> tuple[ProfileView, ...]:
         """Switch the profile in use: the current Chrome closes (its tabs
         with it) and the next browser work starts on ``name``. The choice
-        persists, so a restart comes back on the same profile."""
+        persists, so a restart comes back on the same profile. While a
+        run is using the browser this refuses with
+        :class:`BrowserInUseError` and closes and persists nothing — a
+        run must never lose its page under it, as in ``profile_work``."""
         async with self._lifecycle:
             if self._closed:
                 raise BrowserServiceClosed("Max browser service is closed")
+            await asyncio.to_thread(self._profiles.known, name)
+            if self._run_in_browser():
+                raise BrowserInUseError(_BROWSER_IN_USE)
             views = await asyncio.to_thread(self._profiles.select, name)
             self._forget_tabs()
             await self._session.close()
@@ -274,6 +293,8 @@ class BrowserService:
         time runs out, so the owner can finish what the run handed over.
         """
         self.owner_control.forget(run_id)
+        # A held tab stays open for the owner with no sign that Max drove it.
+        await self._session.hide_cursor(run_id)
         if run_id in self._held and not self._closed:
             self._held.discard(run_id)
             previous = self._keep.pop(run_id, None)
@@ -312,6 +333,25 @@ class BrowserService:
         keep = self._keep.pop(run_id, None)
         if keep is not None:
             keep.cancel()
+
+    async def reset(self) -> bool:
+        """Close Chrome and forget every tab, held ones included, but stay usable:
+        the next browser action launches Chrome again on the profile then on disk
+        (the owner erase removes the profile only after this, review-386 finding 4).
+
+        Returns False when the close timed out, so the erase names the
+        profile as not cleanly removed (recheck-386-r2, F2)."""
+        try:
+            async with asyncio.timeout(CLOSE_TIMEOUT_SECONDS), self._lifecycle:
+                for run_id in (*self._views, *self._keep, *self._held):
+                    self._forget_run(run_id)
+                await self._session.close()
+        except TimeoutError:
+            logger.warning(
+                "browser_reset_timeout", extra={"timeout_seconds": CLOSE_TIMEOUT_SECONDS}
+            )
+            return False
+        return True
 
     async def close(self) -> None:
         try:

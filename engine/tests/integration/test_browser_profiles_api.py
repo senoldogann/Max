@@ -9,6 +9,7 @@ import httpx
 from fastapi import FastAPI
 
 from maxd.api import create_app
+from maxd.browser.service import BrowserService
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from maxd.store.local_token import ensure_local_token
@@ -132,5 +133,33 @@ def test_version_lists_the_browser_profiles_feature(tmp_path: Path) -> None:
             response = await client.get("/v1/version", headers=auth)
             assert response.status_code == 200
             assert "browser_profiles" in response.json()["features"]
+
+    asyncio.run(run())
+
+
+def test_switching_profile_answers_409_while_a_run_uses_the_browser(tmp_path: Path) -> None:
+    """Found in the task 556 review: the switch closed Chrome under a run.
+
+    While a run's browser action is in flight the route answers 409 and
+    the profile in use stays; after the run lets go the switch works.
+    """
+    app, auth = _app(tmp_path)
+    browser = cast(BrowserService, app.state.browser)
+
+    async def run() -> None:
+        async with _client(app) as client:
+            await client.post("/v1/browser/profiles", headers=auth, json={"name": "Work"})
+            async with browser.actions("run-a"):
+                response = await client.put(
+                    "/v1/browser/profiles/in-use", headers=auth, json={"name": "Work"}
+                )
+                assert response.status_code == 409
+                response = await client.get("/v1/browser/profiles", headers=auth)
+                assert response.json()["in_use"] == "default"
+            response = await client.put(
+                "/v1/browser/profiles/in-use", headers=auth, json={"name": "Work"}
+            )
+            assert response.status_code == 200
+            assert response.json()["in_use"] == "Work"
 
     asyncio.run(run())

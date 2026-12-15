@@ -11,6 +11,8 @@ value cannot ship without a fixture that carries it.
 it is the type MaxClient's own call returns. ``void`` routes answer
 with no body to decode, so their fixture records the status only.
 The run-event stream is ``sse``: its fixture is the raw event stream.
+An attachment read is ``bytes``: its fixture is the stored file
+itself, a picture's PNG (task 623).
 
 Enum slots name a base fixture and the field inside it, in the same
 shape the open-response-fields list uses. Every value of every slot
@@ -68,6 +70,13 @@ ROUTES: tuple[Route, ...] = (
         "json",
     ),
     _route(
+        "attachment-read",
+        "GET",
+        "/v1/attachments/{attachment_id}",
+        "Data",
+        "bytes",
+    ),
+    _route(
         "message-send",
         "POST",
         "/v1/conversations/{conversation_id}/messages",
@@ -109,6 +118,10 @@ ROUTES: tuple[Route, ...] = (
     _route("schedule-delete", "DELETE", "/v1/schedules/{schedule_id}", "Void", "void"),
     _route("scheduler-hold", "GET", "/v1/schedules/hold", "SchedulerHold", "json"),
     _route("scheduler-hold-set", "PUT", "/v1/schedules/hold", "SchedulerHold", "json"),
+    _route("privacy", "GET", "/v1/privacy", "PrivacySummary", "json"),
+    _route("privacy-erase", "POST", "/v1/privacy/erase", "EraseReport", "json"),
+    # A zip the app saves to a file and never decodes: only its status is recorded.
+    _route("privacy-export", "GET", "/v1/privacy/export", "Void", "void"),
     _route("activity", "GET", "/v1/activity", "[ActivityItem]", "json"),
     _route("feed", "GET", "/v1/feed", "[FeedItem]", "json"),
     _route("ideas", "GET", "/v1/ideas", "[Idea]", "json"),
@@ -189,7 +202,6 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
     ("PUT", "/v1/attachments/{attachment_id}"): "no MaxKit call site uploads an attachment yet",
-    ("GET", "/v1/attachments/{attachment_id}"): "no MaxKit call site reads an attachment yet",
     ("DELETE", "/v1/attachments/{attachment_id}"): (
         "no MaxKit call site deletes an attachment yet"
     ),
@@ -197,6 +209,9 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("POST", "/v1/pairing/exchange"): "the pre-auth exchange is not a MaxClient call",
     ("PUT", "/v1/schedules/{schedule_id}/claude"): (
         "no MaxKit call site sets a schedule's model yet"
+    ),
+    ("GET", "/v1/runs/{run_id}/artifacts/{artifact_id}"): (
+        "no MaxKit call site downloads a run artifact yet"
     ),
     ("POST", "/hooks/{schedule_id}"): "signed hooks are called by outside callers, not MaxKit",
     ("POST", "/v1/schedules/{schedule_id}/hook-secret"): (
@@ -418,6 +433,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("permissions", ".screen_recording", ("granted", "denied")),
     _slot("permissions", ".calendar", ("granted", "denied", "not_asked")),
     _slot("permissions", ".reminders", ("granted", "denied", "not_asked")),
+    _slot("permissions", ".full_disk_access", ("granted", "denied")),
     _slot("permissions", ".automation[].status", ("granted", "denied", "not_asked")),
     _slot("policy", ".categories[].id", _CATEGORIES),
     _slot("policy", ".categories[].choice", ("inherit", "allow", "ask", "block")),
@@ -429,6 +445,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("schedules", "[].provider", _PROVIDERS),
     _slot("schedules", "[].blocked.provider", _PROVIDERS),
     _slot("schedules", "[].effort", _EFFORTS),
+    _slot("schedules", "[].created_by", ("owner", "agent")),
     _slot("secret-requests", "[].kind", ("password", "api_key", "code")),
     _slot("secret-requests", "[].status", ("pending", "saved", "cancelled", "expired")),
     _slot("secret-requests", "[].decided_credential_kind", ("bearer", "device_proof")),

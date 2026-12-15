@@ -19,8 +19,10 @@ from maxd.approvals.card_rows import row as _row
 from maxd.approvals.card_rows import rows as _rows
 from maxd.approvals.card_rows import site_icon as _site_icon
 from maxd.approvals.fill_card import fill_secret_card
+from maxd.approvals.message_card import message_presentation, messages_read_presentation
 from maxd.approvals.presentation_wire import presentation_from_json as presentation_from_json
 from maxd.approvals.presentation_wire import presentation_json as presentation_json
+from maxd.approvals.schedule_card import schedule_card
 from maxd.approvals.summary import clean_label, punycode_host, site_origin, visible_command
 from maxd.approvals.types import (
     ApprovalCategory,
@@ -130,6 +132,12 @@ def _desktop(category: ApprovalCategory, target: ToolTarget, look: bool) -> Appr
             _row("App", f"{name} ({bundle})" if app_step else bundle),
             _row("Action", action),
             _row("Control", "" if app_step else name),
+            _row(
+                "Target",
+                clean_label(target.desktop_destination[1], 100)
+                if target.desktop_destination
+                else "",
+            ),
             _row("Key", clean_label(target.key, 40)),
             _typed_text(target),
             _category(category),
@@ -304,10 +312,18 @@ def approval_presentation(
             return _memory(category, target)
         case "goal_list" | "schedule_list":
             return _goal(category, target, update=False)
-        case "goal_create" | "goal_update_progress" | "schedule_create":
+        case "goal_create" | "goal_update_progress":
             return _goal(category, target, update=True)
         case "shell_run":
             return _shell(category, target)
+        case "schedule_create" | "schedule_delete":
+            card = schedule_card(target)
+            rows = (*card.rows, _category(category))
+            return ApprovalPresentation(card.title_key, card.title_args, "goal", rows)
+        case "messages_send":
+            return message_presentation(_category(category), target)
+        case "messages_read" | "one_time_code":
+            return messages_read_presentation(tool, _category(category), target)
         case _:
             return _generic(category, target)
 

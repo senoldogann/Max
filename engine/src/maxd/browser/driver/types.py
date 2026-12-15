@@ -143,6 +143,8 @@ class BrowserConfig:
     #: Tests only, so a local HTTPS fixture can serve a named host on
     #: the default port without binding 443; production never sets it.
     host_resolver_rules: str | None = None
+    #: Register a completed download for the device API, when the engine owns the run.
+    publish_download: Callable[[str, str], str | None] | None = None
 
     @classmethod
     def from_settings(cls, settings: Settings) -> Self:
@@ -152,12 +154,16 @@ class BrowserConfig:
         a Chrome window would cover the app the UI tests drive (the Mac live
         panel starts the browser as soon as it opens).
         """
+        # Load the store here: the driver owns the callback, not the database.
+        from maxd.store.run_artifacts import ArtifactStore
+
         return cls(
             profile_dir=settings.chrome_profile_dir,
             data_dir=settings.data_dir,
             headless=settings.test_mode,
             runs_dir=settings.runs_dir,
             engine_ports=frozenset({settings.port, settings.tailnet_port}),
+            publish_download=ArtifactStore(settings).publish_download,
         )
 
 

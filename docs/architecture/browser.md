@@ -23,7 +23,8 @@
   c72dfdb3e): Default is the profile Max always had (`chrome-profile`), Incognito's folder (`chrome-incognito`) is
   emptied before Chrome starts on it and after it closes so it keeps nothing, and added profiles live a folder each
   under `chrome-profiles`. Each profile is its own user data directory, so Chrome's `SingletonLock` — the profile
-  lock — covers each profile separately; switching closes the current Chrome before the next starts. The choice and
+  lock — covers each profile separately; switching closes the current Chrome before the next starts, and while a run
+  is using the browser the switch is refused (409) and closes nothing, so no run loses its page under it. The choice and
   each profile's zoom (written into the profile's preferences before Chrome starts on it) live in
   `browser-profiles.json` and survive a restart; the Mac app reaches them through the `browser_profiles` feature
   routes, never the phone listener. The sign-in import and the sign-in window work on the Default profile. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper
@@ -202,6 +203,25 @@ profile lock, then returns the settled view of wherever the tab is; a page on th
 never judged is withheld as after an act, and then whether the text showed is not said. The wait ends as
 soon as the tab reaches such a page, so its length says nothing about that page either. History, tabs and
 viewport are input tools under owner control, and a sequence that used them is not saved as a browser action.
+
+## Max's pointer in the page
+
+While a run drives a tab, the page shows Max's own pointer: a Max-blue arrow with a white edge, a soft halo,
+a label naming the step ("Max · click") and a ring on each click, plus a small "Max bu sekmede çalışıyor"
+badge in the top right corner. It is drawn inside the page, so it shows the same in Max's Chrome, in the owner's
+own Chrome session and in the live view stream. One overlay element per tab is put in through CDP, by
+`Page.addScriptToEvaluateOnNewDocument` for every document a navigation opens and by an evaluate for the
+current one; its markup lives in a closed shadow root and its state in the named CDP isolated world
+`max-agent-cursor`, so the page's own scripts cannot read or style it. The host is a random custom element
+name per session with `pointer-events: none`, `aria-hidden` and the top z-index, so it never takes a click,
+never appears in the accessibility snapshot and never shifts layout. Every `browser_act` step that has a point
+(click, type, select, scroll, click_at, drag_at) moves the pointer there before it acts and rings on a click; an
+upload moves it to the input before the files go in. A navigation keeps the pointer where it last was. The
+overlay is taken out before any picture the model gets (`browser_screenshot`, the masked screenshot and the
+human check's crop), at run end, on Stop, on Stop all and when the owner takes control, and a tab the run
+hands to the owner keeps no badge. `prefers-reduced-motion` turns the sway, the halo and the ring off. A
+cursor call is bounded (250 ms) and never fails an action: the pointer is decoration, so a page that does not
+answer it still gets the step.
 
 ## Saved browser actions
 

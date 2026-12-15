@@ -198,6 +198,7 @@ def _build_launcher(
             f"http://127.0.0.1:{settings.port}{MCP_PATH}",
             mcp.tokens,
             scheduled_actions=mcp.scheduled_actions,
+            sub_agents=True,
         )
         if mcp
         else None
@@ -229,6 +230,7 @@ def _build_launcher(
         system_keep_awake(),
         secrets,
         go_tools=go_tools,
+        erase_gate=browser.erase_gate,
     )
     return approval_broker, secrets, launcher
 
@@ -312,6 +314,7 @@ def _build_parts(
         ),
         mcp is not None and settings.provider == "claude-subscription",
         shell_tools.kill_chat_jobs if shell_tools is not None else None,
+        browser.reset,
     )
 
 

@@ -22,12 +22,18 @@ struct MacSettingsView: View {
     let reportCenter: MacReportCenter
     /// The app's quick-ask shortcut, which the Quick ask pane changes.
     let quickAsk: QuickAskController
+    /// Raised after an owner erase, so the main window drops its live chat.
+    let ownerErase: OwnerEraseSignal
 
     @Environment(\.openWindow) private var openWindow
     @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale =
         defaultDictationLocaleIdentifier(appLanguage: appInterfaceLocale(bundle: .main))
     @State private var selection: MacSettingsPane = .devices
     @State private var connection: SettingsConnection = .connecting
+    /// The engine's optional features, read once per connection: a sidebar row
+    /// behind one is listed only when the engine has it. Nil before the answer
+    /// and while Max is not reachable, which keeps such a row out.
+    @State private var engineFeatures: Set<EngineFeature>?
     @State private var skillsLookup: UInt64 = 0
     @State private var skillsToken: String?
 
@@ -40,7 +46,9 @@ struct MacSettingsView: View {
         NavigationSplitView {
             List(selection: $selection) {
                 Section {
-                    ForEach(MacSettingsPane.mirrored(supportsSkills: supportsSkills)) { pane in
+                    ForEach(
+                        MacSettingsPane.mirrored(engineFeatures: engineFeatures, supportsSkills: supportsSkills)
+                    ) { pane in
                         sidebarRow(pane)
                     }
                 }
@@ -60,6 +68,7 @@ struct MacSettingsView: View {
         .frame(minWidth: 720, idealWidth: 860, minHeight: 540, idealHeight: 640)
         .onAppear(perform: refreshSettingsConnection)
         .task(id: skillsLookup) { await discoverSkills() }
+        .task(id: connection.token) { await loadEngineFeatures() }
         .onReceive(
             NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
         ) { _ in
@@ -70,6 +79,16 @@ struct MacSettingsView: View {
         ) { _ in
             refreshSettingsConnection()
         }
+    }
+
+    /// Reads the engine's features, so a sidebar row appears only where the
+    /// engine has its route. Without a live client there is nothing to ask.
+    private func loadEngineFeatures() async {
+        guard case .connected(_, let client) = connection else {
+            engineFeatures = nil
+            return
+        }
+        engineFeatures = await readEngineFeatures(client)
     }
 
     private func refreshSettingsConnection() {
@@ -121,6 +140,19 @@ struct MacSettingsView: View {
             }
         case .appearance:
             AppearanceSettingsScreen()
+        case .privacy:
+            connected { client, token in
+                PrivacyScreen(
+                    client: client, surface: .mac,
+                    onErased: {
+                        // The files go now, even with no window open; the
+                        // window's live chat goes through the signal.
+                        ChatCacheStore.afterOwnerErase(.inCachesDirectory())()
+                        ownerErase.erased()
+                    }
+                )
+                    .id(token)
+            }
         case .engine:
             connected { client, token in
                 MacEngineSettingsPane(client: client)
@@ -245,13 +277,14 @@ struct MacSettingsView: View {
     }
 }
 
-/// One sidebar section. Devices, Permissions, Appearance, Dictation and
-/// About mirror the iOS Settings rows, in the catalog's order; Engine,
-/// Quick ask, Claude, Browser, Reports and Setup exist only on the Mac.
+/// One sidebar section. Devices, Permissions, Appearance, Dictation, About and
+/// Privacy mirror the iOS catalog, in its order; Engine, Quick ask, Claude,
+/// Browser, Reports and Setup exist only on the Mac.
 enum MacSettingsPane: String, CaseIterable, Identifiable {
     case devices
     case permissions
     case appearance
+    case privacy
     case claude
     case about
     case dictation
@@ -266,12 +299,8 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
 
     /// The sections that mirror the iOS Settings list: one per catalog row,
     /// in the catalog's order, so the two apps' lists never drift apart.
-    static var mirrored: [MacSettingsPane] {
-        mirrored(supportsSkills: false)
-    }
-
-    static func mirrored(supportsSkills: Bool) -> [MacSettingsPane] {
-        SettingsCatalog.groups(supportsSkills: supportsSkills).flatMap { $0 }
+    static func mirrored(engineFeatures: Set<EngineFeature>?, supportsSkills: Bool) -> [MacSettingsPane] {
+        SettingsCatalog.groups(for: engineFeatures, supportsSkills: supportsSkills).flatMap { $0 }
             .compactMap { MacSettingsPane(rawValue: $0.id.lowercased()) }
     }
 
@@ -281,7 +310,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     /// The iOS Settings row this section mirrors, when it has one.
     var catalogItem: SettingsItem? {
         switch self {
-        case .devices, .permissions, .appearance, .dictation, .about:
+        case .devices, .permissions, .appearance, .dictation, .about, .privacy:
             SettingsCatalog.rows.first { $0.id == rawValue.capitalized }
         case .skills:
             SettingsCatalog.skillsItem
@@ -307,7 +336,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return String(localized: "Reports")
         case .setup:
             return String(localized: "Setup")
-        case .devices, .permissions, .appearance, .dictation, .skills, .about:
+        case .devices, .permissions, .appearance, .dictation, .skills, .about, .privacy:
             return rawValue.capitalized
         }
     }
@@ -327,7 +356,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return .globe
         case .reports:
             return .reportProblem
-        case .setup, .devices, .permissions, .appearance, .dictation, .skills, .about:
+        case .setup, .devices, .permissions, .appearance, .dictation, .skills, .about, .privacy:
             return .listChecks
         }
     }

@@ -42,6 +42,11 @@ struct MaxMacApp: App {
     /// the menu bar, Settings and the root (which keeps its connection
     /// context current and flushes the outbox when Max is usable).
     @State private var reportCenter = MacReportCenter()
+    /// Settings raises it after an owner erase; the main window drops its chat.
+    @State private var ownerErase = OwnerEraseSignal()
+    /// What the separate live viewer window shows, handed over by the
+    /// inspector's "Expand".
+    @State private var liveViewerState = LiveViewerWindowState()
     /// The quick-ask shortcut, its panel and the question it keeps. Owned by
     /// the app so the shortcut works with no window open.
     @State private var quickAsk: QuickAskController
@@ -87,8 +92,10 @@ struct MaxMacApp: App {
                     quickAsk: quickAsk.pending,
                     engineConnectionGeneration: engineInstall.connectionGeneration,
                     reportCenter: reportCenter,
+                    ownerErase: ownerErase,
                     showInspector: $showInspector,
-                    liveViewRequestCount: liveViewRequestCount
+                    liveViewRequestCount: liveViewRequestCount,
+                    liveViewerState: liveViewerState
                 )
             }
                 .modifier(OnboardingLauncher(session: onboardingSession))
@@ -146,10 +153,24 @@ struct MaxMacApp: App {
         .restorationBehavior(.disabled)
         .windowResizability(.contentMinSize)
 
+        // The live picture in its own window, opened from the inspector's
+        // "Expand" or a double click on its picture. It shares the
+        // inspector's streams, so closing it stops nothing behind it.
+        Window("Live view", id: LiveViewerWindowState.windowID) {
+            LiveViewerWindowView(state: liveViewerState)
+                .appearanceSettings(appearance)
+                .macAppearance(appearance.settings.mode)
+        }
+        .defaultSize(width: 960, height: 640)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .windowResizability(.contentMinSize)
+
         Settings {
             MacSettingsView(
                 onboarding: onboardingSession, agent: agentRegistration, loginItem: loginItem,
-                engineInstall: engineInstall, reportCenter: reportCenter, quickAsk: quickAsk
+                engineInstall: engineInstall, reportCenter: reportCenter, quickAsk: quickAsk,
+                ownerErase: ownerErase
             )
             .appearanceSettings(appearance)
             .macAppearance(appearance.settings.mode)

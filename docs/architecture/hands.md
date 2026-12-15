@@ -22,6 +22,7 @@ A conversation is **tainted** once untrusted text has entered it.
   - `desktop_look` and `desktop_search` text, and `desktop_act`, whose result ends with a look at the
     app (task 628);
   - `file_read` outside the Max workspace;
+  - `messages_read` and `one_time_code` (task 611; they call the taint seam already);
   - memory written while the conversation is tainted.
   - a signed hook's payload (task 345): `mark_hook_conversation_tainted` in `store/run_queue.py` is the
     seam. Until taint lands it sets nothing, so a hook run is Ask Risky whatever its schedule's mode
@@ -48,6 +49,8 @@ The policy table gains a `run_commands` category, with the default "inherit".
 - The approvals category CHECK is rebuilt.
 - The Swift `ApprovalCategory` gains the case; older apps show it as unknown with Deny only.
 - Deletes still use `delete`, and network sends use `send`.
+- The agent's `schedule_create` moves here from its stand-in, System settings (task 326), and its
+  always-ask narrows to tainted chats once task 319 lands.
 
 ## `shell_run`, `shell_poll`, `shell_kill` (task 321, landed engine-side)
 

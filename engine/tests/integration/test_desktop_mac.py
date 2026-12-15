@@ -379,3 +379,45 @@ def test_open_by_a_refused_name_is_refused_and_launches_nothing(tmp_path: Path) 
             await service.close()
 
     asyncio.run(scenario())
+
+
+def test_replace_textedit_value_and_verify_new_text_in_the_same_window(tmp_path: Path) -> None:
+    """Task 610: real AX value replacement and exact verification on a temporary file."""
+    previous = "max-task-610-native-before"
+    new = "max-task-610-native-after"
+    document = tmp_path / "replacement.txt"
+    document.write_text(previous, encoding="utf-8")
+    pid = _open_own_textedit(document)
+
+    async def scenario() -> None:
+        service = DesktopService(MacDriver(tmp_path / "data"), monotonic)
+        try:
+            tools = DesktopTools(service, FullAutoGate()).registry()
+            ref = await _editor_ref(tools, previous)
+            result = await tools.call(
+                RunContext("fixture", "full_auto", None, "fixture-chat"),
+                "desktop_act",
+                {
+                    "steps": [
+                        {"action": "set_value", "ref": ref, "text": new},
+                        {"action": "expect_text", "text": new},
+                    ]
+                },
+            )
+            assert not result.is_error, result.text
+            assert new in result.text
+        finally:
+            await service.close()
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        _end_textedit(pid)
+
+
+# Public names for the background-input Mac test in its own file.
+TEXTEDIT_BUNDLE = _BUNDLE
+editor_ref = _editor_ref
+end_textedit = _end_textedit
+grants_missing = _grants_missing
+open_own_textedit = _open_own_textedit
