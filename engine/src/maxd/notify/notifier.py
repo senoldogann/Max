@@ -5,9 +5,15 @@ import logging
 import time
 from collections import deque
 from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 from maxd.activity import prompt_excerpt
 from maxd.approvals.types import Approval
+from maxd.ideas.delivery import IdeaDelivery
+from maxd.ideas.push_settings import IdeaPushSettings
+from maxd.ideas.store import IdeaStore
 from maxd.json_types import JsonObject
 from maxd.notify.payloads import (
     MESSAGES_CODE_BODY_KEY,
@@ -26,13 +32,16 @@ from maxd.notify.payloads import (
     secret_payload,
     soul_changed_payload,
 )
-from maxd.notify.sender import PushOptions, PushSender
+from maxd.notify.sender import ApnsSender, PushOptions, PushSender
 from maxd.providers.base import Done, Error
 from maxd.run_watchers import RunWatchers
 from maxd.schedules.rules import MAX_CONSECUTIVE_SCHEDULE_FAILURES
 from maxd.secret_requests.types import SecretRequest
 from maxd.store import DeviceTokenStore, Run
 from maxd.store.goals import ScheduleStore
+
+if TYPE_CHECKING:
+    from maxd.ideas.daily_push import DailyIdeaPush
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +100,20 @@ class PushNotifier:
         self._desktop_blocked: str | None = None
         self._tasks: set[asyncio.Task[None]] = set()
         self._soul_runs: deque[str] = deque(maxlen=SOUL_RUNS_REMEMBERED)
+
+    def daily_ideas(
+        self, ideas: IdeaStore, database: Path, clock: Callable[[], datetime],
+        zone: Callable[[], str], running: Callable[[], bool],
+    ) -> "DailyIdeaPush | None":  # fmt: skip
+        """Reuse the configured APNs sender, not the normal retry path."""
+        if not isinstance(self._sender, ApnsSender):
+            return None
+        from maxd.ideas.daily_push import DailyIdeaPush
+
+        return DailyIdeaPush(
+            ideas, IdeaDelivery(database), IdeaPushSettings(database), self._devices,
+            self._sender, clock, zone, running,
+        )  # fmt: skip
 
     async def approval_needed(self, approval: Approval) -> None:
         """Tell every device that this approval waits, until the approval expires."""
