@@ -229,7 +229,8 @@ The review accepted option A with changes. What changed from the prototype above
   `test_api_compat_rebaseline.py` fails once the newest stable tag carries the stamp (delete the
   list, the module, the script and the context field then), fails when a new unstamped tag appears
   (measure again, after the regenerated-tag check above), and fails on a listed line that no longer
-  reads "became required". A planted test makes `MessageOut.run_id` required and expects one
+  reads "became required". That happened on 2026-12-15: `stable-20261215` carries the stamp, so the
+  list, the module, the script, the context field and that test are deleted. A planted test makes `MessageOut.run_id` required and expects one
   breaking line per route. Cutting a stable tag soon after this lands closes the window.
 - **The guard walks models, not a patched generator.** Patching `fastapi._compat.v2` could stop
   applying after an upgrade, and the guard would then pass without checking. `support.response_models`
