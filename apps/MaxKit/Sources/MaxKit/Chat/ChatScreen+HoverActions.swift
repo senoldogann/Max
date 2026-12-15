@@ -9,6 +9,7 @@ extension ChatScreen {
         #if os(macOS)
             let canReply = session.canReply(to: message)
             let hasMenu = session.canRevise(message) || offersReplyActions(message)
+                || message.replyQuote?.targetID != nil
             guard canReply || !message.text.isEmpty || hasMenu else { return nil }
             return MessageHoverActions(
                 reply: canReply ? { session.beginReply(to: message) } : nil,
