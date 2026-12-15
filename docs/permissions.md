@@ -109,6 +109,49 @@ provenance on a legacy document is not a trusted copy. This simple rule puts mor
 approval even when only one note reflects outside content; per-entry provenance and a reviewed
 reset can be separate work.
 
+### Memory and attachment provenance (task 633 proposal; not enabled)
+
+Permission to read or save content is not proof that the owner wrote it. Approval
+continues to permit the specific operation, but does not make the resulting content
+trusted. Existing permission floors and Blocks still apply. The following is a
+design for separate review before any runtime or storage change.
+
+**Memory.** Start with one durable provenance marker for the active `MEMORY.md`,
+not per-line attribution. A write derived from a tainted conversation marks the
+whole document once there is a real change to commit. Recheck the conversation's
+current taint at commit, after any approval wait. Persist the marker before the
+atomic document replacement under the memory writer's synchronization, so a failed
+or interrupted commit can leave a conservative marker but cannot leave new unmarked
+text. If the marker cannot be saved, do not publish the text. Cover every assisted
+write path, including appends and structured edits. Ordinary edits, consolidation,
+and backup restores must not clear the marker. Define crash recovery and upgrade
+behavior before landing: existing memory without reliable provenance is unknown,
+not owner-authored by default. A fresh bundled template is different from an
+existing document with unknown history.
+
+Read the marker together with the exact memory snapshot under the same synchronization.
+When a run will give that snapshot to a tool-capable model, mark the consuming
+conversation before provider startup or any tool dispatch. Cover scheduled and hook
+runs that read the same document; do not mark a run for memory it never receives.
+If the snapshot and provenance cannot be read consistently, do not pass it off as
+trusted. A document-level marker may ask for more approvals even when only one line
+came from outside. Per-entry lineage and a deliberate, owner-reviewed way to establish
+a clean document are separate designs, not automatic exceptions.
+
+**Attachments.** Selecting a file authorizes Max to read it under existing rules; it
+does not say who wrote its content or filename. Mark the conversation before the
+model receives any attachment-derived text, pixels, filename or history stub, even
+for a previously saved attachment, and before any tool-capable provider can act on
+that context. Apply the same rule to every provider path that includes those inputs.
+Staging an upload without exposing anything to the model does not mark the chat.
+See [Composer attachments](composer-attachments.md) for the read and send boundaries.
+
+Before enabling either rule, test an approved write followed by a separate read,
+interrupted writes, unknown legacy state, tidy and restore, and attachment-only
+history or provider-specific context. Assert that the mark is in effect before the
+first affected tool decision and that owner consent does not erase it. Do not copy
+attachment or memory contents into provenance records or diagnostic logs.
+
 ## Editing permissions
 
 Use device-authenticated `GET /v1/policy` (no-store, strong ETag) and
