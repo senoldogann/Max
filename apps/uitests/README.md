@@ -252,7 +252,7 @@ TEST_RUNNER_MAX_DATA_DIR="$data_dir" xcodebuild test \
 Stop maxd afterwards with `kill %1`. Without `MAX_DATA_DIR` every test
 skips instead of failing.
 
-The fixture scripts eight identical reply turns, because each chat send
+The fixture scripts twelve identical reply turns, because each chat send
 consumes one turn and both platforms may share one maxd. The reply text
 must match `E2EHarness.defaultReplyText`; override it per run with
 `TEST_RUNNER_MAX_E2E_REPLY_TEXT` when using a different script.
@@ -261,7 +261,7 @@ must match `E2EHarness.defaultReplyText`; override it per run with
 
 `continueAfterFailure = false` does not stop a Swift async test, so the
 shared flows (`RecoverFlow`, `PermissionFlow`, `MessagePictureFlow`,
-`ReplyBubblesFlow`) and the harness steps they take check through
+`ReplyBubblesFlow`, `ReplyGestureFlow`) and the harness steps they take check through
 `check(_:_:)` and `checkEqual(_:_:_:)` in `shared/FlowCheck.swift`
 instead of `XCTAssert…` (task 476). A failed check records the XCTest
 failure at its own line and throws `FlowStopped`, which ends the flow and

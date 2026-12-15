@@ -60,6 +60,8 @@ public struct MessageBubble: View {
     /// Swipe right to reply (task 275), on the bubble itself; nil
     /// where Reply is not offered. Presence only, for `==`.
     private let onSwipeReply: (() -> Void)?
+    /// Scrolls to the message this one replies to, on a quote tap.
+    private let onGoToOriginal: ((UUID) -> Void)?
     private let hasHoverCopy: Bool
     private let hasHoverMenu: Bool
 
@@ -75,7 +77,8 @@ public struct MessageBubble: View {
         onPopped: @escaping () -> Void = {},
         onPartRevealed: @escaping (Int) -> Void = { _ in },
         hoverActions: MessageHoverActions? = nil,
-        onSwipeReply: (() -> Void)? = nil
+        onSwipeReply: (() -> Void)? = nil,
+        onGoToOriginal: ((UUID) -> Void)? = nil
     ) {
         self.message = message
         self.cardImages = cardImages
@@ -93,6 +96,7 @@ public struct MessageBubble: View {
         self.hasHoverCopy = hoverActions?.copy != nil
         self.hasHoverMenu = hoverActions?.menu != nil
         self.onSwipeReply = onSwipeReply
+        self.onGoToOriginal = onGoToOriginal
     }
 
     /// Whether the reply draws anything beside its text, and so keeps
@@ -184,9 +188,15 @@ public struct MessageBubble: View {
     private func partBubble(_ part: String, index: Int) -> some View {
         let isLast = index == parts.count - 1
         return VStack(alignment: .leading, spacing: 10) {
-            // An owner reply draws its quote above its text (task 642).
+            // An owner reply draws its quote above its text (task 642);
+            // tapping it scrolls to the original (task 275).
             if index == 0, let quote = message.replyQuote {
-                ReplyQuoteView(quote: quote, foreground: foregroundColor)
+                ReplyQuoteView(
+                    quote: quote, foreground: foregroundColor,
+                    onTap: quote.deleted ? nil : quote.targetID.flatMap { id in
+                        onGoToOriginal.map { go in { go(id) } }
+                    }
+                )
             }
             if !part.isEmpty {
                 content(part)
@@ -234,9 +244,13 @@ public struct MessageBubble: View {
             in: RoundedRectangle(cornerRadius: bubbleRadius, style: .continuous)
         )
         // VoiceOver reads the parts as one message: the first part carries
-        // the whole spoken text and the rest say nothing. The identifier
-        // lets a UI test count the parts without reading words.
-        .accessibilityElement(children: hasItems && isLast ? .contain : .ignore)
+        // the whole spoken text and the rest say nothing. A quote keeps
+        // its own element inside the first part, so it reads as a group
+        // before the text and a UI test can find its identifier.
+        .accessibilityElement(
+            children: (hasItems && isLast) || (index == 0 && message.replyQuote != nil)
+                ? .contain : .ignore
+        )
         .accessibilityLabel(index == 0 ? spokenText : "")
         .accessibilityIdentifier(
             message.role.isOwner ? "chat-owner-message-\(message.id.uuidString)" : "chat-message-part"

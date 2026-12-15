@@ -53,8 +53,13 @@ Part of [Max design language](../design.md).
   connector added, a scheduled task created) are `surface` cards with a leading icon tile, title, caption and a
   full-width capsule button. If Max is busy, an owner message still appears immediately with a quiet
   "Waiting in line" caption. The caption disappears when work starts; the current reply stays above
-  the waiting turn. Mac and iPhone use the same timeline and send behavior. A long press on the phone and a right
-  click on the Mac open the message menu: "Edit" and "Ask again" on the owner's message, "Ask again" on a reply.
+  the waiting turn. Mac and iPhone use the same timeline and send behavior. Swiping a message right on the phone replies to it: the chip above the composer names who it
+  answers with the quoted snippet, and the sent bubble draws the quote inset above its text, a tap on
+  which scrolls to the original ("Original message was deleted" when it is gone). A long press on the
+  phone and a right click on the Mac open the message menu: "Reply" first, then "Edit" and "Ask again"
+  on the owner's message, "Ask again" on a reply; on the Mac ⌘R replies to the most recent message,
+  as in Mail, and the menu shows the shortcut. VoiceOver has "Reply" and "Go to original" as custom
+  actions, so the swipe is never the only way in.
   Edit moves the message's text into the composer, which says "Editing your message" in a `surfaceMuted` row
   above it, with a "Cancel" capsule that gives the composer back; sending replaces the message and Max answers
   it again.
