@@ -152,8 +152,12 @@ def owner_prompt(
 
 
 def keep_event(event: StreamEvent) -> StreamEvent | None:
-    """Keep tool identity without skill proposal text or supplied replay values."""
-    if isinstance(event, ToolCall) and event.name in {"browser_action_run", "skill_propose"}:
+    """Keep tool identity without skill proposal text, replay values or Contacts queries."""
+    if isinstance(event, ToolCall) and event.name in {
+        "browser_action_run",
+        "skill_propose",
+        "contacts_lookup",
+    }:
         return ToolCall(event.id, event.name, agent=event.agent, depth=event.depth)
     return event
 
@@ -219,16 +223,17 @@ class ToolLedger:
         if not self.keep:
             return
         call = self.calls.pop(event.id, None)
-        if call is not None and call.name == "skill_propose":
+        # Without a matching call we cannot tell whether the result is private.
+        if call is None:
             return
-        self.uses.append(
-            ToolUse(
-                call.name if call is not None else "tool",
-                call.arguments_json if call is not None else None,
-                event.text,
-                event.is_error,
+        if call.name == "skill_propose":
+            return
+        if call.name == "contacts_lookup":
+            self.uses.append(
+                ToolUse(call.name, None, "private details not retained", event.is_error)
             )
-        )
+            return
+        self.uses.append(ToolUse(call.name, call.arguments_json, event.text, event.is_error))
 
     def digest(self) -> str | None:
         return digest_tool_uses(self.uses) if self.keep else None
@@ -270,6 +275,14 @@ async def _keep_event(
     return kept
 
 
+def _reply_text(text: list[TextDelta], start: int) -> str:
+    """Join reply deltas without the separator for a discarded earlier turn."""
+    parts = [delta.text for delta in text[start:]]
+    if start and parts and text[start].starts_turn:
+        parts[0] = parts[0].removeprefix("\n\n")
+    return "".join(parts)
+
+
 async def stream_run(
     settings: Settings,
     provider: Provider,
@@ -282,7 +295,9 @@ async def stream_run(
     silence_limit: float = SILENCE_LIMIT_SECONDS,
 ) -> RunOutcome:
     store = RunStore(settings.database_path)
-    text: list[str] = []
+    text: list[TextDelta] = []
+    tail_start = 0
+    question_start: int | None = None
     ledger = ToolLedger(plan.keep_tool_digest)
     prompt = prompt if prompt is not None else plan.prompt()
     if plan.prompt_version is not None:
@@ -317,10 +332,10 @@ async def stream_run(
         async with cleanup as stream:
             async for event in stream:
                 if run.activity.turn_ended():
-                    # A question ended the reply. Stop reading here, so the text
-                    # before the question stays the body and every event after it
-                    # is dropped; the model is never trusted to stop by itself.
-                    return RunOutcome(Done(), "".join(text), run.activity.items())
+                    # The card is part of the answer, not another work step.
+                    # Keep its introduction and never read past the question.
+                    start = question_start if question_start is not None else tail_start
+                    return RunOutcome(Done(), _reply_text(text, start), run.activity.items())
                 stopped = _stopped_outcome(run)
                 if stopped is not None:
                     code = "no_progress"
@@ -328,7 +343,12 @@ async def stream_run(
                 if isinstance(event, Done):
                     # A private reply is committed later, in the shielded
                     # commit step (_commit_outcome), with the run's outcome.
-                    return RunOutcome(event, "".join(text), run.activity.items(), ledger.digest())
+                    if plan.finish_private_reply is not None:
+                        reply = _reply_text(text, 0)
+                    else:
+                        tail = _reply_text(text, tail_start)
+                        reply = tail if tail.strip() else _reply_text(text, 0)
+                    return RunOutcome(event, reply, run.activity.items(), ledger.digest())
                 if isinstance(event, Error):
                     if plan.finish_private_reply is not None:
                         event = Error(event.code, "The provider could not complete this job.")
@@ -344,7 +364,10 @@ async def stream_run(
                     continue
                 kept = await _keep_event(store, run, plan, ledger, event)
                 if isinstance(kept, TextDelta):
-                    text.append(kept.text)
+                    text.append(kept)
+                elif isinstance(kept, ToolCall):
+                    question_start = tail_start if kept.name == "ask_owner" else None
+                    tail_start = len(text)
         stopped = _stopped_outcome(run)
         if stopped is not None:
             code = "no_progress"
