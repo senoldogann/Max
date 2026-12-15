@@ -5,7 +5,16 @@ import SwiftUI
 /// its category rows, each section closed by a divider. See `docs/design/goals.md`,
 /// "Screens and components → Goals".
 public struct GoalsScreen: View {
+    /// Whether the screen names itself. The Mac page frame names it and
+    /// gives it the wider page column, so the framed screen starts at
+    /// its sections (`docs/mac-design.md` step 5).
+    private enum Title {
+        case shown
+        case framed
+    }
+
     @Bindable private var session: GoalsSession
+    private let title: Title
     private let onCompose: (String) -> Void
     @State private var creatingGoal: GoalCreation?
     @State private var editingGoal: Goal?
@@ -14,12 +23,28 @@ public struct GoalsScreen: View {
 
     public init(session: GoalsSession, onCompose: @escaping (String) -> Void) {
         self.session = session
+        self.title = .shown
+        self.onCompose = onCompose
+    }
+
+    /// The screen without its title, for the Mac page frame, which
+    /// supplies the large title and the ellipsis actions.
+    public init(framedSession session: GoalsSession, onCompose: @escaping (String) -> Void) {
+        self.session = session
+        self.title = .framed
         self.onCompose = onCompose
     }
 
     public var body: some View {
-        MaxScreenScroll(refresh: { await session.load() }) {
-            MaxScreenHeader(title: localized("Goals", table: "Shared"))
+        MaxScreenScroll(
+            refresh: { await session.load() },
+            columnWidth: title == .framed
+                ? MaxTheme.Spacing.pageColumnWidth
+                : MaxReadableColumn.width
+        ) {
+            if title == .shown {
+                MaxScreenHeader(title: localized("Goals", table: "Shared"))
+            }
             if let failure = session.inlineFailure {
                 MaxInlineError(message: failure, action: retry)
             }
@@ -43,6 +68,7 @@ public struct GoalsScreen: View {
             } label: {
                 Text("Delete", tableName: "Shared", bundle: .module)
             }
+            .accessibilityIdentifier("goal-delete-confirm")
             Button(role: .cancel) {} label: { Text("Cancel", tableName: "Shared", bundle: .module) }
         } message: { goal in
             Text(localized("\(goal.title) will be deleted.", table: "Goals"))
@@ -133,6 +159,7 @@ public struct GoalsScreen: View {
             .accessibilityValue(
                 showCompleted ? Text(localized("Expanded", table: "Goals")) : Text(localized("Collapsed", table: "Goals"))
             )
+            .accessibilityIdentifier("goals-completed-toggle")
             if showCompleted {
                 goalRows(section)
                     .transition(.opacity)
