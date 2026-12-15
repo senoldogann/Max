@@ -37,6 +37,7 @@ from maxd.data_dir_lock import DataDirLock
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopService
 from maxd.diagnostics.current import set_sink, utc_now
+from maxd.diagnostics.download_files import remove_abandoned_bundles
 from maxd.diagnostics.sink import DiagnosticsSink
 from maxd.json_logging import configure_logging
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -296,6 +297,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     if not data_dir_lock.acquire():
         logger.error("data_dir_in_use", extra={"data_dir": str(settings.data_dir)})
         raise SystemExit(1)
+    # With the data-directory lock held, no earlier engine owns these files.
+    try:
+        remove_abandoned_bundles(settings.data_dir)
+    except OSError as error:
+        logger.warning("diagnostic_download_sweep_failed", extra={"errno": error.errno})
     _start(settings)
 
 
