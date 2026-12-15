@@ -28,10 +28,11 @@ private func decodeJPEG(_ data: Data) -> CGImage? {
 /// The live browser view: subscribes to maxd's live stream and shows the
 /// newest JPEG frame, scaled to fit.
 ///
-/// Frames that arrive while one is decoding are dropped, so a slow decode
-/// never queues up behind the stream. Capture runs only while a view that
-/// owns this model is on screen: the card and the sheet share one model,
-/// so appearing starts the stream for the first owner and disappearing
+/// While one frame decodes, only the newest arrival waits to decode
+/// next, so a slow decode never queues up behind the stream and the
+/// picture still ends on the newest frame. Capture runs only while a
+/// view that owns this model is on screen: the card and the sheet share
+/// one model, so appearing starts the stream for the first owner and disappearing
 /// stops it only when the last owner leaves.
 @MainActor
 @Observable
@@ -84,7 +85,8 @@ public final class LiveViewModel: Identifiable {
     /// down when the next one starts; the generation keeps the old
     /// stream's exit and the overtaken stop from touching the new one.
     private var streamGeneration = 0
-    private var decoding = false
+    /// The one running JPEG decode and the newest frame waiting on it.
+    private var decodeGate = LiveFrameDecodeGate()
     /// The views sharing this stream, so the card and the sheet never stop
     /// each other's stream while one of them is still on screen.
     private var owners = LiveStreamOwners()
@@ -112,9 +114,16 @@ public final class LiveViewModel: Identifiable {
     }
 
     /// Opens the stream again after it failed, for the views that already
-    /// own it; a stream that is running, or has no owner left, is left alone.
+    /// own it; a stream that is running, or has no owner left, is left
+    /// alone. The one running-stream failure the owner can retry is a
+    /// frame that did not decode: its notice's Try again restarts the
+    /// stream instead of doing nothing behind a live socket.
     public func retry() async {
         guard owners.count > 0 else { return }
+        if streamTask != nil, errorMessage == frameDecodeError {
+            streamTask?.cancel()
+            streamTask = nil
+        }
         openStream()
     }
 
@@ -132,7 +141,7 @@ public final class LiveViewModel: Identifiable {
         inputFlushTask = nil
         latestFrameImage = nil
         latestFrame = nil
-        decoding = false
+        decodeGate.reset()
         // One generation per stream: a stop cancels the task but does not
         // wait for it, so the old task can still be winding down when the
         // next stream starts. Its exit must not clear the new stream's
@@ -203,20 +212,68 @@ public final class LiveViewModel: Identifiable {
             )
         case .control(.owner, _):
             controlErrorMessage = nil
+        case .browserIdle(true), .reconnecting(_):
+            // Idle and reconnecting have their own screens; a decode
+            // error left over from the last picture must not cover
+            // them, least of all idle, where no new frame is coming
+            // to clear it.
+            if errorMessage == frameDecodeError {
+                errorMessage = nil
+            }
         default:
             break
         }
-        guard case .frame(let frame) = event, frame.frameType == .jpeg, !decoding else { return }
-        decoding = true
+        guard case .frame(let frame) = event, frame.frameType == .jpeg else { return }
+        if let toDecode = decodeGate.offer(frame) {
+            decode(toDecode, generation: generation)
+        }
+    }
+
+    /// The one error a frame that does not decode raises. Named once so
+    /// a later frame that decodes clears exactly this error and never a
+    /// stream error that landed meanwhile.
+    private var frameDecodeError: String {
+        String(localized: "The live view frame could not be shown.", bundle: .module)
+    }
+
+    private func decode(_ frame: LiveFrame, generation: Int) {
         let payload = frame.payload
         Task {
             let image = await Task.detached { decodeJPEG(payload) }.value
             // A decode that outlives its stream must not bring the old
-            // frame back over a retry, nor release the new stream's decode.
-            guard self.streamGeneration == generation else { return }
-            self.latestFrameImage = image
-            self.latestFrame = frame
-            self.decoding = false
+            // frame back over a retry, nor release the new stream's
+            // decode; one that lands after the stream ended must not
+            // cover the end, or its error, with a picture either.
+            guard self.streamGeneration == generation, !self.browserState.isEnded else {
+                return
+            }
+            let next = self.decodeGate.finish()
+            if let image {
+                self.latestFrameImage = image
+                self.latestFrame = frame
+                if self.errorMessage == self.frameDecodeError {
+                    self.errorMessage = nil
+                }
+            } else if next == nil {
+                // The newest frame is not a picture: say so instead of
+                // leaving the previous frame up as if it were current,
+                // or a live state with no picture and no reason. A
+                // newer frame already waiting gets its chance first.
+                // Idle and reconnecting keep their own screens, and an
+                // error already showing (a failed stop, say) is not
+                // this decode's to replace.
+                self.latestFrameImage = nil
+                self.latestFrame = nil
+                let display = self.browserState.display
+                if display == .live || display == .waiting,
+                    self.errorMessage == nil || self.errorMessage == self.frameDecodeError
+                {
+                    self.errorMessage = self.frameDecodeError
+                }
+            }
+            if let next {
+                self.decode(next, generation: generation)
+            }
         }
     }
 }
