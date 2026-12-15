@@ -3023,6 +3023,44 @@
         }
       }
     },
+    "/v1/permissions/request": {
+      "post": {
+        "summary": "Request Permission",
+        "operationId": "request_permission_v1_permissions_request_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PermissionRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Permissions"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/settings": {
       "get": {
         "summary": "Get Settings",
@@ -6214,6 +6252,24 @@
         ],
         "title": "PendingDeviceOut"
       },
+      "PermissionRequestBody": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "calendar",
+              "reminders"
+            ],
+            "title": "Kind"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "PermissionRequestBody"
+      },
       "Permissions": {
         "properties": {
           "accessibility": {
@@ -8484,6 +8540,7 @@
           "policy_blocked",
           "policy_unreadable",
           "hard_denied",
+          "unshowable",
           "owner_control",
           "run_ended",
           "cancelled",

@@ -37,6 +37,7 @@ ROUTES: tuple[Route, ...] = (
     _route("health", "GET", "/v1/health", "HealthOut", "json"),
     _route("version", "GET", "/v1/version", "VersionOut", "json"),
     _route("permissions", "GET", "/v1/permissions", "Permissions", "json"),
+    _route("permission-request", "POST", "/v1/permissions/request", "Permissions", "json"),
     _route("conversations-create", "POST", "/v1/conversations", "ConversationOut", "json"),
     _route("conversations", "GET", "/v1/conversations", "[ConversationOut]", "json"),
     _route(
@@ -283,7 +284,8 @@ _STEP_KINDS = (
 )
 _STEP_REASONS = (
     *("owner_denied", "approval_expired", "already_asking", "policy_blocked"),
-    *("policy_unreadable", "hard_denied", "owner_control", "run_ended", "cancelled"),
+    *("policy_unreadable", "hard_denied", "unshowable", "owner_control", "run_ended"),
+    "cancelled",
     "tool_error",
 )
 

@@ -71,15 +71,22 @@ def test_an_unknown_tool_counts_as_untrusted(tool: str) -> None:
 
 @pytest.mark.parametrize(
     "tool",
-    ["memory_append", "memory_write", "goal_create", "goal_update_progress", "schedule_create"],
+    [
+        "memory_append",
+        "memory_write",
+        "goal_create",
+        "goal_update_progress",
+        "schedule_create",
+        "desktop_act",
+    ],
 )
-def test_persistent_writes_ask_only_while_tainted(tool: str) -> None:
+def test_writes_and_desktop_input_ask_only_while_tainted(tool: str) -> None:
     assert asks_when_tainted(tool, True)
     assert not asks_when_tainted(tool, False)
 
 
 @pytest.mark.parametrize(
-    "tool", ["memory_recall", "browser_open", "desktop_act", "goal_list", "schedule_list"]
+    "tool", ["memory_recall", "browser_open", "desktop_look", "goal_list", "schedule_list"]
 )
 def test_other_tools_never_ask_for_taint(tool: str) -> None:
     assert not asks_when_tainted(tool, True)
