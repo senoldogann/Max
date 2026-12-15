@@ -113,19 +113,19 @@ public func desktopPictureState(
 public func livePictureStateText(_ state: LivePictureState, choice: LiveStreamChoice) -> String {
     switch state {
     case .live:
-        return String(localized: "Live", bundle: .module)
+        return String(localized: "Live", table: "Live", bundle: .module)
     case .connecting:
         return choice == .browser
-            ? String(localized: "Waiting for the browser…", bundle: .module)
-            : String(localized: "Waiting for the Mac desktop…", bundle: .module)
+            ? String(localized: "Waiting for the browser…", table: "Live", bundle: .module)
+            : String(localized: "Waiting for the Mac desktop…", table: "Live", bundle: .module)
     case .reconnecting:
-        return String(localized: "Reconnecting…", bundle: .module)
+        return String(localized: "Reconnecting…", table: "Live", bundle: .module)
     case .idle:
-        return String(localized: "Max is not using the browser right now", bundle: .module)
+        return String(localized: "Max is not using the browser right now", table: "Live", bundle: .module)
     case .ended:
-        return String(localized: "The live view ended.", bundle: .module)
+        return String(localized: "The live view ended.", table: "Live", bundle: .module)
     case .failed:
-        return String(localized: "The live view stopped.", bundle: .module)
+        return String(localized: "The live view stopped.", table: "Live", bundle: .module)
     }
 }
 

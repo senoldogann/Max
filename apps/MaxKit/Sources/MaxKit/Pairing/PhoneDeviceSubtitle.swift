@@ -16,24 +16,24 @@ public func phoneDeviceSubtitle(
     case .local:
         base = String(
             localized: LocalizedStringResource(
-                "The Mac running Max", locale: locale, bundle: .module
+                "The Mac running Max", table: "Pairing", locale: locale, bundle: .module
             )
         )
     case .paired where device.current:
         base = String(
-            localized: LocalizedStringResource("This iPhone", locale: locale, bundle: .module)
+            localized: LocalizedStringResource("This iPhone", table: "Pairing", locale: locale, bundle: .module)
         )
     case .paired, .unknown:
         guard let lastSeenAt = device.lastSeenAt, let date = try? isoDate(lastSeenAt) else {
             base = String(
-                localized: LocalizedStringResource("Never seen", locale: locale, bundle: .module)
+                localized: LocalizedStringResource("Never seen", table: "Pairing", locale: locale, bundle: .module)
             )
             return withApproveMark(base, device: device, locale: locale)
         }
         let when = relativeTimeText(date, now: now, calendar: calendar, locale: locale)
         base = String(
             localized: LocalizedStringResource(
-                "Last seen: \(when)", locale: locale, bundle: .module
+                "Last seen: \(when)", table: "Pairing", locale: locale, bundle: .module
             )
         )
     }
@@ -45,6 +45,6 @@ public func phoneDeviceSubtitle(
 private func withApproveMark(_ subtitle: String, device: Device, locale: Locale) -> String {
     guard device.proofKey else { return subtitle }
     return subtitle + " · " + String(
-        localized: LocalizedStringResource("Can approve", locale: locale, bundle: .module)
+        localized: LocalizedStringResource("Can approve", table: "Pairing", locale: locale, bundle: .module)
     )
 }

@@ -71,7 +71,7 @@ final class ApprovalTests: ApprovalTestCase {
             approvalDecisionErrorText(
                 for: MaxClientError.http(statusCode: 409, body: #"{"detail":"engine words"}"#)
             ),
-            String(localized: "This approval is no longer pending.", bundle: .module)
+            String(localized: "This approval is no longer pending.", table: "Chat", bundle: .module)
         )
         let proxyDown = MaxClientError.http(statusCode: 502, body: "<html>Bad Gateway</html>")
         XCTAssertEqual(approvalDecisionErrorText(for: proxyDown), ownerFacingErrorText(for: proxyDown))
@@ -87,7 +87,7 @@ final class ApprovalTests: ApprovalTestCase {
                 body: #"{"detail":"engine words"}"#
             )
         )
-        XCTAssertEqual(message, String(localized: "This approval is no longer pending.", bundle: .module))
+        XCTAssertEqual(message, String(localized: "This approval is no longer pending.", table: "Chat", bundle: .module))
 
         var transcript = decidingApproval(id: "a1", in: requested("a1", in: running()))
         transcript = failingApprovalDecision(id: "a1", message: message, in: transcript)

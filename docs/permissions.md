@@ -7,7 +7,7 @@ mode, Block beats Ask beats Allow across the applicable categories, an unreadabl
 fails closed for categorized tools, a mid-run change to Block expires pending cards in
 that category, Memory Block/Ask reaches the background memory passes, and `desktop_act`
 against Max or MaxAgent is hard-denied. The device API is API 3 (see
-[Architecture](architecture/engine-api.md), Versions).
+[Architecture](architecture/engine-api/versions.md), Versions).
 Loosening needs a biometric device proof ([Device proof](device-proof.md)): a `PATCH` that
 would loosen any mode without a valid proof answers 403 `needs_device_proof` and writes
 nothing, while tightening needs no proof.

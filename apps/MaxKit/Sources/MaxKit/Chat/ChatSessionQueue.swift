@@ -41,7 +41,7 @@ extension ChatSession {
             // The edit route exists on engines without the slash envelope.
             // Unlike Send as text, it cannot fail closed when maxd rolls back.
             guard !parsed.isSlashLeading else {
-                transcript.failure = String(localized: "Send slash-leading text as a new message.", bundle: .module)
+                transcript.failure = String(localized: "Send slash-leading text as a new message.", table: "Chat", bundle: .module)
                 return
             }
             await sendEdit(spoken: spoken, language: language)
@@ -348,7 +348,7 @@ extension ChatSession {
         else { return }
         transcript.messages[index].runState = nil
         transcript.messages[index].failure = post.skillIssue?.ownerText
-            ?? String(localized: "Check this message before resending.", bundle: .module)
+            ?? String(localized: "Check this message before resending.", table: "Chat", bundle: .module)
         transcript.messages[index].needsSendReview = true
     }
 
@@ -380,7 +380,7 @@ func mayPostNow(_ post: PendingChatSend, held: Set<UUID>, queueSupported: Bool) 
 }
 
 private func pendingSaveError() -> String {
-    String(localized: "Max couldn’t save this message. Your draft is still here.", bundle: .module)
+    String(localized: "Max couldn’t save this message. Your draft is still here.", table: "Chat", bundle: .module)
 }
 
 /// The transcript after the reply stream dropped with the engine: nothing
