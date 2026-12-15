@@ -22,6 +22,8 @@ struct MacSettingsView: View {
     let reportCenter: MacReportCenter
     /// The app's quick-ask shortcut, which the Quick ask pane changes.
     let quickAsk: QuickAskController
+    /// Raised after an owner erase, so the main window drops its live chat.
+    let ownerErase: OwnerEraseSignal
 
     @Environment(\.openWindow) private var openWindow
     @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale =
@@ -142,7 +144,12 @@ struct MacSettingsView: View {
             connected { client, token in
                 PrivacyScreen(
                     client: client, surface: .mac,
-                    onErased: ChatCacheStore.afterOwnerErase(.inCachesDirectory())
+                    onErased: {
+                        // The files go now, even with no window open; the
+                        // window's live chat goes through the signal.
+                        ChatCacheStore.afterOwnerErase(.inCachesDirectory())()
+                        ownerErase.erased()
+                    }
                 )
                     .id(token)
             }
