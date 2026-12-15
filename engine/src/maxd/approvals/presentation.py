@@ -204,25 +204,46 @@ def _shell(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentati
     the chunks always fit. The title stays generic until the apps word
     a shell title (task 320's category brings its own card words).
     """
-    # Visibly exact: newlines and tabs are markers, repeated spaces
-    # stay, and nothing is cut; the card scrolls (review-424).
-    command = visible_command(target.command)
-    chunks = [
-        command[index : index + EXCERPT_LIMIT] for index in range(0, len(command), EXCERPT_LIMIT)
-    ]
-    rows = [
+    return ApprovalPresentation(
+        "generic",
+        ApprovalTitleArgs(),
+        "generic",
+        _rows(
+            *_command_rows("Command", target.command),
+            _row("Folder", clean_label(target.cwd, EXCERPT_LIMIT)),
+            _category(category),
+        ),
+    )
+
+
+def _command_rows(label: str, text: str | None) -> list[ApprovalDetail | None]:
+    """Code the owner approves, whole and visibly exact, chunked across
+    rows under the stored-row limit; the card scrolls (review-424)."""
+    shown = visible_command(text)
+    chunks = [shown[index : index + EXCERPT_LIMIT] for index in range(0, len(shown), EXCERPT_LIMIT)]
+    return [
         _row(
-            "Command" if len(chunks) == 1 else f"Command {index + 1}/{len(chunks)}",
+            label if len(chunks) == 1 else f"{label} {index + 1}/{len(chunks)}",
             chunk,
             kind="command",
         )
         for index, chunk in enumerate(chunks)
     ]
+
+
+def _apple_script(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
+    """A script's card (task 324): language and script, whole, chunked
+    like a shell command; the audit row stores it whole too."""
     return ApprovalPresentation(
         "generic",
         ApprovalTitleArgs(),
         "generic",
-        _rows(*rows, _row("Folder", clean_label(target.cwd, EXCERPT_LIMIT)), _category(category)),
+        _rows(
+            _row("Language", clean_label(target.name, 32)),
+            *_command_rows("Script", target.command),
+            _row("Also governed by", "Send and Delete"),
+            _category(category),
+        ),
     )
 
 
@@ -314,6 +335,8 @@ def approval_presentation(
             return _goal(category, target, "goal_update")
         case "shell_run":
             return _shell(category, target)
+        case "apple_script":
+            return _apple_script(category, target)
         case "schedule_create" | "schedule_delete":
             card = schedule_card(target)
             rows = (*card.rows, _category(category))
