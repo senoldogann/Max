@@ -173,8 +173,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   into the stored turn after the schedule's prompt, in a fenced block labelled as untrusted data
   from the hook caller; the fence grows past any backtick run in the payload. The conversation is
   tainted from its first step: `mark_hook_conversation_tainted` in `store/run_queue.py` sets the
-  flag in the transaction that creates the chat, so its goal, schedule and memory writes ask on a
-  Memory card (`docs/architecture/hands.md`, taint). The per-schedule secret (256 bits) lives only in the
+  flag in the transaction that creates the chat, so its goal and schedule writes ask on a Memory card
+  (memory writes are refused in any scheduled run; `docs/architecture/hands.md`, taint). The per-schedule secret (256 bits) lives only in the
   `Max` Keychain service, account `hook:{schedule_id}`, written through `/usr/bin/security -i` with
   the command on stdin so it never appears on argv, and never in the database, a log or the activity
   record. A device-authenticated `POST /v1/schedules/{id}/hook-secret` rotates it (a Full Auto

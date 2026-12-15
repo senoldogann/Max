@@ -31,9 +31,14 @@ def test_block_and_corruption_still_refuse(mode: ApprovalMode, tainted: bool) ->
 
 @pytest.mark.parametrize("choice", ["inherit", "allow", "ask", "block", "invalid"])
 def test_taint_leaves_the_other_categories_to_the_policy(choice: StoredChoice) -> None:
-    """Memory writes ask by tool name (maxd.agent.taint), not by category."""
+    """Memory writes ask by tool name (maxd.agent.taint), not by category.
+
+    ``system_settings`` is raised too (fix-312-r4 review: a desktop step
+    that runs code in Terminal), and is pinned in
+    ``tests/integration/test_taint_desktop_code.py``.
+    """
     for category in CATEGORIES:
-        if category == "run_commands":
+        if category in {"run_commands", "system_settings"}:
             continue
         for mode in ("ask_risky", "full_auto"):
             assert gate_result(category, choice, mode, True) == gate_result(

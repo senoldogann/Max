@@ -44,6 +44,10 @@ A conversation is **tainted** once untrusted text has entered it.
     memory writes);
   - the shell's sandbox profile switches to `(deny network*)`, which also closes DNS exfiltration;
   - memory, goal and schedule writes ask, on a card showing the full text that will be stored.
+  - every step in the `system_settings` category asks, even in full_auto or under an explicit Allow: a
+    desktop step that runs code (Return or Cmd+R in a terminal or script editor), opens a local page or
+    changes a setting. Otherwise a page could have the model type a command into Terminal and write
+    Max's database or memory files around the cards above (fix-312-r4 review).
   - uploading a file the run did not download itself always asks, even in full_auto: the upload
     happens after the run read a web page, so the instruction may have come from the page, and a
     file that leaves the Mac cannot be taken back (task 327).
