@@ -17,28 +17,36 @@ final class MaxMacChatDressUITests: XCTestCase {
         let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
         E2EHarness.sendMessageAndAwaitReply(in: app)
 
-        // The reply's bubble, by the part identifier the bubble sets.
-        let reply = app.descendants(matching: .any)["chat-message-part"].firstMatch
-        XCTAssertTrue(reply.waitForExistence(timeout: 10), "reply bubble did not appear")
+        // The reply's bubble, by the part identifier the bubble sets: the
+        // last part in the transcript, since the Mac suite shares one maxd
+        // and earlier replies may already be on screen.
+        let parts = app.descendants(matching: .any).matching(identifier: "chat-message-part")
+        XCTAssertTrue(parts.firstMatch.waitForExistence(timeout: 10), "reply bubble did not appear")
+        let reply = parts.element(boundBy: parts.count - 1)
 
-        // Hovering the bubble shows its actions beside it; the copy
-        // button is the one for this reply, the newest message.
+        // Hovering the bubble shows its actions beside it.
         reply.hover()
-        // Every message carries its own copy button; the reply's is the
-        // last one in the transcript.
+        // Every message carries its own copy button (in an overlay beside
+        // the bubble, not inside the part, so it cannot be scoped to it);
+        // the hovered reply is the newest message, so its copy is the last.
         let copies = app.buttons.matching(identifier: "chat-message-hover-copy")
+        XCTAssertTrue(copies.firstMatch.waitForExistence(timeout: 5), "hover copy did not appear")
         let copy = copies.element(boundBy: copies.count - 1)
-        XCTAssertTrue(copy.waitForExistence(timeout: 5), "hover copy did not appear")
         let hittable = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "isHittable == true"), object: copy)
         XCTAssertEqual(
             XCTWaiter.wait(for: [hittable], timeout: 5), .completed,
             "hover copy never became hittable after hovering the reply")
 
-        // The ellipsis menu stands beside copy, holding the rest.
+        // The ellipsis menu stands beside copy, holding the rest. A SwiftUI
+        // borderless-button Menu is a menu button on macOS, not a button.
+        let menus = app.menuButtons.matching(identifier: "chat-message-hover-menu")
         XCTAssertTrue(
-            app.buttons["chat-message-hover-menu"].firstMatch.exists,
+            menus.firstMatch.waitForExistence(timeout: 5),
             "hover ellipsis menu missing beside copy")
+        XCTAssertTrue(
+            menus.element(boundBy: menus.count - 1).isHittable,
+            "the hovered reply's ellipsis menu is not shown")
 
         NSPasteboard.general.clearContents()
         copy.click()
