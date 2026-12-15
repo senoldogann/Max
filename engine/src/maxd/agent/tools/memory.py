@@ -166,7 +166,9 @@ class MemoryTools:
         change = await asyncio.to_thread(line_change, previous, request.content)
         # Tainted, the owner approves the diff itself, so a change the
         # card cannot show whole is refused before the gate (task 319),
-        # and recorded as unshowable (task 387).
+        # and recorded as unshowable (task 387). Untainted, the SOUL.md
+        # card-fit rule main checks with change_fits_card applies, with
+        # the same size refusal and a specific one for hidden characters.
         refusal = (
             await asyncio.to_thread(tainted_write_refusal, previous, request.content, change)
             if run.taint.is_set()

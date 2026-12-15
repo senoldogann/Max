@@ -97,17 +97,17 @@ extension PairedKeychainError: LocalizedError {
         switch operation {
         case .read:
             return String(
-                localized: "The pairing could not be read from the Keychain (error \(code)).",
+                localized: "The pairing could not be read from the Keychain (error \(code)).", table: "Pairing",
                 bundle: .module
             )
         case .write:
             return String(
-                localized: "The pairing could not be saved to the Keychain (error \(code)).",
+                localized: "The pairing could not be saved to the Keychain (error \(code)).", table: "Pairing",
                 bundle: .module
             )
         case .delete:
             return String(
-                localized: "The pairing could not be removed from the Keychain (error \(code)).",
+                localized: "The pairing could not be removed from the Keychain (error \(code)).", table: "Pairing",
                 bundle: .module
             )
         }

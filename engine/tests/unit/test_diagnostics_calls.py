@@ -18,7 +18,7 @@ from starlette.types import Scope
 
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.gate_categories import line_category as _line_category
-from maxd.api import routes
+from maxd.api import message_routes
 from maxd.api.listeners import _log_response
 from maxd.diagnostics.current import request_id_of, set_sink, write_line
 from maxd.diagnostics.lines import GateDecision, ToolStep
@@ -75,7 +75,7 @@ def test_a_request_id_is_a_36_character_uuid_and_nothing_else() -> None:
 def test_an_admission_writes_the_request_and_its_run(
     written: Callable[[], list[dict[str, object]]],
 ) -> None:
-    routes._admitted_line(_ID, "run-1", "running", False)
+    message_routes._admitted_line(_ID, "run-1", "running", False)
     assert written() == [
         {
             "at": "2026-12-12T14:30:00+00:00",
@@ -90,21 +90,21 @@ def test_an_admission_writes_the_request_and_its_run(
 def test_a_queued_admission_says_queued(
     written: Callable[[], list[dict[str, object]]],
 ) -> None:
-    routes._admitted_line(_ID, "run-2", "queued", False)
+    message_routes._admitted_line(_ID, "run-2", "queued", False)
     assert [line["outcome"] for line in written()] == ["queued"]
 
 
 def test_a_replayed_admission_says_replayed(
     written: Callable[[], list[dict[str, object]]],
 ) -> None:
-    routes._admitted_line(_ID, "run-4", "running", True)
+    message_routes._admitted_line(_ID, "run-4", "running", True)
     assert [line["outcome"] for line in written()] == ["replayed"]
 
 
 def test_an_admission_without_a_request_id_writes_nothing(
     written: Callable[[], list[dict[str, object]]],
 ) -> None:
-    routes._admitted_line(None, "run-3", "running", False)
+    message_routes._admitted_line(None, "run-3", "running", False)
     assert written() == []
 
 
@@ -146,7 +146,7 @@ def test_every_line_of_a_run_is_found_from_the_request_id_alone(
     written: Callable[[], list[dict[str, object]]],
 ) -> None:
     """The report's join: the app's request id leads to the run, the run to its lines."""
-    routes._admitted_line(_ID, "run-9", "running", False)
+    message_routes._admitted_line(_ID, "run-9", "running", False)
     write_line(ToolStep("run-9", "web_search", "ok", 1.5, None))
     _log_response(_scope("POST", _ID, None), 201, 0.0)
     lines = written()

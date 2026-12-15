@@ -1,15 +1,18 @@
 """The approval card presentation: one pure mapping per gated tool."""
 
+import json
+
 import pytest
 
 from maxd.agent.tools.gate import ScheduleFacts, ToolTarget
 from maxd.approvals.card_fit import change_fits_card, stored_text_fits_card
 from maxd.approvals.presentation import (
     approval_presentation,
+    presentation_from_json,
     presentation_from_stored,
     presentation_json,
 )
-from maxd.approvals.types import ApprovalCategory
+from maxd.approvals.types import ApprovalCategory, ApprovalDetail
 from maxd.hidden_text import is_hidden_character
 from maxd.json_types import JsonObject
 from maxd.memory.diff import LineChange, LineCounts, line_change
@@ -17,6 +20,29 @@ from maxd.memory.diff import LineChange, LineCounts, line_change
 
 def _rows(tool: str, category: ApprovalCategory, target: ToolTarget) -> dict[str, str]:
     return {d.label: d.value for d in approval_presentation(tool, category, target).details}
+
+
+def test_a_mail_card_chunks_long_recipients_under_the_stored_row_limit() -> None:
+    """review-522-r2, finding 1: a stored row is read back cut to 300
+    characters, so ten long recipients on one row lost addresses the
+    owner was approving."""
+    to = tuple(f"person{index}@{'a' * 100}.example" for index in range(10))
+    card = approval_presentation(
+        "mail_draft",
+        "desktop_control",
+        ToolTarget(
+            "",
+            "draft",
+            app_bundle_id="com.apple.mail",
+            mail_to=to,
+            mail_subject="s",
+            mail_body="b",
+        ),
+    )
+    stored = presentation_from_json(json.loads(json.dumps(presentation_json(card))))
+    assert stored is not None
+    assert all(len(detail.value) <= 300 for detail in stored.details)
+    assert "".join(d.value for d in stored.details if d.label.startswith("To")) == ", ".join(to)
 
 
 def test_browser_act_shows_site_button_and_field_names_only() -> None:
@@ -194,6 +220,8 @@ def test_goal_and_schedule_cards_show_each_stored_field() -> None:
     )
     assert goal["Title"] == title
     assert goal["Progress note"] == note
+    # The schedule card is main's (task 326): the whole prompt across its
+    # Schedule rows, plus the goal and desktop fields the write saves.
     schedule = approval_presentation(
         "schedule_create",
         "memory",
@@ -201,17 +229,22 @@ def test_goal_and_schedule_cards_show_each_stored_field() -> None:
             "",
             "schedule_create",
             name=prompt[:100],
-            stored=(("Prompt", prompt), ("When", "cron: 0 9 * * *")),
-            schedule=ScheduleFacts("0 9 * * * · UTC", "ask_risky", prompt),
+            stored=(("Goal ID", "no goal"), ("Needs desktop", "false")),
+            schedule=ScheduleFacts("cron: 0 9 * * *", "ask_risky", prompt),
         ),
     )
-    # The schedule card is main's (task 326): the generic title, the whole prompt
-    # in its own rows.
     assert schedule.title_key == "generic"
-    assert prompt in "".join(d.value for d in schedule.details)
+
+    def shown(details: tuple[ApprovalDetail, ...]) -> tuple[str, dict[str, str]]:
+        whole = "".join(d.value for d in details if d.label.startswith("Schedule"))
+        return whole, {d.label: d.value for d in details}
+
+    whole, rows = shown(schedule.details)
+    assert whole == prompt
+    assert rows["Goal ID"] == "no goal" and rows["Needs desktop"] == "false"
     stored: JsonObject = {"presentation": presentation_json(schedule)}
     read_back = presentation_from_stored("schedule_create", "memory", stored)
-    assert prompt in "".join(d.value for d in read_back.details)
+    assert shown(read_back.details)[0] == prompt
 
 
 def test_stored_text_fits_card_only_whole_and_unhidden() -> None:
@@ -418,3 +451,50 @@ def test_a_cross_site_upload_card_names_where_the_download_came_from() -> None:
         "unknown site",
     ]
     assert ("Files", "statement.csv, notes.csv, mystery.csv") in rows
+
+
+def test_a_mail_read_card_shows_sender_and_subject_escaped() -> None:
+    """review-522-r3, finding 2: a read card names the sender and subject from
+    the ref, with invisible and bidi characters made visible like the shell card."""
+    card = approval_presentation(
+        "mail_read",
+        "desktop_control",
+        ToolTarget(
+            "",
+            "read",
+            app_bundle_id="com.apple.mail",
+            mail_mailbox="inbox",
+            mail_message_id="m@x",
+            mail_sender="Eve\n<eve@x.co>\u202e",
+            mail_subject="Re: pay\u200b",
+        ),
+    )
+    rows = {detail.label: detail.value for detail in card.details}
+    assert rows["From"] == "Eve⏎<eve@x.co>\\u202e"
+    assert rows["Subject"] == "Re: pay\\u200b"
+    assert rows["Mailbox"] == "inbox" and rows["Message-ID"] == "m@x"
+
+
+def test_a_mail_draft_card_shows_the_whole_body_chunked_and_round_trips() -> None:
+    """review-522-r2, finding 1: the body is shown in full across rows, and the
+    card survives the store's round trip unchanged."""
+    body = "x" * 600
+    target = ToolTarget(
+        "",
+        "draft",
+        app_bundle_id="com.apple.mail",
+        mail_to=("a@b.example",),
+        mail_subject="Lunch",
+        mail_body=body,
+    )
+    card = approval_presentation("mail_draft", "desktop_control", target)
+    rows = {detail.label: detail.value for detail in card.details}
+    assert rows["To"] == "a@b.example" and rows["Subject"] == "Lunch"
+    body_rows = [detail.value for detail in card.details if detail.label.startswith("Body")]
+    assert "".join(body_rows) == body and len(body_rows) == 3
+    assert (
+        presentation_from_stored(
+            "mail_draft", "desktop_control", {"presentation": presentation_json(card)}
+        )
+        == card
+    )

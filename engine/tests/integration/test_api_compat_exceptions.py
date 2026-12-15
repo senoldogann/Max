@@ -76,18 +76,21 @@ def test_a_malformed_list_fails(raw: JsonValue) -> None:
 
 
 def test_a_planted_unlisted_value_still_fails_with_the_committed_list() -> None:
-    """The same field the committed list excuses, with a value it does
-    not name: the gate still fails, naming that value only."""
+    """A value the committed list does not name still fails with the list
+    loaded, naming that value only. Planted in an approval field the
+    baseline app does not read openly: since stable-20261215 (task 580)
+    the category fields are open, so a new category is no longer
+    breaking and could not show the list failing to excuse it."""
     tag = _b.newest_stable_tag()
     baseline, baseline_api = _b.baseline(tag)
     head: JsonObject = copy.deepcopy(baseline)
     _obj(head.setdefault("info", {}))["x-max-api-version"] = baseline_api
-    category = _obj(_obj(_obj(head["components"])["schemas"])["ApprovalCategory"])
-    enum = category["enum"]
+    kind = _obj(_obj(_obj(head["components"])["schemas"])["DecidedCredentialKind"])
+    enum = kind["enum"]
     assert isinstance(enum, list)
-    enum.append("planted_category")
+    enum.append("planted_kind")
     differences = classify(baseline, head, _b.open_fields(tag))
     entries = _x.load(_b.REPO)
     red = _failures(_x.excuse(differences, tag, entries), baseline_api, api_version_of(head))
-    assert any("'planted_category' added" in failure for failure in red), red
+    assert any("'planted_kind' added" in failure for failure in red), red
     assert not any("run_commands" in failure for failure in red), red

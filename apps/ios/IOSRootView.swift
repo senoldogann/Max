@@ -2,7 +2,7 @@ import Foundation
 import MaxKit
 import SwiftUI
 
-/// The four icon-only tabs from `docs/design.md`, with the drawer, the profile and settings.
+/// The four icon-only tabs from `docs/design/spacing.md`, with the drawer, the profile and settings.
 ///
 /// Chat, Feed, Ideas and Goals run on the connection's client; without a
 /// connection they show why.
@@ -260,7 +260,8 @@ struct IOSRootView: View {
                     contextLabel: String(localized: "Open the profile"),
                     sharesChat: destination == .chat,
                     onMenu: openDrawer,
-                    onContext: profileOpener
+                    onContext: profileOpener,
+                    onEditName: nameEditorOpener
                 )
         }
     }
@@ -315,7 +316,7 @@ struct IOSRootView: View {
             }
         case .ideas:
             if let ideasSession {
-                IdeasScreen(session: ideasSession, onCompose: composeInChat)
+                IdeasScreen(session: ideasSession, onCompose: composeInChat, onStart: composeInNewChat)
             } else {
                 unavailableView
             }
@@ -333,6 +334,17 @@ struct IOSRootView: View {
         profileSheetSegment = .activity
     }
 
+    /// What the avatar menu's "Soul and Memory" does: open the profile on
+    /// Soul and Memory, where who Max is is edited, or nothing while
+    /// there is no live connection for it to show.
+    private var nameEditorOpener: (() -> Void)? {
+        guard connection.isConnected else { return nil }
+        return {
+            profileSoulFile = nil
+            profileSheetSegment = .soulAndMemory
+        }
+    }
+
     /// Opens the screen a tapped push asked for: an approval opens the
     /// profile sheet on Approvals, a finished run its chat (and a new Feed
     /// row, so Feed reloads behind it), a blocked or failed run the profile
@@ -340,12 +352,13 @@ struct IOSRootView: View {
     /// profile sheet on Schedules, and a SOUL change the profile sheet
     /// on Soul and Memory, which reloads SOUL.md and opens it in the shared
     /// viewer. A notice that a 426 refused the owner's answer opens Approvals
-    /// through the version gate, as `handleUpdateNoticeTap()` carries out.
+    /// through the version gate, as `handleUpdateNoticeTap()` carries out,
+    /// and so does any Approvals tap while the update screen is up (task 532).
     private func openPushedDestination(_ destination: PushDestination) {
         closeDrawer()
         // A SOUL change is one tap's request: another destination drops it.
         profileSoulFile = nil
-        switch destination {
+        switch pushDestinationOnScreen(destination, isUpdateScreenShowing: isUpdateScreenShowing) {
         case .approvals:
             isSettingsPresented = false
             profileSheetSegment = .approvals

@@ -1,17 +1,82 @@
 import Foundation
 
 /// The APNs environment a device token belongs to, as maxd stores it with
-/// the token (`PUT /v1/devices/me/push-token`): a Debug build's token only
-/// works against the sandbox endpoint, a Release build's against production.
+/// the token (`PUT /v1/devices/me/push-token`): the host sends to the APNs
+/// endpoint the token was issued for, so a token stored under the wrong
+/// environment never receives a push.
 public enum PushEnvironment: String, Sendable {
     case sandbox
     case production
 }
 
-/// The environment for a build configuration, as a pure function of it:
-/// Debug is sandbox, everything else is production.
-public func pushEnvironment(isDebugBuild: Bool) -> PushEnvironment {
-    isDebugBuild ? .sandbox : .production
+/// Why this build's APNs environment could not be read from its embedded
+/// provisioning profile. The app logs the reason and does not register
+/// its token: guessing the other environment would fail every push.
+public enum PushProvisioningError: Error, LocalizedError, Equatable, Sendable {
+    /// The plist inside the profile could not be decoded.
+    case unreadableProfile
+    /// The profile bytes hold no `<?xml` ... `</plist>` range.
+    case missingPlist
+    /// The plist decoded but has no `Entitlements` → `aps-environment`.
+    case missingEnvironment
+    /// `aps-environment` is neither `development` nor `production`.
+    case unknownEnvironment(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .unreadableProfile:
+            return "the embedded provisioning profile could not be read"
+        case .missingPlist:
+            return "the embedded provisioning profile holds no plist"
+        case .missingEnvironment:
+            return "the embedded provisioning profile names no aps-environment"
+        case .unknownEnvironment(let environment):
+            return "the embedded provisioning profile names an unknown "
+                + "aps-environment: \(environment)"
+        }
+    }
+}
+
+/// The APNs environment the build this token came from belongs to, as a
+/// pure function of the bytes of its `embedded.mobileprovision` (nil when
+/// the build has none): APNs issues a token for the endpoint the profile's
+/// `aps-environment` entitlement names, whatever the build configuration,
+/// so a development-signed Release build is sandbox and a
+/// distribution-signed one production. App Store and TestFlight builds
+/// have no embedded profile and are production. A profile that cannot be
+/// read, holds no plist, or lacks a known `aps-environment` throws its
+/// named reason instead of guessing: the wrong environment fails every
+/// push on the host.
+public func pushEnvironment(provisioningProfile: Data?) throws -> PushEnvironment {
+    guard let profile = provisioningProfile else { return .production }
+    guard
+        let xmlStart = profile.range(of: Data("<?xml".utf8))?.lowerBound,
+        let plistEnd = profile.range(of: Data("</plist>".utf8))?.upperBound,
+        xmlStart < plistEnd
+    else { throw PushProvisioningError.missingPlist }
+    let plist: Any
+    do {
+        plist = try PropertyListSerialization.propertyList(
+            from: profile.subdata(in: xmlStart..<plistEnd),
+            options: [],
+            format: nil
+        )
+    } catch {
+        throw PushProvisioningError.unreadableProfile
+    }
+    guard
+        let dictionary = plist as? [String: Any],
+        let entitlements = dictionary["Entitlements"] as? [String: Any],
+        let environment = entitlements["aps-environment"] as? String
+    else { throw PushProvisioningError.missingEnvironment }
+    switch environment {
+    case "development":
+        return .sandbox
+    case "production":
+        return .production
+    default:
+        throw PushProvisioningError.unknownEnvironment(environment)
+    }
 }
 
 /// A device token as the lowercase hex string maxd stores. An empty token

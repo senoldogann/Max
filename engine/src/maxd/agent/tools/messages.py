@@ -23,6 +23,7 @@ from typing import cast
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.agent.run_context import RunContext
+from maxd.agent.taint import note_untrusted_read
 from maxd.agent.tools.gate import Gate, ToolTarget, refusal_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.desktop.permissions import MESSAGES_BUNDLE_ID
@@ -161,6 +162,7 @@ class MessagesTools:
             return ToolResult(str(error), True)
         except TimeoutError:
             return ToolResult("Reading Messages timed out. Try again.", True)
+        note_untrusted_read(run, "messages_read")
         return ToolResult(fenced(format_threads(threads, zone, self._names)), False)
 
     async def code(self, run: RunContext, arguments: JsonObject) -> ToolResult:
@@ -195,8 +197,11 @@ class MessagesTools:
             return ToolResult(str(error), True)
         except TimeoutError:
             return ToolResult("Reading Messages timed out. Try again.", True)
+        note_untrusted_read(run, "one_time_code")
         found = matching_codes(texts, now, DEFAULT_WINDOW_MINUTES, current)
-        return ToolResult(describe_codes(found, now, host, DEFAULT_WINDOW_MINUTES), False)
+        # No code yet is a wait for the text, not a loop (task 339 review).
+        text = describe_codes(found, now, host, DEFAULT_WINDOW_MINUTES)
+        return ToolResult(text, False, pending=not found)
 
     async def send(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:

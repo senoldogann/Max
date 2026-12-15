@@ -12,7 +12,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.card_refusal import stored_card_refusal
+from maxd.agent.tools.card_refusal import tainted_card_refusal
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.agent.tools.schedules import ScheduleTools
@@ -121,7 +121,7 @@ class GoalTools:
             ("Status", args.status),
             ("Progress note", args.progress_note),
         )
-        if refused := stored_card_refusal(run, "goal_create", args.title, stored):
+        if refused := tainted_card_refusal(run, "goal_create", args.title, stored):
             return refused
         if denied := await self._authorize(run, "goal_create", args.title, stored):
             return denied
@@ -138,7 +138,7 @@ class GoalTools:
                 "Give a goal ID and a one-line progress note of up to 300 characters.", True
             )
         stored = (("Progress note", args.note),)
-        if refused := stored_card_refusal(run, "goal_update_progress", args.goal_id, stored):
+        if refused := tainted_card_refusal(run, "goal_update_progress", args.goal_id, stored):
             return refused
         if denied := await self._authorize(run, "goal_update_progress", args.goal_id, stored):
             return denied

@@ -57,11 +57,13 @@ def test_a_tainted_schedule_write_asks_as_memory_with_the_prompt_on_the_card(
                 await asyncio.sleep(0.01)
         [card] = pending
         assert card.tool == "schedule_create"
-        # Memory leads in a tainted chat; the System settings check every
-        # schedule write has (task 326) still applies.
-        assert card.category == "memory" and card.categories == ("memory", "system_settings")
+        # Memory first; the schedule's own System settings category stays (task 326).
+        assert card.category == "memory"
+        assert card.categories == ("memory", "system_settings")
+        # The schedule card is the generic title with the prompt on its own row.
         assert card.title_key == "generic"
-        assert prompt in "".join(detail.value for detail in card.details)
+        rows = {detail.label: detail.value for detail in card.details}
+        assert rows["Schedule"] == prompt
         assert fixture.broker.decide(card.id, True, fixture.device_id, None) is not None
         assert not (await task).is_error
 
@@ -164,7 +166,7 @@ def test_a_tainted_write_that_does_not_fit_the_card_is_refused_before_the_gate(
     asyncio.run(scenario())
 
 
-def test_untainted_goal_and_schedule_writes_keep_no_category(tmp_path: Path) -> None:
+def test_untainted_goal_write_keeps_no_category_and_schedule_its_own(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = PolicyFixture(tmp_path, 3)
         # Even a Memory Block does not govern them untainted, and a long
@@ -172,13 +174,19 @@ def test_untainted_goal_and_schedule_writes_keep_no_category(tmp_path: Path) -> 
         fixture.set_policy("memory", "block")
         run = fixture.run("full_auto")
         tools = _goal_tools(fixture)
-        # A schedule write always asks under System settings (task 326), so
-        # the owner sees the long prompt whole on its card rather than a
-        # card-fit refusal: the 280-character limit is taint-only.
-        schedule = await tools.call(run, "schedule_create", _schedule_args("P" * 2000))
-        assert "did not approve" in schedule.text, schedule.text
         goal = await tools.call(run, "goal_create", {"title": "Pay\u200bnow", "category": "money"})
         assert not goal.is_error, goal.text
+        # A schedule write still asks in every mode (task 326), as System
+        # settings, never as Memory: the Memory Block does not refuse it.
+        task = asyncio.create_task(tools.call(run, "schedule_create", _schedule_args("P" * 2000)))
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            while not (pending := fixture.store.list(["pending"], 10)):
+                await asyncio.sleep(0.01)
+        [card] = pending
+        assert card.category == "system_settings" and card.categories == ("system_settings",)
+        assert fixture.broker.decide(card.id, True, fixture.device_id, None) is not None
+        schedule = await task
+        assert not schedule.is_error, schedule.text
         assert fixture.store.list(["pending"], 10) == []
 
     asyncio.run(scenario())

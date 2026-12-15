@@ -96,10 +96,10 @@ def test_head_against_the_stable_baseline() -> None:
     head = _head_schema("engine/openapi.json")
     open_fields = _b.open_fields(tag)
     guards = _b.guards(tag, baseline, head)
-    # Breaking differences the lead accepted against this tag (task 561).
-    excepted = _x.load(_b.REPO)
     # HEAD's own list: the new app's optional fields (task 530,
     # support.api_compat_sent).
+    # Breaking differences the lead accepted against this tag (task 561).
+    excepted = _x.load(_b.REPO)
     differences = classify(baseline, head, open_fields, _b.new_app_optional_fields(), guards=guards)
     seen = list(differences)
     failures = _failures(_x.excuse(differences, tag, excepted), baseline_api, api_version_of(head))
@@ -465,3 +465,17 @@ def test_a_baseline_file_nested_too_deep_fails_as_not_json(
     with pytest.raises(AssertionError, match="is not JSON") as raised:
         _ = _b.baseline(tag)
     assert isinstance(raised.value.__cause__, RecursionError)
+
+
+def test_reply_to_addition_remains_breaking_without_advertised_capability() -> None:
+    """Task 641: the message bodies refuse unknown fields, so an app may send
+    ``reply_to`` only when the version answer advertises it."""
+    planted, baseline_api, _ = _planted()
+    parsed: JsonValue = json.loads((_b.REPO / "engine" / "openapi.json").read_text())
+    head = _obj(parsed)
+    _ = _properties(_component(head, "VersionOut")).pop("reply_to")
+    failures = _gate_failures(planted, baseline_api, head, frozenset())
+    for method in ("POST", "PUT"):
+        assert any(
+            method + " /v1/conversations" in issue and "reply_to" in issue for issue in failures
+        )

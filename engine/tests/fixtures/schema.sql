@@ -1,4 +1,4 @@
--- user_version 38
+-- user_version 42
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -26,7 +26,7 @@ CREATE INDEX attachments_message ON attachments(message_id);
 
 -- index attachments_unclaimed_created on attachments
 CREATE INDEX attachments_unclaimed_created
-        ON attachments(created_at) WHERE message_id IS NULL;
+    ON attachments(created_at) WHERE message_id IS NULL;
 
 -- index conversations_kind_title_kind on conversations
 CREATE INDEX conversations_kind_title_kind
@@ -34,6 +34,15 @@ CREATE INDEX conversations_kind_title_kind
 
 -- index goals_parent_id on goals
 CREATE INDEX goals_parent_id ON goals(parent_id);
+
+-- index mail_draft_replies_draft on mail_draft_replies
+CREATE INDEX mail_draft_replies_draft ON mail_draft_replies(draft_id);
+
+-- index mail_drafts_created on mail_drafts
+CREATE INDEX mail_drafts_created ON mail_drafts(created_at);
+
+-- index media_fetched on media
+CREATE INDEX media_fetched ON media(fetched_at);
 
 -- index memory_changes_key on memory_changes
 CREATE INDEX memory_changes_key ON memory_changes(key_hash, id);
@@ -114,6 +123,24 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- (implicit);
 
 -- index sqlite_autoindex_goals_1 on goals
+-- (implicit);
+
+-- index sqlite_autoindex_mail_draft_replies_1 on mail_draft_replies
+-- (implicit);
+
+-- index sqlite_autoindex_mail_drafts_1 on mail_drafts
+-- (implicit);
+
+-- index sqlite_autoindex_mail_drafts_2 on mail_drafts
+-- (implicit);
+
+-- index sqlite_autoindex_media_1 on media
+-- (implicit);
+
+-- index sqlite_autoindex_media_2 on media
+-- (implicit);
+
+-- index sqlite_autoindex_media_3 on media
 -- (implicit);
 
 -- index sqlite_autoindex_messages_1 on messages
@@ -205,23 +232,24 @@ CREATE TABLE attachment_admissions (
     );
 
 -- table attachments on attachments
-CREATE TABLE attachments (
-        id TEXT PRIMARY KEY NOT NULL,
-        conversation_id TEXT NOT NULL REFERENCES conversations(id),
-        message_id TEXT REFERENCES messages(id),
-        kind TEXT NOT NULL CHECK (kind IN ('image', 'pdf', 'text')),
-        name TEXT NOT NULL,
-        media_type TEXT NOT NULL,
-        byte_size INTEGER NOT NULL CHECK (byte_size BETWEEN 1 AND 20971520),
-        sha256 TEXT NOT NULL,
-        width INTEGER CHECK (width IS NULL OR width > 0),
-        height INTEGER CHECK (height IS NULL OR height > 0),
-        page_count INTEGER CHECK (page_count IS NULL OR page_count > 0),
-        created_at TEXT NOT NULL, run_id TEXT,
-        CHECK ((kind = 'image') = (width IS NOT NULL)),
-        CHECK ((kind = 'image') = (height IS NOT NULL)),
-        CHECK ((kind = 'pdf') = (page_count IS NOT NULL))
-    );
+CREATE TABLE "attachments" (
+    id TEXT PRIMARY KEY NOT NULL,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    message_id TEXT REFERENCES messages(id),
+    kind TEXT NOT NULL CHECK (kind IN ('image', 'pdf', 'text', 'video')),
+    name TEXT NOT NULL,
+    media_type TEXT NOT NULL,
+    byte_size INTEGER NOT NULL CHECK (byte_size BETWEEN 1 AND 209715200),
+    sha256 TEXT NOT NULL,
+    width INTEGER CHECK (width IS NULL OR width > 0),
+    height INTEGER CHECK (height IS NULL OR height > 0),
+    page_count INTEGER CHECK (page_count IS NULL OR page_count > 0),
+    created_at TEXT NOT NULL,
+    run_id TEXT,
+    CHECK ((kind = 'image') = (width IS NOT NULL)),
+    CHECK ((kind = 'image') = (height IS NOT NULL)),
+    CHECK ((kind = 'pdf') = (page_count IS NOT NULL))
+);
 
 -- table conversations on conversations
 CREATE TABLE conversations (
@@ -256,6 +284,42 @@ CREATE TABLE goals (
     , parent_id TEXT REFERENCES goals(id) ON DELETE RESTRICT
         CHECK (parent_id IS NULL OR parent_id <> id), previous_status TEXT
         CHECK (previous_status IN ('tracking', 'active')));
+
+-- table keyed_migrations on keyed_migrations
+CREATE TABLE keyed_migrations (id TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
+
+-- table mail_draft_replies on mail_draft_replies
+CREATE TABLE mail_draft_replies (
+        reply_message_id TEXT PRIMARY KEY NOT NULL,
+        draft_id TEXT NOT NULL REFERENCES mail_drafts(id),
+        created_at TEXT NOT NULL
+    );
+
+-- table mail_drafts on mail_drafts
+CREATE TABLE mail_drafts (
+        id TEXT PRIMARY KEY NOT NULL,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        message_id TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL
+    );
+
+-- table mail_reply_mark on mail_reply_mark
+CREATE TABLE mail_reply_mark (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        last_sweep_at TEXT NOT NULL
+    );
+
+-- table media on media
+CREATE TABLE media (
+    id TEXT PRIMARY KEY,
+    url_hash TEXT NOT NULL UNIQUE,
+    file TEXT NOT NULL UNIQUE,
+    media_type TEXT NOT NULL,
+    byte_size INTEGER NOT NULL CHECK (byte_size > 0),
+    sha256 TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+);
 
 -- table memory_changes on memory_changes
 CREATE TABLE memory_changes (
@@ -298,7 +362,7 @@ CREATE TABLE messages (
         text TEXT NOT NULL,
         created_at TEXT NOT NULL
     , run_id TEXT REFERENCES runs(id), search_text TEXT, search_text_tr TEXT, items_json TEXT, items_schema INTEGER, kind TEXT
-        CHECK (kind IS NULL OR kind = 'scheduled_event'), tool_digest TEXT);
+        CHECK (kind IS NULL OR kind = 'scheduled_event'), tool_digest TEXT, reply_to_message_id TEXT, reply_to_item_id TEXT, reply_to_option_id TEXT, origin TEXT CHECK (origin IS NULL OR origin = 'idea'));
 
 -- table permission_policy on permission_policy
 CREATE TABLE permission_policy (

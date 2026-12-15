@@ -90,11 +90,11 @@ final class ApprovalNotifier: NSObject {
     /// Deny only, so the banner never offers to allow an action this
     /// build cannot describe.
     nonisolated static let denyOnlyCategoryID = "approval-waiting-deny-only"
-    /// Open and Deny only, no Allow: for a card with a Command row, and
-    /// for one whose card shows the whole stored text the owner approves
-    /// while the notification shows only its summary (task 319 round 2).
-    /// The command banner cannot show whole (review-424-r2).
-    nonisolated static let openCategoryID = "approval-waiting-open"
+    /// Open and Deny only, no Allow: the card shows the whole stored
+    /// text the owner approves, the notification only its summary
+    /// (task 319 round 2), or a command the banner cannot show whole
+    /// (review-424-r2).
+    nonisolated static let openCategoryID = "approval-open"
     nonisolated static let failedCategoryID = "approval-decision-failed"
     static let allowActionID = "approval-allow"
     static let openActionID = "approval-open-action"
@@ -250,11 +250,11 @@ final class ApprovalNotifier: NSObject {
         // The localized question, never the engine's English debug summary.
         content.body = approvalListTitle(for: approval, locale: .current)
         content.sound = .default
-        // A Command row opens the full card (no actions); an approval
-        // that does not offer Allow gets Deny only; the rest get both.
-        // Open wins when both apply: the card it opens offers Deny only.
-        // A stored-text kind (task 319 round 2) opens too: the card shows
-        // the whole text, the banner only its summary.
+        // A Command row, or a title kind whose summary does not name the
+        // whole action (task 319 round 2), opens the full card; an
+        // approval that does not offer Allow (a category this build cannot
+        // describe) gets Deny only; the rest get both. Open wins when both
+        // apply: the card it opens offers Deny only.
         content.categoryIdentifier =
             approvalNotificationKind(details: approval.details) == .openOnly
                 || !approvalNotificationOffersAllow(approval.titleKey)

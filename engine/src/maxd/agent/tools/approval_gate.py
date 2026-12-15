@@ -29,6 +29,7 @@ from maxd.agent.tools.gate_categories import (
     desktop_risks,
     line_category,
     never_asks,
+    refuses_instead_of_asking,
     risk_category,
     shell_categories,
 )
@@ -165,6 +166,19 @@ class ApprovalGate:
         self._write_line(run, tool, target, tainted, outcome)
         return outcome.decision
 
+    async def precheck(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
+        """Refuse a Block, an ended run or a hard deny without opening a card.
+
+        A tool that must read one target detail to build its card (a reply
+        draft looks up the original's recipients) calls this first, so a
+        Block still refuses before Mail runs. The normal ``check`` follows.
+        """
+        outcome = await self._decide(run, tool, target, ask=False)
+        if not outcome.decision.allowed and outcome.reason is not None:
+            note_step_refusal(_STEP_REASONS[outcome.reason])
+            self._write_line(run, tool, target, run.taint.is_set(), outcome)
+        return outcome.decision
+
     def _write_line(
         self,
         run: RunContext,
@@ -187,7 +201,9 @@ class ApprovalGate:
             )
         )
 
-    async def _decide(self, run: RunContext, tool: str, target: ToolTarget) -> GateOutcome:
+    async def _decide(
+        self, run: RunContext, tool: str, target: ToolTarget, *, ask: bool = True
+    ) -> GateOutcome:
         tainted = run.taint.is_set()
         categories, primary, forced = _action_categories(tool, target, tainted)
         mode = run.approval_mode
@@ -232,9 +248,19 @@ class ApprovalGate:
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
             return refused(blocked_reason(blocking), "blocked_by_policy", "block")
+        if "ask" in results.values() and refuses_instead_of_asking(tool):
+            # No card, no step refusal: the caller (a card picture
+            # fetch) simply goes without, and the tool call itself
+            # still succeeds (task 626 review). The outcome carries no
+            # reason, so ``check`` notes no step refusal for it.
+            return GateOutcome(
+                GateDecision(False, "Not fetched: this needs the owner's approval first.")
+            )
         if not forced and ("ask" not in results.values() or never_asks(tool)):
             if not self.tokens.is_live(run) or not state.running:
                 return GateOutcome(GateDecision(False, _ENDED), reason="ended")
+            return allowed
+        if not ask:
             return allowed
         shown = desktop_card_target(run, tool, target, tainted)
         if shown is None:

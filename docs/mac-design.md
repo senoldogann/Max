@@ -39,7 +39,7 @@ features in this redesign; unbuilt parts stay hidden, as `docs/design.md` requir
 - **Mac conventions stay.** Traffic lights, keyboard shortcuts, menus, tooltips, resizable
   window, `Esc` closes panels, right-click menus where rows have actions. The reference look
   does not remove Mac behavior; it removes Mac chrome.
-- **One accent per screen**, from the chat theme (`docs/design.md`), not a fixed blue. The send
+- **One accent per screen**, from the chat theme (`docs/design/themes.md`), not a fixed blue. The send
   button, links and selection take the theme accent; status colors keep their tokens.
 - **Shared screens, Mac frame.** MaxKit screens (chat, goals, schedules, activity) keep their
   sessions and rows; the Mac app supplies the frame, the column widths and the floating chrome.
@@ -95,7 +95,7 @@ The chat is the home screen and the one the reference leads with.
   it opens the inspector. On "Approval needed" a card waiting in the open chat scrolls into
   view instead, and only an approval from another chat opens the inspector's Approvals
   segment. While the inspector is open the pill is hidden: its header shows the status. This
-  is the status line's final home, replacing the sidebar spot `docs/design.md` marked as
+  is the status line's final home, replacing the sidebar spot `docs/design/macos.md` marked as
   temporary. The Reconnect action lives in this pill's menu when disconnected.
 - **Header.** None on the Mac (the owner's one-place decision, task 262, superseding decision
   6 below): no large avatar and name pill at the top of the chat. The rail avatar stays in
@@ -111,12 +111,27 @@ The chat is the home screen and the one the reference leads with.
   style (see Tokens) with 1.45 line height. Action cards, the live browser card, approval
   cards and the "Waiting in line" caption keep their current content and take the column width.
 - **Result cards.** A reply's result cards draw as the shared sideways row
-  (`docs/design.md`): three cards in the 720 pt column with the next peeking, a
+  (`docs/design/result-cards.md`): three cards in the 720 pt column with the next peeking, a
   196 pt card growing with Dynamic Type, and a chrome circle arrow at each side of
   the row while the pointer is over it. The arrows are buttons in the key loop and
   the focused row answers the left and right arrow keys; the trackpad scrolls the
   row with no snapping, since a Mac window shows several cards at once. One card
   keeps the shared full-width row.
+- **Product detail** (task 642). A click on a result card opens a sheet over the chat, about
+  560 × 720 pt, `background` fill: a close circle top-right, two chrome arrow circles top-left
+  (dimmed at either end), the large picture, the brand or store, the title, the price with the
+  original price struck through, "Buy with Max" as the primary capsule, "Open page", a Reply
+  circle and a `…` menu (Copy link, Share), then the page dots. The left and right arrow keys page
+  through the reply's cards; Escape closes. A sheet rather than the inspector: the inspector's
+  segments stay about the run, and the detail belongs to one reply.
+- **Reply chip.** "Reply to this card" sits in each card's right-click menu and in the detail. The
+  chip sits above the composer pill in the column: thumbnail, "Replying to Max", the title and
+  price, and an `x`; Escape clears it while it shows.
+- **In-app browser.** An `https` link in a reply or a card opens in a sheet over the window (at
+  least 720 × 520 pt) instead of the default browser: a toolbar with back (`⌘[`), forward (`⌘]`),
+  reload (`⌘R`), the page's host centered, "Open in browser" as a secondary capsule and a close
+  `x` (`⌘W`, Escape). The web view keeps no cookies or storage (a non-persistent data store) and
+  has no script message handlers; a link that asks for a new window loads in the same sheet.
 - **Suggested replies** render as dashed-outline rounded boxes inside the assistant bubble
   (1 pt dashed `controlStroke`, radius 12), stacked full-width, when the engine offers them.
   Until the engine sends suggestions, nothing shows.
@@ -149,10 +164,12 @@ the menu bar item, or `⌘I`. On wide windows it pushes the content column; belo
 overlays with a scrim. A close `x` sits top-right; `Esc` closes it. It replaces today's
 280–360 pt `.inspector` and its three toolbar buttons.
 
-Header: the avatar large (~120 pt on the Mac; the reference draws ~150) with an edit pencil
-badge (hidden until avatar editing exists), the name in bold under it, and a green "Connected"
-status line — or the actual state, in its token color, when not connected. Under the header, a
-segmented control with icon tabs, in this order:
+Header: the avatar large (~120 pt on the Mac; the reference draws ~150), the name in bold
+under it, and a green "Connected" status line — or the actual state, in its token color,
+when not connected. Clicking the header avatar opens the same menu as the iPhone's:
+"Soul and Memory" (the inspector's Memory segment) and
+"Background color" (the Appearance avatar background choices, checked on the current one);
+the rail avatar keeps toggling the panel. Under the header, a segmented control with icon tabs, in this order:
 
 1. **Activity** (`list`): the schedules summary first — "N scheduled tasks", collapsible with a
    chevron, each row an icon, a bold title, a relative time ("in 1 min") and a gray detail line
@@ -271,7 +288,7 @@ status pill showing the disconnected state and its Reconnect action; no toolbar 
 
 ## Menu bar
 
-The menu bar item keeps its contract from `docs/design.md`: status line with glyph and tint,
+The menu bar item keeps its contract from `docs/design/macos.md`: status line with glyph and tint,
 "Open Max", "Show live view", and destructive "Stop everything" with the inline question (no
 dialog over a menu bar panel). The panel restyles to the card language: `surface`, radius 16,
 rows with 24 pt icons, hairline dividers, and the pending-approvals count as a row that opens
