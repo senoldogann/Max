@@ -52,6 +52,9 @@ jobs:
           xcodebuild -version
           swift --version
 
+      - name: Launcher signal tests
+        run: bash apps/scripts/test-launcher-signals.sh
+
       - name: MaxKit tests
         working-directory: apps/MaxKit
         # The native build system copies Localizable.xcstrings without compiling it, so catalog

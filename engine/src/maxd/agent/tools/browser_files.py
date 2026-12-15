@@ -29,7 +29,8 @@ unconfirmed. After the last refusal check a file can still land within one bound
 over during that step puts its note on the result. A Stop cancels the call (the file may still
 land). A policy change to Block in that window is not reported. A screenshot is a look: the whole
 tab, or one element of the latest view cropped by its ref. A run that registered a secret gets the
-whole tab with its secret fields masked, and an element screenshot is refused (task 310).
+whole tab with its secret fields masked, and an element screenshot is refused (task 310); on a host
+the run filled a secret on, every screenshot is refused for the rest of the run (task 359).
 """
 
 import logging
@@ -268,6 +269,8 @@ class BrowserFileTools:
             return ToolResult("browser_screenshot takes an optional ref.", True)
 
         async def take(view: BrowserView, approved: ApprovedRead) -> ToolResult:
+            if refusal := run.activity.screenshot_refusal(approved.url):
+                return ToolResult(refusal, True)
             element = None
             if ref is not None:
                 issued = view.issued_ref(ref)
