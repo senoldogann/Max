@@ -6,6 +6,7 @@ can never read a neighbour check's state (task 478).
 """
 
 from dataclasses import dataclass
+from typing import Literal
 
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.approvals.types import ApprovalResolution
@@ -64,3 +65,32 @@ def hard_deny_text(tool: str, target: ToolTarget) -> str | None:
         # approve what the driver would refuse anyway (task 323 round 2).
         return refused_app_message(target.app_bundle_id)
     return None
+
+
+def unopened_card_outcome(
+    refusal: Literal["already_pending", "earlier_denied", "earlier_expired"], summary: str
+) -> GateOutcome:
+    """The refusal when no card opened because of another card of the run (task 424)."""
+    match refusal:
+        case "already_pending":
+            text = (
+                "Another approval card for this run is already waiting for "
+                "the owner, so this action was not shown to them and was "
+                f"not taken: {summary}. Do not retry it until that card "
+                "is decided."
+            )
+            return GateOutcome(GateDecision(False, text), reason="already_asking")
+        case "earlier_denied":
+            text = (
+                "The owner denied an earlier approval in this run, so no "
+                f"new card was shown for this action: {summary}. "
+                "Do not retry this or an equivalent action."
+            )
+            return GateOutcome(GateDecision(False, text), reason="owner")
+        case "earlier_expired":
+            text = (
+                "An earlier approval in this run expired unanswered, so "
+                f"no new card was shown for this action: {summary}. "
+                "Do not retry this or an equivalent action."
+            )
+            return GateOutcome(GateDecision(False, text), reason="expired")
