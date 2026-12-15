@@ -15,11 +15,11 @@ import json
 import re
 from pathlib import Path
 
+from decode_fixture_schema import as_fixture_object, declares_slot, schema_row
 from decode_fixture_table import (
     ENUM_SLOTS,
     EVENT_SLOTS,
     POLICY_ERROR_CODES,
-    ROUTES,
     RUN_ERROR_CODES,
     RUN_ERROR_PAIRS,
     EnumSlot,
@@ -54,10 +54,6 @@ def field_values(body: Json, field: str) -> list[str]:
     return values
 
 
-class FixtureShapeError(ValueError):
-    """A fixture body does not have the shape a synthesised value needs."""
-
-
 # The nested objects a synthesised value may need, with the required
 # siblings each one carries when the base fixture has none.
 _SIBLINGS: dict[str, JsonObject] = {
@@ -70,6 +66,8 @@ _SIBLINGS: dict[str, JsonObject] = {
         "title_args": {"site": "", "app": "", "control": "", "goal": "", "file": ""},
     },
     "automation": {"bundle_id": "fixture.app"},
+    "reply_to": {"message_id": "fixture-message"},
+    "item": {"id": "fixture-reply-item"},
     # A run's step groups (task 539): one main-agent step.
     "groups": {"agent": 0},
     "steps": {
@@ -93,13 +91,6 @@ _LIST_PARTS = {"attachments", "steps"}
 
 def _field_parts(field: str) -> list[str]:
     return [part for part in re.split(r"\.|\[\]", field) if part]
-
-
-def as_fixture_object(value: Json, fixture: str, path: str) -> JsonObject:
-    """The value as a JSON object, or an error naming the fixture and path."""
-    if isinstance(value, dict):
-        return value
-    raise FixtureShapeError(f"{fixture}: {path} is not an object: {json.dumps(value)[:200]}")
 
 
 def _child_object(row: JsonObject, part: str, fixture: str, path: str) -> JsonObject:
@@ -159,70 +150,6 @@ def _waiting_summary(holder: JsonObject, key: str, value: str) -> None:
         holder["approval_summary"] = "Fixture approval."
 
 
-def _minimal(schema: Json, components: JsonObject, name: str) -> Json:
-    """One minimal value a schema allows: required fields only."""
-    if not isinstance(schema, dict):
-        return None
-    ref = schema.get("$ref")
-    if isinstance(ref, str):
-        return _minimal(components[ref.rsplit("/", 1)[-1]], components, name)
-    enum = schema.get("enum")
-    if isinstance(enum, list) and enum:
-        return enum[0]
-    const = schema.get("const")
-    if isinstance(const, str):
-        return const
-    any_of = schema.get("anyOf") or schema.get("oneOf")
-    if isinstance(any_of, list) and any_of:
-        for option in any_of:
-            if isinstance(option, dict) and option.get("type") != "null":
-                return _minimal(option, components, name)
-        return None
-    kind = schema.get("type")
-    if kind == "array":
-        return [_minimal(schema.get("items", {}), components, name)]
-    if kind == "object" or "properties" in schema:
-        properties = schema.get("properties")
-        required = schema.get("required")
-        row: JsonObject = {}
-        if isinstance(properties, dict) and isinstance(required, list):
-            for prop in required:
-                if isinstance(prop, str) and prop in properties:
-                    row[prop] = _minimal(properties[prop], components, prop)
-        return row
-    if kind == "integer" or kind == "number":
-        return 0
-    if kind == "boolean":
-        return False
-    # The app parses timestamp fields while decoding, format or not.
-    if schema.get("format") == "date-time" or name == "time" or name.endswith("_at"):
-        return "2026-01-01T00:00:00+00:00"
-    return "fixture"
-
-
-def _schema_row(openapi: JsonObject, fixture: str) -> Json:
-    """A minimal row for a fixture whose live body has none, from the
-    response schema of the route the fixture is named after."""
-    paths = as_fixture_object(openapi.get("paths"), fixture, "openapi paths")
-    components = as_fixture_object(openapi.get("components"), fixture, "openapi components")
-    schemas = as_fixture_object(components.get("schemas"), fixture, "openapi schemas")
-    route = next(item for item in ROUTES if item.name == fixture)
-    where = f"openapi {route.method} {route.template}"
-    operations = as_fixture_object(paths.get(route.template), fixture, where)
-    operation = as_fixture_object(operations.get(route.method.lower()), fixture, where)
-    responses = as_fixture_object(operation.get("responses"), fixture, f"{where} responses")
-    for code in sorted(responses):
-        if not code.startswith("2"):
-            continue
-        response = as_fixture_object(responses[code], fixture, f"{where} {code}")
-        content = response.get("content")
-        if isinstance(content, dict):
-            media = content.get("application/json")
-            if isinstance(media, dict) and "schema" in media:
-                return _minimal(media["schema"], schemas, "")
-    raise FixtureShapeError(f"{fixture}: no JSON response schema to synthesise from")
-
-
 def _entry(name: str, route: str, swift_type: str, kind: str, source: str) -> Entry:
     return {
         "name": name,
@@ -236,16 +163,36 @@ def _entry(name: str, route: str, swift_type: str, kind: str, source: str) -> En
 
 
 def enum_fixtures(
-    bodies: dict[str, Json], types: dict[str, str], openapi: JsonObject, out: Path
+    bodies: dict[str, Json],
+    types: dict[str, str],
+    openapi: JsonObject,
+    out: Path,
+    *,
+    reference_openapi: JsonObject | None = None,
+    omitted_gets: frozenset[str] = frozenset(),
 ) -> tuple[list[Entry], dict[str, dict[str, str]]]:
     """One fixture per enum value no live fixture carries, plus the
     coverage map naming the fixture that carries each value."""
     entries: list[Entry] = []
     coverage: dict[str, dict[str, str]] = {}
     for slot in ENUM_SLOTS:
-        coverage[f"{slot.fixture} {slot.field}"] = _cover_slot(
-            slot, bodies, types, openapi, out, entries
-        )
+        if slot.fixture in omitted_gets:
+            continue
+        name = f"{slot.fixture} {slot.field}"
+        if (
+            reference_openapi is not None
+            and declares_slot(reference_openapi, slot)
+            and not declares_slot(openapi, slot)
+        ):
+            present = set(field_values(bodies[slot.fixture], slot.field))
+            live = {value: slot.fixture for value in slot.values if value in present}
+            missing = [value for value in slot.values if value not in present]
+            if missing:
+                print(f"omitted synthetic baseline slot {name}: {', '.join(missing)}")
+            if live:
+                coverage[name] = live
+        else:
+            coverage[name] = _cover_slot(slot, bodies, types, openapi, out, entries)
     return entries, coverage
 
 
@@ -266,7 +213,7 @@ def _cover_slot(
             continue
         base = body
         if isinstance(base, list) and not base:
-            base = _schema_row(openapi, slot.fixture)
+            base = schema_row(openapi, slot.fixture)
         if isinstance(base, dict) and slot.field.startswith("[]."):
             rows: list[Json] = [base]
             base = rows
