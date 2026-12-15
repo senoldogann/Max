@@ -9,7 +9,7 @@ dependencies = [
     "fastapi>=0.135",
     "httpx[http2]>=0.28",
     "idna>=3.10",
-    "mcp>=1.26,<2",
+    "mcp>=1.26,<3",
     "playwright>=1.49",
     "publicsuffixlist>=1.0",
     "pyobjc-framework-ApplicationServices>=11.1; sys_platform == 'darwin'",
