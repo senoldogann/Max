@@ -195,12 +195,22 @@ final class AttachmentVideoTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: clip) }
         // Over the limit is no longer refused on source size: the
         // re-encode ladder gets its chance, and bytes with no video
-        // track fail there as unsupported, not too large.
+        // track are refused there for what they are (AVFoundation
+        // reports them as unreadable or as having no video track,
+        // depending on the OS), never as too large and never
+        // prepared.
         let oversize = await preparePickedAttachment(
             PickedAttachment(name: "clip.mp4", data: Data(), sourceURL: clip),
             limits: limits
         )
-        XCTAssertEqual(oversize, .failure(.unsupported))
+        switch oversize {
+        case .success:
+            XCTFail("bytes that are not a video prepared as one")
+        case .failure(.tooLarge):
+            XCTFail("a source over the limit was refused on its size")
+        case .failure(.unsupported), .failure(.unreadable):
+            break
+        }
         // An engine with no video ceiling takes no video at all.
         limits.videoMaxBytes = 0
         let unsupported = await preparePickedAttachment(
