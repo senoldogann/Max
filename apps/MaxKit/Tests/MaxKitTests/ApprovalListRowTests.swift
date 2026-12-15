@@ -64,11 +64,11 @@ final class ApprovalListRowTests: ApprovalTestCase {
 
     func testRowPresentationReadsByStatusAndCategory() {
         let cases: [(ApprovalStatus, ApprovalCategory, String, MaxTheme.ColorToken, MaxIcon)] = [
-            (.pending, .payment, String(localized: "Pending", bundle: .module), .badgeYellow, .wallet),
-            (.allowed, .send, String(localized: "Allowed", bundle: .module), .statusGreen, .send),
-            (.denied, .delete, String(localized: "Denied", bundle: .module), .destructive, .fileText),
-            (.expired, .systemSettings, String(localized: "Expired", bundle: .module), .textSecondary, .settings),
-            (.pending, .unknown(raw: "teleport"), String(localized: "Pending", bundle: .module), .badgeYellow, .more),
+            (.pending, .payment, String(localized: "Pending", table: "Approvals", bundle: .module), .badgeYellow, .wallet),
+            (.allowed, .send, String(localized: "Allowed", table: "Shared", bundle: .module), .statusGreen, .send),
+            (.denied, .delete, String(localized: "Denied", table: "Shared", bundle: .module), .destructive, .fileText),
+            (.expired, .systemSettings, String(localized: "Expired", table: "Shared", bundle: .module), .textSecondary, .settings),
+            (.pending, .unknown(raw: "teleport"), String(localized: "Pending", table: "Approvals", bundle: .module), .badgeYellow, .more),
         ]
         for (status, category, text, color, icon) in cases {
             let row = approvalRowPresentation(
@@ -93,14 +93,14 @@ final class ApprovalListRowTests: ApprovalTestCase {
         )
         XCTAssertEqual(
             approvalStatusLine(for: decided, now: now, calendar: calendar, locale: Locale(identifier: "en_US")),
-            "\(String(localized: "Allowed", bundle: .module)) · Today 09:05"
+            "\(String(localized: "Allowed", table: "Shared", bundle: .module)) · Today 09:05"
         )
         let unreadable = approval(
             id: "a2", status: .denied, category: .send, createdAt: "soon", decidedAt: nil
         )
         XCTAssertEqual(
             approvalStatusLine(for: unreadable, now: now, calendar: calendar, locale: Locale(identifier: "en_US")),
-            String(localized: "Denied", bundle: .module)
+            String(localized: "Denied", table: "Shared", bundle: .module)
         )
     }
 

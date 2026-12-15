@@ -1,0 +1,130 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Allow Max in System Settings → General → Login Items." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistem Ayarları → Genel → Oturum Açma Öğeleri bölümünde Max’e izin ver."
+          }
+        }
+      }
+    },
+    "Max comes back by itself after a restart, with its menu bar item, approvals and pairing." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max comes back by itself after a restart, with its menu bar item, approvals and pairing."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max yeniden başlatmadan sonra menü çubuğu öğesi, onaylar ve eşleştirmeyle kendiliğinden geri gelir."
+          }
+        }
+      }
+    },
+    "Max only works while the app is open." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max yalnızca uygulama açıkken çalışır."
+          }
+        }
+      }
+    },
+    "Max opens only when you open it." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max opens only when you open it."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max yalnızca sen açtığında açılır."
+          }
+        }
+      }
+    },
+    "Max starts at login and keeps working when the window is closed." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max oturum açıldığında başlar ve pencere kapalıyken de çalışmaya devam eder."
+          }
+        }
+      }
+    },
+    "Not started" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başlatılmadı"
+          }
+        }
+      }
+    },
+    "Off" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kapalı"
+          }
+        }
+      }
+    },
+    "Opens at login" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens at login"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oturum açıldığında açılır"
+          }
+        }
+      }
+    },
+    "Running in the background" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arka planda çalışıyor"
+          }
+        }
+      }
+    },
+    "Waiting for your approval" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onayın bekleniyor"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

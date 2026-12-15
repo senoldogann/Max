@@ -2,7 +2,7 @@
     import XCTest
 
     /// The screen tour: one screenshot of every Mac page, named after the page,
-    /// so the lead can compare the real app with `docs/design.md` (macOS) and
+    /// so the lead can compare the real app with `docs/design/macos.md` (macOS) and
     /// the Mac mockup without launching it (task 578).
     ///
     /// The tour takes two passes against a real scripted maxd. `chat` walks the
