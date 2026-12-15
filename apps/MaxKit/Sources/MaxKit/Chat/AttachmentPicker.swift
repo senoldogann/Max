@@ -98,14 +98,18 @@ struct AttachmentPickerHost<Content: View>: View {
                     Button(String(localized: "Cancel", bundle: .module), role: .cancel) {}
                 }
             #else
-                .dropDestination(for: URL.self, isTargeted: $isDropTargeted) { urls, _ in
-                    // Only files on disk: a dropped web link is not an
-                    // attachment and must not be read as one.
-                    let files = urls.filter(\.isFileURL)
-                    guard isEnabled, !files.isEmpty else { return false }
-                    pickFiles(files)
-                    return true
-                }
+                .dropDestination(
+                    for: URL.self,
+                    action: { urls, _ in
+                        // Only files on disk: a dropped web link is not an
+                        // attachment and must not be read as one.
+                        let files = urls.filter(\.isFileURL)
+                        guard isEnabled, !files.isEmpty else { return false }
+                        pickFiles(files)
+                        return true
+                    },
+                    isTargeted: { isDropTargeted = $0 }
+                )
                 .overlay {
                     if isDropTargeted {
                         RoundedRectangle(cornerRadius: 24, style: .continuous)
