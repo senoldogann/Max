@@ -184,13 +184,14 @@ enum E2EHarness {
     }
 
     /// Points the app at the test maxd: its data directory for the token
-    /// file and, when the runner moved it, its port. The app follows
-    /// `MAX_PORT` only in test mode, like maxd, so the two go together.
+    /// file and, when the runner moved it, its port. The app reads
+    /// `MAX_DATA_DIR` and `MAX_PORT` only in test mode, like maxd, so both
+    /// variables go together with `MAX_TEST_MODE=1`.
     static func pointAtTestMaxd(_ app: XCUIApplication, dataDirectory: String) {
         app.launchEnvironment["MAX_DATA_DIR"] = dataDirectory
+        app.launchEnvironment["MAX_TEST_MODE"] = "1"
         let port = ProcessInfo.processInfo.environment["MAX_PORT"] ?? ""
         if !port.isEmpty {
-            app.launchEnvironment["MAX_TEST_MODE"] = "1"
             app.launchEnvironment["MAX_PORT"] = port
         }
     }
