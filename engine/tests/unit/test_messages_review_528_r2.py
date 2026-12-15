@@ -372,6 +372,7 @@ def test_the_push_body_is_worded_from_the_title_kind() -> None:
         "summary",
         "run",
         None,
+        ("desktop_control",),
         body_loc=("Max wants to read a code from Messages for %@.", ("sites.google.com",)),
     )
     aps = code["aps"]
@@ -382,7 +383,12 @@ def test_the_push_body_is_worded_from_the_title_kind() -> None:
         "body-loc-args": ["sites.google.com"],
     }
     read = approval_payload(
-        "a2", "summary", "run", None, body_loc=("Max wants to read your Messages.", ())
+        "a2",
+        "summary",
+        "run",
+        None,
+        ("desktop_control",),
+        body_loc=("Max wants to read your Messages.", ()),
     )
     aps = read["aps"]
     assert isinstance(aps, dict)

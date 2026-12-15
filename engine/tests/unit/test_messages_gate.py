@@ -18,9 +18,9 @@ import pytest
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.messages import MESSAGES_BUNDLE_ID, MessagesTools
-from maxd.approvals.broker import ApprovalBroker
+from maxd.approvals.broker import ApprovalAnswer, ApprovalBroker
 from maxd.approvals.presentation import approval_presentation
-from maxd.approvals.types import ApprovalRequest
+from maxd.approvals.types import ApprovalRequest, ApprovalResolution
 from maxd.messages.logic import Recipient
 from maxd.messages.store import ChatDatabase
 from maxd.schedules.models import ApprovalMode
@@ -30,17 +30,20 @@ from support.policy_fixture import PolicyFixture
 class _Broker:
     """Answers every card with ``answer`` and keeps what it was asked."""
 
-    def __init__(self, answer: str) -> None:
+    def __init__(self, answer: ApprovalResolution) -> None:
         self.requests: list[ApprovalRequest] = []
         self.store = _Running()
-        self._answer = answer
+        self._answer: ApprovalResolution = answer
 
-    async def request(self, request: ApprovalRequest) -> str:
+    async def request(self, request: ApprovalRequest) -> ApprovalAnswer:
         self.requests.append(request)
-        return self._answer
+        return ApprovalAnswer(self._answer)
 
-    def take_decision_request(self, run_id: str) -> str | None:
+    def take_cancelled_answer(self, run_id: str) -> ApprovalAnswer | None:
         return None
+
+    def note_cancelled_answer(self, run_id: str, answer: ApprovalAnswer) -> None:
+        pass
 
 
 class _Running:
@@ -59,7 +62,7 @@ class _Sender:
 
 
 def _send(
-    tmp_path: Path, mode: ApprovalMode, answer: str, send_choice: str | None = None
+    tmp_path: Path, mode: ApprovalMode, answer: ApprovalResolution, send_choice: str | None = None
 ) -> tuple[_Broker, _Sender, str]:
     async def run() -> tuple[_Broker, _Sender, str]:
         fixture = PolicyFixture(tmp_path, 3)
