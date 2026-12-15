@@ -38,6 +38,13 @@ public final class DesktopLiveViewModel: Identifiable {
     /// The size of the newest enqueued frame: the stream's aspect ratio. Nil until the first frame.
     public private(set) var streamSize: CGSize?
 
+    /// The stream's width over its height; 16:10 until a frame says what the
+    /// Mac's display is. The mini player sizes its desktop picture from it.
+    var streamAspectRatio: CGFloat {
+        guard let size = streamSize, size.height > 0 else { return 16 / 10 }
+        return size.width / size.height
+    }
+
     /// The layer the view hosts. Owned here so frames enqueue even while
     /// SwiftUI rebuilds the representable around it. One view hosts it at a
     /// time: the card gives it up while the full-screen viewer shows it.

@@ -1,5 +1,6 @@
 """Live focus and control checks before an approved native input."""
 
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -9,7 +10,7 @@ from maxd.desktop.apps import AppInfo
 from maxd.desktop.ax import AX, attribute, read_node
 from maxd.desktop.focus import max_pids, targets_max
 from maxd.desktop.opening import checked_sleep
-from maxd.desktop.protected import PROTECTED_INPUT_DENIED, input_refused
+from maxd.desktop.protected import PROTECTED_INPUT_DENIED, input_refused, system_refused
 from maxd.desktop.service import (
     ACTION_STOPPED,
     MAX_BUNDLE_IDS,
@@ -21,12 +22,28 @@ from maxd.desktop.service import (
 from maxd.desktop.view import AxNode
 from maxd.desktop.windows import DIALOG_SUBROLE, SHEET_ROLE, dialog_windows
 
+_BUNDLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{1,199}\Z")
+_NOT_CONTROLLABLE = "This Mac app is not available for desktop control."
 _UNSAFE_SUBROLES = frozenset({"AXSystemDialog", "AXFloatingWindow"})
 SYSTEM_DIALOG_REFUSAL = "Handle the Mac dialog yourself before continuing."
 SHEET_OPEN = "A dialog is open in this Mac app. Look again and answer it first."
 _ANCESTOR_LIMIT = 25
 _FOCUS_POLLS = 5
 _FOCUS_POLL_S = 0.02
+
+
+def controllable_bundle(app: AppInfo) -> str:
+    """The app's bundle ID, when desktop control may target it at all.
+
+    A system-refused app is a hard deny with its typed refusal; an app
+    without a well-formed bundle ID is an ordinary failure.
+    """
+    bundle = app.bundle_id
+    if bundle and system_refused(bundle):
+        raise DesktopRefusal(_NOT_CONTROLLABLE, hard_denied(bundle))
+    if not bundle or not _BUNDLE_ID.fullmatch(bundle):
+        raise DesktopError(_NOT_CONTROLLABLE)
+    return bundle
 
 
 def _focused_window(ax: AX, root: object, live: Callable[[], bool]) -> object:

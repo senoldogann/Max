@@ -198,6 +198,7 @@ def _build_launcher(
             f"http://127.0.0.1:{settings.port}{MCP_PATH}",
             mcp.tokens,
             scheduled_actions=mcp.scheduled_actions,
+            sub_agents=True,
         )
         if mcp
         else None

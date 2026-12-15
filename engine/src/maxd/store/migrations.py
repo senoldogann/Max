@@ -585,4 +585,16 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE runs ADD COLUMN activity_outcome TEXT;
     ALTER TABLE runs ADD COLUMN activity_narrative TEXT;
     """,
+    # Task 452: IDs for completed browser downloads and Max-produced outputs.
+    # Placed after main's entries at the merge. Additive only.
+    """
+    CREATE TABLE run_artifacts (
+        id TEXT PRIMARY KEY NOT NULL,
+        run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('downloads', 'outputs')),
+        name TEXT NOT NULL,
+        identity TEXT NOT NULL
+    );
+    CREATE INDEX run_artifacts_run_id ON run_artifacts(run_id);
+    """,
 )

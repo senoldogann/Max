@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 
 #: Deleted in this order, so every foreign key is already gone: a row that
 #: points at a run, a message or a conversation goes before it (secret_requests,
-#: run_resumes, skill proposals and invocations and run_events at their run,
+#: run_resumes, skill proposals and invocations, run_events and run_artifacts at their run,
 #: attachments at its message and its chat), a skill's revisions go before the
 #: skill, and a sub-goal goes before its parent, because goals.parent_id is ON
 #: DELETE RESTRICT. The keyed memory history goes with MEMORY.md, because its
@@ -56,6 +56,7 @@ ERASE_TABLES: tuple[str, ...] = (
     "problem_report_admissions",
     "problem_reports",
     "run_events",
+    "run_artifacts",
     "attachments",
     "messages",
     "runs",

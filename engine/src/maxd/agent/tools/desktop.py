@@ -14,7 +14,7 @@ from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget, refused_result
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
 from maxd.desktop.app_id import NOT_AN_APP
-from maxd.desktop.input import Step
+from maxd.desktop.input import OBSERVE_STEPS, Step
 from maxd.desktop.service import (
     APP_STEPS,
     DesktopError,
@@ -95,7 +95,12 @@ class DesktopTools:
                         "open starts an app by bundle ID or name; focus brings a running one "
                         'forward. menu presses a menu bar path such as ["File", "Save As…"]; '
                         "key_combo sends a shortcut such as cmd+s to the app; select picks an "
-                        "option in a popup ref. Click a dialog's button to answer it. "
+                        "option in a popup ref. Use double_click, right_click (optional exact menu "
+                        "option), hover, or drag with ref and to_ref from the same look; "
+                        "click accepts modifiers. set_value replaces a focused field. "
+                        "wait takes seconds (max 2 "
+                        "per step); expect_text verifies new exact text after an action. "
+                        "Click a dialog's button to answer it. "
                         "Send a risky step, open or focus on its own. Max itself, "
                         "password managers and system agents are refused.",
                         _Act,
@@ -210,6 +215,21 @@ class DesktopTools:
             return self._restore_failed(focused, error)
         return focus_note(focused, restored)
 
+    async def _check_expectations(
+        self, targets: list[Target], steps: list[Step], decisions: list[GateDecision]
+    ) -> None:
+        expected = tuple(step.text for step in steps if step.action == "expect_text" and step.text)
+        if not expected:
+            return
+        snapshot = targets[0].snapshot
+        if snapshot is None or any(target.epoch != self._desktop.epoch for target in targets):
+            raise DesktopError(DESKTOP_TARGET_CHANGED)
+
+        def live() -> bool:
+            return all(decision.live is None or decision.live() for decision in decisions)
+
+        await self._desktop.check_expectations(snapshot, expected, live)
+
     async def _apply(
         self,
         run: RunContext,
@@ -223,6 +243,7 @@ class DesktopTools:
         focused: str | None = None
         async with self._desktop.actions:
             try:
+                await self._check_expectations(targets, steps, decisions)
                 for target, step, decision in zip(targets, steps, decisions, strict=True):
                     applied += 1
                     moved = await self._desktop.apply_checked(target, step, decision.live)
@@ -270,6 +291,10 @@ class DesktopTools:
                 elif step.action == "focus" and step.app is not None:
                     bundle = await self._desktop.identify(step.app)
                     target = Target(bundle, target.action, None, None, target.epoch, None)
+                if step.action == "expect_text" and not any(
+                    previous.action not in OBSERVE_STEPS for previous in targets
+                ):
+                    raise DesktopError("Put expect_text after an action in the same batch.")
                 targets.append(target)
         return targets
 
@@ -278,6 +303,8 @@ class DesktopTools:
             steps = _Act.model_validate(arguments).steps
             if len(steps) > 1 and any(step.action in APP_STEPS for step in steps):
                 raise DesktopError("Open or focus an app on its own before using its references.")
+            if sum(step.seconds or 0 for step in steps) > 6:
+                raise DesktopError("A desktop batch can wait at most six seconds total.")
             targets = await self._targets(run, steps)
             approvals = [
                 self._tool_target(target, step) for target, step in zip(targets, steps, strict=True)
@@ -320,14 +347,20 @@ def gate_target(target: Target, step: Step) -> ToolTarget:
     name = node.label if node else target.name
     if step.action == "select" and step.option is not None:
         name = f"{name}: {step.option}" if name else step.option
+    other = target.destination
+    destination = (other.role, other.label) if other else None
+    if step.action == "right_click" and step.option is not None:
+        destination = ("AXMenuItem", step.option)
+    key = "+".join(step.modifiers) if step.modifiers else step.key
     return ToolTarget(
         "",
         step.action,
         node.role if node else None,
         name,
         app_bundle_id=target.app,
-        key=step.key,
-        text=step.text,
+        key=key,
+        text=step.text if step.action != "expect_text" else None,
+        desktop_destination=destination,
     )
 
 
