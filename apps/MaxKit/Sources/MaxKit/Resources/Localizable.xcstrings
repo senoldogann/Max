@@ -5041,6 +5041,22 @@
         }
       }
     },
+    "Reconnecting…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnecting…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden bağlanıyor…"
+          }
+        }
+      }
+    },
     "Record a voice message" : {
       "localizations" : {
         "en" : {

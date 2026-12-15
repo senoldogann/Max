@@ -270,8 +270,8 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   its link in the system browser; the row announces "Cards, N" and VoiceOver reads each card as title, site,
   price, "Open browser". The row's identifiers are `chat-cards-row` and `chat-card-<index>`.
 - **Drawer (menu):** slides in from the left, with the chat at the right edge. Title = assistant name
-  (22 semibold, `profileName`), 16 pt below the status bar; the five tabs as 40 pt rows in a 44 pt touch target
-  under "TABS", the current one in a `surfaceMuted` capsule that overhangs the row content by 10 pt on both sides
+  (22 semibold, `profileName`), 16 pt below the status bar; the five tabs as rows at least 40 pt tall in a 44 pt
+  touch target, growing with Dynamic Type, under "TABS", the current one in a `surfaceMuted` capsule that overhangs the row content by 10 pt on both sides
   (the side margin sits inside the scroll view, so nothing clips it; the reference repeats the tabs here); "Create
   space" with a `textSecondary` paragraph; CHANNELS, which shows nothing until a channel exists; SIDE CHATS, which
   lists the conversations other than the open one, newest activity first: a 20 pt `textSecondary` `message-circle`,
