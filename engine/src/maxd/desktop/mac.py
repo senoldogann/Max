@@ -199,11 +199,14 @@ class MacDriver:
             raise DesktopRefusal(PROTECTED_INPUT_DENIED, hard_denied(bundle))
         require_not_max(front, target)
         plan = plan_focus("focus", bundle, front.bundle_id if front else None)
-        if not activate(apps, frontmost, target, settle_s, time.monotonic, sleep, self._home):
-            raise DesktopError(f"{bundle} could not be brought forward. Look again before acting.")
-        # Only remember the owner's app when this step really moved focus.
+        # Only remember the owner's app when this step moves focus, and
+        # remember it before waiting: activation is asynchronous and may land
+        # only after the wait stopped, and the batch's give-back still has to
+        # know whose app was in front (M44).
         moved = front is not None and plan.restore_to is not None
         self._restore_to = (front, bundle) if moved and front is not None else None
+        if not activate(apps, frontmost, target, settle_s, time.monotonic, sleep, self._home):
+            raise DesktopError(f"{bundle} could not be brought forward. Look again before acting.")
         return bundle
 
     def focus(self, app: str) -> str:
