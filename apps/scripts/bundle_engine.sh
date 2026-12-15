@@ -1,6 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 
+# A compile-only check (the merge queue's batch build) sets MAX_SKIP_BUNDLE_ENGINE=1: it needs the
+# app to compile, not the bundled engine. Releases, install-smoke and upgrade-smoke never set it.
+if [[ "${MAX_SKIP_BUNDLE_ENGINE:-}" == 1 ]]; then
+    echo "bundle_engine.sh: MAX_SKIP_BUNDLE_ENGINE=1, the engine is not bundled in this build"
+    exit 0
+fi
+
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 # Check before downloads so a partial version bump cannot build a broken app.
 engine_version="$(/usr/bin/awk -F '"' '/^version = "/ { print $2; exit }' "$root/engine/pyproject.toml")"
