@@ -17,6 +17,22 @@
         }
       }
     },
+    "Always allowed sites" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Always allowed sites"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her zaman izin verilen siteler"
+          }
+        }
+      }
+    },
     "Allow" : {
       "localizations" : {
         "en" : {
@@ -161,6 +177,38 @@
         }
       }
     },
+    "Max can't remove this site right now. Update Max, then try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max can't remove this site right now. Update Max, then try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu siteyi şu anda kaldıramıyor. Max'ı güncelleyip tekrar deneyin."
+          }
+        }
+      }
+    },
+    "Max opens these exact sites without asking. Subdomains still ask, and http and https are separate." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max opens these exact sites without asking. Subdomains still ask, and http and https are separate."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu siteleri tam bu adresleriyle sormadan açar. Alt alan adları yine sorar; adresin başındaki bölüm değişirse izin geçerli olmaz."
+          }
+        }
+      }
+    },
     "Memory" : {
       "localizations" : {
         "en" : {
@@ -221,6 +269,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "İzinler başka bir cihazda değişti. Güncel ayarlar gösteriliyor."
+          }
+        }
+      }
+    },
+    "Remove" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaldır"
+          }
+        }
+      }
+    },
+    "Remove %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ için izni kaldır"
           }
         }
       }

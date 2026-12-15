@@ -16,9 +16,10 @@ public enum PermissionPolicySurface: Sendable {
 
 /// Settings → Permissions, the same screen on iPhone and Mac: the seven
 /// policy rows in catalog order, each with what it covers and a menu to
-/// change it, one footer that says what Default means, then the macOS
-/// grant report. The phone lays it out as grouped cards; the Mac as a
-/// grouped form, like every other Mac settings pane
+/// change it, one footer that says what Default means, the stored
+/// per-site Web rules with their Remove buttons once one exists, then
+/// the macOS grant report. The phone lays it out as grouped cards; the
+/// Mac as a grouped form, like every other Mac settings pane
 /// (`PermissionPolicyScreen+Layout.swift`).
 ///
 /// Tightening sends the PATCH with the current revision and shows the
@@ -51,6 +52,11 @@ public struct PermissionPolicyScreen: View {
     @State var isLoading = false
     @State var notice: String?
     @State var changing: PolicyCategoryID?
+    /// The version answer `load()` read; removing a site rule is
+    /// guarded by its `always_allow_site` feature (task 246).
+    @State var engine: VersionOut?
+    /// The site rule whose removal is on its way, if any.
+    @State var removing: SiteRule?
     /// Whether loosening choices are enabled, read on load and after a
     /// failed change: a deleted dead key disables them again.
     @State var availability: PolicyLooseningAvailability = .unavailable
@@ -143,6 +149,15 @@ public struct PermissionPolicyScreen: View {
                 failure = failureText(for: error)
             }
         }
+        // The version answer is read on its own too: without it the
+        // policy rows still load, and a removal reads it then.
+        do {
+            engine = try await client.serverInfo()
+        } catch {
+            policyLogger.warning(
+                "Could not read the engine version: \(String(describing: error), privacy: .public)"
+            )
+        }
         // The grant report is read on its own: a failure there never hides
         // the policy rows, it only leaves the grants section out. The
         // failure is logged with its error instead of swallowed.
@@ -162,7 +177,7 @@ public struct PermissionPolicyScreen: View {
     func change(
         _ category: PolicyCategory, to choice: PolicyChoice, revision: Int
     ) async {
-        guard choice != category.choice, changing == nil else { return }
+        guard choice != category.choice, changing == nil, removing == nil else { return }
         changing = category.id
         defer { changing = nil }
         do {
@@ -187,6 +202,39 @@ public struct PermissionPolicyScreen: View {
                 notice = failureText(for: error)
             }
         }
+    }
+
+    /// Removes one stored per-site Web rule at the current revision.
+    /// Removal only tightens, so it sends no proof; the engine answers
+    /// the whole policy, and a stale revision or a rule another device
+    /// already removed reloads it and says so.
+    func remove(_ rule: SiteRule, revision: Int) async {
+        guard removing == nil, changing == nil else { return }
+        removing = rule
+        defer { removing = nil }
+        do {
+            let engine = try await loadedEngine()
+            policy = try await client.removeSiteRule(rule, revision: revision, engine: engine)
+            notice = nil
+        } catch is EngineCapabilityMissing {
+            notice = policySiteRuleRemoveUnavailableMessage(locale: locale)
+        } catch let error as MaxClientError {
+            await handleChangeFailure(error)
+        } catch {
+            if !Task.isCancelled {
+                notice = failureText(for: error)
+            }
+        }
+    }
+
+    /// The version answer `load()` read, read now when that read
+    /// failed or listed no `always_allow_site` (the engine may have
+    /// updated since); a guarded route is never called without it.
+    private func loadedEngine() async throws -> VersionOut {
+        if let engine, engine.supports(.alwaysAllowSite) { return engine }
+        let info = try await client.serverInfo()
+        engine = info
+        return info
     }
 
     /// One signed loosening: the proof binds this category, the stored
@@ -234,12 +282,16 @@ public struct PermissionPolicyScreen: View {
             notice = failureText(for: error)
             return
         }
-        switch refusal.reason {
-        case .staleRevision:
+        if policyRefusalReloads(refusal.reason) {
             if let latest = try? await client.policy() {
                 policy = latest
+                notice = policyStaleRevisionMessage(locale: locale)
+            } else {
+                notice = failureText(for: error)
             }
-            notice = policyStaleRevisionMessage(locale: locale)
+            return
+        }
+        switch refusal.reason {
         case .needsDeviceProof:
             // The footnote already says this when a loosening choice is
             // disabled; only add the sentence when it is not on screen.
@@ -250,8 +302,8 @@ public struct PermissionPolicyScreen: View {
                 notice = policyLooseningFootnote(availability: availability, locale: locale)
                     ?? deviceProofFailureText(.challengeInvalid, locale: locale)
             }
-        case .unknownCategory, .unknownChoice, .preconditionRequired, .needsDeviceKey,
-            .unknownSiteRule, .unexpected:
+        case .staleRevision, .unknownCategory, .unknownChoice, .preconditionRequired,
+            .needsDeviceKey, .unknownSiteRule, .unexpected:
             notice = failureText(for: error)
         }
     }
