@@ -224,10 +224,10 @@ public struct MaxInlineError: View {
     }
 }
 
-/// The capsule every state action uses: 44 pt tall, the label in the
+/// The glass capsule every state action uses: 44 pt tall, the label in the
 /// name-pill style, a spinner in place of the label while it runs. Muted
-/// on a page state; filled with the appearance accent (and its on-accent
-/// label) on a connection screen.
+/// glass on a page state; accent-tinted glass (and its on-accent label) on
+/// a connection screen.
 struct MaxStateButton: View {
     let action: MaxStateAction
     var style: MaxStateActionStyle = .muted
@@ -246,7 +246,7 @@ struct MaxStateButton: View {
             }
             .padding(.horizontal, 20)
             .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
-            .background(background, in: Capsule())
+            .modifier(MaxStateButtonSurface(style: style, fill: fill, accent: accentColor))
             .contentShape(Capsule())
         }
         .buttonStyle(MaxPressedOpacityStyle())
@@ -263,12 +263,25 @@ struct MaxStateButton: View {
         }
     }
 
-    private var background: Color {
+    private var accentColor: Color {
+        Color(pair: appearance.tokens.accent)
+    }
+}
+
+/// The glass dress of a state action: plain glass for the muted style, the
+/// accent-tinted primary glass for the filled one.
+private struct MaxStateButtonSurface: ViewModifier {
+    let style: MaxStateActionStyle
+    let fill: MaxTheme.ColorToken
+    let accent: Color
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
         switch style {
         case .muted:
-            return fill.color
+            content.maxGlassSurface(Capsule(), fill: fill)
         case .filledAccent:
-            return Color(pair: appearance.tokens.accent)
+            content.maxProminentGlassSurface(Capsule(), tint: accent)
         }
     }
 }

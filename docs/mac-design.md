@@ -66,9 +66,9 @@ bottom:
 - **Destinations, vertically centered**, 24 pt Lucide outline icons, no text labels:
   Chat (`message-circle`), Search (`search`), Feed (`newspaper`), Ideas (`lightbulb`),
   Goals (`square-check`), Activity (`list`), Schedules (`clock-3`), then a thin divider and
-  New chat (`square-plus`). Search opens the chat list panel on its search field rather than a
-  page, until the command palette (step 8, below) lands.
-  The selected icon gets a soft `surfaceMuted` circle behind it (44 pt). Every icon has a
+  New chat (`square-plus`). Search opens the command palette (below) rather than a page.
+  Every icon sits on its own Liquid Glass circle (44 pt) in one container, from the shared MaxKit
+  dress (`docs/design.md`); the selected one's glass is tinted `surfaceMuted`. Every icon has a
   tooltip and an accessibility label with the destination name, and a keyboard shortcut
   (`⌘1`…`⌘6` for the pages in rail order, `⌘K` search, `⌘N` new chat).
 - **Badges.** Approvals waiting shows a count badge on the avatar (the inspector entry point)
@@ -88,7 +88,7 @@ Narrow windows: below ~900 pt the inspector overlays instead of pushing (below),
 
 The chat is the home screen and the one the reference leads with.
 
-- **Floating pills.** Top-left, a white (`surface`) pill with a soft shadow: `menu` icon +
+- **Floating pills.** Top-left, a Liquid Glass pill: `menu` icon +
   "Chats". It opens the chat list panel. Top-right, the status pill: connection state and,
   while a run works, the status line in words ("youtube.com'da geziniyor", "Onay gerekiyor" in
   the approval accent). When idle and connected it reads "Connected" with a green dot; clicking
@@ -104,11 +104,13 @@ The chat is the home screen and the one the reference leads with.
   2026-12-14, task 537).
 - **Column.** The transcript is centered, maximum 720 pt wide. Date separators are centered
   `caption` timestamps between groups, as today.
-- **Bubbles.** Assistant messages are left-aligned `surfaceMuted` bubbles; owner messages are
-  right-aligned in the chat theme's bubble color. Mac bubble radius is 18 pt (a new Mac token;
-  iOS keeps 22), padding 16 horizontal / 12 vertical, and the chat text size is its own Mac
-  style (see Tokens) with 1.45 line height. Action cards, the live browser card, approval
-  cards and the "Waiting in line" caption keep their current content and take the column width.
+- **Bubbles.** Assistant messages are plain left-aligned text on the background at the column
+  width, no bubble (task 682); owner messages are right-aligned in the chat theme's bubble color,
+  soft grey in the default ink theme. The owner bubble's Mac radius is 18 pt (iOS keeps 22),
+  padding 16 horizontal / 12 vertical, and the chat text size is its own Mac style (see Tokens)
+  with 1.45 line height. A clear top bar the floating pills' height keeps the first row below
+  them, with the soft edge fade under it. Action cards, the live browser card, approval cards
+  and the "Waiting in line" caption keep their current content and take the column width.
 - **Result cards.** A reply's result cards draw as the shared sideways row
   (`docs/design/result-cards.md`): three cards in the 720 pt column with the next peeking, a
   196 pt card growing with Dynamic Type, and a chrome circle arrow at each side of
@@ -132,16 +134,17 @@ The chat is the home screen and the one the reference leads with.
   reload (`⌘R`), the page's host centered, "Open in browser" as a secondary capsule and a close
   `x` (`⌘W`, Escape). The web view keeps no cookies or storage (a non-persistent data store) and
   has no script message handlers; a link that asks for a new window loads in the same sheet.
-- **Suggested replies** render as dashed-outline rounded boxes inside the assistant bubble
+- **Suggested replies** render as dashed-outline rounded boxes under the assistant reply
   (1 pt dashed `controlStroke`, radius 12), stacked full-width, when the engine offers them.
   Until the engine sends suggestions, nothing shows.
-- **Hover actions.** Hovering a message shows small icon buttons beside the bubble: reply, copy,
-  and `ellipsis` for the rest. They appear on hover only, never shift the layout, and every action
+- **Hover actions.** Hovering a message shows small icon buttons at its trailing edge (beside
+  the owner bubble): reply, copy, and `ellipsis` for the rest. They appear on hover only, never shift the
+  layout, and every action
   is also in the right-click menu.
-- **Composer.** A floating white pill at the bottom of the column, 64 pt tall, `surface` fill,
-  hairline border, soft shadow: `plus` on the left (hidden until attachments work, per the
-  unbuilt-parts rule), placeholder "Message", `mic` on the right; with text present, a filled
-  round send button in the theme accent replaces the mic. The transcript scrolls under it with
+- **Composer.** A floating Liquid Glass pill at the bottom of the column, 64 pt tall: `plus` on the
+  left (hidden until attachments work, per the unbuilt-parts rule), placeholder "Message", `mic` on
+  the right; with text present, a prominent-glass round send button tinted with the theme accent
+  replaces the mic. The transcript scrolls under it with
   the soft bottom edge effect. `Return` sends, `Shift-Return` breaks the line, as today.
 
 ## Chat list panel
@@ -165,12 +168,12 @@ column; below ~900 pt it overlays with a scrim. A close `x` sits top-right; `Esc
 
 Header: the avatar large (120 pt on the Mac; the reference draws ~150) with an edit pencil
 badge (hidden until avatar editing exists), the name in bold under it, and a green "Connected"
-status line — or the actual state, in its token color, when not connected. Clicking the header
+status line — or the actual state, in its token color, when not connected. The header's close `x`
+is a glass circle. Clicking the header
 avatar opens the same menu as the iPhone's: "Soul and Memory" (the inspector's Memory segment)
 and "Background color" (the Appearance avatar background choices, checked on the current one);
-the rail avatar keeps toggling the panel. Under the header, an icon segment bar in a capsule
-(the selected segment on a `surfaceMuted` capsule, the waiting count badged on Approvals), in
-this order:
+the rail avatar keeps toggling the panel. Under the header, a glass segmented control with icon
+tabs (the waiting count badged on Approvals), in this order:
 
 1. **Activity** (`list`): the schedules summary first — "N scheduled tasks", collapsible with a
    chevron, each row an icon, a bold title, a relative time ("in 1 min") and a gray detail line
@@ -354,7 +357,7 @@ chat column is the side-by-side the app has.
 ## Tokens
 
 Colors reuse `MaxTheme.ColorToken` unchanged — `background` is already the reference's
-near-white, `surfaceMuted` the assistant bubble and selection fill, `separator` the hairlines.
+near-white, `surfaceMuted` the selection fill, `separator` the hairlines.
 Dark mode follows the appearance setting with the existing dark pairs. The Mac tokens live in
 `MaxTheme` beside the shared ones:
 
@@ -367,7 +370,7 @@ Dark mode follows the appearance setting with the existing dark pairs. The Mac t
 | `Spacing.pageColumnWidth` | 900 | content pages |
 | `Spacing.inspectorWidth` | 420 | inspector panel |
 | `Spacing.composerHeight` | 64 | composer pill |
-| `Radius.bubbleMac` | 18 | Mac chat bubbles (iOS keeps 22) |
+| `Radius.bubbleMac` | 18 | Mac owner bubble (iOS keeps 22) |
 | `Radius.panel` | 24 | chat list panel, grouped cards (existing `card`) |
 | `Radius.modal` | 28 | settings and onboarding cards |
 | `Spacing.macStatusPillMaxWidth` | 320 | status pill cap, middle-truncated (iPhone 240) |
