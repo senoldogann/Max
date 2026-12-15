@@ -130,6 +130,10 @@ MAX_MAIL_SENDER = 200
 MAX_MAIL_MESSAGE_ID = 998
 #: A reply notice's text and fallback: no word of the reply itself.
 MAIL_REPLY_TEXT = "A reply to your draft arrived in Mail."
+#: A reply draft's text and fallback: its subject ("Re: ...") and
+#: recipients are the stranger's, read back from Mail, and the message
+#: text reaches the model in later turns (review-522-r4).
+MAIL_REPLY_DRAFT_TEXT = "Reply draft saved in Mail."
 
 
 class MailDraftItem(BaseModel):
@@ -299,15 +303,27 @@ def mail_draft_fallback(subject: str, to: Sequence[str]) -> str:
 
 
 def mail_draft_item(
-    tool_call_id: str, subject: str, to: Sequence[str], body: str, message_id: str | None
+    tool_call_id: str,
+    subject: str,
+    to: Sequence[str],
+    body: str,
+    message_id: str | None,
+    *,
+    reply: bool = False,
 ) -> MailDraftItem:
-    """Build the stored entry for one saved draft."""
+    """Build the stored entry for one saved draft.
+
+    A reply's fallback is fixed words: its subject and recipients came
+    from the stranger's mail, so they stay in the card's fields.
+    """
     clean_subject = _bounded(subject, MAX_MAIL_SUBJECT)
     recipients = [address[:MAX_MAIL_ADDRESS] for address in to[:MAX_MAIL_RECIPIENTS]]
     return MailDraftItem(
         id=tool_call_id,
         type="mail_draft",
-        fallback=mail_draft_fallback(clean_subject, recipients),
+        fallback=(
+            MAIL_REPLY_DRAFT_TEXT if reply else mail_draft_fallback(clean_subject, recipients)
+        ),
         subject=clean_subject,
         to=recipients,
         preview=_bounded(body, MAX_MAIL_PREVIEW),

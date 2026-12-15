@@ -261,7 +261,14 @@ class MailTools:
         self._remember(run, saved)
         item_id = f"call_{token_hex(8)}"
         run.activity.add(
-            mail_draft_item(item_id, saved.subject, saved.to, args.body, saved.message_id)
+            mail_draft_item(
+                item_id,
+                saved.subject,
+                saved.to,
+                args.body,
+                saved.message_id,
+                reply=reply_to is not None,
+            )
         )
         return ToolResult(_SAVED, False)
 
