@@ -56,6 +56,8 @@ logger = logging.getLogger(__name__)
 #: Tools that draw something for the owner. They must run alone in a model
 #: step, so a card never shows results another running tool has not returned.
 ITEM_TOOLS = frozenset({"present_items", "present_page", "ask_owner", "request_secret"})
+#: Tools that add generated images directly to the owner's reply (task 638).
+IMAGE_TOOLS = frozenset({"generate_image"})
 #: The memory writers a sub-agent may not use (task 547, review 529 r2): only Max
 #: saves memory, after the main agent's review of the worker's report.
 MEMORY_TOOLS = frozenset({"memory_edit", "memory_append", "memory_write"})
@@ -77,6 +79,10 @@ _AGENT_WAIT_SECONDS = 30.0
 #: A sub-agent's card, question or secret request: only the main agent talks to the owner.
 SUB_AGENT_ITEM_REFUSAL = (
     "Only Max shows cards, asks the owner or requests a secret; put it in your report instead."
+)
+#: Only the main agent chooses which images to attach to the reply.
+SUB_AGENT_IMAGE_REFUSAL = (
+    "Only Max generates images for the reply; describe the image in your report instead."
 )
 #: A sub-agent's memory write: its report is the only way its finding reaches Max.
 SUB_AGENT_MEMORY_REFUSAL = "Only Max saves memory; put it in your report instead."
@@ -178,6 +184,8 @@ def _agent_refusal(record: tuple[int, int, str | None], name: str) -> ToolResult
     _, _, kind = record
     if name in ITEM_TOOLS:
         return ToolResult(SUB_AGENT_ITEM_REFUSAL, True)
+    if name in IMAGE_TOOLS:
+        return ToolResult(SUB_AGENT_IMAGE_REFUSAL, True)
     if name in MEMORY_TOOLS:
         return ToolResult(SUB_AGENT_MEMORY_REFUSAL, True)
     if name in PERSIST_TOOLS:
@@ -317,7 +325,8 @@ async def _call(
     A card drawn beside a running tool is refused (task 547), a call the CLI sent an id
     for but the stream never named is refused (review 529 r2), and a sub-agent's call is
     refused where only Max may act: a card, question or secret request (review 529 r1),
-    a memory write, or any tool when its type is not ``max-worker`` (review 529 r2), or
+    a generated image (task 638), a memory write, or any tool when its type is not
+    ``max-worker`` (review 529 r2), or
     a new schedule or goal (review 529 r3), or a goal's progress note or a saved browser
     action (review 529 r4). A call without an id in a run that may start sub-agents is
     refused too (review 529 r4). Each of those records as a refused step.

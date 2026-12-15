@@ -25,6 +25,62 @@ final class EngineRollbackLogTests: XCTestCase {
         try assertRestoredAndVerified(fixture)
     }
 
+    /// Task 394 (task 367 design review, decision 2): a payment Block that was still only
+    /// in the `-wal` when the backup was taken must come back with the restore, byte for
+    /// byte and row for row; a restore that drops the log loosens it to `inherit` and
+    /// this test names the field. Byte checks run before any store is opened, because
+    /// opening checkpoints the log; the backup's row is read from a copy for the same
+    /// reason.
+    func testABlockedPolicyInTheLogIsRestoredByteForByte() throws {
+        let fixture = try EngineRollbackFixture.failedUpdateFromALiveLog(
+            in: self, at: first, blockedPolicy: true
+        )
+        let expected = ["1", "2", "inherit", "inherit", "inherit", "block",
+                        "inherit", "inherit", "inherit"]
+        // The premise, pinned: the backup's main file alone still
+        // reads the checkpointed `inherit` row, so the Block really
+        // lives only in its `-wal`.
+        let mainOnly = fixture.root.appendingPathComponent("backup-main-only.sqlite3")
+        try FileManager.default.copyItem(at: fixture.backup, to: mainOnly)
+        XCTAssertEqual(
+            try EngineRollbackFixture.policyRow(in: mainOnly),
+            ["1", "1", "inherit", "inherit", "inherit", "inherit",
+             "inherit", "inherit", "inherit"]
+        )
+
+        let outcome = try fixture.rollBack(at: second)
+
+        XCTAssertNotNil(outcome.replacedDatabase)
+        XCTAssertFalse(fixture.layout.hasInstallMarker)
+        XCTAssertEqual(fixture.layout.build, "1")
+        for suffix in ["", "-wal"] {
+            XCTAssertTrue(
+                FileManager.default.fileExists(atPath: fixture.backup.path + suffix),
+                "backup\(suffix) is missing"
+            )
+            XCTAssertTrue(
+                FileManager.default.fileExists(atPath: fixture.live.path + suffix),
+                "live\(suffix) is missing"
+            )
+            XCTAssertTrue(
+                FileManager.default.contentsEqual(
+                    atPath: fixture.live.path + suffix, andPath: fixture.backup.path + suffix
+                ),
+                "live\(suffix) differs from the backup"
+            )
+        }
+        // No `-shm` in the copy: it is a rebuildable index, and the
+        // backup's may have been rewritten by the rollback's reads.
+        let backupCopy = fixture.root.appendingPathComponent("backup-copy.sqlite3")
+        for suffix in ["", "-wal"] {
+            try FileManager.default.copyItem(
+                atPath: fixture.backup.path + suffix, toPath: backupCopy.path + suffix
+            )
+        }
+        XCTAssertEqual(try EngineRollbackFixture.policyRow(in: backupCopy), expected)
+        XCTAssertEqual(try EngineRollbackFixture.policyRow(in: fixture.live), expected)
+    }
+
     /// Re-check finding 2: the failed engine closed cleanly (no `-wal`), the backup has one, and the
     /// pass was cut off after the backup's `-shm` and `-wal` moved in and before its main file did.
     func testABackupLogMovedInBeforeACutOffIsNeverFiledAsTheFailedEngines() throws {
