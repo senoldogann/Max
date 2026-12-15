@@ -161,9 +161,12 @@ column; below ~900 pt it overlays with a scrim. A close `x` sits top-right; `Esc
 
 Header: the avatar large (120 pt on the Mac; the reference draws ~150) with an edit pencil
 badge (hidden until avatar editing exists), the name in bold under it, and a green "Connected"
-status line — or the actual state, in its token color, when not connected. Under the header, an
-icon segment bar in a capsule (the selected segment on a `surfaceMuted` capsule, the waiting
-count badged on Approvals), in this order:
+status line — or the actual state, in its token color, when not connected. Clicking the header
+avatar opens the same menu as the iPhone's: "Soul and Memory" (the inspector's Memory segment)
+and "Background color" (the Appearance avatar background choices, checked on the current one);
+the rail avatar keeps toggling the panel. Under the header, an icon segment bar in a capsule
+(the selected segment on a `surfaceMuted` capsule, the waiting count badged on Approvals), in
+this order:
 
 1. **Activity** (`list`): the schedules summary first — "N scheduled tasks", collapsible with a
    chevron, each row an icon, a bold title, a relative time ("in 1 min") and a gray detail line
