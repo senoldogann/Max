@@ -315,7 +315,7 @@ struct IOSRootView: View {
             }
         case .ideas:
             if let ideasSession {
-                IdeasScreen(session: ideasSession, onCompose: composeInChat)
+                IdeasScreen(session: ideasSession, onCompose: composeInChat, onStart: composeInNewChat)
             } else {
                 unavailableView
             }

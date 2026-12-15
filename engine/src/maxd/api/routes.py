@@ -25,6 +25,7 @@ from maxd.api.feed import register_feed
 from maxd.api.goals import register_goals, register_local_claude_schedule, register_schedules
 from maxd.api.hooks import delete_hook_secret_quietly, register_hooks
 from maxd.api.ideas import register_ideas
+from maxd.api.library import register_library
 from maxd.api.live import register_live_route
 from maxd.api.memory import register_memory
 from maxd.api.message_attachments import (
@@ -70,6 +71,9 @@ from maxd.store.skills import SkillStore
 #: ``run_resume``: ``POST /v1/runs/{run_id}/resume`` resumes a cut-off
 #: run; the chat's Resume button shows only when this name is listed
 #: and the failure says ``can_resume`` (task 346).
+#: ``library``: ``GET /v1/library`` lists the files the owner sent and
+#: Max wrote; the apps' Library tab asks only when this name is listed
+#: (task 572).
 VERSION_FEATURES: tuple[str, ...] = (
     "message_edit",
     "attachments",
@@ -82,6 +86,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "run_resume",
     "activity_run_steps",
     "run_artifacts",
+    "library",
 )
 
 
@@ -278,6 +283,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     _hooks,
     _activity,
     lambda w: register_feed(w.protected, w.settings.database_path),
+    lambda w: register_library(w.protected, w.settings.database_path),
     lambda w: register_ideas(
         w.protected, w.parts.ideas, w.parts.schedules, w.parts.schedules_changed
     ),
