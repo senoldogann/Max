@@ -220,7 +220,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max’in takviminizi okumasına izin verir."
+            "value" : "Max’in takvimini okumasına izin verir."
           }
         }
       }
@@ -236,7 +236,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max’in anımsatıcılarınızı okumasına izin verir."
+            "value" : "Max’in anımsatıcılarını okumasına izin verir."
           }
         }
       }

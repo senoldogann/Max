@@ -174,6 +174,7 @@ _ALIASES = {
     "schedule-update": "schedules",
     "schedule-approval-mode": "schedules",
     "policy-category": "policy",
+    "permission-request": "permissions",
     "memory-write": "memory",
     "message-send-queued": "message-send",
     "secret-save": "secret-requests",

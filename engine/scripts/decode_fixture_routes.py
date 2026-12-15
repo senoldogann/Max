@@ -217,7 +217,10 @@ def capture_scripted(client: Client, capture: Capture) -> None:
     call = capture.call
     call(client, "health", "/v1/health", None, {})
     call(client, "version", "/v1/version", None, {})
-    call(client, "permissions", "/v1/permissions", None, {})
+    report = call(client, "permissions", "/v1/permissions", None, {})
+    # The ask route is Mac-listener only and raises a system dialog, so the
+    # seeded engine is never asked; the app decodes the same report (task 440).
+    capture.synthesise_body("permission-request", report, 200)
     conversations = call(client, "conversations", "/v1/conversations", None, {})
     conversation_id = text(_first(conversations, "conversation"), "id")
     call(client, "conversation", f"/v1/conversations/{conversation_id}", None, {})
