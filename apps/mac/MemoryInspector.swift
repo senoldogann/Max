@@ -26,7 +26,7 @@ struct MemoryInspector: View {
                 .opacity(loadFailed ? 0.5 : 1)
                 if loadFailed {
                     MaxStateView(
-                        icon: .alert, title: localized("Couldn’t load Soul and Memory"),
+                        icon: .alert, title: localized("Couldn’t load Soul and Memory", table: "Shared"),
                         failure: failureText, action: retry
                     )
                 }
@@ -67,7 +67,7 @@ struct MemoryInspector: View {
     }
 
     private var retry: MaxStateAction {
-        MaxStateAction(title: localized("Try again"), isRunning: soul.working || memory.working) {
+        MaxStateAction(title: localized("Try again", table: "Shared"), isRunning: soul.working || memory.working) {
             Task { await loadBoth() }
         }
     }

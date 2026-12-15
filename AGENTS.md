@@ -1,8 +1,8 @@
 # Max
 
 Personal AI assistant for macOS and iOS only. Read `docs/architecture.md` and the
-`docs/architecture/` files it links (the contract) and `docs/design.md` (the design language) before
-any change. Setup, test, lint and run commands are added here as each part lands.
+`docs/architecture/` files it links (the contract) and `docs/design.md` and the `docs/design/` files it
+links (the design language) before any change. Setup, test, lint and run commands are added here as each part lands.
 
 ## Workflow
 

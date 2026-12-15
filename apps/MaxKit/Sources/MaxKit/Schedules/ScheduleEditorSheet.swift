@@ -77,7 +77,7 @@ struct ScheduleEditorSheet: View {
     }
 
     private var title: LocalizedStringResource {
-        schedule == nil ? localized("New schedule") : localized("Edit schedule")
+        schedule == nil ? localized("New schedule", table: "Schedules") : localized("Edit schedule", table: "Schedules")
     }
 
     /// The zone this schedule's times are read and written in: its own for a
@@ -94,7 +94,7 @@ struct ScheduleEditorSheet: View {
             Button {
                 dismiss()
             } label: {
-                Text("Cancel", bundle: .module)
+                Text("Cancel", tableName: "Shared", bundle: .module)
             }
             .disabled(saving)
         }
@@ -103,7 +103,7 @@ struct ScheduleEditorSheet: View {
                 ProgressView().controlSize(.small)
             } else {
                 Button(action: save) {
-                    Text(schedule == nil ? localized("Create") : localized("Save"))
+                    Text(schedule == nil ? localized("Create", table: "Schedules") : localized("Save", table: "Shared"))
                         .fontWeight(.semibold)
                 }
                 .disabled(!canSave)
@@ -131,7 +131,7 @@ struct ScheduleEditorSheet: View {
                         .scaledToFit()
                         .frame(width: 18, height: 18)
                         .accessibilityHidden(true)
-                    Text(localized("Open chat"))
+                    Text(localized("Open chat", table: "Schedules"))
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -141,8 +141,8 @@ struct ScheduleEditorSheet: View {
     }
 
     private var promptCard: some View {
-        TextField(text: $draft.prompt, prompt: Text(localized("What should Max do?")), axis: .vertical) {
-            Text(localized("What should Max do?"))
+        TextField(text: $draft.prompt, prompt: Text(localized("What should Max do?", table: "Schedules")), axis: .vertical) {
+            Text(localized("What should Max do?", table: "Schedules"))
         }
         .font(MaxTheme.TextStyle.body.font)
         .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
@@ -163,14 +163,14 @@ struct ScheduleEditorSheet: View {
         VStack(alignment: .leading, spacing: 4) {
             switch draft.problem(now: .now) {
             case .pastTime?:
-                MaxTheme.text(localized("Pick a time in the future."), style: .caption)
+                MaxTheme.text(localized("Pick a time in the future.", table: "Schedules"), style: .caption)
             case .noDays?:
-                MaxTheme.text(localized("Pick at least one day."), style: .caption)
+                MaxTheme.text(localized("Pick at least one day.", table: "Schedules"), style: .caption)
             case .noPrompt?, nil:
                 EmptyView()
             }
             if schedule == nil {
-                MaxTheme.text(localized("Scheduled work asks before risky actions."), style: .caption)
+                MaxTheme.text(localized("Scheduled work asks before risky actions.", table: "Schedules"), style: .caption)
             }
             if let failure = session.sheetFailure {
                 ScheduleSheetFailure(message: failure)

@@ -11,7 +11,7 @@ present, every named Mac file exists, and no row is left without a gap.
 
 ## Matrix
 
-| iPhone feature | Mac counterpart | design.md macOS | Gap |
+| iPhone feature | Mac counterpart | design/macos.md | Gap |
 | --- | --- | --- | --- |
 | Chat screen (`apps/MaxKit/Sources/MaxKit/Chat/ChatScreen.swift`) | `apps/mac/MacRootView.swift` | Same `ChatScreen` in the detail column, centered in `readableColumn()` | None: chat and pages share the 720 pt column |
 | Composer and attachments (`apps/MaxKit/Sources/MaxKit/Chat/Composer.swift`) | `apps/mac/MacRootView+Columns.swift` | Composer edges level with the bubbles in the same column | Attachments have no Mac-specific check; the picker is the shared one. A message's pictures are one shared view in the bubble on both platforms (task 623) |
