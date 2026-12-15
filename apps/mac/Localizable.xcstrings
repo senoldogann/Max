@@ -1371,6 +1371,16 @@
         }
       }
     },
+    "Max could not finish restoring the previous engine. Your recovery files were kept." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, önceki motoru geri getirmeyi tamamlayamadı. Kurtarma dosyaların korundu."
+          }
+        }
+      }
+    },
     "Max could not identify which database belongs to the previous engine." : {
       "localizations" : {
         "tr" : {
@@ -1393,6 +1403,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max kurulumu tamamlanamadı. İnternet bağlantını ve boş disk alanını kontrol edip tekrar dene."
+          }
+        }
+      }
+    },
+    "Max could not move its engine files to finish recovery. Your recovery files were kept." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, kurtarmayı tamamlamak için motor dosyalarını taşıyamadı. Kurtarma dosyaların korundu."
           }
         }
       }
@@ -1541,6 +1561,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max kabul etmedi"
+          }
+        }
+      }
+    },
+    "Max found two copies of its previous engine and stopped recovery to protect your data. Your recovery files were kept." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, önceki motorun iki kopyasını buldu ve verilerini korumak için kurtarmayı durdurdu. Kurtarma dosyaların korundu."
           }
         }
       }
