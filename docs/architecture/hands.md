@@ -22,6 +22,7 @@ A conversation is **tainted** once untrusted text has entered it.
   - `desktop_look` and `desktop_search` text, and `desktop_act`, whose result ends with a look at the
     app (task 628);
   - `file_read` outside the Max workspace;
+  - `messages_read` and `one_time_code` (task 611; they call the taint seam already);
   - memory written while the conversation is tainted.
   - a signed hook's payload (task 345): `mark_hook_conversation_tainted` in `store/run_queue.py` is the
     seam. Until taint lands it sets nothing, so a hook run is Ask Risky whatever its schedule's mode
