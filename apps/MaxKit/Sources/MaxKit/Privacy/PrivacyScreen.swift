@@ -30,6 +30,11 @@ public struct PrivacyScreen: View {
     @State var isErasing = false
     @State var isExporting = false
     @State var isConfirmingErase = false
+    /// The Chrome history tick and snapshot; nil on an engine without
+    /// `chrome_history`, which hides the section (task 678).
+    @State var chromeHistory: ChromeHistoryStatus?
+    @State var isChangingChromeHistory = false
+    @State var isImportingChromeHistory = false
     @State var archive = PrivacyArchiveDocument(data: Data())
     @State var archiveName = ""
     @State var showsExporter = false
@@ -99,6 +104,7 @@ public struct PrivacyScreen: View {
         do {
             let info = try await client.serverInfo()
             summary = try await client.privacySummary(engine: info)
+            chromeHistory = try? await client.chromeHistoryStatus(engine: info)
             engine = info
             failure = nil
         } catch {
@@ -125,6 +131,92 @@ public struct PrivacyScreen: View {
                 notice = failureText(for: error)
             }
         }
+    }
+
+    /// Flips the Chrome history tick on the Mac; a failure keeps the
+    /// tick as the engine last reported it and says why.
+    func setChromeHistoryConsent(_ enabled: Bool) async {
+        guard !isChangingChromeHistory else { return }
+        isChangingChromeHistory = true
+        defer { isChangingChromeHistory = false }
+        do {
+            chromeHistory = try await client.setChromeHistoryConsent(
+                enabled: enabled, engine: try loadedEngine()
+            )
+            notice = nil
+        } catch {
+            if !Task.isCancelled {
+                notice = failureText(for: error)
+            }
+        }
+    }
+
+    /// Imports or re-imports Chrome history, replacing the snapshot;
+    /// the notice carries counts only, never a title or an address.
+    func importChromeHistory() async {
+        guard chromeHistory?.consent == true, !isImportingChromeHistory else { return }
+        isImportingChromeHistory = true
+        defer { isImportingChromeHistory = false }
+        do {
+            let report = try await client.importChromeHistory(engine: try loadedEngine())
+            let skipped = report.skippedNonWeb + report.skippedTooOld + report.skippedOverCap
+            notice = String(
+                format: privacySentence("%@ pages imported, %@ skipped.", locale: locale),
+                String(report.imported), String(skipped)
+            )
+            if let engine {
+                chromeHistory = try? await client.chromeHistoryStatus(engine: engine)
+            }
+        } catch {
+            if !Task.isCancelled {
+                notice = chromeHistoryFailureText(for: error)
+            }
+        }
+    }
+
+    /// The import refusals in the owner's words; anything else keeps
+    /// the screen's usual failure text.
+    private func chromeHistoryFailureText(for error: Error) -> String {
+        if case .http(_, let body) = error as? MaxClientError {
+            if body.contains("chrome_running") {
+                return privacySentence("Quit Chrome and try again.", locale: locale)
+            }
+            if body.contains("history_not_found") {
+                return privacySentence(
+                    "No Chrome history was found on this Mac.", locale: locale
+                )
+            }
+        }
+        return failureText(for: error)
+    }
+
+    /// The phone is a paired device: it reads the status, but only the
+    /// Mac's local device may flip the tick or import.
+    var isPhoneSurface: Bool {
+        if case .phone = surface { return true }
+        return false
+    }
+
+    /// The snapshot line: how many pages, and when they were imported.
+    var chromeHistorySnapshot: String? {
+        guard let status = chromeHistory, let importedAt = status.importedAt else {
+            return nil
+        }
+        let parser = ISO8601DateFormatter()
+        let when: String
+        if let date = parser.date(from: importedAt) {
+            let formatter = DateFormatter()
+            formatter.locale = locale
+            formatter.dateStyle = .medium
+            formatter.timeStyle = .short
+            when = formatter.string(from: date)
+        } else {
+            when = importedAt
+        }
+        return String(
+            format: privacySentence("%@ pages, imported %@.", locale: locale),
+            String(status.importedCount), when
+        )
     }
 
     func requestErase() {

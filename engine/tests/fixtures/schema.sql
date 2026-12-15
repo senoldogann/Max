@@ -1,4 +1,4 @@
--- user_version 47
+-- user_version 52
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -28,6 +28,9 @@ CREATE INDEX attachments_message ON attachments(message_id);
 CREATE INDEX attachments_unclaimed_created
     ON attachments(created_at) WHERE message_id IS NULL;
 
+-- index chrome_history_last_visited on chrome_history
+CREATE INDEX chrome_history_last_visited ON chrome_history (last_visited_at DESC);
+
 -- index conversations_kind_title_kind on conversations
 CREATE INDEX conversations_kind_title_kind
         ON conversations(kind, title_kind, created_at, id);
@@ -55,7 +58,7 @@ CREATE INDEX memory_tombstones_key ON memory_tombstones(key_hash, id);
 
 -- index messages_conversation_created on messages
 CREATE INDEX messages_conversation_created
-        ON messages(conversation_id, created_at, id);
+    ON messages(conversation_id, created_at, id);
 
 -- index messages_run_role on messages
 CREATE UNIQUE INDEX messages_run_role ON messages(run_id, role) WHERE run_id IS NOT NULL;
@@ -147,6 +150,9 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- (implicit);
 
 -- index sqlite_autoindex_memory_reflection_failures_1 on memory_reflection_failures
+-- (implicit);
+
+-- index sqlite_autoindex_memory_review_days_1 on memory_review_days
 -- (implicit);
 
 -- index sqlite_autoindex_messages_1 on messages
@@ -266,6 +272,24 @@ CREATE TABLE "attachments" (
     CHECK ((kind = 'pdf') = (page_count IS NOT NULL))
 );
 
+-- table chrome_history on chrome_history
+CREATE TABLE chrome_history (
+    id INTEGER PRIMARY KEY,
+    url TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    last_visited_at TEXT NOT NULL,
+    visit_count INTEGER NOT NULL,
+    imported_at TEXT NOT NULL,
+    source_profile TEXT NOT NULL
+);
+
+-- table chrome_history_consent on chrome_history_consent
+CREATE TABLE chrome_history_consent (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+    updated_at TEXT NOT NULL
+);
+
 -- table conversations on conversations
 CREATE TABLE conversations (
         id TEXT PRIMARY KEY,
@@ -383,6 +407,20 @@ CREATE TABLE memory_reflection_failures (
     last_failed_at TEXT NOT NULL
 );
 
+-- table memory_review_days on memory_review_days
+CREATE TABLE memory_review_days (
+    day TEXT PRIMARY KEY NOT NULL,
+    passes INTEGER NOT NULL DEFAULT 0 CHECK (passes >= 0),
+    updated_at TEXT NOT NULL
+);
+
+-- table memory_review_state on memory_review_state
+CREATE TABLE memory_review_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    last_finished_at TEXT,
+    loose_fingerprint TEXT
+);
+
 -- table memory_tombstones on memory_tombstones
 CREATE TABLE memory_tombstones (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -396,14 +434,26 @@ CREATE TABLE memory_tombstones (
     );
 
 -- table messages on messages
-CREATE TABLE messages (
-        id TEXT PRIMARY KEY,
-        conversation_id TEXT NOT NULL REFERENCES conversations(id),
-        role TEXT NOT NULL,
-        text TEXT NOT NULL,
-        created_at TEXT NOT NULL
-    , run_id TEXT REFERENCES runs(id), search_text TEXT, search_text_tr TEXT, items_json TEXT, items_schema INTEGER, kind TEXT
-        CHECK (kind IS NULL OR kind = 'scheduled_event'), tool_digest TEXT, reply_to_message_id TEXT, reply_to_item_id TEXT, reply_to_option_id TEXT, origin TEXT CHECK (origin IS NULL OR origin = 'idea'));
+CREATE TABLE "messages" (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    role TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    run_id TEXT REFERENCES runs(id),
+    search_text TEXT,
+    search_text_tr TEXT,
+    items_json TEXT,
+    items_schema INTEGER,
+    kind TEXT CHECK (kind IS NULL OR kind = 'scheduled_event'),
+    tool_digest TEXT,
+    reply_to_message_id TEXT,
+    reply_to_item_id TEXT,
+    reply_to_option_id TEXT,
+    origin TEXT CHECK (origin IS NULL OR origin = 'idea'),
+    CONSTRAINT reply_item_requires_message
+        CHECK (reply_to_item_id IS NULL OR reply_to_message_id IS NOT NULL)
+);
 
 -- table permission_policy on permission_policy
 CREATE TABLE permission_policy (
