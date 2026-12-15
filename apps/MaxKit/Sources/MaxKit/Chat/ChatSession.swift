@@ -344,30 +344,8 @@ public final class ChatSession {
     /// and the viewer, created when the desktop picture first shows. One
     /// model for every view: they refcount its stream, so closing one never
     /// stops another while it is still on screen.
-    public private(set) var liveDesktopModel: DesktopLiveViewModel?
-
-    /// The shared desktop stream model, creating it on first use. Nil when
-    /// the client has no live URL. The model lives with the session, so a
-    /// new session after a reconnect never reuses a model bound to the old
-    /// token.
-    public func makeLiveDesktopModel() async -> DesktopLiveViewModel? {
-        if let liveDesktopModel { return liveDesktopModel }
-        guard let model = await client.makeDesktopLiveView() else { return nil }
-        liveDesktopModel = model
-        return model
-    }
-
-    /// The chat screen reports the live card entering or leaving the
-    /// viewport, the way it reports a pending card.
-    public func liveCardVisibilityChanged(visible: Bool) {
-        liveCardVisible = visible
-    }
-
-    /// The chrome's watch button was tapped: the chat screen opens the
-    /// full viewer on the run's live picture.
-    public func requestLiveViewer() {
-        liveViewerRequests += 1
-    }
+    // Internal set: `ChatSessionLiveWatch.swift` creates it.
+    public internal(set) var liveDesktopModel: DesktopLiveViewModel?
 
     /// The shared browser stream model, creating it on first use. Nil when the
     /// client has no live URL. The model lives with the session, so a new
