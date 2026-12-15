@@ -198,7 +198,12 @@ def _live(w: RouteWiring) -> None:
     for surface in (w.app, w.tailnet):
         parts = w.parts
         register_live_route(
-            surface, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control
+            surface,
+            parts.sessions,
+            parts.live_hub,
+            parts.desktop,
+            parts.owner_control,
+            parts.launcher.is_active,
         )
 
 
