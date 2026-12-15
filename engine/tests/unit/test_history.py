@@ -15,6 +15,7 @@ from maxd.agent.history import (
     build_history,
     digest_tool_uses,
 )
+from maxd.attachments.records import PromptAttachment
 
 
 def _turns(count: int, size: int = 100) -> list[HistoryTurn]:
@@ -130,3 +131,47 @@ def test_one_huge_latest_turn_is_never_folded() -> None:
     window = build_history(turns, summary=None, summary_through=None)
     assert window.messages[-1].text.startswith("z")
     assert len(window.messages[-1].text) == HISTORY_BUDGET_CHARS + 1
+
+
+def test_folded_summary_carries_attachment_stubs() -> None:
+    """Task 574 review: folding dropped the video stub with its turn.
+
+    While the turn travelled verbatim the stub named the video and said
+    Max cannot watch it; the folded summary must keep saying so, as it
+    keeps an earlier file's stub.
+    """
+    turns = _turns(80, size=400)
+    turns[0] = HistoryTurn(
+        "m0",
+        "user",
+        "watch this",
+        attachments=(
+            PromptAttachment("clip-id", "video", "clip.mov", "video/quicktime", 12345, None),
+            PromptAttachment("photo-id", "image", "photo.jpg", "image/jpeg", 678, None),
+        ),
+    )
+    window = build_history(turns, summary=None, summary_through=None)
+    assert window.summary is not None
+    assert "clip-id" in window.summary
+    assert "clip.mov" in window.summary
+    assert "cannot watch videos" in window.summary
+    assert "photo-id" in window.summary
+
+
+def test_mail_tools_leave_a_fixed_line_and_no_mail_text() -> None:
+    """review-522-r1, finding 11: a reply's digest kept 240 characters of a
+    read mail and 100 of a draft's addresses and subject in history."""
+    digest = digest_tool_uses(
+        [
+            ToolUse("mail_search", '{"query": "invoice"}', '<mail nonce="n">\nfrom ayse@x</mail>'),
+            ToolUse("mail_read", '{"ref": "m1.abc"}', "From: ayse@x\nSubject: Secret plan"),
+            ToolUse("mail_draft", '{"to": ["bob@y"], "subject": "Raise"}', "Draft saved."),
+            ToolUse("mail_read", '{"ref": "m1.def"}', "Mail took too long.", is_error=True),
+        ]
+    )
+    assert digest == (
+        "- mail_search -> searched Mail\n"
+        "- mail_read -> read one mail\n"
+        "- mail_draft -> saved a draft in Mail\n"
+        "- mail_read -> error"
+    )

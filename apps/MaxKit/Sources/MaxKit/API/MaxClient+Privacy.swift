@@ -1,5 +1,9 @@
 import Foundation
 
+private struct ChromeHistoryConsentRequest: Encodable {
+    var enabled: Bool
+}
+
 private struct EraseRequest: Encodable {
     var confirm: String
     /// Nil sends no proof field: this Mac's local device needs only the
@@ -37,5 +41,31 @@ extension MaxClient {
         return try await perform(
             .post, path: "v1/privacy/erase", body: EraseRequest(confirm: confirm, proof: proof)
         )
+    }
+
+    /// The Chrome history tick and snapshot counts. Guarded by
+    /// `chrome_history`, like the other methods here by `data_export`.
+    public func chromeHistoryStatus(engine: VersionOut) async throws -> ChromeHistoryStatus {
+        try engine.require(.chromeHistory)
+        return try await perform(.get, path: "v1/privacy/chrome-history")
+    }
+
+    /// Flips the Chrome history tick; the engine answers 403 unless this
+    /// is the Mac's local device. Turning it off keeps the snapshot.
+    public func setChromeHistoryConsent(
+        enabled: Bool, engine: VersionOut
+    ) async throws -> ChromeHistoryStatus {
+        try engine.require(.chromeHistory)
+        return try await perform(
+            .put, path: "v1/privacy/chrome-history/consent",
+            body: ChromeHistoryConsentRequest(enabled: enabled)
+        )
+    }
+
+    /// Imports (or re-imports, replacing the snapshot) the owner's Chrome
+    /// history on the Mac; local device only, consent tick required.
+    public func importChromeHistory(engine: VersionOut) async throws -> ChromeHistoryImport {
+        try engine.require(.chromeHistory)
+        return try await perform(.post, path: "v1/privacy/chrome-history/import")
     }
 }

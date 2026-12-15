@@ -1,0 +1,1 @@
++500 task 619: deferred schema for the read-only tool help lookup

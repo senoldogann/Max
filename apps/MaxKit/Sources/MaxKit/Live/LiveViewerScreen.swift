@@ -18,9 +18,9 @@ struct LiveExpandButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(MaxPressedOpacityStyle())
-        .accessibilityLabel(Text(localized("Full screen")))
+        .accessibilityLabel(Text(localized("Full screen", table: "Live")))
         #if os(macOS)
-            .help(Text(localized("Full screen")))
+            .help(Text(localized("Full screen", table: "Live")))
         #endif
     }
 }
@@ -41,6 +41,7 @@ struct LiveViewerCanvas<Content: View>: View {
     let viewSize: CGSize
     let frameSize: CGSize
     let label: LocalizedStringResource
+    var capturesPageInput = false
     @Binding var zoom: LiveViewerZoom
     @ViewBuilder let content: () -> Content
 
@@ -48,29 +49,39 @@ struct LiveViewerCanvas<Content: View>: View {
     @GestureState private var touch = LiveViewerTouch()
 
     var body: some View {
-        content()
+        #if os(iOS)
+        let page = content().environment(
+            \.liveVisiblePage, shownZoom.visiblePage(viewSize: viewSize, frameSize: frameSize)
+        )
+        #else
+        let page = content()
+        #endif
+        page
             .frame(width: frameSize.width * fitScale, height: frameSize.height * fitScale)
             .scaleEffect(shownZoom.magnification)
             .offset(shownZoom.offset)
             .frame(width: viewSize.width, height: viewSize.height)
             .clipped()
             .contentShape(Rectangle())
-            .gesture(SpatialTapGesture(count: 2).onEnded { tap in
-                commit(
-                    zoom.toggled(anchor: tap.location, viewSize: viewSize, frameSize: frameSize)
-                )
-            })
-            .simultaneousGesture(touchGesture)
+            .gesture(zoomTap, including: capturesPageInput ? .subviews : .all)
+            .simultaneousGesture(touchGesture, including: capturesPageInput ? .subviews : .all)
             .onChange(of: viewSize) { _, size in
                 zoom = zoom.clamped(viewSize: size, frameSize: frameSize)
             }
-            .accessibilityElement(children: .ignore)
+            #if os(macOS)
+                // ⌘+ / ⌘- step the magnification about the center and ⌘0
+                // returns to fit, the Mac zoom keys beside pinch and the
+                // double click. Hidden buttons carry the shortcuts; the
+                // canvas itself stays the one accessibility element.
+                .background { zoomShortcutButtons }
+            #endif
+            .accessibilityElement(children: capturesPageInput ? .contain : .ignore)
             .accessibilityLabel(Text(label))
             .accessibilityValue(Text(verbatim: zoomValueText))
-            .accessibilityAction(named: Text(localized("Fit to screen"))) {
+            .accessibilityAction(named: Text(localized("Fit to screen", table: "Live"))) {
                 commit(LiveViewerZoom.fit)
             }
-            .accessibilityAction(named: Text(localized("Actual size"))) {
+            .accessibilityAction(named: Text(localized("Actual size", table: "Live"))) {
                 commit(
                     zoom.zoomed(
                         to: zoom.actualSizeMagnification(viewSize: viewSize, frameSize: frameSize),
@@ -80,6 +91,45 @@ struct LiveViewerCanvas<Content: View>: View {
                     )
                 )
             }
+    }
+
+    #if os(macOS)
+        private var zoomShortcutButtons: some View {
+            let center = CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)
+            return Group {
+                Button(localized("Zoom in", table: "Live")) {
+                    commit(stepped(by: 1.25, about: center))
+                }
+                .keyboardShortcut("+", modifiers: .command)
+                .accessibilityIdentifier("live-viewer-zoom-in")
+                Button(localized("Zoom in", table: "Live")) {
+                    commit(stepped(by: 1.25, about: center))
+                }
+                .keyboardShortcut("=", modifiers: .command)
+                Button(localized("Zoom out", table: "Live")) {
+                    commit(stepped(by: 0.8, about: center))
+                }
+                .keyboardShortcut("-", modifiers: .command)
+                .accessibilityIdentifier("live-viewer-zoom-out")
+                Button(localized("Fit to screen", table: "Live")) {
+                    commit(LiveViewerZoom.fit)
+                }
+                .keyboardShortcut("0", modifiers: .command)
+                .accessibilityIdentifier("live-viewer-zoom-fit")
+            }
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
+
+        private func stepped(by factor: CGFloat, about center: CGPoint) -> LiveViewerZoom {
+            zoom.zoomed(by: factor, anchor: center, viewSize: viewSize, frameSize: frameSize)
+        }
+    #endif
+
+    private var zoomTap: some Gesture {
+        SpatialTapGesture(count: 2).onEnded { tap in
+            commit(zoom.toggled(anchor: tap.location, viewSize: viewSize, frameSize: frameSize))
+        }
     }
 
     private var fitScale: CGFloat {
@@ -154,6 +204,7 @@ struct LiveViewerScreen<Content: View>: View {
     let frameSize: CGSize
     let captureDate: Date?
     let isPictureVisible: Bool
+    var capturesPageInput = false
     @Binding var zoom: LiveViewerZoom
     @ViewBuilder let content: () -> Content
 
@@ -168,6 +219,7 @@ struct LiveViewerScreen<Content: View>: View {
                         viewSize: proxy.size,
                         frameSize: frameSize,
                         label: label,
+                        capturesPageInput: capturesPageInput,
                         zoom: $zoom,
                         content: content
                     )
@@ -224,7 +276,11 @@ struct LiveViewerScreen<Content: View>: View {
                 }
                 Spacer(minLength: 8)
                 if isPictureVisible {
-                    zoomReadout(viewSize: viewSize)
+                    if capturesPageInput {
+                        ownerZoomButton(viewSize: viewSize)
+                    } else {
+                        zoomReadout(viewSize: viewSize)
+                    }
                 }
             }
             .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
@@ -247,10 +303,26 @@ struct LiveViewerScreen<Content: View>: View {
                 .contentShape(Circle())
         }
         .buttonStyle(MaxPressedOpacityStyle())
-        .accessibilityLabel(Text(localized("Close full screen")))
+        .accessibilityLabel(Text(localized("Close full screen", table: "Shared")))
         #if os(macOS)
-            .help(Text(localized("Close full screen")))
+            .help(Text(localized("Close full screen", table: "Shared")))
         #endif
+    }
+
+    // When the page receives pointer gestures, zoom stays a local button.
+    private func ownerZoomButton(viewSize: CGSize) -> some View {
+        let title = zoom.isAtFit ? localized("Actual size", table: "Live") : localized("Fit to screen", table: "Live")
+        return Button {
+            zoom = zoom.toggled(
+                anchor: CGPoint(x: viewSize.width / 2, y: viewSize.height / 2),
+                viewSize: viewSize, frameSize: frameSize
+            )
+        } label: {
+            MaxTheme.text(title, style: .caption, color: .cardText)
+                .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
+        }
+        .buttonStyle(MaxPressedOpacityStyle())
+        .accessibilityIdentifier("live-owner-zoom")
     }
 
     /// The scale the owner is looking at: the hint at fit, the percent of the
@@ -270,9 +342,9 @@ struct LiveViewerScreen<Content: View>: View {
 
     private var zoomHint: LocalizedStringResource {
         #if os(macOS)
-            localized("Double click for 100%")
+            localized("Double click for 100%", table: "Live")
         #else
-            localized("Double tap for 100%")
+            localized("Double tap for 100%", table: "Live")
         #endif
     }
 
@@ -282,7 +354,7 @@ struct LiveViewerScreen<Content: View>: View {
                 Circle()
                     .fill(MaxTheme.ColorToken.statusGreen.color)
                     .frame(width: 8, height: 8)
-                MaxTheme.text(localized("Live"), style: .caption, color: .cardText)
+                MaxTheme.text(localized("Live", table: "Live"), style: .caption, color: .cardText)
                 MaxTheme.verbatim(
                     liveFrameAgeText(captureDate: captureDate, now: context.date, locale: .current),
                     style: .caption,

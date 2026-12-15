@@ -13,6 +13,20 @@ extension E2EHarness {
         )
     }
 
+    /// Identity cards stay compact at the runner's default text size, remain
+    /// tappable and still open the intended document (task 594).
+    static func assertCompactMemoryCards(in app: XCUIApplication) {
+        for file in ["soul", "memory"] {
+            let card = app.buttons["memory-card-\(file)"].firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 10))
+            XCTAssertGreaterThanOrEqual(card.frame.height, 44)
+            XCTAssertLessThanOrEqual(card.frame.height, 100)
+            XCTAssertTrue(card.isHittable)
+        }
+        activate(app.buttons["memory-card-memory"].firstMatch)
+        assertExists("memory-viewer-memory", in: app)
+    }
+
     /// A one-line failure (`MaxInlineError`) appears and says `text`: the
     /// owner-facing sentence, not the raw diagnostic.
     static func assertInlineError(_ text: String, in app: XCUIApplication) {
@@ -70,10 +84,10 @@ extension E2EHarness {
     /// The read-only history line says, in the Turkish the tests launch in,
     /// that Max cannot be reached (MaxKit "Can’t reach Max on your Mac. …").
     /// The line is found by identifier; this reads the words the owner sees.
-    static func assertSaysNotReachable(_ line: XCUIElement) {
+    static func assertSaysNotReachable(_ line: XCUIElement) throws {
         let words = "Max\u{2019}e ulaşılamıyor"
         let shown = displayedText(of: line)
-        XCTAssertTrue(shown.contains(words), "the offline line says '\(shown)', not '\(words)'")
+        try check(shown.contains(words), "the offline line says '\(shown)', not '\(words)'")
     }
 
     /// What a text element shows: a Mac text carries its string as the

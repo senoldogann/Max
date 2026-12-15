@@ -7,7 +7,7 @@ from collections.abc import Callable
 from time import monotonic
 
 from maxd.action_identity import ActionIdentity
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject
@@ -16,7 +16,7 @@ from maxd.desktop.service import DesktopService, PreparedControl, ResolvedApp, S
 from maxd.desktop.view import AxNode, Frame
 from support.gates import FullAutoGate
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _PASSWORD = "correct horse battery staple"
 
 

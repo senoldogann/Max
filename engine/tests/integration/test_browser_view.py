@@ -13,7 +13,7 @@ import pytest
 
 from maxd.action_identity import TARGET_CHANGED
 from maxd.agent.gate.classifier import classify
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject
@@ -25,8 +25,7 @@ from maxd.browser.view import BrowserView
 from support.gates import ApprovingAskRiskyGate, FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
-
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 # The driver integration test's fixture page, plus a second page to navigate to.
 _PAGE = """<!doctype html>
 <html><head><title>Fixture</title></head><body>
@@ -136,7 +135,7 @@ def test_look_act_diff_and_navigate_to_a_second_page(tmp_path: Path) -> None:
             headless=True,
         )
         async with ChromeSession(config) as session:
-            view = BrowserView(session, _RUN.run_id)
+            view = BrowserView(session, _RUN.run_id, str)
             full = await view.navigate(url)
             assert len(full) <= VIEW_BUDGET_CHARS
             assert full.startswith("<web_content ")
@@ -211,7 +210,7 @@ def test_a_stale_ref_returns_one_actionable_line(tmp_path: Path) -> None:
             headless=True,
         )
         async with ChromeSession(config) as session:
-            view = BrowserView(session, _RUN.run_id)
+            view = BrowserView(session, _RUN.run_id, str)
             await view.navigate(url)
             acted = await view.act([Step(action="click", ref="e999")])
             lines = acted.splitlines()
@@ -413,7 +412,7 @@ def test_the_tools_close_a_runs_tab_at_run_end_and_keep_the_others(tmp_path: Pat
         tools = BrowserTools(service, FullAutoGate())
         try:
             assert not (await tools.navigate(_RUN, {"url": url})).is_error
-            other = RunContext("other", "full_auto", None, "fixture-chat")
+            other = RunContext("other", "full_auto", None, "fixture-chat", ConversationTaint(False))
             assert not (await tools.navigate(other, {"url": url + "second"})).is_error
             session = await service.session()
             assert session.has_page("fixture") and session.has_page("other")
