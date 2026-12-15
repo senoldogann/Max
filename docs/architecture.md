@@ -20,3 +20,4 @@ The contract is the set of these files; this index only links them:
 - [Memory](architecture/memory.md)
 - [Hands](architecture/hands.md): shell, files and app launch behind the gate (planned).
 - [Apps](architecture/apps.md): Mac packaging and permissions, the iOS and Mac apps.
+- [Voice](architecture/voice.md): a spoken call on the iPhone and the Mac, live and on-device lanes (planned).
