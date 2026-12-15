@@ -21,7 +21,7 @@ from support.waits import HANG_GUARD_SECONDS
 
 _DUE = datetime(2026, 12, 15, 1, 0, tzinfo=UTC)  # 03:00 in Helsinki
 _FIXTURE = "never-copy-this-fixture-chat-or-run"
-_EXPECTED = {
+_EXPECTED: dict[str, object] = {
     "local_day": "2026-12-15",
     "as_of": "2026-12-15T01:00:00+00:00",
     "last_24_hours": {"done": 1, "error": 0},
@@ -29,6 +29,7 @@ _EXPECTED = {
     "queued": 0,
     "running": 0,
     "claude_code": None,
+    "repair_proposals": [],
 }
 
 
@@ -159,6 +160,10 @@ def test_daemon_skips_while_held_and_catches_up_after_resume(tmp_path: Path) -> 
                 assert report["local_day"] == "2026-12-15"
                 assert report["claude_code"]["installed"] == "2.1.1"
                 assert report["claude_code"]["latest_error"] == "release_timeout"
+                [idea] = report["repair_proposals"]
+                assert idea["check"] == "claude_published_version"
+                assert idea["proposal"] == "check_release_connection"
+                assert idea["owner_step"].startswith("Open https://github.com/")
                 assert len(probes) == 1
 
     asyncio.run(scenario())
