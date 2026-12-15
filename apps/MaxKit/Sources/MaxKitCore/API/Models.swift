@@ -546,6 +546,9 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// The library listing: `GET /v1/library`, the files the owner sent
     /// and Max wrote, behind the Library tab (task 572).
     case library = "library"
+    /// What waits on the owner: `GET /v1/needs-you`, behind the Needs you
+    /// list (task 334).
+    case needsYou = "needs_you"
 }
 
 /// The engine health check.

@@ -2181,7 +2181,8 @@
               }
             }
           }
-        }
+        },
+        "x-max-requires-capability": "needs_you"
       }
     },
     "/v1/ideas": {

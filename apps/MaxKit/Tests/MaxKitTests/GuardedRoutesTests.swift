@@ -93,6 +93,10 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.library(limit: 1, engine: engine)
             }
+        case "GET /v1/needs-you":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.needsYou(engine: engine)
+            }
         default:
             return nil
         }
