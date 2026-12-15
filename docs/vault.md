@@ -68,7 +68,11 @@ cannot hold a stable ACL either. Therefore:
   SQLite), so a leaked ref names nothing in the Keychain.
 - Deleting an entry deletes the Keychain item first, then the row; uninstall and entry delete
   also remove the helper's items. A row whose item is missing fails closed and is surfaced in
-  the Mac UI, never silently refilled from Chrome. A username is metadata the model needs to pick
+  the Mac UI, never silently refilled from Chrome. Every cross-store write and delete
+  journals its intent in SQLite (`vault_pending_ops`) before the helper is called, and the
+  next start replays only that journal (task 427); items a crash orphaned before the
+  journal existed stay in the Keychain unread and unused — nothing sweeps them, because a
+  listing cannot tell an orphan from another install's live item. A username is metadata the model needs to pick
   between accounts on one host; the owner can replace it with a label at import. Card expiry is a
   value, not metadata.
 

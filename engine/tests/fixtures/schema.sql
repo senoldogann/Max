@@ -1,4 +1,4 @@
--- user_version 38
+-- user_version 39
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -180,6 +180,9 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- (implicit);
 
 -- index sqlite_autoindex_vault_entries_2 on vault_entries
+-- (implicit);
+
+-- index sqlite_autoindex_vault_pending_ops_1 on vault_pending_ops
 -- (implicit);
 
 -- index vault_entries_host_kind on vault_entries
@@ -578,6 +581,13 @@ CREATE TABLE vault_entries (
             card_last4 IS NULL
             OR (length(card_last4) = 4 AND card_last4 NOT GLOB '*[^0-9]*')
         )
+    );
+
+-- table vault_pending_ops on vault_pending_ops
+CREATE TABLE vault_pending_ops (
+        account TEXT PRIMARY KEY NOT NULL,
+        op TEXT NOT NULL CHECK (op IN ('put', 'delete')),
+        created_at TEXT NOT NULL
     );
 
 -- trigger skill_release_retired_body on runs
