@@ -89,14 +89,15 @@ public func hexPushToken(_ token: Data) -> String {
 ///
 /// The keys are the contract with maxd's push builder (task 85), fixed by
 /// the lead in the post office decision on payload keys: every payload carries `kind`
-/// (`approval`, `secret_request`, `run_finished`, `run_blocked`,
+/// (`approval`, `secret_request`, `owner_help`, `run_finished`, `run_blocked`,
 /// `soul_changed`, `run_failed` or `schedule_disabled`) at the top
 /// level, next to `aps`; an approval also carries a string
-/// `approval_id` and `summary`,
-/// and its `aps.category` is `APPROVAL` (Allow and Deny), or
-/// `APPROVAL_DENY_ONLY` (Deny only) when it covers a category the oldest
-/// supported app cannot describe, or `APPROVAL_OPEN` (no action) when
-/// its card has a Command row; the run kinds carry a string
+/// `approval_id`, `summary` and `title_key`, and its `aps.category` is
+/// `APPROVAL` (Allow and Deny), or `APPROVAL_DENY_ONLY` (Deny only) when
+/// it covers a category the oldest supported app cannot describe, or
+/// `APPROVAL_OPEN` (Open and Deny, no Allow) when the card's whole stored
+/// text is what the owner approves or its card has a Command row; the run
+/// kinds carry a string
 /// `run_id`, and a finished run also the string `conversation_id` of the
 /// chat it wrote to. A finished run's `aps.category` is `RUN_FINISHED`
 /// while a blocked run's is `RUN_BLOCKED`, so the lock screen hides their
@@ -114,10 +115,12 @@ public func hexPushToken(_ token: Data) -> String {
 /// a reply typed on a finished-run notification that is waiting or was
 /// not sent (`notification_reply_failed`, with its `conversation_id`).
 public enum PushKind: Equatable, Sendable {
-    case approval(id: String, summary: String?)
+    case approval(id: String, summary: String?, titleKey: ApprovalTitleKey?)
     /// A secret card waits in a chat; tapping opens that chat. The
     /// payload names the site that asked and never carries a value.
     case secretRequest(conversationID: String?)
+    /// A run paused for the owner (task 249); tap opens its chat.
+    case ownerHelp(conversationID: String?, runID: String?)
     /// A scheduled run finished; tapping it opens its home chat
     /// scrolled to that run (task 567). The run id is nil only from a
     /// payload that predates it, and the chat then opens at its end.
@@ -174,6 +177,9 @@ public nonisolated func pushKind(userInfo: [String: Any]) -> PushKind? {
         return approvalKind(userInfo: userInfo)
     case "secret_request":
         return .secretRequest(conversationID: userInfo["conversation_id"] as? String)
+    case "owner_help":
+        let runID = (userInfo["run_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        return .ownerHelp(conversationID: userInfo["conversation_id"] as? String, runID: runID)
     case "approval_decision_failed":
         guard let id = approvalID(userInfo: userInfo) else { return nil }
         return .approvalDecisionFailed(id: id)
@@ -208,7 +214,8 @@ private nonisolated func approvalID(userInfo: [String: Any]) -> String? {
 
 private nonisolated func approvalKind(userInfo: [String: Any]) -> PushKind? {
     guard let id = approvalID(userInfo: userInfo) else { return nil }
-    return .approval(id: id, summary: userInfo["summary"] as? String)
+    let titleKey = (userInfo["title_key"] as? String).map(ApprovalTitleKey.init(rawValue:))
+    return .approval(id: id, summary: userInfo["summary"] as? String, titleKey: titleKey)
 }
 
 /// How a push that arrives while the app is in front is presented.
@@ -269,6 +276,8 @@ public func pushDestination(for kind: PushKind) -> PushDestination {
         return .approvals
     case .secretRequest(let conversationID):
         return conversationID.map { .conversation($0, runID: nil) } ?? .activity
+    case .ownerHelp(let conversationID, let runID):
+        return conversationID.map { .conversation($0, runID: runID) } ?? .activity
     case .runFinished(let conversationID, let runID):
         return .conversation(conversationID, runID: runID)
     case .notificationReplyFailed(let conversationID):

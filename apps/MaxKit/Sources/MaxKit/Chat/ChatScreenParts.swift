@@ -52,7 +52,7 @@ public func chatOfflineNotice(
     var sentences = [
         String(
             localized: LocalizedStringResource(
-                "Can’t reach Max on your Mac.", locale: locale, bundle: .module
+                "Can’t reach Max on your Mac.", table: "Chat", locale: locale, bundle: .module
             )
         )
     ]
@@ -63,7 +63,7 @@ public func chatOfflineNotice(
     sentences.append(
         String(
             localized: LocalizedStringResource(
-                "Showing the chat saved \(savedText).", locale: locale, bundle: .module
+                "Showing the chat saved \(savedText).", table: "Chat", locale: locale, bundle: .module
             )
         )
     )
@@ -126,7 +126,7 @@ struct ChatOfflineRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("chat-offline-notice")
             MaxStateButton(
-                action: MaxStateAction(title: localized("Try again"), isRunning: isRetrying, perform: onRetry)
+                action: MaxStateAction(title: localized("Try again", table: "Shared"), isRunning: isRetrying, perform: onRetry)
             )
         }
         .padding(.leading, 14)
@@ -154,13 +154,13 @@ struct ChatEmptyState: View {
         Group {
             if isLoading {
                 ProgressView()
-                    .accessibilityLabel(Text(localized("Loading the chat")))
+                    .accessibilityLabel(Text(localized("Loading the chat", table: "Chat")))
             } else {
                 VStack(spacing: MaxTheme.Spacing.screenMargin) {
                     if let mascotSession {
                         ChatEmptyMascot(session: mascotSession)
                     }
-                    MaxTheme.text(localized("What shall we do today?"), style: .rowSubtitle)
+                    MaxTheme.text(localized("What shall we do today?", table: "Chat"), style: .rowSubtitle)
                         .multilineTextAlignment(.center)
                 }
             }
@@ -219,12 +219,12 @@ struct ChatEditingRow: View {
                 .frame(width: 16, height: 16)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .accessibilityHidden(true)
-            MaxTheme.text(localized("Editing your message"), style: .caption)
+            MaxTheme.text(localized("Editing your message", table: "Chat"), style: .caption)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("chat-editing-message")
             MaxStateButton(
-                action: MaxStateAction(title: localized("Cancel"), isRunning: false, perform: onCancel)
+                action: MaxStateAction(title: localized("Cancel", table: "Shared"), isRunning: false, perform: onCancel)
             )
         }
         .padding(.leading, 14)

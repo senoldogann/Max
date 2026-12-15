@@ -15,7 +15,7 @@ extension PermissionPolicyScreen {
             }
             // A warning reads as one, not as more of the description.
             ForEach(warnings(for: category), id: \.self) { line in
-                MaxTheme.verbatim(line, style: .caption, color: .destructive)
+                MaxTheme.verbatim(line, style: .caption, color: .destructiveText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -74,7 +74,10 @@ extension PermissionPolicyScreen {
         case .accessibility: return .hand
         case .screenRecording: return .monitor
         case .automation: return .zap
+        case .contacts: return .list
         case .fullDiskAccess: return .chat
+        case .calendar: return .calendar
+        case .reminders: return .listChecks
         }
     }
 
@@ -101,9 +104,9 @@ extension PermissionPolicyScreen {
     func failureLayout(_ failure: String) -> some View {
         ScrollView {
             MaxStateView(
-                icon: .alert, title: localized("Couldn’t load permissions"), failure: failure,
+                icon: .alert, title: localized("Couldn’t load permissions", table: "Permissions"), failure: failure,
                 action: MaxStateAction(
-                    title: localized("Try again"), isRunning: isLoading,
+                    title: localized("Try again", table: "Shared"), isRunning: isLoading,
                     perform: { Task { await load() } }
                 )
             )

@@ -57,17 +57,17 @@ public struct CardDetailView: View {
     private var header: some View {
         HStack {
             #if os(macOS)
-                CardDetailRoundButton(icon: .arrowLeft, label: localized("Previous card")) { _ = step(-1) }
+                CardDetailRoundButton(icon: .arrowLeft, label: localized("Previous card", table: "Chat")) { _ = step(-1) }
                     .disabled(index == 0)
                     .opacity(index == 0 ? 0.4 : 1)
                     .accessibilityIdentifier("card-detail-previous")
-                CardDetailRoundButton(icon: .arrowRight, label: localized("Next card")) { _ = step(1) }
+                CardDetailRoundButton(icon: .arrowRight, label: localized("Next card", table: "Chat")) { _ = step(1) }
                     .disabled(index >= list.cards.count - 1)
                     .opacity(index >= list.cards.count - 1 ? 0.4 : 1)
                     .accessibilityIdentifier("card-detail-next")
             #endif
             Spacer()
-            CardDetailRoundButton(icon: .close, label: localized("Close"), action: onClose)
+            CardDetailRoundButton(icon: .close, label: localized("Close", table: "Shared"), action: onClose)
                 .accessibilityIdentifier("card-detail-close")
         }
         .padding(MaxTheme.Spacing.screenMargin)
@@ -127,7 +127,7 @@ struct CardPageDots: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(localized("Card \(index + 1) of \(count)")))
+        .accessibilityLabel(Text(localized("Card \(index + 1) of \(count)", table: "Chat")))
         .accessibilityIdentifier("card-detail-dots")
     }
 }
