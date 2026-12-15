@@ -363,42 +363,45 @@ extension ChatSession {
     private func dispatch(_ post: PendingChatSend, route: PendingChatRoute) async throws -> CreatedRun {
         switch route {
         case .skill(let invocation):
-            try await client.invokeSkill(
+            return try await client.invokeSkill(
                 conversationID: post.conversationID, messageID: post.id, skillID: invocation.skillID,
                 revision: invocation.revision, text: invocation.arguments
             )
         case .literal:
-            try await client.sendLiteralSkillText(conversationID: post.conversationID, messageID: post.id, text: post.text)
-        case .queued:
-            let replyTo = replyToField(
-                target: post.replyTarget, conversationID: post.conversationID
+            return try await client.sendLiteralSkillText(
+                conversationID: post.conversationID, messageID: post.id, text: post.text
             )
-            // A located send takes its own guarded route (task 460).
-            // An engine that no longer lists the feature gets the plain
-            // send: the message is never stranded for its location.
-            if let location = post.location, let engine = engineInfo,
-               engine.supports(.turnLocation) {
-                try await client.sendLocatedMessage(
-                    conversationID: post.conversationID, text: post.text, messageID: post.id,
-                    location: location, replyTo: replyTo, engine: engine
-                )
-            } else {
-                try await client.sendQueuedMessage(
-                    conversationID: post.conversationID, text: post.text, messageID: post.id,
-                    replyTo: replyTo
-                )
-            }
+        case .queued:
+            return try await dispatchQueued(post)
         case .legacy:
-            try await client.sendMessage(
+            return try await client.sendMessage(
                 conversationID: post.conversationID, text: post.text,
                 replyTo: replyToField(target: post.replyTarget, conversationID: post.conversationID)
             )
         case .attachments:
-            try await client.sendMessage(
+            return try await client.sendMessage(
                 conversationID: post.conversationID, text: post.text,
                 attachmentIDs: (post.attachments ?? []).map(\.id), messageID: post.id
             )
         }
+    }
+
+    private func dispatchQueued(_ post: PendingChatSend) async throws -> CreatedRun {
+        let replyTo = replyToField(target: post.replyTarget, conversationID: post.conversationID)
+        // A located send takes its own guarded route (task 460).
+        // An engine that no longer lists the feature gets the plain
+        // send: the message is never stranded for its location.
+        if let location = post.location, let engine = engineInfo,
+           engine.supports(.turnLocation) {
+            return try await client.sendLocatedMessage(
+                conversationID: post.conversationID, text: post.text, messageID: post.id,
+                location: location, replyTo: replyTo, engine: engine
+            )
+        }
+        return try await client.sendQueuedMessage(
+            conversationID: post.conversationID, text: post.text, messageID: post.id,
+            replyTo: replyTo
+        )
     }
 
     func acknowledgePending(_ id: UUID) {
