@@ -16,6 +16,7 @@ from typing import cast
 from maxd.approvals.types import DecidedCredentialKind
 from maxd.store.device_proof import DeviceProof, DeviceProofError, verify_and_consume_proof
 from maxd.store.device_status import ACTIVE_SQL
+from maxd.store.site_rules import SiteRule
 from maxd.store.tokens import DeviceKind
 
 
@@ -37,6 +38,7 @@ def decision_credential(
     allow: bool,
     device_id: int,
     proof: DeviceProof | None,
+    site_rule: SiteRule | None = None,
 ) -> DecidedCredentialKind | None:
     """Check, and for a proved allow consume, the credential deciding an approval.
 
@@ -70,13 +72,25 @@ def decision_credential(
     has_key, kind = device
     if not allow:
         return "bearer"
+    # Creating a site rule loosens the policy like a category loosening
+    # (task 246): it always needs a proof, bound to the exact rule in
+    # the signed content, and a keyless device cannot create one at
+    # all, local device included. A plain-allow signature never
+    # verifies for it, so the flag cannot ride on an ordinary allow.
+    if site_rule is not None and not has_key:
+        raise DeviceProofError("creating a site rule needs device proof")
     if not has_key:
         if kind == "paired" and any_proof_key_registered(db):
             raise DeviceKeyRequiredError("approving needs a device with a proof key")
         return "bearer"
     if proof is None:
         raise DeviceProofError("approving needs device proof")
+    new = (
+        "allowed"
+        if site_rule is None
+        else f"allowed+site_rule:{site_rule.scheme}://{site_rule.host}"
+    )
     verify_and_consume_proof(
-        db, proof, f"approval:{approval_id}", "pending", "allowed", "none", "approval_decision"
+        db, proof, f"approval:{approval_id}", "pending", new, "none", "approval_decision"
     )
     return "device_proof"

@@ -12,23 +12,19 @@ import pytest
 
 from maxd.agent.firing_frames import HOOK_FIRING_FRAME
 from maxd.store import RunStore, connect
-from maxd.store import run_queue as run_queue_module
+from maxd.store.conversation_taint import ConversationTaintStore
 from support.hook_fixture import call_hook, hook_fixture, wait_done
 from support.scheduler_fixture import run_ids
 from support.waits import HANG_GUARD_SECONDS
 
 
 def test_valid_signature_starts_the_schedule_now(
-    tmp_path: Path,
-    caplog: pytest.LogCaptureFixture,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    tainted: list[tuple[str, str]] = []
-
-    def record_taint(_db: object, conversation_id: str, schedule_id: str) -> None:
-        tainted.append((conversation_id, schedule_id))
-
-    monkeypatch.setattr(run_queue_module, "mark_hook_conversation_tainted", record_taint)
+    """Also a regression test, found in fix-312-main3's follow-up (from
+    #511 / task 345): ``mark_hook_conversation_tainted`` was an empty
+    seam, so the hook run's conversation started untainted and its goal
+    and schedule writes skipped the Memory card; it asserts the flag."""
     with hook_fixture(tmp_path) as fixture, caplog.at_level(logging.INFO):
         assert (
             fixture.client.get(f"/v1/schedules/{fixture.schedule_id}").json()["hook_enabled"]
@@ -48,10 +44,10 @@ def test_valid_signature_starts_the_schedule_now(
         assert run.schedule_id == fixture.schedule_id
         assert run.conversation_id == body["conversation_id"]
         assert run.approval_mode == "ask_risky"
-        # The taint seam was called for this run's conversation before
-        # the model saw the payload; wiring it to the conversation
-        # flag lands with conversation taint.
-        assert tainted == [(run.conversation_id, fixture.schedule_id)]
+        # The payload is untrusted: the hook run's chat is tainted.
+        assert run.conversation_id is not None
+        taint = ConversationTaintStore(fixture.settings.database_path)
+        assert taint.is_tainted(run.conversation_id)
         # No slot was consumed: the schedule's own timing is untouched.
         schedule = fixture.client.get(f"/v1/schedules/{fixture.schedule_id}").json()
         assert schedule["last_slot"] is None
