@@ -337,6 +337,22 @@
         }
       }
     },
+    "Skills you save will show up here." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skills you save will show up here."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaydettiğin beceriler burada görünür."
+          }
+        }
+      }
+    },
     "This proposal is no longer available." : {
       "localizations" : {
         "en" : {
