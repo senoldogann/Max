@@ -5,6 +5,7 @@ turned into a regression test. Every test builds ``Settings(data_dir=…)``
 under ``tmp_path``; nothing here can touch the owner's install.
 """
 
+import os
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -160,6 +161,23 @@ def test_a_chrome_that_did_not_close_names_the_profile(
 
     monkeypatch.setattr(BrowserService, "reset", timed_out)
     app, _settings, _provider, headers = _setup(tmp_path)
+    with cast(httpx.Client, TestClient(app, headers=headers)) as client:
+        erased = client.post("/v1/privacy/erase", json=_ERASE)
+    assert erased.status_code == 200, erased.text
+    assert erased.json()["failed_paths"] == ["chrome-profile"]
+
+
+def test_a_sign_in_window_on_the_profile_names_the_profile(tmp_path: Path) -> None:
+    """Found in the PR #418 security review (task 555 merged with main's
+    erase): the sign-in window is a detached Chrome outside the browser
+    service, so the erase's close never reached it; the erase answered clean
+    while that Chrome, signed in as the owner, could write the profile back.
+    """
+    app, settings, _provider, headers = _setup(tmp_path)
+    profile = settings.chrome_profile_dir
+    (profile / "Default").mkdir(parents=True)
+    # A live pid holds the profile, as the sign-in window's Chrome does.
+    (profile / "SingletonLock").symlink_to(f"testhost-{os.getpid()}")
     with cast(httpx.Client, TestClient(app, headers=headers)) as client:
         erased = client.post("/v1/privacy/erase", json=_ERASE)
     assert erased.status_code == 200, erased.text
