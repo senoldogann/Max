@@ -6265,7 +6265,8 @@
           "automation",
           "calendar",
           "reminders",
-          "full_disk_access"
+          "full_disk_access",
+          "contacts"
         ],
         "title": "Permissions"
       },
