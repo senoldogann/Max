@@ -87,7 +87,7 @@ class EscapeTap:
     """A disarmed-by-default tap; create, arm and dispatch on its run-loop thread."""
 
     def __init__(
-        self, quartz: QuartzTap, on_stop: Callable[[], None], clock: Callable[[], float] = monotonic
+        self, quartz: QuartzTap, on_stop: Callable[[], None], clock: Callable[[], float]
     ) -> None:
         self._quartz = quartz
         self._on_stop = on_stop
@@ -160,7 +160,7 @@ def mac_escape_tap(on_stop: Callable[[], None]) -> Generator[EscapeTap]:
     """Mount a disarmed tap on the calling thread; the caller owns its run loop."""
     quartz = cast("QuartzTap", import_module("Quartz"))
     core = cast("CoreLoop", import_module("CoreFoundation"))
-    tap = EscapeTap(quartz, on_stop)
+    tap = EscapeTap(quartz, on_stop, monotonic)
     port = tap.port
     if port is None:
         yield tap
