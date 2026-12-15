@@ -51,11 +51,77 @@ final class LiveBrowserStateTests: XCTestCase {
         XCTAssertEqual(state.display, .live)
     }
 
+    func testReconnectingShowsReconnecting() {
+        var state = LiveBrowserStreamState()
+        state.apply(.reconnecting(attempt: 1))
+        XCTAssertEqual(state.display, .reconnecting)
+    }
+
+    func testReconnectingWinsOverAStaleFrame() {
+        var state = LiveBrowserStreamState()
+        state.apply(.frame(Self.frame()))
+        state.apply(.reconnecting(attempt: 2))
+        XCTAssertEqual(state.display, .reconnecting)
+    }
+
+    func testAFrameAfterReconnectingShowsLiveAgain() {
+        var state = LiveBrowserStreamState()
+        state.apply(.frame(Self.frame()))
+        state.apply(.reconnecting(attempt: 1))
+        state.apply(.frame(Self.frame()))
+        XCTAssertEqual(state.display, .live)
+    }
+
+    func testAnIdleReportAfterReconnectingShowsIdle() {
+        var state = LiveBrowserStreamState()
+        state.apply(.frame(Self.frame()))
+        state.apply(.reconnecting(attempt: 1))
+        state.apply(.browserIdle(true))
+        XCTAssertEqual(state.display, .idle)
+    }
+
+    func testTerminalErrorAfterReconnectingIsShown() {
+        var state = LiveBrowserStreamState()
+        state.apply(.frame(Self.frame()))
+        state.apply(.reconnecting(attempt: 1))
+        state.apply(.ended(error: "maxd rejected the device token"))
+        XCTAssertEqual(state.display, .ended(error: "maxd rejected the device token"))
+    }
+
+    func testNormalCloseAfterReconnectingIsEnded() {
+        var state = LiveBrowserStreamState()
+        state.apply(.frame(Self.frame()))
+        state.apply(.reconnecting(attempt: 1))
+        state.apply(.ended(error: nil))
+        XCTAssertEqual(state.display, .ended(error: nil))
+    }
+
+    func testAFrameAfterEndingShowsLiveAgain() {
+        var state = LiveBrowserStreamState()
+        state.apply(.frame(Self.frame()))
+        state.apply(.reconnecting(attempt: 1))
+        state.apply(.ended(error: "maxd rejected the device token"))
+        state.apply(.frame(Self.frame()))
+        XCTAssertEqual(state.display, .live)
+    }
+
+    private static func frame(sequence: UInt64 = 1) -> LiveFrame {
+        LiveFrame(
+            stream: .browser,
+            frameType: .jpeg,
+            sequence: sequence,
+            captureTimestampMs: 1,
+            width: 640,
+            height: 400,
+            payload: Data()
+        )
+    }
+
     func testStreamEndingShowsEndedNotLive() {
         var state = LiveBrowserStreamState()
         state.apply(.frame(Self.frame()))
         state.applyStreamEnded()
-        XCTAssertEqual(state.display, .ended)
+        XCTAssertEqual(state.display, .ended(error: nil))
     }
 
     func testEndedWinsOverIdleAndFrame() {
@@ -63,23 +129,55 @@ final class LiveBrowserStateTests: XCTestCase {
         state.apply(.frame(Self.frame()))
         state.apply(.browserIdle(true))
         state.applyStreamEnded()
-        XCTAssertEqual(state.display, .ended)
+        XCTAssertEqual(state.display, .ended(error: nil))
+    }
+}
+
+/// The decode gate behind the newest-frame rule (task 432, M50): while
+/// one JPEG decodes, arrivals used to be dropped outright, so the last
+/// frame before the page went still could be the one thrown away and
+/// the older picture stayed up as current.
+final class LiveFrameDecodeGateTests: XCTestCase {
+
+    func testTheFirstFrameDecodesAtOnce() {
+        var gate = LiveFrameDecodeGate()
+        XCTAssertEqual(gate.offer(frame(1))?.sequence, 1)
+        XCTAssertEqual(gate.decoding?.sequence, 1)
     }
 
-    func testFrameAfterEndedShowsLiveAgain() {
-        var state = LiveBrowserStreamState()
-        state.apply(.frame(Self.frame()))
-        state.applyStreamEnded()
-        state.apply(.frame(Self.frame()))
-        XCTAssertEqual(state.display, .live)
+    func testTheNewestArrivalWaitsAndDecodesNext() {
+        var gate = LiveFrameDecodeGate()
+        _ = gate.offer(frame(1))
+        XCTAssertNil(gate.offer(frame(2)), "frame 2 waits while frame 1 decodes")
+        XCTAssertNil(gate.offer(frame(3)), "frame 3 replaces frame 2 as the waiter")
+        XCTAssertEqual(gate.finish()?.sequence, 3, "the newest frame decodes next, not frame 2")
+        XCTAssertEqual(gate.decoding?.sequence, 3)
     }
 
-    private static func frame() -> LiveFrame {
+    func testFinishWithNothingWaitingIdlesTheGate() {
+        var gate = LiveFrameDecodeGate()
+        _ = gate.offer(frame(1))
+        XCTAssertNil(gate.finish())
+        XCTAssertNil(gate.decoding)
+        XCTAssertEqual(gate.offer(frame(2))?.sequence, 2, "the next frame decodes at once again")
+    }
+
+    func testResetForgetsTheRunningDecodeAndTheWaiter() {
+        var gate = LiveFrameDecodeGate()
+        _ = gate.offer(frame(1))
+        _ = gate.offer(frame(2))
+        gate.reset()
+        XCTAssertNil(gate.decoding)
+        XCTAssertNil(gate.finish(), "the old stream's waiter never decodes in the new one")
+        XCTAssertEqual(gate.offer(frame(3))?.sequence, 3)
+    }
+
+    private func frame(_ sequence: UInt64) -> LiveFrame {
         LiveFrame(
             stream: .browser,
             frameType: .jpeg,
-            sequence: 1,
-            captureTimestampMs: 1,
+            sequence: sequence,
+            captureTimestampMs: sequence,
             width: 640,
             height: 400,
             payload: Data()

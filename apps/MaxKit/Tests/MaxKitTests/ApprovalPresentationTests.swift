@@ -1,0 +1,171 @@
+import Foundation
+import XCTest
+@testable import MaxKit
+
+/// The approval card's presentation: icon, title question, category labels
+/// and status texts in English and Turkish.
+final class ApprovalPresentationTests: ApprovalTestCase {
+
+    func testApprovalDecodesItsCardPresentation() throws {
+        let approval = try JSONDecoder().decode(
+            Approval.self,
+            from: Data(
+                #"{"id":"a4","run_id":"r2","tool":"browser_act","category":"payment","summary":"Payment: \"click\"","status":"pending","created_at":"2026-12-10T04:31:00+00:00","decided_at":null,"decided_by_device":null,"title_key":"browser_submit_form","title_args":{"site":"shop.example","control":"Pay now"},"icon":"browser","details":[{"label":"Site","value":"shop.example","sensitive":false},{"label":"Typed text","value":"•••••••• (4 characters)","sensitive":true}]}"#
+                    .utf8
+            )
+        )
+        XCTAssertEqual(approval.titleKey, .browserSubmitForm)
+        XCTAssertEqual(approval.titleArgs?.site, "shop.example")
+        XCTAssertEqual(approval.titleArgs?.control, "Pay now")
+        XCTAssertEqual(approval.icon, .browser)
+        XCTAssertEqual(approval.details?.count, 2)
+        XCTAssertEqual(approval.details?.last?.sensitive, true)
+    }
+
+    func testUnknownApprovalIconDecodesAsUnknown() throws {
+        let icon = try JSONDecoder().decode(ApprovalIcon.self, from: Data(#""hologram""#.utf8))
+        XCTAssertEqual(icon, .unknown("hologram"))
+        XCTAssertEqual(approvalIconGlyph(icon), .shieldCheck)
+    }
+
+    func testUnknownApprovalTitleKeyDecodesAsUnknown() throws {
+        let key = try JSONDecoder().decode(
+            ApprovalTitleKey.self, from: Data(#""browser_frobnicate""#.utf8)
+        )
+        XCTAssertEqual(key, .unknown("browser_frobnicate"))
+    }
+
+    func testTitleTextWordsTheKindInEnglishAndTurkish() {
+        let english = Locale(identifier: "en_US")
+        let turkish = Locale(identifier: "tr")
+        let form = ApprovalTitleArgs(site: "shop.example", control: "Pay now")
+        XCTAssertEqual(
+            approvalTitleText(
+                key: .browserSubmitForm, args: form, category: .payment, locale: english
+            ),
+            "Allow Max to submit the form with “Pay now” on shop.example?"
+        )
+        XCTAssertEqual(
+            approvalTitleText(
+                key: .browserSubmitForm, args: form, category: .payment, locale: turkish
+            ),
+            "Max, “Pay now” ile shop.example üzerindeki formu göndersin mi?"
+        )
+        XCTAssertEqual(
+            approvalTitleText(
+                key: .memoryEdit, args: ApprovalTitleArgs(file: "SOUL.md"),
+                category: .systemSettings, locale: turkish
+            ),
+            "Max, SOUL.md dosyasını yeniden yazsın mı?"
+        )
+        // A bundle id reads as the app's name in the question.
+        XCTAssertEqual(
+            approvalTitleText(
+                key: .desktopControlApp, args: ApprovalTitleArgs(app: "com.apple.Safari"),
+                category: .desktopControl, locale: english
+            ),
+            "Allow Max to control Safari?"
+        )
+        XCTAssertEqual(
+            approvalTitleText(
+                key: .desktopControlApp, args: ApprovalTitleArgs(app: "com.apple.Safari"),
+                category: .desktopControl, locale: turkish
+            ),
+            "Max, Safari uygulamasını kontrol etsin mi?"
+        )
+        // An unknown or missing kind reads as the generic question.
+        XCTAssertEqual(
+            approvalTitleText(
+                key: nil, args: ApprovalTitleArgs(), category: .send, locale: turkish
+            ),
+            "Max bunu göndersin mi?"
+        )
+    }
+
+    func testBundleIDsReadAsAppNames() {
+        XCTAssertEqual(displayName(forBundleID: "com.apple.Safari"), "Safari")
+        XCTAssertEqual(displayName(forBundleID: "com.apple.mail"), "Mail")
+        XCTAssertEqual(displayName(forBundleID: "com.microsoft.VSCode"), "VSCode")
+        XCTAssertEqual(displayName(forBundleID: "Safari"), "Safari")
+        XCTAssertEqual(displayName(forBundleID: ""), "")
+    }
+
+    func testTranscriptCarriesTheCardPresentation() {
+        let transcript = applying(
+            .approvalRequested(
+                ApprovalRequestedEvent(
+                    id: "a1", category: .payment, categories: [.webBrowsing, .payment],
+                    summary: "Payment",
+                    titleKey: .browserSubmitForm,
+                    titleArgs: ApprovalTitleArgs(site: "shop.example", control: "Pay now"),
+                    icon: .browser,
+                    details: [ApprovalDetail(label: "Site", value: "shop.example")]
+                )
+            ),
+            at: now,
+            to: running()
+        )
+        XCTAssertEqual(transcript.approvals[0].categories, [.webBrowsing, .payment])
+        XCTAssertEqual(transcript.approvals[0].titleKey, .browserSubmitForm)
+        XCTAssertEqual(transcript.approvals[0].titleArgs.control, "Pay now")
+        XCTAssertEqual(transcript.approvals[0].icon, .browser)
+        XCTAssertEqual(transcript.approvals[0].details.count, 1)
+    }
+
+    func testCategoryLabels() {
+        XCTAssertEqual(
+            ApprovalCategory.webBrowsing.label,
+            String(localized: "Web browsing", table: "PermissionPolicy", bundle: .module)
+        )
+        XCTAssertEqual(
+            ApprovalCategory.desktopControl.label,
+            String(localized: "Mac control", table: "PermissionPolicy", bundle: .module)
+        )
+        XCTAssertEqual(ApprovalCategory.memory.label, String(localized: "Memory", table: "Shared", bundle: .module))
+        XCTAssertEqual(ApprovalCategory.payment.label, String(localized: "Payment", table: "API", bundle: .module))
+        XCTAssertEqual(ApprovalCategory.send.label, String(localized: "Send", table: "Shared", bundle: .module))
+        XCTAssertEqual(ApprovalCategory.delete.label, String(localized: "Delete", table: "Shared", bundle: .module))
+        XCTAssertEqual(
+            ApprovalCategory.systemSettings.label,
+            String(localized: "System settings", table: "PermissionPolicy", bundle: .module)
+        )
+        XCTAssertEqual(
+            ApprovalCategory.unknown(raw: "teleport").label,
+            String(localized: "Unknown", table: "Shared", bundle: .module)
+        )
+    }
+
+    /// The category labels' English copy, resolved from the catalog in
+    /// en_US: the labels above compare against the catalog in the
+    /// machine's locale, so this test pins the keys' English values.
+    func testCategoryLabelsAreEnglishInEnglishLocale() {
+        XCTAssertEqual(englishString("Web browsing", table: "PermissionPolicy"), "Web browsing")
+        XCTAssertEqual(englishString("Mac control", table: "PermissionPolicy"), "Mac control")
+        XCTAssertEqual(englishString("Memory", table: "Shared"), "Memory")
+        XCTAssertEqual(englishString("Payment", table: "API"), "Payment")
+        XCTAssertEqual(englishString("Send", table: "Shared"), "Send")
+        XCTAssertEqual(englishString("Delete", table: "Shared"), "Delete")
+        XCTAssertEqual(englishString("System settings", table: "PermissionPolicy"), "System settings")
+        XCTAssertEqual(englishString("Unknown", table: "Shared"), "Unknown")
+    }
+
+    /// The new category labels' Turkish copy, resolved from the catalog:
+    /// the words `docs/permissions.md` gives the permission rows.
+    func testCategoryLabelsInTurkish() {
+        let turkish = Locale(identifier: "tr")
+        func string(_ key: String.LocalizationValue, table: String) -> String {
+            String(localized: LocalizedStringResource(key, table: table, locale: turkish, bundle: .module))
+        }
+        XCTAssertEqual(string("Web browsing", table: "PermissionPolicy"), "Web’de gezinme")
+        XCTAssertEqual(string("Mac control", table: "PermissionPolicy"), "Mac’i kontrol etme")
+        XCTAssertEqual(string("Category", table: "Shared"), "Kategori")
+    }
+
+    /// The status texts' English copy, pinned in en_US.
+    func testStatusTextsAreEnglishInEnglishLocale() {
+        XCTAssertEqual(englishString("Pending", table: "Approvals"), "Pending")
+        XCTAssertEqual(englishString("Allowed", table: "Shared"), "Allowed")
+        XCTAssertEqual(englishString("Denied", table: "Shared"), "Denied")
+        XCTAssertEqual(englishString("Expired", table: "Shared"), "Expired")
+    }
+}

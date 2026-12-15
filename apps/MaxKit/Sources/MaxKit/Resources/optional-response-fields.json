@@ -64,6 +64,10 @@
     "type": "Permissions.fullDiskAccess"
   },
   {
+    "field": "GET /v1/permissions response 200.contacts",
+    "type": "Permissions.contacts"
+  },
+  {
     "field": "GET /v1/schedules response 200[].hook_enabled",
     "type": "Schedule (not read)"
   },
@@ -82,5 +86,73 @@
   {
     "field": "PUT /v1/schedules/{schedule_id}/claude response 200.hook_enabled",
     "type": "Schedule (not read)"
+  },
+  {
+    "field": "GET /v1/version response 200.attachment_limits.video_max_bytes",
+    "type": "AttachmentLimitsOut.videoMaxBytes"
+  },
+  {
+    "field": "GET /v1/version response 200.attachment_limits.video_media_types",
+    "type": "AttachmentLimitsOut.videoMediaTypes"
+  },
+  {
+    "field": "GET /v1/conversations response 200[].tainted",
+    "type": "ConversationOut (not read)"
+  },
+  {
+    "field": "POST /v1/conversations response 201.tainted",
+    "type": "ConversationOut (not read)"
+  },
+  {
+    "field": "GET /v1/conversations/{conversation_id} response 200.tainted",
+    "type": "ConversationOut (not read)"
+  },
+  {
+    "field": "PATCH /v1/conversations/{conversation_id} response 200.tainted",
+    "type": "ConversationOut (not read)"
+  },
+  {
+    "field": "GET /v1/conversations/{conversation_id}/messages response 200[].items[]<cards>.cards[].original_price",
+    "type": "CardOut.originalPrice"
+  },
+  {
+    "field": "GET /v1/version response 200.reply_to",
+    "type": "VersionOut (not read)"
+  },
+  {
+    "field": "GET /v1/version response 200.always_allow_site",
+    "type": "VersionOut (not read)"
+  },
+  {
+    "field": "GET /v1/schedules response 200[].created_by",
+    "type": "Schedule.createdBy"
+  },
+  {
+    "field": "GET /v1/schedules/{schedule_id} response 200.created_by",
+    "type": "Schedule.createdBy"
+  },
+  {
+    "field": "PATCH /v1/schedules/{schedule_id} response 200.created_by",
+    "type": "Schedule.createdBy"
+  },
+  {
+    "field": "POST /v1/schedules response 201.created_by",
+    "type": "Schedule.createdBy"
+  },
+  {
+    "field": "PUT /v1/schedules/{schedule_id}/claude response 200.created_by",
+    "type": "Schedule.createdBy"
+  },
+  {
+    "field": "GET /v1/approvals response 200[].scope_offered",
+    "type": "Approval (not read)"
+  },
+  {
+    "field": "POST /v1/approvals/{approval_id}/decision response 200.scope_offered",
+    "type": "Approval (not read)"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<approval_requested>.scope_offered",
+    "type": "ApprovalRequestedEvent (not read)"
   }
 ]

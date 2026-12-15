@@ -4,10 +4,24 @@ import XCTest
 /// What an open drawer keeps out of VoiceOver's reach (task 301).
 final class DrawerCoverageTests: XCTestCase {
 
-    func testAnOpenDrawerCoversTheTopChromeAndTheComposer() {
+    /// The jump-to-end circle joins the covered controls: PR #305's review
+    /// (finding 7, task 483) found it covered by the open drawer but not
+    /// hidden on its own, so a circle that was just used could stay
+    /// reachable under the hidden live screen. The live mini player's leaf
+    /// buttons follow for the same reason (task 656, from the review of
+    /// patch 1305): each has its own case, while the avatar identity and
+    /// the composer's trailing buttons reuse their parents' cases
+    /// (`topChrome` and `composer`) at the leaf. The mini player's root
+    /// element (with its caption) and the name pill's text get cases too
+    /// (task 656 follow-up): one rule for all of it, every control the
+    /// drawer covers leaves the accessibility tree.
+    func testAnOpenDrawerCoversEveryFloatingControlLeafByLeaf() {
         XCTAssertEqual(
             Set(DrawerCoveredControl.allCases.map(\.rawValue)),
-            Set(["topChrome", "composer"])
+            Set([
+                "topChrome", "namePillText", "composer", "jumpToEnd",
+                "liveMiniPlayer", "liveMiniFold", "liveMiniMaximize", "liveMiniPill",
+            ])
         )
         for control in DrawerCoveredControl.allCases {
             XCTAssertTrue(control.isCovered(drawerOpen: true), "\(control) stayed reachable")

@@ -22,6 +22,26 @@ def test_summary_uses_punycode_and_quotes_only_resolved_labels() -> None:
     assert "ALPHA" not in str(details) and "secret input" not in str(details)
 
 
+def test_a_browser_folded_host_is_shown_as_the_browser_opens_it() -> None:
+    """review-553 finding 1: the card named the IDNA 2003 host, while a
+    browser folds with UTS 46 and opens 127.0.0.1."""
+    target = ToolTarget("https://127.0.0.1\u3164/", "click")
+    details = target_details(target)
+    assert details["host"] == "127.0.0.1"
+    assert 'host "127.0.0.1"' in approval_summary("web_browsing", details)
+
+
+def test_a_lookalike_host_is_shown_as_punycode() -> None:
+    """Security review of PR 628: the card decoded ``xn--pple-43d.com`` to a
+    Cyrillic ``\u0430pple.com``, which reads as apple.com."""
+    target = ToolTarget("https://xn--pple-43d.com/checkout", "click")
+    details = target_details(target)
+    assert details["host"] == "xn--pple-43d.com"
+    assert 'host "xn--pple-43d.com"' in approval_summary("payment", details)
+    unicode_target = ToolTarget("https://\u0430pple.com/checkout", "click")
+    assert target_details(unicode_target)["host"] == "xn--pple-43d.com"
+
+
 def test_a_fill_summary_names_the_saved_login() -> None:
     """Task 359: the fill card's sentence names the entry label, the
     username and the host; without a username it names label and host."""

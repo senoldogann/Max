@@ -9,7 +9,7 @@ func approvalDecisionErrorText(for error: Error) -> String {
         return looseningFailureText(for: error, locale: .current)
     }
     if let clientError = error as? MaxClientError, case .http(409, _) = clientError {
-        return String(localized: "This approval is no longer pending.", bundle: .module)
+        return String(localized: "This approval is no longer pending.", table: "Chat", bundle: .module)
     }
     return ownerFacingErrorText(for: error)
 }
@@ -79,7 +79,7 @@ extension ChatSession {
                     revision: nil,
                     reason: String(
                         localized: LocalizedStringResource(
-                            "Allow this chat to run risky actions without asking",
+                            "Allow this chat to run risky actions without asking", table: "Chat",
                             bundle: .module
                         )
                     ),

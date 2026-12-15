@@ -326,7 +326,7 @@ public func deviceProofFailureText(
         key = "To approve from this device, remove it on your Mac and pair it again with Face ID or Touch ID on."
     }
     return String(
-        localized: LocalizedStringResource(key, locale: locale, bundle: .module)
+        localized: LocalizedStringResource(key, table: "Pairing", locale: locale, bundle: .module)
     )
 }
 
@@ -335,7 +335,7 @@ public func deviceProofFailureText(
 public func touchIDUnavailableText(locale: Locale) -> String {
     String(
         localized: LocalizedStringResource(
-            "Touch ID is not available on this Mac", locale: locale, bundle: .module
+            "Touch ID is not available on this Mac", table: "Pairing", locale: locale, bundle: .module
         )
     )
 }
