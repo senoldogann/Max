@@ -9,7 +9,7 @@ dispatch wait itself is ``test_owner_wait.py``.
 import asyncio
 from typing import Literal
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.dispatch import dispatch_tool
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.api.run_limits import RunLimits
@@ -18,8 +18,8 @@ from maxd.live.handoff import OwnerControl
 from maxd.providers.base import Error
 from support.virtual_clock import LoopTime, run_on_virtual_clock
 
-RUN = RunContext("run-1", "full_auto", None, "chat-1")
-OTHER = RunContext("run-2", "full_auto", None, "chat-2")
+RUN = RunContext("run-1", "full_auto", None, "chat-1", ConversationTaint(False))
+OTHER = RunContext("run-2", "full_auto", None, "chat-2", ConversationTaint(False))
 
 
 def _board() -> OwnerControl:

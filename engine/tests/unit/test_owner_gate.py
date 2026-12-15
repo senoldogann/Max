@@ -8,12 +8,12 @@ tools, and for an extension load while another run is held.
 
 import asyncio
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.owner_control import OwnerControlGate
 from maxd.live.handoff import OwnerControl
 
-RUN = RunContext("run-1", "ask_risky", None, "chat-1")
+RUN = RunContext("run-1", "ask_risky", None, "chat-1", ConversationTaint(False))
 TARGET = ToolTarget("example.test", "act")
 
 

@@ -43,10 +43,13 @@
   a hand-back: the board keeps an `ended` state the waiter checks first, and hand-back, a dropped
   connection, the run ending and shutdown all wake waiters. The run's watchdog pauses while the owner holds
   it; a continuous hold past 60 minutes ends the run as `owner_hold_expired`, which the resume button
-  recovers. The state is per run and in memory; a run that ends leaves an `ended` tombstone (pruned past a cap) so a waiter woken by its end cannot read it as a hand-back. Cross-run scope: while any run
+  recovers. The state is per run and in memory; a run that ends leaves an `ended` tombstone (pruned past a cap) so a waiter
+  woken by its end cannot read it as a hand-back. Cross-run scope: while any run
   is held, another run's `browser_extension_load` and `browser_extension_remove` also wait, because an
   extension runs in every tab; `desktop_act` from another run aimed at Max's Chrome is a known limit, not
-  fixed here. A background shell job started before the take-over keeps running; only new calls wait.
+  fixed here. A background shell job started before the take-over keeps running; only new calls wait. A take-over
+  naming a run that is not live is refused: the answer names the agent and nothing is stored, so a finished or
+  made-up run id leaves no entry behind.
   Behind the `live_remote_input` feature on `GET /v1/version`, a take-over may carry `"finish_step":true`
   ("finish this step yourself"): the owner finishes the current step in the live view, and handing back lets
   the run continue from the page as they left it, with the stale-view rule above forcing a fresh look before
@@ -65,6 +68,13 @@
   "Hand back" returns the run. Input at any other time is dropped in the app, never sent. A refused batch
   (the page cannot take input right now) is worded under the picture and the stream stays live. The
   profile preview names no run, so it shows no controls.
+  **Owner help (task 249):** at a login, CAPTCHA or payment step it may not pass, the agent calls
+  `request_owner_help` with that typed kind. The run pauses under the owner-holder state (input tools
+  refused) and waits; a `help_requested` run event (the kind only, never page text) and a Time Sensitive
+  push reusing the `APPROVAL_OPEN` category tell the owner, whose tap opens the live view. The owner's
+  explicit hand-back (Continue) ends the wait as `help_resolved`/`continued` and the stale-view rule
+  forces a fresh look; a disconnect does not resolve it, and Stop, Stop all or shutdown end it as
+  `stopped`. Nothing the owner types is stored or logged, as with any hold.
   The browser stream does not use acknowledgements. One viewer selects one stream at a time. Desktop uses the same 32-byte big-endian Max frame header as
   browser: kind 2, frame type 2 for a key or 3 for a delta, with a sequence and Unix-millisecond timestamp.
   A key payload is a big-endian uint16 avcC length, the avcC configuration (SPS/PPS), then one AVCC access unit.

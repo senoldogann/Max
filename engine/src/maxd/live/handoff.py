@@ -22,6 +22,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from time import monotonic
+from typing import Literal
 
 from maxd.live.remote_input import NO_INPUT, InputEvent, InputTally, MouseButton, tally_after
 
@@ -66,13 +67,16 @@ class RunControl:
     #: the agent holds the run. The watchdog's hold ceiling counts from
     #: here, so a hold that began before a call waited still expires.
     held_since: float | None = None
+    #: The pending owner-help request pausing this run (task 249), if any.
+    #: While it waits the owner holds the run, connection or not.
+    help_request: str | None = None
 
 
 AGENT_CONTROL = RunControl(frozenset(), 0, 0, 0)
 
 
 def holder(control: RunControl) -> Holder:
-    return Holder.OWNER if control.owners else Holder.AGENT
+    return Holder.OWNER if control.owners or control.help_request else Holder.AGENT
 
 
 def taken_over(control: RunControl, owner: str, finish_step: bool = False) -> RunControl:
@@ -133,6 +137,11 @@ def owner_refusal(control: RunControl) -> str | None:
     """The tool error for an agent action while the owner holds control."""
     if holder(control) is Holder.AGENT:
         return None
+    if control.help_request and not control.owners:
+        return (
+            f"error [{OWNER_HAS_CONTROL}]: This run is paused waiting for the owner "
+            "to finish a step in the live view, so the action was not taken."
+        )
     return OWNER_REFUSAL
 
 
@@ -177,6 +186,10 @@ class OwnerControl:
         self._waiters: set[asyncio.Future[None]] = set()
         self._waiting_on: dict[str, int] = {}
         self._closed = False
+        #: Woken with (run_id, request_id, status) when a help request
+        #: ends: "continued" on the owner's hand-back, "stopped" when
+        #: the run ends while it waits. Set by the help broker.
+        self.on_help_end: Callable[[str, str, Literal["continued", "stopped"]], None] | None = None
 
     def now(self) -> float:
         return self._clock()
@@ -195,6 +208,11 @@ class OwnerControl:
     def any_held(self) -> bool:
         """Whether the owner holds any run (the cross-run extension rule)."""
         return any(control.owners for control in self._runs.values())
+
+    def __contains__(self, run_id: str) -> bool:
+        """Whether the run has a live entry; an ``ended`` tombstone is not one."""
+        control = self._runs.get(run_id)
+        return control is not None and not control.ended
 
     def _set(self, run_id: str, control: RunControl) -> RunControl:
         if control == AGENT_CONTROL:
@@ -273,6 +291,38 @@ class OwnerControl:
         )
         return control
 
+    def take_over_if_live(
+        self,
+        run_id: str,
+        owner: str,
+        finish_step: bool,
+        is_live: Callable[[str], bool],
+    ) -> RunControl:
+        """Take over only a run that is still live; refuse any other.
+
+        A finished run, or a made-up id, has nothing to take over, and
+        storing it would leave a board entry no run end ever forgets.
+        The refusal stores nothing, retires any entry the dead run still
+        had (it reads as ended), and answers ``AGENT_CONTROL``: the agent holds the run.
+        Liveness is read again after the take, so a run that ended
+        while the take was in flight is forgotten the same way instead
+        of stranding its entry.
+        """
+        if not is_live(run_id):
+            if run_id in self:
+                self.forget(run_id)
+            logger.info(
+                "owner_take_over_refused",
+                extra={"run_id": run_id, "connection": owner},
+            )
+            return AGENT_CONTROL
+        control = self.take_over(run_id, owner, finish_step)
+        if not is_live(run_id):
+            if run_id in self:
+                self.forget(run_id)
+            return AGENT_CONTROL
+        return control
+
     def record_input(
         self, run_id: str, owner: str, events: Sequence[InputEvent]
     ) -> InputTally | None:
@@ -291,14 +341,46 @@ class OwnerControl:
         self._set(run_id, replace(control, tally=tally))
         return tally
 
-    def hand_back(self, run_id: str, owner: str) -> RunControl:
+    def request_help(self, run_id: str, request_id: str) -> bool:
+        """Pause ``run_id`` under the owner-holder state for one help
+        request; False when one already waits. The owner finishes the
+        current step themselves, as with ``finish_step``."""
+        control = self.get(run_id)
+        if control.help_request is not None:
+            return False
+        if not control.owners:
+            control = replace(control, tally=NO_INPUT)
+        self._set(run_id, replace(control, help_request=request_id, finish_step=True))
+        logger.info("owner_help_requested", extra={"run_id": run_id})
+        return True
+
+    def clear_help(self, run_id: str, request_id: str) -> None:
+        """Drop a help request without waking it (its wait was cancelled)."""
+        control = self.get(run_id)
+        if control.help_request == request_id:
+            self._set(
+                run_id,
+                replace(control, help_request=None, releases=control.releases + 1),
+            )
+
+    def hand_back(self, run_id: str, owner: str, *, explicit: bool = True) -> RunControl:
         before = self.get(run_id)
         control = handed_back(before, owner)
         if before.owners and not control.owners:
             control = replace(control, held_since=None)
+        resolved = None
+        if explicit and control.help_request and not control.owners:
+            # Continue: the owner's explicit hand-back ends the help
+            # wait, whether or not this connection held the run. The
+            # release makes every earlier view stale, as a hand-back does.
+            resolved = control.help_request
+            extra = 0 if owner in before.owners else 1
+            control = replace(control, help_request=None, releases=control.releases + extra)
         control = self._set(run_id, control)
         if control != before:
             self._notify()
+        if resolved is not None and self.on_help_end is not None:
+            self.on_help_end(run_id, resolved, "continued")
         # Counts only: what the owner typed is never logged.
         logger.info(
             "owner_handed_back_control",
@@ -321,7 +403,7 @@ class OwnerControl:
         """
         released: list[tuple[str, frozenset[MouseButton]]] = []
         for run_id in [run for run, control in self._runs.items() if owner in control.owners]:
-            control = self.hand_back(run_id, owner)
+            control = self.hand_back(run_id, owner, explicit=False)
             if not control.owners and control.tally.buttons_down:
                 released.append((run_id, control.tally.buttons_down))
         return released
@@ -334,13 +416,24 @@ class OwnerControl:
 
         The entry stays as an ``ended`` tombstone (owners cleared) and
         waiters wake: a call that was waiting on the hold must read
-        ``ended``, not a hand-back, and never run its tool (task 597).
+        ``ended``, not a hand-back, and never run its tool (task 597). A
+        help request still waiting ends as stopped, so its wait never
+        hangs.
         """
         before = self.get(run_id)
         self._set(
             run_id,
-            replace(before, owners=frozenset(), held_since=None, finish_step=False, ended=True),
+            replace(
+                before,
+                owners=frozenset(),
+                held_since=None,
+                finish_step=False,
+                help_request=None,
+                ended=True,
+            ),
         )
+        if before.help_request and self.on_help_end is not None:
+            self.on_help_end(run_id, before.help_request, "stopped")
         self._notify()
         self._prune_ended()
 

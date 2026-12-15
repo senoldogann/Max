@@ -5,7 +5,7 @@ Split from ``test_dispatch_sub_agents.py`` to keep each file short.
 
 import asyncio
 
-from maxd.agent.run_context import RunActivity, RunContext
+from maxd.agent.run_context import ConversationTaint, RunActivity, RunContext
 from maxd.agent.tools.dispatch import (
     UNTRACED_AGENT_REFUSAL,
     dispatch_tool,
@@ -21,7 +21,7 @@ def _run(steps: list[ToolStepEvent], refused: list[StepRefused] | None = None) -
     activity = RunActivity(step_sink=steps.append)
     if refused is not None:
         activity.refusal_sink = refused.append
-    return RunContext("run-1", "ask_risky", None, "chat-1", activity)
+    return RunContext("run-1", "ask_risky", None, "chat-1", ConversationTaint(False), activity)
 
 
 def _registry(name: str, called: list[str]) -> ToolRegistry:

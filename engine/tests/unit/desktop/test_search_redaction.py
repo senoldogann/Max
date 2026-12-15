@@ -12,7 +12,7 @@ from collections.abc import Callable
 from time import monotonic
 
 from maxd.action_identity import ActionIdentity
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.desktop.input import Step
 from maxd.desktop.service import DesktopService, PreparedControl, ResolvedApp, Snapshot
@@ -90,7 +90,7 @@ def _search(run: RunContext, query: str) -> str:
 
 
 def _secret_run() -> RunContext:
-    run = RunContext("fixture", "full_auto", None, "fixture-chat")
+    run = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
     run.activity.add_secret(_SECRET)
     return run
 
@@ -110,5 +110,8 @@ def test_a_long_secret_naming_a_hits_ancestor_is_redacted_from_the_search() -> N
 
 
 def test_a_search_without_a_filled_secret_still_shows_the_clipped_value() -> None:
-    text = _search(RunContext("fixture", "full_auto", None, "fixture-chat"), "password")
+    text = _search(
+        RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False)),
+        "password",
+    )
     assert f"='{_SECRET[:77]}...'" in text

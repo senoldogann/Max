@@ -6,7 +6,7 @@ from unittest import IsolatedAsyncioTestCase
 
 import httpx
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.api import go_run
 from maxd.attachments.records import PromptAttachment
@@ -180,7 +180,7 @@ class GoRunTests(IsolatedAsyncioTestCase):
             provider = OpenCodeGo(
                 client, Secrets({"MAX_OPENCODE_GO_KEY": "fake-key"}, None), "fake", ()
             )
-            run = RunContext("test-run", "ask_risky", None, "test-chat")
+            run = RunContext("test-run", "ask_risky", None, "test-chat", ConversationTaint(False))
             prompt = ProviderPrompt(
                 [message or ChatMessage("user", "What grows in the garden?")],
                 "Read public text.",

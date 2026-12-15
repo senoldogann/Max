@@ -6,13 +6,13 @@ repeats it, so the same failing call three times in a row would have nudged and
 then stopped a run that was only waiting for the owner.
 """
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.dispatch import dispatch_tool
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.live.handoff import OWNER_REFUSAL, OwnerControl
 from support.virtual_clock import LoopTime, run_on_virtual_clock
 
-RUN = RunContext("run-1", "full_auto", None, "chat-1")
+RUN = RunContext("run-1", "full_auto", None, "chat-1", ConversationTaint(False))
 
 
 def test_a_call_refused_again_and_again_under_a_hold_is_never_judged_a_loop() -> None:

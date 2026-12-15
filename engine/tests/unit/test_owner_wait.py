@@ -14,7 +14,7 @@ import json
 
 import httpx
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.dispatch import WAIT_SLICE_SECONDS, dispatch_tool
 from maxd.agent.tools.owner_control import owner_step_refusal
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
@@ -26,8 +26,8 @@ from maxd.providers.opencode_go import OpenCodeGo
 from maxd.providers.secrets import Secrets
 from support.virtual_clock import LoopTime, run_on_virtual_clock
 
-RUN = RunContext("run-1", "full_auto", None, "chat-1")
-OTHER = RunContext("run-2", "full_auto", None, "chat-2")
+RUN = RunContext("run-1", "full_auto", None, "chat-1", ConversationTaint(False))
+OTHER = RunContext("run-2", "full_auto", None, "chat-2", ConversationTaint(False))
 
 
 def _board() -> OwnerControl:
@@ -367,7 +367,7 @@ def test_the_go_path_waits_out_a_hold() -> None:
         )
         access = go_run.GoToolAccess()
         tools = go_run.GoTools(access, registry, control)
-        run = RunContext("go-run", "ask_risky", None, "go-chat")
+        run = RunContext("go-run", "ask_risky", None, "go-chat", ConversationTaint(False))
         prompt = ProviderPrompt([ChatMessage("user", "What grows?")], "Read public text.")
         control.take_over(run.run_id, "phone")
         async with httpx.AsyncClient(transport=httpx.MockTransport(intercept)) as client:

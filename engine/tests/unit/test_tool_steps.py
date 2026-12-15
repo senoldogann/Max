@@ -114,6 +114,7 @@ def test_every_registered_tool_is_classified() -> None:
         ("present_page", None),
         ("ask_owner", None),
         ("request_secret", None),
+        ("request_owner_help", None),
         ("shell_run", "command_run"),
         ("shell_poll", None),
         ("shell_kill", "command_run"),

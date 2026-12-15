@@ -19,7 +19,7 @@ from maxd.api.run_execute import RunPlan, execute_run, finish_existing_run, keep
 from maxd.api.run_stop import RunStopper
 from maxd.approvals.broker import ApprovalBroker
 from maxd.live.handoff import OwnerControl
-from maxd.net.fetch import Fetched, FetchLimits, WebFetcher
+from maxd.net.fetch import FetchAuthorizer, Fetched, FetchLimits, WebFetcher
 from maxd.providers.base import Error
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.providers.secrets import Secrets
@@ -39,7 +39,7 @@ class _Garden(WebFetcher):
         super().__init__(frozenset(), _LIMITS)
         self.reads: list[str] = []
 
-    async def get(self, url: str) -> Fetched:
+    async def get(self, url: str, authorize: FetchAuthorizer | None = None) -> Fetched:
         self.reads.append(url)
         return Fetched(url, 200, "text/plain", "utf-8", b"The garden grows irises.", False, ())
 
