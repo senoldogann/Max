@@ -11,11 +11,11 @@ func secretDecisionErrorText(for error: Error) -> String {
     if let clientError = error as? MaxClientError, case .http(let status, _) = clientError {
         if status == 409 {
             return String(
-                localized: "This request is no longer pending.", bundle: .module)
+                localized: "This request is no longer pending.", table: "Chat", bundle: .module)
         }
         if status == 503 {
             return String(
-                localized: "The vault on your Mac cannot take this yet.", bundle: .module)
+                localized: "The vault on your Mac cannot take this yet.", table: "Chat", bundle: .module)
         }
     }
     return ownerFacingErrorText(for: error)

@@ -23,7 +23,7 @@ public enum ApprovalDecisionFailureNotice: Equatable, Sendable {
     public func title(locale: Locale) -> String {
         String(
             localized: LocalizedStringResource(
-                "Your answer didn’t reach Max", locale: locale, bundle: .module
+                "Your answer didn’t reach Max", table: "Push", locale: locale, bundle: .module
             )
         )
     }
@@ -36,7 +36,7 @@ public enum ApprovalDecisionFailureNotice: Equatable, Sendable {
         case .couldNotSend:
             return String(
                 localized: LocalizedStringResource(
-                    "Max couldn’t send your answer. Open Max to answer.",
+                    "Max couldn’t send your answer. Open Max to answer.", table: "Push",
                     locale: locale,
                     bundle: .module
                 )

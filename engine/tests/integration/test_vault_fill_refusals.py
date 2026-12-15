@@ -27,7 +27,7 @@ def test_a_lookalike_host_is_refused(tmp_path: Path) -> None:
         tools, browser, _, run_context, _, lookalike = await setup_vault_tools(
             tmp_path, urls.resolver_rules, FullAutoGate()
         )
-        view = browser.view(run_context.run_id)
+        view = browser.view(run_context.run_id, str)
         try:
             first = await view.navigate(urls[0])
             password_ref = ref_for(first, "textbox", "Password")
@@ -57,7 +57,7 @@ def test_hidden_fields_are_refused(tmp_path: Path) -> None:
         tools, browser, _, run_context, entry, _ = await setup_vault_tools(
             tmp_path, urls.resolver_rules, FullAutoGate()
         )
-        view = browser.view(run_context.run_id)
+        view = browser.view(run_context.run_id, str)
         try:
             first = await view.navigate(urls[0])
             hidden_ref = ref_for(first, "textbox", "Hidden")
@@ -102,7 +102,7 @@ def test_a_cross_origin_iframe_is_refused(tmp_path: Path) -> None:
         tools, browser, _, run_context, entry, _ = await setup_vault_tools(
             tmp_path, urls.resolver_rules, FullAutoGate()
         )
-        view = browser.view(run_context.run_id)
+        view = browser.view(run_context.run_id, str)
         try:
             first = await view.navigate(urls[0])
             # The cross-origin frame's password field is the second
@@ -133,7 +133,7 @@ def test_a_non_default_https_port_is_refused(tmp_path: Path) -> None:
         tools, browser, _, run_context, entry, _ = await setup_vault_tools(
             tmp_path, urls.resolver_rules, FullAutoGate()
         )
-        view = browser.view(run_context.run_id)
+        view = browser.view(run_context.run_id, str)
         try:
             port = urlsplit(urls[1]).port
             assert port is not None and port != 443
@@ -163,7 +163,7 @@ def test_a_text_field_with_a_password_autocomplete_is_refused(tmp_path: Path) ->
         tools, browser, _, run_context, entry, _ = await setup_vault_tools(
             tmp_path, urls.resolver_rules, FullAutoGate()
         )
-        view = browser.view(run_context.run_id)
+        view = browser.view(run_context.run_id, str)
         try:
             first = await view.navigate(urls[0])
             text_ref = ref_for(first, "textbox", "Text password")
@@ -195,7 +195,7 @@ def test_an_http_page_is_refused(tmp_path: Path) -> None:
         tools, browser, _, run_context, entry, _ = await setup_vault_tools(
             tmp_path, urls.resolver_rules, FullAutoGate()
         )
-        view = browser.view(run_context.run_id)
+        view = browser.view(run_context.run_id, str)
         try:
             first = await view.navigate(urls[2])
             password_ref = ref_for(first, "textbox", "Password")
@@ -220,7 +220,7 @@ def test_two_frames_at_one_url_fail_closed(tmp_path: Path) -> None:
         tools, browser, _, run_context, entry, _ = await setup_vault_tools(
             tmp_path, urls.resolver_rules, FullAutoGate()
         )
-        view = browser.view(run_context.run_id)
+        view = browser.view(run_context.run_id, str)
         try:
             first = await view.navigate(f"{urls[0]}two-frames")
             refs = [

@@ -389,6 +389,21 @@ class FetchBehaviourTests(_FetchCase):
         self.assertEqual(str(caught.exception), REFUSED_TEXT)
         self.assertEqual(self.site.seen, [])
 
+    async def test_an_unauthorized_redirect_hop_is_never_fetched(self) -> None:
+        """Task 626 review: authorize is asked before every hop, so a
+        redirect cannot reach an address the caller refused."""
+        asked: list[str] = []
+
+        async def authorize(url: str) -> bool:
+            asked.append(url)
+            return url.endswith("/chain/2")
+
+        with self.assertRaises(FetchError):
+            await self.fetcher(_LIMITS).get(f"{self.site.url}/chain/2", authorize)
+        self.assertEqual(asked, [f"{self.site.url}/chain/2", f"{self.site.url}/chain/1"])
+        self.assertEqual(len(self.site.seen), 1)
+        self.assertTrue(self.site.seen[0].startswith("/chain/2 "))
+
     async def test_a_request_keeps_the_path_and_query_it_was_given(self) -> None:
         fetched: Fetched = await self.fetcher(_LIMITS).get(f"{self.site.url}/page?x=1")
         self.assertEqual(fetched.status, 404)

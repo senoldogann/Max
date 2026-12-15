@@ -8,7 +8,7 @@ artifact starts from the measured numbers, not from memory.
 
 ## The reference
 
-- `docs/design.md`, section macOS: the 720 pt reading column, the 32 pt sidebar
+- `docs/design/macos.md`, section macOS: the 720 pt reading column, the 32 pt sidebar
   rows with an 18 pt glyph, 28 pt row-action capsules, the quiet `surfaceMuted`
   selection fill, the icon capsule bar at the top of the inspector, and each
   page's empty state.
