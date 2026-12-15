@@ -49,7 +49,9 @@ def _draw(tmp_path: Path, run: Run, size: int = 64) -> ToolResult:
         DrawnImageStore(tmp_path / "maxd.sqlite3", tmp_path / "attachments"),
         lambda: _DRAWN_AT,
     )
-    context = RunContext(run.id, "full_auto", None, run.conversation_id, ConversationTaint(False))
+    context = RunContext(
+        run.id, "full_auto", None, run.require_conversation_id(), ConversationTaint(False)
+    )
     return asyncio.run(tool.draw(context, _ARGUMENTS))
 
 
@@ -58,7 +60,7 @@ def _store(tmp_path: Path) -> AttachmentStore:
 
 
 def _claimed(tmp_path: Path, run: Run) -> list[str]:
-    grouped = _store(tmp_path).by_message(run.conversation_id)
+    grouped = _store(tmp_path).by_message(run.require_conversation_id())
     return [record.id for records in grouped.values() for record in records]
 
 
@@ -68,7 +70,7 @@ def test_a_picture_reaches_the_owner_when_the_reply_has_no_text(tmp_path: Path) 
     database, run = _chat(tmp_path)
     assert not _draw(tmp_path, run).is_error
     assert finish_chat_message(database, run, Done(), "")
-    reply = ConversationStore(database).list_messages(run.conversation_id)[-1]
+    reply = ConversationStore(database).list_messages(run.require_conversation_id())[-1]
     assert (reply.role, reply.text) == ("assistant", "")
     assert len(_claimed(tmp_path, run)) == 1
 
@@ -96,7 +98,7 @@ def test_a_stopped_run_hands_over_its_picture(tmp_path: Path) -> None:
 def test_a_run_without_text_or_pictures_still_writes_no_message(tmp_path: Path) -> None:
     database, run = _chat(tmp_path)
     assert finish_chat_message(database, run, Done(), "")
-    assert ConversationStore(database).list_messages(run.conversation_id) == []
+    assert ConversationStore(database).list_messages(run.require_conversation_id()) == []
 
 
 def test_the_sweep_keeps_a_picture_whose_run_is_still_running(tmp_path: Path) -> None:
