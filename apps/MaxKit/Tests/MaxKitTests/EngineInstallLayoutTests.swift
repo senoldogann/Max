@@ -94,6 +94,93 @@ final class EngineInstallLayoutTests: XCTestCase {
         XCTAssertNil(layout.failedBuild)
     }
 
+    func testAnUpdateDoesNotReplaceTheTreeWhileTheDataDirectoryIsBusy() throws {
+        let layout = try makeLayout()
+        try layout.activate(stage(layout, build: "1"))
+        try layout.finish()
+        let staged = try stage(layout, build: "2")
+
+        let otherEngine = try holdDataDirectoryLock(layout)
+        defer { close(otherEngine) }
+
+        XCTAssertThrowsError(try layout.activate(staged) {
+            XCTFail("No backup or marker may be written while the directory is busy")
+        }) { error in
+            XCTAssertEqual(error as? EngineLayoutError, .busy)
+        }
+        XCTAssertEqual(layout.build, "1")
+        XCTAssertFalse(layout.isPending)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: staged.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: layout.backup.path))
+    }
+
+    func testRollbackDoesNotExchangeTheTreesWhileTheDataDirectoryIsBusy() throws {
+        let layout = try makeLayout()
+        try layout.activate(stage(layout, build: "1"))
+        try layout.finish()
+        try layout.activate(stage(layout, build: "2"))
+
+        let otherEngine = try holdDataDirectoryLock(layout)
+        defer { close(otherEngine) }
+
+        XCTAssertThrowsError(try layout.rollback(
+            beforeRollback: { XCTFail("No failed-build receipt may be written while busy") },
+            restoreDatabase: { XCTFail("No backup may replace a database still in use") }
+        )) { error in
+            XCTAssertEqual(error as? EngineLayoutError, .busy)
+        }
+        XCTAssertEqual(layout.build, "2")
+        XCTAssertTrue(layout.isPending)
+        let backupReceipt = layout.backup.appendingPathComponent(".max-version")
+        XCTAssertEqual(try String(contentsOf: backupReceipt, encoding: .utf8), "1")
+    }
+
+    func testInstallerHoldsTheLeaseDuringTheSwapAndReleasesItForTheNextEngine() throws {
+        let layout = try makeLayout()
+        let staged = try stage(layout, build: "2")
+
+        try layout.activate(staged) {
+            // The next maxd would open a new descriptor, not share one.
+            do {
+                let unexpected = try holdDataDirectoryLock(layout)
+                close(unexpected)
+                XCTFail("The lease must be held during activation")
+            } catch {
+                XCTAssertEqual((error as? POSIXError)?.code.rawValue, EWOULDBLOCK)
+            }
+        }
+
+        let nextEngine = try holdDataDirectoryLock(layout)
+        defer { close(nextEngine) }
+        XCTAssertEqual(layout.build, "2")
+    }
+
+    func testInvalidLeasePathIsAnErrorRatherThanBusy() throws {
+        let layout = try makeLayout()
+        let staged = try stage(layout, build: "2")
+        let symlink = layout.root.appendingPathComponent("maxd.lock")
+        try FileManager.default.createSymbolicLink(at: symlink, withDestinationURL: staged)
+        XCTAssertThrowsError(try layout.activate(staged)) { error in
+            XCTAssertEqual((error as? POSIXError)?.code.rawValue, ELOOP)
+        }
+        XCTAssertNil(layout.build)
+    }
+
+    /// The other owner has its own open file description, just like maxd.
+    private func holdDataDirectoryLock(_ layout: EngineInstallLayout) throws -> Int32 {
+        let path = layout.root.appendingPathComponent("maxd.lock").path
+        let descriptor = open(path, O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_RDWR, 0o600)
+        guard descriptor >= 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+            let error = POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            close(descriptor)
+            throw error
+        }
+        return descriptor
+    }
+
     private func makeLayout() throws -> EngineInstallLayout {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

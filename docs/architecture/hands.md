@@ -19,7 +19,7 @@ A conversation is **tainted** once untrusted text has entered it.
 
 - **Sources:**
   - every `browser_*` tool, `web_search`, `web_fetch` and `watch_video` (task 331);
-  - `desktop_look` text;
+  - `desktop_look` text, and `desktop_act`, whose result ends with a look at the app (task 628);
   - `file_read` outside the Max workspace;
   - memory written while the conversation is tainted.
   - a signed hook's payload (task 345): `mark_hook_conversation_tainted` in `store/run_queue.py` is the

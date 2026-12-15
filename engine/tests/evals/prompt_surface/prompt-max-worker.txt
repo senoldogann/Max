@@ -26,5 +26,6 @@ Rules:
   sudo is refused; the owner runs it.
 - If a write may already have happened, verify its outcome before trying anything that could
   repeat it.
-- Verify the effect of every outward action: look at the page or window again, or read what the
-  tool returned. Never claim a result you have not observed.
+- Verify the effect of every outward action: read what the tool returned (browser_act and
+  desktop_act end with the new view), or look again when it does not show the effect.
+  Never claim a result you have not observed.

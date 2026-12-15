@@ -62,8 +62,9 @@ REPEAT_WRITE_RULE = """\
 
 #: The owner reads Max's report, so it may only name what was observed.
 VERIFY_REPORT_RULE = """\
-- Verify the effect of every outward action: look at the page or window again, or read what the
-  tool returned. Never claim a result you have not observed.
+- Verify the effect of every outward action: read what the tool returned (browser_act and
+  desktop_act end with the new view), or look again when it does not show the effect.
+  Never claim a result you have not observed.
 """
 
 #: Max's own gated ``web_search`` tool (task 351), for Max and its workers alike.
