@@ -70,6 +70,13 @@ _SIBLINGS: dict[str, JsonObject] = {
         "title_args": {"site": "", "app": "", "control": "", "goal": "", "file": ""},
     },
     "automation": {"bundle_id": "fixture.app"},
+    # A run's step groups (task 539): one main-agent step.
+    "groups": {"agent": 0},
+    "steps": {
+        **{"call_id": "fixture-call", "agent": 0, "depth": 0, "tool": "web_fetch"},
+        **{"kind": "web_fetch", "outcome": "ok", "reason": None, "counts": {}},
+        **{"target": None, "started_at": "2026-01-01T00:00:00+00:00", "duration_ms": None},
+    },
     "attachments": {
         "id": "fixture-attachment",
         "name": "fixture",
@@ -81,7 +88,7 @@ _SIBLINGS: dict[str, JsonObject] = {
 
 # Nested fields that hold a list of objects: a synthesised value
 # under one creates a one-row list, never a bare object.
-_LIST_PARTS = {"attachments"}
+_LIST_PARTS = {"attachments", "steps"}
 
 
 def _field_parts(field: str) -> list[str]:

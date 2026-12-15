@@ -14,6 +14,7 @@ from uuid import uuid4
 from maxd.diagnostics.current import write_run_end
 from maxd.providers.base import Done, Error
 from maxd.providers.events import event_to_dict
+from maxd.run_summary import write_run_summary
 from maxd.store.attachments import claim_rows, unclaimed_rows
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
@@ -331,6 +332,7 @@ def finish_chat_message(
             ReplyItems(items_json, items_schema, tool_digest),
         )
         insert_terminal_event(db, run.id, data, now)
+        write_run_summary(db, run.id, reply, event.message if isinstance(event, Error) else None)
     # The chat's own end: the one line this run gets, as on every other path,
     # and before the notify, as in try_end_run.
     write_run_end(run.id, event, run.created_at, now)
