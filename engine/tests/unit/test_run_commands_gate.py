@@ -23,6 +23,15 @@ def test_a_tainted_conversation_asks_in_every_mode(mode: ApprovalMode) -> None:
 
 
 @pytest.mark.parametrize("mode", ["ask_risky", "full_auto"])
+def test_a_tainted_conversation_asks_before_a_delete(mode: ApprovalMode) -> None:
+    """A move to the Trash an injected page asked for asks too (task 322 review, L9)."""
+    assert gate_result("delete", "inherit", mode, True) == "ask"
+    assert gate_result("delete", "allow", mode, True) == "ask"
+    assert gate_result("delete", "allow", mode, False) == "allow"
+    assert gate_result("delete", "block", mode, True) == "block"
+
+
+@pytest.mark.parametrize("mode", ["ask_risky", "full_auto"])
 @pytest.mark.parametrize("tainted", [False, True])
 def test_block_and_corruption_still_refuse(mode: ApprovalMode, tainted: bool) -> None:
     assert gate_result("run_commands", "block", mode, tainted) == "block"
@@ -40,7 +49,7 @@ def test_taint_leaves_the_other_categories_to_the_policy(choice: StoredChoice) -
     pass: taint turning a Block into Ask, and an explicit Ask into Allow.
     """
     for category in CATEGORIES:
-        if category == "run_commands":
+        if category in ("run_commands", "delete"):
             continue
         if category == "system_settings" and choice in {"inherit", "allow"}:
             continue
