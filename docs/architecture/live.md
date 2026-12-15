@@ -78,7 +78,7 @@
   **Owner help (task 249):** at a login, CAPTCHA or payment step it may not pass, the agent calls
   `request_owner_help` with that typed kind. The run pauses under the owner-holder state (input tools
   refused) and waits; a `help_requested` run event (the kind only, never page text) and a Time Sensitive
-  push reusing the `APPROVAL_OPEN` category tell the owner, whose tap opens the live view. The owner's
+  push reusing the `APPROVAL_OPEN` category tell the owner, whose tap opens the chat's help card and live view; the card names the kind, and while help waits the controls offer Take control, then Continue. The owner's
   explicit hand-back (Continue) ends the wait as `help_resolved`/`continued` and the stale-view rule
   forces a fresh look; a disconnect does not resolve it, and Stop, Stop all or shutdown end it as
   `stopped`. Nothing the owner types is stored or logged, as with any hold.
