@@ -86,6 +86,11 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # Reminders have no read kind of their own; the list reads the same
     # Mac store the calendar does, so it shares the kind.
     "reminders_list": "calendar_read",
+    # Messages is a Mac app: reading chats or a code reads it, a send acts
+    # in it. No recipient, chat or code ever names a step (task 611).
+    "messages_read": "app_read",
+    "one_time_code": "app_read",
+    "messages_send": "app_act",
     "memory_recall": "memory_search",
     "memory_write": "memory_write",
     "memory_append": "memory_write",

@@ -2615,6 +2615,38 @@
         }
       }
     },
+    "Full Disk Access" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full Disk Access"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tam Disk Erişimi"
+          }
+        }
+      }
+    },
+    "Lets Max read your Messages." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lets Max read your Messages."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in Mesajlar’daki sohbetlerini okumasına izin verir."
+          }
+        }
+      }
+    },
     "Lets Max script this app." : {
       "localizations" : {
         "en" : {
@@ -9392,6 +9424,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tamamlamayı geri al"
+          }
+        }
+      }
+    },
+    "Read" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oku"
           }
         }
       }

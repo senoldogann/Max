@@ -45,11 +45,16 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   The lease is released before starting the replacement engine.
   The installer does not rewrite user data or roll back database migrations, except as described under
   Operations. A symlinked development engine and the existing Login Items approval are never overwritten.
-- **Grants:** Accessibility, Screen Recording, Automation per scripted app. Input Monitoring only if an event tap is
+- **Grants:** Accessibility, Screen Recording, Automation per scripted app, and Full Disk Access to read
+  Messages (task 611). Input Monitoring only if an event tap is
   added. Onboarding in Max.app reads grant status from a maxd endpoint, because maxd (through MaxAgent) is the
   process that holds them. Mac Settings → Permissions reads the device-authenticated `GET /v1/permissions`
   endpoint and links to the matching System Settings pane. Refresh uses preflight checks only, without prompts.
-  No Apple Events targets are scripted today, so the Automation report is empty. Mac Settings → Claude reads
+  Messages is the one scripted Apple Events target (to send an iMessage): its Automation row is read with
+  `AEDeterminePermissionToAutomateTarget` without asking, and left out while Messages is not running, because
+  macOS cannot answer for a closed app. `full_disk_access` is probed by opening `chat.db` (or the TCC database
+  when Messages was never set up) read-only; macOS never prompts for it. Settings → Permissions on both the
+  Mac and the iPhone shows a Full Disk Access row; the iPhone still leaves the Automation rows out. Mac Settings → Claude reads
   and saves the Claude model and effort through the Mac listener's `GET /v1/settings` and `PUT /v1/settings/claude`; a save stops
   maxd so it starts again with the values, and the pane says so.
 - **Development loop:** restart with `launchctl kickstart -k`, never `uv run maxd` from a terminal, which would
