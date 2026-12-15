@@ -82,3 +82,22 @@ def bring_forward_needed(front: str | None, target: str, max_bundles: Sequence[s
     because pid-targeted input reaches a background app (task 138).
     """
     return (front is None or front.casefold() != target.casefold()) and _is_max(front, max_bundles)
+
+
+def choose_input_path(
+    cua_available: bool, owner_away: bool, cua_reason: str | None = None
+) -> tuple[str, str]:
+    """Which path an event step takes, and why (task 609).
+
+    cua-driver in the background whenever it is available, whatever the
+    owner's presence: it takes neither pointer nor focus. Without it,
+    the owner's real pointer and keyboard only while the owner is away;
+    otherwise pid-targeted events, as before. The reason carries why
+    cua-driver is not used, so the batch result can say so.
+    """
+    if cua_available:
+        return "cua", "background, owner keeps pointer and focus"
+    why = f"no cua-driver: {cua_reason}" if cua_reason else "no cua-driver"
+    if owner_away:
+        return "real", f"owner away, {why}"
+    return "pid", f"owner present, {why}"

@@ -56,7 +56,7 @@ lines = [
     "",
     "## Matrix",
     "",
-    "| iPhone feature | Mac counterpart | design.md macOS | Gap |",
+    "| iPhone feature | Mac counterpart | design/macos.md | Gap |",
     "| --- | --- | --- | --- |",
 ]
 for feature in features:
@@ -120,7 +120,7 @@ check_status "a row without a gap fails" "$status" 1
 check_text "the row without a gap is named" "$out" "no gap line"
 
 # A wrong header.
-sed 's#| iPhone feature | Mac counterpart | design.md macOS | Gap |#| Feature | Mac | Design | TODO |#' \
+sed 's#| iPhone feature | Mac counterpart | design/macos.md | Gap |#| Feature | Mac | Design | TODO |#' \
   "$matrix" >"$work/header.md"
 set +e
 out=$(run_check "$work/header.md")
@@ -128,7 +128,7 @@ status=$?
 set -e
 check_status "a wrong header fails" "$status" 1
 check_text "the expected header is printed" "$out" \
-  "the Matrix table's header is not: iPhone feature | Mac counterpart | design.md macOS | Gap"
+  "the Matrix table's header is not: iPhone feature | Mac counterpart | design/macos.md | Gap"
 
 set +e
 python3 "$checker" "$matrix" >"$work/usage.out" 2>&1
