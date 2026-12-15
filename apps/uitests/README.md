@@ -532,3 +532,56 @@ and assistant bubbles plus the instrumented typing, browser and approval rows.
 The approval phase measures a specific older row before and after the test engine
 resolves the approval; a lost anchor is recorded rather than scrolled back into view.
 These are baseline observations, not latency or scroll-improvement thresholds.
+
+## Reply timing baseline (Task 600, opt-in)
+
+Use a disposable Mac runner and a fixed iPhone simulator; do **not** run this
+measurement on a personal Mac or a production Max instance. On the baseline
+checkout, regenerate the Xcode project as usual and run in separate Mac and
+iPhone jobs, or one after the other:
+
+```sh
+MAX_E2E_REPLY_TIMING=1 apps/scripts/run-ui-tests.sh mac
+MAX_UI_TEST_SIMULATOR=<fixed-iPhone-simulator-UDID> MAX_E2E_REPLY_TIMING=1 \
+  apps/scripts/run-ui-tests.sh ios
+```
+
+This builds both test bundles from the existing product, runs only the baseline
+phases, then keeps the JSON attachments under
+`UI_TEST_ARTIFACTS_DIR/reply-timing-measurements` (or
+`MAX_REPLY_TIMING_OUTPUT_DIR`). It prints the same JSON as `REPLY_TIMING`
+lines in the job log. Use a fresh artifact directory for each run. Each platform
+writes 24 samples: short reply, approval Allow, simulated browser work, and
+untouched long-reply control; three repetitions each while following the bottom
+and while reading an older row. The seeded history consumes no scripted turns:
+each measured conversation has the same 12 seeded message pairs, with
+identifiers differing only to distinguish those fixture rows. The simulated
+browser case includes a two-second scripted hold, does not navigate a real
+page, and does not establish that the real live preview works.
+
+Keep Reduce Motion off, standard type size, and Mac window geometry fixed for
+the normal run. The captures use the existing Turkish UI harness and report
+the actual viewport/window size and Reduce Motion setting. Use the same
+destination/geometry/type size for variants. For the one control sample per
+platform, turn on Reduce Motion on the disposable runner, choose a new output
+directory, and add `MAX_REPLY_TIMING_REDUCE_MOTION_CONTROL=1`. That mode
+expects Reduce Motion to actually be on and runs only the long-reply control.
+`MAX_REPLY_TIMING_CASE=short|approval|browser|long` selects one case for a
+follow-up run without rebuilding any product behavior.
+
+Timestamps are monotonic milliseconds relative to invoking Send. The terminal
+engine poll measures when the reply is observable in the test store; XCTest
+appearance measures accessibility-tree materialization, not a CoreAnimation
+frame. Viewport visibility is separate. Unobserved timestamps are absent, not
+zero. Report the maximum interval between UI samples because the runner can
+coalesce fast changes. Each tick reads one accessibility snapshot so a live
+message or approval insertion cannot invalidate an indexed element between
+its label and frame reads. Report unavailable snapshot/viewport ticks and
+empty transcript ticks separately; neither proves a reading anchor moved.
+Compare baselines only when their sampling method matches. The fixtures have no separate textual acknowledgment;
+report it as absent, and count the browser status and approval separately.
+Anchor shift is the older fixture row's change in screen points; disappearance
+is a separate result, not a zero shift. A deliberate jump to finish an approval
+or inspect censored offscreen content is recorded as such and is not an
+involuntary scroll. Approval click time is separate from the card's appearance.
+No speed threshold or product behavior is changed by the measurement.

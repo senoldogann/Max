@@ -21,7 +21,7 @@ from typing import NamedTuple
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.vault import VaultTools
 from maxd.browser.driver import parse_snapshot_refs
@@ -265,7 +265,9 @@ async def setup_vault_tools(
     if run_context is None:
         conversation = ConversationStore(database_path).create_conversation(None)
         run = runs.create_run(conversation.id)
-        run_context = RunContext(run.id, "full_auto", None, conversation.id)
+        run_context = RunContext(
+            run.id, "full_auto", None, conversation.id, ConversationTaint(False)
+        )
     tools = VaultTools(store, browser, runs, gate)
     return tools, browser, runs, run_context, entry, lookalike
 
