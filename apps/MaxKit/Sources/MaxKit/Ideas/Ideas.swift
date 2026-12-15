@@ -175,5 +175,4 @@ public func ideaIcon(_ kind: IdeaKind) -> MaxIcon {
     case .schedule: return .clockThree
     case .unknown: return .more
     }
-    }
 }
