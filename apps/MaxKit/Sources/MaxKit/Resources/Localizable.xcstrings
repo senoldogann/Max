@@ -11845,7 +11845,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mail'de aç"
+            "value" : "Mail’de aç"
           }
         }
       }
@@ -11877,7 +11877,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mail'de taslak"
+            "value" : "Mail’de taslak"
           }
         }
       }
@@ -11893,7 +11893,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mail'de yanıt"
+            "value" : "Mail’de yanıt"
           }
         }
       }
