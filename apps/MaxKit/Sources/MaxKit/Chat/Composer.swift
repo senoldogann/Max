@@ -23,7 +23,9 @@ public enum ComposerSendRule {
 ///
 /// The round controls draw at 36 pt inside a 44 pt touch target, so one line is 48 pt
 /// tall with 2 pt around the targets. It carries the chrome circles' hairline and shadow,
-/// so its edge shows on the light background too.
+/// so its edge shows on the light background too. On the Mac it is the floating
+/// 64 pt pill of `docs/mac-design.md` instead: the same `surface` and hairline, the
+/// softer pill shadow, and the chat text at `macChatBody`.
 ///
 /// While the drawer covers the composer, the field leaves the accessibility tree
 /// and gives up the keyboard, so VoiceOver stays in the drawer (task 301).
@@ -33,8 +35,40 @@ public struct Composer: View {
     private static let controlSize: CGFloat = 36
 
     /// The composer's height while the draft is one line: a touch target with 2 pt above
-    /// and below it.
-    private static let oneLineHeight: CGFloat = MaxTheme.Spacing.minTouchTarget + 4
+    /// and below it, or the Mac pill's 64 pt token.
+    private static var oneLineHeight: CGFloat {
+        #if os(macOS)
+            MaxTheme.Spacing.composerHeight
+        #else
+            MaxTheme.Spacing.minTouchTarget + 4
+        #endif
+    }
+
+    /// The room above and below the controls: what centers the 44 pt touch
+    /// target in the one-line height.
+    private static var verticalPadding: CGFloat {
+        (oneLineHeight - MaxTheme.Spacing.minTouchTarget) / 2
+    }
+
+    /// The room after the trailing controls: 2 pt on iOS, and on the Mac
+    /// the same inset the pill's height leaves above them, so the round
+    /// send and mic sit concentrically in the pill's end.
+    private static var trailingPadding: CGFloat {
+        #if os(macOS)
+            verticalPadding
+        #else
+            2
+        #endif
+    }
+
+    /// The field's text style: `macChatBody` on the Mac, `body` on iOS.
+    private static var fieldTextStyle: MaxTheme.TextStyle {
+        #if os(macOS)
+            .macChatBody
+        #else
+            .body
+        #endif
+    }
 
     /// The surface's corners: half the one-line height, so one line draws as a capsule.
     /// They stay this size as the draft grows. A capsule's corners grow with its height,
@@ -45,6 +79,32 @@ public struct Composer: View {
     /// is as tall as a touch target, so the first line keeps its place as lines are added
     /// and a long draft never touches the surface's top or bottom edge.
     private static let fieldVerticalPadding: CGFloat = 11
+
+    /// The surface shadow: the chrome circles' on iOS, the floating
+    /// pills' softer one on the Mac.
+    private static var shadowOpacity: Double {
+        #if os(macOS)
+            MaxTheme.Shadow.pillOpacity
+        #else
+            MaxTheme.Shadow.circleOpacity
+        #endif
+    }
+
+    private static var shadowRadius: CGFloat {
+        #if os(macOS)
+            MaxTheme.Shadow.pillRadius
+        #else
+            MaxTheme.Shadow.circleRadius
+        #endif
+    }
+
+    private static var shadowY: CGFloat {
+        #if os(macOS)
+            MaxTheme.Shadow.pillY
+        #else
+            MaxTheme.Shadow.circleY
+        #endif
+    }
 
     /// The appearance store, when an app root injected one; previews and
     /// components without it draw the default look.
@@ -110,12 +170,15 @@ public struct Composer: View {
             trailingControls
         }
         .padding(.leading, MaxTheme.Spacing.screenMargin)
-        .padding(.trailing, 2)
-        .padding(.vertical, 2)
+        .padding(.trailing, Self.trailingPadding)
+        .padding(.vertical, Self.verticalPadding)
         .frame(minHeight: Self.oneLineHeight)
         .maxRaisedSurface(
             RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous),
-            fill: .surface, border: .separator
+            fill: .surface, border: .separator,
+            shadowOpacity: Self.shadowOpacity,
+            shadowRadius: Self.shadowRadius,
+            shadowY: Self.shadowY
         )
         .onAppear { takeFocusIfRequested() }
         .onChange(of: focusRequested) { takeFocusIfRequested() }
@@ -164,7 +227,7 @@ public struct Composer: View {
 
     private var field: some View {
         TextField(localized("Message"), text: $text,
-            prompt: MaxTheme.text(placeholder, style: .body, color: .textTertiary),
+            prompt: MaxTheme.text(placeholder, style: Self.fieldTextStyle, color: .textTertiary),
             axis: .vertical
         )
             .textFieldStyle(.plain)
@@ -174,8 +237,8 @@ public struct Composer: View {
             // from cannot wrap into five lines and push the composer below
             // the window (task 570, PR #432). A draft still grows to five.
             .lineLimit(text.isEmpty ? 1...1 : 1...5)
-            .font(MaxTheme.TextStyle.body.font)
-            .foregroundStyle(MaxTheme.TextStyle.body.colorToken.color)
+            .font(Self.fieldTextStyle.font)
+            .foregroundStyle(Self.fieldTextStyle.colorToken.color)
             .onSubmit { send() }
             // A covered field is disabled as well as hidden: SwiftUI resigns
             // the keyboard of a disabled field, and a field that is only

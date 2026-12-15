@@ -3057,6 +3057,22 @@
         }
       }
     },
+    "Message actions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message actions"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesaj eylemleri"
+          }
+        }
+      }
+    },
     "Mondays" : {
       "localizations" : {
         "en" : {

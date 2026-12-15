@@ -1,8 +1,8 @@
 # Max Mac redesign
 
 The Mac app's look is below the bar. This note is the redesign plan for the desktop app, screen by
-screen, against the owner's reference assistant app on the desktop. Step 1 (tokens and frame)
-is built; the later steps land one task at a time in the order below.
+screen, against the owner's reference assistant app on the desktop. Steps 1 (tokens and frame)
+and 2 (chat dress) are built; the later steps land one task at a time in the order below.
 
 The reference was supplied as screenshots that contain personal data, and this repo is public, so
 the screenshots are described in words and never committed. Max keeps its own avatar, name and
