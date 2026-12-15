@@ -3421,6 +3421,16 @@
         }
       }
     },
+    "The buttons unlock in a moment, so a stray click cannot answer." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düğmeler birazdan etkinleşecek; böylece yanlışlıkla bir tıklama yanıt veremez."
+          }
+        }
+      }
+    },
     "The last engine update failed. Select Try again when you are ready." : {
       "localizations" : {
         "en" : {
@@ -3549,6 +3559,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hedeflerine göre Max’in senin için yapabilecekleri."
+          }
+        }
+      }
+    },
+    "This code has expired." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kodun süresi doldu."
           }
         }
       }
