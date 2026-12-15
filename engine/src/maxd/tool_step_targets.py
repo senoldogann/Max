@@ -80,6 +80,7 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # A vault fill types into a field on the page as browser_act does; its
     # target stays None, so neither the entry nor the field names a step.
     "fill_secret": "page_act",
+    "find_help": None,
     # Kiwi.com's flight search is a public web read; the step names the
     # endpoint's host, never the route, the dates or the party (task 616).
     "flight_search": "web_search",
@@ -106,7 +107,6 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # no step, like the activity feed reads them as a reply. The secret
     # card is one of those cards, and its label, reason and site never
     # enter a step.
-    "find_help": None,
     "present_items": None,
     "present_page": None,
     # Reminders have no read kind of their own; the list reads the same
