@@ -172,7 +172,7 @@ struct ScheduleHighTokenLabel: View {
                 .frame(width: 14, height: 14)
                 .foregroundStyle(MaxTheme.ColorToken.destructive.color)
                 .accessibilityHidden(true)
-            MaxTheme.text(localized("High-token task"), style: .caption)
+            MaxTheme.text(localized("High-token task", table: "Schedules"), style: .caption)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(accessibilityIdentifier)

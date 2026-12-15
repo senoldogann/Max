@@ -173,7 +173,8 @@ struct ScheduleEditorSheet: View {
                 ScheduleHighTokenLabel(accessibilityIdentifier: "schedule.editor.highToken")
                 MaxTheme.text(
                     localized(
-                        "It runs more often than once an hour, so it can use a lot of tokens."
+                        "It runs more often than once an hour, so it can use a lot of tokens.",
+                        table: "Schedules"
                     ),
                     style: .caption
                 )
