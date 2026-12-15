@@ -48,10 +48,10 @@
   upfront — which is what Max's invocation did, so all 22 definitions rode in every prompt. A run
   with Max's tools now names `ToolSearch` in `--tools`/`--allowedTools` and pins
   `ENABLE_TOOL_SEARCH=true` in the child environment; the core tools (the `browser_*` and
-  `memory_*` tools, `ask_owner`, `present_items`, `desktop_look`) carry
-  `_meta: {"anthropic/alwaysLoad": true}` in `tools/list` and load upfront, and the other nine
-  (`desktop_act`, the goal and schedule tools, `calendar_events`, `reminders_list`, `web_fetch`)
-  stay deferred. Handlers do not change,
+  `memory_*` tools, `ask_owner`, `present_items`, `desktop_look`, and since task 628 `desktop_act`,
+  whose deferral cost every desktop run a `ToolSearch` turn) carry
+  `_meta: {"anthropic/alwaysLoad": true}` in `tools/list` and load upfront, and the others
+  (the goal and schedule tools, `calendar_events`, `reminders_list`, `web_fetch`) stay deferred. Handlers do not change,
   so a deferred tool is callable exactly as before once its schema is loaded, and the base prompt
   tells the model to load a name-only tool's definition before its first call and never guess
   parameters. A `ToolSearch` call is an internal lookup: the stream parser drops it, so it is not
