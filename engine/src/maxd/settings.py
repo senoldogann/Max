@@ -404,6 +404,11 @@ class Settings:
         return self.data_dir / "attachments"
 
     @property
+    def media_dir(self) -> Path:
+        """Fetched card pictures, one random-named file per row (docs/rich-replies.md)."""
+        return self.data_dir / "artifacts" / "media"
+
+    @property
     def runs_dir(self) -> Path:
         """Each run's own files, such as its browser downloads and screenshots."""
         return self.data_dir / "runs"

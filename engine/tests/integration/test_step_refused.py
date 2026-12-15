@@ -199,7 +199,7 @@ def test_blocked_step_records_one_event_over_real_local_mcp(tmp_path: Path) -> N
                         mcp_http_client(harness.fixture.token_for(run)) as authorized,
                         streamable_http_client(
                             f"http://127.0.0.1:{port}{MCP_PATH}", http_client=authorized
-                        ) as (read, write, _),
+                        ) as (read, write),
                         ClientSession(read, write) as session,
                     ):
                         await session.initialize()
@@ -217,7 +217,7 @@ def test_blocked_step_records_one_event_over_real_local_mcp(tmp_path: Path) -> N
                                 ]
                             },
                         )
-            assert result.isError and "Blocked by permissions: memory" in _text(result)
+            assert result.is_error and "Blocked by permissions: memory" in _text(result)
             [event] = harness.refused_events(run)
             assert event["type"] == "step_refused"
             assert event["tool"] == "memory_edit"

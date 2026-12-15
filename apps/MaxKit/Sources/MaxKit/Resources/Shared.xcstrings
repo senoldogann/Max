@@ -233,6 +233,22 @@
         }
       }
     },
+    "Close full screen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close full screen"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tam ekranı kapat"
+          }
+        }
+      }
+    },
     "Couldn’t load Soul and Memory" : {
       "localizations" : {
         "en" : {
@@ -655,6 +671,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Beceriler"
+          }
+        }
+      }
+    },
+    "Soul and Memory" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soul and Memory"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruh ve Hafıza"
           }
         }
       }

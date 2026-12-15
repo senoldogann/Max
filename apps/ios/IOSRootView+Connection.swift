@@ -17,10 +17,9 @@ extension IOSRootView {
     /// poll. An engine on another API version is unavailable the same way;
     /// the chat applies nothing from it, as on the Mac.
     func connectAndStart() async {
-        chatSession?.setForegroundActive(scenePhase == .active)
         guard let session = chatSession, case .connected(let client, _) = connection else { return }
         let captured = try? PairedDeviceStore.load()
-        let outcome = await session.start()
+        let outcome = await chatSceneForeground.start(session)
         guard chatSession === session, connection.client === client, !isLeavingPairing else { return }
         // A start a newer selection superseded routes only its update
         // gate: its failure belongs to a check the owner already moved
@@ -126,6 +125,7 @@ extension IOSRootView {
     func leavePairing() async {
         guard !isLeavingPairing else { return }
         isLeavingPairing = true
+        chatSceneForeground.detach()
         await chatSession?.shutDown()
         onUnpaired()
     }
@@ -330,6 +330,7 @@ extension IOSRootView {
         reason: String, transition: ConnectionAttemptTransition?
     ) {
         chatSession?.stopWatching()
+        chatSceneForeground.detach()
         chatSession = nil
         sideChatList = nil
         goalsSession = nil

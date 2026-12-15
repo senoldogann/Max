@@ -17,7 +17,7 @@ from maxd.report_cli import run
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from maxd.store.db import connect, initialize_database
-from maxd.store.migrations import MIGRATIONS
+from maxd.store.migrations import MIGRATIONS, known_count
 from maxd.store.reports import ReportCapacity, ReportRateLimited, ReportStore
 
 
@@ -150,7 +150,7 @@ def test_reports_migrate_from_v8_without_touching_existing_titles(tmp_path: Path
     initialize_database(path)
     initialize_database(path)
     with closing(connect(path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (len(MIGRATIONS),)
+        assert db.execute("PRAGMA user_version").fetchone() == (known_count(),)
         assert db.execute("SELECT id FROM problem_reports").fetchall() == []
         assert db.execute("SELECT title, title_kind FROM conversations").fetchall() == [
             ("Generate ideas", "ideas")

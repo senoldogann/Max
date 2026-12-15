@@ -8,4 +8,4 @@ Part of [Max architecture: agent and approvals](../agent.md).
   track over an automatic one; any other address through its `<track kind="captions|subtitles">` files, or as
   a WebVTT file itself. A video with no captions answers that it has none: nothing is guessed from the title,
   and the video or its sound is never downloaded. Its result is untrusted text, so it is a taint source
-  (`maxd.agent.taint_sources`, the hook taint will read; taint itself is not on main yet).
+  (`maxd.agent.taint.TOOL_TRUST`); a drawing from `generate_image` is the run's own and does not taint.
