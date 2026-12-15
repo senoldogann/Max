@@ -8,7 +8,7 @@ from pathlib import Path
 from maxd.ideas.delivery import local_now, utc_stamp
 from maxd.store.db import connect_existing
 
-DEFAULT_DAILY_IDEA_NOTIFICATIONS = False
+DEFAULT_DAILY_IDEA_NOTIFICATIONS = True
 
 
 @dataclass(frozen=True, slots=True)

@@ -375,6 +375,10 @@ struct IOSRootView: View {
         case .schedules:
             isSettingsPresented = false
             profileSheetSegment = .schedules
+        case .ideas:
+            isSettingsPresented = false
+            profileSheetSegment = nil
+            handleDeepLink(.show(.ideas))
         case .soulAndMemory(let file):
             isSettingsPresented = false
             profileSoulFile = file

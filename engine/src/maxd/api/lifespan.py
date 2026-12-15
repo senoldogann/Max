@@ -13,6 +13,7 @@ from maxd.agent.local_time import system_zone
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import RunLauncher
+from maxd.approvals.broker import ApprovalBroker
 from maxd.attachments.limits import SWEEP_INTERVAL_SECONDS
 from maxd.attachments.sweep import sweep_forever
 from maxd.browser.service import BrowserService
@@ -64,6 +65,7 @@ def engine_lifespan(
     desktop: DesktopLiveHub,
     teach: TeachService,
     attachments: AttachmentStore,
+    approvals: ApprovalBroker,
     background: tuple[BackgroundLoop, ...] = (),
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
     @asynccontextmanager
@@ -82,6 +84,7 @@ def engine_lifespan(
             nightly = NightlyHealth(runs.settings, runs.erase_gate, system_zone)
 
             async def check_builtin(now: datetime) -> None:
+                ideas.tick_push()
                 await asyncio.gather(ideas.daily(now), nightly.check(now))
 
             scheduler = Scheduler(
@@ -92,6 +95,15 @@ def engine_lifespan(
                 check_builtin,
                 FAILURE_BACKOFF_SECONDS,
             )
+            if approvals.notify is not None:
+
+                def can_send() -> bool:
+                    return not runs.stopping() and not scheduler.hold_paused()
+
+                ideas.daily_push = approvals.notify.daily_ideas(
+                    ideas.store, runs.settings.database_path, clock.now, ideas.zone, can_send
+                )
+            stack.push_async_callback(ideas.stop_push)
             sweeper = asyncio.create_task(
                 sweep_forever(attachments, SWEEP_INTERVAL_SECONDS), name="attachment-sweep"
             )

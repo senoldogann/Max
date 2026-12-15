@@ -28,6 +28,8 @@ Part of [Max design language](../design.md).
   app icon tile, the localized question, the site or app it touched, and a status dot with
   "status · time"; it decides nothing, and the waiting approvals stay in the profile segment (the
   inspector on the Mac).
+  Notifications has one Daily Ideas switch shared by the Mac and iPhone. The row appears only when the engine
+  supports it. The switch reflects the engine’s saved setting and does not change approvals or scheduled notifications.
   Dictation lists the languages this iPhone's Speech models dictate in, each named in its own language, with an
   accent check on the current one, and a footer saying the speech becomes text on the device. The list is the
   device's own, so it is longer than the Mac's two-language picker; the choice is stored per device.

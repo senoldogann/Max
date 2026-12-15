@@ -346,6 +346,7 @@ def _build_surfaces(
             parts.desktop,
             parts.teach,
             parts.attachments,
+            parts.approval_broker,
             background_loops(settings, mcp, parts.launcher),
         ),
     )

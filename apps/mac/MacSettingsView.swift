@@ -142,6 +142,11 @@ struct MacSettingsView: View {
             }
         case .appearance:
             AppearanceSettingsScreen()
+        case .notifications:
+            connected { client, token in
+                NotificationSettingsScreen(client: client)
+                    .id(token)
+            }
         case .privacy:
             connected { client, token in
                 PrivacyScreen(
@@ -281,6 +286,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     case devices
     case permissions
     case approvals
+    case notifications
     case appearance
     case privacy
     case claude
@@ -307,7 +313,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     /// The iOS Settings row this section mirrors, when it has one.
     var catalogItem: SettingsItem? {
         switch self {
-        case .devices, .permissions, .approvals, .appearance, .dictation, .about, .privacy:
+        case .devices, .permissions, .approvals, .notifications, .appearance, .dictation, .about, .privacy:
             SettingsCatalog.rows.first { $0.id == rawValue.capitalized }
         case .skills:
             SettingsCatalog.skillsItem
@@ -331,7 +337,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return String(localized: "Reports")
         case .setup:
             return String(localized: "Setup")
-        case .devices, .permissions, .approvals, .appearance, .dictation, .skills, .about, .privacy:
+        case .devices, .permissions, .approvals, .notifications, .appearance, .dictation, .skills, .about, .privacy:
             return rawValue.capitalized
         }
     }
@@ -349,7 +355,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return .zap
         case .reports:
             return .reportProblem
-        case .setup, .devices, .permissions, .approvals, .appearance, .dictation, .skills, .about, .privacy:
+        case .setup, .devices, .permissions, .approvals, .notifications, .appearance, .dictation, .skills, .about, .privacy:
             return .listChecks
         }
     }

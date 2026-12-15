@@ -104,6 +104,8 @@ struct SettingsSheet: View {
                     PermissionsSettingsView(
                         connection: connection, unavailableButton: unavailableButton
                     )
+                case "Notifications":
+                    notificationsDestination
                 case "Approvals":
                     ApprovalsSettingsView(
                         connection: connection, unavailableButton: unavailableButton
@@ -158,6 +160,30 @@ struct SettingsSheet: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
         .settingsHeader(
             title: SettingsCatalog.skillsItem.title,
+            buttonIcon: .back,
+            buttonLabel: String(localized: "Back"),
+            buttonEdge: .leading
+        )
+    }
+
+    @ViewBuilder
+    private var notificationsDestination: some View {
+        Group {
+            if case .connected(let client, let token) = connection {
+                NotificationSettingsScreen(client: client)
+                    .id(token)
+            } else {
+                IOSUnavailableView(
+                    title: nil,
+                    reason: String(localized: "Max isn’t available"),
+                    button: unavailableButton
+                )
+            }
+        }
+        .background { MaxTheme.ColorToken.groupedBackground.color.ignoresSafeArea() }
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .settingsHeader(
+            title: SettingsCatalog.notificationsItem.title,
             buttonIcon: .back,
             buttonLabel: String(localized: "Back"),
             buttonEdge: .leading
