@@ -1,76 +1,43 @@
-"""The one registry of where untrusted text enters a conversation.
+"""Which tools bring untrusted text into a conversation: the hook for taint (task 319).
 
-``TAINT_SOURCES`` names every tool whose result carries words Max and
-the owner did not write: a page, an app's screen, a calendar invite, a
-mail, or an earlier chat that may hold them. Conversation taint (task
-319) marks the conversation for exactly these names before the model
-reads the result; until it lands, the registry is the contract, and a
-test fails when a served tool is in neither set below.
-
-``OWN_TEXT_TOOLS`` are the tools whose result is the engine's own words
-or the owner's: a status line, the owner's answer, a stored goal.
-
-``UNTRUSTED_ITEM_TYPES`` are the message items the engine posts by
-itself whose card fields hold a stranger's words (a reply's sender and
-subject). Their message text is fixed words; only the card shows the
-stranger's words, and a card never reaches the model.
+Conversation taint is not on main yet. When it lands, it marks the
+conversation by wrapping the tool registry's handlers
+(``ToolRegistry.wrapped``, the seam the Go run already honours) and asks
+:func:`taints_conversation` which calls mark it. The list follows
+``docs/architecture/hands.md`` ("Taint", Sources): every ``browser_*`` tool,
+the CLI's ``web_search``, ``web_fetch``, ``desktop_look`` and
+``desktop_search``, ``desktop_act``, whose result ends with the same fenced
+look at the app
+(task 628: the prompt now acts on it without another ``desktop_look``),
+plus ``watch_video`` (task 331), whose captions are a video owner's words,
+and ``mail_search`` and ``mail_read`` (task 612), whose results are other
+people's mail.
+``file_read`` outside the workspace and memory written under taint join
+when those tools exist.
 """
 
-#: Tools whose result holds outside words (hands.md, "Sources").
-TAINT_SOURCES: frozenset[str] = frozenset(
+#: The tools, by name, whose results are untrusted text.
+TAINT_SOURCE_TOOLS: frozenset[str] = frozenset(
     {
-        "browser_act",
-        "browser_action_run",
-        "browser_action_save",
-        "browser_check",
-        "browser_console",
-        "browser_extension_list",
-        "browser_extension_load",
-        "browser_extension_remove",
-        "browser_extract",
-        "browser_find",
-        "browser_look",
-        "browser_navigate",
-        "browser_network",
-        "browser_screenshot",
-        "browser_upload",
-        "web_fetch",
-        # The provider's own search; served by the CLI, not by Max.
         "web_search",
+        "web_fetch",
+        "watch_video",
         "desktop_look",
+        "desktop_search",
         "desktop_act",
-        "calendar_events",
-        "reminders_list",
-        "memory_recall",
         "mail_search",
         "mail_read",
     }
 )
 
-#: Tools whose result is the engine's or the owner's own words.
-OWN_TEXT_TOOLS: frozenset[str] = frozenset(
-    {
-        "ask_owner",
-        "fill_secret",
-        "goal_create",
-        "goal_list",
-        "goal_update_progress",
-        "mail_draft",
-        "memory_append",
-        "memory_write",
-        "present_items",
-        "present_page",
-        "request_secret",
-        "schedule_create",
-        "schedule_list",
-        "vault_list",
-    }
-)
 
-#: Engine-posted item types whose card fields hold a stranger's words.
+def taints_conversation(tool: str) -> bool:
+    """Whether a call of ``tool`` puts untrusted text into the conversation."""
+    return tool.startswith("browser_") or tool in TAINT_SOURCE_TOOLS
+
+
+#: Engine-posted item types whose card fields hold a stranger's words: the
+#: Mail sweep's reply notice (task 612). Its message text is fixed words;
+#: only the card shows the reply's sender and subject, and a card never
+#: reaches the model.
 UNTRUSTED_ITEM_TYPES: frozenset[str] = frozenset({"mail_reply"})
-
-
-def is_taint_source(tool: str) -> bool:
-    """Whether ``tool``'s result brings untrusted text into the conversation."""
-    return tool in TAINT_SOURCES

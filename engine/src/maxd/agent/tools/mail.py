@@ -5,11 +5,12 @@ draft goes into the owner's own Drafts and stops there; no tool, script
 or argument here can send, so sending stays the owner's, from Mail. All
 three are Mac control in the permission policy: a Block refuses them,
 and until conversation taint (task 319) lands every other choice asks,
-in every mode (``gate_categories.MAIL_TOOLS``). Mail's words never reach
+in every mode (``maxd.agent.taint.asks_until_taint``). Mail's words never reach
 a log or a history digest.
 
-``mail_search`` and ``mail_read`` are taint sources in the one registry,
-``maxd.agent.taint_sources``.
+``mail_search`` and ``mail_read`` are taint sources: they are listed in
+``maxd.agent.taint_sources`` and report each read through
+``maxd.agent.taint.note_untrusted_read``.
 """
 
 import asyncio
@@ -24,6 +25,7 @@ from typing import Literal, Protocol, Self
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from maxd.agent.run_context import RunContext
+from maxd.agent.taint import note_untrusted_read
 from maxd.agent.tools.gate import Gate, ToolTarget, refusal_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.mail.adapter import AppleMail
@@ -207,6 +209,7 @@ class MailTools:
         found = await _off_loop(lambda: self._mail.search(args.mailbox, query, since, SEARCH_LIMIT))
         if isinstance(found, ToolResult):
             return found
+        note_untrusted_read(run, "mail_search")
         return ToolResult(_fenced(format_search(found, _zone_of(now))), False)
 
     async def read(self, run: RunContext, arguments: JsonObject) -> ToolResult:
@@ -224,6 +227,7 @@ class MailTools:
             return found
         if found is None:
             return ToolResult("Mail no longer has that message. Search again.", True)
+        note_untrusted_read(run, "mail_read")
         return ToolResult(_fenced(format_message(found, _zone_of(_now()))), False)
 
     async def draft(self, run: RunContext, arguments: JsonObject) -> ToolResult:

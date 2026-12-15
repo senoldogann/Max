@@ -9,9 +9,16 @@ import re
 from collections.abc import Sequence
 from pathlib import Path
 
+from maxd.agent.prompt_claude import SUB_AGENT_DESCRIPTION, SUB_AGENT_PROMPT, SUB_AGENT_TYPE
 from maxd.model_choice import ModelChoice, choice_arguments
 from maxd.providers.base import ChatMessage
-from maxd.providers.claude_cli.names import MCP_TOKEN_ENV, MCP_WAIT_MS, TOOL_SEARCH_TOOL
+from maxd.providers.claude_cli.names import (
+    DISALLOWED_BUILT_INS,
+    MCP_TOKEN_ENV,
+    MCP_WAIT_MS,
+    SUBAGENT_TOOL,
+    TOOL_SEARCH_TOOL,
+)
 
 #: The oldest CLI Max trusts: 2.1.7 is where MCP tool search became the default, which is
 #: what keeps the rarely used definitions deferred (task 343); an older CLI would load all
@@ -40,31 +47,99 @@ def format_cli_version(version: tuple[int, int, int]) -> str:
     return ".".join(str(part) for part in version)
 
 
+#: The CLI's own sub-agent types (2.1.347), all denied: each runs on a coding-assistant
+#: prompt with none of Max's safety rules. ``fork`` would inherit Max's context, but it
+#: is denied too, so ``max-worker`` stays the one type. Leaving out ``subagent_type``
+#: means ``general-purpose``, so that is denied as well.
+CLI_SUB_AGENT_TYPES = (
+    "general-purpose",
+    "Explore",
+    "Plan",
+    "claude",
+    "claude-code-guide",
+    "fork",
+    "statusline-setup",
+)
+#: ``isolation: "remote"`` would launch the worker in Anthropic's cloud, outside Max's
+#: process, its tools and its gate. CLI 2.1.347 matches the parameter in a deny rule:
+#: checked against a mock API, the call was refused with "Permission to use Agent with
+#: isolation:remote has been denied." (found in review 529 r2).
+REMOTE_ISOLATION_RULE = f"{SUBAGENT_TOOL}(isolation:remote)"
+
+
+def sub_agent_definition() -> str:
+    """The ``--agents`` JSON that makes ``max-worker`` the one sub-agent type a run defines.
+
+    It carries Max's safety rules as its prompt (a CLI sub-agent never sees Max's own
+    prompt) and no ``Agent`` tool, so a worker cannot start a worker (found in review
+    529 r2).
+    """
+    definition = {
+        SUB_AGENT_TYPE: {
+            "description": SUB_AGENT_DESCRIPTION,
+            "prompt": SUB_AGENT_PROMPT,
+            "disallowedTools": [SUBAGENT_TOOL],
+        }
+    }
+    return json.dumps(definition)
+
+
+def sub_agent_denials() -> list[str]:
+    """The ``--disallowedTools`` rules that deny every built-in sub-agent type and remote
+    isolation (found in reviews 529 r1 and 529 r2), so ``max-worker`` is the only type a
+    run may start. An allow rule pinned to ``Agent(max-worker)`` would be the tighter
+    form, but CLI 2.1.347 does not honour it in ``--allowedTools``: checked against a
+    mock API, ``general-purpose`` still ran, while the deny rules refused it.
+    """
+    return [f"{SUBAGENT_TOOL}({kind})" for kind in CLI_SUB_AGENT_TYPES] + [REMOTE_ISOLATION_RULE]
+
+
+def _mcp_config(mcp_url: str) -> str:
+    """Max's one MCP server; the bearer comes from the child's environment, never argv."""
+    config = {
+        "mcpServers": {
+            "max": {
+                "type": "http",
+                "url": mcp_url,
+                "timeout": MCP_WAIT_MS,
+                "headers": {"Authorization": f"Bearer ${{{MCP_TOKEN_ENV}}}"},
+            }
+        }
+    }
+    return json.dumps(config)
+
+
 def build_command(
     executable: Path,
     system_prompt_file: Path,
     mcp_url: str | None,
-    built_in_tools: Sequence[str],
     choice: ModelChoice,
     stream_json_input: bool = False,
+    *,
+    built_in_tools: Sequence[str] = (),
 ) -> list[str]:
     """The CLI invocation: print mode, streamed JSON with partial messages, Max's own system
     prompt from a private file (never argv, where any local process could read
-    SOUL and MEMORY), only the named built-in tools, no settings from the owner's
+    SOUL and MEMORY), none of the CLI's own working tools, no settings from the owner's
     Claude Code setup, and no saved session. The prompt itself goes to stdin;
     ``stream_json_input`` makes stdin one JSON user message, which a run with
     an attached image or PDF needs (a plain prompt carries text only).
 
-    Print mode denies any tool that is not allowed, so each built-in tool is both made
-    available (``--tools``) and allowed (``--allowedTools``), like Max's MCP tools.
+    Every tool the model acts with is Max's, over MCP: web search included, so its
+    results pass Max's gate and taint hook (task 351), and the CLI's ``WebSearch``
+    is never in ``--tools`` and is denied by ``--disallowedTools`` besides. The only
+    built-in is ``ToolSearch`` (see
+    :data:`TOOL_SEARCH_TOOL`), for a run with Max's MCP tools, so the rarely used
+    definitions stay deferred out of the prompt; it is both made available
+    (``--tools``) and allowed (``--allowedTools``), since print mode denies any tool
+    that is not allowed. A tool-free run gets ``--tools ""``: no tool at all.
     The run's model and effort are flags of their own: an unset one is left to the CLI.
-    A run with Max's MCP tools also gets ``ToolSearch`` (see :data:`TOOL_SEARCH_TOOL`)
-    so the rarely used definitions stay deferred out of the prompt; a tool-free run
-    gets neither it nor any other built-in the caller did not name.
+    ``built_in_tools`` names any other built-in the run may use, made available and
+    allowed the same way: only ``Agent`` (task 547), for a run with Max's tools, which
+    gets ``max-worker`` as its one sub-agent type (see :func:`sub_agent_definition`).
     """
-    tools = list(built_in_tools)
-    if mcp_url is not None and TOOL_SEARCH_TOOL not in tools:
-        tools.append(TOOL_SEARCH_TOOL)
+    tools = [TOOL_SEARCH_TOOL] if mcp_url is not None else []
+    tools.extend(tool for tool in built_in_tools if tool not in tools)
     command = [
         str(executable),
         "-p",
@@ -84,19 +159,14 @@ def build_command(
     ]
     if stream_json_input:
         command.extend(["--input-format", "stream-json"])
-    allowed: list[str] = list(tools)
+    denied: list[str] = list(DISALLOWED_BUILT_INS)
+    if SUBAGENT_TOOL in tools:
+        command.extend(["--agents", sub_agent_definition()])
+        denied.extend(sub_agent_denials())
+    command.extend(["--disallowedTools", ",".join(denied)])
+    allowed = list(tools)
     if mcp_url is not None:
-        config = {
-            "mcpServers": {
-                "max": {
-                    "type": "http",
-                    "url": mcp_url,
-                    "timeout": MCP_WAIT_MS,
-                    "headers": {"Authorization": f"Bearer ${{{MCP_TOKEN_ENV}}}"},
-                }
-            }
-        }
-        command.extend(["--mcp-config", json.dumps(config)])
+        command.extend(["--mcp-config", _mcp_config(mcp_url)])
         allowed.insert(0, "mcp__max__*")
     if allowed:
         command.extend(["--allowedTools", ",".join(allowed)])

@@ -33,8 +33,15 @@ EXPECTED_TOOLS = {
     "browser_console",
     "browser_network",
     "browser_extract",
+    "browser_history",
+    "browser_links",
+    "browser_viewport",
+    "browser_tabs",
+    "browser_wait_text",
     "desktop_look",
+    "desktop_search",
     "desktop_act",
+    "desktop_apps",
     "goal_list",
     "goal_create",
     "goal_update_progress",
@@ -43,6 +50,7 @@ EXPECTED_TOOLS = {
     "memory_recall",
     "memory_write",
     "memory_append",
+    "memory_edit",
     "present_items",
     "present_page",
     "ask_owner",
@@ -51,7 +59,15 @@ EXPECTED_TOOLS = {
     "mail_search",
     "mail_read",
     "mail_draft",
+    "messages_read",
+    "messages_send",
+    "one_time_code",
     "web_fetch",
+    "shell_run",
+    "shell_poll",
+    "shell_kill",
+    "watch_video",
+    "generate_image",
     "request_secret",
 }
 
@@ -76,7 +92,8 @@ def test_every_registered_tool_has_an_action_kind() -> None:
     assert unmapped_tools(_registered_tool_names()) == set()
 
 
-#: Tools a provider brings itself, named by its parser: the Claude CLI's search.
+#: Tools a provider brings itself, named by its parser: the Claude CLI's
+#: search. Its sub-agent start (``subagent``) is no action of its own (task 547).
 PROVIDER_TOOLS = {"web_search"}
 
 

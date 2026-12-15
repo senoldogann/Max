@@ -1,0 +1,111 @@
+import Foundation
+import UserNotifications
+
+/// The action id of the text input on a finished-run notification (task 461).
+/// iOS and the Mac register it on their own finished-run category, and both
+/// answer through `NotificationReplySender`.
+public let notificationReplyActionID = "RUN_REPLY"
+
+/// The localization keys of the reply action, in MaxKit's catalog: the
+/// action is built here with `bundle: .module`, so both apps read these
+/// keys from the one catalog that has them. Listed so a test fails when
+/// one goes missing from that catalog.
+let notificationReplyActionKeys = ["Reply", "Send", "Answer Max"]
+
+/// The text input on a finished-run notification (task 461), the same on
+/// the iPhone and the Mac. A reply is a full owner message to an agent
+/// that can act on the Mac, and new chats are Full Auto, so the action
+/// needs an unlocked device (`.authenticationRequired`), as Allow and Deny
+/// do: the owner still answers from the lock screen, after Face ID or
+/// Touch ID. No `.foreground`: the answer is sent in the background.
+public func notificationReplyAction() -> UNTextInputNotificationAction {
+    UNTextInputNotificationAction(
+        identifier: notificationReplyActionID,
+        title: String(localized: "Reply", bundle: .module),
+        options: notificationReplyActionOptions,
+        textInputButtonTitle: String(localized: "Send", bundle: .module),
+        textInputPlaceholder: String(localized: "Answer Max", bundle: .module)
+    )
+}
+
+/// The reply action's options, apart so a test pins them.
+var notificationReplyActionOptions: UNNotificationActionOptions { [.authenticationRequired] }
+
+/// Whether a notification of this kind offers the reply action: only a
+/// finished run names the chat an answer belongs to. An approval, a secret
+/// card and a blocked run have nothing to answer, and a payload that does
+/// not decode has no chat.
+public func canReplyFromNotification(kind: PushKind?) -> Bool {
+    guard case .runFinished = kind else { return false }
+    return true
+}
+
+/// One answer typed on a finished-run notification and not delivered yet.
+///
+/// `messageID` is the id the engine's idempotent message PUT is keyed on:
+/// a retry of the same entry replays the same message and never makes a
+/// second one, so a reply that was posted but whose answer was lost is
+/// safe to send again.
+public struct QueuedNotificationReply: Codable, Equatable, Sendable {
+    public let conversationID: String
+    public let text: String
+    public let messageID: UUID
+    /// When the owner typed it, for expiry.
+    public let queuedAt: Date
+
+    public init(
+        conversationID: String, text: String, messageID: UUID = UUID(), queuedAt: Date = Date()
+    ) {
+        self.conversationID = conversationID
+        self.text = text
+        self.messageID = messageID
+        self.queuedAt = queuedAt
+    }
+}
+
+/// What one attempt to post a queued reply means for the queue.
+public enum NotificationReplySendOutcome: Equatable, Sendable {
+    /// maxd took the message: the entry leaves the queue.
+    case delivered
+    /// maxd answered and refused it (a chat that no longer exists, a
+    /// message id already used for other text, a text it will not take):
+    /// the entry leaves the queue, because sending it again cannot change
+    /// it, and the owner gets a notice.
+    case refused
+    /// The reply could not reach maxd, or this build must update first
+    /// (426): the entry stays for the next usable connection.
+    case retryLater
+}
+
+/// The queue outcome one send failure means, as a pure function of the
+/// error. A reply is idempotent on its message id, so a failure that does
+/// not say maxd refused it keeps the entry: sending it again cannot make a
+/// second message, and losing the owner's words is worse. That is why an
+/// unknown error (no client could be built, a Keychain that would not
+/// open) and a 5xx (maxd restarting, 503 while it stops) keep it, unlike
+/// an approval answer, which must not be retried against a decided
+/// approval. A 426 arrives as `.updateNeeded`, never as `.http(426)`.
+public func notificationReplySendOutcome(for error: Error) -> NotificationReplySendOutcome {
+    guard let clientError = error as? MaxClientError else { return .retryLater }
+    if isConnectionError(clientError) { return .retryLater }
+    switch clientError {
+    case .updateNeeded:
+        return .retryLater
+    case .http(let statusCode, _):
+        return statusCode >= 500 ? .retryLater : .refused
+    case .tailnetUnreachable:
+        return .retryLater
+    case .policy, .invalidResponse, .invalidURL, .decodingFailed, .streamEndedEarly, .deviceTokenRejected:
+        return .refused
+    }
+}
+
+/// Posts one reply through the idempotent message PUT: the entry's own id
+/// is the message id, so a retry never makes a second message.
+public func sendNotificationReply(
+    _ reply: QueuedNotificationReply, with client: MaxClient
+) async throws {
+    _ = try await client.sendQueuedMessage(
+        conversationID: reply.conversationID, text: reply.text, messageID: reply.messageID
+    )
+}

@@ -14,8 +14,8 @@ from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.gate_categories import always_asks
 from maxd.agent.tools.mail import MAIL_BUNDLE_ID, MailTools
 from maxd.agent.tools.registry import JsonObject
-from maxd.approvals.broker import ApprovalBroker
-from maxd.approvals.types import ApprovalOpenRefusal, ApprovalRequest, ApprovalResolution
+from maxd.approvals.broker import ApprovalAnswer, ApprovalBroker
+from maxd.approvals.types import ApprovalRequest
 from maxd.mail.adapter import AppleMail
 from maxd.mail.refs import MailRef, encode_ref
 from maxd.schedules.models import ApprovalMode
@@ -41,9 +41,9 @@ class _DenyingBroker(ApprovalBroker):
         super().__init__(store, 30)
         self.asked: list[str] = []
 
-    async def request(self, request: ApprovalRequest) -> ApprovalResolution | ApprovalOpenRefusal:
+    async def request(self, request: ApprovalRequest) -> ApprovalAnswer:
         self.asked.append(request.tool)
-        return "denied"
+        return ApprovalAnswer("denied")
 
 
 def _chat(tmp_path: Path) -> tuple[Path, str]:

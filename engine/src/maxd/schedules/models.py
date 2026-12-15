@@ -99,7 +99,7 @@ class GoalPatch(_Model):
 
 
 class GoalOut(GoalSpec):
-    model_config = ConfigDict(title="GoalOut")
+    model_config = ConfigDict(title="GoalOut", json_schema_serialization_defaults_required=True)
 
     previous_status: ReopenGoalStatus | None = None
     id: str
@@ -356,6 +356,8 @@ class ScheduleBlocked(_Model):
 
 
 class ScheduleOut(ScheduleSpec):
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
     id: str
     last_slot: AwareDatetime | None
     created_at: AwareDatetime
@@ -370,6 +372,10 @@ class ScheduleOut(ScheduleSpec):
     #: predates home chats), so an old client sees no new key; the
     #: ``schedule_home_chat`` version feature gates reading it.
     conversation_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: Whether a signed hook secret exists for this schedule, computed
+    #: at read time from the Keychain; never stored, and the secret
+    #: itself is never on the wire after its one rotation response.
+    hook_enabled: bool = False
 
 
 def schedule_blocked(schedule: ScheduleOut, configured_provider: str) -> ScheduleBlocked | None:

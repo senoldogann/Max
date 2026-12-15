@@ -28,7 +28,14 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// Preserve the source in offline history so the current locale can render it on read.
     var failureSource: MessageFailureOut? = nil
     var needsSendReview = false
+    /// The engine says this message's cut-off run may be resumed
+    /// (task 346): its failure carries `can_resume` and the run it
+    /// belongs to is named, so the Resume button has a route to call.
+    var canResumeRun: Bool {
+        failureSource?.canResume == true && runID != nil
+    }
     var runID: String?
+    var skillProposalID: String?
     var runState: ChatRunState?
     /// The wire role when the engine sent one this build does not know;
     /// nil for `user` and `assistant`. The message still shows on the
@@ -51,6 +58,10 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// The mail drafts and replies this message carries (task 612). Empty for
     /// a plain text message and for an unknown items envelope.
     public internal(set) var mailCards: [MailCard] = []
+    /// The pictures this message carries, in display order: a reply's
+    /// drawn pictures, or images the owner sent. Empty for a plain
+    /// text message and for files that are not images (task 623).
+    public internal(set) var pictures: [ChatPicture] = []
 
     public init(id: UUID, role: Role, text: String, date: Date, failure: String?) {
         self.id = id

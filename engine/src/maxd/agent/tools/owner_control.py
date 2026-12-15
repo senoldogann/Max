@@ -22,8 +22,10 @@ from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_actions import BrowserActionTools
 from maxd.agent.tools.browser_extensions import BrowserExtensionTools
 from maxd.agent.tools.browser_files import BrowserFileTools
+from maxd.agent.tools.browser_nav import BrowserNavigationTools
 from maxd.agent.tools.browser_tab import BrowserTabTools
 from maxd.agent.tools.desktop import DesktopTools
+from maxd.agent.tools.desktop_apps import DesktopApps
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import Handler, JsonObject, ToolRegistry, ToolResult
 from maxd.agent.tools.replay_guard import REPLAY_BATCH
@@ -40,6 +42,7 @@ from maxd.live.handoff import (
     owner_refusal,
     stale_view_refusal,
 )
+from maxd.step_refused import StepRefusal
 from maxd.tool_steps import note_step_refusal
 
 #: Tools that send input to a page or an app: refused while the owner holds control.
@@ -53,6 +56,11 @@ INPUT_TOOLS = frozenset(
         "fill_secret",
         "browser_extension_load",
         "browser_extension_remove",
+        # Going back or forward and opening a tab open a page; switching or
+        # closing a tab and resizing change what the owner's view shows.
+        "browser_history",
+        "browser_tabs",
+        "browser_viewport",
     }
 )
 
@@ -74,14 +82,36 @@ VIEWS: Mapping[str, Surface] = {
     "browser_find": Surface.BROWSER,
     "browser_act": Surface.BROWSER,
     "browser_screenshot": Surface.BROWSER,
+    "browser_history": Surface.BROWSER,
+    "browser_links": Surface.BROWSER,
+    "browser_viewport": Surface.BROWSER,
+    "browser_wait_text": Surface.BROWSER,
     "desktop_look": Surface.DESKTOP,
+    "desktop_search": Surface.DESKTOP,
     "desktop_act": Surface.DESKTOP,
 }
+
+#: Browser tools a saved action cannot replay: a sequence that used one is not saved.
+_BREAKS_REPLAY = frozenset(
+    {"browser_upload", "browser_check", "browser_history", "browser_tabs", "browser_viewport"}
+)
 
 _CHANGED_DURING = (
     "Note: the owner took control of this run's live view while this action ran. "
     "Look again before the next action; if the owner still has control, wait or ask the owner."
 )
+
+
+def owner_step_refusal(tool: str) -> StepRefusal:
+    """The typed refusal an owner-control refusal records (task 387).
+
+    Named by surface, with the tool's own permission category, so a
+    desktop refusal and a browser refusal are distinct keys; no site,
+    app or control text rides along.
+    """
+    if tool.startswith("desktop_"):
+        return StepRefusal("owner_control", ("desktop_control",), "desktop_control_app")
+    return StepRefusal("owner_control", ("web_browsing",), "browser_use_control")
 
 
 def tool_refusal(control: RunControl, tool: str) -> str | None:
@@ -116,7 +146,7 @@ def _guarded(
         before = control.get(run.run_id)
         if refused := tool_refusal(before, name):
             note_step_refusal("owner_control")
-            return ToolResult(refused, True)
+            return ToolResult(refused, True, refusal=owner_step_refusal(name))
         result = await handler(run, arguments)
         if trail is not None:
             _discard_trail(trail, run, name, before, control.get(run.run_id), result)
@@ -143,7 +173,7 @@ def _discard_trail(
     if not name.startswith("browser_") or REPLAY_BATCH.get() is not None:
         return
     if (
-        name in {"browser_upload", "browser_check"}
+        name in _BREAKS_REPLAY
         or (name == "browser_act" and result.is_error)
         or before.releases
         or after.releases
@@ -186,17 +216,32 @@ class OwnerControlGate:
         # Before the gate, so the owner is not asked about an action that cannot run.
         if refused := self._refusal(run, tool):
             note_step_refusal("owner_control")
-            return GateDecision(False, refused)
+            return GateDecision(False, refused, step_refusal=owner_step_refusal(tool))
         decision = await self._gate.check(run, tool, target)
         if tool not in INPUT_TOOLS or not decision.allowed:
             return decision
         # The owner may have taken control while the gate waited on an approval.
         if refused := self._refusal(run, tool):
             note_step_refusal("owner_control")
-            return GateDecision(False, refused)
-        return replace(
-            decision, live=_both(decision.live, lambda: self._refusal(run, tool) is None)
-        )
+            return GateDecision(False, refused, step_refusal=owner_step_refusal(tool))
+        # Mid-dispatch, ``live`` re-checks control before each input; why
+        # it last refused travels in this cell, so the handler whose
+        # dispatch it stopped records the owner-control refusal instead
+        # of the gate's (task 387).
+        owner_refused: list[StepRefusal | None] = [None]
+
+        def controlled() -> bool:
+            owner_refused[0] = (
+                owner_step_refusal(tool) if self._refusal(run, tool) is not None else None
+            )
+            return owner_refused[0] is None
+
+        def live_refusal() -> StepRefusal | None:
+            if owner_refused[0] is not None:
+                return owner_refused[0]
+            return decision.live_refusal() if decision.live_refusal is not None else None
+
+        return replace(decision, live=_both(decision.live, controlled), live_refusal=live_refusal)
 
     def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
         return self._gate.asks_for_risk(run, tool, target)
@@ -228,7 +273,9 @@ def controlled_tools(
         BrowserFileTools.on_this_mac(browser, controlled, home, data_dir)
         .registry()
         .combined(BrowserTabTools(browser, controlled).registry())
+        .combined(BrowserNavigationTools(browser, controlled).registry())
         .combined(BrowserExtensionTools.on_this_mac(browser, controlled).registry())
         .combined(DesktopTools(desktop, controlled).registry())
+        .combined(DesktopApps(controlled).registry())
     )
     return web.combined(guard_tools(other, control, trail)).combined(replay.registry())

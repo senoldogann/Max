@@ -1,35 +1,38 @@
-"""The one registry of where untrusted text enters a conversation (hands.md)."""
+"""Which tools bring untrusted text into a conversation (hands.md, "Taint")."""
 
 import json
 from datetime import UTC, datetime
 
-from maxd.agent.taint_sources import (
-    OWN_TEXT_TOOLS,
-    TAINT_SOURCES,
-    UNTRUSTED_ITEM_TYPES,
-    is_taint_source,
-)
+from maxd.agent.taint import asks_until_taint
+from maxd.agent.taint_sources import UNTRUSTED_ITEM_TYPES, taints_conversation
+from maxd.agent.tools.gate_categories import tool_category
 from maxd.mail.logic import IncomingReply
 from maxd.mail.replies import RoutedReply, reply_notice
 from maxd.store.mail_drafts import PendingDraft
-from support.evals.surface import served_tools
 
 
-def test_every_served_tool_is_classed_as_a_source_or_own_text() -> None:
-    """review-522-r1, finding 5: nothing read the mail module's own
-    ``TAINT_SOURCES``, and nothing made a new tool name its kind of result."""
-    served = {spec.name for spec in served_tools()}
-    assert not TAINT_SOURCES & OWN_TEXT_TOOLS
-    assert served - TAINT_SOURCES - OWN_TEXT_TOOLS == set()
-    assert OWN_TEXT_TOOLS - served == set()
-    # web_search is the provider's own tool: a source Max does not serve.
-    assert TAINT_SOURCES - served == {"web_search"}
+def test_desktop_act_taints_like_desktop_look() -> None:
+    """Task 628 phase 1 review: desktop_act's result ends with the same fenced
+    look at the app as desktop_look, and the prompt now acts on it without another
+    look, so an app opened with desktop_act must mark the conversation too."""
+    assert taints_conversation("desktop_look")
+    assert taints_conversation("desktop_act")
 
 
 def test_mail_reads_are_sources_and_a_draft_is_not() -> None:
     """review-522-r1, finding 5."""
-    assert is_taint_source("mail_search") and is_taint_source("mail_read")
-    assert not is_taint_source("mail_draft")
+    assert taints_conversation("mail_search") and taints_conversation("mail_read")
+    assert not taints_conversation("mail_draft")
+
+
+def test_every_mail_tool_is_mac_control_and_asks_until_taint() -> None:
+    """Merge of main into task 612: main moved the ask-in-every-mode rule into
+    ``maxd.agent.taint``'s asks-until-taint list, so the Mail tools must be on it
+    and stay under Mac control, or a Full Auto run would read and draft mail
+    with no card."""
+    for tool in ("mail_search", "mail_read", "mail_draft"):
+        assert asks_until_taint(tool)
+        assert tool_category(tool) == "desktop_control"
 
 
 def test_a_reply_notice_is_an_untrusted_item_with_fixed_text() -> None:

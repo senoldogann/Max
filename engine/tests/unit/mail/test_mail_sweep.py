@@ -76,7 +76,7 @@ def _chat_with_draft(tmp_path: Path) -> tuple[Path, str]:
 
 
 def _watch(database: Path, mail: _Mail, stops: _Stops) -> MailReplyWatch:
-    guard = sweep_guard(database, stops)
+    guard = sweep_guard(database, stops.stopping, stops.stop_all_count)
     return MailReplyWatch(MailDraftStore(database), AppleMail(mail), datetime.now, guard)
 
 

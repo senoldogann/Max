@@ -7,19 +7,14 @@ reason to skip, as the scheduler's hold read does.
 """
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
-from typing import Protocol
 
 from maxd.mail.replies import SweepGuard
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import Policy, PolicyStore, effective_result
 
 logger = logging.getLogger(__name__)
-
-
-class StopSource(Protocol):
-    def stopping(self) -> bool: ...
-    def stop_all_count(self) -> int: ...
 
 
 def policy_blocks_mail(policy: Policy | None) -> bool:
@@ -52,13 +47,19 @@ def _held(store: ScheduleStore) -> bool:
         return True
 
 
-def sweep_guard(database_path: Path, launcher: StopSource) -> SweepGuard:
-    """The guard over the engine database and the run launcher."""
+def sweep_guard(
+    database_path: Path, stopping: Callable[[], bool], stops: Callable[[], int]
+) -> SweepGuard:
+    """The guard over the engine database and the run launcher.
+
+    ``stopping`` says whether a Stop everything, shutdown or erase pauses
+    runs; ``stops`` counts the Stop everything requests started so far.
+    """
     policy = PolicyStore(database_path)
     schedules = ScheduleStore(database_path)
     return SweepGuard(
         blocked=lambda: policy_blocks_mail(_read_policy(policy)),
         held=lambda: _held(schedules),
-        stopping=launcher.stopping,
-        stops=launcher.stop_all_count,
+        stopping=stopping,
+        stops=stops,
     )

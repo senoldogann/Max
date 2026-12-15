@@ -35,16 +35,19 @@ public struct EngineDatabaseBackup: Sendable {
             let target = stage.appendingPathComponent(name + suffix)
             try files.copyItem(at: from, to: target)
             try files.setAttributes([.posixPermissions: 0o600, .modificationDate: now], ofItemAtPath: target.path)
+            try flushEngineFile(target)
         }
         for item in retained {
             try files.linkItem(at: item, to: stage.appendingPathComponent(item.lastPathComponent))
         }
 
+        try flushEngineDirectory(stage)
         if hadBackups {
             try exchangeEngineDirectories(stage, backups)
         } else {
             try files.moveItem(at: stage, to: backups)
         }
+        try flushEngineDirectory(root)
         return backups.appendingPathComponent(name)
     }
 
