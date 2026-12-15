@@ -29,7 +29,6 @@ from maxd.store.db import connect
 from maxd.store.device_proof import canonical_proof_bytes, encode_base64url
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.local_token import ensure_local_token
-from maxd.store.tokens import Device
 
 _API = {"X-Max-API": "3"}
 
@@ -151,9 +150,10 @@ def test_local_erase_wipes_the_data_dir_and_keeps_this_mac_connected(tmp_path: P
         assert body["unpaired_devices"] == 0
         assert body["failed_paths"] == []
         assert body["removed_rows"] >= 3
-        # ideas.json, memory-backups, reports, backups, chrome-profile, attachments,
-        # runs, workspace, browser-actions, browser-tabs.json, SOUL.md and MEMORY.md exist.
-        assert body["removed_paths"] == 12
+        # Only paths that existed count (review-386 P8: every planned path was
+        # counted): ideas.json, memory-backups, reports, backups, SOUL.md,
+        # MEMORY.md, and browser-tabs.json, which closing Chrome writes back.
+        assert body["removed_paths"] == 7
         # The Mac's own token still works: the erase keeps the local credential.
         counts = client.get("/v1/privacy", headers=headers).json()
         assert counts["conversations"] == 0
@@ -209,9 +209,8 @@ def test_erase_refuses_a_data_dir_with_no_store_and_writes_nothing(tmp_path: Pat
     empty = tmp_path / "not-a-data-dir"
     empty.mkdir()
     settings = Settings(data_dir=empty)
-    device = Device(1, "mac", "local", "2026-12-13T09:00:00+00:00", None, None, False, False, None)
     with pytest.raises(EraseStoreMissing):
-        erase_max(settings, device, None)
+        erase_max(settings)
     assert list(empty.iterdir()) == []
 
 
@@ -234,10 +233,6 @@ def test_a_paired_device_needs_face_id_proof_and_gets_unpaired(tmp_path: Path) -
         # The phone is unpaired; the Mac keeps its own token and its data is gone.
         assert client.get("/v1/privacy", headers=phone).status_code == 401
         assert client.get("/v1/privacy", headers=local).json()["messages"] == 0
-
-
-def _mac() -> Device:
-    return Device(1, "mac", "local", "2026-12-13T09:00:00+00:00", None, None, False, False, None)
 
 
 def _rows(settings: Settings, table: str) -> int:
@@ -325,7 +320,7 @@ def test_erase_removes_what_runs_and_the_installer_left_on_disk(tmp_path: Path) 
     # A symlink is unlinked, never followed: the directory it names stays whole.
     replaced.symlink_to(outside, target_is_directory=True)
     # Straight at the erase: a stopped engine writes its own empty ledger back.
-    result = erase_max(settings, _mac(), None)
+    result = erase_max(settings)
     assert result.failed_paths == ()
     for name in (
         "attachments",

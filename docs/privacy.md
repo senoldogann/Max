@@ -36,12 +36,12 @@ Device-authenticated, both listeners. Answers one `application/zip` with
 | Entry | Content |
 |---|---|
 | `manifest.json` | `format` (`max-export-1`), `exported_at`, `engine_version` |
-| `README.txt` | what the archive is, in plain words |
-| `chats.json` | every chat that has a message, oldest first, each with its messages |
+| `README.txt` | what the archive is and what it leaves out, in plain words |
+| `chats.json` | every chat that has a message, newest first, each with its messages |
 | `memory/SOUL.md` | the owner's SOUL.md, byte for byte |
 | `memory/MEMORY.md` | the owner's MEMORY.md, byte for byte |
 | `schedules.json` | `{"goals": [...], "schedules": [...]}`, because a schedule may name a goal |
-| `settings.json` | the running settings, unmasked: this is the owner's own copy |
+| `settings.json` | the running settings, unmasked: this is the owner's own copy, so a paired phone that exports gets the APNs key and team ids too (identifiers, not secrets) |
 
 The archive holds no keys, no tokens, no password and no copy of the database: the store's rows that matter
 to the owner are already chats, goals and schedules, and a database copy would add nothing but risk. The
@@ -69,30 +69,53 @@ Both apps ask for the word in a text field and then confirm: the Mac in an alert
 a biometric prompt. The engine checks the word and the proof again; the app's check only decides when the
 button enables.
 
-On success the engine, in this order:
+A paired device's proof is checked and spent in its own transaction before anything else happens, so a
+refused proof stops no run and changes nothing; an erase that fails after that needs a fresh proof. Then
+the engine, in this order:
 
-1. stops every run in flight (`POST /v1/runs/stop` semantics),
-2. revokes every paired device — pending pairings included — and clears its proof key and push token,
-3. deletes the rows in `secret_requests`, `run_resumes`, `skill_proposals`, `skill_invocations`,
+1. stops every run in flight (`POST /v1/runs/stop` semantics), ends a browser teach lesson in progress,
+   and closes the managed Chrome with every tab, held ones included; the next browser action launches it
+   again on the new, empty profile,
+2. takes the memory write lock and the ideas store's lock and keeps both until step 7, so a memory save,
+   a memory edit or an idea write already on a worker thread lands before the erase or not at all; a
+   writer that read MEMORY.md, the goals or the ideas before the erase (an ideas job waiting on the
+   provider, a stopped run's memory edit) checks the erase generation under its lock and drops its work,
+3. revokes every active paired device — pending pairings included — and clears every paired row's name,
+   tailnet login, proof key and push token, old revoked rows included,
+4. deletes the rows in `secret_requests`, `run_resumes`, `skill_proposals`, `skill_invocations`,
    `skill_revisions`, `saved_skills`, `memory_changes`, `memory_tombstones`, `approvals`,
    `policy_challenges`, `problem_report_admissions`, `problem_reports`, `run_events`, `attachments`,
    `messages`, `runs`, `conversations`, `schedules` and `goals` — a sub-goal before its parent — in that
-   order, in one transaction with the proof check, under `secure_delete`; then VACUUMs the store and
-   truncates its WAL, so no erased text stays in freed pages or old WAL frames (a busy store is logged,
-   not failed),
-4. resets the permission policy to Inherit in every category and bumps its revision, so an older app's
-   stale `If-Match` is refused rather than replayed,
-5. deletes `ideas.json`, `memory-backups/`, `reports/`, `backups/`, `chrome-profile/`, `attachments/`,
+   order, in the same transaction, under `secure_delete`, and resets the permission policy to Inherit in
+   every category and bumps its revision, so an older app's stale `If-Match` is refused rather than
+   replayed,
+5. VACUUMs the store and truncates its WAL once, without waiting on readers, so no erased text stays in
+   freed pages or old WAL frames; when either could not finish, `maxd.sqlite3` is named in
+   `failed_paths`, because text may remain until the next checkpoint,
+6. deletes `ideas.json`, `memory-backups/`, `reports/`, `backups/`, `chrome-profile/`, `attachments/`,
    `runs/`, `workspace/`, `browser-actions/`, `browser-tabs.json`, every `database-replaced-*/` (the
    installer's copy of the old store), `SOUL.md` and `MEMORY.md`, the temp copies a crashed write of
    those or of `ideas.json` left (`.SOUL.md.*.tmp`, `.MEMORY.md.*.tmp`, `.ideas-*.tmp`), plus any stale
-   `.system-prompt-*.txt` a crashed run left. A symlink is unlinked, never followed, so nothing outside the data dir is touched,
-6. seeds SOUL.md and MEMORY.md again from the shipped templates, so Max still starts.
+   `.system-prompt-*.txt` a crashed run left. The Mac app is not sandboxed and shares the data dir, so
+   its files go too: `PendingChat/` (unsent messages), `ReportOutbox/` (undelivered problem reports and
+   their screenshots) and every `.max-db-backup-*/` and `.max-db-restore-*/` (store copies a crashed
+   update or restore left). A symlink is unlinked, never followed, so nothing outside the data dir is
+   touched,
+7. seeds SOUL.md and MEMORY.md again from the shipped templates, so Max still starts,
+8. closes the revoked devices' live sockets and streams, wakes the scheduler, deletes the erased
+   schedules' hook secrets from the Keychain and kills the erased chats' background shell jobs.
+
+Nothing after the commit in step 4 fails the request: a scrub, a file or a reseed that fails is named in
+`failed_paths`, and step 8 always runs. The erase runs off the event loop, so the engine keeps answering
+while it works. The Mac app also clears its own chat cache (`~/Library/Caches/Max/chat-cache.json`) when
+the erase answers; the phone clears its cache when it is unpaired.
 
 What stays is deliberate: `settings.json` (provider, model, tailnet address, APNs ids) and the Mac's local
 credential, so Max keeps running and the Mac app stays connected. So do the scheduler-wide hold
 (`scheduler_state`), the attachment upload rate-limit rows (`attachment_admissions`), the local device's
-row, and the logs outside the data dir (`~/Library/Logs/Max`). The phone is unpaired and returns to
+row and the revoked paired rows without their names (`KEPT_TABLES` in `engine/src/maxd/privacy/erase.py`
+gives each kept table's reason; a test fails when a migration adds a table named in neither list), and the
+logs outside the data dir (`~/Library/Logs/Max`). The phone is unpaired and returns to
 pairing on its own.
 
 The vault (`docs/vault.md`) is not part of the erase yet: it has no route and nothing writes to it today.
@@ -106,7 +129,7 @@ The answer is 200 with what was removed:
 {"erased": true, "removed_rows": 42, "removed_paths": 7, "unpaired_devices": 1, "failed_paths": []}
 ```
 
-A path that could not be deleted (a Chrome profile held open, for instance) is named in `failed_paths`
+`removed_paths` counts only the paths that existed. A path that could not be deleted (a Chrome profile held open, for instance) is named in `failed_paths`
 instead of failing the whole erase after the rows are already gone; the apps show those names.
 
 ## Tests

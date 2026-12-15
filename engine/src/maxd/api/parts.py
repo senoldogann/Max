@@ -58,3 +58,7 @@ class EngineParts:
     #: Called with a deleted chat's id, so its shell jobs die with it
     #: (review-424-r3). None when no shell tools are wired (tests).
     chat_deleted: Callable[[str], Awaitable[None]] | None = None
+    #: Closes Chrome and forgets every tab; the next browser action launches it
+    #: again. The owner erase awaits it before the profile goes (review-386
+    #: finding 4). None when no browser is wired (tests).
+    reset_browser: Callable[[], Awaitable[None]] | None = None

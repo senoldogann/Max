@@ -132,9 +132,10 @@ class MemoryWriter:
         actor: Actor,
         owner_messages: tuple[OwnerMessage, ...],
         copy_keys: frozenset[str] | None,
+        read_at: int | None = None,
     ) -> WriteOutcome:
         """Apply ``ops`` to MEMORY.md in the design's write order."""
-        with self._files.locked():
+        with self._files.locked(read_at):
             self._reconcile_locked()
             before = self._files.snapshot("memory")
             text = before.data.decode("utf-8")
@@ -385,8 +386,7 @@ class MemoryWriter:
             raise MemoryChangedError(current.sha256)
 
     def _commit(self, batch: str, now: datetime) -> None:
-        """Commit after the replace; a busy database leaves the batch
-        pending for reconcile and never fails the landed write."""
+        """Commit after the replace; a busy store leaves it to reconcile."""
         try:
             self._store.commit_batch(batch, now)
         except sqlite3.OperationalError as error:

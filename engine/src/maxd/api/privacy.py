@@ -8,6 +8,7 @@ because the local token file on the Mac's disk is already the owner trust
 root and a Mac without Touch ID must still be able to erase.
 """
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 from typing import Annotated
@@ -17,14 +18,17 @@ from pydantic import BaseModel, ConfigDict
 
 from maxd import __version__
 from maxd.api.auth import require_device
+from maxd.api.hooks import delete_hook_secret_quietly
 from maxd.api.parts import EngineParts
 from maxd.privacy.archive import archive_file_name, build_export_archive
 from maxd.privacy.collect import collect_export
 from maxd.privacy.erase import (
-    EraseProofRequired,
+    EraseResult,
     EraseStoreMissing,
     confirms_erase,
+    consume_erase_proof,
     erase_max,
+    require_store,
 )
 from maxd.privacy.summary import read_privacy_summary
 from maxd.schedules.models import ProofBody
@@ -66,21 +70,78 @@ class EraseOut(BaseModel):
     failed_paths: list[str]
 
 
-def _proof(device: Device, body: EraseBody) -> DeviceProof | None:
+def _refused(message: str) -> HTTPException:
+    return HTTPException(
+        status_code=403,
+        detail={"code": "needs_device_proof", "error": message},
+        headers=_PRIVATE,
+    )
+
+
+_NEEDS_PROOF = "Erasing from this device needs biometric proof."
+_NO_STORE = HTTPException(
+    status_code=409, detail="Max has no store to erase in this data directory.", headers=_PRIVATE
+)
+
+
+def _check_owner(settings: Settings, device: Device, body: EraseBody) -> None:
+    """The store is there, and a paired device's proof is valid and now spent.
+
+    Runs before any run is stopped, so a refused erase changes nothing.
+    """
+    if device.kind != "paired":
+        require_store(settings)
+        return
     if body.proof is None:
-        return None
-    return DeviceProof(device.id, body.proof.challenge_id, body.proof.signature)
+        raise _refused(_NEEDS_PROOF)
+    proof = DeviceProof(device.id, body.proof.challenge_id, body.proof.signature)
+    consume_erase_proof(settings, proof)
 
 
-def _refused(message: str) -> dict[str, str]:
-    return {"code": "needs_device_proof", "error": message}
+async def _quiet(parts: EngineParts) -> None:
+    """Stop every run, end a teach lesson and close Chrome before the rows and
+    the profile go, so nothing in flight writes them back (review-386)."""
+    await parts.launcher.stop_all()
+    await parts.teach.end_lesson()
+    if parts.reset_browser is not None:
+        await parts.reset_browser()
 
 
-def register_privacy(router: APIRouter, settings: Settings, parts: EngineParts) -> None:
-    """Mount the summary, the export and the erase on the protected router."""
+async def _settle(parts: EngineParts, result: EraseResult) -> None:
+    """What the erase owes outside the store; never raises, the rows are gone."""
+    for device_id in result.revoked_devices:
+        # Closes the revoked devices' live sockets and streams.
+        parts.sessions.revoke(device_id)
+    parts.pairing.notify()
+    # The scheduler holds the schedule list it read; wake it so it re-reads
+    # the empty store instead of firing a deleted schedule at its next tick.
+    parts.schedules_changed.set()
+    for schedule_id in result.schedule_ids:
+        await delete_hook_secret_quietly(parts.hook_secrets, schedule_id)
+    if parts.chat_deleted is None:
+        return
+    for conversation_id in result.conversation_ids:
+        try:
+            # The erased chats' background shell jobs die with them.
+            await parts.chat_deleted(conversation_id)
+        except Exception:
+            logger.exception("erase_chat_jobs_failed")
 
+
+def _out(result: EraseResult) -> EraseOut:
+    return EraseOut(
+        erased=True,
+        removed_rows=result.removed_rows,
+        removed_paths=result.removed_paths,
+        unpaired_devices=result.unpaired_devices,
+        failed_paths=list(result.failed_paths),
+    )
+
+
+def _register_summary(router: APIRouter, settings: Settings, parts: EngineParts) -> None:
+    # Plain def: the counts read the store, so they run on the thread pool.
     @router.get("/v1/privacy")
-    async def privacy_summary(response: Response) -> PrivacySummaryOut:
+    def privacy_summary(response: Response) -> PrivacySummaryOut:
         response.headers.update(_PRIVATE)
         counts = read_privacy_summary(settings, parts.files)
         return PrivacySummaryOut(
@@ -92,6 +153,9 @@ def register_privacy(router: APIRouter, settings: Settings, parts: EngineParts) 
             memory_bytes=counts.memory_bytes,
         )
 
+
+def _register_export(router: APIRouter, settings: Settings, parts: EngineParts) -> None:
+    # Plain def: reading the store and zipping it never blocks the event loop.
     @router.get(
         "/v1/privacy/export",
         response_class=Response,
@@ -102,7 +166,7 @@ def register_privacy(router: APIRouter, settings: Settings, parts: EngineParts) 
             }
         },
     )
-    async def export_data() -> Response:
+    def export_data() -> Response:
         exported_at = datetime.now(UTC)
         data = collect_export(
             settings,
@@ -122,6 +186,8 @@ def register_privacy(router: APIRouter, settings: Settings, parts: EngineParts) 
             headers={**_PRIVATE, "Content-Disposition": f'attachment; filename="{name}"'},
         )
 
+
+def _register_erase(router: APIRouter, settings: Settings, parts: EngineParts) -> None:
     @router.post("/v1/privacy/erase")
     async def erase_data(
         body: EraseBody, device: Annotated[Device, Depends(require_device)]
@@ -132,40 +198,25 @@ def register_privacy(router: APIRouter, settings: Settings, parts: EngineParts) 
                 detail="Type the word erase to confirm, then try again.",
                 headers=_PRIVATE,
             )
-        if device.kind == "paired" and body.proof is None:
-            raise HTTPException(
-                status_code=403,
-                detail=_refused("Erasing from this device needs biometric proof."),
-                headers=_PRIVATE,
-            )
-        paired = [item.id for item in parts.token_store.list_active() if item.kind == "paired"]
-        # Stop every run before the rows that describe it go.
-        await parts.launcher.stop_all()
         try:
-            result = erase_max(settings, device, _proof(device, body))
-        except (EraseProofRequired, DeviceProofError) as error:
+            await asyncio.to_thread(_check_owner, settings, device, body)
+        except DeviceProofError as error:
             logger.info("erase_proof_rejected", extra={"reason": str(error)})
-            raise HTTPException(
-                status_code=403,
-                detail=_refused("Erasing from this device needs biometric proof."),
-                headers=_PRIVATE,
-            ) from None
+            raise _refused(_NEEDS_PROOF) from None
         except EraseStoreMissing:
-            raise HTTPException(
-                status_code=409,
-                detail="Max has no store to erase in this data directory.",
-                headers=_PRIVATE,
-            ) from None
-        for device_id in paired:
-            parts.sessions.revoke(device_id)
-        parts.pairing.notify()
-        # The scheduler holds the schedule list it read; wake it so it re-reads
-        # the empty store instead of firing a deleted schedule at its next tick.
-        parts.schedules_changed.set()
-        return EraseOut(
-            erased=True,
-            removed_rows=result.removed_rows,
-            removed_paths=result.removed_paths,
-            unpaired_devices=result.unpaired_devices,
-            failed_paths=list(result.failed_paths),
-        )
+            raise _NO_STORE from None
+        await _quiet(parts)
+        try:
+            # Off the event loop: the erase does SQLite, VACUUM and file work.
+            result = await asyncio.to_thread(erase_max, settings, (parts.ideas.store.locked(),))
+        except EraseStoreMissing:
+            raise _NO_STORE from None
+        await _settle(parts, result)
+        return _out(result)
+
+
+def register_privacy(router: APIRouter, settings: Settings, parts: EngineParts) -> None:
+    """Mount the summary, the export and the erase on the protected router."""
+    _register_summary(router, settings, parts)
+    _register_export(router, settings, parts)
+    _register_erase(router, settings, parts)

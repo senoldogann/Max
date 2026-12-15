@@ -1,32 +1,37 @@
 """Erase Max's data from one data dir and unpair every paired device.
 
 The erase is the owner's own action: the Mac confirms it with the word it
-types, a paired device adds a signed device proof on top (``docs/privacy.md``).
-It removes the store's rows, the files a run wrote, the browser profile and
-the backups, reseeds SOUL.md and MEMORY.md from the shipped templates, and
+types, a paired device adds a signed device proof on top (``docs/privacy.md``),
+spent by :func:`consume_erase_proof` before anything stops or goes. It
+removes the store's rows, the files a run wrote, the browser profile and the
+backups, reseeds SOUL.md and MEMORY.md from the shipped templates, and
 revokes every paired device in one transaction. The app's own settings and
 this Mac's local credential stay, so Max keeps running and the Mac app stays
 connected.
+
+Nothing raises once the rows are committed: a scrub, a file or a reseed that
+fails is named in ``failed_paths``, so the caller always goes on to close the
+revoked devices' sessions (review-386 finding 1).
 
 The data dir is always passed in explicitly; there is no default, so a test
 or a script can only ever erase the directory it names.
 """
 
 import logging
-import shutil
 import sqlite3
-from contextlib import closing
+from collections.abc import Sequence
+from contextlib import AbstractContextManager, ExitStack, closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from maxd.erase_generation import ERASE_GENERATION
 from maxd.memory.files import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.private_data import remove_stale_system_prompt_files
+from maxd.privacy.erase_files import erase_files
 from maxd.settings import Settings
 from maxd.store.db import connect
 from maxd.store.device_proof import DeviceProof, verify_and_consume_proof
-from maxd.store.memory_blanking import checkpoint
-from maxd.store.tokens import Device
+from maxd.store.policy import CATEGORIES
 
 logger = logging.getLogger(__name__)
 
@@ -58,49 +63,27 @@ ERASE_TABLES: tuple[str, ...] = (
     "schedules",
     "goals",
 )
-#: What a run, the ideas store, the reports, an update and the installer leave
-#: in the data dir. A ``*`` entry removes every match.
-ERASE_PATHS: tuple[str, ...] = (
-    "ideas.json",
-    "memory-backups",
-    "reports",
-    "backups",
-    "chrome-profile",
-    "attachments",
-    "runs",
-    "workspace",
-    "browser-actions",
-    "browser-tabs.json",
-    "database-replaced-*",
-    "SOUL.md",
-    "MEMORY.md",
-    # Temp copies a crashed atomic write left beside SOUL.md, MEMORY.md and
-    # ideas.json; settings.json's own temp copy stays with the settings.
-    ".SOUL.md.*.tmp",
-    ".MEMORY.md.*.tmp",
-    ".ideas-*.tmp",
-)
+#: Every table the erase keeps, with the reason. A migration that adds a
+#: table fails the classification test until the table is named here or in
+#: ERASE_TABLES (review-386 finding 11).
+KEPT_TABLES: dict[str, str] = {
+    "devices": "this Mac's own row keeps the app connected; paired rows are revoked and "
+    "lose their name, tailnet login, proof key and push token",
+    "permission_policy": "reset to Inherit in place, so its revision only grows",
+    "scheduler_state": "the scheduler-wide hold, configuration and no owner text",
+    "attachment_admissions": "upload rate-limit counters, no owner text",
+    "vault_entries": "no writer yet; joins the erase with the Keychain delete when tasks "
+    "309/310 wire VaultStore.create",
+}
 #: The word either app asks the owner to type before an erase can run.
 ERASE_CONFIRMATION = "erase"
 #: The target and purpose a paired device signs for an erase.
 ERASE_TARGET = "erase"
 ERASE_PURPOSE = "erase"
 
-_POLICY_RESET = """
-UPDATE permission_policy SET
-    revision = revision + 1,
-    "web_browsing" = 'inherit',
-    "desktop_control" = 'inherit',
-    "memory" = 'inherit',
-    "payment" = 'inherit',
-    "send" = 'inherit',
-    "delete" = 'inherit',
-    "system_settings" = 'inherit'
-"""
-
-
-class EraseProofRequired(RuntimeError):
-    """A paired device asked to erase without a valid device proof."""
+_POLICY_RESET = "UPDATE permission_policy SET revision = revision + 1, " + ", ".join(
+    f"\"{category}\" = 'inherit'" for category in CATEGORIES
+)
 
 
 class EraseStoreMissing(RuntimeError):
@@ -109,12 +92,31 @@ class EraseStoreMissing(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class EraseResult:
-    """What one erase removed; ``failed_paths`` are named to the owner."""
+    """What one erase removed; ``failed_paths`` are named to the owner.
+
+    The ids are what the caller still owes outside the store: the revoked
+    devices' open sessions, the erased chats' shell jobs and the erased
+    schedules' hook secrets.
+    """
 
     removed_rows: int
     removed_paths: int
-    unpaired_devices: int
     failed_paths: tuple[str, ...]
+    revoked_devices: tuple[int, ...]
+    conversation_ids: tuple[str, ...]
+    schedule_ids: tuple[str, ...]
+
+    @property
+    def unpaired_devices(self) -> int:
+        return len(self.revoked_devices)
+
+
+@dataclass(frozen=True, slots=True)
+class _ErasedRows:
+    rows: int
+    revoked: tuple[int, ...]
+    conversations: tuple[str, ...]
+    schedules: tuple[str, ...]
 
 
 def confirms_erase(text: str) -> bool:
@@ -122,14 +124,55 @@ def confirms_erase(text: str) -> bool:
     return text.strip().casefold() == ERASE_CONFIRMATION
 
 
-def _revoke_paired_devices(connection: sqlite3.Connection, now: datetime) -> int:
-    """Revoke every paired device, pending ones included, and drop its keys."""
-    cursor = connection.execute(
-        "UPDATE devices SET revoked_at = ?, proof_public_key = NULL,"
+def require_store(settings: Settings) -> None:
+    """Refuse a data dir with no store instead of creating one."""
+    if not settings.database_path.is_file():
+        raise EraseStoreMissing(f"no store in {settings.data_dir}")
+
+
+def consume_erase_proof(settings: Settings, proof: DeviceProof) -> None:
+    """Check and spend a paired device's erase proof in its own transaction.
+
+    Runs before any run is stopped, so a refused proof changes nothing
+    (review-386 finding 6). Raises ``DeviceProofError``; a refused proof
+    rolls back, so its challenge is not spent.
+    """
+    require_store(settings)
+    with closing(connect(settings.database_path)) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            verify_and_consume_proof(
+                connection, proof, ERASE_TARGET, "none", "none", "none", ERASE_PURPOSE
+            )
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
+
+
+def _ids(connection: sqlite3.Connection, query: str) -> tuple[str, ...]:
+    return tuple(str(row[0]) for row in connection.execute(query))
+
+
+def _revoke_paired_devices(connection: sqlite3.Connection, now: datetime) -> tuple[int, ...]:
+    """Revoke every active paired device, pending ones included; return their ids.
+
+    Every paired row, one revoked long ago included, loses its name, tailnet
+    login, keys and push token; only the local row stays as it was.
+    """
+    active = tuple(
+        int(row[0])
+        for row in connection.execute(
+            "SELECT id FROM devices WHERE kind = 'paired' AND revoked_at IS NULL ORDER BY id"
+        )
+    )
+    _ = connection.execute(
+        "UPDATE devices SET revoked_at = COALESCE(revoked_at, ?), name = '',"
+        " name_set_by_owner = 0, tailscale_login = NULL, proof_public_key = NULL,"
         " push_token = NULL, push_environment = NULL WHERE kind = 'paired'",
         (now.isoformat(),),
     )
-    return cursor.rowcount
+    return active
 
 
 def _delete_rows(connection: sqlite3.Connection) -> int:
@@ -143,99 +186,109 @@ def _delete_rows(connection: sqlite3.Connection) -> int:
     return removed
 
 
-def _scrub_store(connection: sqlite3.Connection) -> None:
-    """Leave no erased text in the store's files.
-
-    The erase deletes under ``secure_delete``, so the pages it frees are
-    zeroed; VACUUM rebuilds the file without the pages older deletes freed,
-    and the WAL truncate drops the frames that still held the rows. A busy
-    store is logged, not failed: the rows are already gone.
-    """
-    try:
-        connection.execute("VACUUM")
-    except sqlite3.OperationalError:
-        logger.warning("erase_vacuum_busy")
-    checkpoint(connection)
-
-
-def _remove_tree(path: Path) -> None:
-    if path.is_symlink() or not path.is_dir():
-        path.unlink()
-        return
-    shutil.rmtree(path)
-
-
-def _erase_path(data_dir: Path, name: str) -> bool:
-    """Remove one planned path; False when it could not be removed."""
-    path = data_dir / name
-    if not path.exists() and not path.is_symlink():
-        return True
-    try:
-        _remove_tree(path)
-    except OSError:
-        logger.warning("erase_path_failed", extra={"path": str(path)})
-        return False
-    return True
-
-
-def _erase_pattern(data_dir: Path, pattern: str) -> tuple[int, tuple[str, ...]]:
-    """Remove one planned path, or every match of a ``*`` pattern."""
-    if "*" not in pattern:
-        return (1, ()) if _erase_path(data_dir, pattern) else (0, (pattern,))
-    matches = sorted(data_dir.glob(pattern))
-    failed = tuple(
-        match.name
-        for match in matches
-        if not _erase_path(data_dir, match.relative_to(data_dir).as_posix())
-    )
-    return len(matches) - len(failed), failed
-
-
-def erase_files(data_dir: Path) -> tuple[int, tuple[str, ...]]:
-    """Remove every planned path and every stale system prompt; report failures."""
-    removed = 0
-    failed: tuple[str, ...] = ()
-    for pattern in ERASE_PATHS:
-        taken, missed = _erase_pattern(data_dir, pattern)
-        removed += taken
-        failed += missed
-    removed += remove_stale_system_prompt_files(data_dir)
-    return removed, failed
-
-
-def erase_max(settings: Settings, device: Device, proof: DeviceProof | None) -> EraseResult:
-    """Erase the named data dir; a paired device must carry a signed proof."""
-    if not settings.database_path.is_file():
-        raise EraseStoreMissing(f"no store in {settings.data_dir}")
-    now = datetime.now(UTC)
-    with closing(connect(settings.database_path)) as connection:
+def _erase_rows(database_path: Path) -> _ErasedRows:
+    """Revoke, delete and reset in one transaction, under ``secure_delete``."""
+    with closing(connect(database_path)) as connection:
         connection.execute("PRAGMA secure_delete = ON")
         connection.execute("BEGIN IMMEDIATE")
         try:
-            if device.kind == "paired":
-                if proof is None:
-                    raise EraseProofRequired("a paired device needs a proof to erase")
-                verify_and_consume_proof(
-                    connection, proof, ERASE_TARGET, "none", "none", "none", ERASE_PURPOSE
-                )
-            unpaired = _revoke_paired_devices(connection, now)
+            revoked = _revoke_paired_devices(connection, datetime.now(UTC))
+            chats = _ids(connection, "SELECT id FROM conversations ORDER BY id")
+            schedules = _ids(connection, "SELECT id FROM schedules ORDER BY id")
             rows = _delete_rows(connection)
             connection.execute(_POLICY_RESET)
             connection.commit()
         except BaseException:
             connection.rollback()
             raise
-        _scrub_store(connection)
-    removed_paths, failed_paths = erase_files(settings.data_dir)
-    # The templates go back in, so the next run still starts from a soul and a memory.
-    MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR).ensure_seeded()
+    return _ErasedRows(rows, revoked, chats, schedules)
+
+
+def _scrub_store(database_path: Path) -> tuple[str, ...]:
+    """Leave no erased text in the store's files; name the store when that failed.
+
+    The erase deletes under ``secure_delete``, so the pages it frees are
+    zeroed; VACUUM rebuilds the file without the pages older deletes freed,
+    and the WAL truncate drops the frames that still held the rows. The
+    truncate is tried once without waiting: an open reader would otherwise
+    hold it, and the whole erase, for minutes (review-386 findings 2, 10).
+    """
+    clean = True
+    try:
+        with closing(connect(database_path)) as connection:
+            try:
+                connection.execute("VACUUM")
+            except sqlite3.OperationalError:
+                logger.warning("erase_vacuum_busy")
+                clean = False
+            connection.execute("PRAGMA busy_timeout = 0")
+            try:
+                row = connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            except sqlite3.OperationalError:
+                row = None
+            if row is None or row[0] != 0:
+                logger.warning("erase_checkpoint_busy")
+                clean = False
+    except Exception:
+        logger.exception("erase_scrub_failed")
+        clean = False
+    return () if clean else (database_path.name,)
+
+
+def _erase_and_reseed(data_dir: Path, files: MemoryFiles) -> tuple[int, tuple[str, ...]]:
+    """Remove the planned files, then seed the templates back; never raises."""
+    try:
+        removed, failed = erase_files(data_dir)
+    except Exception:
+        logger.exception("erase_files_failed")
+        removed, failed = 0, (data_dir.name,)
+    try:
+        # The templates go back in, so the next run still starts from a soul and a memory.
+        files.ensure_seeded()
+    except Exception:
+        logger.exception("erase_reseed_failed")
+        failed += tuple(
+            name for name in ("SOUL.md", "MEMORY.md") if not (data_dir / name).is_file()
+        )
+    return removed, failed
+
+
+def erase_max(
+    settings: Settings, held: Sequence[AbstractContextManager[object]] = ()
+) -> EraseResult:
+    """Erase the named data dir; the caller has already checked the owner.
+
+    Holds the memory write lock and every lock in ``held`` (the ideas
+    store's) from the first row to the reseed, so no writer already in a
+    worker thread lands old text between them, and advances the erase
+    generation before letting go (review-386 finding 5). Blocking: call it
+    off the event loop.
+    """
+    require_store(settings)
+    files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
+    with ExitStack() as stack:
+        stack.enter_context(files.locked())
+        for lock in held:
+            stack.enter_context(lock)
+        stack.callback(ERASE_GENERATION.advance)
+        erased = _erase_rows(settings.database_path)
+        failed = _scrub_store(settings.database_path)
+        removed_paths, missed = _erase_and_reseed(settings.data_dir, files)
+    result = EraseResult(
+        erased.rows,
+        removed_paths,
+        failed + missed,
+        erased.revoked,
+        erased.conversations,
+        erased.schedules,
+    )
     logger.info(
         "owner_erased",
         extra={
-            "removed_rows": rows,
-            "removed_paths": removed_paths,
-            "unpaired_devices": unpaired,
-            "failed_paths": list(failed_paths),
+            "removed_rows": result.removed_rows,
+            "removed_paths": result.removed_paths,
+            "unpaired_devices": result.unpaired_devices,
+            "failed_paths": list(result.failed_paths),
         },
     )
-    return EraseResult(rows, removed_paths, unpaired, failed_paths)
+    return result

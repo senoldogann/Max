@@ -22,6 +22,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Literal
 
+from maxd.erase_generation import ERASE_GENERATION
 from maxd.private_data import PRIVATE_FILE_MODE, ensure_private_data_dir
 
 logger = logging.getLogger(__name__)
@@ -215,10 +216,17 @@ class MemoryFiles:
             return self.snapshot(file)
 
     @contextmanager
-    def locked(self) -> Generator[None]:
+    def locked(self, read_at: int | None = None) -> Generator[None]:
         """Hold the process-wide memory write lock across a whole write:
-        reconcile, checks, backup, pending rows, replace, commit."""
+        reconcile, checks, backup, pending rows, replace, commit.
+
+        ``read_at`` is the erase generation when the writer read MEMORY.md;
+        a write read before an owner erase is refused as changed, so a run
+        stopped by the erase cannot bring back what it read (review-386).
+        """
         with _WRITES:
+            if ERASE_GENERATION.moved_since(read_at):
+                raise MemoryChangedError(self.snapshot("memory").sha256)
             yield
 
     def replace_locked(

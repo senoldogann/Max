@@ -4,7 +4,6 @@ from maxd.privacy.archive import ARCHIVE_STEM, archive_file_name, build_export_a
 from maxd.privacy.collect import collect_export
 from maxd.privacy.erase import (
     ERASE_CONFIRMATION,
-    EraseProofRequired,
     EraseResult,
     EraseStoreMissing,
     confirms_erase,
@@ -15,7 +14,6 @@ from maxd.privacy.summary import PrivacySummary, read_privacy_summary
 __all__ = [
     "ARCHIVE_STEM",
     "ERASE_CONFIRMATION",
-    "EraseProofRequired",
     "EraseResult",
     "EraseStoreMissing",
     "PrivacySummary",

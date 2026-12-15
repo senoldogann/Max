@@ -140,7 +140,10 @@ struct MacSettingsView: View {
             AppearanceSettingsScreen()
         case .privacy:
             connected { client, token in
-                PrivacyScreen(client: client, surface: .mac, onErased: {})
+                PrivacyScreen(
+                    client: client, surface: .mac,
+                    onErased: ChatCacheStore.afterOwnerErase(.inCachesDirectory())
+                )
                     .id(token)
             }
         case .engine:

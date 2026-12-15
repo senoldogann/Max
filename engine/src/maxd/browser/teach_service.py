@@ -173,6 +173,13 @@ class TeachService:
                 task.cancel()
         await self._detach(active)
 
+    async def end_lesson(self) -> None:
+        """Drop the lesson in progress, if any, and stay open for the next one
+        (the owner erase: a draft holds what the owner did in the tab)."""
+        async with self._lock:
+            if self._active is not None:
+                await self._clear(self._active)
+
     async def close(self) -> None:
         async with self._lock:
             self._closed = True

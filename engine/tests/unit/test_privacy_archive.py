@@ -79,7 +79,10 @@ def test_archive_holds_every_exported_part() -> None:
     assert schedules == {"goals": [], "schedules": []}
     settings = cast(JsonObject, json.loads(entries["settings.json"]))
     assert settings["provider"] == "claude-subscription"
-    assert "everything Max keeps" in entries["README.txt"]
+    # review-386 finding 12: it claimed "everything Max keeps", which the
+    # archive is not; it now names what it leaves out.
+    assert "everything Max keeps" not in entries["README.txt"]
+    assert "not in it" in entries["README.txt"]
 
 
 def test_archive_is_byte_identical_for_the_same_values() -> None:

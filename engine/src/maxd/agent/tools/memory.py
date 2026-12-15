@@ -42,6 +42,7 @@ from maxd.agent.tools.memory_tidy import consolidation_registry
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.approvals.presentation import change_fits_card
 from maxd.approvals.types import ApprovalCategory, ApprovalTitleArgs
+from maxd.erase_generation import ERASE_GENERATION
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFile, MemoryFiles
 from maxd.memory.backups import back_up
 from maxd.memory.diff import line_change
@@ -226,6 +227,7 @@ class MemoryTools:
     async def memory_edit(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         if run.schedule_id is not None:
             return _scheduled_result("memory_edit")
+        read_at = ERASE_GENERATION.current()
         try:
             current = self._files.snapshot("memory")
             text = current.data.decode("utf-8")
@@ -286,6 +288,7 @@ class MemoryTools:
                         actor="chat",
                         owner_messages=messages,
                         copy_keys=None if handed else copy_keys,
+                        read_at=read_at,
                     )
                 )
         except MemoryChangedError:
@@ -313,6 +316,7 @@ class MemoryTools:
             return ToolResult("Give memory_append one line of text up to 64 KB.", True)
         if not request.text.strip() or len(request.text.encode("utf-8")) > MAX_CONTENT_BYTES:
             return ToolResult("Give memory_append one line of text up to 64 KB.", True)
+        read_at = ERASE_GENERATION.current()
         try:
             current = self._files.snapshot("memory")
             text = current.data.decode("utf-8")
@@ -351,7 +355,11 @@ class MemoryTools:
                     return denied
                 outcome = await asyncio.to_thread(
                     lambda: self._writer.apply(
-                        (op,), actor="chat", owner_messages=messages, copy_keys=None
+                        (op,),
+                        actor="chat",
+                        owner_messages=messages,
+                        copy_keys=None,
+                        read_at=read_at,
                     )
                 )
         except MemoryChangedError:

@@ -201,6 +201,20 @@ class BrowserService:
         if keep is not None:
             keep.cancel()
 
+    async def reset(self) -> None:
+        """Close Chrome and forget every tab, held ones included, but stay usable:
+        the next browser action launches Chrome again on the profile then on disk
+        (the owner erase removes the profile only after this, review-386 finding 4)."""
+        try:
+            async with asyncio.timeout(CLOSE_TIMEOUT_SECONDS), self._lifecycle:
+                for run_id in (*self._views, *self._keep, *self._held):
+                    self._forget_run(run_id)
+                await self._session.close()
+        except TimeoutError:
+            logger.warning(
+                "browser_reset_timeout", extra={"timeout_seconds": CLOSE_TIMEOUT_SECONDS}
+            )
+
     async def close(self) -> None:
         try:
             async with asyncio.timeout(CLOSE_TIMEOUT_SECONDS), self._lifecycle:

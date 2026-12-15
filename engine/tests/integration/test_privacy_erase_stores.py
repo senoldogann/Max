@@ -15,19 +15,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
-from maxd.privacy.erase import erase_max
+from maxd.privacy.erase import ERASE_TABLES, KEPT_TABLES, erase_max
 from maxd.settings import Settings
 from maxd.store import ConversationStore
-from maxd.store.db import connect
-from maxd.store.tokens import Device
+from maxd.store.db import connect, migrate
 
 _CHAT_MARK = "zqxchatmarkerowner"
 _MEMORY_MARK = "zqxmemorymarkerowner"
 _SKILL_MARK = "zqxskillmarkerowner"
-
-
-def _mac() -> Device:
-    return Device(1, "mac", "local", "2026-12-13T09:00:00+00:00", None, None, False, False, None)
 
 
 def _rows(settings: Settings, table: str) -> int:
@@ -93,7 +88,7 @@ def test_erase_survives_a_resumed_run_and_removes_its_claim(tmp_path: Path) -> N
     """run_resumes holds its runs by FK (task 333); the erase failed on it."""
     settings = Settings(data_dir=tmp_path)
     _ = _seed_runs(settings)
-    _ = erase_max(settings, _mac(), None)
+    _ = erase_max(settings)
     assert _rows(settings, "run_resumes") == 0
     assert _rows(settings, "runs") == 0
 
@@ -104,7 +99,7 @@ def test_erase_removes_the_owner_skills_and_the_memory_history(tmp_path: Path) -
     chat_id = _seed_runs(settings)
     _seed_skills(settings, chat_id)
     _seed_memory_history(settings)
-    _ = erase_max(settings, _mac(), None)
+    _ = erase_max(settings)
     for table in (
         "skill_proposals",
         "skill_invocations",
@@ -122,7 +117,7 @@ def test_erase_leaves_no_owner_text_in_the_store_files(tmp_path: Path) -> None:
     chat_id = _seed_runs(settings)
     _seed_skills(settings, chat_id)
     _seed_memory_history(settings)
-    _ = erase_max(settings, _mac(), None)
+    _ = erase_max(settings)
     for path in tmp_path.glob("maxd.sqlite3*"):
         raw = path.read_bytes()
         for mark in (_CHAT_MARK, _MEMORY_MARK, _SKILL_MARK):
@@ -138,9 +133,26 @@ def test_erase_removes_temp_copies_a_crashed_write_left(tmp_path: Path) -> None:
         (tmp_path / name).write_text(_MEMORY_MARK, encoding="utf-8")
     kept = tmp_path / ".settings-g7h8.tmp"
     kept.write_text("{}", encoding="utf-8")
-    result = erase_max(settings, _mac(), None)
+    result = erase_max(settings)
     assert result.failed_paths == ()
     for name in leftovers:
         assert not (tmp_path / name).exists(), name
     # Settings are kept by design, so their temp copy is not the erase's to take.
     assert kept.exists()
+
+
+def test_every_table_is_erased_or_kept_by_name(tmp_path: Path) -> None:
+    """review-386 finding 11: nothing forced a decision when a migration added
+    a table; merging main, run_resumes, the skill tables and the memory
+    history were found by hand."""
+    with closing(connect(tmp_path / "maxd.sqlite3")) as db:
+        migrate(db)
+        tables = {
+            cast(str, row[0])
+            for row in db.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+            )
+        }
+    erased, kept = set(ERASE_TABLES), set(KEPT_TABLES)
+    assert not erased & kept
+    assert tables == erased | kept, (tables - erased - kept, erased | kept - tables)
