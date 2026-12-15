@@ -216,8 +216,9 @@ public struct ReportSheet: View {
         #endif
     }
 
-    /// One full-width capsule: ink when the note can go, a quiet grouped
-    /// fill with a dimmed label while it cannot, a spinner while it saves.
+    /// One full-width capsule: prominent glass tinted ink when the note
+    /// can go, plain glass with a dimmed label while it cannot, a spinner
+    /// while it saves.
     private var sendButton: some View {
         Button(action: send) {
             ZStack {
@@ -231,12 +232,7 @@ public struct ReportSheet: View {
                 }
             }
             .frame(maxWidth: .infinity, minHeight: MaxTheme.Spacing.settingsRowHeight)
-            .background(
-                canSend || isSending
-                    ? MaxTheme.ColorToken.textPrimary.color
-                    : MaxTheme.ColorToken.groupedSurface.color,
-                in: Capsule()
-            )
+            .modifier(ReportSendGlass(isPrimary: canSend || isSending))
             .contentShape(Capsule())
         }
         .buttonStyle(MaxPressedOpacityStyle())
@@ -276,4 +272,23 @@ public struct ReportSheet: View {
 enum ReportNoteLimit {
     static let maximum = 4000
     static let countShownFrom = 3500
+}
+
+
+/// The Send capsule's glass: prominent and tinted ink while the note can
+/// go, plain glass over the grouped page while it cannot.
+private struct ReportSendGlass: ViewModifier {
+    let isPrimary: Bool
+
+    func body(content: Content) -> some View {
+        if isPrimary {
+            content.maxProminentGlassSurface(
+                Capsule(), tint: MaxTheme.ColorToken.textPrimary.color
+            )
+        } else {
+            content.maxGlassSurface(
+                Capsule(), fill: .groupedSurface, border: .groupedSeparator
+            )
+        }
+    }
 }
