@@ -97,6 +97,10 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.importChromeHistory(engine: engine)
             }
+        case "POST /v1/permissions/request":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.requestPermission(.calendar, engine: engine)
+            }
         case "GET /v1/library":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.library(limit: 1, engine: engine)
