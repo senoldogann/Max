@@ -167,6 +167,12 @@ ROUTES: tuple[Route, ...] = (
     # A card picture's bytes: no JSON body to decode, so the fixture
     # records the status only, as a void route's does (task 626).
     _route("card-picture", "GET", "/v1/media/{media_id}", "Data", "void"),
+    # Composer attachments (task 574): the upload's receipt and the
+    # delete answer no body the client decodes, and the read is the
+    # file's bytes, so all three record the status only.
+    _route("attachment-upload", "PUT", "/v1/attachments/{attachment_id}", "Void", "void"),
+    _route("attachment-read", "GET", "/v1/attachments/{attachment_id}", "Data", "void"),
+    _route("attachment-delete", "DELETE", "/v1/attachments/{attachment_id}", "Void", "void"),
 )
 
 #: Routes in the schema MaxKit does not call. Each needs its reason;
@@ -176,11 +182,6 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/goals/{goal_id}"): "the goal list carries every goal the app shows",
     ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
-    ("PUT", "/v1/attachments/{attachment_id}"): "no MaxKit call site uploads an attachment yet",
-    ("GET", "/v1/attachments/{attachment_id}"): "no MaxKit call site reads an attachment yet",
-    ("DELETE", "/v1/attachments/{attachment_id}"): (
-        "no MaxKit call site deletes an attachment yet"
-    ),
     ("GET", "/v1/pairing/events"): "the pairing stream is not opened through MaxClient",
     ("POST", "/v1/pairing/exchange"): "the pre-auth exchange is not a MaxClient call",
     ("PUT", "/v1/schedules/{schedule_id}/claude"): (

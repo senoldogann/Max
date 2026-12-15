@@ -24,6 +24,7 @@ from maxd.browser.teach_service import TeachState
 
 REPO = Path(__file__).parents[3]
 sys.path.insert(0, str(REPO / "engine" / "scripts"))
+from decode_fixture_attachments import capture_attachments  # noqa: E402
 from decode_fixture_routes import (  # noqa: E402
     Capture,
     _capture_conversation_change,  # pyright: ignore[reportPrivateUsage]
@@ -199,6 +200,39 @@ def test_skills_fixtures_are_live_responses_from_the_inert_pilot(tmp_path: Path)
     assert _entry(capture, "skill-delete")["status"] == 204
     assert _entry(capture, "skill-literal-message")["status"] == 201
     assert _entry(capture, "skill-invocation")["status"] == 201
+
+
+def test_attachment_fixtures_are_live_upload_read_and_delete(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Task 574: MaxKit uploads, reads and deletes attachments, so
+    each route's fixture is the live status of one throwaway file."""
+    requests: list[urllib.request.Request] = []
+    answers = {"PUT": (201, b'{"id":"fixture"}'), "GET": (200, b"Fixture attachment.\n")}
+
+    def urlopen(request: urllib.request.Request, timeout: float | None = None) -> _Response:
+        requests.append(request)
+        status, body = answers.get(request.get_method(), (204, b""))
+        return _Response(status, body)
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    client = Client("http://127.0.0.1:8770", "fixture-token", 3, {})
+    capture = Capture(tmp_path)
+
+    capture_attachments(client, capture, "conversation-1")
+
+    assert [request.get_method() for request in requests] == ["PUT", "GET", "DELETE"]
+    assert len({request.full_url for request in requests}) == 1
+    assert "/v1/attachments/" in requests[0].full_url
+    assert requests[0].data == b"Fixture attachment.\n"
+    assert requests[0].get_header("X-max-conversation-id") == "conversation-1"
+    assert requests[0].get_header("X-max-filename") == "fixture.txt"
+    expected = {"attachment-upload": 201, "attachment-read": 200, "attachment-delete": 204}
+    for name, status in expected.items():
+        entry = _entry(capture, name)
+        assert entry["source"] == "live"
+        assert entry["status"] == status
+        assert json.loads((tmp_path / f"{name}.json").read_text()) == {"status": status}
 
 
 def test_the_resume_fixture_is_the_send_answer_marked_synthesised(tmp_path: Path) -> None:

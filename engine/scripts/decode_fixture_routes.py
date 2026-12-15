@@ -13,6 +13,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+from decode_fixture_attachments import capture_attachments
 from decode_fixture_synth import Entry
 from decode_fixture_table import ROUTES, Route
 from upgrade_client import ApiError, Client, http_json, http_status_json
@@ -197,6 +198,7 @@ def capture_scripted(client: Client, capture: Capture) -> None:
     call(client, "conversation", f"/v1/conversations/{conversation_id}", None, {})
     _capture_conversation_change(client, capture, conversation_id)
     call(client, "messages", f"/v1/conversations/{conversation_id}/messages", None, {})
+    capture_attachments(client, capture, conversation_id)
     _capture_chat(client, capture)
     _capture_approvals(client, capture)
     _capture_goals_ideas(client, capture)
