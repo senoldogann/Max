@@ -9,6 +9,11 @@ untrusted: the script only reads the document and acts on the element a
 ref names; what it returns is parsed into a model before Max uses it
 (:mod:`maxd.safari.types`).
 
+A command runs only in a tab carrying the run's marker (a token in
+``sessionStorage`` and on the window) unless Max adopts it, and no
+value of a password, one-time-code, masked or card field leaves the page
+(task 634 review).
+
 Refs (``s1``, ``s2``, …) live in the page's window, in a map kept under
 one property, so a ref given at a read names the same element at the next
 step, and an element that stays on the page keeps its ref. A navigation
@@ -25,6 +30,16 @@ from maxd.json_types import JsonObject
 _SCRIPT: str = r"""
 (function (cmd) {
   "use strict";
+  // Not the run's tab: nothing is read, written or done there.
+  const TAB = "__maxSafariTab";
+  const kept = () => {
+    try { return window.sessionStorage.getItem(TAB); } catch (error) { return null; }
+  };
+  const token = typeof cmd.tab === "string" && cmd.tab.length >= 16 ? cmd.tab : "";
+  if (!token) return JSON.stringify({ ok: false, foreign: true });
+  if (kept() !== token && window[TAB] !== token && cmd.adopt !== true) return JSON.stringify({ ok: false, foreign: true });
+  try { Object.defineProperty(window, TAB, { value: token, configurable: true, writable: true }); } catch (error) {}
+  try { window.sessionStorage.setItem(TAB, token); } catch (error) {}
   const KEY = "__maxSafariRefs";
   const state = window[KEY] || (window[KEY] = { n: 0, byRef: new Map(), refOf: new WeakMap() });
   const INTERACTIVE_ROLES = new Set([
@@ -157,11 +172,35 @@ _SCRIPT: str = r"""
     return ref;
   }
 
+  const SECRET_TOKENS = ["current-password", "new-password", "one-time-code"];
+  const tokensOf = (element) => String(element.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
+
+  // A field whose text is hidden on screen, as a password field's is.
+  function masked(element) {
+    const style = element.ownerDocument.defaultView.getComputedStyle(element);
+    const security = String(style.getPropertyValue("-webkit-text-security") || style.webkitTextSecurity || "none");
+    return security !== "" && security !== "none";
+  }
+
+  // A password, one-time code or masked field, judged now, not at the read.
+  function secretField(element) {
+    if ((element.type || "").toLowerCase() === "password") return true;
+    if (tokensOf(element).some((one) => SECRET_TOKENS.includes(one))) return true;
+    return masked(element);
+  }
+
+  // A field whose value never leaves the page: a secret one, or a card's.
+  function hiddenValue(element) {
+    return secretField(element) || tokensOf(element).some((one) => one.startsWith("cc-"));
+  }
+
   function fieldMark(element) {
     const tag = element.tagName.toLowerCase();
-    if (!["input", "textarea", "select"].includes(tag)) return "";
+    const field = ["input", "textarea", "select"].includes(tag);
+    if (!field && !element.isContentEditable) return "";
     if ((element.type || "").toLowerCase() === "password") return "password";
-    return String(element.getAttribute("autocomplete") || "");
+    const own = field ? String(element.getAttribute("autocomplete") || "") : "";
+    return masked(element) ? (own + " password").trim() : own;
   }
 
   function describe(element) {
@@ -171,16 +210,23 @@ _SCRIPT: str = r"""
       ref: refOf(element), role: role, name: nameOf(element, role), tag: clean(tag, 40),
       mark: clean(fieldMark(element), 200)
     };
+    const hidden = ["input", "textarea", "select"].includes(tag) || element.isContentEditable ? hiddenValue(element) : false;
     if (tag === "input" || tag === "textarea") {
       const type = (element.type || "").toLowerCase();
       if (type === "checkbox" || type === "radio") item.checked = Boolean(element.checked);
-      else if (!["button", "submit", "reset", "image", "file"].includes(type)) item.value = String(element.value || "");
+      else if (["button", "submit", "reset", "image", "file"].includes(type)) { /* no value */ }
+      else if (hidden) item.filled = Boolean(element.value);
+      else item.value = String(element.value || "");
     } else if (tag === "select") {
       const chosen = element.selectedOptions && element.selectedOptions[0];
-      item.value = chosen ? clean(chosen.text, 160) : "";
-      item.options = Array.from(element.options).slice(0, 30).map((option) => clean(option.text, 60));
+      if (hidden) item.filled = Boolean(chosen && chosen.value);
+      else {
+        item.value = chosen ? clean(chosen.text, 160) : "";
+        item.options = Array.from(element.options).slice(0, 30).map((option) => clean(option.text, 60));
+      }
     } else if (role === "textbox" && element.isContentEditable) {
-      item.value = clean(element.innerText, 400);
+      if (hidden) item.filled = Boolean(clean(element.innerText, 10));
+      else item.value = clean(element.innerText, 400);
     } else if (element.getAttribute("aria-checked") !== null) {
       item.checked = element.getAttribute("aria-checked") === "true";
     }
@@ -298,6 +344,9 @@ _SCRIPT: str = r"""
     }
     if (element && typeof command.name === "string" && nameOf(element, roleOf(element)) !== command.name) {
       return { done: false, detail: "element " + command.ref + " no longer shows what was read: read the page again" };
+    }
+    if ((command.action === "fill" || command.action === "select") && element && secretField(element)) {
+      return { done: false, detail: "Max never types into password or one-time-code fields" };
     }
     switch (command.action) {
       case "click":

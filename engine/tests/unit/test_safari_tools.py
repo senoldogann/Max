@@ -191,3 +191,69 @@ async def test_open_reports_a_safari_failure_in_words() -> None:
     tools = SafariTools(Broken(), FakeGate())  # type: ignore[arg-type]
     result = await tools.open(_run(), {"url": "https://a.example/"})
     assert result.is_error and "Safari is not running" in result.text
+
+
+def test_the_view_never_shows_a_secret_or_card_value() -> None:
+    """Review of task 634 (finding 1, probe test_safari_read_shows_password_value):
+    render_view printed value='…' for a password field, so a page that sends a
+    value anyway still reached the model. The view is the second guard."""
+    page = PAGE.model_copy(
+        update={
+            "elements": (
+                PageElement(
+                    ref="s1",
+                    role="textbox",
+                    name="Password",
+                    tag="input",
+                    mark="password",
+                    value="Owner$Secret9",
+                ),
+                PageElement(
+                    ref="s2",
+                    role="textbox",
+                    name="Card",
+                    tag="input",
+                    mark="billing cc-number",
+                    value="4111111111111111",
+                ),
+                PageElement(
+                    ref="s3", role="textbox", name="Code", tag="input", mark="one-time-code"
+                ),
+                PageElement(
+                    ref="s4", role="textbox", name="Name", tag="input", mark="", value="Ada"
+                ),
+            )
+        }
+    )
+    view = render_view(page)
+    assert "Owner$Secret9" not in view and "4111111111111111" not in view
+    assert 's1 textbox "Password" (filled)' in view
+    assert 's2 textbox "Card" (filled)' in view
+    assert 's3 textbox "Code"\n' in view
+    assert "s4 textbox \"Name\" value='Ada'" in view
+
+
+@_async
+async def test_a_read_that_lands_on_another_page_is_gated_on_it() -> None:
+    """Review of task 634 (finding 3): safari_read gated the pinned address,
+    then returned the page the tab showed by then. The page read is gated too."""
+
+    class Moved(FakeDesk):
+        async def front(self, run_id: str) -> TabPin:
+            return TabPin(window=1, tab=1, url="https://a.example/start")
+
+    gate = FakeGate()
+    tools = SafariTools(cast(object, Moved()), cast(object, gate))  # type: ignore[arg-type]
+    result = await tools.read(_run(), {})
+    assert not result.is_error
+    assert [target.url for _, target in gate.asked] == ["https://a.example/start", PAGE.url]
+
+    class BlocksTheLandedPage(FakeGate):
+        async def check(self, run: object, tool: str, target: ToolTarget) -> GateDecision:
+            self.allowed = target.url != PAGE.url
+            return await super().check(run, tool, target)
+
+    blocking = BlocksTheLandedPage()
+    tools = SafariTools(cast(object, Moved()), cast(object, blocking))  # type: ignore[arg-type]
+    refused = await tools.read(_run(), {})
+    assert refused.is_error and "Blocked" in refused.text and "Sign up" not in refused.text

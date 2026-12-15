@@ -1,4 +1,3 @@
-# ruff: noqa: E501
 """The owner's Safari, reached through ``osascript``: which tab a run works in,
 opening an address there, and the page script run in that tab with Safari's
 ``do JavaScript``.
@@ -11,18 +10,29 @@ Events". Without either, a call says which and where, and nothing is changed.
 """
 
 import asyncio
+import hashlib
 import json
-import re
+import secrets
 import time
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from typing import NoReturn
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from maxd.json_types import JsonObject
+from maxd.safari.osascript import (
+    JAVASCRIPT_SETTING,
+    SAFARI_SCRIPT,
+    PageRule,
+    SafariError,
+    ScriptRunner,
+    run_safari_script,
+    safari_error,
+)
 from maxd.safari.page_script import page_command
 from maxd.safari.types import (
+    ForeignReply,
     PageRead,
     PlaceReply,
     ReadReply,
@@ -31,8 +41,6 @@ from maxd.safari.types import (
     TabPin,
 )
 
-#: How long one ``osascript`` call to Safari may take.
-CALL_TIMEOUT_S = 20.0
 #: How often a wait reads the tab, and how long a page is given to load.
 POLL_S = 0.25
 LOAD_S = 20.0
@@ -42,160 +50,29 @@ SETTLE_S = 3.0
 KEPT_RUNS = 64
 #: How many times a read follows a tab that went to another page.
 MOVES = 3
-#: What Safari 26 answers ``do JavaScript`` while "Allow JavaScript from
-#: Apple Events" is off: error 8, in English whatever the Mac's language.
-JAVASCRIPT_OFF = 8
-_JAVASCRIPT_OFF_WORDS = "Allow JavaScript from Apple Events"
-#: The error number at the end of osascript's message.
-_ERROR_NUMBER = re.compile(r"\((-?\d{1,6})\)\s*$")
-_NOT_RUNNING = -600
-_NOT_ALLOWED = -1743
 
-#: What the owner turns on once, for Max to read and act in Safari's pages.
-JAVASCRIPT_SETTING = (
-    "Safari did not run Max's script in the page. The owner turns this on "
-    "once (Max never does): in Safari, Settings > Advanced, tick “Show "
-    "features for web developers”, then Settings > Developer, tick “Allow "
-    "JavaScript from Apple Events”. Tell the owner exactly that, in one line. "
-    "Until then Max can use its own browser."
+#: What a run is told when its tab can no longer be told apart from the owner's.
+TAB_LOST = (
+    "Max can no longer tell which Safari tab is this run's: the owner moved or "
+    "closed tabs in its window, or the page went to another site. Max reads "
+    "and acts in no other tab: open the page you need with safari_open."
 )
 
-#: Whether Max may read and act on a page of Safari, by its address: ``None``
-#: when it may, else why not (a blocked host, a host outside the run's rules).
-type PageRule = Callable[[str], str | None]
-#: Runs one script in Safari and returns what it printed; a failure raises
-#: :class:`SafariError`. Injected so a unit test needs no Safari.
-type ScriptRunner = Callable[[str, tuple[str, ...]], Awaitable[str]]
+
+def _token() -> str:
+    """A new marker for a run's tab."""
+    return secrets.token_hex(16)
 
 
-class SafariError(Exception):
-    """A Safari call failed, with a stable code and words for the model."""
+def _layout(tab: int, tabs: tuple[str, ...]) -> str:
+    """A digest of where a run's tab stands among its window's other tabs.
 
-    def __init__(self, message: str, code: str) -> None:
-        super().__init__(message)
-        self.code = code
-
-
-def safari_error(stderr: str, op: str) -> SafariError:
-    """What a failed call to Safari means, read from its error number.
-
-    macOS writes its messages in the owner's language, so the number at
-    the end is what is read.
+    Closing, adding or moving a tab before it, or anything that shifts
+    its index, changes it. Kept as a digest, so the addresses of the
+    owner's other tabs are never kept.
     """
-    found = _ERROR_NUMBER.search(stderr.strip())
-    number = None if found is None else int(found.group(1))
-    if number == _NOT_ALLOWED:
-        return SafariError(
-            "macOS does not let Max control Safari: the owner allows Max under "
-            "System Settings > Privacy & Security > Automation > Safari. Tell "
-            "them so in one line; do not retry until then.",
-            "not_allowed",
-        )
-    if number == _NOT_RUNNING:
-        return SafariError(
-            "Safari is not running: open a page with safari_open first.", "not_running"
-        )
-    if op == "js" and (number == JAVASCRIPT_OFF or _JAVASCRIPT_OFF_WORDS in stderr):
-        return SafariError(JAVASCRIPT_SETTING, "javascript_off")
-    return SafariError("Safari refused the call.", "refused")
-
-
-async def run_safari_script(script: str, argv: tuple[str, ...]) -> str:
-    """Run ``script`` in Swift for Automation and return its printed answer.
-
-    The script goes in on stdin, and no argument reaches a shell, so a
-    page's address never stands in a process list as code.
-    """
-    try:
-        process = await asyncio.create_subprocess_exec(
-            "/usr/bin/osascript",
-            "-l",
-            "JavaScript",
-            "-",
-            *argv,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-    except OSError as error:
-        raise SafariError("Max could not run osascript on this Mac.", "unavailable") from error
-    try:
-        out, err = await asyncio.wait_for(
-            process.communicate(script.encode()), timeout=CALL_TIMEOUT_S
-        )
-    except TimeoutError:
-        process.kill()
-        await process.wait()
-        raise SafariError(
-            "Safari did not answer: it may be showing a dialog. Look again.", "timeout"
-        ) from None
-    if process.returncode != 0:
-        raise safari_error(err.decode(errors="replace"), argv[0])
-    return out.decode(errors="replace")
-
-
-#: The script that reaches Safari: ``front`` names the tab a run starts in;
-#: ``open`` loads an address in the run's own tab while it still shows what
-#: Max last saw there, else in a new tab, never over a tab of the owner's;
-#: ``js`` runs a page script in the run's tab while it still shows the
-#: address Max last saw there.
-_SAFARI = r"""
-function run(argv) {
-  const safari = Application("Safari");
-  const op = argv[0];
-  const place = (w, t) => JSON.stringify({ window: w.id(), tab: t.index(), url: String(t.url() || "") });
-  const windowOf = (id) => {
-    if (!id) return null;
-    try { const w = safari.windows.byId(Number(id)); w.id(); return w; } catch (error) { return null; }
-  };
-  const frontWindow = () => {
-    for (const w of safari.windows()) {
-      try { w.currentTab(); return w; } catch (error) { continue; }
-    }
-    return null;
-  };
-  if (op === "front") {
-    if (!safari.running()) return JSON.stringify({ running: false });
-    const w = frontWindow();
-    return w ? place(w, w.currentTab()) : JSON.stringify({ running: true });
-  }
-  if (op === "open") {
-    const url = argv[1];
-    const own = windowOf(argv[3]);
-    const index = Number(argv[4]);
-    if (argv[2] === "same" && own && index >= 1 && index <= own.tabs.length) {
-      const tab = own.tabs[index - 1];
-      if (String(tab.url() || "") === argv[5]) {
-        tab.url = url;
-        return place(own, tab);
-      }
-    }
-    const w = own || frontWindow();
-    if (!w) {
-      safari.Document().make();
-      const made = frontWindow();
-      made.currentTab().url = url;
-      return place(made, made.currentTab());
-    }
-    const tab = safari.Tab({ url: url });
-    w.tabs.push(tab);
-    w.currentTab = tab;
-    return place(w, w.currentTab());
-  }
-  if (op === "js") {
-    const w = windowOf(argv[1]);
-    if (!w) return JSON.stringify({ gone: true });
-    const index = Number(argv[2]);
-    if (index < 1 || index > w.tabs.length) return JSON.stringify({ gone: true });
-    const tab = w.tabs[index - 1];
-    const url = String(tab.url() || "");
-    if (argv[3] !== "" && url !== argv[3]) return JSON.stringify({ moved: true, url: url });
-    const out = safari.doJavaScript(argv[4], { in: tab });
-    return JSON.stringify({ url: url, out: out === undefined || out === null ? "" : String(out) });
-  }
-  return JSON.stringify({ unknown: op });
-}
-"""
+    others = [url for index, url in enumerate(tabs, start=1) if index != tab]
+    return hashlib.sha256(json.dumps([tab, len(tabs), others]).encode()).hexdigest()
 
 
 class _Answer(BaseModel):
@@ -210,6 +87,10 @@ class _Answer(BaseModel):
     gone: bool = False
     moved: bool = False
     out: str | None = None
+    #: The addresses of every tab of the window, for :func:`_layout`.
+    tabs: tuple[str, ...] = ()
+    #: ``open`` loaded the run's own tab again, so it keeps its marker.
+    same: bool = False
 
 
 @dataclass
@@ -252,7 +133,7 @@ class SafariDesk:
             self._runs.popitem(last=False)
 
     async def _call(self, argv: tuple[str, ...]) -> _Answer:
-        said = await self._runner(_SAFARI, argv)
+        said = await self._runner(SAFARI_SCRIPT, argv)
         try:
             return _Answer.model_validate_json(said)
         except ValidationError as error:
@@ -272,7 +153,13 @@ class SafariDesk:
             raise SafariError(
                 "Safari has no window: open a page with safari_open first.", "no_window"
             )
-        pin = TabPin(window=answer.window, tab=answer.tab, url=answer.url)
+        pin = TabPin(
+            window=answer.window,
+            tab=answer.tab,
+            url=answer.url,
+            token=_token(),
+            layout=_layout(answer.tab, answer.tabs),
+        )
         self._keep(run_id, _Run(pin=pin, read=None))
         return pin
 
@@ -281,7 +168,8 @@ class SafariDesk:
 
         The tab Max opened for the run before is loaded again while it
         still shows the page Max last saw there; otherwise a new tab is
-        opened. A tab the owner had open is never loaded over.
+        opened. A tab the owner had open is never loaded over: the tab
+        is loaded again only while it still carries the run's marker.
         """
         refusal = rule(url)
         if refusal is not None:
@@ -298,11 +186,19 @@ class SafariDesk:
                 "" if pin is None else str(pin.window),
                 "" if pin is None else str(pin.tab),
                 "" if pin is None else pin.url,
+                "" if pin is None else pin.token,
             )
         )
         if answer.window is None or answer.tab is None:
             raise SafariError("Safari did not say which tab it opened.", "no_tab")
-        opened = TabPin(window=answer.window, tab=answer.tab, url=url, opened=True)
+        opened = TabPin(
+            window=answer.window,
+            tab=answer.tab,
+            url=url,
+            opened=True,
+            token=pin.token if answer.same and pin is not None else _token(),
+            layout=_layout(answer.tab, answer.tabs),
+        )
         self._keep(run_id, _Run(pin=opened, read=None))
         await self._loaded(run_id, rule)
         return self.pinned(run_id) or opened
@@ -310,19 +206,24 @@ class SafariDesk:
     async def _page(
         self, run_id: str, command: JsonObject, rule: PageRule, strict: bool
     ) -> tuple[str, str]:
-        """The page script's answer in the run's tab, and the address Safari gave."""
+        """The page script's answer in the run's tab, and the address Safari gave.
+
+        The script runs only in the tab carrying the run's marker. A tab
+        without it (a fresh pin, or one that went to another site) is
+        taken as the run's only while the window's other tabs stand as
+        they did, so an index that shifted onto a tab of the owner's is
+        refused (task 634 review); a step never takes a tab on.
+        """
         pin = await self.front(run_id)
         expected = pin.url
-        for _attempt in range(MOVES):
-            refusal = rule(expected) if expected else "the tab shows no page"
-            if refusal is not None:
-                raise SafariError(
-                    f"Max does not read or act on the page of this Safari tab "
-                    f"({refusal}): open another with safari_open.",
-                    "refused_page",
-                )
+        adopt = False
+        for _attempt in range(MOVES + 1):
+            if not expected:
+                _no_page()
+            _own_address_allowed(expected, rule)
+            marked: JsonObject = {**command, "tab": pin.token, "adopt": adopt}
             answer = await self._call(
-                ("js", str(pin.window), str(pin.tab), expected, page_command(command))
+                ("js", str(pin.window), str(pin.tab), expected, page_command(marked))
             )
             if answer.gone:
                 self._runs.pop(run_id, None)
@@ -342,10 +243,20 @@ class SafariDesk:
                 continue
             if not answer.out:
                 raise SafariError(JAVASCRIPT_SETTING, "javascript_off")
-            self._keep(
-                run_id,
-                _Run(pin=pin.model_copy(update={"url": answer.url}), read=self.last_read(run_id)),
-            )
+            layout = _layout(pin.tab, answer.tabs)
+            if _foreign(answer.out):
+                if strict:
+                    raise SafariError(
+                        "The Safari tab changed since you last read it: safari_read "
+                        "it again before acting.",
+                        "page_moved",
+                    )
+                if adopt or layout != pin.layout:
+                    raise SafariError(TAB_LOST, "tab_lost")
+                adopt = True
+                continue
+            kept = pin.model_copy(update={"url": answer.url, "layout": layout})
+            self._keep(run_id, _Run(pin=kept, read=self.last_read(run_id)))
             return answer.out, answer.url
         raise SafariError("The Safari tab kept going to other pages: read it again.", "page_moved")
 
@@ -418,6 +329,22 @@ class SafariDesk:
             await asyncio.sleep(POLL_S)
 
 
+def _no_page() -> NoReturn:
+    raise SafariError(
+        "Max does not read or act on the page of this Safari tab (the tab shows "
+        "no page): open another with safari_open.",
+        "refused_page",
+    )
+
+
+def _foreign(said: str) -> bool:
+    """Whether the page script said the tab does not carry the run's marker."""
+    try:
+        return ForeignReply.model_validate(json.loads(said)).foreign
+    except (ValueError, ValidationError):
+        return False
+
+
 def _own_address_allowed(url: str, rule: PageRule) -> None:
     """Refuse what a document says of itself when its own address is not allowed."""
     refusal = rule(url)
@@ -442,7 +369,9 @@ def _parsed[Reply: BaseModel](model: type[Reply], said: str) -> Reply:
 
 __all__ = [
     "JAVASCRIPT_SETTING",
+    "TAB_LOST",
     "SafariDesk",
     "SafariError",
     "run_safari_script",
+    "safari_error",
 ]

@@ -12,6 +12,7 @@ from maxd.browser.driver.fill_secret import FillSecretResult, fill_secret_field
 from maxd.browser.driver.types import ElementRef
 from maxd.browser.view import BrowserView
 from maxd.live.handoff import OwnerControl
+from maxd.safari.desk import SafariDesk
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,9 @@ class BrowserService:
         #: live route and the run's tools share this service, and a run's end
         #: reaches it through ``close_run``.
         self.owner_control = OwnerControl()
+        #: Each run's tab in the owner's Safari (task 634). It lives here for
+        #: the same reason: a run's end forgets its tab through ``close_run``.
+        self.safari = SafariDesk()
 
     def actions(self, run_id: str) -> asyncio.Lock:
         """The lock for this run's page work.
@@ -170,6 +174,7 @@ class BrowserService:
         time runs out, so the owner can finish what the run handed over.
         """
         self.owner_control.forget(run_id)
+        self.safari.forget(run_id)
         if run_id in self._held and not self._closed:
             self._held.discard(run_id)
             previous = self._keep.pop(run_id, None)

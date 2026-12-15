@@ -9,8 +9,12 @@ the prompt.
 
 It writes the owner's vault and types a password into a page, as a fill
 does: it always asks, Full Auto included, and the vault must be available.
-A vault that cannot be written refuses before the page is touched, so a form
-is never left holding a password that nothing kept.
+The password goes into the Keychain before the page is touched, so a vault
+that cannot be written refuses first; the login's row is added only once
+every field filled, in one transaction with the removal of the login it
+replaces. A fill that fails empties the fields already filled and takes the
+password back, so the old login stays and no form holds a password that
+nothing kept.
 """
 
 import asyncio
@@ -33,7 +37,7 @@ from maxd.browser.driver.types import ElementRef
 from maxd.browser.service import BrowserService
 from maxd.providers.base import VaultFill
 from maxd.store.runs import RunStore
-from maxd.vault.errors import VaultError
+from maxd.vault.errors import VaultDuplicateEntryError, VaultError
 from maxd.vault.passwords import new_password
 from maxd.vault.store import VaultEntry, VaultStore
 
@@ -159,38 +163,46 @@ class BrowserLoginTools:
             await self._browser.session()
         except BrowserDriverError:
             return ToolResult("Open the sign-up page first.", True)
+        fields: list[tuple[str, ElementRef]] = [(args.password_field, password)]
+        if args.repeat_field is not None and repeat is not None:
+            fields.append((args.repeat_field, repeat))
+        return await self._make(run, args.username, fields, existing, url, decision.live)
+
+    async def _make(
+        self,
+        run: RunContext,
+        username: str,
+        fields: list[tuple[str, ElementRef]],
+        existing: VaultEntry | None,
+        url: str,
+        live: Callable[[], bool],
+    ) -> ToolResult:
+        """Make the password, stage it, fill every field, then keep the login."""
+        host = cast(str, urlsplit(url).hostname)
         secret = new_password()
         # Held before either field is filled, so a page echo of it is
         # redacted for the rest of the run, and a screenshot on this host
         # is refused (the same rule a vault fill follows).
         run.activity.add_secret(secret)
         run.activity.add_filled_host(host)
-        entry = await self._keep(host, args.username, secret)
+        entry = await self._stage(host, username, secret)
         if isinstance(entry, ToolResult):
             return entry
-        if existing is not None:
-            await self._forget(existing)
-        fields: list[tuple[str, ElementRef]] = [(args.password_field, password)]
-        if args.repeat_field is not None and repeat is not None:
-            fields.append((args.repeat_field, repeat))
+        filled: list[tuple[str, ElementRef]] = []
         for field, issued in fields:
-            refusal = await self._fill(run, field, issued, host, secret, url, decision.live)
+            refusal = await self._fill(run, field, issued, host, secret, url, live)
             if refusal is not None:
-                await self._forget(entry)
+                await self._undo(run, entry, filled, host, url)
                 return ToolResult(LOGIN_REFUSALS[refusal], True)
+            filled.append((field, issued))
+        # The old login (``replace``) goes only now, with the new row in
+        # the same transaction: a fill that failed above kept it.
+        if refusal := await self._commit(entry, existing):
+            await self._undo(run, entry, filled, host, url)
+            return ToolResult(LOGIN_REFUSALS[refusal], True)
         await self._record(run, entry, host, len(secret))
-        return ToolResult(
-            json.dumps(
-                {
-                    "created": True,
-                    "host": host,
-                    "username": args.username,
-                    "fields_filled": len(fields),
-                },
-                ensure_ascii=False,
-            ),
-            False,
-        )
+        body = {"created": True, "host": host, "username": username, "fields_filled": len(fields)}
+        return ToolResult(json.dumps(body, ensure_ascii=False), False)
 
     async def _existing(self, host: str, username: str) -> VaultEntry | None:
         """The login this site and username already have, if one does."""
@@ -202,10 +214,10 @@ class BrowserLoginTools:
                 return entry
         return None
 
-    async def _keep(self, host: str, username: str, secret: str) -> VaultEntry | ToolResult:
-        """Write the login to the vault before the page is touched."""
+    async def _stage(self, host: str, username: str, secret: str) -> VaultEntry | ToolResult:
+        """Put the password in the Keychain before the page is touched; no row yet."""
         try:
-            return await self._store.create(
+            return await self._store.stage(
                 kind="password",
                 label=host,
                 blob=json.dumps({"password": secret}),
@@ -220,10 +232,43 @@ class BrowserLoginTools:
             _LOG.warning("create_login_vault_failed", extra={"error": type(error).__name__})
             return ToolResult(LOGIN_REFUSALS["vault_unavailable"], True)
 
-    async def _forget(self, entry: VaultEntry) -> None:
-        """Take a login back out of the vault; a failure leaves it, never a form."""
+    async def _commit(self, entry: VaultEntry, replacing: VaultEntry | None) -> str | None:
+        """Add the login's row, swapping out ``replacing``; a refusal code, or ``None``."""
         try:
-            await self._store.delete(entry.id)
+            await self._store.commit(entry, replacing)
+        except VaultDuplicateEntryError:
+            return "duplicate"
+        except (VaultError, sqlite3.Error) as error:
+            _LOG.warning("create_login_vault_failed", extra={"error": type(error).__name__})
+            return "vault_unavailable"
+        return None
+
+    async def _undo(
+        self,
+        run: RunContext,
+        entry: VaultEntry,
+        filled: list[tuple[str, ElementRef]],
+        host: str,
+        url: str,
+    ) -> None:
+        """Empty the fields already filled, then take the staged password back.
+
+        A field left holding a password nothing kept could still be sent
+        (task 634 review), so each is filled with nothing through the
+        same checked path. A failure there is logged; the page moved on.
+        """
+        for field, issued in reversed(filled):
+            try:
+                outcome = await self._browser.fill_secret(
+                    run.run_id, field, issued, host, "", url, lambda: True
+                )
+                cleared = outcome.ok
+            except BrowserDriverError:
+                cleared = False
+            if not cleared:
+                _LOG.warning("create_login_clear_failed", extra={"run_id": run.run_id})
+        try:
+            await self._store.discard(entry)
         except VaultError as error:
             _LOG.warning("create_login_cleanup_failed", extra={"error": type(error).__name__})
 

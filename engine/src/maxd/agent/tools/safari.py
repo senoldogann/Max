@@ -98,12 +98,26 @@ def is_secret_mark(mark: str) -> bool:
     return bool(tokens & _SECRET_MARKS)
 
 
+def is_hidden_mark(mark: str) -> bool:
+    """Whether a field's value must never reach the model: a secret or card field."""
+    tokens = {token.strip().lower() for token in mark.split()}
+    return is_secret_mark(mark) or any(token.startswith("cc-") for token in tokens)
+
+
 def render_view(page: PageRead, text_chars: int = MAX_TEXT_CHARS) -> str:
-    """The page as text: address, title, elements with refs, then its text."""
+    """The page as text: address, title, elements with refs, then its text.
+
+    The value of a secret or card field is never shown, even when a page
+    sends it: the page script leaves it out, and this is the second guard
+    (task 634 review). Such a field shows only that it is filled.
+    """
     lines = [f"# {page.title}", f"url: {page.url}"]
     for element in page.elements:
         line = f'{element.ref} {element.role} "{element.name or ""}"'
-        if element.value:
+        if is_hidden_mark(element.mark):
+            if element.value or element.filled:
+                line += " (filled)"
+        elif element.value:
             line += f" value={element.value!r}"
         if element.checked is not None:
             line += " checked" if element.checked else " unchecked"
@@ -220,6 +234,12 @@ class SafariTools:
             page = await self._desk.read(run.run_id, MAX_ELEMENTS, MAX_TEXT_CHARS, self._page_rule)
         except SafariError as error:
             return self._failed("read", error)
+        if page.url != url:
+            # The tab went on to another page since the pin: the gate
+            # judges the page that was read, not the one before.
+            decision = await self._gate.check(run, "safari_read", ToolTarget(page.url, "read"))
+            if denied := await refused_result_off_loop(decision, "Max did not allow this read."):
+                return denied
         return ToolResult(render_view(page), False)
 
     async def act(self, run: RunContext, arguments: JsonObject) -> ToolResult:
@@ -314,4 +334,11 @@ def _step_text(step: SafariStep, answer: StepAnswer) -> str:
     return f"{label}: {answer.detail}{verified}"
 
 
-__all__ = ["SafariStep", "SafariTools", "is_secret_mark", "render_view", "valid_page_url"]
+__all__ = [
+    "SafariStep",
+    "SafariTools",
+    "is_hidden_mark",
+    "is_secret_mark",
+    "render_view",
+    "valid_page_url",
+]

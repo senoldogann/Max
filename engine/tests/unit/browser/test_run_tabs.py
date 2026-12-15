@@ -99,3 +99,22 @@ def test_late_hold_does_not_resurrect_a_closed_run() -> None:
         assert service.handoff_count == 0
 
     asyncio.run(run())
+
+
+def test_a_run_end_forgets_its_safari_tab() -> None:
+    """Review of task 634 (nit): the Safari desk is shared by every run, and
+    forget() was never called when a run ended; only its LRU cap bounded it."""
+
+    async def run() -> None:
+        service = _service(_FakeSession(), 60)
+
+        async def front(script: str, argv: tuple[str, ...]) -> str:
+            return '{"window": 1, "tab": 1, "url": "https://a.example/", "tabs": []}'
+
+        service.safari._runner = front  # pyright: ignore[reportPrivateUsage]
+        await service.safari.front("run-a")
+        assert service.safari.pinned("run-a") is not None
+        await service.close_run("run-a")
+        assert service.safari.pinned("run-a") is None
+
+    asyncio.run(run())

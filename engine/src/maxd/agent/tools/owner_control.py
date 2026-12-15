@@ -283,7 +283,7 @@ def controlled_tools(
         # The owner's own Safari, one tab per run (task 634).
         .combined(
             SafariTools(
-                safari if safari is not None else SafariDesk(),
+                safari if safari is not None else browser.safari,
                 controlled,
                 browser.engine_ports,
             ).registry()

@@ -80,7 +80,7 @@ class FakeBrowser:
         expected_url: str,
         live: object,
     ) -> object:
-        if self.fail_on == ref:
+        if self.fail_on == ref and secret:
             return SimpleNamespace(ok=False, code="fill_mismatch", length=None)
         self.fills.append((ref, secret))
         return SimpleNamespace(ok=True, code=None, length=len(secret))
@@ -100,18 +100,25 @@ class FakeGate:
 
 
 class FakeStore:
+    """The store's stage, commit and discard, without SQLite.
+
+    The unique login index and the swap are tested on the real store in
+    ``test_create_login_vault``.
+    """
+
     def __init__(self, entries: list[VaultEntry] | None = None, fail: bool = False) -> None:
         self.entries = entries or []
         self.fail = fail
         self.deleted: list[str] = []
+        self.discarded: list[str] = []
 
     async def list_entries(self) -> list[VaultEntry]:
         return self.entries
 
-    async def create(self, **values: object) -> VaultEntry:
+    async def stage(self, **values: object) -> VaultEntry:
         if self.fail:
             raise VaultEntryMissingError("the Keychain refused")
-        entry = build_entry(
+        return build_entry(
             kind="password",
             label=cast(str, values["label"]),
             host=cast(str, values["host"]),
@@ -121,11 +128,15 @@ class FakeStore:
             source="chrome",
             now="2026-12-15T00:00:00Z",
         )
-        self.entries.append(entry)
-        return entry
 
-    async def delete(self, entry_id: str) -> None:
-        self.deleted.append(entry_id)
+    async def commit(self, entry: VaultEntry, replacing: VaultEntry | None = None) -> None:
+        if replacing is not None:
+            self.entries.remove(replacing)
+            self.deleted.append(replacing.id)
+        self.entries.append(entry)
+
+    async def discard(self, entry: VaultEntry) -> None:
+        self.discarded.append(entry.id)
 
 
 class FakeRuns:
@@ -279,4 +290,21 @@ async def test_a_fill_that_fails_takes_the_login_back() -> None:
     result = await tools.create(_run(), {"username": "ada@example.com", "password_field": "p1"})
     assert result.is_error and result.text == LOGIN_REFUSALS["fill_mismatch"]
     assert browser.fills == []
-    assert len(store.deleted) == 1
+    assert store.entries == [] and len(store.discarded) == 1
+
+
+@_async
+async def test_a_failed_repeat_fill_empties_the_password_field() -> None:
+    """Review of task 634 (finding 4): the password field filled, the repeat
+    field failed, and the login was removed while the first field still held
+    the made password, which the page could send. It is emptied first."""
+    browser, store = FakeBrowser(), FakeStore()
+    browser.fail_on = "p2"
+    tools = _tools(browser=browser, store=store)
+    result = await tools.create(
+        _run(), {"username": "ada@example.com", "password_field": "p1", "repeat_field": "p2"}
+    )
+    assert result.is_error and result.text == LOGIN_REFUSALS["fill_mismatch"]
+    secret = browser.fills[0][1]
+    assert browser.fills == [("p1", secret), ("p1", "")]
+    assert store.entries == [] and len(store.discarded) == 1
