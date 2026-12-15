@@ -82,6 +82,9 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "memory_edit": "updated_memory",
     "calendar_events": "used_mac",
     "reminders_list": "used_mac",
+    "mail_search": "used_mac",
+    "mail_read": "used_mac",
+    "mail_draft": "used_mac",
     # Messages are the Mac's own app, read and sent through it (task 611).
     "messages_read": "used_mac",
     "messages_send": "used_mac",

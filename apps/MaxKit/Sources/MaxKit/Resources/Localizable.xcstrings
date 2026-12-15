@@ -137,6 +137,22 @@
         }
       }
     },
+    "(no subject)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "(no subject)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "(konu yok)"
+          }
+        }
+      }
+    },
     "Add an attachment" : {
       "localizations" : {
         "en" : {
@@ -313,6 +329,22 @@
         }
       }
     },
+    "Draft in Mail" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Draft in Mail"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mail’de taslak"
+          }
+        }
+      }
+    },
     "English" : {
       "localizations" : {
         "en" : {
@@ -351,6 +383,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Finder"
+          }
+        }
+      }
+    },
+    "From %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimden: %@"
           }
         }
       }
@@ -419,6 +467,22 @@
         }
       }
     },
+    "Not sent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not sent"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gönderilmedi"
+          }
+        }
+      }
+    },
     "Notifications" : {
       "localizations" : {
         "en" : {
@@ -441,6 +505,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Masaüstünü aç"
+          }
+        }
+      }
+    },
+    "Open in Mail" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in Mail"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mail’de aç"
           }
         }
       }
@@ -489,6 +569,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sayfa okunuyor"
+          }
+        }
+      }
+    },
+    "Reply in Mail" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reply in Mail"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mail’de yanıt"
           }
         }
       }
@@ -553,6 +649,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu sohbetin başlık türü tanınmıyor: %@."
+          }
+        }
+      }
+    },
+    "To %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kime: %@"
           }
         }
       }
