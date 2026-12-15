@@ -1,0 +1,20 @@
+{
+  "name": "safari_open",
+  "description": "Open a page in the owner's Safari, where they are already signed in. Use browser tools for research; use this only when the owner's own Safari session is needed.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "url": {
+        "maxLength": 4096,
+        "minLength": 1,
+        "title": "Url",
+        "type": "string"
+      }
+    },
+    "required": [
+      "url"
+    ],
+    "title": "_Open",
+    "type": "object"
+  }
+}
