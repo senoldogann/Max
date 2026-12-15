@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, cast
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from maxd.net.addresses import browser_host
 from maxd.tool_steps import (
     ToolStepCounts,
     ToolStepEvent,
@@ -196,17 +197,23 @@ def host_target(value: object) -> str | None:
     else:
         return None
     try:
-        ascii_host = host.encode("idna").decode("ascii")
+        folded = browser_host(host)
     except (UnicodeError, ValueError):
         return None
-    labels = ascii_host.split(".")
+    try:
+        ipaddress.ip_address(folded)
+    except ValueError:
+        pass
+    else:
+        return None
+    labels = folded.split(".")
     if len(labels) < 2 or not all(_HOST_LABEL.match(label) for label in labels):
         return None
     if labels[-1] in ("local", "internal", "home", "lan", "intranet", "corp"):
         # A name that only resolves on the owner's network is an address
         # there, like the single-label names above.
         return None
-    return ascii_host
+    return folded
 
 
 def file_target(value: object) -> str | None:

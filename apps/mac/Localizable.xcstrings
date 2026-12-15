@@ -173,6 +173,16 @@
         }
       }
     },
+    "Allow %@ access" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ erişimine izin ver"
+          }
+        }
+      }
+    },
     "Allow Max to run in the background to finish setup." : {
       "localizations" : {
         "en" : {
@@ -185,6 +195,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kurulumu tamamlamak için Max’in arka planda çalışmasına izin ver."
+          }
+        }
+      }
+    },
+    "Allow…" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzin ver…"
           }
         }
       }
@@ -3829,6 +3849,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Seni bekliyor"
+          }
+        }
+      }
+    },
+    "Waiting for your answer" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıtın bekleniyor"
           }
         }
       }

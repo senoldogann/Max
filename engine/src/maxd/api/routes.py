@@ -36,7 +36,7 @@ from maxd.api.message_routes import register_literal_message_route, register_mes
 from maxd.api.needs_you import register_needs_you
 from maxd.api.pairing import register_devices, register_exchange, register_local_pairing
 from maxd.api.parts import EngineParts
-from maxd.api.permissions import register_permissions
+from maxd.api.permissions import register_permission_request, register_permissions
 from maxd.api.policy import register_policy
 from maxd.api.privacy import register_privacy
 from maxd.api.reports import register_reports
@@ -93,6 +93,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "run_resume",
     "activity_run_steps",
     "run_artifacts",
+    "permission_request",
     "library",
     "feed_generate",
 )
@@ -105,6 +106,8 @@ def _register_run_stop_routes(
 
     @protected.get("/v1/runs/active")
     def list_active_runs() -> list[ActiveRunOut]:
+        # A background memory pass has no row here, as in Activity;
+        # stop-all still ends it. Keyed on kind, never on NULL.
         return [
             ActiveRunOut(
                 id=run.id,
@@ -114,6 +117,10 @@ def _register_run_stop_routes(
                 created_at=run.created_at,
             )
             for run in run_store.list_in_flight()
+            # Kind decides; the conversation check only narrows the
+            # response type (a background pass has none to name).
+            if run.kind not in ("memory_reflection", "memory_review")
+            and run.conversation_id is not None
         ]
 
     @protected.post("/v1/runs/stop")
@@ -318,6 +325,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     lambda w: register_devices(w.protected, w.parts.sessions, w.parts.pairing),
     _include_routers,
     lambda w: register_local_pairing(w.app.router, w.parts.pairing, w.settings.public_url),
+    lambda w: register_permission_request(w.app.router),
     lambda w: register_settings(w.app.router, w.settings, w.parts.run_store, w.restart),
     _local_claude_schedule,
     _exchange,

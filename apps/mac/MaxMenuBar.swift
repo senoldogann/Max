@@ -29,6 +29,11 @@ struct MaxMenuBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             statusLine
+            // The run line's phase word (task 617).
+            if let phase = menuBarRunPhase(activeRuns: session.runs, needsYou: session.needsYou) {
+                MaxTheme.verbatim(phase.title, style: .caption, color: .textSecondary)
+                    .accessibilityIdentifier("menu-bar-run-phase-\(phase.accessibilityToken)")
+            }
             if agent.status != .enabled {
                 agentWarning
             }
@@ -187,7 +192,7 @@ struct MenuRowButtonStyle: ButtonStyle {
                 .background(
                     MaxTheme.ColorToken.surfaceMuted.color
                         .opacity(isHovered || configuration.isPressed ? 1 : 0),
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: MaxTheme.Radius.rowHover / 2, style: .continuous)
                 )
                 .contentShape(Rectangle())
                 .onHover { isHovered = $0 }
