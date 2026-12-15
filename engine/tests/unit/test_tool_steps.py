@@ -93,6 +93,7 @@ def test_every_registered_tool_is_classified() -> None:
         ("browser_extension_remove", "page_act"),
         ("web_fetch", "web_fetch"),
         ("web_search", "web_search"),
+        ("flight_search", "web_search"),
         ("desktop_look", "app_read"),
         ("desktop_act", "app_act"),
         ("desktop_apps", "app_read"),
@@ -244,6 +245,18 @@ def test_an_app_value_that_is_not_a_name_gives_none(value: object) -> None:
         ("browser_check", {}, None),
         ("browser_screenshot", {"ref": "e12"}, None),
         ("web_search", {"query": "owner's secret search"}, None),
+        # The search's route, dates and party are never a step's target;
+        # only the fixed Kiwi.com endpoint host is named.
+        (
+            "flight_search",
+            {
+                "origin": "IST",
+                "destination": "LHR",
+                "departure": "2030-05-01",
+                "adults": 2,
+            },
+            "mcp.kiwi.com",
+        ),
         ("goal_create", {"title": "Secret goal", "category": "work"}, None),
         ("goal_update_progress", {"goal_id": "g1", "note": "secret"}, None),
         ("schedule_create", {"prompt": "secret prompt"}, None),

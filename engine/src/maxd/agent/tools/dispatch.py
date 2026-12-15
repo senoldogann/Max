@@ -12,6 +12,7 @@ from time import perf_counter
 
 from maxd.agent.prompt_claude import SUB_AGENT_TYPE
 from maxd.agent.run_context import RunContext
+from maxd.agent.tools.progress_watch import observed_result, stop_refusal
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.lines import ToolStep
@@ -31,6 +32,8 @@ logger = logging.getLogger(__name__)
 #: Tools that draw something for the owner. They must run alone in a model
 #: step, so a card never shows results another running tool has not returned.
 ITEM_TOOLS = frozenset({"present_items", "present_page", "ask_owner", "request_secret"})
+#: Tools that add generated images directly to the owner's reply (task 638).
+IMAGE_TOOLS = frozenset({"generate_image"})
 #: The memory writers a sub-agent may not use (task 547, review 529 r2): only Max
 #: saves memory, after the main agent's review of the worker's report.
 MEMORY_TOOLS = frozenset({"memory_edit", "memory_append", "memory_write"})
@@ -52,6 +55,10 @@ _AGENT_WAIT_SECONDS = 30.0
 #: A sub-agent's card, question or secret request: only the main agent talks to the owner.
 SUB_AGENT_ITEM_REFUSAL = (
     "Only Max shows cards, asks the owner or requests a secret; put it in your report instead."
+)
+#: Only the main agent chooses which images to attach to the reply.
+SUB_AGENT_IMAGE_REFUSAL = (
+    "Only Max generates images for the reply; describe the image in your report instead."
 )
 #: A sub-agent's memory write: its report is the only way its finding reaches Max.
 SUB_AGENT_MEMORY_REFUSAL = "Only Max saves memory; put it in your report instead."
@@ -146,6 +153,8 @@ def _agent_refusal(record: tuple[int, int, str | None], name: str) -> ToolResult
     _, _, kind = record
     if name in ITEM_TOOLS:
         return ToolResult(SUB_AGENT_ITEM_REFUSAL, True)
+    if name in IMAGE_TOOLS:
+        return ToolResult(SUB_AGENT_IMAGE_REFUSAL, True)
     if name in MEMORY_TOOLS:
         return ToolResult(SUB_AGENT_MEMORY_REFUSAL, True)
     if name in PERSIST_TOOLS:
@@ -187,7 +196,8 @@ async def _call(
     A card drawn beside a running tool is refused (task 547), a call the CLI sent an id
     for but the stream never named is refused (review 529 r2), and a sub-agent's call is
     refused where only Max may act: a card, question or secret request (review 529 r1),
-    a memory write, or any tool when its type is not ``max-worker`` (review 529 r2), or
+    a generated image (task 638), a memory write, or any tool when its type is not
+    ``max-worker`` (review 529 r2), or
     a new schedule or goal (review 529 r3), or a goal's progress note or a saved browser
     action (review 529 r4). A call without an id in a run that may start sub-agents is
     refused too (review 529 r4). Each of those records as a refused step.
@@ -215,18 +225,24 @@ async def dispatch_tool(
 ) -> ToolResult:
     """Run one call; ``call_id`` is the provider's id for it, when the client sent one,
     so its steps name the agent (main or sub-agent) that made it (task 547)."""
-    # Count this call so an item tool can tell whether another tool is
-    # still running in the same model step (the drawn-too-early rule).
-    alongside = run.activity.begin()
     started = perf_counter()
     started_at = utc_now_iso()
     clear_step_refusal()
     note_step_call(call_id)
+    # A run the progress watchdog stopped runs no more tools; the
+    # refusal repeats the reason until the stream ends the run.
+    refusal = stop_refusal(run)
+    if refusal is not None:
+        _sink_step(run.run_id, registry, name, refusal, started)
+        _record_step(run, registry, name, arguments, refusal, started_at, started, False)
+        return refusal
+    # Count this call so an item tool can tell whether another tool is
+    # still running in the same model step (the drawn-too-early rule).
+    alongside = run.activity.begin()
     result = ToolResult("", True)
     cancelled = False
     try:
         result = await _call(run, registry, name, arguments, call_id, alongside)
-        return result
     except asyncio.CancelledError:
         cancelled = True
         raise
@@ -236,3 +252,4 @@ async def dispatch_tool(
         # The agent wait came before the call, so the step names its agent here; a
         # stop during that wait still records the step (found in review 529 r1).
         _record_step(run, registry, name, arguments, result, started_at, started, cancelled)
+    return observed_result(run, name, arguments, result)

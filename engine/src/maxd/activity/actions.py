@@ -41,6 +41,7 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "browser_action_save": "browsed_web",
     "browser_check": "browsed_web",
     "browser_console": "browsed_web",
+    "browser_create_login": "browsed_web",
     "browser_extension_list": "browsed_web",
     "browser_extension_load": "browsed_web",
     "browser_extension_remove": "browsed_web",
@@ -62,6 +63,8 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "desktop_look": "used_mac",
     "desktop_search": "used_mac",
     "fill_secret": "browsed_web",
+    # Kiwi.com's flight search reads the web like a search (task 616).
+    "flight_search": "browsed_web",
     # A drawn picture is attached to the reply itself, like a card.
     "generate_image": "replied",
     "goal_create": "updated_goals",
@@ -82,7 +85,12 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "reminders_list": "used_mac",
     # The secret card is part of the answer itself, like the question.
     "request_secret": "replied",
+    # The owner's own Safari reads and acts like a browser (task 634).
+    "safari_act": "browsed_web",
+    "safari_open": "browsed_web",
+    "safari_read": "browsed_web",
     "schedule_create": "updated_goals",
+    "schedule_delete": "updated_goals",
     "schedule_list": "read_goals",
     # Shell work reads as using the Mac until the apps grow a dedicated
     # kind with its own catalog words (task 321).

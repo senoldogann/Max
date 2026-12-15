@@ -1,0 +1,10 @@
+{
+  "name": "safari_read",
+  "description": "Read the current Safari tab: its address, its elements with refs, and the start of its text.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {},
+    "title": "_NoArguments",
+    "type": "object"
+  }
+}

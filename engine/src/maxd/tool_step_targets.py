@@ -25,6 +25,7 @@ from maxd.tool_steps import (
     ToolStepReason,
     approval_step,
 )
+from maxd.travel.kiwi import KIWI_HOST
 
 if TYPE_CHECKING:
     from maxd.agent.run_context import RunContext
@@ -48,6 +49,9 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "browser_action_save": "memory_write",
     "browser_check": "page_act",
     "browser_console": "page_read",
+    # A made login types a password into a sign-up form; the password and
+    # the refs never name a step's target (task 634).
+    "browser_create_login": "page_act",
     # An extension list reads the browser's loaded code; loading and
     # removing change it. The folder path and the extension id are
     # never a step's target.
@@ -76,6 +80,9 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # A vault fill types into a field on the page as browser_act does; its
     # target stays None, so neither the entry nor the field names a step.
     "fill_secret": "page_act",
+    # Kiwi.com's flight search is a public web read; the step names the
+    # endpoint's host, never the route, the dates or the party (task 616).
+    "flight_search": "web_search",
     # A drawn picture is part of the answer, like a card: no step.
     "generate_image": None,
     "goal_create": "goal_write",
@@ -100,7 +107,13 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # Mac store the calendar does, so it shares the kind.
     "reminders_list": "calendar_read",
     "request_secret": None,
+    # The owner's own Safari opens, reads and acts like Chrome (task 634);
+    # the tab's address is the target, never the page's text.
+    "safari_act": "page_act",
+    "safari_open": "page_open",
+    "safari_read": "page_read",
     "schedule_create": "schedule_write",
+    "schedule_delete": "schedule_write",
     "schedule_list": "schedule_read",
     # A shell command is a command_run step with no target: the command
     # line is the owner's content, never a step's target. A poll reads
@@ -226,6 +239,9 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
     match tool:
         case "browser_navigate" | "web_fetch" | "watch_video":
             return host_target(arguments.get("url"))
+        case "flight_search":
+            # The one host the tool calls, from its fixed endpoint.
+            return KIWI_HOST
         case "browser_tabs" if arguments.get("action") == "open":
             return host_target(arguments.get("url"))
         case "desktop_look" | "desktop_search":
@@ -320,6 +336,9 @@ def _ask_target(tool: str, target: ToolTarget) -> str | None:
             return host_target(target.url)
         case "desktop_look" | "desktop_search":
             return app_target(target.app_bundle_id)
+        case "flight_search":
+            # The card names the fixed endpoint host alone (task 616).
+            return KIWI_HOST
         case "memory_write":
             return {"soul": "SOUL.md", "memory": "MEMORY.md"}.get(target.name or "")
         case _:
