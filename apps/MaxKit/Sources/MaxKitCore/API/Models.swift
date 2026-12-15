@@ -368,6 +368,7 @@ public struct MessageOut: Codable, Equatable, Sendable {
         )
         kind = try container.decodeIfPresent(MessageKind.self, forKey: .kind)
         replyTo = try container.decodeIfPresent(ReplyToOut.self, forKey: .replyTo)
+        location = try container.decodeIfPresent(TurnLocation.self, forKey: .location)
         // Lossy on purpose: an absent field is no attachments, and a
         // malformed element (or a field that is not a list at all)
         // drops out instead of failing the whole message.

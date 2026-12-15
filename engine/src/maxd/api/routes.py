@@ -43,6 +43,7 @@ from maxd.api.parts import EngineParts
 from maxd.api.permissions import register_permission_request, register_permissions
 from maxd.api.policy import register_policy
 from maxd.api.privacy import register_privacy
+from maxd.api.providers import register_provider_models
 from maxd.api.reports import register_reports
 from maxd.api.responses import (
     ActiveRunOut,
@@ -104,6 +105,9 @@ VERSION_FEATURES: tuple[str, ...] = (
     "permission_request",
     "library",
     "turn_location",
+    #: ``provider_models``: ``GET /v1/providers/{provider_id}/models`` lists the
+    #: models and efforts the selected provider accepts (task 629).
+    "provider_models",
     "feed_generate",
 )
 
@@ -322,6 +326,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     ),
     lambda w: register_memory(w.protected, w.parts.files, w.parts.memory_writer),
     lambda w: register_permissions(w.protected),
+    lambda w: register_provider_models(w.protected),
     lambda w: register_policy(
         w.protected, PolicyStore(w.settings.database_path), w.parts.approval_broker
     ),
