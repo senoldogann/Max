@@ -520,6 +520,13 @@ public final class ChatSession {
         }
     }
 
+    /// Queues a one-shot reaction for the avatar, such as a goal the owner
+    /// just marked done in the goal menu. It plays once through
+    /// `reactionFinished(_:)`, like the reactions a run earns.
+    public func addReaction(_ reaction: AvatarReaction) {
+        transcript.pendingReactions.insert(reaction)
+    }
+
     /// The avatar finished playing a reaction.
     public func reactionFinished(_ state: AvatarState) {
         transcript.pendingReactions = transcript.pendingReactions.filter { $0.state != state }
