@@ -33,6 +33,54 @@
         }
       }
     },
+    "Added" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eklendi"
+          }
+        }
+      }
+    },
+    "Changed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changed"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Değiştirildi"
+          }
+        }
+      }
+    },
+    "Couldn’t load recent changes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load recent changes"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son değişiklikler yüklenemedi"
+          }
+        }
+      }
+    },
     "Couldn’t load the new version. Your draft is still here." : {
       "localizations" : {
         "en" : {
@@ -81,6 +129,22 @@
         }
       }
     },
+    "Edited by you" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edited by you"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sen düzenledin"
+          }
+        }
+      }
+    },
     "Enter a name, or skip." : {
       "localizations" : {
         "en" : {
@@ -97,6 +161,22 @@
         }
       }
     },
+    "Forgot one entry" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forgot one entry"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir kayıt unutuldu"
+          }
+        }
+      }
+    },
     "How should I address you?" : {
       "localizations" : {
         "en" : {
@@ -109,6 +189,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sana nasıl hitap edeyim?"
+          }
+        }
+      }
+    },
+    "Loading recent changes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading recent changes"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son değişiklikler yükleniyor"
           }
         }
       }
@@ -145,6 +241,22 @@
         }
       }
     },
+    "Memory changed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory changed"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hafıza değişti"
+          }
+        }
+      }
+    },
     "Memory file" : {
       "localizations" : {
         "en" : {
@@ -177,6 +289,86 @@
         }
       }
     },
+    "Memory tidied" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory tidied"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hafıza toparlandı"
+          }
+        }
+      }
+    },
+    "Merged" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merged"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Birleştirildi"
+          }
+        }
+      }
+    },
+    "Moved" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moved"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taşındı"
+          }
+        }
+      }
+    },
+    "No memory changes yet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No memory changes yet."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz hafıza değişikliği yok."
+          }
+        }
+      }
+    },
+    "Recent changes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent changes"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son değişiklikler"
+          }
+        }
+      }
+    },
     "Reload" : {
       "localizations" : {
         "en" : {
@@ -189,6 +381,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yeniden yükle"
+          }
+        }
+      }
+    },
+    "Removed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removed"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaldırıldı"
+          }
+        }
+      }
+    },
+    "Show more" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show more"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daha fazla göster"
           }
         }
       }
@@ -253,6 +477,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu dosya 64 KB’tan büyük. Kaydetmeden önce kısalt."
+          }
+        }
+      }
+    },
+    "Tidied" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidied"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toparlandı"
+          }
+        }
+      }
+    },
+    "Updated" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updated"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Güncellendi"
           }
         }
       }
@@ -333,6 +589,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max’in kim olduğu ve seninle nasıl çalıştığı. Max bu dosyayı değiştirdiğinde sana söyler."
+          }
+        }
+      }
+    },
+    "You edited memory" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You edited memory"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hafızayı düzenledin"
           }
         }
       }

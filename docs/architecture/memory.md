@@ -77,9 +77,11 @@
   key, so a key changed earlier in the same turn can still change or be forgotten. The reply names the key
   and section, never the text, and says it is out of memory, its history and its backups but may still sit
   in past chats; when another entry still holds the same text, it names that entry's key instead. Every committed change is a history row — actor, op, section, before and after, why — and the Soul
-  and Memory screen lists Recent changes with Undo on each row where undo is offered; a forget is not
-  undoable. The owner's editor and Undo are not assistant actions and are not gated. All writers, the editor
-  and Undo end in one atomic replace under one lock, after the checks; backups keep the ten latest copies
+  and Memory screen lists them read-only as Recent changes (the owner's scope change of 2026-12-14
+  removed Undo): `GET /v1/memory-changes` behind the `memory_changes` feature serves committed rows
+  newest first, a forgotten entry's row carries no text, and an engine without the feature hides the
+  list. The owner's editor is not an assistant action and is not gated. All writers and the editor
+  end in one atomic replace under one lock, after the checks; backups keep the ten latest copies
   per file plus the newest copy of each of the last seven local days, taken under the write lock before a
   review, a tidy, an owner save or an op that normalizes a line. A `SOUL.md` write asks in every mode, Full
   Auto included (owner's decision), sends a `soul_changed` push with a fixed title and none of the file's text, and is refused

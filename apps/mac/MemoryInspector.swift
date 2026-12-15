@@ -10,10 +10,12 @@ struct MemoryInspector: View {
     @State private var soul: MemoryDocumentSession
     @State private var memory: MemoryDocumentSession
     @State private var viewing: MemoryDocumentSession?
+    private let client: MaxClient
 
     init(client: MaxClient) {
         _soul = State(initialValue: MemoryDocumentSession(file: .soul, client: client))
         _memory = State(initialValue: MemoryDocumentSession(file: .memory, client: client))
+        self.client = client
     }
 
     var body: some View {
@@ -30,6 +32,7 @@ struct MemoryInspector: View {
                         failure: failureText, action: retry
                     )
                 }
+                RecentMemoryChangesView(client: client)
             }
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
             .padding(.bottom, MaxTheme.Spacing.screenMargin)

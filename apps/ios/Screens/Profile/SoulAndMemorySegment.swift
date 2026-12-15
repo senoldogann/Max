@@ -17,6 +17,7 @@ struct SoulAndMemorySegment: View {
     /// A tapped soul_changed push asked for SOUL.md itself, so the shared
     /// viewer opens once the reload lands (task 276).
     private let opensSOULFile: Bool
+    private let client: MaxClient
     /// One tap opens one viewer: a reload later, or a scene change, does not
     /// open it again over what the owner is reading.
     @State private var openedAnnouncedSOUL = false
@@ -25,6 +26,7 @@ struct SoulAndMemorySegment: View {
         _soul = State(initialValue: MemoryDocumentSession(file: .soul, client: client))
         _memory = State(initialValue: MemoryDocumentSession(file: .memory, client: client))
         self.opensSOULFile = opensSOULFile
+        self.client = client
     }
 
     var body: some View {
@@ -45,6 +47,7 @@ struct SoulAndMemorySegment: View {
                         failure: failureText, action: retry
                     )
                 }
+                RecentMemoryChangesView(client: client)
             }
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
             .padding(.bottom, MaxTheme.Spacing.screenMargin)
