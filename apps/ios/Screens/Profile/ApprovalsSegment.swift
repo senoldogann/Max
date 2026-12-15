@@ -165,8 +165,8 @@ private struct PendingApprovalCard: View {
             HStack(spacing: 8) {
                 ChatCardButton(title: "Deny", fill: .surfaceMuted, ink: .textPrimary) { onDecide(false) }
                 ChatCardButton(title: "Allow", fill: .userBubble, ink: .background) { onDecide(true) }
-                    .disabled(hasUnknownCategory)
-                    .opacity(hasUnknownCategory ? 0.4 : 1)
+                    .disabled(!offersAllow)
+                    .opacity(offersAllow ? 1 : 0.4)
             }
             .disabled(isDeciding)
         }
@@ -178,8 +178,8 @@ private struct PendingApprovalCard: View {
         )
     }
 
-    private var hasUnknownCategory: Bool {
-        approval.categories.contains(where: \.isUnknown)
+    private var offersAllow: Bool {
+        approvalOffersAllow(approval)
     }
 
     /// When Max asked, or nothing when maxd sent a time that does not parse.
