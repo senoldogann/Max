@@ -43,6 +43,7 @@ public struct LiveBrowserCard: View {
             MaxTheme.ColorToken.surface.color,
             in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card)
         )
+        .accessibilityIdentifier("live-browser-card")
     }
 
     /// The header reads as one VoiceOver element, "Browser, <step>", while

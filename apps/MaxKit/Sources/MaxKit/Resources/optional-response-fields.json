@@ -1,0 +1,106 @@
+[
+  {
+    "field": "GET /v1/approvals response 200[].details[].kind",
+    "type": "ApprovalDetail.kind"
+  },
+  {
+    "field": "POST /v1/approvals/{approval_id}/decision response 200.details[].kind",
+    "type": "ApprovalDetail.kind"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<approval_requested>.details[].kind",
+    "type": "ApprovalDetail.kind"
+  },
+  {
+    "field": "GET /v1/approvals response 200[].title_args.entry",
+    "type": "ApprovalTitleArgs (not read)"
+  },
+  {
+    "field": "GET /v1/approvals response 200[].title_args.username",
+    "type": "ApprovalTitleArgs (not read)"
+  },
+  {
+    "field": "POST /v1/approvals/{approval_id}/decision response 200.title_args.entry",
+    "type": "ApprovalTitleArgs (not read)"
+  },
+  {
+    "field": "POST /v1/approvals/{approval_id}/decision response 200.title_args.username",
+    "type": "ApprovalTitleArgs (not read)"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<approval_requested>.title_args.entry",
+    "type": "ApprovalTitleArgs (not read)"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<approval_requested>.title_args.username",
+    "type": "ApprovalTitleArgs (not read)"
+  },
+  {
+    "field": "GET /v1/conversations/{conversation_id}/messages response 200[].failure.can_resume",
+    "type": "MessageFailureOut.canResume"
+  },
+  {
+    "field": "GET /v1/activity response 200[].can_resume",
+    "type": "ActivityItem.canResume"
+  },
+  {
+    "field": "GET /v1/activity response 200[].refusal",
+    "type": "ActivityItem.refusal"
+  },
+  {
+    "field": "GET /v1/activity response 200[].outcome",
+    "type": "ActivityItem.outcome"
+  },
+  {
+    "field": "GET /v1/activity response 200[].narrative",
+    "type": "ActivityItem.narrative"
+  },
+  {
+    "field": "GET /v1/activity response 200[].subagents",
+    "type": "ActivityItem (not read)"
+  },
+  {
+    "field": "GET /v1/permissions response 200.full_disk_access",
+    "type": "Permissions.fullDiskAccess"
+  },
+  {
+    "field": "GET /v1/schedules response 200[].hook_enabled",
+    "type": "Schedule (not read)"
+  },
+  {
+    "field": "GET /v1/schedules/{schedule_id} response 200.hook_enabled",
+    "type": "Schedule (not read)"
+  },
+  {
+    "field": "PATCH /v1/schedules/{schedule_id} response 200.hook_enabled",
+    "type": "Schedule (not read)"
+  },
+  {
+    "field": "POST /v1/schedules response 201.hook_enabled",
+    "type": "Schedule (not read)"
+  },
+  {
+    "field": "PUT /v1/schedules/{schedule_id}/claude response 200.hook_enabled",
+    "type": "Schedule (not read)"
+  },
+  {
+    "field": "GET /v1/schedules response 200[].created_by",
+    "type": "Schedule.createdBy"
+  },
+  {
+    "field": "GET /v1/schedules/{schedule_id} response 200.created_by",
+    "type": "Schedule.createdBy"
+  },
+  {
+    "field": "PATCH /v1/schedules/{schedule_id} response 200.created_by",
+    "type": "Schedule.createdBy"
+  },
+  {
+    "field": "POST /v1/schedules response 201.created_by",
+    "type": "Schedule.createdBy"
+  },
+  {
+    "field": "PUT /v1/schedules/{schedule_id}/claude response 200.created_by",
+    "type": "Schedule.createdBy"
+  }
+]

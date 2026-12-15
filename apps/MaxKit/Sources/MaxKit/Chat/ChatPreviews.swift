@@ -122,8 +122,8 @@ private struct ScheduledEventPreview: View {
             ScheduledEventLine("Morning summary · Yesterday 08:30")
             HStack(spacing: 8) {
                 MaxTheme.verbatim("Morning summary", style: .body)
-                ScheduleChatBadge()
                 Spacer()
+                ScheduleChatIcon(isScheduled: true)
             }
         }
         .padding(MaxTheme.Spacing.screenMargin)

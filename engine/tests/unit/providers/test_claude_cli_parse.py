@@ -53,10 +53,10 @@ def test_reply_boundaries_use_message_starts_before_tool_position(with_starts: b
         _line(
             {
                 "type": "assistant",
-                "message": {"content": [{"type": "tool_use", "id": "tool-1", "name": "example"}]},
+                "message": {"content": [{"type": "tool_use", "id": "t1", "name": "mcp__max__x"}]},
             }
         )
-    ) == [ToolCall("tool-1", "example")]
+    ) == [ToolCall("t1", "x")]
     if with_starts:
         # Another event for the same message is not a new turn.
         assert stream.parse(start) == []
@@ -344,26 +344,22 @@ def test_the_clis_own_web_search_is_never_offered(mcp_url: str | None) -> None:
 def test_a_recorded_cli_web_search_is_never_taken_for_max_web_search() -> None:
     """A real ``claude -p --tools WebSearch`` run (CLI 2.1.337): the search is a top-level
     ``tool_use`` named ``WebSearch`` and its results come back as a ``user`` tool result.
-    Max no longer offers it (task 351); should a CLI ever run it anyway, the call keeps
-    its own name and is never recorded as Max's gated ``web_search``."""
+    Max no longer offers it (task 351); should a CLI ever run it anyway, the call is
+    dropped like any tool Max never offered (review 529 r1), so it is never recorded as
+    Max's gated ``web_search``."""
     recording = Path(__file__).parent / "fixtures" / "claude_web_search.jsonl"
     stream = ReplyStream()
     lines = recording.read_text(encoding="utf-8").splitlines()
     events = [event for line in lines for event in stream.parse(line)]
-    assert events[0] == ToolCall(
-        "toolu_01QjkbFazDiFpmiyL7zQMvG3",
-        "WebSearch",
-        '{"query": "Ankara weather today", "mode": "standard"}',
-    )
-    # Task 338: the search result echoes back as an internal ToolResult,
-    # so the run can store a digest of it with the reply.
-    result = events[1]
+    assert not any(isinstance(event, ToolCall) for event in events)
+    # Task 338: the search result still echoes back as an internal ToolResult.
+    result = events[0]
     assert isinstance(result, ToolResult)
     assert result.id == "toolu_01QjkbFazDiFpmiyL7zQMvG3"
     assert "Ankara" in result.text
     assert not result.is_error
-    deltas = [event for event in events[2:-2] if isinstance(event, TextDelta)]
-    assert len(deltas) == len(events) - 4
+    deltas = [event for event in events[1:-2] if isinstance(event, TextDelta)]
+    assert len(deltas) == len(events) - 3
     assert not any(delta.starts_turn for delta in deltas)
     text = "".join(delta.text for delta in deltas)
     assert text.startswith("I couldn't find a reliable forecast for Ankara")

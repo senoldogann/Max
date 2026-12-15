@@ -4,6 +4,7 @@ from typing import cast
 
 from fastapi import APIRouter, HTTPException
 
+from maxd.api.not_started import not_started
 from maxd.api.responses import ChatRunState, CreatedRun
 from maxd.api.run_launch import RunLauncher
 from maxd.engine_closing import EngineClosing
@@ -17,8 +18,8 @@ def register_run_resume(protected: APIRouter, launcher: RunLauncher) -> None:
     async def resume_run(run_id: str) -> CreatedRun:
         try:
             outcome, new_run_id = launcher.resume_run(run_id)
-        except EngineClosing:
-            raise HTTPException(status_code=503, detail="engine is stopping") from None
+        except EngineClosing as error:
+            raise not_started(error) from None
         if outcome == "unknown":
             raise HTTPException(status_code=404, detail="run not found")
         if outcome == "provider_mismatch":
