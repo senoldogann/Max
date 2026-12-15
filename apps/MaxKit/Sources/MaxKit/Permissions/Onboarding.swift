@@ -79,7 +79,7 @@ public func onboardingIsComplete(_ steps: [OnboardingStep]) -> Bool {
 public func setupCanReadGrants(_ stage: EngineInstallStage) -> Bool {
     switch stage {
     case .ready, .development, .restored: return true
-    case .idle, .preparing, .starting, .awaitingApproval, .failed: return false
+    case .idle, .preparing, .starting, .awaitingApproval, .failed, .recoveryBlocked: return false
     }
 }
 
