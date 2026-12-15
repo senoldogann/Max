@@ -1,0 +1,89 @@
+{
+  "name": "safari_act",
+  "description": "Act in the current Safari tab with refs from the latest safari_read: click, fill, select, check, uncheck or press. Max never types a password or one-time code.",
+  "input_schema": {
+    "$defs": {
+      "SafariStep": {
+        "additionalProperties": false,
+        "description": "One step. Which fields apply depends on ``action``:\n\nclick, check, uncheck: ref. fill, select: ref and text. press: key,\nand optionally ref (else the focused field).",
+        "properties": {
+          "action": {
+            "$ref": "#/$defs/SafariStepAction"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Ref"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Text"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Key"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "SafariStep",
+        "type": "object"
+      },
+      "SafariStepAction": {
+        "enum": [
+          "click",
+          "fill",
+          "press",
+          "select",
+          "check",
+          "uncheck"
+        ],
+        "type": "string"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "steps": {
+        "items": {
+          "$ref": "#/$defs/SafariStep"
+        },
+        "maxItems": 10,
+        "minItems": 1,
+        "title": "Steps",
+        "type": "array"
+      }
+    },
+    "required": [
+      "steps"
+    ],
+    "title": "_Act",
+    "type": "object"
+  }
+}

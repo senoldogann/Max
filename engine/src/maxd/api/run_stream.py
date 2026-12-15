@@ -2,17 +2,18 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, Callable, Generator
-from contextlib import aclosing, contextmanager, nullcontext
+from collections.abc import Callable, Generator
+from contextlib import aclosing, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from time import perf_counter
-from typing import Literal, cast
+from typing import Literal
 
 from maxd.agent.firing_frames import HOOK_FIRING_FRAME, SCHEDULED_FIRING_FRAME, with_firing_frame
 from maxd.agent.history import ToolUse, digest_tool_uses
 from maxd.agent.local_time import system_locale
+from maxd.agent.progress import SILENCE_LIMIT_SECONDS, SILENCE_MESSAGE
 from maxd.agent.prompt import (
     build_system_prompt,
     context_block,
@@ -21,8 +22,11 @@ from maxd.agent.prompt import (
 )
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
+from maxd.agent.taint import taints_conversation
 from maxd.agent.tools.schedule_actions import ScheduleAttempt, ScheduledActions
+from maxd.agent.tools.taint import mark_tainted
 from maxd.api.go_run import GoTools
+from maxd.api.run_silence import SilenceTimeout, watched_events
 from maxd.api.text_job import TextJobInvalid
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.run_lines import elapsed_ms, provider_call
@@ -35,7 +39,6 @@ from maxd.providers.base import (
     ErrorCode,
     McpConnection,
     Provider,
-    ProviderEvent,
     ProviderPrompt,
     RunEvent,
     StreamEvent,
@@ -49,6 +52,7 @@ from maxd.rich_items import MessageItem
 from maxd.schedules.due import DueSlot
 from maxd.settings import Settings
 from maxd.store import RunStore
+from maxd.store.conversation_taint import ConversationTaintStore
 from maxd.tool_steps import stream_step, utc_now_iso
 
 logger = logging.getLogger(__name__)
@@ -230,6 +234,17 @@ class ToolLedger:
         return digest_tool_uses(self.uses) if self.keep else None
 
 
+def _stopped_outcome(run: RunContext) -> RunOutcome | None:
+    """The watchdog's stop as the run's outcome, else None: whatever the
+    model says next, the run ends with that reason."""
+    stopped = run.activity.stop_reason()
+    if stopped is None:
+        return None
+    # The reason names tools and counts only, never arguments or results.
+    logger.warning("run_stopped_no_progress", extra={"run_id": run.run_id, "reason": stopped})
+    return RunOutcome(Error("no_progress", stopped), "")
+
+
 async def _keep_event(
     store: RunStore, run: RunContext, plan: RunPlan, ledger: ToolLedger, event: StreamEvent
 ) -> StreamEvent | None:
@@ -264,6 +279,8 @@ async def stream_run(
     mcp: McpConnection | None,
     prompt: ProviderPrompt | None = None,
     attempt: ScheduleAttempt | None = None,
+    approval_waiting: Callable[[], bool] | None = None,
+    silence_limit: float = SILENCE_LIMIT_SECONDS,
 ) -> RunOutcome:
     store = RunStore(settings.database_path)
     text: list[str] = []
@@ -281,12 +298,16 @@ async def stream_run(
         if go is not None and isinstance(provider, OpenCodeGo)
         else provider.stream(prompt.history, system, mcp, plan.choice)
     )
-    cleanup = (
-        aclosing(cast(AsyncGenerator[ProviderEvent], events))
-        if (go is not None or plan.finish_private_reply is not None)
-        and isinstance(events, AsyncGenerator)
-        else nullcontext(events)
+    # The silence watch wraps the stream and closes it on the way out, so a
+    # run ended here (silence, progress stop, a private reply) never leaves
+    # the provider child running behind its terminal event.
+    watched = watched_events(
+        events,
+        run.activity,
+        approval_waiting if approval_waiting is not None else lambda: False,
+        silence_limit,
     )
+    cleanup = aclosing(watched)
     # One provider line per stream, whatever ends it. A raise gets the run's own code
     # (execute_run's ``malformed`` or ``transient``); a stop, watchdog or shutdown
     # cancel is ``interrupted``, and ``run_finalized`` says which of the three.
@@ -301,6 +322,10 @@ async def stream_run(
                     # before the question stays the body and every event after it
                     # is dropped; the model is never trusted to stop by itself.
                     return RunOutcome(Done(), "".join(text), run.activity.items())
+                stopped = _stopped_outcome(run)
+                if stopped is not None:
+                    code = "no_progress"
+                    return stopped
                 if isinstance(event, Done):
                     # A private reply is committed later, in the shielded
                     # commit step (_commit_outcome), with the run's outcome.
@@ -310,14 +335,27 @@ async def stream_run(
                         event = Error(event.code, "The provider could not complete this job.")
                     code = event.code
                     return RunOutcome(event, "")
+                if isinstance(event, ToolCall) and taints_conversation(event.name):
+                    # Max's tools mark before they run; this second mark covers
+                    # a tainting call the stream reports (web_search included)
+                    # before its result reaches the model's next step.
+                    await mark_tainted(ConversationTaintStore(settings.database_path), run)
                 if isinstance(event, ToolResult):
                     ledger.note_result(event)
                     continue
                 kept = await _keep_event(store, run, plan, ledger, event)
                 if isinstance(kept, TextDelta):
                     text.append(kept.text)
+        stopped = _stopped_outcome(run)
+        if stopped is not None:
+            code = "no_progress"
+            return stopped
         code = "transient"
         return RunOutcome(Error("transient", "provider stream ended without a terminal event"), "")
+    except SilenceTimeout:
+        logger.warning("run_silent", extra={"run_id": run.run_id})
+        code = "timed_out"
+        return RunOutcome(Error("timed_out", SILENCE_MESSAGE), "")
     except asyncio.CancelledError:
         code = "interrupted"
         raise
