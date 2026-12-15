@@ -26,6 +26,8 @@ ERASE_PATHS: tuple[str, ...] = (
     "backups",
     "chrome-profile",
     "attachments",
+    # Fetched card pictures, one file per ``media`` row (task 626).
+    "artifacts",
     "runs",
     "workspace",
     "browser-actions",
