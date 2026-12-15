@@ -147,7 +147,11 @@ async def _scenario(tmp_path: Path) -> None:
         [tidy_run] = RunStore(settings.database_path).list_in_flight()
         edit = await setup.restricted.call(
             RunContext(
-                tidy_run.id, "full_auto", None, tidy_run.conversation_id, ConversationTaint(False)
+                tidy_run.id,
+                "full_auto",
+                None,
+                tidy_run.require_conversation_id(),
+                ConversationTaint(False),
             ),
             "memory_write",
             {"file": "memory", "content": "stale rewrite"},
