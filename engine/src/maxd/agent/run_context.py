@@ -16,6 +16,7 @@ from maxd.agent.progress import (
     history_entry,
     observe,
 )
+from maxd.net.addresses import browser_host
 from maxd.rich_items import MessageItem
 from maxd.schedules.models import ApprovalMode
 from maxd.step_refused import RefusalKey, StepRefused
@@ -410,8 +411,11 @@ class RunContext:
 
 
 def _normalized_host(host: str) -> str:
-    """A host as fills and screenshots compare it: lowercase, no trailing dot."""
-    return host.strip().lower().rstrip(".")
+    """A host as fills and screenshots compare it: the browser's fold."""
+    try:
+        return browser_host(host)
+    except (UnicodeError, ValueError):
+        return host.strip().lower().rstrip(".")
 
 
 def _url_host(url: str) -> str | None:

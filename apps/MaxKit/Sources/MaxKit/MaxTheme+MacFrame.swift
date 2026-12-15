@@ -22,6 +22,30 @@ extension MaxTheme.Spacing {
     public static let composerHeight: CGFloat = 64
     /// The chat list panel the "Chats" pill opens.
     public static let chatListPanelWidth: CGFloat = 340
+    /// The chat list panel fits its rows between these heights, so two
+    /// chats do not float in the full panel (task 669).
+    public static let chatListPanelMinHeight: CGFloat = 200
+    public static let chatListPanelMaxHeight: CGFloat = 440
+    /// The rail avatar's floor, so a small Appearance choice cannot move
+    /// its dot and badge off the rail's alignment (task 669).
+    public static let railAvatarMinSize: CGFloat = 44
+    /// The widest the Mac status pill may grow before its text truncates
+    /// in the middle, so a long line never reaches the "Chats" pill.
+    public static let macStatusPillMaxWidth: CGFloat = 320
+    /// The iPhone name pill's cap, stated beside the Mac one (task 669).
+    public static let phoneStatusPillMaxWidth: CGFloat = 240
+    /// The Mac transcript's top inset: the floating pills sit at 12 pt
+    /// and stand 36 pt tall, so the first row clears them by 12 pt.
+    public static let macTranscriptTopInset: CGFloat = 60
+}
+
+/// The chat list panel's height for a measured content height: the
+/// content, clamped to the panel tokens (task 669).
+public func chatListPanelHeight(contentHeight: CGFloat) -> CGFloat {
+    min(
+        max(contentHeight, MaxTheme.Spacing.chatListPanelMinHeight),
+        MaxTheme.Spacing.chatListPanelMaxHeight
+    )
 }
 
 extension MaxTheme.Shadow {
@@ -56,4 +80,10 @@ extension MaxTheme.Radius {
     public static let panel: CGFloat = card
     /// Settings and onboarding cards on the Mac.
     public static let modal: CGFloat = 28
+    /// The composer's corners never grow past the card radius as the
+    /// draft grows (task 669); one line on iOS already sits at the cap.
+    public static let composerMax: CGFloat = card
+    /// A question's choice rows: tighter than a card, as they ask
+    /// rather than open (task 669).
+    public static let questionRow: CGFloat = 12
 }

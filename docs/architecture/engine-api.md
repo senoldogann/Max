@@ -23,6 +23,7 @@ One file per area; a feature changes only its own file.
 - [Crash recovery](engine-api/crash-recovery.md): interrupted runs, resume and the data dir lock.
 - [Versions](engine-api/versions.md): the API version, the contract gate, `GET /v1/version` features, guarded routes, open enums, migrations and backups.
 - [Project](engine-api/project.md): repository layout, porting from Dot and build order.
+- [Push](engine-api/push.md): the APNs kinds, payloads and tokens (draft).
 
 ## Engine (maxd)
 
@@ -37,7 +38,11 @@ One file per area; a feature changes only its own file.
   the current queued and running counts. The command opens the existing database read-only: it
   does not start the engine, migrate the store, or read chat text or logs. If it cannot read the
   store, it reports a SQLite error category and exits nonzero rather than printing zero counts.
-  The command does not schedule or send reports.
+  It also checks the configured Claude Code executable with `--version` and reads the
+  latest published release from the provider's [GitHub releases](https://github.com/anthropics/claude-code/releases/latest).
+  The public request carries no credentials or local version. Either check can fail with a
+  fixed reason; update availability is unknown unless both versions are valid. The command
+  does not send reports, install updates, or change the configured update channel.
 
 - **Secrets:** provider keys and the APNs key live in the macOS Keychain, read by maxd; never in files, logs, the
   repo or the phone.

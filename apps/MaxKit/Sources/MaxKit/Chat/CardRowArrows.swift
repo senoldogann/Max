@@ -32,7 +32,7 @@ import SwiftUI
 
         var body: some View {
             Button(action: action) {
-                icon.view(size: 20)
+                icon.view(size: MaxTheme.Spacing.cardArrowIconSize)
                     .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                     .frame(
                         width: MaxTheme.Spacing.chromeButtonSize,
