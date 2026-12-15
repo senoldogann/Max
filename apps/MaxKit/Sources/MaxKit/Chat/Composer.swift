@@ -371,6 +371,7 @@ public struct Composer: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(localized("Stop the reply", table: "Chat")))
+        .accessibilityIdentifier("chat-stop-reply")
     }
 
     /// A control's 44 pt touch target around its smaller drawing.
