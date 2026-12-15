@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
+from pathlib import Path
 from typing import Annotated, Self
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -70,6 +71,7 @@ def _response(summary: ConversationSummary) -> ConversationOut:
         last_message_at=summary.last_message_at,
         preview=summary.preview,
         preview_kind=summary.preview_kind,
+        tainted=summary.tainted,
     )
 
 
@@ -119,14 +121,17 @@ def register_conversations(
     resume_supported: bool = True,
     *,
     pending_skills: Callable[[str], Mapping[str, str]] | None = None,
+    media_root: Path | None = None,
     erase_gate: EraseGate | None = None,
 ) -> None:
     """Register conversation and message-listing routes.
 
     ``resume_supported`` is false under a provider that cannot resume a
-    cut-off run, so no failure offers a resume (task 333). While
-    ``erase_gate`` is up no chat is created, so none survives the erase
-    empty (recheck-386-r2).
+    cut-off run, so no failure offers a resume (task 333).
+    ``media_root`` is where stored card pictures live, so deleting a
+    chat deletes the pictures only its cards referenced (task 626).
+    While ``erase_gate`` is up no chat is created, so none survives the
+    erase empty (recheck-386-r2).
     """
 
     @protected.post("/v1/conversations", status_code=201)
@@ -144,6 +149,7 @@ def register_conversations(
             display_title=display_title(conversation.title, None),
             last_message_at=None,
             preview=None,
+            tainted=False,
         )
 
     @protected.get("/v1/conversations")
@@ -188,6 +194,7 @@ def register_conversations(
             conversations.database_path,
             attachments.root,
             conversation_id,
+            media_root,
         )
         if result == "missing":
             raise HTTPException(status_code=404, detail="conversation not found")

@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.registry import JsonObject, ToolRegistry
@@ -13,7 +13,7 @@ from maxd.store import initialize_database
 from maxd.store.goals import GoalStore, ScheduleStore
 from support.gates import FullAutoGate
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _NOW = datetime(2026, 12, 12, 0, 0, tzinfo=UTC)
 
 
@@ -140,7 +140,7 @@ def test_schedule_create_starts_on_as_the_agents(tmp_path: Path) -> None:
         ):
             refused = await tools.call(_RUN, "schedule_create", cast(JsonObject, arguments))
             assert refused.is_error, arguments
-        ask_run = RunContext("fixture", "ask_risky", None, "fixture-chat")
+        ask_run = RunContext("fixture", "ask_risky", None, "fixture-chat", ConversationTaint(False))
         freer = await tools.call(
             ask_run,
             "schedule_create",

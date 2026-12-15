@@ -65,6 +65,9 @@ final class ChatScrollTracker {
     var motion: ChatScrollMotion = .idle
     var drag: ChatScrollDrag?
     var metrics: ChatScrollMetrics?
+    /// The newest geometry seen at rest: the last frame before the owner's
+    /// finger came down, so a drag never starts inside the keyboard's fall.
+    var restMetrics: ChatScrollMetrics?
     /// A scroll to the end asked for by a callback, run on the next turn.
     var scrollPending = false
     /// A turn is already scheduled to run the pending work.
