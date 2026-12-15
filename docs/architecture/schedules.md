@@ -109,5 +109,6 @@
   `health/latest.json` in its data directory. It keeps only the latest snapshot
   (private directory and file), at most once per local date even after restart.
   Hold pauses it; after a wake or resume later that day, it catches up once.
-  Erase removes the file and any interrupted write. No chat, upload, notification,
+  Erase removes the file and any interrupted write. The bounded Claude Code version
+  checks are the same as in the local health report. No chat, upload, notification,
   model call, or repair is started by this check.
