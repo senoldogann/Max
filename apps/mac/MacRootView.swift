@@ -55,6 +55,10 @@ struct MacRootView: View {
     /// Bumped by the menu bar's "Show live view": the segment choice
     /// is this window's own, so the menu bar asks instead of setting.
     let liveViewRequestCount: Int
+    /// Where the inspector's "Expand" hands the streams for the separate
+    /// live viewer window. Internal, not private, because the detail
+    /// columns pass it to the inspector.
+    let liveViewerState: LiveViewerWindowState
     @State private var seenLiveViewRequests = 0
     /// The inspector segment this window last showed, remembered per
     /// window (`docs/mac-design.md` step 4).
@@ -396,20 +400,6 @@ struct MacRootView: View {
 
     // MARK: - Inspector
 
-    /// A waiting-notification click: the chat, with the Approvals panel open.
-    /// With an approval id, from an activity row, the panel opens on that row.
-    func openApprovalsPanel(approvalID: String?) {
-        highlightedApprovalID = approvalID
-        selection = .chat
-        inspectorPanel = .approvals
-        showInspector = true
-    }
-
-    /// An activity row waiting on an approval: the Approvals panel, opened on it.
-    func openApprovalFromActivity(_ id: String) {
-        openApprovalsPanel(approvalID: id)
-    }
-
     /// The menu bar asked for the live view: the chat, with the Live
     /// segment showing. A request that arrived before this window
     /// existed is answered on appear, once.
@@ -421,18 +411,6 @@ struct MacRootView: View {
         showInspector = true
     }
 
-    /// Shows or hides the inspector. Opening it while approvals wait shows
-    /// them, since the avatar's badge is what invited the click.
-    func toggleInspector() {
-        if showInspector {
-            showInspector = false
-            return
-        }
-        if approvalNotifier.pendingCount > 0 {
-            inspectorPanel = .approvals
-        }
-        showInspector = true
-    }
 }
 
 #Preview {
@@ -444,6 +422,7 @@ struct MacRootView: View {
         reportCenter: MacReportCenter(),
         ownerErase: OwnerEraseSignal(),
         showInspector: .constant(false),
-        liveViewRequestCount: 0
+        liveViewRequestCount: 0,
+        liveViewerState: LiveViewerWindowState()
     )
 }
