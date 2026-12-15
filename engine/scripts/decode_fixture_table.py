@@ -200,6 +200,9 @@ NOT_CALLED: dict[tuple[str, str], str] = {
         "no MaxKit call site downloads a run artifact yet"
     ),
     ("GET", "/v1/library"): "the Library tab lands in a later task; no MaxKit call site lists it",
+    ("GET", "/v1/needs-you"): (
+        "the Needs you screen lands in a later task; no MaxKit call site lists it"
+    ),
     ("POST", "/hooks/{schedule_id}"): "signed hooks are called by outside callers, not MaxKit",
     ("POST", "/v1/schedules/{schedule_id}/hook-secret"): (
         "no MaxKit call site rotates a hook secret yet"
