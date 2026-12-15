@@ -185,6 +185,11 @@ public func liveInputAllowed(
     available && runID != nil && holder == .owner && holderRunID == runID
 }
 
+/// Queued native callbacks belong to the run that installed their view.
+func liveCaptureMatchesRun(capturedRunID: String, currentRunID: String?) -> Bool {
+    capturedRunID == currentRunID
+}
+
 /// Whether the take-control buttons show: the feature is listed, a run is
 /// named, and the owner does not already hold that run.
 public func liveCanTakeControl(

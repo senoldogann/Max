@@ -128,14 +128,15 @@ async def _start_context(
     An unreadable flag fails closed as a start failure, so the run still
     finalizes and a scheduled run still feeds its failure streak and
     pushes; the latch is set, though no provider runs on it."""
+    conversation_id = record.require_conversation_id()
     try:
         store = ConversationTaintStore(settings.database_path)
-        tainted = await asyncio.to_thread(store.is_tainted, record.conversation_id)
+        tainted = await asyncio.to_thread(store.is_tainted, conversation_id)
         run = RunContext(
             record.id,
             record.approval_mode,
             record.schedule_id,
-            record.conversation_id,
+            conversation_id,
             ConversationTaint(tainted),
             schedule_goal=schedule_goal,
         )
@@ -149,7 +150,7 @@ async def _start_context(
             record.id,
             record.approval_mode,
             record.schedule_id,
-            record.conversation_id,
+            conversation_id,
             ConversationTaint(True),
             schedule_goal=schedule_goal,
         )

@@ -4,9 +4,14 @@ from pathlib import Path
 
 from maxd.agent.tools.browser_files import (
     _files_row,  # pyright: ignore[reportPrivateUsage]
+    _target,  # pyright: ignore[reportPrivateUsage]
     _unshowable,  # pyright: ignore[reportPrivateUsage]
 )
+from maxd.agent.tools.browser_upload_checks import UploadStart
 from maxd.agent.tools.upload_plan import NamedFile, UploadPlan
+from maxd.approvals.summary import site_origin
+from maxd.browser.driver.inputs import InputFrame
+from maxd.browser.view import ViewToken
 
 
 def _named(name: str) -> NamedFile:
@@ -41,3 +46,35 @@ def test_a_joined_row_that_is_only_too_long_asks_for_smaller_groups() -> None:
 def test_a_row_the_card_shows_exactly_is_not_refused() -> None:
     plan = UploadPlan(browsing_files=(_named("notes.txt"),), other_files=())
     assert _unshowable(plan) is None
+
+
+def test_a_download_back_to_the_browser_folded_site_is_not_a_send() -> None:
+    """review-553 finding 1: the upload rule compared the page's IDNA 2003
+    origin with the download's origin, so a browser-folded spelling of the
+    same site counted as another site and asked as a send."""
+    file = NamedFile(
+        named=Path("/downloads/statement.csv"),
+        real=Path("/downloads/statement.csv"),
+        size=1,
+        device=7,
+        inode=9,
+    )
+    plan = UploadPlan(browsing_files=(file,), other_files=())
+    start = UploadStart(
+        ViewToken(0, 0),
+        None,
+        Path("/downloads"),
+        "https://127.0.0.1\u3164/",
+        None,
+        None,
+        InputFrame("https://127.0.0.1\u3164/"),
+        site_origin("https://127.0.0.1\u3164/"),
+        True,
+        {"statement.csv": ("https://127.0.0.1", 7, 9)},
+        False,
+        False,
+    )
+    target = _target(start, plan)
+    assert target.action == "upload_run_file"
+    assert target.url == "https://127.0.0.1"
+    assert target.downloaded_from == ("https://127.0.0.1",)

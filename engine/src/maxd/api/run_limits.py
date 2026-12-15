@@ -1,9 +1,18 @@
 """How long each kind of run may take, and how many scheduled runs may run at once."""
 
 from dataclasses import dataclass
-from typing import Literal
 
-type RunKind = Literal["chat", "scheduled", "tidy", "text_job"]
+from maxd.store.runs import RunKind
+
+__all__ = [
+    "MEMORY_REFLECTION_RUN_LIMIT_SECONDS",
+    "MEMORY_REVIEW_RUN_LIMIT_MINUTES",
+    "RUN_LIMITS",
+    "RunKind",
+    "RunLimits",
+    "limit_seconds",
+    "timed_out_message",
+]
 
 CHAT_RUN_LIMIT_MINUTES = 30
 """A chat reply still running after this is stopped as timed out."""
@@ -24,6 +33,16 @@ The run's own limit pauses while the owner holds it, so without a
 ceiling a forgotten hold would keep the run alive for ever. Past the
 ceiling the run ends as ``owner_hold_expired``; the resume button
 (task 333) makes that recoverable.
+"""
+
+MEMORY_REFLECTION_RUN_LIMIT_SECONDS = 120
+"""A memory reflection pass still running after this is stopped as timed out."""
+
+MEMORY_REVIEW_RUN_LIMIT_MINUTES = 5
+"""A memory review pass still running after this is stopped as timed out.
+
+The review pass shares the reflection pass's single-flight slot; its
+kind and limit are admitted ahead of the pass itself.
 """
 
 SCHEDULED_RUN_CONCURRENCY = 2
@@ -51,6 +70,8 @@ _MINUTES: dict[RunKind, int] = {
     "scheduled": SCHEDULED_RUN_LIMIT_MINUTES,
     "tidy": TIDY_RUN_LIMIT_MINUTES,
     "text_job": TEXT_JOB_RUN_LIMIT_MINUTES,
+    "memory_reflection": MEMORY_REFLECTION_RUN_LIMIT_SECONDS // 60,
+    "memory_review": MEMORY_REVIEW_RUN_LIMIT_MINUTES,
 }
 
 _WHAT: dict[RunKind, str] = {
@@ -58,6 +79,8 @@ _WHAT: dict[RunKind, str] = {
     "scheduled": "the scheduled run",
     "tidy": "the memory tidy run",
     "text_job": "the job",
+    "memory_reflection": "the memory reflection pass",
+    "memory_review": "the memory review pass",
 }
 
 
@@ -67,7 +90,8 @@ class RunLimits:
 
     ``RUN_LIMITS`` builds it from ``CHAT_RUN_LIMIT_MINUTES`` (30),
     ``SCHEDULED_RUN_LIMIT_MINUTES`` (30), ``TIDY_RUN_LIMIT_MINUTES`` (5),
-    ``TEXT_JOB_RUN_LIMIT_MINUTES`` (5), ``SCHEDULED_RUN_CONCURRENCY`` (2) and
+    ``TEXT_JOB_RUN_LIMIT_MINUTES`` (5), ``MEMORY_REFLECTION_RUN_LIMIT_SECONDS``
+    (120), ``SCHEDULED_RUN_CONCURRENCY`` (2) and
     ``ADVANCE_RETRY_SECONDS``, the delays before each retry of a chat queue
     advance that failed on a store error.
     The limit counts from the run's start, approval waits included; a run
@@ -85,6 +109,8 @@ class RunLimits:
     scheduled_concurrency: int
     advance_retry_seconds: tuple[float, ...]
     scheduled_retry_seconds: float = SCHEDULED_RETRY_SECONDS
+    memory_reflection_seconds: float = MEMORY_REFLECTION_RUN_LIMIT_SECONDS
+    memory_review_seconds: float = MEMORY_REVIEW_RUN_LIMIT_MINUTES * 60
 
 
 RUN_LIMITS = RunLimits(
@@ -108,6 +134,10 @@ def limit_seconds(limits: RunLimits, kind: RunKind) -> float:
             return limits.tidy_seconds
         case "text_job":
             return limits.text_job_seconds
+        case "memory_reflection":
+            return limits.memory_reflection_seconds
+        case "memory_review":
+            return limits.memory_review_seconds
 
 
 def timed_out_message(kind: RunKind) -> str:

@@ -371,7 +371,9 @@ async def dispatch_tool(
 
     ``call_id`` is the provider's id for the call, when the client sent
     one, so its steps name the agent (main or sub-agent) that made it
-    (task 547)."""
+    (task 547). ``control`` is the live-view board the MCP route shares
+    with the tool guards: it is read when the result is judged, so a
+    surface call made while the owner holds control is parked (task 381)."""
     started = perf_counter()
     started_at = utc_now_iso()
     clear_step_refusal()
@@ -406,4 +408,5 @@ async def dispatch_tool(
     # streak, however often the model retries it.
     if _owner_refused(result) or result.text == ENDED_REFUSAL:
         return result
-    return observed_result(run, name, arguments, result)
+    owner_holds = bool(control.get(run.run_id).owners)
+    return observed_result(run, name, arguments, result, owner_holds)

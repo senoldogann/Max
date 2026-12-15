@@ -63,6 +63,7 @@
             app.typeKey("2", modifierFlags: [.command, .option])
             assertSelected("inspector-segment-approvals", in: app)
             assertExists(E2EHarness.ID.askFirstSwitch, in: app)
+            assertExists("inspector-approvals", in: app)
 
             app.typeKey(.escape, modifierFlags: [])
             XCTAssertTrue(
@@ -137,6 +138,7 @@
 
             // From a new chat the card is off screen and the row decides.
             E2EHarness.startNewChat(in: app)
+            assertExists("approval-row-card", in: app)
             let allow = app.buttons[E2EHarness.ID.approvalRowAllow].firstMatch
             XCTAssertTrue(
                 allow.waitForExistence(timeout: 15),

@@ -42,7 +42,7 @@ def _seed(
     runs.append_event(scheduled.id, TextDelta("The original "))
     runs.append_event(scheduled.id, TextDelta("reply.\nNext line."))
     finish_run(runs, scheduled.id, Done())
-    conversations.add_message(scheduled.conversation_id, "assistant", "A later reply")
+    conversations.add_message(scheduled.require_conversation_id(), "assistant", "A later reply")
     unrelated = runs.create_run(scheduled.conversation_id)
     finish_run(runs, unrelated.id, Done())
     client = cast(httpx.Client, TestClient(app))

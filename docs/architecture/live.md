@@ -68,6 +68,10 @@
   "Hand back" returns the run. Input at any other time is dropped in the app, never sent. A refused batch
   (the page cannot take input right now) is worded under the picture and the stream stays live. The
   profile preview names no run, so it shows no controls.
+  In the full-screen browser viewer the same controls stay available on both apps.
+  While the owner holds the run, the input layer zooms with the picture and the local zoom
+  button replaces tap-to-zoom so that a click goes only to the page. Hand-back dismisses
+  the iPhone keyboard without sending a deletion to the page.
   **Owner help (task 249):** at a login, CAPTCHA or payment step it may not pass, the agent calls
   `request_owner_help` with that typed kind. The run pauses under the owner-holder state (input tools
   refused) and waits; a `help_requested` run event (the kind only, never page text) and a Time Sensitive
