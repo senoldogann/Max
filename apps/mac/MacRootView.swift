@@ -93,6 +93,7 @@ struct MacRootView: View {
             reduceMotion ? nil : .easeOut(duration: 0.15), value: isCommandPaletteShown
         )
         .background(MaxTheme.ColorToken.background.color)
+        .focusedSceneValue(\.maxNewChat, newChatCommand)
         .toolbar(removing: .title)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         // The toolbar shows no title, but the Window menu and Mission
@@ -299,10 +300,21 @@ struct MacRootView: View {
         }
     }
 
+    private var newChatCommand: MacNewChatCommand {
+        MacNewChatCommand(isEnabled: canUseNewChatCommand) {
+            guard canUseNewChatCommand else { return }
+            startNewChat()
+        }
+    }
+
+    private var canUseNewChatCommand: Bool {
+        guard case .ready = connection else { return false }
+        return sideChatListAvailable
+    }
+
     /// Starts a new chat in the Chat destination and refreshes the list, so
     /// the chat it replaced shows up there once it has a message. The rail
-    /// and the chat list panel are its entry points; there is no toolbar
-    /// button for it.
+    /// and the chat list panel share this action with File → New chat.
     func startNewChat() {
         selection = .chat
         connection.session?.startNewConversation()

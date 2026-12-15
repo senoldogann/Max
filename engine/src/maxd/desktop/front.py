@@ -121,7 +121,8 @@ def system_focus(ax: AX) -> tuple[int | None, object | None]:
     get_pid = getattr(ax, "AXUIElementGetPid", None)
     if not callable(get_pid):
         return None, element
-    status, pid = cast(Callable[[object], tuple[int, int]], get_pid)(app)
+    # pyobjc takes the pid out-parameter as an explicit None argument.
+    status, pid = cast(Callable[[object, None], tuple[int, int]], get_pid)(app, None)
     if status != 0 or isinstance(pid, bool) or pid <= 0:
         return None, element
     return int(pid), element

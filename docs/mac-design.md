@@ -46,6 +46,10 @@ loses features in this redesign; unbuilt parts stay hidden, as `docs/design.md` 
 
 ## Window frame and icon rail
 
+Max has one main window. File → New chat (`⌘N`) starts a chat when that window is
+key and ready; it never creates another window. The Dock and menu bar reopen the
+main window after it closes.
+
 The window is full-height `background` with no toolbar background and no title text. The traffic
 lights sit in the rail's top area, over the background, as in the reference.
 
@@ -196,8 +200,8 @@ this order:
    action, or discard it. Entering Live view or changing its picker starts neither capture nor
    a lesson; teaching is an explicit action in the panel, and the panel is absent for the
    desktop source and for an engine without the feature.
-4. **Soul and Memory** (`fingerprint`): the SOUL and MEMORY image cards from the iOS profile,
-   stacked, opening the document viewer sheet.
+4. **Soul and Memory** (`fingerprint`): the same two compact document rows as the iOS
+   profile, opening the document viewer sheet. The rose and olive colors are confined to the glyphs' tiles.
 
 The segment choice is remembered per window. The inspector is also where a run's live view
 appears when the owner asks from the menu bar, unchanged.

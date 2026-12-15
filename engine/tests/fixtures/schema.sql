@@ -1,4 +1,4 @@
--- user_version 42
+-- user_version 44
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -146,6 +146,9 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- index sqlite_autoindex_messages_1 on messages
 -- (implicit);
 
+-- index sqlite_autoindex_permission_site_rules_1 on permission_site_rules
+-- (implicit);
+
 -- index sqlite_autoindex_policy_challenges_1 on policy_challenges
 -- (implicit);
 
@@ -273,6 +276,13 @@ CREATE TABLE devices (
         CHECK (kind IN ('local', 'paired')), pending_until REAL, tailscale_login TEXT, push_token TEXT, push_environment TEXT, name_set_by_owner INTEGER NOT NULL DEFAULT 0
         CHECK (name_set_by_owner IN (0, 1)), proof_public_key TEXT);
 
+-- table feed_state on feed_state
+CREATE TABLE feed_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    prompt TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 -- table goals on goals
 CREATE TABLE goals (
         id TEXT PRIMARY KEY NOT NULL,
@@ -385,6 +395,15 @@ CREATE TABLE permission_policy (
     , "run_commands" TEXT NOT NULL DEFAULT 'inherit'
         CHECK ("run_commands" IN ('inherit', 'allow', 'ask', 'block')));
 
+-- table permission_site_rules on permission_site_rules
+CREATE TABLE permission_site_rules (
+    category TEXT NOT NULL CHECK (category = 'web_browsing'),
+    scheme TEXT NOT NULL CHECK (scheme IN ('http', 'https')),
+    host TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (category, scheme, host)
+);
+
 -- table policy_challenges on policy_challenges
 CREATE TABLE policy_challenges (
         challenge_id TEXT PRIMARY KEY NOT NULL,
@@ -454,7 +473,8 @@ CREATE TABLE runs (
         created_at TEXT NOT NULL,
         finished_at TEXT
     , approval_mode TEXT NOT NULL DEFAULT 'full_auto'
-        CHECK (approval_mode IN ('full_auto', 'ask_risky')), provider TEXT, schedule_id TEXT, chat_started INTEGER NOT NULL DEFAULT 0, prompt_version INTEGER CHECK (prompt_version >= 1), steered_into TEXT REFERENCES runs(id), activity_title TEXT, activity_outcome TEXT, activity_narrative TEXT);
+        CHECK (approval_mode IN ('full_auto', 'ask_risky')), provider TEXT, schedule_id TEXT, chat_started INTEGER NOT NULL DEFAULT 0, prompt_version INTEGER CHECK (prompt_version >= 1), steered_into TEXT REFERENCES runs(id), activity_title TEXT, activity_outcome TEXT, activity_narrative TEXT, feed INTEGER NOT NULL DEFAULT 0
+    CHECK (feed IN (0, 1)));
 
 -- table saved_skills on saved_skills
 CREATE TABLE saved_skills (
