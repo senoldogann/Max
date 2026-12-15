@@ -174,6 +174,8 @@ public final class ChatSession {
     var posts: [PendingChatSend] = []
     var pendingStore: PendingChatStore?
     var loadedPendingPosts = false
+    /// Queued notification replies shown in this chat (task 461).
+    @ObservationIgnored var shownNotificationReplyIDs: Set<UUID> = []
     var retryPost: PendingChatSend?
     var spokenRuns: [String: String] = [:]
     var engineHasQueue: Bool?
