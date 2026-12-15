@@ -159,7 +159,7 @@ final class LiveWatchTests: XCTestCase {
     /// built from the last frame alone. A picture that is not live shows
     /// its state's words and nothing of the stale frame.
     func testStatusLineNeverSaysLiveWhileTheStreamIsDown() {
-        for state: LivePictureState in [.connecting, .idle, .ended, .failed] {
+        for state: LivePictureState in [.connecting, .reconnecting, .idle, .ended, .failed] {
             XCTAssertEqual(
                 liveStatusLine(
                     state: state, live: "Live", stateText: "down",
@@ -170,11 +170,17 @@ final class LiveWatchTests: XCTestCase {
         }
     }
 
+    /// Found by the merge queue's Mac pre-check of PR #267: this branch
+    /// added `.reconnecting` to the display state, and the picture-state
+    /// switch main added meanwhile did not handle it, so MaxKit did not
+    /// compile. A reconnecting picture is its own state, never live and
+    /// never plain connecting: the owner already had a picture.
     func testBrowserPictureStateFollowsTheStream() {
         XCTAssertEqual(browserPictureState(display: .live, failed: false), .live)
         XCTAssertEqual(browserPictureState(display: .waiting, failed: false), .connecting)
+        XCTAssertEqual(browserPictureState(display: .reconnecting, failed: false), .reconnecting)
         XCTAssertEqual(browserPictureState(display: .idle, failed: false), .idle)
-        XCTAssertEqual(browserPictureState(display: .ended, failed: false), .ended)
+        XCTAssertEqual(browserPictureState(display: .ended(error: nil), failed: false), .ended)
         XCTAssertEqual(browserPictureState(display: .live, failed: true), .failed)
     }
 
@@ -189,21 +195,46 @@ final class LiveWatchTests: XCTestCase {
 
     func testDesktopPictureStateFollowsTheStream() {
         XCTAssertEqual(
-            desktopPictureState(failed: false, isStreaming: true, hasFrame: true, viewerCount: 1),
+            desktopPictureState(
+                failed: false, isReconnecting: false, isStreaming: true, hasFrame: true,
+                viewerCount: 1),
             .live)
         XCTAssertEqual(
-            desktopPictureState(failed: false, isStreaming: true, hasFrame: false, viewerCount: 1),
+            desktopPictureState(
+                failed: false, isReconnecting: false, isStreaming: true, hasFrame: false,
+                viewerCount: 1),
             .connecting)
+        // The socket dropped and the client is retrying: the last frame
+        // stays on screen but must not read as live.
+        XCTAssertEqual(
+            desktopPictureState(
+                failed: false, isReconnecting: true, isStreaming: true, hasFrame: true,
+                viewerCount: 1),
+            .reconnecting)
+        // A clean close after reconnecting: the model leaves its
+        // reconnecting flag set, but the stream is dead, so the state
+        // is ended, never reconnecting forever.
+        XCTAssertEqual(
+            desktopPictureState(
+                failed: false, isReconnecting: true, isStreaming: false, hasFrame: true,
+                viewerCount: 1),
+            .ended)
         // The stream closed while a view still owns it: down, even with a
         // frame date left over.
         XCTAssertEqual(
-            desktopPictureState(failed: false, isStreaming: false, hasFrame: true, viewerCount: 1),
+            desktopPictureState(
+                failed: false, isReconnecting: false, isStreaming: false, hasFrame: true,
+                viewerCount: 1),
             .ended)
         XCTAssertEqual(
-            desktopPictureState(failed: false, isStreaming: false, hasFrame: false, viewerCount: 0),
+            desktopPictureState(
+                failed: false, isReconnecting: false, isStreaming: false, hasFrame: false,
+                viewerCount: 0),
             .connecting)
         XCTAssertEqual(
-            desktopPictureState(failed: true, isStreaming: true, hasFrame: true, viewerCount: 1),
+            desktopPictureState(
+                failed: true, isReconnecting: true, isStreaming: true, hasFrame: true,
+                viewerCount: 1),
             .failed)
     }
 

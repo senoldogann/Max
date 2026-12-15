@@ -25,6 +25,9 @@ struct MacRootView: View {
     @State var approvalsSession: ApprovalsSession?
     /// Scroll the approvals panel to this request, if any.
     @State var highlightedApprovalID: String?
+    /// The live models kept through an offline spell while the live panel
+    /// was open, so a short engine restart never closes it.
+    @State var heldLive: MacLiveModels?
     /// The app's shared approval notifier.
     let approvalNotifier: ApprovalNotifier
     /// The app's shared finished-run notifier; the root keeps its
@@ -324,6 +327,7 @@ struct MacRootView: View {
     /// the sheet and lose the draft the owner typed while maxd restarted
     /// (task 304). They are rebuilt on the new client when it returns.
     func switchToOffline(session: ChatSession) {
+        heldLive = liveModelsToHold()
         feedSession = nil
         ideasSession = nil
         sideChatList = nil
