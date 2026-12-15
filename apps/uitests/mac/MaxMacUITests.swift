@@ -32,6 +32,21 @@ final class MaxMacUITests: XCTestCase {
         )
     }
 
+    /// The Schedules page keeps one way to add a schedule: the plus in its
+    /// title row, a labelled button (task 596; the review of PR 534 found the
+    /// moved control had no test). Identifier and a non-empty label only.
+    @MainActor
+    func testSchedulesPageHasItsCreateControl() throws {
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        E2EHarness.openRailDestination("schedules", in: app)
+        let create = app.buttons["schedules-create"].firstMatch
+        XCTAssertTrue(
+            create.waitForExistence(timeout: 20),
+            "no schedules-create button. Accessibility tree:\n\(app.debugDescription)"
+        )
+        XCTAssertFalse(create.label.isEmpty, "the create control has no VoiceOver label")
+    }
+
     /// The rail replaces the sidebar (task 262): every destination icon
     /// switches the column and carries the selection, ⌘1 to ⌘6 do the
     /// same from the keyboard, the "Chats" pill opens the chat list
