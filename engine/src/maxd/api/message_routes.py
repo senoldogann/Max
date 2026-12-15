@@ -11,6 +11,7 @@ from typing import cast
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import UUID4
 
+from maxd.agent.instant.admission import MessageSource
 from maxd.api.message_attachments import (
     UNAVAILABLE,
     refuse_unsendable,
@@ -47,6 +48,7 @@ class MessageInput:
     message_id: UUID4 | None
     attachment_ids: tuple[str, ...]
     reply_to: ReplyTarget | None = None
+    source: MessageSource | None = None
 
 
 def _admitted_line(
@@ -109,6 +111,7 @@ def _admit_message(
             message.attachment_ids,
             literal=literal,
             reply_to=message.reply_to,
+            source=message.source,
         )
     except EngineClosing as error:
         raise not_started(error) from None
@@ -166,6 +169,7 @@ def register_message_route(
                 body.message_id,
                 tuple(str(attachment_id) for attachment_id in body.attachment_ids),
                 reply_target(body.reply_to),
+                body.source,
             ),
             request_id_of(request.headers.get("x-max-request-id")),
         )
@@ -179,7 +183,9 @@ def register_message_route(
         return _admit_message(
             launcher,
             attachments,
-            MessageInput(conversation_id, body.text, message_id, (), reply_target(body.reply_to)),
+            MessageInput(
+                conversation_id, body.text, message_id, (), reply_target(body.reply_to), body.source
+            ),
             request_id_of(request.headers.get("x-max-request-id")),
         )
 

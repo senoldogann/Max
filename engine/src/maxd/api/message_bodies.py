@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from maxd.agent.instant.admission import MessageSource
 from maxd.attachments.limits import MAX_PER_MESSAGE
 from maxd.reply_to import ReplyTarget
 
@@ -74,6 +75,8 @@ class PutMessageBody(MessageText):
     """
 
     reply_to: ReplyToBody | None = None
+    #: Where the message came from (task 691); absent claims nothing.
+    source: MessageSource | None = None
 
 
 class CreateMessageBody(BaseModel):
@@ -93,6 +96,8 @@ class CreateMessageBody(BaseModel):
     #: The message, or the one card or option in it, this message replies to
     #: (task 641). Omitted by an app that sends no reply.
     reply_to: ReplyToBody | None = None
+    #: Where the message came from (task 691); absent claims nothing.
+    source: MessageSource | None = None
 
     @model_validator(mode="after")
     def _has_content(self) -> Self:

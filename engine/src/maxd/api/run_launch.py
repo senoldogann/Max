@@ -11,6 +11,7 @@ from collections.abc import Callable, ValuesView
 from datetime import datetime
 from functools import partial
 
+from maxd.agent.instant.admission import MessageSource
 from maxd.api.chat_advance import ChatAdvances
 from maxd.api.go_run import GoTools
 from maxd.api.run_chat_queue import ChatQueue, ChatSeams
@@ -344,10 +345,11 @@ class RunLauncher:
         skill: SkillInvocation | None = None,
         literal: bool = False,
         reply_to: ReplyTarget | None = None,
+        source: MessageSource | None = None,
     ) -> str | None:
         self.refuse_when_closing()
         return self._chats.interactive(
-            conversation_id, text, message_id, attachment_ids, skill, literal, reply_to
+            conversation_id, text, message_id, attachment_ids, skill, literal, reply_to, source
         )
 
     def revise(self, conversation_id: str, message_id: str, text: str | None) -> str | None:
