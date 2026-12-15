@@ -118,12 +118,12 @@ final class ApprovalDecisionFailureNoticeTests: XCTestCase {
         let notice = ApprovalDecisionFailureNotice.couldNotSend
         XCTAssertEqual(
             notice.title(locale: .current),
-            String(localized: "Your answer didn’t reach Max", bundle: .module)
+            String(localized: "Your answer didn’t reach Max", table: "Push", bundle: .module)
         )
         XCTAssertEqual(
             notice.body(locale: .current),
             String(
-                localized: "Max couldn’t send your answer. Open Max to answer.",
+                localized: "Max couldn’t send your answer. Open Max to answer.", table: "Push",
                 bundle: .module
             )
         )

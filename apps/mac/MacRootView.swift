@@ -25,6 +25,9 @@ struct MacRootView: View {
     @State var approvalsSession: ApprovalsSession?
     /// Scroll the approvals panel to this request, if any.
     @State var highlightedApprovalID: String?
+    /// The live models kept through an offline spell while the live panel
+    /// was open, so a short engine restart never closes it.
+    @State var heldLive: MacLiveModels?
     /// The app's shared approval notifier.
     let approvalNotifier: ApprovalNotifier
     /// The app's shared finished-run notifier; the root keeps its
@@ -46,7 +49,15 @@ struct MacRootView: View {
     /// Whether New chat can start, for the rail in `MacRootView+Columns.swift`.
     var sideChatListAvailable: Bool { sideChatList != nil }
     @State var chatSearchText = ""
-    @State private var isChatsPanelShown = false
+    /// Internal for `MacRootView+CommandPalette.swift`, as are the two
+    /// palette states below it.
+    @State var isChatsPanelShown = false
+    /// The command palette (`⌘K`, the rail's search icon) and its own
+    /// chat list, made fresh each time it opens so its query never
+    /// narrows the chat list panel's rows. Nil while maxd is not
+    /// running; the palette opens anyway and says so.
+    @State var isCommandPaletteShown = false
+    @State var commandPaletteList: SideChatList?
     @State private var isConfirmingStop = false
     /// Offers the open chat or the current page to the iPhone.
     @State private var handoff = MacHandoff()
@@ -72,6 +83,10 @@ struct MacRootView: View {
         GeometryReader { geometry in
             windowFrame(width: geometry.size.width)
         }
+        .overlay { commandPaletteOverlay }
+        .animation(
+            reduceMotion ? nil : .easeOut(duration: 0.15), value: isCommandPaletteShown
+        )
         .background(MaxTheme.ColorToken.background.color)
         .toolbar(removing: .title)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
@@ -194,13 +209,6 @@ struct MacRootView: View {
             }
     }
 
-    /// Search from the rail: the chat, with the panel open on its search
-    /// field, after the column has switched and the pill is on screen.
-    func openChatsPanel() {
-        selection = .chat
-        DispatchQueue.main.async { isChatsPanelShown = true }
-    }
-
     /// The connection state the rail dot and the status pill carry.
     var railConnectionState: MacConnectionState {
         switch connection {
@@ -257,6 +265,14 @@ struct MacRootView: View {
     /// the owner to edit and send, from a clicked idea.
     func composeInChat(_ text: String) {
         selection = .chat
+        connection.session?.insertIntoComposer(text)
+    }
+
+    /// Starts a new chat for a fixed starter, leaving its prompt unsent in
+    /// the composer. The existing insertion path keeps any typed draft.
+    func composeInNewChat(_ text: String) {
+        selection = .chat
+        connection.session?.startNewConversation()
         connection.session?.insertIntoComposer(text)
     }
 
@@ -324,9 +340,11 @@ struct MacRootView: View {
     /// the sheet and lose the draft the owner typed while maxd restarted
     /// (task 304). They are rebuilt on the new client when it returns.
     func switchToOffline(session: ChatSession) {
+        heldLive = liveModelsToHold()
         feedSession = nil
         ideasSession = nil
         sideChatList = nil
+        closeCommandPalette()
         connection = .offline(session)
     }
 
@@ -337,6 +355,9 @@ struct MacRootView: View {
         schedulesSession = nil
         approvalsSession = nil
         sideChatList = nil
+        // The palette's rows are the old connection's chats; after an
+        // erase they are chats that no longer exist.
+        closeCommandPalette()
     }
 
     // MARK: - Inspector

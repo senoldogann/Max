@@ -206,6 +206,8 @@ extension IOSRootView {
             )
             return true
         }
+        let previousChat = chatSession
+        let previousPhase = connection.livePhase
         let (landing, current) = await retryCurrentOfflineChat(for: client, trigger: trigger)
         let retained: ChatSession?
         switch landing {
@@ -224,6 +226,9 @@ extension IOSRootView {
         if let handover {
             sessions.chat?.prepare(replacing: handover)
         }
+        if retained == nil {
+            keepChatLiveBrowser(from: previousChat, in: sessions.chat, phase: previousPhase)
+        }
         install(sessions, client: client, token: token)
         if retained != nil {
             await restoreConnectedServices(client: client)
@@ -238,6 +243,20 @@ extension IOSRootView {
         // A drawer still open across this reconnect needs its fresh list.
         await reloadDrawerIfOpen()
         return false
+    }
+
+    /// Back after offline: the new chat takes over the open browser sheet's
+    /// stream from the chat it replaced, before it replaces it, so the
+    /// sheet never loses its model, and the stream resumes if it ended.
+    private func keepChatLiveBrowser(
+        from previous: ChatSession?, in next: ChatSession?, phase: LiveConnectionPhase
+    ) {
+        guard let previous, let next else { return }
+        let open: LiveOpenSurfaces = previous.liveBrowserModel == nil ? [] : .browser
+        guard LiveOfflineHold.resumes(from: phase, to: .connected, open: open),
+            let model = next.adoptLiveBrowserModel(from: previous)
+        else { return }
+        Task { await model.resumeAfterReconnect() }
     }
 
     /// Gives an offline chat one retry on its own watch, then sorts the
