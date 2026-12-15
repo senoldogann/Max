@@ -86,11 +86,12 @@ class Dropped:
 
 @dataclass(frozen=True, slots=True)
 class Applied:
-    """The new file text, the rows that applied and the ops that dropped."""
+    """New text, rows, dropped; ``before_text``: file applied to (2b)."""
 
     text: str
     rows: tuple[Row, ...]
     dropped: tuple[Dropped, ...]
+    before_text: str = ""
 
 
 _KEY_SHAPE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+){0,5}")
