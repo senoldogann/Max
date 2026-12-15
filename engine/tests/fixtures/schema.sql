@@ -1,4 +1,4 @@
--- user_version 45
+-- user_version 46
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -159,6 +159,9 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- (implicit);
 
 -- index sqlite_autoindex_problem_reports_1 on problem_reports
+-- (implicit);
+
+-- index sqlite_autoindex_push_preferences_1 on push_preferences
 -- (implicit);
 
 -- index sqlite_autoindex_run_artifacts_1 on run_artifacts
@@ -460,6 +463,14 @@ CREATE TABLE problem_reports (
         has_screenshot INTEGER NOT NULL CHECK (has_screenshot = (screenshot_bytes > 0)),
         CHECK (status = 'open' OR has_screenshot = 0)
     );
+
+-- table push_preferences on push_preferences
+CREATE TABLE push_preferences (
+    kind TEXT PRIMARY KEY NOT NULL
+        CHECK (kind IN ('approval', 'finished', 'blocked', 'question')),
+    enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+    updated_at TEXT NOT NULL
+);
 
 -- table run_artifacts on run_artifacts
 CREATE TABLE run_artifacts (
