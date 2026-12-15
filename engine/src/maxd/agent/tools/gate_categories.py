@@ -34,20 +34,30 @@ _SCHEDULE_CATEGORIES: dict[str, CategoryId] = {
 }
 
 
-def line_category(tool: str, target: ToolTarget) -> CategoryId | None:
+#: Goal and schedule writes have no category of their own; while the
+#: conversation is tainted they take Memory for that check, because a
+#: goal or a schedule is something Max keeps beyond this chat and the
+#: danger is outside text saving itself (lead decision, task 319).
+_TAINTED_MEMORY_TOOLS = frozenset({"goal_create", "goal_update_progress", "schedule_create"})
+
+
+def line_category(tool: str, target: ToolTarget, tainted: bool) -> CategoryId | None:
     """The category the sink's gate line names: the primary one, else the first.
 
     A goal tool has no category at all, so its line carries none rather than
     failing the check it reports on.
     """
-    categories, primary = applicable_categories(tool, target)
+    categories, primary = applicable_categories(tool, target, tainted)
     if primary is not None:
         return primary
     return categories[0] if categories else None
 
 
-def tool_category(tool: str) -> CategoryId | None:
-    """The tool's own category; goal tools have none, risk only.
+def tool_category(tool: str, tainted: bool) -> CategoryId | None:
+    """The tool's own category; goal and schedule tools have none of
+    their own (risk only), except a tainted write, which is Memory, and a
+    schedule write, which is System settings (task 326; in a tainted chat
+    it falls under both, see ``applicable_categories``).
 
     ``web_fetch`` reads a page over plain HTTP, so it is web browsing like the
     browser tools: a Block refuses it and an Ask asks (task 325 review).
@@ -80,6 +90,8 @@ def tool_category(tool: str) -> CategoryId | None:
         # Mac control governs it: a Block refuses every Messages call
         # (review 528 r1, L4), like the Mail tools.
         return "desktop_control"
+    if tainted and tool in _TAINTED_MEMORY_TOOLS:
+        return "memory"
     return _SCHEDULE_CATEGORIES.get(tool)
 
 
@@ -190,7 +202,7 @@ def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
 
 
 def applicable_categories(
-    tool: str, target: ToolTarget
+    tool: str, target: ToolTarget, tainted: bool
 ) -> tuple[tuple[CategoryId, ...], CategoryId | None]:
     """Applicable categories in catalog order, and the most specific one.
 
@@ -198,9 +210,13 @@ def applicable_categories(
     else the tool category; it drives the card's summary and the single
     ``category`` older readers see.
     """
-    own = tool_category(tool)
+    own = tool_category(tool, tainted)
     risk = risk_category(tool, target)
     found = {category for category in (own, risk) if category is not None}
+    if tool in _SCHEDULE_CATEGORIES:
+        # A tainted schedule write is Memory first, yet a Block on the
+        # schedule category still refuses it.
+        found.add(_SCHEDULE_CATEGORIES[tool])
     if tool == "shell_run":
         # Every kind in the union applies, not only the primary (r4).
         found |= set(shell_categories(target))

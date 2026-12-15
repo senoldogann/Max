@@ -17,8 +17,8 @@ from maxd.approvals.types import (
     categories_of,
 )
 from maxd.json_types import JsonObject
+from maxd.store.conversation_rows import LEGACY_SCHEDULED_TITLE
 from maxd.store.conversation_text import display_title
-from maxd.store.conversations import LEGACY_SCHEDULED_TITLE
 
 COLUMNS = (
     "id, run_id, tool, category, categories_json, summary, status,"
