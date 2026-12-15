@@ -26,6 +26,10 @@ A conversation is **tainted** once untrusted text has entered it.
   - `desktop_look` and `desktop_search` text, and `desktop_act`, whose result ends with a look at the app (task 628);
   - `calendar_events` and `reminders_list`, whose results may carry other people's words;
   - `shell_run`, `shell_poll` and `shell_kill` output, which can carry any file's text or a fetched page;
+  - `mail_search` and `mail_read` (task 612; untrusted in `TOOL_TRUST` in `engine/src/maxd/agent/taint.py`
+    and reported through the taint seam). A reply notice the Mail sweep posts into a chat is not a source:
+    its text is fixed words, and the stranger's sender and subject live only on its `mail_reply` card
+    (`UNTRUSTED_ITEM_TYPES`), which never reaches the model;
   - `messages_read` and `one_time_code` (task 611; they call the taint seam already);
   - a `memory_recall` excerpt from a conversation that is itself tainted;
   - `file_read` outside the Max workspace (**planned**, with the file tools);
@@ -58,6 +62,17 @@ A conversation is **tainted** once untrusted text has entered it.
   - uploading a file the run did not download itself always asks, even in full_auto: the upload
     happens after the run read a web page, so the instruction may have come from the page, and a
     file that leaves the Mac cannot be taken back (task 327).
+  - until taint lands, `mail_search`, `mail_read` and `mail_draft` ask in every mode, Full Auto
+    included, whatever the chat read (review of task 612): a page could otherwise have Max search
+    and read the owner's mail with no card and carry it out through the web tools. A Block on Mac
+    control still refuses them. The rule is the asks-until-taint list
+    (`engine/src/maxd/agent/taint.py`, `_ASK_UNTIL_TAINT`), read by `always_asks`.
+  - `desktop_look`, `desktop_search` and `desktop_act` aimed at the Mail or Messages app ask too, in
+    every mode, Full Auto included (review-522-r2): reading the screen there shows the same strangers'
+    words a `mail_*` call gates, so "mail always asks" must hold through the desktop path as well. The
+    rule is `_SCREEN_MAIL_BUNDLES` in `gate_categories.py`; a Block on Mac control still refuses them.
+    "Always asks" covers Apple Mail (`com.apple.mail`) and Messages (`com.apple.mobilesms`) only:
+    other mail apps, such as Outlook, do not ask under Full Auto (review-522-r3).
 
 **Built.** `conversations.tainted` (the task 319 migration, 0 or 1) is the stored flag; it never clears. The migration
 taints existing conversations whose stored tool calls name a source. Every registered tool is classified

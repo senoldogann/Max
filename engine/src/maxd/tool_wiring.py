@@ -14,6 +14,7 @@ from maxd.agent.tools.flight_search import FlightSearchTools
 from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.generate_image import GenerateImage
 from maxd.agent.tools.goals import GoalTools
+from maxd.agent.tools.mail import MailTools
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.messages import MessagesTools
 from maxd.agent.tools.owner_control import controlled_tools
@@ -40,6 +41,7 @@ from maxd.settings import Settings
 from maxd.step_refused import StepRefused
 from maxd.store.conversation_taint import ConversationTaintStore
 from maxd.store.goals import GoalStore, ScheduleStore
+from maxd.store.mail_drafts import MailDraftStore
 from maxd.store.runs import RunStore
 from maxd.store.secret_requests import SecretRequestStore
 
@@ -107,6 +109,7 @@ def tool_registry(
         .combined(RecallTools(settings.database_path, gate).registry())
         .combined(CalendarTools.on_this_mac(gate).registry())
         .combined(MessagesTools.on_this_mac(gate, BrowserPageHost(browser)).registry())
+        .combined(MailTools.on_this_mac(gate, MailDraftStore(settings.database_path)).registry())
         .combined(WebSearchTools.on_this_mac(gate, untrusted_mark(taint)).registry())
         .combined(FlightSearchTools.on_this_mac(gate, untrusted_mark(taint)).registry())
         .combined((shell_tools or shell_tools_on_this_mac(settings, gate)).registry())

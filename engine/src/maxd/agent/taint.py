@@ -12,6 +12,12 @@ the seam main added before taint landed, and still ask in every mode
 (:func:`asks_until_taint`): main made every Messages call ask while taint
 was unknown, and narrowing that to a tainted-chat rule is a policy change
 for the lead, not part of landing the mark. A Block still refuses them.
+
+The Mail tools (task 612) work the same way: ``mail_search`` and ``mail_read``
+bring other people's mail in and report through :func:`note_untrusted_read`;
+``mail_draft`` only saves a draft. All three ask in every mode until taint
+narrows them, so a page read earlier in the chat cannot have Max search,
+read or draft mail with no card (review-522-r1).
 """
 
 from typing import TYPE_CHECKING, Literal
@@ -91,6 +97,12 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # both report through note_untrusted_read as well.
     "messages_read": "untrusted",
     "one_time_code": "untrusted",
+    # Other people's mail (task 612): search results and a mail's text.
+    "mail_search": "untrusted",
+    "mail_read": "untrusted",
+    # It only saves a draft for the owner to send; the result is a fixed
+    # confirmation. Like messages_send it asks in every mode.
+    "mail_draft": "trusted",
     # A command's output can carry any file's text or a fetched page.
     # Polling returns the same output; a kill returns its last output.
     "shell_run": "untrusted",
@@ -193,13 +205,15 @@ def asks_when_tainted(tool: str, tainted: bool) -> bool:
 
 #: The tools that bring other people's words into a chat through the
 #: seam main added before taint landed (task 611).
-type TaintSource = Literal["messages_read", "one_time_code"]
+type TaintSource = Literal["messages_read", "one_time_code", "mail_search", "mail_read"]
 
 #: The Messages calls that ask in every mode (task 611, review 528 r1
 #: M1): on main every chat counted as tainted while taint was unknown.
 #: Taint landing keeps the rule as main shipped it; narrowing the reads
 #: to a tainted-chat rule is the lead's call.
-_ASK_UNTIL_TAINT = frozenset({"messages_read", "messages_send", "one_time_code"})
+_ASK_UNTIL_TAINT = frozenset(
+    {"messages_read", "messages_send", "one_time_code", "mail_search", "mail_read", "mail_draft"}
+)
 
 
 def note_untrusted_read(run: "RunContext", source: TaintSource) -> None:
@@ -218,3 +232,10 @@ def note_untrusted_read(run: "RunContext", source: TaintSource) -> None:
 def asks_until_taint(tool: str) -> bool:
     """Whether ``tool`` asks in every mode, tainted chat or not."""
     return tool in _ASK_UNTIL_TAINT
+
+
+#: Engine-posted item types whose card fields hold a stranger's words: the
+#: Mail sweep's reply notice (task 612). Its message text is fixed words;
+#: only the card shows the reply's sender and subject, and a card never
+#: reaches the model.
+UNTRUSTED_ITEM_TYPES: frozenset[str] = frozenset({"mail_reply"})

@@ -77,19 +77,18 @@ public struct MessageBubble: View {
         self.hasHoverMenu = hoverActions?.menu != nil
     }
 
-    /// Whether the reply draws anything beside its text, and so keeps
-    /// separate children for VoiceOver: a card, an option and a
-    /// picture are each their own button.
+    /// Whether the reply draws anything beside its text, and so keeps separate
+    /// children for VoiceOver: a card, an option and a picture are each a button.
     private var hasItems: Bool {
         !message.cardLists.isEmpty || !message.questions.isEmpty
-            || !message.pictures.isEmpty
+            || !message.pictures.isEmpty || !message.mailCards.isEmpty
     }
 
-    /// Whether the bubble takes the whole lane width. Cards and
-    /// questions need it; a picture keeps its own width, so a reply
+    /// Whether the bubble takes the whole lane width. Cards, mail cards
+    /// and questions need it; a picture keeps its own width, so a reply
     /// that is only a picture hugs it instead of stretching.
     private var takesLaneWidth: Bool {
-        !message.cardLists.isEmpty || !message.questions.isEmpty
+        !message.cardLists.isEmpty || !message.questions.isEmpty || !message.mailCards.isEmpty
     }
 
     /// The reply's display parts; the owner's messages never split.
@@ -185,6 +184,7 @@ public struct MessageBubble: View {
                 ForEach(message.cardLists) { list in
                     CardsBlock(list)
                 }
+                ForEach(message.mailCards) { MailCardBlock($0) }
                 ForEach(message.questions) { question in
                     QuestionBlock(
                         question,

@@ -31,8 +31,8 @@ def test_fresh_database_matches_the_recorded_schema() -> None:
 
 def test_no_placeholder_migrations_and_taint_follows_main_migrations() -> None:
     # Postoffice msg 3786: no reserved numbers, no placeholder
-    # migrations. Main's migrations (through 36, who created a schedule)
-    # are followed directly by this PR's taint (37) and run_commands (38).
+    # migrations. Main's migrations (through 37, the Mail drafts)
+    # are followed directly by this PR's taint (38) and run_commands (39).
     assert all(sql.strip() != "SELECT 1;" for sql in migrations.MIGRATIONS)
     assert "parent_id" in migrations.MIGRATIONS[25]
     assert "attachments" in migrations.MIGRATIONS[26]
@@ -45,9 +45,10 @@ def test_no_placeholder_migrations_and_taint_follows_main_migrations() -> None:
     assert "run_artifacts" in migrations.MIGRATIONS[34]
     assert "created_by" in migrations.MIGRATIONS[35]
     assert "reply_to_message_id" in migrations.MIGRATIONS[36]
-    assert "tainted" in migrations.MIGRATIONS[37]
-    assert "run_commands" in migrations.MIGRATIONS[38]
-    assert len(migrations.MIGRATIONS) == 39
+    assert "mail_drafts" in migrations.MIGRATIONS[37]
+    assert "tainted" in migrations.MIGRATIONS[38]
+    assert "run_commands" in migrations.MIGRATIONS[39]
+    assert len(migrations.MIGRATIONS) == 40
 
 
 def test_skills_upgrade_keeps_the_existing_scheduler_hold(
