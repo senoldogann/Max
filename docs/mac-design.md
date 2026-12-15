@@ -117,6 +117,21 @@ The chat is the home screen and the one the reference leads with.
   the focused row answers the left and right arrow keys; the trackpad scrolls the
   row with no snapping, since a Mac window shows several cards at once. One card
   keeps the shared full-width row.
+- **Product detail** (task 642). A click on a result card opens a sheet over the chat, about
+  560 × 720 pt, `background` fill: a close circle top-right, two chrome arrow circles top-left
+  (dimmed at either end), the large picture, the brand or store, the title, the price with the
+  original price struck through, "Buy with Max" as the primary capsule, "Open page", a Reply
+  circle and a `…` menu (Copy link, Share), then the page dots. The left and right arrow keys page
+  through the reply's cards; Escape closes. A sheet rather than the inspector: the inspector's
+  segments stay about the run, and the detail belongs to one reply.
+- **Reply chip.** "Reply to this card" sits in each card's right-click menu and in the detail. The
+  chip sits above the composer pill in the column: thumbnail, "Replying to Max", the title and
+  price, and an `x`; Escape clears it while it shows.
+- **In-app browser.** An `https` link in a reply or a card opens in a sheet over the window (at
+  least 720 × 520 pt) instead of the default browser: a toolbar with back (`⌘[`), forward (`⌘]`),
+  reload (`⌘R`), the page's host centered, "Open in browser" as a secondary capsule and a close
+  `x` (`⌘W`, Escape). The web view keeps no cookies or storage (a non-persistent data store) and
+  has no script message handlers; a link that asks for a new window loads in the same sheet.
 - **Suggested replies** render as dashed-outline rounded boxes inside the assistant bubble
   (1 pt dashed `controlStroke`, radius 12), stacked full-width, when the engine offers them.
   Until the engine sends suggestions, nothing shows.
