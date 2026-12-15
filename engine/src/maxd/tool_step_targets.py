@@ -91,6 +91,7 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # names the video's site, never the video.
     "watch_video": "web_fetch",
     "desktop_look": "app_read",
+    "desktop_apps": "app_read",
     "desktop_search": "app_read",
     "desktop_act": "app_act",
     "calendar_events": "calendar_read",

@@ -25,6 +25,7 @@ from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.agent.tools.browser_nav import BrowserNavigationTools
 from maxd.agent.tools.browser_tab import BrowserTabTools
 from maxd.agent.tools.desktop import DesktopTools
+from maxd.agent.tools.desktop_apps import DesktopApps
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import Handler, JsonObject, ToolRegistry, ToolResult
 from maxd.agent.tools.replay_guard import REPLAY_BATCH
@@ -289,5 +290,6 @@ def controlled_tools(
                 browser.engine_ports,
             ).registry()
         )
+        .combined(DesktopApps(controlled).registry())
     )
     return web.combined(guard_tools(other, control, trail)).combined(replay.registry())

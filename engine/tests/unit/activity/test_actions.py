@@ -45,6 +45,7 @@ EXPECTED_TOOLS = {
     "desktop_look",
     "desktop_search",
     "desktop_act",
+    "desktop_apps",
     "goal_list",
     "goal_create",
     "goal_update_progress",

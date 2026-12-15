@@ -7,6 +7,8 @@ and decides; this module only names the categories that decision
 covers, which of them is most specific, and the calls that always ask.
 """
 
+from dataclasses import replace
+
 from maxd.agent.gate.classifier import RiskCategory, classify
 from maxd.agent.taint import asks_until_taint
 from maxd.agent.tools.gate import ToolTarget
@@ -114,6 +116,43 @@ def shell_category(target: ToolTarget) -> CategoryId | None:
     return _kind_category(primary, target.tainted) if primary is not None else None
 
 
+#: Desktop gestures classified as the plain action they act through.
+_DESKTOP_CLASSIFIED_AS = {
+    "drag": "click",
+    "right_click": "click",
+    "double_click": "click",
+    "expect_text": "read",
+}
+
+
+def desktop_risks(target: ToolTarget) -> tuple[CategoryId, ...]:
+    """A ``desktop_act`` step's risk categories, most specific first (task 610).
+
+    A gesture with a second control (a drag's drop target, a right
+    click's menu item) is classified on both; the second control comes
+    first, as it is the one the operation acts on. A drag nothing
+    classifies still asks under the send choice: it moves something
+    somewhere.
+    """
+    resolved = classifier_target("desktop_act", target)
+    action = _DESKTOP_CLASSIFIED_AS.get(target.action, target.action)
+    primary = _RISK_CATEGORIES.get(classify(replace(resolved, action=action)).category)
+    secondary = None
+    if target.desktop_destination is not None:
+        role, label = target.desktop_destination
+        alternate = replace(
+            resolved,
+            action="menu" if target.action == "right_click" else "click",
+            element_role=role,
+            element_name=label,
+        )
+        secondary = _RISK_CATEGORIES.get(classify(alternate).category)
+    risks: tuple[CategoryId, ...] = tuple(
+        dict.fromkeys(category for category in (secondary, primary) if category is not None)
+    )
+    return risks or (("send",) if target.action == "drag" else ())
+
+
 def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
     if tool == "memory_write" and target.name == "soul":
         # A SOUL.md write changes standing behavior: system settings on top
@@ -121,6 +160,9 @@ def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
         return "system_settings"
     if tool == "shell_run":
         return shell_category(target)
+    if tool == "desktop_act":
+        risks = desktop_risks(target)
+        return risks[0] if risks else None
     if tool == "messages_send":
         # An iMessage is a send by what the tool is, not by a control's label.
         return "send"
@@ -142,6 +184,9 @@ def applicable_categories(
     if tool == "shell_run":
         # Every kind in the union applies, not only the primary (r4).
         found |= set(shell_categories(target))
+    if tool == "desktop_act":
+        # Both controls of a two-control gesture apply (task 610).
+        found |= set(desktop_risks(target))
     return tuple(category for category in CATEGORIES if category in found), risk or own
 
 

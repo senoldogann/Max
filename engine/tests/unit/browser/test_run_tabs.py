@@ -25,6 +25,9 @@ class _FakeSession:
     async def close_page(self, run_id: str) -> None:
         self.closed.append(run_id)
 
+    async def hide_cursor(self, run_id: str) -> None:
+        return None
+
     async def close(self) -> None:
         self.all_closed = True
 

@@ -1,23 +1,5 @@
 import SwiftUI
 
-/// The Mac hover actions beside a bubble (`docs/mac-design.md`, "Chat"):
-/// copy, and the `ellipsis` menu holding the rest of what the right-click
-/// menu holds. Reply joins them once replying exists; until then it is
-/// absent, not dead. The screen builds these only on the Mac, so iOS
-/// bubbles never draw them.
-public struct MessageHoverActions {
-    /// Copies the message's text, as the menu's "Copy text" does.
-    public let copy: () -> Void
-    /// The rest of the message menu, or nil when the message has none
-    /// beyond copying, which hides the `ellipsis` button.
-    public let menu: (() -> AnyView)?
-
-    public init(copy: @escaping () -> Void, menu: (() -> AnyView)? = nil) {
-        self.copy = copy
-        self.menu = menu
-    }
-}
-
 /// One chat bubble.
 ///
 /// Assistant messages sit on the left in `assistantBubble` without an avatar; the owner's
@@ -54,6 +36,10 @@ public struct MessageBubble: View {
     /// The question the Mac number keys can answer, when this reply holds it;
     /// every other question draws no number.
     private let numberedQuestionID: String?
+    /// Fetches a picture's bytes, while the engine lists the
+    /// `attachments` feature; nil draws placeholders and requests
+    /// nothing (task 623).
+    private let pictureLoader: ChatPictureLoader?
     private let onChooseQuestion: (AskQuestion, QuestionOption) -> Void
     private let onPopped: () -> Void
     /// A further part just showed during a live arrival, by index, so the
@@ -72,6 +58,7 @@ public struct MessageBubble: View {
         popsIn: Bool = false,
         partBudget: Int = 600,
         numberedQuestionID: String? = nil,
+        pictureLoader: ChatPictureLoader? = nil,
         onChooseQuestion: @escaping (AskQuestion, QuestionOption) -> Void = { _, _ in },
         onPopped: @escaping () -> Void = {},
         onPartRevealed: @escaping (Int) -> Void = { _ in },
@@ -81,6 +68,7 @@ public struct MessageBubble: View {
         self.popsIn = popsIn
         self.partBudget = partBudget
         self.numberedQuestionID = numberedQuestionID
+        self.pictureLoader = pictureLoader
         self.onChooseQuestion = onChooseQuestion
         self.onPopped = onPopped
         self.onPartRevealed = onPartRevealed
@@ -89,9 +77,18 @@ public struct MessageBubble: View {
         self.hasHoverMenu = hoverActions?.menu != nil
     }
 
-    /// Whether the reply draws anything beside its text, and so needs the
-    /// whole lane width and separate children for VoiceOver.
+    /// Whether the reply draws anything beside its text, and so keeps
+    /// separate children for VoiceOver: a card, an option and a
+    /// picture are each their own button.
     private var hasItems: Bool {
+        !message.cardLists.isEmpty || !message.questions.isEmpty
+            || !message.pictures.isEmpty
+    }
+
+    /// Whether the bubble takes the whole lane width. Cards and
+    /// questions need it; a picture keeps its own width, so a reply
+    /// that is only a picture hugs it instead of stretching.
+    private var takesLaneWidth: Bool {
         !message.cardLists.isEmpty || !message.questions.isEmpty
     }
 
@@ -107,7 +104,7 @@ public struct MessageBubble: View {
     }
 
     public var body: some View {
-        ChatBubbleLane(trailing: message.role.isOwner, fullWidth: hasItems) {
+        ChatBubbleLane(trailing: message.role.isOwner, fullWidth: takesLaneWidth) {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(parts.prefix(shownParts).enumerated()), id: \.offset) { index, part in
                     partBubble(part, index: index)
@@ -163,8 +160,9 @@ public struct MessageBubble: View {
         onPopped()
     }
 
-    /// One part's bubble. Cards and questions ride in the last part, so
-    /// they arrive with the end of the reply they belong to.
+    /// One part's bubble. Pictures, cards and questions ride in the
+    /// last part, so they arrive with the end of the reply they
+    /// belong to; a reply with no text is its pictures alone.
     private func partBubble(_ part: String, index: Int) -> some View {
         let isLast = index == parts.count - 1
         return VStack(alignment: .leading, spacing: 10) {
@@ -172,6 +170,14 @@ public struct MessageBubble: View {
                 content(part)
             }
             if isLast {
+                ForEach(Array(message.pictures.enumerated()), id: \.element.id) { position, picture in
+                    ChatPictureView(
+                        picture: picture,
+                        position: position,
+                        count: message.pictures.count,
+                        loader: pictureLoader
+                    )
+                }
                 ForEach(message.cardLists) { list in
                     CardsBlock(list)
                 }
@@ -186,8 +192,8 @@ public struct MessageBubble: View {
             }
         }
         // The lane already caps a text bubble at 88% of the column, so only a
-        // bubble with items takes the whole width they need.
-        .frame(maxWidth: hasItems ? .infinity : nil, alignment: .leading)
+        // bubble with cards or questions takes the whole width they need.
+        .frame(maxWidth: takesLaneWidth ? .infinity : nil, alignment: .leading)
         .multilineTextAlignment(.leading)
         .textSelection(.enabled)
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
@@ -369,13 +375,17 @@ extension MessageBubble: Equatable {
     /// Bubbles compare by what they draw, so a transcript change elsewhere
     /// skips this body. The callbacks are left out: the screen builds new
     /// closures on every body, and what they do depends only on the
-    /// message's id. Which hover buttons show is drawn, though: the
+    /// message's id. The picture loader counts by its presence only:
+    /// its arrival after the version check must redraw a placeholder
+    /// into a loading picture, a new closure for the same engine
+    /// must not. Which hover buttons show is drawn, though: the
     /// `ellipsis` comes and goes with the session (an owner message can
     /// be revised only once its run ends), not with the message.
     public nonisolated static func == (lhs: MessageBubble, rhs: MessageBubble) -> Bool {
         lhs.message == rhs.message && lhs.popsIn == rhs.popsIn
             && lhs.partBudget == rhs.partBudget
             && lhs.numberedQuestionID == rhs.numberedQuestionID
+            && (lhs.pictureLoader == nil) == (rhs.pictureLoader == nil)
             && lhs.hasHoverActions == rhs.hasHoverActions
             && lhs.hasHoverMenu == rhs.hasHoverMenu
     }
