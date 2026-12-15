@@ -155,7 +155,7 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
         let decision = QueuedApprovalDecision(approvalID: id, allow: allow, summary: summary)
         do {
             let client = try decisionClient()
-            let attempt = try await send(decision, with: client)
+            let attempt = try await send(decision, with: client, origin: .notificationAction)
             switch attempt.outcome {
             case .delivered:
                 decisionQueue.remove(approvalID: id)
@@ -225,7 +225,7 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
         defer { isFlushingQueuedDecisions = false }
         let expiredIDs = await decisionQueue.flush { decision in
             do {
-                let attempt = try await send(decision, with: client)
+                let attempt = try await send(decision, with: client, origin: .inApp)
                 switch attempt.outcome {
                 case .delivered:
                     removeApprovalDecisionFailureNotice(approvalID: decision.approvalID)
@@ -267,11 +267,16 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
     /// One send attempt through main's device-proof flow: delivered, or
     /// the queue outcome and notice its failure means. Throws only
     /// `DeviceProofFailure`, which the caller handles in the foreground
-    /// and never queues.
+    /// and never queues. An answer from a notification action gets a
+    /// timeout inside the background time iOS gives it (task 532), so a
+    /// silent network fails the POST and the notice is posted before
+    /// the app is suspended.
     private func send(
-        _ decision: QueuedApprovalDecision, with client: MaxClient
+        _ decision: QueuedApprovalDecision, with client: MaxClient,
+        origin: ApprovalDecisionOrigin
     ) async throws -> SendAttempt {
         let flow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
+        let timeout = approvalDecisionTimeout(origin: origin)
         do {
             _ = try await flow.deciding(
                 approvalID: decision.approvalID,
@@ -279,7 +284,8 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
                 reason: approvalDecisionReason(summary: decision.summary),
                 send: { proof in
                     try await client.decideApproval(
-                        id: decision.approvalID, allow: decision.allow, proof: proof
+                        id: decision.approvalID, allow: decision.allow, proof: proof,
+                        timeout: timeout
                     )
                 }
             )

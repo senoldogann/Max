@@ -324,13 +324,16 @@ public actor MaxClient {
     /// proof is missing or invalid, 403 `needs_device_key` for an allow
     /// from a paired device with no key while another device has one,
     /// and 409 when the approval is no longer pending or its run has ended.
+    /// `timeout` bounds the POST (`approvalDecisionTimeout(origin:)`); nil
+    /// keeps the URL loading default every other write keeps.
     public func decideApproval(
-        id: String, allow: Bool, proof: DeviceProof?
+        id: String, allow: Bool, proof: DeviceProof?, timeout: TimeInterval? = nil
     ) async throws -> Approval {
         try await perform(
             .post,
             path: "v1/approvals/\(id)/decision",
-            body: ApprovalDecisionRequest(allow: allow, proof: proof)
+            body: ApprovalDecisionRequest(allow: allow, proof: proof),
+            headers: [:], timeout: timeout
         )
     }
 
