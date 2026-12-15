@@ -161,7 +161,11 @@ def test_an_upload_needs_its_chat_a_name_and_a_known_type(tmp_path: Path) -> Non
             == 422
         )
         assert _put(client, "no-such-chat", text_file("x"), "notes.txt").status_code == 404
-        assert _put(client, conversation, b"MZ\x90\x00\x00", "notes.txt").status_code == 422
+        unsupported = _put(client, conversation, b"MZ\x90\x00\x00", "notes.txt")
+        assert unsupported.status_code == 422
+        # Task 672: coded unsupported_type, sentence kept beside it.
+        assert unsupported.json()["detail"]["code"] == "unsupported_type"
+        assert unsupported.json()["detail"]["error"]
         assert _put(client, conversation, b"hello", "notes.weird").status_code == 422
         assert client.put("/v1/attachments/not-a-uuid", content=b"x").status_code == 422
 

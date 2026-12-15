@@ -23,10 +23,10 @@ from maxd.api.ideas import register_ideas
 from maxd.api.live import register_live_route
 from maxd.api.memory import register_memory
 from maxd.api.message_attachments import (
-    UNAVAILABLE,
     attachment_limits,
     refuse_unsendable,
     too_large_for_one_message,
+    unavailable_error,
 )
 from maxd.api.not_started import not_started
 from maxd.api.pairing import register_devices, register_exchange, register_local_pairing
@@ -209,7 +209,7 @@ def _admit_message(
     except MessageIDConflict:
         raise HTTPException(status_code=409, detail="message id already used") from None
     except AttachmentUnavailable:
-        raise HTTPException(status_code=422, detail=UNAVAILABLE) from None
+        raise unavailable_error() from None
     except (MessageTooLarge, MessageTooManyPages) as error:
         raise too_large_for_one_message(error) from None
     if run_id is None:

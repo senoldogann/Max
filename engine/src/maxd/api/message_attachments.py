@@ -29,6 +29,18 @@ from maxd.store.attachments import AttachmentStore, AttachmentUnavailable
 
 UNAVAILABLE = "This attachment is not available."
 
+#: The stable machine codes a refused send carries in its detail
+#: beside the sentence (task 672), so the share drain tells a
+#: provider refusal from an unavailable attachment without matching
+#: the English. The 413s already carry their ``attachment_*`` codes.
+PROVIDER_REFUSED = "provider_refused"
+UNAVAILABLE_CODE = "unavailable"
+
+
+def unavailable_error() -> HTTPException:
+    """The 422 an unclaimable attachment answers, coded (task 672)."""
+    return HTTPException(422, {"code": UNAVAILABLE_CODE, "error": UNAVAILABLE})
+
 
 def attachment_limits() -> AttachmentLimitsOut:
     """The limits ``GET /v1/version`` publishes beside the ``attachments`` feature."""
@@ -78,9 +90,9 @@ def refuse_unsendable(
     try:
         records = store.claimable(conversation_id, attachment_ids)
     except AttachmentUnavailable:
-        raise HTTPException(status_code=422, detail=UNAVAILABLE) from None
+        raise unavailable_error() from None
     except (MessageTooLarge, MessageTooManyPages) as error:
         raise too_large_for_one_message(error) from None
     rejection = attachment_rejection(provider, [row.kind for row in records])
     if rejection is not None:
-        raise HTTPException(status_code=422, detail=rejection)
+        raise HTTPException(422, {"code": PROVIDER_REFUSED, "error": rejection})

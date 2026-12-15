@@ -135,6 +135,19 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 let row = try JSONDecoder().decode(Schedule.self, from: Data(json.utf8))
                 return row.id == "schedule-1" && row.kind == .cron && row.enabled
             }
+        case "PUT /v1/attachments/{attachment_id} response 422.detail.code",
+            "POST /v1/conversations/{conversation_id}/messages response 422.detail.code":
+            // Both refusals decode through EngineRefusalEnvelope,
+            // whose code is nil when an older engine sends only
+            // its sentence (task 672).
+            return {
+                let json = #"{"detail":{}}"#
+                let row = try JSONDecoder().decode(
+                    EngineRefusalEnvelope.self, from: Data(json.utf8))
+                return row.detail?.code == nil
+                    && EngineRefusalEnvelope.code(
+                        in: #"{"detail":"This attachment is not available."}"#) == nil
+            }
         default:
             return nil
         }

@@ -82,5 +82,13 @@
   {
     "field": "PUT /v1/schedules/{schedule_id}/claude response 200.hook_enabled",
     "type": "Schedule (not read)"
+  },
+  {
+    "field": "PUT /v1/attachments/{attachment_id} response 422.detail.code",
+    "type": "EngineRefusalEnvelope.detail.code"
+  },
+  {
+    "field": "POST /v1/conversations/{conversation_id}/messages response 422.detail.code",
+    "type": "EngineRefusalEnvelope.detail.code"
   }
 ]
