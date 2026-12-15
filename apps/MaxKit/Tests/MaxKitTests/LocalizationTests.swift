@@ -38,9 +38,10 @@ final class LocalizationTests: XCTestCase {
     }
 
     /// Task 390: each side's update message exists in English and
-    /// Turkish on both apps — the shared MaxKit sentence a 426 shows,
-    /// the iOS update-needed screen's reasons, and the Mac update
-    /// screen's titles and messages.
+    /// Turkish on both apps — the shared MaxKit sentence a 426 shows
+    /// and the iOS update-needed screen now also shows (task 500:
+    /// one sentence per side), and the Mac update screen's titles and
+    /// messages.
     func testEachSidesUpdateMessageExistsInEnglishAndTurkishOnBothApps() throws {
         let catalogs: [(path: String, keys: [String])] = [
             (
@@ -48,13 +49,6 @@ final class LocalizationTests: XCTestCase {
                 [
                     "Update this app: maxd no longer speaks API version %lld.",
                     "Update Max on the Mac: maxd no longer speaks API version %lld.",
-                ]
-            ),
-            (
-                "../ios/Localizable.xcstrings",
-                [
-                    "Update this app to keep working with Max on your Mac.",
-                    "Update Max on your Mac to keep working with this app.",
                 ]
             ),
             (

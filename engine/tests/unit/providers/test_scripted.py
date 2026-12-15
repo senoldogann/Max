@@ -138,7 +138,9 @@ async def _approval_turn(tmp_path: Path, allow: bool | None) -> list[ProviderEve
     device_id = devices.device_id(devices.create_device_token("fixture phone"))
     assert device_id is not None
     token = fixture.tokens.mint(
-        RunContext(run.id, "ask_risky", None, run.conversation_id, ConversationTaint(False))
+        RunContext(
+            run.id, "ask_risky", None, run.require_conversation_id(), ConversationTaint(False)
+        )
     )
     mcp = McpConnection("http://127.0.0.1:8771/mcp", token)
 

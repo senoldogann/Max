@@ -6,7 +6,7 @@ from dataclasses import replace
 
 from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.card_rows import category_row, row, rows, site_icon
-from maxd.approvals.summary import clean_label, punycode_host
+from maxd.approvals.summary import clean_label, display_host
 from maxd.approvals.types import ApprovalCategory, ApprovalPresentation, ApprovalTitleArgs
 
 
@@ -23,7 +23,7 @@ def fill_secret_card(category: ApprovalCategory, target: ToolTarget) -> Approval
     version bump is not this card's to spend. The secret never reaches
     the target, so it cannot reach the card.
     """
-    host = punycode_host(target.url)
+    host = display_host(target.url)
     entry = clean_label(target.fill_entry_label, 100)
     username = clean_label(target.fill_username, 100)
     field_ref = clean_label(target.fill_field_ref, 32)
@@ -35,7 +35,12 @@ def fill_secret_card(category: ApprovalCategory, target: ToolTarget) -> Approval
         site_icon(host),
         rows(
             row("Site", host),
-            row("Saved login", entry),
+            row(
+                {"address": "Saved address", "personal_info": "Saved personal info"}.get(
+                    target.fill_kind or "", "Saved login"
+                ),
+                entry,
+            ),
             row("Username", username),
             row("Field", field),
             category_row(category),
