@@ -65,21 +65,21 @@ extension LiveFrameError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .tooShort(let actual):
-            return String(localized: "frame is \(actual) bytes, shorter than the \(LiveFrame.headerSize)-byte header", bundle: .module)
+            return String(localized: "frame is \(actual) bytes, shorter than the \(LiveFrame.headerSize)-byte header", table: "Live", bundle: .module)
         case .badMagic(let magic):
-            return String(localized: "bad magic/version byte \(Int(magic)), expected \(Int(LiveFrame.magicVersion))", bundle: .module)
+            return String(localized: "bad magic/version byte \(Int(magic)), expected \(Int(LiveFrame.magicVersion))", table: "Live", bundle: .module)
         case .reservedByte(let value):
-            return String(localized: "reserved byte must be 0, got \(Int(value))", bundle: .module)
+            return String(localized: "reserved byte must be 0, got \(Int(value))", table: "Live", bundle: .module)
         case .unknownStreamKind(let kind):
-            return String(localized: "unknown stream kind \(Int(kind))", bundle: .module)
+            return String(localized: "unknown stream kind \(Int(kind))", table: "Live", bundle: .module)
         case .unknownFrameType(let type):
-            return String(localized: "unknown frame type \(Int(type))", bundle: .module)
+            return String(localized: "unknown frame type \(Int(type))", table: "Live", bundle: .module)
         case .invalidWidth(let width):
-            return String(localized: "width must be at least 1, got \(width)", bundle: .module)
+            return String(localized: "width must be at least 1, got \(width)", table: "Live", bundle: .module)
         case .invalidHeight(let height):
-            return String(localized: "height must be at least 1, got \(height)", bundle: .module)
+            return String(localized: "height must be at least 1, got \(height)", table: "Live", bundle: .module)
         case .payloadLengthMismatch(let expected, let actual):
-            return String(localized: "payload is \(actual) bytes, header says \(expected)", bundle: .module)
+            return String(localized: "payload is \(actual) bytes, header says \(expected)", table: "Live", bundle: .module)
         }
     }
 }

@@ -3,7 +3,7 @@ import SwiftUI
 /// One chat bubble.
 ///
 /// Assistant messages sit on the left in `assistantBubble` without an avatar; the owner's
-/// messages sit on the right in the chat theme's bubble color. See `docs/design.md`,
+/// messages sit on the right in the chat theme's bubble color. See `docs/design/chat.md`,
 /// "Screens and components → Chat".
 ///
 /// A reply longer than one screen shows as two or three bubbles, one
@@ -111,7 +111,7 @@ public struct MessageBubble: View {
                 if shownParts < parts.count {
                     TypingDots(showsLane: false)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(Text(localized("Max is typing")))
+                        .accessibilityLabel(Text(localized("Max is typing", table: "Chat")))
                 }
             }
             // Beside the bubble, over the column's empty side: an overlay,
@@ -275,7 +275,7 @@ public struct MessageBubble: View {
             let shown = bubbleHovered || actionsHovered
             HStack(spacing: 4) {
                 hoverButton(
-                    icon: .copy, label: localized("Copy text"),
+                    icon: .copy, label: localized("Copy text", table: "Chat"),
                     identifier: "chat-message-hover-copy", action: hoverActions.copy
                 )
                 if let menu = hoverActions.menu {
@@ -287,7 +287,7 @@ public struct MessageBubble: View {
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    .accessibilityLabel(Text(localized("Message actions")))
+                    .accessibilityLabel(Text(localized("Message actions", table: "Chat")))
                     .accessibilityIdentifier("chat-message-hover-menu")
                 }
             }
@@ -370,11 +370,11 @@ public struct MessageBubble: View {
         }
         if message.role.isOwner, let quote = message.replyQuote {
             return String(
-                localized: "You, replying to \(replyQuoteSpokenTitle(quote)): \(message.text)", bundle: .module
+                localized: "You, replying to \(replyQuoteSpokenTitle(quote)): \(message.text)", table: "Chat", bundle: .module
             )
         }
         return message.role.isOwner
-            ? String(localized: "You: \(message.text)", bundle: .module)
+            ? String(localized: "You: \(message.text)", table: "Chat", bundle: .module)
             : MarkdownRenderCache.spokenText(for: message.text)
     }
 

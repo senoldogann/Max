@@ -18,7 +18,7 @@ struct ReplyQuoteView: View {
                 ReplyThumbnail(quote: quote, size: 32)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(quote.isOwnerAuthor ? localized("You") : localized("Max"))
+                Text(quote.isOwnerAuthor ? localized("You", table: "Chat") : localized("Max", table: "Shared"))
                     .font(MaxTheme.TextStyle.caption.font.weight(.semibold))
                 Text(verbatim: quote.deleted ? deletedText : replyChipTitle(quote))
                     .font(MaxTheme.TextStyle.caption.font)
@@ -33,15 +33,15 @@ struct ReplyQuoteView: View {
     }
 
     private var deletedText: String {
-        String(localized: "Original message was deleted", bundle: .module)
+        String(localized: "Original message was deleted", table: "Chat", bundle: .module)
     }
 }
 
 /// What VoiceOver says the owner replied to, before the message's text.
 func replyQuoteSpokenTitle(_ quote: ChatReplyQuote) -> String {
     if quote.deleted {
-        return String(localized: "Original message was deleted", bundle: .module)
+        return String(localized: "Original message was deleted", table: "Chat", bundle: .module)
     }
     let title = replyChipTitle(quote)
-    return title.isEmpty ? String(localized: "Max", bundle: .module) : title
+    return title.isEmpty ? String(localized: "Max", table: "Shared", bundle: .module) : title
 }
