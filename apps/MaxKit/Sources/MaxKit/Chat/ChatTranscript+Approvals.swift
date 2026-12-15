@@ -22,6 +22,7 @@ public func requestingApproval(
             titleArgs: request.titleArgs,
             icon: request.icon,
             details: request.details,
+            fullText: request.fullText,
             status: .pending,
             afterMessageID: next.messages.prefix(replyInsertionIndex(next)).last?.id,
             isDeciding: false,

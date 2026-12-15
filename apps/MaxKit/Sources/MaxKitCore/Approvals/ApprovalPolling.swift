@@ -37,8 +37,11 @@ public enum ApprovalNotificationKind: Equatable, Sendable {
 /// actionable: a missing or unknown kind (an older or newer engine)
 /// fails closed too (review-424-r4).
 public func approvalNotificationKind(
-    details: [ApprovalDetail]?
+    details: [ApprovalDetail]?, fullText: [ApprovalFullTextRow]? = nil
 ) -> ApprovalNotificationKind {
     guard let details else { return .openOnly }
+    // Verbatim text (task 361) is read on the card, never allowed from
+    // the notification summary alone.
+    if let fullText, !fullText.isEmpty { return .openOnly }
     return details.allSatisfy { $0.kind == "detail" } ? .actionable : .openOnly
 }

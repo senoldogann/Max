@@ -256,7 +256,7 @@ final class ApprovalNotifier: NSObject {
         // describe) gets Deny only; the rest get both. Open wins when both
         // apply: the card it opens offers Deny only.
         content.categoryIdentifier =
-            approvalNotificationKind(details: approval.details) == .openOnly
+            approvalNotificationKind(details: approval.details, fullText: approval.fullText) == .openOnly
                 || !approvalNotificationOffersAllow(approval.titleKey)
             ? Self.openCategoryID
             : approvalOffersAllow(approval) ? Self.categoryID : Self.denyOnlyCategoryID

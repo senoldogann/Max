@@ -25,7 +25,7 @@ public struct ApprovalCard: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            ApprovalDetailsView(categories: approval.categories, details: approval.details)
+            ApprovalDetailsView(approvalID: approval.id, categories: approval.categories, details: approval.details, fullText: approval.fullText, onDecide: onDecide)
             footer
         }
         .padding(MaxTheme.Spacing.screenMargin)
@@ -64,6 +64,11 @@ public struct ApprovalCard: View {
         approvalOffersAllow(approval)
     }
 
+    /// Whether every cut full-text row was read whole (task 361).
+    private var fullTextGateOpen: Bool {
+        approvalFullTextGateOpen(approvalID: approval.id, details: approval.details, fullText: approval.fullText)
+    }
+
     @ViewBuilder
     private var footer: some View {
         switch approval.status {
@@ -77,7 +82,11 @@ public struct ApprovalCard: View {
                 }
                 VStack(spacing: 4) {
                     ChatCardButton(title: localized("Allow", table: "Shared"), fill: .link, ink: nil) { onDecide(true) }
-                        .disabled(approval.isDeciding || !offersAllow)
+                        .disabled(approval.isDeciding || !offersAllow || !fullTextGateOpen)
+                        .accessibilityHint(
+                            fullTextGateOpen
+                                ? Text(verbatim: "") : Text(localized("Read the full text to allow.", table: "Approvals"))
+                        )
                         .accessibilityIdentifier("approval-card-allow")
                     Button {
                         onDecide(false)

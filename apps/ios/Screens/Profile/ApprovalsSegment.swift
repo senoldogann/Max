@@ -162,13 +162,19 @@ private struct PendingApprovalCard: View {
             // truncated (review-424): a shell command is approved as
             // written, here as on the chat card.
             if let details = approval.details, !details.isEmpty {
-                ApprovalDetailsView(categories: approval.categories, details: details)
+                ApprovalDetailsView(approvalID: approval.id, categories: approval.categories, details: details, fullText: approval.fullText ?? [], onDecide: onDecide)
             }
             HStack(spacing: 8) {
                 ChatCardButton(title: "Deny", fill: .surfaceMuted, ink: .textPrimary) { onDecide(false) }
+                    .accessibilityIdentifier("approval-row-deny")
                 ChatCardButton(title: "Allow", fill: .userBubble, ink: .background) { onDecide(true) }
-                    .disabled(!offersAllow)
-                    .opacity(offersAllow ? 1 : 0.4)
+                    .disabled(!offersAllow || !fullTextGateOpen)
+                    .opacity(offersAllow && fullTextGateOpen ? 1 : 0.4)
+                    .accessibilityHint(
+                        fullTextGateOpen
+                            ? Text(verbatim: "") : Text(localized("Read the full text to allow.", table: "Approvals"))
+                    )
+                    .accessibilityIdentifier("approval-row-allow")
             }
             .disabled(isDeciding)
         }
@@ -182,6 +188,11 @@ private struct PendingApprovalCard: View {
 
     private var offersAllow: Bool {
         approvalOffersAllow(approval)
+    }
+
+    /// Whether every cut full-text row was read whole (task 361).
+    private var fullTextGateOpen: Bool {
+        approvalFullTextGateOpen(approvalID: approval.id, details: approval.details ?? [], fullText: approval.fullText ?? [])
     }
 
     /// When Max asked, or nothing when maxd sent a time that does not parse.

@@ -210,7 +210,9 @@ struct ApprovalsInspector: View {
             // truncated (review-424): a shell command is approved as
             // written, here as on the chat card.
             if let details = approval.details, !details.isEmpty {
-                ApprovalDetailsView(categories: approval.categories, details: details)
+                ApprovalDetailsView(approvalID: approval.id, categories: approval.categories, details: details, fullText: approval.fullText ?? []) { allow in
+                    Task { await session.decide(id: approval.id, allow: allow) }
+                }
             }
             if !approvalOffersAllow(approval) {
                 MaxTheme.text(
@@ -224,7 +226,17 @@ struct ApprovalsInspector: View {
                     Task { await session.decide(id: approval.id, allow: true) }
                 }
                 .buttonStyle(MacPrimaryButtonStyle())
-                .disabled(!approvalOffersAllow(approval))
+                .disabled(
+                    !approvalOffersAllow(approval)
+                        || !approvalFullTextGateOpen(
+                            approvalID: approval.id, details: approval.details ?? [],
+                            fullText: approval.fullText ?? []
+                        )
+                )
+                .accessibilityHint(
+                    approvalFullTextGateOpen(approvalID: approval.id, details: approval.details ?? [], fullText: approval.fullText ?? [])
+                        ? Text(verbatim: "") : Text(localized("Read the full text to allow.", table: "Approvals"))
+                )
                 .accessibilityIdentifier("approval-row-allow")
                 Button("Deny") {
                     Task { await session.decide(id: approval.id, allow: false) }
