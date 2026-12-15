@@ -68,7 +68,7 @@ final class SkillComposerSessionTests: DeletedChatTestCase {
     }
 
     private func useSkills(in session: ChatSession) {
-        session.isConnected = true
+        session.connection = .live
         session.conversationAllowsSkills = true
         session.updateSkillCapability(true)
     }

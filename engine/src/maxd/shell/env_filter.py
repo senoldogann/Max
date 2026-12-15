@@ -120,6 +120,17 @@ def child_env(login_env: Mapping[str, str]) -> dict[str, str]:
     return {**kept, **FIXED_ENV}
 
 
+#: The only PATH a safe command gets: the system folders, so a
+#: ``cat`` earlier on the owner's PATH (``~/bin/cat``) never stands in
+#: for the reader the classification allowed (task 589).
+SAFE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+
+
+def safe_env(env: Mapping[str, str]) -> dict[str, str]:
+    """A command environment with PATH pinned to :data:`SAFE_PATH`."""
+    return {**env, "PATH": SAFE_PATH}
+
+
 def secret_values(login_env: Mapping[str, str]) -> tuple[str, ...]:
     """The dropped values worth masking if a command prints them, longest
     first so a value containing another is masked whole."""
