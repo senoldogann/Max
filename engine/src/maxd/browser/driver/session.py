@@ -10,7 +10,7 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from types import TracebackType
 
-from playwright.async_api import BrowserContext, CDPSession, Page, Playwright
+from playwright.async_api import BrowserContext, CDPSession, ElementHandle, Page, Playwright
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
@@ -19,6 +19,7 @@ from maxd.browser.driver.act import parse_snapshot_refs, run_steps, validate_ste
 from maxd.browser.driver.check import pass_human_check
 from maxd.browser.driver.check_logic import CheckOutcome, Reading
 from maxd.browser.driver.check_scan import find_checks
+from maxd.browser.driver.cursor import PageCursor
 from maxd.browser.driver.extensions import ExtensionLoader
 from maxd.browser.driver.files import RunFiles
 from maxd.browser.driver.identity import plan_identity
@@ -73,6 +74,8 @@ class ChromeSession(RunTabs):
         self._ledger = TabLedger(config.profile_dir.parent)  # task 559
         self._extensions = ExtensionLoader(config.profile_dir, self._open_browser_cdp)
         self._browser_cdp: CDPSession | None = None
+        #: Max's own pointer, one overlay per tab (task 608).
+        self._cursor = PageCursor()
 
     @property
     def extensions(self) -> ExtensionLoader:
@@ -192,6 +195,7 @@ class ChromeSession(RunTabs):
             await self._ledger.forget()
         except Exception as error:
             _LOG.warning("browser_ledger_forget_failed", extra={"error": str(error)})
+        await self._cursor.clear()
         await close_context_and_driver(context, playwright, cdp)
 
     async def _open_browser_cdp(self) -> CDPSession:
@@ -282,8 +286,37 @@ class ChromeSession(RunTabs):
     ) -> bytes:
         async with self._lock:
             page = self._require_page(run_id)
-            async with guard_read(page, self._events, approved):
+            # The model's picture never shows Max's own pointer (task 608).
+            async with guard_read(page, self._events, approved), self._cursor.hidden(page):
                 return await capture(page)
+
+    async def hide_cursor(self, run_id: str) -> None:
+        """Take Max's pointer and badge out of the run's tab for good (task 608).
+
+        A run that ended, a Stop and an owner take-over all land here; the
+        tab may stay open (a human check kept for the owner) with no sign
+        that Max is still driving it.
+        """
+        page = self._current(run_id)
+        if page is not None:
+            await self._cursor.hide(page)
+
+    async def move_cursor_to(self, run_id: str, handle: ElementHandle, label: str) -> None:
+        """Put Max's pointer on an element a tool is about to fill (task 608)."""
+        page = self._current(run_id)
+        if page is None:
+            return
+        try:
+            box = await handle.bounding_box()
+        except PlaywrightError:
+            return
+        if box is not None:
+            await self._cursor.move(
+                page,
+                box["x"] + box["width"] / 2,
+                box["y"] + box["height"] / 2,
+                label,
+            )
 
     async def act(self, run_id: str, steps: Sequence[Step]) -> ActResult:
         """Run up to 10 steps against the refs of the run's latest snapshot."""
@@ -329,6 +362,7 @@ class ChromeSession(RunTabs):
                     live,
                     commits,
                     lambda allowed: self._events.allow_confirm(run_id, allowed),
+                    self._cursor,
                 )
             await self._ledger.sync(self._context, self._pages.all_pages(), self._startup_page)
             return result
@@ -348,7 +382,9 @@ class ChromeSession(RunTabs):
         """Keep the live view responsive while the check waits outside the session lock."""
         async with self._lock:
             page = self._require_page(run_id)
-        return await pass_human_check(page, timeout_s, authorized, live)
+        # The check's cropped picture goes to the model: no pointer on it.
+        async with self._cursor.hidden(page):
+            return await pass_human_check(page, timeout_s, authorized, live)
 
     def console(self, run_id: str) -> tuple[ConsoleEntry, ...]:
         """The console lines and uncaught errors the run's tabs kept, oldest first."""

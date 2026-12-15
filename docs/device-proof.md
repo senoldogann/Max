@@ -136,3 +136,24 @@ MaxKit (`apps/MaxKit/Sources/MaxKit/`):
 - `apps/project.yml`: `INFOPLIST_KEY_NSFaceIDUsageDescription` on the MaxIOS target (Face ID prompt; the app crashes without it on Face ID devices). macOS needs none.
 
 Open questions: none.
+
+## Planned Initiative opt-in
+
+[Task 242](initiative.md#device-wire-contract) would extend the canonical target and
+purpose lists in section 3 and the route/purpose table in section 4 with
+`initiative:enabled` / `initiative_enable`. Its canonical old and new values are
+`off` and `on`; its signed revision is the current Initiative generation. The
+existing `policy_challenges` table needs no new columns or purpose rows. Store and
+consume the challenge under the current device as today; the consumed challenge and
+new `initiative_state.enabled/generation/updated_at` are written together. Verify
+revocation, expiry, one-time use, revision and canonical bytes before either write.
+This never writes `permission_policy`. Off, a no-op, and cancel require only the
+existing device authentication. Missing or invalid proof leaves Initiative off.
+
+Extend MaxKit's `Pairing/DeviceProof.swift` purpose and canonical-byte cases, and
+wire `DeviceProofFlow` from the Mac and iPhone General switch through the same
+challenge and foreground biometric signing. The app supplies `enabled`, generation
+and the existing proof object, never its own target or purpose. Stale generation
+refetches status; no fallback to a weaker credential. Add cross-language canonical
+bytes tests and tests for another purpose/device, stale generation and replay.
+None of these contract additions is live until Task 242 ships.

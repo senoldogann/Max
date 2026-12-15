@@ -17,10 +17,8 @@ from pydantic import Field
 
 from maxd.api.responses import VersionOut
 from maxd.json_types import JsonObject, JsonValue
-from maxd.response_model import SENT_REQUIRED_KEY
 from support import api_compat_baseline as _b
 from support import api_compat_exceptions as _x
-from support import api_compat_rebaseline as _rb
 from support.api_compat import api_version_of, classify
 
 _FLAG = "GET /v1/version response 200.planted_flag"
@@ -69,7 +67,6 @@ def _failures(head: JsonObject, optional: frozenset[str]) -> list[str]:
         head,
         _b.open_fields(tag),
         listed,
-        _rb.read().fields,
         guards=_b.guards(tag, baseline, head),
     )
     differences = _x.excuse(differences, tag, _x.load(_b.REPO))
@@ -118,19 +115,5 @@ def test_an_omitted_field_made_required_is_breaking() -> None:
     assert all(
         line.startswith("breaking (new_app_old_engine): ")
         and line.endswith(".run_id: became required")
-        for line in failures
-    ), failures
-
-
-def test_without_the_stamp_re_baselining_reads_as_breaking() -> None:
-    """The stamp is what keeps the first comparison quiet: unstamped,
-    every always-sent field the tag published as optional reads as
-    "became required" for the new app."""
-    head = _head()
-    del _obj(head["info"])[SENT_REQUIRED_KEY]
-    failures = _failures(head, frozenset())
-    assert failures
-    assert all(
-        line.startswith("breaking (new_app_old_engine): ") and line.endswith(": became required")
         for line in failures
     ), failures

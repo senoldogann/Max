@@ -44,6 +44,8 @@ class ToolTarget:
     #: accessible name, for the card's Control row. Its presence is what
     #: makes the card read "drop" instead of "upload".
     drop_target: str | None = None
+    #: Second desktop control on the same approved operation: (role, label).
+    desktop_destination: tuple[str, str] | None = None
     #: The saved login a fill_secret fills (task 359): the entry label,
     #: its username hint and the field ref, for the approval card. The
     #: secret itself never reaches the target.

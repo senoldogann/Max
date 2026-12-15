@@ -358,6 +358,19 @@ final class OpenResponseFieldsTests: XCTestCase {
                 """
             )
             return decoded.count == 1 && decoded.first?.kind?.isUnknown == true
+        case "GET /v1/conversations/{conversation_id}/messages response 200[].attachments[].kind":
+            let decoded = try rows(
+                MessageOut.self,
+                """
+                [{"id":"0123456789abcdef0123456789abcdef","conversation_id":"home-1",
+                  "role":"user","text":"Morning summary",
+                  "created_at":"2026-12-14T08:30:00Z","failure":null,
+                  "attachments":[{"id":"attachment-1","kind":"a_value_from_the_future",
+                    "name":"file","byte_size":12,"width":null,"height":null}]}]
+                """
+            )
+            return decoded.count == 1
+                && decoded.first?.attachments?.first?.kind.isUnknown == true
         case "GET /v1/schedules response 200[].conversation_id":
             // A plain id, not an enum: the row proof is that a schedule
             // row carrying its home chat decodes whole, id included, so
