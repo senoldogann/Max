@@ -1,0 +1,142 @@
+import Foundation
+import os
+
+/// Sends the answers typed on finished-run notifications (task 461), the
+/// same steps on the iPhone and the Mac; each app only supplies the queue
+/// of its pairing and how to reach maxd.
+///
+/// The answer is stored before the first send, under a message id made
+/// once when the owner typed it, so a process killed mid-send keeps the
+/// words and every retry is the same message: the engine's PUT replays a
+/// known id and never makes a second one. Whatever does not land at once
+/// earns a local notice (`NotificationReplyNotice`): waiting while it is
+/// queued, not sent when maxd refuses it, when it expires or when the cap
+/// pushes it out. A delivery takes the notice down. `onChange` tells the
+/// open chat to show the queued answers again.
+@MainActor
+public final class NotificationReplySender {
+    /// One post of one reply to maxd; throws what the client threw.
+    public typealias Send = @MainActor (QueuedNotificationReply) async throws -> Void
+
+    private let notices: any NotificationReplyNoticePosting
+    private let logger = Logger(subsystem: "dev.senoldogan.max", category: "NotificationReplies")
+    /// Guards the drain against a second one starting while the first is
+    /// awaiting maxd. Two would send the same id twice, which the engine
+    /// replays, but each would also post its own notices.
+    private var isDraining = false
+    /// Called after the stored replies changed, so the open chat shows
+    /// the ones still waiting, with the ids delivered by this change: the
+    /// chat keeps those on screen until its reload brings the stored copy.
+    /// Set by the app's root view.
+    public var onChange: ((_ delivered: Set<UUID>) -> Void)?
+
+    public init(notices: any NotificationReplyNoticePosting) {
+        self.notices = notices
+    }
+
+    /// Sends one answer typed on a notification for this chat. Whitespace
+    /// alone sends nothing. The entry is stored first when there is a
+    /// queue; `send` is nil when no client can be made yet (the Mac before
+    /// maxd's token is readable), and the entry then waits for `drain`.
+    /// With no queue and no way to send, the words go back to the owner in
+    /// a not-sent notice. Returns the entry, or nil for an empty answer.
+    @discardableResult
+    public func reply(
+        conversationID: String, text: String, queue: NotificationReplyQueue?,
+        now: Date = Date(), send: Send?
+    ) async -> QueuedNotificationReply? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let entry = QueuedNotificationReply(conversationID: conversationID, text: trimmed, queuedAt: now)
+        let queued = await store(entry, in: queue)
+        // The open chat shows it as waiting from the first moment.
+        if queued { onChange?([]) }
+        guard let send else {
+            await notices.post(NotificationReplyNotice(reason: queued ? .waiting : .notSent, reply: entry))
+            return entry
+        }
+        switch await attempt(entry, send: send) {
+        case .delivered:
+            queue?.remove(messageID: entry.messageID)
+            notices.remove(messageID: entry.messageID)
+            if queued { onChange?([entry.messageID]) }
+        case .refused:
+            queue?.remove(messageID: entry.messageID)
+            await notices.post(NotificationReplyNotice(reason: .notSent, reply: entry))
+            if queued { onChange?([]) }
+        case .retryLater:
+            // A drain that overlapped this send may have delivered it.
+            let waits = queued && queue?.pending(now: now).contains { $0.messageID == entry.messageID } == true
+            guard !queued || waits else { break }
+            await notices.post(NotificationReplyNotice(reason: waits ? .waiting : .notSent, reply: entry))
+        }
+        return entry
+    }
+
+    /// Sends the queued answers oldest first, each under its own id, on a
+    /// usable connection. Delivered entries leave quietly and lose their
+    /// notice; refused and expired ones leave with a not-sent notice; one
+    /// that still cannot reach maxd stays without a new notice (its
+    /// waiting notice is up) and never blocks the others.
+    public func drain(queue: NotificationReplyQueue, now: Date = Date(), send: Send) async {
+        guard !isDraining else { return }
+        isDraining = true
+        defer { isDraining = false }
+        var changed = false
+        var delivered: Set<UUID> = []
+        for expired in queue.removeExpired(now: now) {
+            logger.warning("a queued reply to chat \(expired.conversationID, privacy: .public) expired unsent")
+            await notices.post(NotificationReplyNotice(reason: .notSent, reply: expired))
+            changed = true
+        }
+        for reply in queue.pending(now: now) {
+            switch await attempt(reply, send: send) {
+            case .delivered:
+                queue.remove(messageID: reply.messageID)
+                notices.remove(messageID: reply.messageID)
+                delivered.insert(reply.messageID)
+                changed = true
+            case .refused:
+                queue.remove(messageID: reply.messageID)
+                await notices.post(NotificationReplyNotice(reason: .notSent, reply: reply))
+                changed = true
+            case .retryLater:
+                continue
+            }
+        }
+        if changed { onChange?(delivered) }
+    }
+
+    /// Stores the entry and tells the owner about any answer the cap
+    /// pushed out. False when there is no queue or the write failed: the
+    /// send is then the only chance, and a failure becomes not-sent.
+    private func store(_ entry: QueuedNotificationReply, in queue: NotificationReplyQueue?) async -> Bool {
+        guard let queue else { return false }
+        do {
+            for dropped in try queue.enqueue(entry) {
+                logger.warning(
+                    "reply queue at cap \(NotificationReplyQueue.maxCount, privacy: .public), dropped the oldest for chat \(dropped.conversationID, privacy: .public)"
+                )
+                await notices.post(NotificationReplyNotice(reason: .notSent, reply: dropped))
+            }
+            return true
+        } catch {
+            logger.error(
+                "a notification reply could not be stored: \(error.localizedDescription, privacy: .public)"
+            )
+            return false
+        }
+    }
+
+    private func attempt(_ reply: QueuedNotificationReply, send: Send) async -> NotificationReplySendOutcome {
+        do {
+            try await send(reply)
+            return .delivered
+        } catch {
+            logger.warning(
+                "sending a reply to chat \(reply.conversationID, privacy: .public) failed: \(error.localizedDescription, privacy: .public)"
+            )
+            return notificationReplySendOutcome(for: error)
+        }
+    }
+}

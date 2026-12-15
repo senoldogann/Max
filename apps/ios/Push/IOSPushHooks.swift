@@ -19,6 +19,7 @@ struct IOSPushHooks: ViewModifier {
     /// Whether `onStart` has ended: only then are the sessions ready for
     /// a tap that opens a screen directly.
     @State private var hasStarted = false
+    @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
         content
@@ -28,6 +29,12 @@ struct IOSPushHooks: ViewModifier {
                 open()
             }
             .onChange(of: push.navigationCount, initial: true) { _, _ in open() }
+            // Replies typed on notifications while the Mac was out of reach
+            // go out when Max comes to the front, even if the connection
+            // never dropped and so no reconnect runs `start` (task 461).
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { push.drainQueuedReplies() }
+            }
     }
 
     /// Takes the tap that is waiting, if any: the one place a tap is handed
@@ -66,6 +73,12 @@ extension IOSRootView {
                 "push start skipped, the pairing could not be read: \(error.localizedDescription, privacy: .public)"
             )
             return
+        }
+        // The open chat shows the replies still waiting to be sent, and
+        // drops those that left, whenever the sender changes them.
+        let session = chatSession
+        push.replies.onChange = { [weak session] delivered in
+            session?.showNotificationReplies(delivered: delivered)
         }
         await push.start(
             client: client,
