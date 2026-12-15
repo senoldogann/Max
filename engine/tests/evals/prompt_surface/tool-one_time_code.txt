@@ -1,0 +1,10 @@
+{
+  "name": "one_time_code",
+  "description": "The newest one-time code in Messages from a text naming the open page's host (or a domain it sits under). Call it when that page asks for a code sent by text.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {},
+    "title": "_NoArguments",
+    "type": "object"
+  }
+}

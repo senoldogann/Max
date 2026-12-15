@@ -43,7 +43,12 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
-from maxd.net.addresses import host_name_problem, host_problem, public_address_problem
+from maxd.net.addresses import (
+    ascii_host,
+    host_name_problem,
+    host_problem,
+    public_address_problem,
+)
 from maxd.net.bodies import BodyDecoder, BodyEncodingError
 
 TIMEOUT_SECONDS = 15.0
@@ -122,14 +127,6 @@ def _media_type(value: str) -> tuple[str, str | None]:
     return media_type.strip().lower(), charset
 
 
-def _ascii_host(host: str) -> str:
-    """``host`` in its ASCII (punycode) form, the one name every later step uses."""
-    try:
-        return host.encode("idna").decode("ascii")
-    except UnicodeError as error:
-        raise FetchError("That address is not a valid URL.") from error
-
-
 def _target(url: str) -> _Target:
     """The hop ``url`` names, refused unless it is an http(s) address with no credentials."""
     try:
@@ -146,7 +143,10 @@ def _target(url: str) -> _Target:
     path: str = split.path or "/"
     if split.query:
         path = f"{path}?{split.query}"
-    host: str = _ascii_host(split.hostname)
+    try:
+        host: str = ascii_host(split.hostname)
+    except UnicodeError as error:
+        raise FetchError("That address is not a valid URL.") from error
     return _Target(split.scheme, host, port or _DEFAULT_PORTS[split.scheme], path, "")
 
 

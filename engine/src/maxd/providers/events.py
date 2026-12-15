@@ -46,6 +46,56 @@ def _vault_fill_dict(event: VaultFill) -> JsonObject:
     }
 
 
+def _tool_call_dict(call: ToolCall) -> JsonObject:
+    data: JsonObject = {"type": "tool_call", "id": call.id, "name": call.name}
+    if call.arguments_json is not None:
+        data["arguments_json"] = call.arguments_json
+    if call.agent:
+        # A sub-agent's call (task 547); the main agent's calls keep
+        # the shape they always had.
+        data["agent"] = call.agent
+        data["depth"] = call.depth
+    return data
+
+
+def _usage_dict(usage: Usage) -> JsonObject:
+    data: JsonObject = {
+        "type": "usage",
+        "input_tokens": usage.input_tokens,
+        "output_tokens": usage.output_tokens,
+    }
+    if usage.agent is not None:
+        data["agent"] = usage.agent
+        data["depth"] = usage.depth
+    return data
+
+
+def _approval_requested_dict(event: ApprovalRequested) -> JsonObject:
+    title_args = event.title_args
+    return {
+        "type": "approval_requested",
+        "approval_id": event.approval_id,
+        "category": event.category,
+        "categories": list(event.categories),
+        "summary": event.summary,
+        "title_key": event.title_key,
+        "title_args": {
+            "site": title_args.site,
+            "app": title_args.app,
+            "control": title_args.control,
+            "goal": title_args.goal,
+            "file": title_args.file,
+            "entry": title_args.entry,
+            "username": title_args.username,
+        },
+        "icon": event.icon,
+        "details": [
+            {"label": d.label, "value": d.value, "sensitive": d.sensitive, "kind": d.kind}
+            for d in event.details
+        ],
+    }
+
+
 def event_to_dict(event: RunEvent) -> JsonObject:
     """Serialise a stream event to its JSON object form."""
     match event:
@@ -54,17 +104,10 @@ def event_to_dict(event: RunEvent) -> JsonObject:
             if starts_turn:
                 delta["starts_turn"] = True
             return delta
-        case ToolCall(id=call_id, name=name, arguments_json=arguments_json):
-            data: JsonObject = {"type": "tool_call", "id": call_id, "name": name}
-            if arguments_json is not None:
-                data["arguments_json"] = arguments_json
-            return data
-        case Usage(input_tokens=input_tokens, output_tokens=output_tokens):
-            return {
-                "type": "usage",
-                "input_tokens": input_tokens,
-                "output_tokens": output_tokens,
-            }
+        case ToolCall() as call:
+            return _tool_call_dict(call)
+        case Usage() as usage:
+            return _usage_dict(usage)
         case Done():
             return {"type": "done"}
         case VaultFill() as fill:
@@ -74,43 +117,8 @@ def event_to_dict(event: RunEvent) -> JsonObject:
             if resets_at is not None:
                 error["resets_at"] = resets_at
             return error
-        case ApprovalRequested(
-            approval_id=key,
-            category=category,
-            summary=summary,
-            categories=categories,
-            title_key=title_key,
-            title_args=title_args,
-            icon=icon,
-            details=details,
-        ):
-            return {
-                "type": "approval_requested",
-                "approval_id": key,
-                "category": category,
-                "categories": list(categories),
-                "summary": summary,
-                "title_key": title_key,
-                "title_args": {
-                    "site": title_args.site,
-                    "app": title_args.app,
-                    "control": title_args.control,
-                    "goal": title_args.goal,
-                    "file": title_args.file,
-                    "entry": title_args.entry,
-                    "username": title_args.username,
-                },
-                "icon": icon,
-                "details": [
-                    {
-                        "label": d.label,
-                        "value": d.value,
-                        "sensitive": d.sensitive,
-                        "kind": d.kind,
-                    }
-                    for d in details
-                ],
-            }
+        case ApprovalRequested() as requested:
+            return _approval_requested_dict(requested)
         case ApprovalResolved(approval_id=key, status=status):
             return {"type": "approval_resolved", "approval_id": key, "status": status}
         case ToolStepEvent() as step:
@@ -159,6 +167,16 @@ def _optional_tokens(data: JsonObject, key: str) -> int | None:
     if value is None or isinstance(value, int):
         return value
     raise ValueError(f"event field {key!r} must be an integer or null")
+
+
+def _optional_index(data: JsonObject, key: str) -> int | None:
+    """An agent index or depth (task 547): absent, or a non-negative integer."""
+    value = data.get(key)
+    if value is None:
+        return None
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    raise ValueError(f"event field {key!r} must be a non-negative integer")
 
 
 def _optional_epoch(data: JsonObject, key: str) -> int | None:
@@ -229,6 +247,57 @@ def _approval_title_args(raw: JsonValue) -> ApprovalTitleArgs:
     )
 
 
+def _tool_call_from(data: JsonObject) -> ToolCall:
+    arguments = data.get("arguments_json")
+    if arguments is not None and not isinstance(arguments, str):
+        raise ValueError("event field 'arguments_json' must be a string")
+    return ToolCall(
+        id=_require_string(data, "id"),
+        name=_require_string(data, "name"),
+        arguments_json=arguments,
+        agent=_optional_index(data, "agent") or 0,
+        depth=_optional_index(data, "depth") or 0,
+    )
+
+
+def _approval_requested_from(data: JsonObject) -> ApprovalRequested:
+    category = category_of(data.get("category"))
+    return ApprovalRequested(
+        _require_string(data, "approval_id"),
+        category,
+        _require_string(data, "summary"),
+        # Events stored before the set existed adapt on read to
+        # their one category; the log is never rewritten.
+        categories=categories_of(data.get("categories"), category),
+        title_key=title_key_of(data.get("title_key")),
+        title_args=_approval_title_args(data.get("title_args")),
+        icon=icon_of(data.get("icon")),
+        details=_approval_details(data.get("details")),
+    )
+
+
+def _recovery_step_from(data: JsonObject) -> RecoveryStep:
+    channel, failed = data.get("channel"), data.get("failed")
+    match channel:
+        case "web_read" | "web_search" | "browser" | "desktop" | "calendar" if isinstance(
+            failed, bool
+        ):
+            return RecoveryStep(_require_string(data, "id"), channel, failed)
+        case _:
+            raise ValueError("invalid recovery step")
+
+
+def _secret_resolved_from(data: JsonObject) -> SecretResolved:
+    entry_ref = data.get("entry_ref")
+    if entry_ref is not None and not isinstance(entry_ref, str):
+        raise ValueError("event field 'entry_ref' must be a string or null")
+    return SecretResolved(
+        _require_string(data, "request_id"),
+        secret_resolution_of(data.get("status")),
+        entry_ref,
+    )
+
+
 def event_from_dict(data: JsonObject) -> RunEvent:
     """Parse a stream event from its JSON object form.
 
@@ -239,18 +308,13 @@ def event_from_dict(data: JsonObject) -> RunEvent:
         case "text_delta":
             return TextDelta(_require_string(data, "text"), data.get("starts_turn") is True)
         case "tool_call":
-            arguments = data.get("arguments_json")
-            if arguments is not None and not isinstance(arguments, str):
-                raise ValueError("event field 'arguments_json' must be a string")
-            return ToolCall(
-                id=_require_string(data, "id"),
-                name=_require_string(data, "name"),
-                arguments_json=arguments,
-            )
+            return _tool_call_from(data)
         case "usage":
             return Usage(
                 input_tokens=_optional_tokens(data, "input_tokens"),
                 output_tokens=_optional_tokens(data, "output_tokens"),
+                agent=_optional_index(data, "agent"),
+                depth=_optional_index(data, "depth") or 0,
             )
         case "done":
             return Done()
@@ -269,19 +333,7 @@ def event_from_dict(data: JsonObject) -> RunEvent:
                 resets_at=_optional_epoch(data, "resets_at"),
             )
         case "approval_requested":
-            category = category_of(data.get("category"))
-            return ApprovalRequested(
-                _require_string(data, "approval_id"),
-                category,
-                _require_string(data, "summary"),
-                # Events stored before the set existed adapt on read to
-                # their one category; the log is never rewritten.
-                categories=categories_of(data.get("categories"), category),
-                title_key=title_key_of(data.get("title_key")),
-                title_args=_approval_title_args(data.get("title_args")),
-                icon=icon_of(data.get("icon")),
-                details=_approval_details(data.get("details")),
-            )
+            return _approval_requested_from(data)
         case "approval_resolved":
             return ApprovalResolved(
                 _require_string(data, "approval_id"), resolution_of(data.get("status"))
@@ -291,14 +343,7 @@ def event_from_dict(data: JsonObject) -> RunEvent:
         case "step_refused":
             return step_refused_from_dict(data)
         case "recovery_step":
-            channel, failed = data.get("channel"), data.get("failed")
-            match channel:
-                case "web_read" | "web_search" | "browser" | "desktop" | "calendar" if isinstance(
-                    failed, bool
-                ):
-                    return RecoveryStep(_require_string(data, "id"), channel, failed)
-                case _:
-                    raise ValueError("invalid recovery step")
+            return _recovery_step_from(data)
         case "secret_requested":
             return SecretRequested(
                 _require_string(data, "request_id"),
@@ -308,14 +353,7 @@ def event_from_dict(data: JsonObject) -> RunEvent:
                 secret_kind_of(data.get("kind")),
             )
         case "secret_resolved":
-            entry_ref = data.get("entry_ref")
-            if entry_ref is not None and not isinstance(entry_ref, str):
-                raise ValueError("event field 'entry_ref' must be a string or null")
-            return SecretResolved(
-                _require_string(data, "request_id"),
-                secret_resolution_of(data.get("status")),
-                entry_ref,
-            )
+            return _secret_resolved_from(data)
         case _:
             raise ValueError(f"unknown event type {event_type!r}")
 

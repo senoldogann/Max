@@ -575,11 +575,22 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE attachments ADD COLUMN run_id TEXT;
     CREATE INDEX attachments_drawn ON attachments(run_id) WHERE run_id IS NOT NULL;
     """,
-    # Task 626: a picture the engine fetched for a card. The id is
-    # random and the address is kept only as its hash, so the app
-    # never sees the third-party address; the file name is random and
-    # the row names it. Only successes are stored, so no status
+    # Migration 34 (task 539): the activity tab lists runs, not chats.
+    # Each finished run stores the title, one-line outcome and narrative
+    # written when it ended, so the tab never recomputes them on read.
+    # Nullable and default-less; older runs keep NULL and the apps fall
+    # back to the prompt-derived row they already know.
+    """
+    ALTER TABLE runs ADD COLUMN activity_title TEXT;
+    ALTER TABLE runs ADD COLUMN activity_outcome TEXT;
+    ALTER TABLE runs ADD COLUMN activity_narrative TEXT;
+    """,
+    # Migration 35 (task 626): a picture the engine fetched for a card.
+    # The id is random and the address is kept only as its hash, so the
+    # app never sees the third-party address; the file name is random
+    # and the row names it. Only successes are stored, so no status
     # column: a failed fetch leaves no row to remember. Additive only.
+    # Renumbered 35 at the merge after task 539 took 34 on main.
     """
     CREATE TABLE media (
         id TEXT PRIMARY KEY,

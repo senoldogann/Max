@@ -37,6 +37,9 @@ def _called_routes() -> set[tuple[str, str]]:
         pattern = r'(?:method:\s*)?\.(get|post|put|patch|delete),\s*path:\s*"([^"]+)"'
         for match in re.finditer(pattern, source):
             called.add((_METHODS[match.group(1)], _template(match.group(2))))
+        for match in re.finditer(r'download\(path:\s*"([^"]+)"', source):
+            # A download is a GET whose body the app saves, not decodes.
+            called.add(("GET", _template(match.group(1))))
         built = list(re.finditer(r'path\s*=\s*"(v1/[^"]+)"', source))
         for index, match in enumerate(built):
             # A call site that builds its path first (the policy
@@ -53,6 +56,14 @@ def _called_routes() -> set[tuple[str, str]]:
             assert call is not None, f"{path}: the built path {match.group(1)} is never called with"
             called.add((_METHODS[call.group(1)], _template(match.group(1))))
     return called
+
+
+def test_the_scan_sees_a_download_call_site() -> None:
+    """Found merging main into the export-and-erase branch (task 457): the
+    archive download is built by ``download(path:)``, which the scan missed,
+    so ``GET /v1/privacy/export`` sat in NOT_CALLED while the app called it
+    and the contract gate excused it without a capability guard."""
+    assert ("GET", "/v1/privacy/export") in _called_routes()
 
 
 def _template(path: str) -> str:

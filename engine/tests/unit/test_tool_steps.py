@@ -46,9 +46,15 @@ EXPECTED_TOOLS = {
     "browser_console",
     "browser_network",
     "browser_extract",
+    "browser_history",
+    "browser_links",
+    "browser_viewport",
+    "browser_tabs",
+    "browser_wait_text",
     "browser_action_save",
     "browser_action_run",
     "desktop_look",
+    "desktop_search",
     "desktop_act",
     "goal_list",
     "goal_create",
@@ -64,6 +70,9 @@ EXPECTED_TOOLS = {
     "ask_owner",
     "calendar_events",
     "reminders_list",
+    "messages_read",
+    "messages_send",
+    "one_time_code",
     "web_fetch",
     "watch_video",
     "generate_image",
@@ -120,9 +129,10 @@ def test_the_kind_set_is_the_closed_spec_list() -> None:
 
 def test_every_registered_tool_is_classified() -> None:
     assert _registered_tool_names() == EXPECTED_TOOLS
-    # The table names every registered tool, plus the CLI's own search,
-    # and nothing else: a new tool missing here fails this test.
-    assert set(TOOL_STEP_TOOLS) == EXPECTED_TOOLS | {"web_search"}
+    # The table names every registered tool, plus the CLI's own search and
+    # its sub-agent start (task 547), and nothing else: a new tool missing
+    # here fails this test.
+    assert set(TOOL_STEP_TOOLS) == EXPECTED_TOOLS | {"web_search", "subagent"}
     assert all(kind in TOOL_STEP_KINDS for kind in TOOL_STEP_TOOLS.values() if kind)
 
 

@@ -17,10 +17,11 @@ extension ChatSession {
             let runID = owner.runID
         else { return }
         let generation = replyGeneration
+        let ticket = continuingTicket(for: id)
         transcript = followingReply(for: owner.id, in: transcript)
         replyTask = Task { [weak self] in
             guard let self else { return }
-            await self.followReply(runID, in: id, generation: generation)
+            await self.followReply(runID, in: id, generation: generation, ticket: ticket)
             guard self.replyGeneration == generation else { return }
             self.replyTask = nil
             self.followQueuedReplies()
@@ -34,7 +35,9 @@ extension ChatSession {
         }
     }
 
-    private func followReply(_ runID: String, in id: String, generation: UUID) async {
+    private func followReply(
+        _ runID: String, in id: String, generation: UUID, ticket: ChatLoadTicket
+    ) async {
         speechBuffer = ""
         pendingReply = .empty
         let language = spokenRuns.removeValue(forKey: runID)
@@ -44,7 +47,7 @@ extension ChatSession {
         var reachedTerminal = false
         do {
             for try await event in client.events(runID: runID) {
-                guard conversationID == id, replyGeneration == generation else { return }
+                guard applies(ticket), replyGeneration == generation else { return }
                 if case .done = event { completed = true }
                 if case .toolCall(_, "skill_propose", _) = event { proposedSkill = true }
                 if event.isTerminal { reachedTerminal = true }
@@ -58,7 +61,7 @@ extension ChatSession {
                 }
             }
         } catch {
-            guard conversationID == id, replyGeneration == generation, !Task.isCancelled else { return }
+            guard applies(ticket), replyGeneration == generation, !Task.isCancelled else { return }
             publishPendingReply()
             if language != nil { stopSpeaking() }
             if isConnectionError(error) {
@@ -70,7 +73,7 @@ extension ChatSession {
                 // A run maxd no longer has may have gone with its chat: any
                 // 404 here asks the chat's own load, which knows.
                 if isNotFoundAnswer(error),
-                    await leaveChatIfGone(id: id, generation: generation)
+                    await leaveChatIfGone(id: id, generation: generation, ticket: ticket)
                 {
                     return
                 }
@@ -79,7 +82,7 @@ extension ChatSession {
         publishPendingReply()
         writeCache()
         if completed || (supportsSkills && proposedSkill && reachedTerminal) {
-            await reloadFinishedReply(in: id, generation: generation)
+            await reloadFinishedReply(in: id, generation: generation, ticket: ticket)
         }
     }
 
@@ -89,7 +92,9 @@ extension ChatSession {
     /// without leaving the chat. A chat maxd no longer has is left as a
     /// deleted one. Any other failed read, or an engine that still has no
     /// message stored, keeps what the stream drew.
-    private func reloadFinishedReply(in id: String, generation: UUID) async {
+    private func reloadFinishedReply(
+        in id: String, generation: UUID, ticket: ChatLoadTicket
+    ) async {
         // What the screen and the queue held when the fetch started, so
         // the merge can tell a message accepted while it was in flight
         // from one the stored chat simply replaces.
@@ -99,13 +104,13 @@ extension ChatSession {
         do {
             stored = try await client.messages(conversationID: id)
         } catch {
-            guard conversationID == id, replyGeneration == generation else { return }
+            guard applies(ticket), replyGeneration == generation else { return }
             if chatLoadFailure(for: error) == .gone {
                 await leaveDeletedChat(id: id)
             }
             return
         }
-        guard conversationID == id, replyGeneration == generation else { return }
+        guard applies(ticket), replyGeneration == generation else { return }
         guard let messages = try? chatMessages(from: stored), !messages.isEmpty else { return }
         transcript = mergingRefetchedMessages(
             messages, into: transcript, shownBeforeFetch: shownBeforeFetch,

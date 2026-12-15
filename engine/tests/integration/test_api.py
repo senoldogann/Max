@@ -95,7 +95,9 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "live_remote_input",
                 "scheduler_hold",
                 "card_media",
+                "data_export",
                 "run_resume",
+                "activity_run_steps",
             ],
             # The limits the attachments feature enforces, from one place.
             "attachment_limits": attachment_limits().model_dump(),

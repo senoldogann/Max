@@ -7,7 +7,7 @@
   with the public mock key and copied owner cookies decrypt under the shared key. A cookie
   import adapter exists (`browser/profile/import_cookies.py`: it copies the owner's Chrome cookie files while
   Chrome is quit), but nothing calls it: no route, CLI or app entry, and onboarding does not offer it. Max
-  does not attach to the owner's running Chrome: runs stay in Max's own profile, one tab per run under the
+  does not attach to the owner's running Chrome: runs stay in Max's own profile, each run in its own tabs under the
   one profile lock. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper
   strip → overlays first → diff → 9,000 character budget, all pure functions. `browser_find` searches the whole page,
   past the viewport and the budget, for matching lines and links (absolute URLs) in the same fence and budget,
@@ -153,7 +153,37 @@
   the top of the run's next view. No page gets clipboard access: long text is inserted as one input event.
   Opening or reading a page on the owner's own network (by its address, in every spelling Chrome accepts, or by
   the address it was served from) is System settings in the gate; a click or redirect that lands there is not
-  read until a gated look. maxd's own ports are never opened.
+  read until a gated look. A web page whose server address Max never saw counts as local: a tab a page opens
+  commits its first document before Max can listen to it, so such a tab (a popup, or one a click opened) is
+  System settings to read and its title is not listed (review-523-r1). maxd's own ports are never opened.
+
+## History, links, viewport, tabs and text waits
+
+`browser_history` goes back one entry in the run's current tab, or forward. The entry it will open is read
+from the tab's history first and judged as `browser_navigate` judges a URL: the same address rules (http or
+https, no credentials, never maxd's own pages; the tab's blank start is no page), then the gate on that exact
+address as a navigation. Under the profile lock the entry is read again and the move is refused as changed
+when it no longer names that address. `browser_tabs` lets a run hold several tabs in its own window, at most
+eight, popups included: a tab a page opens once the run holds eight is closed at once, with a notice. It lists them by number, opens a URL in a new tab (created in the background like the
+run's first tab, and judged exactly as `browser_navigate`), switches to one (a gated look at that tab's page,
+refused as changed when the tab moved on since the gate saw it) or closes one (judged on its address). The
+numbers are the run's own: a run lists, switches and closes only the tabs `RunPages` records for it, never
+another run's. The list's titles are page text, fenced; a tab on the owner's network shows its address but not
+its title, which the gate never read. Switching or closing the current tab is a new generation, so the old
+view's refs are dropped. `browser_links` lists the whole page's web links (ref, text, absolute URL, at most
+200) from the same aria snapshot as a look, through the same gate and budget; links the snapshot marks
+`aria-hidden`, links drawn at most one pixel, wholly before the page's start or wholly past where scrolling
+reaches (an axis whose overflow is hidden reaches only what shows), links in a `position: fixed` subtree
+wholly outside the viewport, and `javascript:` or `mailto:` targets are left out and counted, and a link
+outside the viewport is marked `[off view]`. Other ways a page hides a link (opacity, clip-path, a cover) are
+not detected, so a listed link may still be invisible; the list is fenced page text like a look. Its refs
+become actable like `browser_find`'s. `browser_viewport` sizes the current tab's viewport (320–3840 by
+320–2160 CSS pixels, through Playwright's viewport emulation) and returns the look at the new size.
+`browser_wait_text` waits, gated as a look, up to 30 s for visible text on the current tab, outside the
+profile lock, then returns the settled view of wherever the tab is; a page on the owner's network the gate
+never judged is withheld as after an act, and then whether the text showed is not said. The wait ends as
+soon as the tab reaches such a page, so its length says nothing about that page either. History, tabs and
+viewport are input tools under owner control, and a sequence that used them is not saved as a browser action.
 
 ## Saved browser actions
 

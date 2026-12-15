@@ -153,14 +153,17 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   schedule id and a reason code, never the payload, secret or signature. Accepted hooks are
   rate-limited per schedule to 10 per rolling minute (429 with `Retry-After`); rejected attempts
   have their own budget of 60 per rolling minute, keyed by the path id and spent before the
-  schedule is looked up and before the secret is read (a call that then proves itself gets its
-  place back, and a failed Keychain read, 503, keeps it), so concurrent bad calls read the secret
-  at most 60 times and an unknown id turns to 429 exactly like a real one. Each limiter holds at
-  most 10,000 ids, refusing a new id with 429 at the cap, and drops expired ids at least once a
-  minute while it is used. An unknown id is checked against a dummy secret for the same HMAC cost;
-  the one difference left is the Keychain read a real id costs, and schedule ids are 128-bit random
-  hex, so the route does not offer enumeration. A disabled or
-  provider-blocked schedule answers 409 and never starts. An admitted call answers
+  secret is read (a call that then proves itself gets its place back, and a failed Keychain read,
+  503, keeps it), so concurrent bad calls read the secret at most 60 times and an unknown id turns
+  to 429 exactly like a real one. Each limiter holds at most 10,000 ids, refusing a new unknown id
+  with 429 at the cap, and drops expired ids at least once a minute while it is used. The schedule
+  is looked up before a place is spent only when the full limiter refuses a new id, to tell a real
+  id from an invented one, so any other 429 reads no database: at the cap a real schedule's id is still admitted and may add one key of its own, so a
+  flood of invented ids cannot lock a real schedule out; the flood itself adds no unknown key past
+  the cap. An unknown id is checked against a dummy secret for the same HMAC cost; what is left is
+  the Keychain read a real id costs and, at a full cap, its admission where an invented id is
+  refused, and schedule ids are 128-bit random hex, so the route does not offer enumeration. A
+  disabled or provider-blocked schedule answers 409 and never starts. An admitted call answers
   `202 {run_id, conversation_id, schedule_id, state}` with state `started`, or `queued` with null
   ids while it waits behind due slots under the same scheduled concurrency cap (the scheduler
   hold holds it in line the same way); a queued call's
@@ -253,6 +256,26 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   letter tile. Stored pictures are a cache, not an archive: the store keeps at most 200 MiB and a save
   past the cap evicts the oldest pictures first, so a card whose picture was evicted answers `404` and
   draws its letter tile; deleting a conversation deletes the pictures only its cards referenced.
+- **Diagnostics:** the engine writes typed lines to `diagnostics.jsonl` in its log folder (0600, rotated at
+  8 MiB, three older files kept), never to `maxd.log`: a support bundle may carry these lines, so every field is
+  a closed token, a number or an engine id, and no field is free text. Each line carries `at` (UTC) and `kind`,
+  then its kind's fields. `run_admitted` (`request_id`, `run_id`, `outcome` created/replayed/queued) is written
+  where a message is admitted, once per request. `request_answered` (`request_id`, `method`, `route` template,
+  `status`, `duration_ms`, `code`) answers one request. `provider_call` (`run_id`, `provider`, `model`,
+  `duration_ms`, `status`, `code`, `tokens_in`, `tokens_out`) is one provider stream; the stream names neither a
+  status nor token counts, so those stay null and the model is `custom`. `tool_step` (`run_id`, `tool`,
+  `outcome` ok/error, `duration_ms`, `code`) is one tool call, a name outside the registry written as `external`.
+  `gate_decision` (`run_id`, `request_id`, `tool`, `decision` allowed/asked/refused, `category`, `resolution`
+  allowed/denied/expired, `reason` owner/block/expired/policy_unreadable/ended/hard_deny/already_asking) is one approval check;
+  `request_id` is the device request that decided a card, recorded only once a decision exists, and a check
+  cancelled after the owner answered still writes that answer as its `resolution`, with reason `ended`.
+  `run_finalized` (`run_id`, `status` finished/failed/cancelled/timed_out, `duration_ms`, `code`) is a run's one
+  end line, written where its terminal event commits and before the notify that follows, so every end state
+  leaves exactly one; its duration runs from the row's `created_at` to the terminal write. A row time that is
+  not text, does not parse, or is after the end gives no duration anyone measured, so that run gets no end line:
+  the failure is logged as `run_end_line_unbuilt` and counted. A failed sink write never fails a run; failed
+  writes and unbuilt lines are counted apart (`failed_writes`, `unbuilt_lines`, their sum `failures`) so a
+  manifest reader can tell a broken file from a line that was never built.
 - **Store:** one SQLite file (conversations, messages, run events, activity, approvals, goals, schedules, devices).
   Migrations keyed by `PRAGMA user_version`. No ORM. A chat or scheduled run records `prompt_version`, the
   opaque `PROMPT_VERSION` id of the template set it was built with, when its provider call starts. The id is a
@@ -279,6 +302,15 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   no new chat message (503, as during any shutdown) until it has restarted. A file that cannot be
   read, parsed or validated is logged at error, reported as `file_problem` and ignored, so maxd starts with the
   values it can trust and a later PUT repairs the file.
+- **Owner data (`data_export`):** Settings → Privacy (both apps, listed once the engine's
+  `GET /v1/version` lists this feature) reads `GET /v1/privacy`, downloads one
+  `application/zip` from `GET /v1/privacy/export`, and erases from `POST /v1/privacy/erase`. The word
+  `erase`, typed by the owner, is required everywhere; a paired device must also send a device proof
+  with target and purpose `erase`, while the Mac's local device needs only the word, because a Mac
+  without Touch ID must still be able to erase. The erase stops every run, revokes and unpairs every
+  paired device, deletes the owner's rows and files, reseeds SOUL.md and MEMORY.md from the shipped
+  templates, and keeps `settings.json` and this Mac's own credential so Max keeps running. The archive's
+  entries and the erase's exact removals are in [Privacy](../privacy.md).
 - **Chat message queue (API 2):** a device may post while a reply is active. The engine commits the owner
   message and its run together, then claims the oldest waiting item only when that chat is idle. Different
   chats can still run independently. The prompt sees only its owner message and earlier turns, not later
@@ -384,7 +416,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   when the name is listed and the failure says `can_resume`) and `card_media`
   (`GET /v1/media/{media_id}`, a card's fetched picture, asked for only when the name is listed) are
   listed today; `live_remote_input` gates the live socket's owner-input and finish-step messages (see
-  `live.md`). An engine that predates `features` omits it, and every feature then reads as off.
+  `live.md`); `data_export` gates the owner-data routes of Settings → Privacy. An engine that predates
+  `features` omits it, and every feature then reads as off.
   A route added at the same API version is mergeable only as a guarded route (task 526, details and
   residual risks in [guarded-routes.md](guarded-routes.md)): (1) the engine reports a new capability on
   `GET /v1/version`, either a boolean field declared with a default in `VersionOut` (so the field is not
@@ -457,10 +490,14 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `backups/maxd-<previous engine build id>.sqlite3` and matching sidecar names in its data directory.
   The three latest backups are kept. If health fails, Max rolls back the engine and shows the backup path.
   It writes the live database only when the install marker shows the failed engine migrated it past the version
-  recorded before the switch, which the restored engine would refuse at every start: with MaxAgent stopped,
-  the replaced store and its sidecars move to `database-replaced-<UTC time>/` in the data directory and the
-  backup is copied back. Without a marker (a switch begun by an older app) the database is left alone and
-  restoring it remains the owner's choice.
+  recorded before the switch (or the store is missing after a cut-off restore, or cannot be read), which the
+  restored engine would refuse at every start: with MaxAgent stopped and no engine tree in the start path,
+  the replaced store and its sidecars move to `database-replaced-<UTC time>/` in the data directory and a
+  backup at the recorded version is copied back, also when there is no previous tree. A restore cut off midway
+  resumes into the same folder. The restored store is verified as `docs/architecture/apps.md` (Mac packaging
+  and permissions) describes; until it is, the marker and the backup stay and the owner sees the failure.
+  Without a marker (a switch begun by an older app) the database is left alone and restoring it remains the
+  owner's choice.
 - **Logs:** structured JSON lines on stdout and in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields,
   secrets never logged. HTTP request records report method, route template, response status and time to
   response headers. Writes log at info, including rejected mutations; server errors log at warning.

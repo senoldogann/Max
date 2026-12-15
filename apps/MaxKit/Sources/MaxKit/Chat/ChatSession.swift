@@ -200,6 +200,8 @@ public final class ChatSession {
     var posts: [PendingChatSend] = []
     var pendingStore: PendingChatStore?
     var loadedPendingPosts = false
+    /// Queued notification replies shown in this chat (task 461).
+    @ObservationIgnored var shownNotificationReplyIDs: Set<UUID> = []
     var retryPost: PendingChatSend?
     var spokenRuns: [String: String] = [:]
     var engineHasQueue: Bool?
@@ -514,10 +516,12 @@ public final class ChatSession {
     ///
     /// Nil when another chat was selected while the conversation was being
     /// created: it belongs to the new chat no longer open, so it is not
-    /// adopted, and a failure then is logged instead of shown. A session
-    /// the root discarded meanwhile still keeps the chat it created: maxd
-    /// has that chat, and the session replacing this one puts the carried
-    /// draft into it (task 379), so the discard alone never drops the id.
+    /// adopted, and a failure then is logged instead of shown. The created
+    /// conversation is deleted on maxd then, so no empty chat the owner
+    /// never sent in stays in the drawer (task 356). A session the root
+    /// discarded meanwhile still keeps the chat it created: maxd has that
+    /// chat, and the session replacing this one puts the carried draft
+    /// into it (task 379), so the discard alone never drops the id.
     func ensureConversationID() async throws -> String? {
         if let conversationID { return conversationID }
         let ticket = continuingTicket()
@@ -558,6 +562,7 @@ public final class ChatSession {
         // it takes the id instead of reading it as another chat opening.
         guard ticket.generation == selectionGeneration else {
             dropStaleLoad("conversation creation", failure: nil)
+            await deleteOrphanConversation(id: conversation.id)
             return nil
         }
         if let conversationID { return conversationID }

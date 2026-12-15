@@ -29,9 +29,7 @@ extension ChatSession {
         }
     }
 
-    /// Accept another message while a reply is active. A new chat's
-    /// first send creates its conversation, so an unsent chat never
-    /// reaches maxd or the drawer.
+    /// Accept another message while a reply is active; a new chat's first send creates it.
     public func send(spoken: Bool, language: String) async {
         let parsed = SkillSlashDraft(draft)
         if editingMessageID != nil {
@@ -183,6 +181,7 @@ extension ChatSession {
                 markPendingForReview(post)
             }
         }
+        restoreNotificationReplyBubbles()
     }
 
     /// Drops the deleted chat's unaccepted sends, journal included.
@@ -250,10 +249,9 @@ extension ChatSession {
         return !unfinished.contains { $0.conversationID == post.conversationID }
     }
 
-    /// Posts the flush's pick as the live queue holds it now: an
-    /// entry sent, cleared, recovered or handed over since is
-    /// neither saved nor posted; the next flush picks on.
+    /// Posts the flush's pick as the live queue holds it now, or picks on if it moved.
     private func postMessage(_ picked: PendingChatSend) async {
+        let ticket = continuingTicket(for: picked.conversationID)
         guard acceptsPosts, isForegroundActive, !isReadOnly,
               let post = posts.first(where: { $0.id == picked.id }),
               let route = flushablePendingChatRoute(
@@ -279,8 +277,10 @@ extension ChatSession {
             return
         }
         acknowledgePending(post.id)
-        // A discarded session leaves screen and cache to the live one.
-        guard !isDiscarded, conversationID == post.conversationID else { return }
+        // A discarded session leaves the screen and the shared cache to
+        // the live one, and so does a newer selection: the ticket is the
+        // one staleness rule, here as for a load.
+        guard applies(ticket) else { return }
         spokenRuns[accepted.runID] = post.spokenLanguage
         if let index = transcript.messages.firstIndex(where: { $0.id == post.id }) {
             transcript.messages[index].runID = accepted.runID
@@ -289,7 +289,7 @@ extension ChatSession {
         if replyTask == nil, let state = accepted.runState, state != .running {
             // Another device may own the reply, or its ACK was lost.
             do {
-                try await reloadAcceptedQueue(in: post.conversationID)
+                try await reloadAcceptedQueue(in: post.conversationID, ticket: ticket)
             } catch {
                 if chatLoadFailure(for: error) == .gone {
                     await leaveDeletedChat(id: post.conversationID)
@@ -363,13 +363,14 @@ extension ChatSession {
         if let index = posts.firstIndex(where: { $0.id == post.id }) { posts[index] = post }
     }
 
-    private func reloadAcceptedQueue(in id: String) async throws {
-        // The Done-refetch race: a message accepted mid-fetch is not
-        // stored yet and must not lose its card-anchored message.
+    private func reloadAcceptedQueue(in id: String, ticket: ChatLoadTicket) async throws {
+        // The same in-flight race as the Done refetch: a message accepted
+        // while this fetch runs is not in the stored list yet, and a card
+        // anchored under a streamed segment must not lose its message.
         let shownBeforeFetch = Set(transcript.messages.map(\.id))
         let pendingBeforeFetch = Set(posts.map(\.id))
         let stored = try await client.messages(conversationID: id)
-        guard conversationID == id, replyTask == nil else { return }
+        guard applies(ticket), replyTask == nil else { return }
         transcript = mergingRefetchedMessages(
             try chatMessages(from: stored), into: transcript,
             shownBeforeFetch: shownBeforeFetch, pendingBeforeFetch: pendingBeforeFetch,

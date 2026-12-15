@@ -8,10 +8,12 @@ from playwright.async_api import Error as PlaywrightError
 from pydantic import BaseModel, ConfigDict, Field
 
 from maxd.api.auth import require_api_version, require_device, require_local_device
+from maxd.api.not_started import erasing_refusal
 from maxd.browser.driver.types import BrowserDriverError
 from maxd.browser.replay_recipe import ACTION_NAME
 from maxd.browser.teach_service import (
     TeachConflict,
+    TeachErasing,
     TeachInvalidRecipe,
     TeachService,
     TeachState,
@@ -37,6 +39,8 @@ async def _perform(action: Awaitable[TeachState]) -> TeachState:
         return await action
     except TeachConflict as error:
         raise HTTPException(409, detail=str(error)) from error
+    except TeachErasing as error:
+        raise erasing_refusal() from error
     except TeachInvalidRecipe as error:
         raise HTTPException(422, detail="This browser lesson could not be saved.") from error
     except (TimeoutError, BrowserDriverError, PlaywrightError, OSError, TeachUnavailable) as error:

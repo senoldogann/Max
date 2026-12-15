@@ -28,7 +28,10 @@ public func hexPushToken(_ token: Data) -> String {
 /// `soul_changed`, `run_failed` or `schedule_disabled`) at the top
 /// level, next to `aps`; an approval also carries a string
 /// `approval_id` and `summary`,
-/// and its `aps.category` is `APPROVAL`; the run kinds carry a string
+/// and its `aps.category` is `APPROVAL` (Allow and Deny), or
+/// `APPROVAL_DENY_ONLY` (Deny only) when it covers a category the oldest
+/// supported app cannot describe, or `APPROVAL_OPEN` (no action) when
+/// its card has a Command row; the run kinds carry a string
 /// `run_id`, and a finished run also the string `conversation_id` of the
 /// chat it wrote to. A finished run's `aps.category` is `RUN_FINISHED`
 /// while a blocked run's is `RUN_BLOCKED`, so the lock screen hides their
@@ -38,11 +41,13 @@ public func hexPushToken(_ token: Data) -> String {
 /// block never carries one. Decoding lives here alone, so a key change on
 /// the engine side is a one-file change.
 ///
-/// Two kinds are the app's own local notifications, never maxd pushes:
+/// Three kinds are the app's own local notifications, never maxd pushes:
 /// an answer tapped on an approval notification that could not be sent
 /// (`approval_decision_failed`), and one a 426 refused because a side is
 /// outdated (`approval_decision_update_needed`, with `update_side` of
-/// `app` or `mac`). Both carry the `approval_id` they answer for.
+/// `app` or `mac`), both carrying the `approval_id` they answer for; and
+/// a reply typed on a finished-run notification that is waiting or was
+/// not sent (`notification_reply_failed`, with its `conversation_id`).
 public enum PushKind: Equatable, Sendable {
     case approval(id: String, summary: String?)
     /// A secret card waits in a chat; tapping opens that chat. The
@@ -74,6 +79,10 @@ public enum PushKind: Equatable, Sendable {
     /// Approvals through the version gate, so the update screen shows
     /// only when it is still true.
     case approvalDecisionUpdateNeeded(id: String, side: UpdateSide)
+    /// An answer typed on a finished-run notification is waiting or was
+    /// not sent (task 461, `NotificationReplyNotice`); tapping opens the
+    /// chat it was for.
+    case notificationReplyFailed(conversationID: String)
 }
 
 /// Decodes a notification's user info into its kind, or nil when the
@@ -103,6 +112,9 @@ public nonisolated func pushKind(userInfo: [String: Any]) -> PushKind? {
     case "approval_decision_failed":
         guard let id = approvalID(userInfo: userInfo) else { return nil }
         return .approvalDecisionFailed(id: id)
+    case "notification_reply_failed":
+        guard let id = userInfo["conversation_id"] as? String, !id.isEmpty else { return nil }
+        return .notificationReplyFailed(conversationID: id)
     case "approval_decision_update_needed":
         guard let id = approvalID(userInfo: userInfo) else { return nil }
         switch userInfo["update_side"] as? String {
@@ -194,6 +206,8 @@ public func pushDestination(for kind: PushKind) -> PushDestination {
         return conversationID.map { .conversation($0, runID: nil) } ?? .activity
     case .runFinished(let conversationID, let runID):
         return .conversation(conversationID, runID: runID)
+    case .notificationReplyFailed(let conversationID):
+        return .conversation(conversationID, runID: nil)
     case .runBlocked, .runFailed:
         return .activity
     case .scheduleDisabled:
