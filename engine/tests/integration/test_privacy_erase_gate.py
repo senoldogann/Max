@@ -7,6 +7,7 @@ under ``tmp_path``; nothing here can touch the owner's install.
 
 import threading
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import cast
 
@@ -18,6 +19,7 @@ from fastapi.testclient import TestClient
 from maxd.api import create_app
 from maxd.api.not_started import ERASE_IN_PROGRESS
 from maxd.browser.service import BrowserService
+from maxd.ideas.store import IdeaStore
 from maxd.memory import DEFAULT_TEMPLATES_DIR
 from maxd.privacy import erase as erase_module
 from maxd.providers.base import Done, TextDelta
@@ -36,6 +38,12 @@ def _setup(tmp_path: Path) -> tuple[FastAPI, Settings, TurnProvider, dict[str, s
     settings = Settings(data_dir=tmp_path / "data", log_dir=tmp_path / "logs")
     provider = TurnProvider([[TextDelta("ok"), Done()]])
     app = create_app(settings, provider)
+    # Today's automatic ideas attempt is spent, so no startup tick calls the
+    # provider: from 09:00 local the daily run otherwise sends its own prompt
+    # and ``provider.calls`` is not empty (found by the merge queue on PR #588).
+    _ = IdeaStore(settings.data_dir / "ideas.json").reserve(
+        datetime.now().astimezone().date(), False
+    )
     template = (DEFAULT_TEMPLATES_DIR / "MEMORY.md").read_text(encoding="utf-8")
     (settings.data_dir / "MEMORY.md").write_text(template + f"\n- Lives in {MARK}.\n")
     file = ensure_local_token(DeviceTokenStore(settings.database_path), settings.data_dir)
