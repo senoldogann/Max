@@ -50,6 +50,11 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "browser_viewport": "browsed_web",
     "browser_tabs": "browsed_web",
     "browser_wait_text": "browsed_web",
+    "browser_create_login": "browsed_web",
+    # The owner's own Safari reads and acts like a browser (task 634).
+    "safari_open": "browsed_web",
+    "safari_read": "browsed_web",
+    "safari_act": "browsed_web",
     "web_fetch": "browsed_web",
     # Reading a video's captions is reading the web, like web_fetch.
     "watch_video": "browsed_web",

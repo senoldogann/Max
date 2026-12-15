@@ -13,7 +13,16 @@ when those tools exist.
 
 #: The tools, by name, whose results are untrusted text.
 TAINT_SOURCE_TOOLS: frozenset[str] = frozenset(
-    {"web_search", "web_fetch", "watch_video", "desktop_look"}
+    {
+        "web_search",
+        "web_fetch",
+        "watch_video",
+        "desktop_look",
+        # The owner's own Safari is a page like any other (task 634).
+        "safari_open",
+        "safari_read",
+        "safari_act",
+    }
 )
 
 

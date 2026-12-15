@@ -1,0 +1,1 @@
++3900 task 634: four new tools (safari_open, safari_read, safari_act, browser_create_login) that drive the owner's own Safari and make a new account's login. Each description has to say what the tool does and its one hard rule (the owner's Safari session, the vault, the gate) to be usable; the four together send 3,899 more characters than the ceiling.

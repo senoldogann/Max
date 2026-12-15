@@ -28,6 +28,7 @@ from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import Handler, JsonObject, ToolRegistry, ToolResult
 from maxd.agent.tools.replay_guard import REPLAY_BATCH
+from maxd.agent.tools.safari import SafariTools
 from maxd.browser.replay_store import RecipeStore
 from maxd.browser.replay_trail import ReplayTrail
 from maxd.browser.service import BrowserService
@@ -41,6 +42,7 @@ from maxd.live.handoff import (
     owner_refusal,
     stale_view_refusal,
 )
+from maxd.safari.desk import SafariDesk
 from maxd.step_refused import StepRefusal
 from maxd.tool_steps import note_step_refusal
 
@@ -51,8 +53,11 @@ INPUT_TOOLS = frozenset(
         "browser_act",
         "browser_check",
         "browser_upload",
+        "browser_create_login",
         "desktop_act",
         "fill_secret",
+        "safari_open",
+        "safari_act",
         "browser_extension_load",
         "browser_extension_remove",
         # Going back or forward and opening a tab open a page; switching or
@@ -253,6 +258,7 @@ def controlled_tools(
     home: Path,
     data_dir: Path,
     replay_trail: ReplayTrail | None = None,
+    safari: SafariDesk | None = None,
 ) -> ToolRegistry:
     """The browser, browser file and desktop tools, refused while the owner holds a run's control.
 
@@ -274,5 +280,13 @@ def controlled_tools(
         .combined(BrowserNavigationTools(browser, controlled).registry())
         .combined(BrowserExtensionTools.on_this_mac(browser, controlled).registry())
         .combined(DesktopTools(desktop, controlled).registry())
+        # The owner's own Safari, one tab per run (task 634).
+        .combined(
+            SafariTools(
+                safari if safari is not None else SafariDesk(),
+                controlled,
+                browser.engine_ports,
+            ).registry()
+        )
     )
     return web.combined(guard_tools(other, control, trail)).combined(replay.registry())
