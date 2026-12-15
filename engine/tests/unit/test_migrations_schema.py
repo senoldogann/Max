@@ -79,3 +79,41 @@ def test_the_video_migration_keeps_existing_attachment_rows() -> None:
             " 'digest', NULL, NULL, NULL, 'fixture', NULL)"
         )
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+#: main's last migration at the task 574 merge, which stable-20261215
+#: shipped: task 452's ``run_artifacts``.
+MAIN_LAST_VERSION = 35
+
+
+def _tables(connection: sqlite3.Connection) -> set[str]:
+    rows: list[tuple[str]] = connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table'"
+    ).fetchall()
+    return {name for (name,) in rows}
+
+
+def test_a_database_at_mains_last_version_gains_the_branch_tables() -> None:
+    """Task 574 security review: the branch reused migration 35, which
+    main had given ``run_artifacts``, so a stable-20261215 database
+    (user_version 35) upgraded with no ``media`` table. Main's entries
+    come first; the branch's run after them."""
+    shipped = migrations.MIGRATIONS
+    with sqlite3.connect(":memory:") as connection:
+        with pytest.MonkeyPatch.context() as earlier:
+            earlier.setattr(migrations, "MIGRATIONS", shipped[:MAIN_LAST_VERSION])
+            db.migrate(connection)
+        assert "run_artifacts" in _tables(connection)
+        assert "media" not in _tables(connection)
+        connection.execute("INSERT INTO conversations (id, created_at) VALUES ('chat', 'fixture')")
+        connection.commit()
+        db.migrate(connection)
+        assert connection.execute("PRAGMA user_version").fetchone() == (len(shipped),)
+        assert {"run_artifacts", "media", "attachments"} <= _tables(connection)
+        connection.execute(
+            "INSERT INTO attachments (id, conversation_id, message_id, kind, name,"
+            " media_type, byte_size, sha256, width, height, page_count, created_at, run_id)"
+            " VALUES ('clip', 'chat', NULL, 'video', 'clip.mp4', 'video/mp4', 10,"
+            " 'digest', NULL, NULL, NULL, 'fixture', NULL)"
+        )
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
