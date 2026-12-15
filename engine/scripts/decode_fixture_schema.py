@@ -2,8 +2,9 @@
 
 import json
 import re
+from collections.abc import Iterable
 
-from decode_fixture_table import ROUTES, EnumSlot
+from decode_fixture_table import ROUTES, EnumSlot, Route
 from upgrade_json import Json, JsonObject
 
 
@@ -117,3 +118,16 @@ def declares_slot(openapi: JsonObject, slot: EnumSlot) -> bool:
     components, responses = _response_schemas(openapi, slot.fixture)
     parts = tuple(re.findall(r"\[\]|[^.\[\]]+", slot.field))
     return any(_declares(response, components, parts) for response in responses)
+
+
+def omitted_baseline_gets(openapi: JsonObject, routes: Iterable[Route]) -> dict[str, str]:
+    """GET fixtures that this engine's own schema does not advertise."""
+    paths = as_fixture_object(openapi.get("paths"), "baseline", "openapi paths")
+    omitted: dict[str, str] = {}
+    for route in routes:
+        if route.method != "GET":
+            continue
+        operations = as_fixture_object(paths.get(route.template, {}), route.name, route.template)
+        if "get" not in operations:
+            omitted[route.name] = route.template
+    return omitted

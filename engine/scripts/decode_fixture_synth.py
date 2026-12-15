@@ -169,12 +169,15 @@ def enum_fixtures(
     out: Path,
     *,
     reference_openapi: JsonObject | None = None,
+    omitted_gets: frozenset[str] = frozenset(),
 ) -> tuple[list[Entry], dict[str, dict[str, str]]]:
     """One fixture per enum value no live fixture carries, plus the
     coverage map naming the fixture that carries each value."""
     entries: list[Entry] = []
     coverage: dict[str, dict[str, str]] = {}
     for slot in ENUM_SLOTS:
+        if slot.fixture in omitted_gets:
+            continue
         name = f"{slot.fixture} {slot.field}"
         if (
             reference_openapi is not None
