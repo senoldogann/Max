@@ -33,17 +33,19 @@ public struct OwnerHelpCard: View {
         switch request.status {
         case .pending:
             MaxTheme.text(
-                localized("Finish this step in the live view, then tap Continue. Nothing you type there is saved or logged."),
+                localized("Finish this step in the live view, then tap Continue. Nothing you type there is saved or logged.", table: "Chat"),
                 style: .caption)
-            ChatCardButton(title: localized("Open live view"), fill: .link, ink: nil) {
+            ChatCardButton(title: localized("Open live view", table: "Chat"), fill: .link, ink: nil) {
                 onOpenLiveView()
             }
             .accessibilityIdentifier("help-card-open-live")
         case .continued:
-            caption(localized("You finished this step"), identifier: "help-card-continued")
+            caption(localized("You finished this step", table: "Chat"), identifier: "help-card-continued")
         case .stopped, .unknown:
             caption(
-                localized(request.status == .stopped ? "Stopped" : "Unknown"),
+                request.status == .stopped
+                    ? localized("Stopped", table: "ActivityActions")
+                    : localized("Unknown", table: "Shared"),
                 identifier: "help-card-ended")
         }
     }
@@ -64,5 +66,5 @@ public func helpTitleText(kind: HelpKind, locale: Locale) -> String {
         case .payment: "Max needs you to finish a payment"
         case .unknown: "Information needed"
         }
-    return String(localized: LocalizedStringResource(key, locale: locale, bundle: .module))
+    return String(localized: LocalizedStringResource(key, table: "Chat", locale: locale, bundle: .module))
 }
