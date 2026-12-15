@@ -175,14 +175,13 @@ class PushNotifier:
         A chat reply names itself; every other ending is a run ending.
         """
         self._run_ended_alert(record, event, reply, owner_visible, schedule_failures)
-        if not owner_visible:
-            return
+        conversation_id = record.conversation_id
+        if not owner_visible or conversation_id is None:
+            return  # A memory reflection run wakes no phone.
         wake: BackgroundEvent = (
             "reply" if isinstance(event, Done) and record.schedule_id is None else "run_ended"
         )
-        self._background(
-            wake, record.conversation_id, conversation_id=record.conversation_id, run_id=record.id
-        )
+        self._background(wake, conversation_id, conversation_id=conversation_id, run_id=record.id)
 
     def _run_ended_alert(
         self,
