@@ -130,8 +130,7 @@ public actor MaxClient {
     /// journal. The token itself is never stored. Nonisolated: it reads only
     /// constants, so the cache writes can take the name off the main actor.
     nonisolated func pendingChatScope() -> String {
-        let payload = Data("max-chat-outbox-v1\0\(baseURL.absoluteString)".utf8)
-        return SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
+        pairingScope(baseURL: baseURL)
     }
 
     /// The scope older builds kept the journal under: it also hashed the
