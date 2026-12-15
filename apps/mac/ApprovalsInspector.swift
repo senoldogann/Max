@@ -230,6 +230,28 @@ struct ApprovalsInspector: View {
                 .accessibilityIdentifier("approval-row-deny")
             }
             .disabled(session.decidingIDs.contains(approval.id))
+            // The per-site Web offer (task 246), naming the exact
+            // scheme://host it would store, as on the chat card.
+            if approvalOffersAllow(approval), let site = approval.alwaysAllowSite {
+                Button(localized("Always allow \(site)")) {
+                    Task {
+                        await session.decide(
+                            id: approval.id, allow: true, alwaysAllowSite: true
+                        )
+                    }
+                }
+                .buttonStyle(MacSecondaryButtonStyle())
+                .disabled(session.decidingIDs.contains(approval.id))
+                .accessibilityIdentifier("approval-row-always-allow-site")
+                MaxTheme.text(
+                    localized(
+                        "Only this exact address. Subdomains and the other scheme still ask, and you can remove it in Permissions."
+                    ),
+                    style: .caption, color: .textSecondary
+                )
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("approval-row-always-allow-site-note")
+            }
         }
         .padding(.vertical, 4)
         .id(approval.id)

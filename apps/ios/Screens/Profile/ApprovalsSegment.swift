@@ -66,8 +66,13 @@ struct ApprovalsSegment: View {
                 PendingApprovalCard(
                     approval: approval,
                     isDeciding: session.decidingIDs.contains(approval.id)
-                ) { allow in
-                    Task { await session.decide(id: approval.id, allow: allow) }
+                ) { decision in
+                    Task {
+                        await session.decide(
+                            id: approval.id, allow: decision.allow,
+                            alwaysAllowSite: decision.alwaysAllowSite
+                        )
+                    }
                 }
             }
         }
@@ -144,7 +149,7 @@ private struct AskFirstCard: View {
 private struct PendingApprovalCard: View {
     let approval: Approval
     let isDeciding: Bool
-    let onDecide: (Bool) -> Void
+    let onDecide: (ApprovalCardDecision) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -159,12 +164,34 @@ private struct PendingApprovalCard: View {
                 ApprovalDetailsView(categories: approval.categories, details: details)
             }
             HStack(spacing: 8) {
-                ChatCardButton(title: "Deny", fill: .surfaceMuted, ink: .textPrimary) { onDecide(false) }
-                ChatCardButton(title: "Allow", fill: .userBubble, ink: .background) { onDecide(true) }
-                    .disabled(!offersAllow)
-                    .opacity(offersAllow ? 1 : 0.4)
+                ChatCardButton(title: "Deny", fill: .surfaceMuted, ink: .textPrimary) {
+                    onDecide(.deny)
+                }
+                ChatCardButton(title: "Allow", fill: .userBubble, ink: .background) {
+                    onDecide(.allow)
+                }
+                .disabled(!offersAllow)
+                .opacity(offersAllow ? 1 : 0.4)
+                .accessibilityIdentifier("approval-row-allow")
             }
             .disabled(isDeciding)
+            // The per-site Web offer (task 246), naming the exact
+            // scheme://host it would store, as on the chat card.
+            if offersAllow, let site = approval.alwaysAllowSite {
+                ChatCardButton(
+                    title: localized("Always allow \(site)"),
+                    fill: .surfaceMuted, ink: .textPrimary
+                ) { onDecide(.alwaysAllowSite) }
+                .disabled(isDeciding)
+                .accessibilityIdentifier("approval-row-always-allow-site")
+                MaxTheme.text(
+                    localized(
+                        "Only this exact address. Subdomains and the other scheme still ask, and you can remove it in Permissions."
+                    ),
+                    style: .caption, color: .textSecondary
+                )
+                .accessibilityIdentifier("approval-row-always-allow-site-note")
+            }
         }
         .padding(MaxTheme.Spacing.screenMargin)
         .frame(maxWidth: .infinity, alignment: .leading)

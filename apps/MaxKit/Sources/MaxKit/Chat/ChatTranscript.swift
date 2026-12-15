@@ -21,6 +21,10 @@ public struct ChatApproval: Identifiable, Equatable, Sendable {
     public var titleArgs: ApprovalTitleArgs
     public var icon: ApprovalIcon?
     public var details: [ApprovalDetail]
+    /// The "Always allow this site" offer (task 246): the exact
+    /// `scheme://host` a rule would name, nil when the card carries
+    /// none or the engine is older.
+    public var alwaysAllowSite: String?
     public var status: ApprovalStatus
     public var afterMessageID: UUID?
     /// A decision call for this approval is in flight.
@@ -37,6 +41,7 @@ public struct ChatApproval: Identifiable, Equatable, Sendable {
         titleArgs: ApprovalTitleArgs = ApprovalTitleArgs(),
         icon: ApprovalIcon? = nil,
         details: [ApprovalDetail] = [],
+        alwaysAllowSite: String? = nil,
         status: ApprovalStatus,
         afterMessageID: UUID?,
         isDeciding: Bool,
@@ -50,6 +55,7 @@ public struct ChatApproval: Identifiable, Equatable, Sendable {
         self.titleArgs = titleArgs
         self.icon = icon
         self.details = details
+        self.alwaysAllowSite = alwaysAllowSite
         self.status = status
         self.afterMessageID = afterMessageID
         self.isDeciding = isDeciding

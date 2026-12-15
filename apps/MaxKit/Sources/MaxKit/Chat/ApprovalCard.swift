@@ -2,7 +2,10 @@ import SwiftUI
 
 /// The card Max shows in the chat before a risky action: what it wants to
 /// do, where and with which account or app, and Allow and Deny while the
-/// decision is the owner's.
+/// decision is the owner's. A card carrying the per-site Web offer (task
+/// 246) also offers always allowing that exact `scheme://host`; the
+/// option names the address it would store, never a bare host, so it
+/// cannot read as covering subdomains or the other scheme.
 ///
 /// The title is worded here from the engine's closed title kind and its
 /// typed arguments; the engine's English debug summary is never shown.
@@ -14,10 +17,12 @@ import SwiftUI
 /// action, so it never offers to allow it.
 public struct ApprovalCard: View {
     private let approval: ChatApproval
-    private let onDecide: (Bool) -> Void
+    private let onDecide: (ApprovalCardDecision) -> Void
     @Environment(\.locale) private var locale
 
-    public init(approval: ChatApproval, onDecide: @escaping (Bool) -> Void) {
+    public init(
+        approval: ChatApproval, onDecide: @escaping (ApprovalCardDecision) -> Void
+    ) {
         self.approval = approval
         self.onDecide = onDecide
     }
@@ -76,11 +81,28 @@ public struct ApprovalCard: View {
                     )
                 }
                 VStack(spacing: 4) {
-                    ChatCardButton(title: localized("Allow"), fill: .link, ink: nil) { onDecide(true) }
-                        .disabled(approval.isDeciding || !offersAllow)
-                        .accessibilityIdentifier("approval-card-allow")
+                    ChatCardButton(title: localized("Allow"), fill: .link, ink: nil) {
+                        onDecide(.allow)
+                    }
+                    .disabled(approval.isDeciding || !offersAllow)
+                    .accessibilityIdentifier("approval-card-allow")
+                    if offersAllow, let site = approval.alwaysAllowSite {
+                        ChatCardButton(
+                            title: localized("Always allow \(site)"),
+                            fill: .surfaceMuted, ink: .textPrimary
+                        ) { onDecide(.alwaysAllowSite) }
+                        .disabled(approval.isDeciding)
+                        .accessibilityIdentifier("approval-card-always-allow-site")
+                        MaxTheme.text(
+                            localized(
+                                "Only this exact address. Subdomains and the other scheme still ask, and you can remove it in Permissions."
+                            ),
+                            style: .caption, color: .textSecondary
+                        )
+                        .accessibilityIdentifier("approval-card-always-allow-site-note")
+                    }
                     Button {
-                        onDecide(false)
+                        onDecide(.deny)
                     } label: {
                         MaxTheme.text(localized("Deny"), style: .body, color: .textPrimary)
                             .frame(maxWidth: .infinity, minHeight: 44)

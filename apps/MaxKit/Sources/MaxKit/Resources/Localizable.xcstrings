@@ -161,6 +161,22 @@
         }
       }
     },
+    "Always allow %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Always allow %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ adresine her zaman izin ver"
+          }
+        }
+      }
+    },
     "App" : {
       "localizations" : {
         "en" : {
@@ -621,6 +637,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tamam"
+          }
+        }
+      }
+    },
+    "Only this exact address. Subdomains and the other scheme still ask, and you can remove it in Permissions." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only this exact address. Subdomains and the other scheme still ask, and you can remove it in Permissions."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca tam bu adres. Alt alan adları ve adresin başındaki bölüm değişirse yine sorar; İzinler bölümünden kaldırabilirsin."
           }
         }
       }

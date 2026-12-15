@@ -20,18 +20,35 @@ extension ChatSession {
     /// Sends the owner's decision for one pending approval. The card shows
     /// the final state on success, and says so in the owner's language when
     /// the approval is no longer pending.
-    public func decideApproval(id: String, allow: Bool) async {
+    public func decideApproval(
+        id: String, allow: Bool, alwaysAllowSite: Bool = false
+    ) async {
         guard let approval = transcript.approvals.first(where: { $0.id == id }),
             approval.status == .pending, !approval.isDeciding
         else { return }
+        // The rule is stored only for the offer this card carries; a
+        // stale always-allow on a card without one is a plain allow.
+        let offered = alwaysAllowSite && allow ? approval.alwaysAllowSite : nil
         transcript = decidingApproval(id: id, in: transcript)
         do {
+            // The decision field rides only behind the engine's
+            // `always_allow_site` feature (task 246); reading the
+            // version answer here keeps an older engine from ever
+            // receiving the key, and without the feature the choice
+            // falls back to a plain allow instead of a bound signature
+            // the engine would refuse.
+            let engine = offered == nil ? nil : try await client.serverInfo()
+            let site = engine?.supports(.alwaysAllowSite) == true ? offered : nil
             let decided = try await proofFlow.deciding(
                 approvalID: id,
                 allow: allow,
-                reason: approvalDecisionReason(),
+                alwaysAllowSite: site,
+                reason: site.map(alwaysAllowSiteReason) ?? approvalDecisionReason(),
                 send: { [client] proof in
-                    try await client.decideApproval(id: id, allow: allow, proof: proof)
+                    try await client.decideApproval(
+                        id: id, allow: allow, proof: proof,
+                        alwaysAllowSite: site != nil, engine: engine
+                    )
                 }
             )
             removeApprovalDecisionFailureNotice(approvalID: id)
