@@ -38,7 +38,8 @@ def test_a_click_reaches_a_background_app_without_activating_anything(
     monkeypatch.setattr(driver, "_pid", 7)
     monkeypatch.setattr(driver, "_elements", {42: (object(), node)})
 
-    def guard(*_args: object) -> AxNode:
+    def guard(*_args: object, tainted: bool = False) -> AxNode:
+        assert not tainted
         return node
 
     def app_element(*_args: object) -> object:

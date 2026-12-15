@@ -22,7 +22,9 @@ from maxd.agent.prompt import (
 )
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
+from maxd.agent.taint import taints_conversation
 from maxd.agent.tools.schedule_actions import ScheduleAttempt, ScheduledActions
+from maxd.agent.tools.taint import mark_tainted
 from maxd.api.go_run import GoTools
 from maxd.api.run_silence import SilenceTimeout, watched_events
 from maxd.api.text_job import TextJobInvalid
@@ -50,6 +52,7 @@ from maxd.rich_items import MessageItem
 from maxd.schedules.due import DueSlot
 from maxd.settings import Settings
 from maxd.store import RunStore
+from maxd.store.conversation_taint import ConversationTaintStore
 from maxd.tool_steps import stream_step, utc_now_iso
 
 logger = logging.getLogger(__name__)
@@ -232,13 +235,12 @@ class ToolLedger:
 
 
 def _stopped_outcome(run: RunContext) -> RunOutcome | None:
-    """The watchdog's stop as the run's outcome, else None: whatever the
-    model says next, the run ends with that reason."""
+    """The watchdog's stop as the run's outcome, else None. The launcher's
+    stop path normally ends it first (task 370); this fallback covers a run
+    with no sink, and the store keeps the terminal event to one."""
     stopped = run.activity.stop_reason()
     if stopped is None:
         return None
-    # The reason names tools and counts only, never arguments or results.
-    logger.warning("run_stopped_no_progress", extra={"run_id": run.run_id, "reason": stopped})
     return RunOutcome(Error("no_progress", stopped), "")
 
 
@@ -332,6 +334,11 @@ async def stream_run(
                         event = Error(event.code, "The provider could not complete this job.")
                     code = event.code
                     return RunOutcome(event, "")
+                if isinstance(event, ToolCall) and taints_conversation(event.name):
+                    # Max's tools mark before they run; this second mark covers
+                    # a tainting call the stream reports (web_search included)
+                    # before its result reaches the model's next step.
+                    await mark_tainted(ConversationTaintStore(settings.database_path), run)
                 if isinstance(event, ToolResult):
                     ledger.note_result(event)
                     continue

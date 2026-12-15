@@ -78,6 +78,7 @@ struct GoalRow: View {
         // The layout keeps useful text width even for a deeply nested tree.
         .padding(.leading, CGFloat(min(depth, 4)) * 14)
         .padding(.vertical, MaxTheme.Spacing.listRowVertical)
+        .maxRowHover()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("goal-row-\(goal.id)")
     }
@@ -102,6 +103,7 @@ struct GoalRow: View {
             }
             Button(action: onEdit) { Text("Edit", tableName: "Shared", bundle: .module) }
             Button(role: .destructive, action: onDelete) { Text("Delete", tableName: "Shared", bundle: .module) }
+                .accessibilityIdentifier("goal-delete")
         } label: {
             MaxIcon.moreVertical.image
                 .renderingMode(.template)
@@ -175,13 +177,15 @@ struct GoalCategoryRow: View {
                     .frame(width: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
                 MaxTheme.verbatim(category.label, style: .body)
                 Spacer(minLength: 8)
-                glyph(.plus, color: .textTertiary)
+                glyph(.plus, color: .textSecondary)
             }
             .frame(minHeight: GoalCategoryRow.height)
             .contentShape(Rectangle())
+            .maxRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(localized("Create a goal: \(category.label)", table: "Goals")))
+        .accessibilityIdentifier("goal-category-\(category.rawValue)")
     }
 
     private static let height: CGFloat = 56

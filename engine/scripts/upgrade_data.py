@@ -28,6 +28,7 @@ from upgrade_json import (
     text,
 )
 from upgrade_manifest import SKIPS, Conversation, Manifest, Policy
+from upgrade_runs import empty_history
 
 LONG_TURNS = 12
 SHORT_TURNS = 2
@@ -62,7 +63,11 @@ def provider_script(phase: str) -> JsonObject:
         return {"turns": [[{"type": "text", "text": CHAT_REPLY}]]}
     turns: list[Json] = []
     for index in range(LONG_TURNS):
-        turns.append([{"type": "text", "text": f"Seed long reply {index}."}])
+        turn: list[Json] = [{"type": "text", "text": f"Seed long reply {index}."}]
+        if index == 0:
+            # The oldest stable scripted provider can emit a tool call but not a result.
+            turn.insert(0, {"type": "tool_call", "name": "web_search", "id": "seed-step"})
+        turns.append(turn)
     for index in range(SHORT_TURNS):
         turns.append([{"type": "text", "text": f"Seed short reply {index}."}])
     turns += [_approval_turn(), _approval_turn()]
@@ -302,14 +307,7 @@ def _settled_conversations(client: Client) -> list[Conversation]:
 
 
 def snapshot(client: Client) -> Manifest:
-    """Everything the API serves about the seeded data, rows whole.
-
-    Conversations come from the list route, so a conversation lost or
-    added by the upgrade is seen, not just the seeded ids re-read.
-    Settings compare only the values settings.json holds (source
-    "file"): the phases set different environments on purpose, and a
-    PUT would restart the engine, so the shell writes the file.
-    """
+    """Snapshot API rows whole; settings compare file values, not the environment."""
     conversations = _settled_conversations(client)
     approvals = [
         row
@@ -345,6 +343,7 @@ def snapshot(client: Client) -> Manifest:
         report_row=None,
         report_screenshot_sha256=None,
         skips=list(SKIPS),
+        run_history=empty_history(),
     )
 
 

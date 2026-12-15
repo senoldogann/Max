@@ -17,14 +17,21 @@ struct IOSSessions {
     static let none = IOSSessions(chat: nil, sideChats: nil, goals: nil, feed: nil, ideas: nil)
 
     /// The sessions for one client.
+    ///
+    /// A goal the owner marks done plays the chat avatar's `goal_achieved`
+    /// once: the goals session reports it, and the chat owns the reaction
+    /// queue the avatar reads.
     static func make(client: MaxClient, retainingChat: ChatSession?) -> IOSSessions {
-        IOSSessions(
-            chat: retainingChat ?? ChatSession(
-                client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory(),
-                lastReached: LastReachedStore(defaults: .standard)
-            ),
+        let chat = retainingChat ?? ChatSession(
+            client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory(),
+            lastReached: LastReachedStore(defaults: .standard)
+        )
+        let goals = GoalsSession(client: client)
+        goals.onGoalAchieved = { [weak chat] in chat?.addReaction(.goalAchieved) }
+        return IOSSessions(
+            chat: chat,
             sideChats: SideChatList(client: client),
-            goals: GoalsSession(client: client),
+            goals: goals,
             feed: FeedSession(client: client, limit: 50),
             ideas: IdeasSession(client: client)
         )
