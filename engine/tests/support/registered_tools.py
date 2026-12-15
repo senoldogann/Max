@@ -40,6 +40,7 @@ REGISTERED_TOOLS: tuple[str, ...] = (
     "desktop_act",
     "desktop_apps",
     "desktop_look",
+    "desktop_point",
     "desktop_search",
     "fill_secret",
     "flight_search",

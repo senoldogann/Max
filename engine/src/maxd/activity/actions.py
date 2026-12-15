@@ -61,6 +61,7 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "desktop_act": "used_mac",
     "desktop_apps": "used_mac",
     "desktop_look": "used_mac",
+    "desktop_point": "used_mac",
     "desktop_search": "used_mac",
     "fill_secret": "browsed_web",
     # Kiwi.com's flight search reads the web like a search (task 616).

@@ -82,6 +82,7 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "desktop_act": "untrusted",
     # Element names from the app's own view, like a look (task 354).
     "desktop_search": "untrusted",
+    "desktop_point": "untrusted",
     # The owner's own Safari is a page like any other (task 634).
     "safari_open": "untrusted",
     "safari_read": "untrusted",

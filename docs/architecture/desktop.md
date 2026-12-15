@@ -132,4 +132,8 @@
   beside the step's input and never waited on for the animation, so no step is slower; the glide,
   ripple and fade all run in the helper. This is a Mac desktop overlay, so there is no iPhone
   counterpart in the same PR. Check it on a Mac with
-  `uv run pytest -m mac tests/integration/test_pointer_mac.py`.
+  `uv run pytest -m mac tests/integration/test_pointer_mac.py`. Guide mode (task 692): `desktop_point`
+  takes a ref from the run's latest look or search — never coordinates — and the same helper glides the
+  arrow to the element's frame and circles it (`point`) or boxes it (`highlight`) under a label of at
+  most 60 characters for eight seconds, posting no input; it gates as a look does, a stale or withdrawn
+  ref is refused as an act's is, and the next `desktop_act`, a rest or the fade clears it.

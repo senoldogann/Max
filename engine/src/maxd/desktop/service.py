@@ -284,14 +284,27 @@ class DesktopService:
         )
         return Target(snapshot.app, step.action, node, snapshot, self._epoch, None, destination)
 
-    def _issued_node(self, view: DesktopView, ref: str | None, run_id: str | None) -> ViewNode:
+    def point_target(self, ref: str, run_id: str | None) -> Target:
+        """The element a guide points at (task 692): an issued ref of
+        this run's latest look or search, stale or withdrawn refused
+        exactly as an act's ref is. Pointing operates nothing, so a
+        disabled or secure element may still be shown."""
+        snapshot, view = self._snapshot, self._view
+        if snapshot is None or view is None:
+            raise DesktopError("Look at the app before using a desktop reference.")
+        node = self._issued_node(view, ref, run_id, operate=False)
+        return Target(snapshot.app, "look", node, snapshot, self._epoch, node.label or None)
+
+    def _issued_node(
+        self, view: DesktopView, ref: str | None, run_id: str | None, operate: bool = True
+    ) -> ViewNode:
         if ref not in self._issued or self._issued[ref] != run_id:
             if ref in self._withdrawn:
                 self._recover_withdrawn = True
             raise DesktopError("Look again and use a reference from the latest desktop view.")
         for node in view.nodes:
             if f"a{node.ref}" == ref:
-                if node.secure() or not node.enabled:
+                if operate and (node.secure() or not node.enabled):
                     raise DesktopError("This desktop control cannot be operated.")
                 return node
         raise DesktopError("Look again and use a reference from the latest desktop view.")

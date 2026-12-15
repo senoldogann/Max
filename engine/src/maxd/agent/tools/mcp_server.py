@@ -55,6 +55,7 @@ CORE_TOOLS = frozenset(
         "browser_screenshot",
         "desktop_look",
         "desktop_search",
+        "desktop_point",
         "desktop_act",
         "memory_write",
         "memory_append",
