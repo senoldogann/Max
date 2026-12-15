@@ -134,5 +134,9 @@
   {
     "field": "PUT /v1/schedules/{schedule_id}/claude response 200.created_by",
     "type": "Schedule.createdBy"
+  },
+  {
+    "field": "GET /v1/settings/daily-ideas response 200.enabled",
+    "type": "DailyIdeaNotificationSettings.enabled"
   }
 ]

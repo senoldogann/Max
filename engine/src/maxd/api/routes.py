@@ -84,6 +84,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "claude_model_choice",
     "live_remote_input",
     "scheduler_hold",
+    "daily_idea_notifications",
     # ``card_media``: ``GET /v1/media/{media_id}`` serves a card's
     # fetched picture; the app asks only when this name is listed.
     "card_media",

@@ -408,6 +408,8 @@ final class DecodeFixturesTests: XCTestCase {
             _ = try decoder.decode(ConversationChangeMirror.self, from: data)
         case "EngineSettingsSaved":
             _ = try decoder.decode(EngineSettingsSavedMirror.self, from: data)
+        case "DailyIdeaNotificationSettings":
+            _ = try decoder.decode(DailyIdeaNotificationSettings.self, from: data)
         case "SchedulerHold": _ = try decoder.decode(SchedulerHoldMirror.self, from: data)
         case "PrivacySummary": _ = try decoder.decode(PrivacySummaryMirror.self, from: data)
         case "EraseReport": _ = try decoder.decode(EraseReportMirror.self, from: data)

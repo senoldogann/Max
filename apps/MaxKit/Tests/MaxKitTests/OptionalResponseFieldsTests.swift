@@ -57,6 +57,11 @@ final class OptionalResponseFieldsTests: XCTestCase {
     /// field throws here and fails the entry.
     private func rowCheck(_ field: String) -> (() throws -> Bool)? {
         switch field {
+        case "GET /v1/settings/daily-ideas response 200.enabled":
+            return {
+                try JSONDecoder().decode(DailyIdeaNotificationSettings.self, from: Data("{}".utf8))
+                    .enabled == nil
+            }
         case "GET /v1/approvals response 200[].details[].kind",
             "POST /v1/approvals/{approval_id}/decision response 200.details[].kind",
             "GET /v1/runs/{run_id}/events response 200<approval_requested>.details[].kind":

@@ -54,5 +54,13 @@
   {
     "route": "GET /v1/library",
     "capability": "library"
+  },
+  {
+    "route": "GET /v1/settings/daily-ideas",
+    "capability": "daily_idea_notifications"
+  },
+  {
+    "route": "PUT /v1/settings/daily-ideas",
+    "capability": "daily_idea_notifications"
   }
 ]

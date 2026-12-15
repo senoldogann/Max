@@ -94,6 +94,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "claude_model_choice",
                 "live_remote_input",
                 "scheduler_hold",
+                "daily_idea_notifications",
                 "card_media",
                 "data_export",
                 "run_resume",
