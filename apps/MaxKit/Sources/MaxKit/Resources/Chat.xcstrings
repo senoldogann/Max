@@ -1495,22 +1495,6 @@
         }
       }
     },
-    "Reply" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reply"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yanıt ver"
-          }
-        }
-      }
-    },
     "Reply in Mail" : {
       "localizations" : {
         "en" : {
