@@ -140,9 +140,9 @@ def test_an_idle_depth_cut_recovers_on_the_look_that_withdraws_refs() -> None:
     async def verify() -> None:
         service = DesktopService(_DepthCutDriver(), monotonic)
         try:
-            first = await service.look(None, "fixture")
+            first = await service.look(None, "fixture", str)
             ref = _ref(first, "Word count")
-            same = await service.look(None, "fixture")
+            same = await service.look(None, "fixture", str)
             assert "# no change" not in same
             assert _ref(same, "Word count") == ref
         finally:

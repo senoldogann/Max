@@ -18,15 +18,17 @@ from maxd.store import connect, db, migrations
 def test_migration_seeds_state_with_the_last_tidy_finish(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    shipped = migrations.MIGRATIONS
-    # Locate this migration by content, not position: renumbering or
-    # another migration landing before it must not shift the slice.
-    review_at = next(
-        index for index, entry in enumerate(shipped) if "CREATE TABLE memory_review_state" in entry
-    )
     with sqlite3.connect(":memory:") as connection:
         with monkeypatch.context() as earlier:
-            earlier.setattr(migrations, "MIGRATIONS", shipped[:review_at])
+            # Task 546's migration is keyed: a store from before it has
+            # every numbered migration and none of the keyed ones after it.
+            # Located by name, so another migration landing before it
+            # does not shift the slice.
+            earlier.setattr(
+                migrations,
+                "KEYED",
+                tuple(m for m in migrations.KEYED if "memory_review_state" not in m.id),
+            )
             db.migrate(connection)
         connection.execute(
             "INSERT INTO conversations (id, title, created_at, kind, title_kind)"
@@ -51,7 +53,7 @@ def test_migration_seeds_state_with_the_last_tidy_finish(
             )
         connection.commit()
         db.migrate(connection)
-        assert connection.execute("PRAGMA user_version").fetchone() == (len(shipped),)
+        assert connection.execute("PRAGMA user_version").fetchone() == (migrations.known_count(),)
         assert connection.execute(
             "SELECT id, last_finished_at, loose_fingerprint FROM memory_review_state"
         ).fetchall() == [(1, "t5", None)]
