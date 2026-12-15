@@ -243,6 +243,23 @@ _PROVIDERS = ("claude-subscription", "claude-api", "opencode-go")
 _RUN_STATES = ("queued", "running", "done", "error")
 _TEXT_KINDS = ("ideas_prompt", "ideas_ready", "memory_tidy_prompt")
 _EFFORTS = ("default", "low", "medium", "high")
+#: The approval card's title kinds; a refused step carries the same ones.
+_TITLE_KEYS = (
+    "browser_open_site",
+    "browser_read_site",
+    "browser_use_control",
+    "browser_submit_form",
+    "desktop_read_app",
+    "desktop_control_app",
+    "settings_change",
+    "memory_append",
+    "memory_edit",
+    "goal_read",
+    "goal_update",
+    "calendar_create_event",
+    "calendar_create_reminder",
+    "generic",
+)
 
 ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("activity", "[].kind", ("chat", "scheduled", "interrupted", "failed")),
@@ -275,24 +292,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "unshowable",
         ),
     ),
-    _slot(
-        "activity",
-        "[].refusal.title_key",
-        (
-            "browser_open_site",
-            "browser_read_site",
-            "browser_use_control",
-            "browser_submit_form",
-            "desktop_read_app",
-            "desktop_control_app",
-            "settings_change",
-            "memory_append",
-            "memory_edit",
-            "goal_read",
-            "goal_update",
-            "generic",
-        ),
-    ),
+    _slot("activity", "[].refusal.title_key", _TITLE_KEYS),
     _slot("approvals", "[].category", _CATEGORIES),
     _slot("approvals", "[].categories[]", _CATEGORIES),
     _slot("approvals", "[].status", ("pending", "allowed", "denied", "expired")),
@@ -312,26 +312,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "generic",
         ),
     ),
-    _slot(
-        "approvals",
-        "[].title_key",
-        (
-            "browser_open_site",
-            "browser_read_site",
-            "browser_use_control",
-            "browser_submit_form",
-            "desktop_read_app",
-            "desktop_control_app",
-            "settings_change",
-            "memory_append",
-            "memory_edit",
-            "goal_read",
-            "goal_update",
-            "calendar_create_event",
-            "calendar_create_reminder",
-            "generic",
-        ),
-    ),
+    _slot("approvals", "[].title_key", _TITLE_KEYS),
     _slot("approvals", "[].decided_credential_kind", ("bearer", "device_proof")),
     _slot("conversations", "[].origin", ("chat", "scheduled")),
     _slot("conversations", "[].title_kind", ("literal", "ideas", "memory_tidy")),
