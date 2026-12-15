@@ -213,11 +213,22 @@ class MemoryHistoryStore:
         return tuple(sorted(texts))
 
     def owner_messages(self, conversation_id: str) -> tuple[OwnerMessage, ...]:
-        """This chat's owner messages, oldest first, for evidence and quotes."""
+        """Owner-authored messages only, oldest first, for evidence and quotes.
+
+        Scheduled turns (including hooks) use the user role for provider
+        compatibility, not authorship. Older schedule prompts lacked a
+        kind and run link, but share the scheduled run's exact timestamp.
+        """
         with closing(self._connect()) as connection:
             rows = connection.execute(
-                "SELECT text, created_at FROM messages"
-                " WHERE conversation_id = ? AND role = 'user' ORDER BY created_at, id",
+                "SELECT m.text, m.created_at FROM messages m"
+                " JOIN conversations c ON c.id = m.conversation_id"
+                " WHERE m.conversation_id = ? AND m.role = 'user'"
+                " AND m.kind IS NULL AND m.origin IS NULL AND c.kind != 'engine'"
+                " AND NOT EXISTS (SELECT 1 FROM runs r"
+                "   WHERE r.conversation_id = m.conversation_id AND r.schedule_id IS NOT NULL"
+                "   AND (r.id = m.run_id OR (m.run_id IS NULL AND r.created_at = m.created_at)))"
+                " ORDER BY m.created_at, m.id",
                 (conversation_id,),
             ).fetchall()
         return tuple((text, _moment(created)) for text, created in rows)

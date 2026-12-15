@@ -29,6 +29,20 @@ extension ChatSession {
         isComposerFocusRequested = true
     }
 
+    /// The Mac keyboard shortcut: reply to the most recent message
+    /// that can be replied to, there being no message selection.
+    public func beginReplyToLatestMessage() {
+        guard let message = transcript.messages.last(where: { canReply(to: $0) })
+        else { return }
+        beginReply(to: message)
+    }
+
+    /// Whether the shortcut has a message to name, so it disables
+    /// itself instead of swallowing the key.
+    var canReplyToLatestMessage: Bool {
+        transcript.messages.contains { canReply(to: $0) }
+    }
+
     /// Sets the card the next message replies to and puts the keyboard in
     /// the composer. A second card replaces the first.
     public func replyToCard(_ card: RichCard, in list: CardList) {

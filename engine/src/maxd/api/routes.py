@@ -19,6 +19,7 @@ from maxd.api.approvals import register_approvals
 from maxd.api.attachments import register_attachments
 from maxd.api.auth import API_VERSION, require_api_version, require_device_token
 from maxd.api.browser_teach import TEACH_FEATURE, register_browser_teach
+from maxd.api.chrome_history import register_chrome_history
 from maxd.api.conversations import register_conversations
 from maxd.api.devices import register_proof_key, register_push_token
 from maxd.api.feed import register_feed
@@ -78,6 +79,8 @@ from maxd.store.skills import SkillStore
 #: ``library``: ``GET /v1/library`` lists the files the owner sent and
 #: Max wrote; the apps' Library tab asks only when this name is listed
 #: (task 572).
+#: ``chrome_history``: the Privacy screen's own consent tick and manual
+#: Chrome history import (task 678).
 #: ``feed_generate``: feed prompt card and Generate button (task 659).
 VERSION_FEATURES: tuple[str, ...] = (
     "message_edit",
@@ -100,6 +103,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     # MEMORY.md changes; the Recent changes list shows only when this
     # name is listed (task 545).
     "memory_changes",
+    "chrome_history",
     #: ``provider_models``: ``GET /v1/providers/{provider_id}/models`` lists the
     #: models and efforts the selected provider accepts (task 629).
     "provider_models",
@@ -327,6 +331,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     lambda w: register_proof_key(w.protected, w.parts.token_store),
     lambda w: register_reports(w.protected, w.settings),
     lambda w: register_privacy(w.protected, w.settings, w.parts),
+    lambda w: register_chrome_history(w.protected, w.settings),
     lambda w: register_attachments(w.protected, w.parts.attachments),
     lambda w: register_media(
         w.protected, MediaStore(w.settings.database_path, w.settings.media_dir)
