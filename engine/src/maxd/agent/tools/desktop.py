@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED
 from maxd.agent.run_context import RunContext
+from maxd.agent.taint import asks_when_tainted
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget, refused_result_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
@@ -168,7 +169,9 @@ class DesktopTools:
             try:
                 for target, step, decision in zip(targets, steps, decisions, strict=True):
                     applied += 1
-                    moved = await self._desktop.apply_checked(target, step, decision.live)
+                    moved = await self._desktop.apply_checked(
+                        target, step, decision.live, tainted=run.taint.is_set()
+                    )
                     completed += 1
                     if moved is not None:
                         focused = moved
@@ -219,6 +222,8 @@ class DesktopTools:
             steps = _Act.model_validate(arguments).steps
             if len(steps) > 1 and any(step.action in APP_STEPS for step in steps):
                 raise DesktopError("Open or focus an app on its own before using its references.")
+            if len(steps) > 1 and asks_when_tainted("desktop_act", run.taint.is_set()):
+                raise DesktopError(RISKY_BATCH)
             targets = await self._targets(run, steps)
             approvals = [
                 self._tool_target(target, step) for target, step in zip(targets, steps, strict=True)

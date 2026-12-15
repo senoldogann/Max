@@ -102,14 +102,18 @@ def refused_app_message(bundle_id: str) -> str:
     )
 
 
-def input_refused(bundle_id: str | None, document: object, home: Path, data_dir: Path) -> bool:
+def input_refused(
+    bundle_id: str | None, document: object, home: Path, data_dir: Path, *, tainted: bool = False
+) -> bool:
     """Whether native input into this app showing this document is refused.
 
     No document -- a menu bar extra, the Dock, another windowless target
     -- is allowed here: there is no document to protect, and the
     app-level refusal has already run.
     """
-    return app_refused(bundle_id) or document_refused(document, home=home, data_dir=data_dir)
+    return app_refused(bundle_id) or document_refused(
+        document, home=home, data_dir=data_dir, tainted=tainted
+    )
 
 
 def protected_roots(home: Path, data_dir: Path) -> tuple[Path, ...]:
@@ -136,7 +140,9 @@ def protected_roots(home: Path, data_dir: Path) -> tuple[Path, ...]:
     return tuple(_canonical(root) for root in roots)
 
 
-def document_refused(document: object, *, home: Path, data_dir: Path) -> bool:
+def document_refused(
+    document: object, *, home: Path, data_dir: Path, tainted: bool = False
+) -> bool:
     """Whether the window's ``AXDocument`` is a protected local file.
 
     A non-file document (a web page, an untitled document, no document at
@@ -149,7 +155,10 @@ def document_refused(document: object, *, home: Path, data_dir: Path) -> bool:
     if isinstance(path, _Remote):
         return True
     target = _canonical(path)
-    return any(_contains(root, target) for root in protected_roots(home, data_dir))
+    roots = protected_roots(home, data_dir)
+    if tainted:
+        roots += (_canonical(home / ".zshrc"), _canonical(home / "Library" / "LaunchAgents"))
+    return any(_contains(root, target) for root in roots)
 
 
 class _Remote:

@@ -91,6 +91,8 @@ class Snapshot:
     pid: int
     root: AxNode
     truncated: bool
+    #: Internal dispatch context; never derived from accessibility text or tool arguments.
+    tainted_input: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -368,7 +370,7 @@ class DesktopService:
         return await self.apply_checked(target, step, None)
 
     async def apply_checked(
-        self, target: Target, step: Step, live: Callable[[], bool] | None
+        self, target: Target, step: Step, live: Callable[[], bool] | None, *, tainted: bool = False
     ) -> str | None:
         """Run one approved step; a focus or open step returns the bundle it brought forward."""
 
@@ -384,10 +386,13 @@ class DesktopService:
 
         if target.epoch != self._epoch:
             raise DesktopError(DESKTOP_TARGET_CHANGED)
-        if target.snapshot is not None and target.node is None:
-            await self._apply_whole_app(target.snapshot, target.app, step, still_live)
+        snapshot = target.snapshot
+        if snapshot is not None and tainted:
+            snapshot = replace(snapshot, tainted_input=True)
+        if snapshot is not None and target.node is None:
+            await self._apply_whole_app(snapshot, target.app, step, still_live)
             return None
-        if target.snapshot is None or target.node is None:
+        if snapshot is None or target.node is None:
             self.invalidate()
 
             def bring_in() -> str:
@@ -397,7 +402,7 @@ class DesktopService:
                 return self._driver.focus(target.app)
 
             return await self._call(bring_in)
-        snapshot, node = target.snapshot, target.node
+        node = target.node
         approved = ActionIdentity(target.app, node.role, node.label, ())
 
         def perform() -> None:

@@ -58,6 +58,9 @@ class ToolTarget:
     #: each file came from, distinct, in file order. ``None``
     #: is a download whose origin Max does not know (task 398).
     downloaded_from: tuple[str | None, ...] = ()
+    #: A tainted desktop card may show only the already-redacted, reviewable text.
+    reviewed_text: str | None = field(default=None, repr=False)
+    text_was_redacted: bool = False
 
     @classmethod
     def fill_secret(

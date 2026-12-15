@@ -313,7 +313,7 @@ class MacDriver:
             raise DesktopError("This Mac control is no longer available. Look again.")
         element, expected = found
         root = app_element(ax, snapshot.pid)
-        approved = guard_control(ax, root, element, expected, live)
+        approved = guard_control(ax, root, element, expected, live, tainted=snapshot.tainted_input)
         identity = ActionIdentity(bundle, approved.role, label_of(approved), ())
 
         def perform() -> None:
@@ -321,18 +321,24 @@ class MacDriver:
             # an approval card answered in Max's window leaves Max in front.
             owner = self._live_front(frontmost)
             require_not_max(owner, current)
-            require_not_protected(ax, root, bundle, self._home, self._data_dir)
+            require_not_protected(
+                ax, root, bundle, self._home, self._data_dir, tainted=snapshot.tainted_input
+            )
             node = approved
             if bring_forward_needed(owner.bundle_id, bundle, MAX_BUNDLE_IDS):
                 self._bring_forward(apps, frontmost, owner, current)
-                node = guard_control(ax, root, element, expected, live)
+                node = guard_control(
+                    ax, root, element, expected, live, tainted=snapshot.tainted_input
+                )
                 front = self._live_front(frontmost)
                 if front.pid != snapshot.pid or (node.role, label_of(node)) != (
                     approved.role,
                     label_of(approved),
                 ):
                     raise DesktopError(DESKTOP_TARGET_CHANGED)
-                require_not_protected(ax, root, bundle, self._home, self._data_dir)
+                require_not_protected(
+                    ax, root, bundle, self._home, self._data_dir, tainted=snapshot.tainted_input
+                )
             if not live():
                 raise DesktopError(ACTION_STOPPED)
             if step.action == "click":
@@ -362,7 +368,9 @@ class MacDriver:
 
         def ready() -> None:
             guard_app_input(ax, root, live)
-            require_not_protected(ax, root, bundle, self._home, self._data_dir)
+            require_not_protected(
+                ax, root, bundle, self._home, self._data_dir, tainted=snapshot.tainted_input
+            )
             if not live():
                 raise DesktopError(ACTION_STOPPED)
 

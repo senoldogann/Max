@@ -18,6 +18,7 @@ from time import perf_counter
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.taint import asks_when_tainted
+from maxd.agent.tools.desktop_card import desktop_card_target
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.gate_categories import (
     always_asks,
@@ -68,6 +69,17 @@ _STEP_REASONS: dict[GateReason, ToolStepReason] = {
 }
 
 _ENDED = "This run has ended. The action was not taken."
+
+
+def _action_categories(
+    tool: str, target: ToolTarget, tainted: bool
+) -> tuple[tuple[CategoryId, ...], CategoryId | None, bool]:
+    categories, primary = applicable_categories(tool, target, tainted)
+    forced = always_asks(tool, target) or asks_when_tainted(tool, tainted)
+    if primary is None and forced:
+        # A forced-Ask tool with no category still reaches the card under Memory.
+        return ("memory",), "memory", forced
+    return categories, primary, forced
 
 
 class ApprovalGate:
@@ -178,9 +190,7 @@ class ApprovalGate:
 
     async def _decide(self, run: RunContext, tool: str, target: ToolTarget) -> GateOutcome:
         tainted = run.taint.is_set()
-        categories: tuple[CategoryId, ...]
-        primary: CategoryId | None
-        categories, primary = applicable_categories(tool, target, tainted)
+        categories, primary, forced = _action_categories(tool, target, tainted)
         mode = run.approval_mode
 
         def refused(text: str, reason: RefusalReason, line: GateReason) -> GateOutcome:
@@ -191,15 +201,16 @@ class ApprovalGate:
             return GateOutcome(GateDecision(False, _ENDED), reason="ended")
         if (denied := hard_deny_text(tool, target)) is not None:
             return refused(denied, "hard_denied", "hard_deny")
-        forced = always_asks(tool, target) or asks_when_tainted(tool, tainted)
-        if primary is None and forced:
-            # A tainted-ask tool with no category of its own still asks
-            # (task 319 round 2): it carries Memory for that check, like
-            # the goal and schedule writes, so it can never skip the card.
-            memory: CategoryId = "memory"
-            categories, primary = (memory,), memory
         live, live_refusal = live_check(
-            self.tokens, self._snapshot, run, tool, categories, primary, target, mode
+            self.tokens,
+            self._snapshot,
+            run,
+            tool,
+            categories,
+            primary,
+            target,
+            mode,
+            tainted_at_check=tainted,
         )
         allowed = GateOutcome(GateDecision(True, live=live, live_refusal=live_refusal))
         if primary is None:
@@ -226,7 +237,14 @@ class ApprovalGate:
             if not self.tokens.is_live(run) or not state.running:
                 return GateOutcome(GateDecision(False, _ENDED), reason="ended")
             return allowed
-        return await self._ask(run, tool, target, categories, primary, live, live_refusal)
+        shown = desktop_card_target(run, tool, target, tainted)
+        if shown is None:
+            return refused(
+                "The full text does not fit the approval card. Ask the owner to type it by hand.",
+                "unshowable",
+                "hard_deny",
+            )
+        return await self._ask(run, tool, shown, categories, primary, live, live_refusal)
 
     async def _ask(
         self,

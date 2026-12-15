@@ -24,6 +24,10 @@ from maxd.desktop.windows import DIALOG_SUBROLE, SHEET_ROLE, dialog_windows
 _UNSAFE_SUBROLES = frozenset({"AXSystemDialog", "AXFloatingWindow"})
 SYSTEM_DIALOG_REFUSAL = "Handle the Mac dialog yourself before continuing."
 SHEET_OPEN = "A dialog is open in this Mac app. Look again and answer it first."
+TAINTED_DIALOG_REFUSAL = (
+    "Max cannot verify the destination of this Mac dialog after reading outside content. "
+    "Please finish this dialog yourself before continuing."
+)
 _ANCESTOR_LIMIT = 25
 _FOCUS_POLLS = 5
 _FOCUS_POLL_S = 0.02
@@ -116,11 +120,19 @@ def guard_app_input(ax: AX, root: object, live: Callable[[], bool]) -> None:
 
 
 def guard_control(
-    ax: AX, root: object, element: object, expected: AxNode, live: Callable[[], bool]
+    ax: AX,
+    root: object,
+    element: object,
+    expected: AxNode,
+    live: Callable[[], bool],
+    *,
+    tainted: bool = False,
 ) -> AxNode:
     """Read the live target, including an app-owned sheet or dialog, before input."""
     window = _input_window(ax, root, live)
     chain, in_modal = _ancestors(ax, element)
+    if in_modal and tainted:
+        raise DesktopError(TAINTED_DIALOG_REFUSAL)
     top = chain[-1] if chain else None
     if top is None or (
         window not in chain and (not in_modal or top not in dialog_windows(ax, root, window))
@@ -147,9 +159,11 @@ def require_not_max(front: AppInfo | None, target: AppInfo) -> None:
         raise DesktopRefusal(SELF_CONTROL_DENIED, hard_denied(target.bundle_id or ""))
 
 
-def require_not_protected(ax: AX, root: object, bundle: str, home: Path, data_dir: Path) -> None:
+def require_not_protected(
+    ax: AX, root: object, bundle: str, home: Path, data_dir: Path, *, tainted: bool = False
+) -> None:
     """A document swapped in after approval still cannot receive protected input."""
     window = attribute(ax, root, "AXFocusedWindow")
     document = attribute(ax, window, "AXDocument") if window is not None else None
-    if input_refused(bundle, document, home, data_dir):
+    if input_refused(bundle, document, home, data_dir, tainted=tainted):
         raise DesktopRefusal(PROTECTED_INPUT_DENIED, hard_denied(bundle))
