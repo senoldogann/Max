@@ -172,7 +172,7 @@ public final class SchedulesSession {
                     revision: nil,
                     reason: String(
                         localized: LocalizedStringResource(
-                            "Create this schedule to run risky actions without asking",
+                            "Create this schedule to run risky actions without asking", table: "Schedules",
                             bundle: .module
                         )
                     ),
@@ -236,7 +236,7 @@ public final class SchedulesSession {
                     revision: nil,
                     reason: String(
                         localized: LocalizedStringResource(
-                            "Allow this schedule to run risky actions without asking",
+                            "Allow this schedule to run risky actions without asking", table: "Schedules",
                             bundle: .module
                         )
                     ),
@@ -283,7 +283,7 @@ public final class SchedulesSession {
                     revision: nil,
                     reason: String(
                         localized: LocalizedStringResource(
-                            "Save this schedule to run risky actions without asking",
+                            "Save this schedule to run risky actions without asking", table: "Schedules",
                             bundle: .module
                         )
                     ),
@@ -302,7 +302,7 @@ public final class SchedulesSession {
                     revision: nil,
                     reason: String(
                         localized: LocalizedStringResource(
-                            "Allow this schedule to run risky actions without asking",
+                            "Allow this schedule to run risky actions without asking", table: "Schedules",
                             bundle: .module
                         )
                     ),

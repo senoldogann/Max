@@ -44,7 +44,7 @@ public struct LiveViewerSheet: View {
     public var body: some View {
         VStack(spacing: 12) {
             HStack {
-                MaxTheme.text(localized("Live view"), style: .sheetTitle)
+                MaxTheme.text(localized("Live view", table: "Live"), style: .sheetTitle)
                 Spacer()
                 if showsCloseButton {
                     Button {
@@ -58,7 +58,7 @@ public struct LiveViewerSheet: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(Text(localized("Close live view")))
+                    .accessibilityLabel(Text(localized("Close live view", table: "Live")))
                     .accessibilityIdentifier("live-viewer-close")
                 }
             }
