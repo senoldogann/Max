@@ -86,7 +86,7 @@ def _web_fetch(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresen
     only the host and the query is on the card. Untainted, under a Web
     browsing Ask, it reads as reading the site, address rows and all.
     """
-    host = punycode_host(target.url)
+    host = display_host(target.url)
     key: ApprovalTitleKey = "web_fetch_send" if category == "send" else "browser_read_site"
     return ApprovalPresentation(
         key,
