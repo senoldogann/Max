@@ -32,6 +32,7 @@ def _setup(
 ) -> tuple[MemoryFiles, MemoryHistoryStore, MemoryWriter]:
     templates = tmp_path / "defaults"
     templates.mkdir(exist_ok=True)
+    (templates / "IDENTITY.md").write_text("- **Name:** Max\n", encoding="utf-8")
     (templates / "SOUL.md").write_text("soul\n", encoding="utf-8")
     (templates / "MEMORY.md").write_text(MEMORY, encoding="utf-8")
     files = MemoryFiles(tmp_path / "data", templates)
@@ -324,6 +325,7 @@ def test_normalizing_a_tail_less_line_backs_up(tmp_path: Path) -> None:
     memory = "# Memory\n\n## Preferences\n\n- Likes tea.\n"
     templates = tmp_path / "defaults"
     templates.mkdir(exist_ok=True)
+    (templates / "IDENTITY.md").write_text("- **Name:** Max\n", encoding="utf-8")
     (templates / "SOUL.md").write_text("soul\n", encoding="utf-8")
     (templates / "MEMORY.md").write_text(memory, encoding="utf-8")
     files = MemoryFiles(tmp_path / "data", templates)
