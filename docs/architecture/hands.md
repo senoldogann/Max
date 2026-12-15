@@ -49,16 +49,26 @@ A conversation is **tainted** once untrusted text has entered it.
     memory writes);
   - the shell's sandbox profile switches to `(deny network*)`, which also closes DNS exfiltration;
   - memory, goal and schedule writes ask, on a card showing the full text that will be stored.
-  - every step in the `system_settings` category asks, even in full_auto or under an explicit Allow. The
-    classifier puts there the desktop steps it recognizes as running code (a submit key such as Return in a
-    terminal, Cmd+R or a Run menu item in a script editor), opening a local page and changing a setting, so
-    those steps cannot type a command into Terminal and write Max's database or memory files around the
-    cards above (fix-312-r4 review). **Not closed:** desktop routes the classifier does not recognize still
-    run code, send or delete with no card in a tainted chat, Ask Risky included: Ctrl+J, Ctrl+M or Ctrl+O
-    in a terminal, an invisible character inside a menu path, a risky menu command's keyboard shortcut
-    (Mail's Cmd+Shift+D, Finder's Cmd+Delete), the built-in terminal of an editor such as VS Code, and a
-    Save panel overwriting a protected file (recheck-312-r4 findings 1 to 5). They predate taint and are a
-    follow-up task.
+  - steps classified as `system_settings` ask after taint, including accessing a known
+    local network destination. A permission Block still refuses instead of asking.
+  - every generic Mac input step asks before dispatch in every mode, even when the target's
+    visible label cannot describe its effect; desktop observation still follows its normal policy.
+    This covers app and menu actions, shortcuts, editing controls, and activity in a different
+    app through the desktop, without guessing from keys, labels or app names. A decision made before
+    taint cannot dispatch after taint. Existing explicit Blocks still refuse.
+  - Mac approval cards remove invisible characters from display labels, show reviewable typed text
+    with known secrets redacted, and require opening the card rather than allowing from a push
+    summary. Overlong text is left to the owner. The native driver refuses protected startup
+    documents and leaves app dialogs without a verified destination to the owner; it never
+    treats a label as a path. Unrecognized custom surfaces still require a card; they do not
+    imply that Max knows what an arbitrary control will do.
+    Browser-owned interactions are still classified from the resolved control and the applicable
+    policy. An approved site or page does not make every application-defined control observable;
+    Max cannot infer all shortcut or custom application effects from a label. Use browser control
+    restrictions or finish sensitive actions yourself. Card redaction recognizes known secrets,
+    not arbitrary sensitive text the model has never registered.
+  - removing a browser extension asks in a tainted conversation and names the exact extension
+    identifier. Untainted extension removal follows its existing policy.
   - uploading a file the run did not download itself always asks, even in full_auto: the upload
     happens after the run read a web page, so the instruction may have come from the page, and a
     file that leaves the Mac cannot be taken back (task 327).
@@ -334,7 +344,8 @@ data and masked against known secrets.
 
 **Sandbox profile.** Its builder is pure. It denies:
 - the Max data dir (by realpath), `/Applications/Max.app`, `~/Library/LaunchAgents` and `~/Library/Keychains`;
-- the private key files in `~/.ssh`, its subdirectories and through symlinks (the agent socket stays open), plus `~/.aws`, `~/.netrc`, `~/.npmrc`, `~/.config/gh`, `~/.gnupg`, `~/.docker`, `~/.kube`, `~/.git-credentials`, `~/.config/op`, `~/.config/gcloud`, `~/.pypirc` and `~/.cargo/credentials.toml` (and the older `~/.cargo/credentials`, task 589), plus `~/.codex/auth.json`, `~/.vault-token`, `~/.pgpass`, `~/.config/github-copilot`, `~/.terraform.d/credentials.tfrc.json`, `~/.azure`, `~/.gem/credentials`, `~/.config/hub`, `~/.yarnrc.yml` and `~/.m2/settings.xml` (review-531-r1); sealed paths resolve symlinks before the check. `docker` and `kubectl` therefore cannot read their configs from the shell. The sealed list is best-effort: shell histories and per-project `.env` files cannot be sealed outright;
+- the private key files in `~/.ssh`, its subdirectories and through symlinks (the agent socket stays open), plus `~/.aws`, `~/.netrc`, `~/.npmrc`, `~/.config/gh`, `~/.gnupg`, `~/.docker`, `~/.kube`, `~/.git-credentials`, `~/.config/op`, `~/.config/gcloud`, `~/.pypirc` and `~/.cargo/credentials.toml` (and the older `~/.cargo/credentials`, task 589), plus `~/.codex/auth.json`, `~/.vault-token`, `~/.pgpass`, `~/.config/github-copilot`, `~/.terraform.d/credentials.tfrc.json`, `~/.azure`, `~/.gem/credentials`, `~/.config/hub`, `~/.yarnrc.yml` and `~/.m2/settings.xml` (review-531-r1); sealed paths resolve symlinks before the check. Configstore, OpenCode auth, rclone, s3cmd and Wrangler are
+  likewise sealed, including `~/Library/Preferences/.wrangler`. `docker` and `kubectl` therefore cannot read their configs from the shell. The sealed list is best-effort: shell histories and per-project `.env` files cannot be sealed outright;
 - browser profiles and the Mail and Messages stores;
 - Launch Services at the mach level (`launchservicesd`, `lsd.mapdb`), the pasteboard and launchd jobs;
 - exec of `/usr/bin/security`.
@@ -346,11 +357,16 @@ data and masked against known secrets.
   command whose extra positional writes (`uniq`, `xxd`, `base64`) is safe with at most one, and `uniq`/`xxd` stop
   reading options at their first positional, so every later word — a dash word included — is the output file
   (`uniq in -x.zsh` writes `-x.zsh`, `xxd in -c` writes `-c`); `xxd` is read by each word's first letter as it
-  parses them (`xxd -ps in out` writes `out`); and `mdls -plist`/`-p` writes a file, so any `mdls -p…` word asks
-  (task 589, review-531-r1). `awk`, `less`, `more`
+  parses them (`xxd -ps in out` writes `out`); and Spotlight's `mdls -plist` output option asks, including the
+  long option and its prefixes before an optional `=FILE` (confirmed to write on macOS 26, task 630).
+  `awk`, `less`, `more`
   and `printenv` are not on the list. The approval card shows the command exactly as written, newlines and tabs
   as visible markers, scrollable and never truncated, and the audit row stores it whole.
 - Everything else is `run_commands`. A line carries the union of its segments' kinds, so `rm x; python3 evil.py` is `delete` and `run_commands` at once: one kind's Allow cannot wave another through, and a Block on any kind in the union blocks the line.
+- The classifier keeps both raw and comment-stripped interpretations and retains labels from both ways of
+  splitting adjacent group operators. Known zsh evaluation flags and executable glob qualifier forms need
+  Delete and Send review in addition to command review. Unknown compound syntax still asks, but this
+  classifier does not fully evaluate shell grammar (task 630).
 - Delete patterns map to `delete` (destructive writes included: `truncate`, `sed -i`, `git reset --hard`, a redirect into a file), and network senders map to `send`.
 - `osascript` always asks. `sudo` is refused by a raw word sweep over the whole line, so quoting cannot hide it and a line merely mentioning it is refused too; the owner runs it. An embedded line (`sh -c`, `env -S`, `script -c`, `eval`, `find -exec`, a git `!` alias with its trailing arguments, and every `$(...)` or backtick substitution, double-quoted ones included) is classified as a full line and unioned in; `safe` is whole-line only, so an aliased or nested `ls` still asks.
 

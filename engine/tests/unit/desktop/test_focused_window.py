@@ -24,6 +24,7 @@ class EditorAX:
         self.app = object()
         self.focused_window: object | None = None
         self.window_subrole = "AXStandardWindow"
+        self.document: str | None = None
         self.control_role = "AXTextArea"
         self.clicks: list[int] = []
         self.keys: list[int] = []
@@ -52,6 +53,7 @@ class EditorAX:
             return 0, {
                 "AXRole": "AXWindow",
                 "AXSubrole": self.window_subrole,
+                "AXDocument": self.document,
             }.get(name)
         if element is self.editor:
             return 0, {
@@ -86,6 +88,7 @@ def _act(
     *,
     before_input: Callable[[], None] | None = None,
     step: Step | None = None,
+    tainted: bool = False,
 ) -> None:
     async def run() -> None:
         service = DesktopService(driver, monotonic)
@@ -95,7 +98,9 @@ def _act(
             if before_input is not None:
                 before_input()
             action = step or Step(action="type", ref="a1", text="Hello")
-            await service.apply_checked(service.resolve(action, None), action, live)
+            await service.apply_checked(
+                service.resolve(action, None), action, live, tainted=tainted
+            )
         finally:
             await service.close()
 
@@ -259,4 +264,48 @@ def test_focus_is_rechecked_if_bringing_the_target_forward_clears_the_window(
     _act(driver)
 
     assert len(sleeps) == 1
+    assert ax.keys == [7]
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        ".zshrc",
+        ".zprofile",
+        ".bash_profile",
+        ".bashrc",
+        ".profile",
+        "Library/LaunchAgents/fixture.plist",
+    ],
+)
+def test_tainted_desktop_guard_refuses_a_protected_startup_document(
+    desktop: tuple[EditorAX, MacDriver],
+    tmp_path: Path,
+    relative: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Task 635: named scratch document metadata must not be used for native input after taint."""
+    ax, driver = desktop
+    monkeypatch.setattr(driver, "_home", tmp_path)
+    monkeypatch.setattr(driver, "_data_dir", tmp_path / "engine-data")
+    ax.document = (tmp_path / relative).as_uri()
+    ax.focused_window = ax.window
+    with pytest.raises(DesktopError, match="protected file"):
+        _act(driver, tainted=True)
+    assert ax.keys == []
+    _act(driver)
+    assert ax.keys == [7]
+
+
+def test_tainted_desktop_guard_leaves_unverified_dialog_to_owner(
+    desktop: tuple[EditorAX, MacDriver],
+) -> None:
+    """Task 635: fake editor has a dialog but no trusted destination."""
+    ax, driver = desktop
+    ax.focused_window = ax.window
+    ax.window_subrole = "AXDialog"
+    with pytest.raises(DesktopError, match="finish this dialog"):
+        _act(driver, tainted=True)
+    assert ax.keys == []
+    _act(driver)
     assert ax.keys == [7]

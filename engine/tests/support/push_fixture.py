@@ -182,9 +182,27 @@ async def wait_sends(sender: RecordingSender, count: int) -> None:
             await asyncio.sleep(0.01)
 
 
+async def _let_callbacks_run() -> None:
+    """Yield one loop turn so already queued task done callbacks run."""
+    ready: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+    asyncio.get_running_loop().call_soon(ready.set_result, None)
+    await ready
+
+
 async def settle(fixture: PushFixture) -> None:
-    """Wait for the run tasks, which push after the run is stored, then their pushes."""
-    await drain(set(fixture.launcher.tasks))
+    """Wait for the run tasks and their launcher callbacks, then their pushes.
+
+    A finished task stays in ``launcher.tasks`` until its done callback runs;
+    that callback frees the schedule slot in ``ScheduledQueue``. Waiting only
+    for ``task.done()`` returned before the callback, so the next slot of the
+    same schedule was queued as if the old run were still in flight (task 700,
+    found under parallel load). Let queued callbacks run on each pass and keep
+    waiting until the launcher drops every task.
+    """
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        while tasks := set(fixture.launcher.tasks):
+            await drain(tasks)
+            await _let_callbacks_run()
     await fixture.notifier.wait_idle()
 
 
@@ -212,11 +230,32 @@ def queue(fixture: PushFixture) -> str:
     return last_run_id(fixture.settings)
 
 
+def run_count(settings: Settings) -> int:
+    with connect(settings.database_path) as db:
+        row = db.execute("SELECT COUNT(*) FROM runs").fetchone()
+    return cast(int, row[0])
+
+
+async def wait_run_count(settings: Settings, count: int) -> None:
+    """Wait until the runs table holds ``count`` rows."""
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        while run_count(settings) < count:
+            await asyncio.sleep(0.01)
+
+
 async def launch_slot(fixture: PushFixture, schedule_id: str, slot: datetime) -> Run:
-    """Fire one slot of an existing schedule and wait for its run to end."""
+    """Fire one slot of an existing schedule and wait for its run to end.
+
+    A slot due while the schedule's previous run is still being torn down
+    waits in the scheduled queue, so its run row can appear a moment after
+    the offer. Waiting for the row first keeps ``last_run_id`` from naming
+    the previous run, which is already finished and would end the wait early.
+    """
     schedule = fixture.schedules.get(schedule_id)
     assert schedule is not None
+    before = run_count(fixture.settings)
     fixture.launcher.scheduled(DueSlot(schedule, slot))
+    await wait_run_count(fixture.settings, before + 1)
     run = await wait_finished(fixture.settings, last_run_id(fixture.settings))
     await settle(fixture)
     return run

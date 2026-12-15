@@ -41,6 +41,11 @@ def test_a_web_search_reads_as_searching_the_web() -> None:
     assert action_kinds(["web_search", "browser_navigate"]) == ("browsed_web",)
 
 
+def test_tool_help_does_not_claim_max_used_an_app_or_browsed() -> None:
+    assert action_kinds(["find_help", "desktop_look"]) == ("used_mac",)
+    assert action_kinds(["find_help"]) == ("replied",)
+
+
 def test_a_tool_without_a_kind_raises() -> None:
     assert unmapped_tools({"browser_navigate", "teleport"}) == {"teleport"}
     with pytest.raises(KeyError):
