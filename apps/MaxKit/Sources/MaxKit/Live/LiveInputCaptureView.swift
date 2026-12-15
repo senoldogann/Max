@@ -48,7 +48,7 @@ private final class LiveInputCaptureNSView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         setAccessibilityElement(true)
-        setAccessibilityLabel(String(localized: localized("Live page input")))
+        setAccessibilityLabel(String(localized: localized("Live page input", table: "Live")))
         setAccessibilityIdentifier("live-input-capture")
         // Taking control means typing into the page: start focused.
         window?.makeFirstResponder(self)
@@ -179,7 +179,7 @@ private final class LiveInputCaptureUIView: UIView {
         isMultipleTouchEnabled = true
         isAccessibilityElement = true
         accessibilityIdentifier = "live-input-capture"
-        accessibilityLabel = String(localized: localized("Live page input"))
+        accessibilityLabel = String(localized: localized("Live page input", table: "Live"))
         accessibilityTraits = .allowsDirectInteraction
     }
 

@@ -39,7 +39,7 @@ public func scheduleRepeatLabel(_ choice: ScheduleRepeat, locale: Locale) -> Str
     case .once: key = "Once"
     case .custom: key = "Custom"
     }
-    return String(localized: LocalizedStringResource(key, locale: locale, bundle: .module))
+    return String(localized: LocalizedStringResource(key, table: "Schedules", locale: locale, bundle: .module))
 }
 
 /// A repeating schedule in the editor's words: a repeat choice, a time of
@@ -140,12 +140,12 @@ public func scheduleRecurrenceText(_ recurrence: ScheduleRecurrence, calendar: C
     case .monthly:
         let day = recurrence.dayOfMonth
         return String(
-            localized: LocalizedStringResource("Monthly on day \(day) at \(time)", locale: locale, bundle: .module)
+            localized: LocalizedStringResource("Monthly on day \(day) at \(time)", table: "Schedules", locale: locale, bundle: .module)
         )
     case .once, .custom:
         return scheduleRepeatLabel(recurrence.repeats, locale: locale)
     }
-    return String(localized: LocalizedStringResource("\(days) at \(time)", locale: locale, bundle: .module))
+    return String(localized: LocalizedStringResource("\(days) at \(time)", table: "Schedules", locale: locale, bundle: .module))
 }
 
 /// "Weekends", "Mondays", or the short names joined as a list.
@@ -189,7 +189,7 @@ private func plainNumber(_ field: String, in range: ClosedRange<Int>) -> Int? {
 }
 
 func scheduleWord(_ key: String.LocalizationValue, locale: Locale) -> String {
-    String(localized: LocalizedStringResource(key, locale: locale, bundle: .module))
+    String(localized: LocalizedStringResource(key, table: "Schedules", locale: locale, bundle: .module))
 }
 
 extension Character {

@@ -49,7 +49,7 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
         isMultipleTouchEnabled = true
         isAccessibilityElement = true
         accessibilityIdentifier = "live-trackpad"
-        accessibilityLabel = String(localized: localized("Trackpad"))
+        accessibilityLabel = String(localized: localized("Trackpad", table: "Live"))
         accessibilityTraits = .allowsDirectInteraction
         setupGestures()
         setupCursor()

@@ -52,6 +52,8 @@ EXPECTED_EVENT_REFS = {
     "StepRefusedEvent",
     "SecretRequestedEvent",
     "SecretResolvedEvent",
+    "HelpRequestedEvent",
+    "HelpResolvedEvent",
 }
 
 

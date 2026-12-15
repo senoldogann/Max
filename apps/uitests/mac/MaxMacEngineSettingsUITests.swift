@@ -1,7 +1,7 @@
 import Foundation
 import XCTest
 
-/// The Mac's iPhone access states, driven through the real Settings window
+/// The Mac's iPhone access states, driven through the real settings card
 /// against a local maxd (task 590): the pairing sheet's setup text, then the
 /// Settings → Engine fields and their draft states.
 ///
@@ -93,7 +93,7 @@ final class MaxMacEngineSettingsUITests: XCTestCase {
 
     // MARK: - Navigation
 
-    /// Opens the Settings window from the icon at the foot of the rail.
+    /// Opens the settings card from the icon at the foot of the rail.
     @MainActor
     private func openSettings(in app: XCUIApplication) throws {
         try E2EHarness.openSettings(in: app)

@@ -14,13 +14,13 @@ struct ScheduleTimingCard: View {
 
     var body: some View {
         ScheduleFormCard {
-            ScheduleFormRow(label: localized("Repeat")) {
+            ScheduleFormRow(label: localized("Repeat", table: "Schedules")) {
                 Picker(selection: $draft.repeats) {
                     ForEach(repeatChoices) { choice in
                         Text(verbatim: scheduleRepeatLabel(choice, locale: .current)).tag(choice)
                     }
                 } label: {
-                    Text(localized("Repeat"))
+                    Text(localized("Repeat", table: "Schedules"))
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
@@ -72,24 +72,24 @@ struct ScheduleTimingCard: View {
     }
 
     private var timeRow: some View {
-        ScheduleFormRow(label: localized("Time")) {
+        ScheduleFormRow(label: localized("Time", table: "Schedules")) {
             DatePicker(selection: time, displayedComponents: .hourAndMinute) {
-                Text(localized("Time"))
+                Text(localized("Time", table: "Schedules"))
             }
             .labelsHidden()
         }
     }
 
     private var dayOfMonthRow: some View {
-        ScheduleFormRow(label: localized("Day of the month")) {
+        ScheduleFormRow(label: localized("Day of the month", table: "Schedules")) {
             Picker(selection: $draft.dayOfMonth) {
                 // Up to the 28th, so it runs every month; a later day made
                 // elsewhere stays on offer.
                 ForEach(1...max(28, draft.dayOfMonth), id: \.self) { day in
-                    Text(localized("Day \(day)")).tag(day)
+                    Text(localized("Day \(day)", table: "Schedules")).tag(day)
                 }
             } label: {
-                Text(localized("Day of the month"))
+                Text(localized("Day of the month", table: "Schedules"))
             }
             .pickerStyle(.menu)
             .labelsHidden()
@@ -97,9 +97,9 @@ struct ScheduleTimingCard: View {
     }
 
     private var onceRow: some View {
-        ScheduleFormRow(label: localized("Date")) {
+        ScheduleFormRow(label: localized("Date", table: "Schedules")) {
             DatePicker(selection: $draft.runAt, in: Date.now..., displayedComponents: [.date, .hourAndMinute]) {
-                Text(localized("Date"))
+                Text(localized("Date", table: "Schedules"))
             }
             .labelsHidden()
         }
@@ -108,7 +108,7 @@ struct ScheduleTimingCard: View {
     private var customRow: some View {
         VStack(alignment: .leading, spacing: 4) {
             MaxTheme.verbatim(cronSubtitle(draft.customCron, locale: .current), style: .body)
-            MaxTheme.text(localized("Set up elsewhere. Pick another repeat to replace it."), style: .caption)
+            MaxTheme.text(localized("Set up elsewhere. Pick another repeat to replace it.", table: "Schedules"), style: .caption)
         }
         .frame(maxWidth: .infinity, minHeight: ScheduleFormMetrics.rowHeight, alignment: .leading)
         .padding(.vertical, 8)

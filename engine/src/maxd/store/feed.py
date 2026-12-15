@@ -1,4 +1,5 @@
-"""Feed projection over schedules, their runs and the actual run events.
+"""Feed projection over finished scheduled and feed-generate runs, plus
+the stored feed prompt (task 659) in one ``feed_state`` row.
 
 A row's title is the run's own stored user message, matched by
 ``messages.run_id``: in a home chat (task 566) owner messages sit
@@ -12,6 +13,7 @@ the schedule's live prompt as its title.
 
 from contextlib import closing
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, cast
 
@@ -46,12 +48,12 @@ WITH recent AS (
     FROM runs r
     LEFT JOIN schedules s ON s.id = r.schedule_id
     LEFT JOIN conversations c ON c.id = r.conversation_id
-    WHERE r.schedule_id IS NOT NULL AND r.finished_at IS NOT NULL
+    WHERE (r.schedule_id IS NOT NULL OR r.feed = 1) AND r.finished_at IS NOT NULL
         AND r.status IN ('done', 'error')
     ORDER BY r.finished_at DESC, r.id DESC
     LIMIT ?
 )
-SELECT r.id, r.schedule_id, r.conversation_id, r.finished_at, r.status,
+SELECT r.id, COALESCE(r.schedule_id, ''), r.conversation_id, r.finished_at, r.status,
        r.first_text, r.schedule_prompt,
        e.type, json_extract(e.data, '$.text'), json_extract(e.data, '$.code'),
        json_extract(e.data, '$.message'), json_extract(e.data, '$.starts_turn'),
@@ -175,3 +177,41 @@ def list_feed(database_path: Path, limit: int) -> list[FeedItem]:
                 result.error_code = code
                 result.resets_at = resets_at
     return [result.finish() for result in results.values()]
+
+
+@dataclass(frozen=True, slots=True)
+class FeedPrompt:
+    prompt: str | None
+    updated_at: str | None
+
+
+def read_feed_prompt(database_path: Path) -> FeedPrompt:
+    """The stored prompt; no row yet reads as no prompt."""
+    with closing(connect(database_path)) as db:
+        row = db.execute("SELECT prompt, updated_at FROM feed_state WHERE id = 1").fetchone()
+    return FeedPrompt(None, None) if row is None else FeedPrompt(str(row[0]), str(row[1]))
+
+
+def write_feed_prompt(database_path: Path, prompt: str | None) -> FeedPrompt:
+    """Store ``prompt`` stamped at the write, or clear it when ``None``."""
+    with closing(connect(database_path)) as db, db:
+        if prompt is None:
+            db.execute("DELETE FROM feed_state WHERE id = 1")
+            return FeedPrompt(None, None)
+        stamp = datetime.now(UTC).isoformat()
+        db.execute(
+            "INSERT INTO feed_state(id, prompt, updated_at) VALUES (1, ?, ?)"
+            " ON CONFLICT(id) DO UPDATE SET prompt = excluded.prompt,"
+            " updated_at = excluded.updated_at",
+            (prompt, stamp),
+        )
+    return FeedPrompt(prompt, stamp)
+
+
+def active_feed_run(database_path: Path) -> str | None:
+    with closing(connect(database_path)) as db:
+        row = db.execute(
+            "SELECT id FROM runs WHERE feed = 1 AND status IN ('queued', 'running')"
+            " ORDER BY created_at, id LIMIT 1"
+        ).fetchone()
+    return str(row[0]) if row is not None else None

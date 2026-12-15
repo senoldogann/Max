@@ -56,7 +56,7 @@ extension ChatCacheError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .versionMismatch(let found):
-            return String(localized: "Chat cache version \(found) is not supported.", bundle: .module)
+            return String(localized: "Chat cache version \(found) is not supported.", table: "Chat", bundle: .module)
         }
     }
 }
@@ -105,6 +105,7 @@ public func messageOut(from message: ChatMessage, conversationID: String) -> Mes
     cached.runID = message.runID
     cached.runState = message.runState
     cached.kind = message.messageKind
+    cached.attachments = message.attachments.map(\.out)
     return cached
 }
 
