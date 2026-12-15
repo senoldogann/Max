@@ -42,6 +42,8 @@ from maxd.desktop.service import DesktopService
 from maxd.diagnostics.current import set_sink, utc_now
 from maxd.diagnostics.download_files import remove_abandoned_bundles
 from maxd.diagnostics.sink import DiagnosticsSink
+from maxd.files.bundle import running_bundle
+from maxd.files.refused import ProtectedPaths
 from maxd.health_report import print_health_report
 from maxd.json_logging import configure_logging
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -86,6 +88,24 @@ def _claude_executable() -> Path:
             + (f" (MAX_CLAUDE_PATH={configured})" if configured else "")
         )
     return Path(found)
+
+
+def protected_paths(claude: Path) -> ProtectedPaths:
+    """What the file tools refuse besides the home list: the CLI that runs every
+    turn, its config dir when ``CLAUDE_CONFIG_DIR`` moves it, this interpreter and
+    its base Python, maxd's own code and the Max.app that started it."""
+    config_dir = os.environ.get("CLAUDE_CONFIG_DIR", "").strip()
+    return ProtectedPaths(
+        provider_cli=claude,
+        provider_config=Path(config_dir) if config_dir else None,
+        interpreter=(
+            Path(sys.prefix),
+            Path(sys.base_prefix),
+            Path(os.path.realpath(sys.executable)).parent,
+        ),
+        engine=Path(__file__).resolve().parent,
+        app_bundle=running_bundle(),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,6 +198,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             replay_trail=trail,
             secret_broker=secret_broker,
             shell_tools=shell_tools,
+            protected=protected_paths(claude),
         )
         scheduled_actions = ScheduledActions(
             ReplayRunner(browser, registry),

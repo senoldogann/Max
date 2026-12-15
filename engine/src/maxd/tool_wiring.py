@@ -15,6 +15,7 @@ from pathlib import Path
 from maxd.agent.local_time import system_zone
 from maxd.agent.tools.ask import AskOwner
 from maxd.agent.tools.calendar import CalendarTools
+from maxd.agent.tools.files import FileTools
 from maxd.agent.tools.flight_search import FlightSearchTools
 from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.generate_image import GenerateImage
@@ -40,6 +41,7 @@ from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS
 from maxd.browser.replay_trail import ReplayTrail
 from maxd.browser.service import BrowserService
 from maxd.desktop.service import DesktopService
+from maxd.files.refused import ProtectedPaths
 from maxd.secret_requests.broker import SecretBroker
 from maxd.secret_requests.vault_seam import UnavailableSecretVault
 from maxd.settings import Settings
@@ -64,6 +66,7 @@ class ToolServices:
     secrets: SecretBroker
     shell_tools: ShellTools | None
     taint: ConversationTaintStore
+    protected: ProtectedPaths
 
 
 #: One group of tools, built over the daemon's services.
@@ -120,6 +123,9 @@ TOOL_GROUPS: tuple[ToolGroup, ...] = (
     lambda s: FlightSearchTools.on_this_mac(s.gate, untrusted_mark(s.taint)).registry(),
     _shell,
     lambda s: WebFetchTools.on_this_mac(s.gate).registry(),
+    lambda s: FileTools.on_this_mac(
+        s.gate, Path.home(), s.settings.data_dir, s.settings.database_path, s.protected
+    ).registry(),
     lambda s: WatchVideoTools.on_this_mac(s.gate).registry(),
     lambda s: GenerateImage.on_this_mac(s.settings).registry(),
     lambda s: PresentItems().registry(),
@@ -145,6 +151,7 @@ def tool_registry(
     replay_trail: ReplayTrail | None = None,
     secret_broker: SecretBroker | None = None,
     shell_tools: ShellTools | None = None,
+    protected: ProtectedPaths | None = None,
 ) -> ToolRegistry:
     """Every tool a claude-subscription run is served, as the model sees them.
 
@@ -172,7 +179,18 @@ def tool_registry(
 
     taint = ConversationTaintStore(settings.database_path)
     services = ToolServices(
-        settings, browser, desktop, gate, memory_tools, replay_trail, secrets, shell_tools, taint
+        settings,
+        browser,
+        desktop,
+        gate,
+        memory_tools,
+        replay_trail,
+        secrets,
+        shell_tools,
+        taint,
+        # Without the daemon's startup paths (the eval harness, tests) the
+        # engine's own code is still refused; main passes the full set.
+        protected or ProtectedPaths(None, None, (), Path(__file__).resolve().parent, None),
     )
     return recording_refusals(served_tools(services).wrapped(tainting(taint)), record_refusal)
 
