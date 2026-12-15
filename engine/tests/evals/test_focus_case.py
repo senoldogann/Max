@@ -40,7 +40,7 @@ def test_a_background_click_keeps_the_owner_front_app(
     node = AxNode("AXButton", 42, title="Send")
     monkeypatch.setattr(driver, "_elements", {42: (object(), node)})
 
-    def guard(*_args: object) -> AxNode:
+    def guard(*_args: object, **_kwargs: object) -> AxNode:
         return node
 
     def app_element(*_args: object) -> object:

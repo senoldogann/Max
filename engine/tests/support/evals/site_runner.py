@@ -97,8 +97,7 @@ async def _finished(store: RunStore, run_id: str) -> Run:
 async def _run_agent(
     provider: Provider, task: SiteTask, scratch: Path, site: ServedSite
 ) -> Verdict:
-    listener = socket.socket()
-    try:
+    with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         settings = Settings(data_dir=scratch, port=int(listener.getsockname()[1]))
         MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR).ensure_seeded()
@@ -152,8 +151,6 @@ async def _run_agent(
                     await launcher.close()
         finally:
             await browser.close()
-    finally:
-        listener.close()
 
 
 async def run_site(provider: Provider, task: SiteTask, scratch: Path) -> Verdict:
