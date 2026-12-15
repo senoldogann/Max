@@ -26,12 +26,14 @@ struct MacPairingSheet: View {
     var body: some View {
         VStack(spacing: 16) {
             MaxTheme.text("Pair an iPhone", style: .sheetTitle)
-            content
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                content(now: context.date)
+            }
             HStack {
                 Button("New code") {
                     Task { await session.createPairingCode() }
                 }
-                .disabled(session.isCreatingCode || session.pairingCode?.url == nil)
+                .disabled(session.isCreatingCode || (session.pairingCode != nil && session.pairingCode?.url == nil))
                 Spacer()
                 Button("Done") {
                     dismiss()
@@ -46,20 +48,23 @@ struct MacPairingSheet: View {
             await session.createPairingCode()
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled else { break }
                 await session.load()
             }
         }
     }
 
     @ViewBuilder
-    private var content: some View {
+    private func content(now: Date) -> some View {
         if let code = session.pairingCode {
             if let url = code.url {
-                if let payload = pairingURL(url: url, code: code.code), let image = qrImage(payload: payload) {
+                if pairingCodeIsExpired(code, now: now) {
+                    countdown(code, now: now)
+                } else if let payload = pairingURL(url: url, code: code.code), let image = qrImage(payload: payload) {
                     qrCode(image)
                     MaxTheme.text("Open Max on your iPhone and scan this code.", style: .rowSubtitle)
                         .multilineTextAlignment(.center)
-                    countdown(code)
+                    countdown(code, now: now)
                 } else {
                     MaxTheme.text(
                         "Max returned an address that cannot be used for pairing.",
@@ -72,7 +77,7 @@ struct MacPairingSheet: View {
             }
         } else if session.isCreatingCode {
             ProgressView().accessibilityLabel("Creating a pairing code")
-        } else if let errorText = session.errorText {
+        } else if let errorText = session.pairingCodeError {
             MaxTheme.verbatim(errorText, style: .rowSubtitle)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -104,19 +109,14 @@ struct MacPairingSheet: View {
         }
     }
 
-    private func countdown(_ code: PairingCode) -> some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            if let expiresAt = pairingCodeExpiryDate(code) {
-                MaxTheme.verbatim(
-                    pairingCountdownText(
-                        expiresAt: expiresAt, now: context.date, locale: .current
-                    ),
-                    style: .caption,
-                    color: pairingCodeIsExpired(code, now: context.date)
-                        ? .textPrimary : .textSecondary
-                )
-            }
-        }
+    private func countdown(_ code: PairingCode, now: Date) -> some View {
+        MaxTheme.verbatim(
+            pairingCountdownText(
+                expiresAt: pairingCodeExpiryDate(code) ?? now, now: now, locale: .current
+            ),
+            style: .caption,
+            color: pairingCodeIsExpired(code, now: now) ? .textPrimary : .textSecondary
+        )
     }
 
     private func qrCode(_ image: NSImage) -> some View {

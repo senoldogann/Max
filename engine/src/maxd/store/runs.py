@@ -13,18 +13,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
-from maxd.diagnostics.current import write_run_end
 from maxd.json_types import JsonObject
 from maxd.providers.base import Done, Error
 from maxd.providers.base import RunEvent as EventPayload
 from maxd.providers.events import event_from_dict, event_to_dict
 from maxd.schedules.models import ApprovalMode
-from maxd.store.approvals import expire_run_approvals
+from maxd.store import run_terminal
 from maxd.store.db import connect, initialize_database
 from maxd.store.run_errors import terminal_error, terminal_errors
-from maxd.store.run_reply import ReplyItems, insert_reply, insert_terminal_event
 from maxd.store.run_wake import notify_run_changed
-from maxd.store.secret_requests import expire_run_secret_requests
 
 
 def _utc_now() -> str:
@@ -275,12 +272,8 @@ class RunStore:
     def try_end_run(self, run_id: str, event: Error) -> bool:
         """End an in-flight run with one terminal error event.
 
-        Returns ``False`` when the run is already terminal, so a stop or
-        timeout racing a natural finish never writes a second terminal
-        event. The status update guards the event insert in one
-        transaction, so exactly one writer can win. This is the single
-        place a stopped or timed-out run ends; a later approvals hook
-        belongs here.
+        The write itself is ``run_terminal.try_end_run``; see there for
+        the one-winner rule. ``False`` when the run is already terminal.
         """
         return self._try_end_run(run_id, event, queued_only=False)
 
@@ -296,35 +289,9 @@ class RunStore:
 
     def _try_end_run(self, run_id: str, event: Error, *, queued_only: bool) -> bool:
         self.initialize()
-        data = event_to_dict(event)
-        now = _utc_now()
-        statuses = "('queued')" if queued_only else "('queued', 'running')"
-        with closing(connect(self.database_path)) as connection, connection:
-            cursor = connection.execute(
-                "UPDATE runs SET status = ?, finished_at = ?"
-                f" WHERE id = ? AND status IN {statuses}",
-                ("error", now, run_id),
-            )
-            if cursor.rowcount == 0:
-                return False
-            # The update matched this row, so it is there to read.
-            created_at, conversation_id = cast(
-                "tuple[str, str]",
-                connection.execute(
-                    "SELECT created_at, conversation_id FROM runs WHERE id = ?", (run_id,)
-                ).fetchone(),
-            )
-            expire_run_approvals(connection, run_id, now)
-            expire_run_secret_requests(connection, run_id, now)
-            # A stopped run has no text, but what it drew still reaches the owner.
-            insert_reply(connection, run_id, conversation_id, "", now)
-            insert_terminal_event(connection, run_id, data, now)
-        # Every end state reaches the sink here, once: a stop, the watchdog,
-        # a crashed run and restart recovery. Before the notify, so a notify
-        # that raises after the commit still leaves the run its line.
-        write_run_end(run_id, event, created_at, now)
-        notify_run_changed(self.database_path, run_id)
-        return True
+        return run_terminal.try_end_run(
+            self.database_path, run_id, event, notify_run_changed, queued_only=queued_only
+        )
 
     def finish_existing_run(
         self,
@@ -337,39 +304,22 @@ class RunStore:
     ) -> bool:
         """Commit the reply, terminal event and status as one outcome.
 
-        The scheduled/private counterpart of the chat path's atomic
-        completion: the guarded status update, the assistant message
-        (linked to the run) and the terminal event share one transaction,
-        so a crash cannot leave a reply without its event, or a terminal
-        event on a run recovery would end a second time. Returns ``False``
-        when the run is already terminal and nothing was written.
+        The write itself is ``run_terminal.finish_existing_run``; see
+        there. ``False`` when the run is already terminal.
         """
         self.initialize()
-        data = event_to_dict(event)
-        now = _utc_now()
-        with closing(connect(self.database_path)) as connection, connection:
-            changed = connection.execute(
-                "UPDATE runs SET status = ?, finished_at = ?"
-                " WHERE id = ? AND status IN ('queued', 'running')",
-                ("done" if isinstance(event, Done) else "error", now, run.id),
-            )
-            if changed.rowcount != 1:
-                return False
-            insert_reply(
-                connection,
-                run.id,
-                run.conversation_id,
-                reply,
-                now,
-                ReplyItems(items_json, items_schema, tool_digest),
-            )
-            insert_terminal_event(connection, run.id, data, now)
-        # The natural end of a chat, scheduled or private run: the same single
-        # place a stopped run ends, so a run has exactly one of these lines.
-        # Before the notify, as in try_end_run.
-        write_run_end(run.id, event, run.created_at, now)
-        notify_run_changed(self.database_path, run.id)
-        return True
+        return run_terminal.finish_existing_run(
+            self.database_path,
+            run.id,
+            run.conversation_id,
+            run.created_at,
+            event,
+            reply,
+            items_json,
+            items_schema,
+            tool_digest,
+            notify_run_changed,
+        )
 
     def read_event(self, event_id: int) -> EventPayload | None:
         """Read one persisted event back as a typed event, if it exists."""
