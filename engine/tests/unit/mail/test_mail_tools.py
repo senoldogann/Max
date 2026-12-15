@@ -7,7 +7,7 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
@@ -83,7 +83,7 @@ def test_search_and_read_are_fenced_and_say_mail_is_data(tmp_path: Path) -> None
     )
     runner = FakeRunner(search, read)
     tools = MailTools(FullAutoGate(), AppleMail(runner), MailDraftStore(database))
-    run = RunContext(run_id, "full_auto", None, chat)
+    run = RunContext(run_id, "full_auto", None, chat, ConversationTaint(False))
     found = _call(tools, run, "mail_search", {"query": "invoice"})
     assert not found.is_error, found.text
     assert found.text.startswith('<mail nonce="') and found.text.count("</mail") == 1
@@ -98,7 +98,7 @@ def test_a_draft_is_saved_recorded_and_shown_as_a_card(tmp_path: Path) -> None:
     database, chat, run_id = _store(tmp_path)
     runner = FakeRunner(_DRAFT_OK)
     tools = MailTools(FullAutoGate(), AppleMail(runner), MailDraftStore(database))
-    run = RunContext(run_id, "full_auto", None, chat)
+    run = RunContext(run_id, "full_auto", None, chat, ConversationTaint(False))
     result = _call(
         tools, run, "mail_draft", {"to": ["a@b.example"], "subject": "Lunch", "body": "Noon?"}
     )
@@ -116,7 +116,7 @@ def test_draft_shapes_are_checked_before_mail_is_touched(tmp_path: Path) -> None
     database, chat, run_id = _store(tmp_path)
     runner = FakeRunner()
     tools = MailTools(FullAutoGate(), AppleMail(runner), MailDraftStore(database))
-    run = RunContext(run_id, "full_auto", None, chat)
+    run = RunContext(run_id, "full_auto", None, chat, ConversationTaint(False))
     shapes: tuple[JsonObject, ...] = (
         {"body": "no recipient"},
         {"to": ["a@b.example"], "body": "no subject"},
@@ -136,7 +136,7 @@ def test_a_draft_refuses_addresses_with_invisible_or_bidi_characters(tmp_path: P
     database, chat, run_id = _store(tmp_path)
     runner = FakeRunner()
     tools = MailTools(FullAutoGate(), AppleMail(runner), MailDraftStore(database))
-    run = RunContext(run_id, "full_auto", None, chat)
+    run = RunContext(run_id, "full_auto", None, chat, ConversationTaint(False))
     for bad in ("boss@corp\u202em\u202eoc.live.example", "a\u200b@b.example", "a@b.ex\u00adample"):
         result = _call(tools, run, "mail_draft", {"to": [bad], "subject": "s", "body": "b"})
         assert result.is_error
@@ -155,7 +155,7 @@ def test_a_reply_draft_names_the_original_and_never_sends(tmp_path: Path) -> Non
     )
     runner = FakeRunner(recipients, _DRAFT_OK)
     tools = MailTools(FullAutoGate(), AppleMail(runner), MailDraftStore(database))
-    run = RunContext(run_id, "full_auto", None, chat)
+    run = RunContext(run_id, "full_auto", None, chat, ConversationTaint(False))
     ref = encode_ref(MailRef("inbox", "orig@x"))
     result = _call(tools, run, "mail_draft", {"reply_to": ref, "body": "Yes", "reply_all": True})
     assert not result.is_error, result.text
@@ -171,7 +171,7 @@ def test_a_reply_draft_stops_when_the_original_is_gone(tmp_path: Path) -> None:
     database, chat, run_id = _store(tmp_path)
     runner = FakeRunner('{"found": false}')
     tools = MailTools(FullAutoGate(), AppleMail(runner), MailDraftStore(database))
-    run = RunContext(run_id, "full_auto", None, chat)
+    run = RunContext(run_id, "full_auto", None, chat, ConversationTaint(False))
     ref = encode_ref(MailRef("inbox", "orig@x"))
     result = _call(tools, run, "mail_draft", {"reply_to": ref, "body": "Yes"})
     assert result.is_error and "no longer has the message to reply to" in result.text
@@ -194,7 +194,12 @@ def test_no_mail_tool_can_send() -> None:
 def test_a_denied_automation_grant_names_the_settings_pane(tmp_path: Path) -> None:
     database, chat, run_id = _store(tmp_path)
     tools = MailTools(FullAutoGate(), AppleMail(FakeRunner(-1743)), MailDraftStore(database))
-    result = _call(tools, RunContext(run_id, "full_auto", None, chat), "mail_search", {})
+    result = _call(
+        tools,
+        RunContext(run_id, "full_auto", None, chat, ConversationTaint(False)),
+        "mail_search",
+        {},
+    )
     assert result.is_error and "Automation" in result.text
 
 
@@ -209,7 +214,7 @@ def test_a_mac_control_block_refuses_every_mail_call_before_mail_runs(tmp_path: 
     database, chat, run_id = _store(tmp_path)
     policy = PolicyStore(database)
     policy.patch("desktop_control", "block", policy.read().revision)
-    run = RunContext(run_id, "full_auto", None, chat)
+    run = RunContext(run_id, "full_auto", None, chat, ConversationTaint(False))
     runner = FakeRunner()
     tools = MailTools(_real_gate(database, run), AppleMail(runner), MailDraftStore(database))
     ref = encode_ref(MailRef("inbox", "m@x"))
@@ -227,7 +232,7 @@ def test_a_mac_control_block_refuses_every_mail_call_before_mail_runs(tmp_path: 
 
 def test_mail_calls_are_mac_control_and_never_a_send(tmp_path: Path) -> None:
     database, chat, run_id = _store(tmp_path)
-    run = RunContext(run_id, "ask_risky", None, chat)
+    run = RunContext(run_id, "ask_risky", None, chat, ConversationTaint(False))
     gate = _real_gate(database, run)
     draft = ToolTarget("", "draft", app_bundle_id=MAIL_BUNDLE_ID)
     assert not gate.asks_for_risk(run, "mail_draft", draft)
@@ -255,7 +260,7 @@ def test_a_reply_draft_keeps_the_strangers_subject_and_address_out_of_the_chat_t
     recipients = json.dumps({"found": True, "sender": "s@x.example", "reply_to": "", "cc": []})
     runner = FakeRunner(recipients, saved)
     tools = MailTools(FullAutoGate(), AppleMail(runner), MailDraftStore(database))
-    run = RunContext(run_id, "full_auto", None, chat)
+    run = RunContext(run_id, "full_auto", None, chat, ConversationTaint(False))
     ref = encode_ref(MailRef("inbox", "orig@x"))
     result = _call(tools, run, "mail_draft", {"reply_to": ref, "body": "Yes"})
     assert not result.is_error, result.text

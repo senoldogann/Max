@@ -12,7 +12,7 @@ from collections.abc import Callable
 from time import monotonic
 
 from maxd.action_identity import ActionIdentity
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.desktop.input import Step
 from maxd.desktop.service import DesktopService, PreparedControl, ResolvedApp, Snapshot
@@ -99,7 +99,7 @@ class _Driver:
 
 
 def _run() -> RunContext:
-    run = RunContext("fixture", "full_auto", None, "fixture-chat")
+    run = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
     run.activity.add_secret(_SECRET)
     return run
 
@@ -189,7 +189,7 @@ def test_a_look_without_a_filled_secret_still_shows_the_clipped_value() -> None:
         service = DesktopService(_Driver(_SECRET), monotonic)
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
-            run = RunContext("fixture", "full_auto", None, "fixture-chat")
+            run = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
             looked = await tools.call(run, "desktop_look", {})
             assert f"='{_SECRET[:77]}...'" in looked.text
         finally:
