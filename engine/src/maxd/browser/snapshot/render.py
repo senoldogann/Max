@@ -224,7 +224,7 @@ def find_lines(lines: Sequence[SnapshotLine], needle: str, limit: int) -> tuple[
     return tuple(hits)
 
 
-def _link_targets(lines: Sequence[SnapshotLine]) -> dict[int, str | None]:
+def link_targets(lines: Sequence[SnapshotLine]) -> dict[int, str | None]:
     """The ``/url`` property of each link, by the link's index: the first of its direct children
     that has one, found in one pass over the lines."""
     parent_of: list[int | None] = parents(lines)
@@ -250,7 +250,7 @@ def link_lines(
     URL (any case)."""
     lowered: str = needle.lower()
     hits: list[str] = []
-    targets: dict[int, str | None] = _link_targets(lines)
+    targets: dict[int, str | None] = link_targets(lines)
     for index, line in enumerate(lines):
         if line.role != "link" or line.ref is None:
             continue

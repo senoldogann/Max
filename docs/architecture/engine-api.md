@@ -242,6 +242,26 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   stay within 20 MiB and 100 PDF pages, else `413`. `GET /v1/version` lists `attachments` in `features`,
   with the limits in `attachment_limits`, and the apps hide the attach button when the feature is missing:
   an older engine would otherwise answer without the file.
+- **Diagnostics:** the engine writes typed lines to `diagnostics.jsonl` in its log folder (0600, rotated at
+  8 MiB, three older files kept), never to `maxd.log`: a support bundle may carry these lines, so every field is
+  a closed token, a number or an engine id, and no field is free text. Each line carries `at` (UTC) and `kind`,
+  then its kind's fields. `run_admitted` (`request_id`, `run_id`, `outcome` created/replayed/queued) is written
+  where a message is admitted, once per request. `request_answered` (`request_id`, `method`, `route` template,
+  `status`, `duration_ms`, `code`) answers one request. `provider_call` (`run_id`, `provider`, `model`,
+  `duration_ms`, `status`, `code`, `tokens_in`, `tokens_out`) is one provider stream; the stream names neither a
+  status nor token counts, so those stay null and the model is `custom`. `tool_step` (`run_id`, `tool`,
+  `outcome` ok/error, `duration_ms`, `code`) is one tool call, a name outside the registry written as `external`.
+  `gate_decision` (`run_id`, `request_id`, `tool`, `decision` allowed/asked/refused, `category`, `resolution`
+  allowed/denied/expired, `reason` owner/block/expired/policy_unreadable/ended/hard_deny/already_asking) is one approval check;
+  `request_id` is the device request that decided a card, recorded only once a decision exists, and a check
+  cancelled after the owner answered still writes that answer as its `resolution`, with reason `ended`.
+  `run_finalized` (`run_id`, `status` finished/failed/cancelled/timed_out, `duration_ms`, `code`) is a run's one
+  end line, written where its terminal event commits and before the notify that follows, so every end state
+  leaves exactly one; its duration runs from the row's `created_at` to the terminal write. A row time that is
+  not text, does not parse, or is after the end gives no duration anyone measured, so that run gets no end line:
+  the failure is logged as `run_end_line_unbuilt` and counted. A failed sink write never fails a run; failed
+  writes and unbuilt lines are counted apart (`failed_writes`, `unbuilt_lines`, their sum `failures`) so a
+  manifest reader can tell a broken file from a line that was never built.
 - **Store:** one SQLite file (conversations, messages, run events, activity, approvals, goals, schedules, devices).
   Migrations keyed by `PRAGMA user_version`. No ORM. A chat or scheduled run records `prompt_version`, the
   opaque `PROMPT_VERSION` id of the template set it was built with, when its provider call starts. The id is a
