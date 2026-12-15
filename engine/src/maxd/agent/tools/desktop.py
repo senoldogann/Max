@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from maxd.action_identity import DESKTOP_TARGET_CHANGED
 from maxd.agent.run_context import RunContext
 from maxd.agent.taint import asks_when_tainted
+from maxd.agent.tools.desktop_approval_pointer import check_with_approval_pointer
 from maxd.agent.tools.desktop_notes import (
     finish_shielded,
     focus_note,
@@ -370,8 +371,10 @@ class DesktopTools:
             if await asyncio.to_thread(risky_batch, self._gate, run, "desktop_act", approvals):
                 raise DesktopError(RISKY_BATCH)
             decisions: list[GateDecision] = []
-            for approval in approvals:
-                decision = await self._gate.check(run, "desktop_act", approval)
+            for approval, target, step in zip(approvals, targets, steps, strict=True):
+                decision = await check_with_approval_pointer(
+                    self._desktop.pointer, self._gate, run, target, step, approval
+                )
                 if denied := await refused_result_off_loop(
                     decision, "Desktop action was not approved."
                 ):
