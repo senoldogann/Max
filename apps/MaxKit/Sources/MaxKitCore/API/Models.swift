@@ -457,6 +457,9 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// The library listing: `GET /v1/library`, the files the owner sent
     /// and Max wrote, behind the Library tab (task 572).
     case library = "library"
+    /// The push switches: `GET /v1/push-preferences` and `PUT
+    /// /v1/push-preferences/{kind}`, behind the Notifications pane (task 334).
+    case pushPreferences = "push_preferences"
 }
 
 /// The engine health check.

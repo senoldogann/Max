@@ -50,5 +50,13 @@
   {
     "route": "GET /v1/library",
     "capability": "library"
+  },
+  {
+    "route": "GET /v1/push-preferences",
+    "capability": "push_preferences"
+  },
+  {
+    "route": "PUT /v1/push-preferences/{kind}",
+    "capability": "push_preferences"
   }
 ]

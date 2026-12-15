@@ -125,6 +125,14 @@ ROUTES: tuple[Route, ...] = (
     _route("activity", "GET", "/v1/activity", "[ActivityItem]", "json"),
     _route("feed", "GET", "/v1/feed", "[FeedItem]", "json"),
     _route("library", "GET", "/v1/library", "[LibraryItem]", "json"),
+    _route("push-preferences", "GET", "/v1/push-preferences", "PushPreferences", "json"),
+    _route(
+        "push-preference-set",
+        "PUT",
+        "/v1/push-preferences/{kind}",
+        "PushPreferences",
+        "json",
+    ),
     _route("ideas", "GET", "/v1/ideas", "[Idea]", "json"),
     _route("ideas-refresh", "POST", "/v1/ideas/refresh", "CreatedRun", "json"),
     _route("idea-dismiss", "POST", "/v1/ideas/{idea_id}/dismiss", "Void", "void"),
@@ -199,13 +207,6 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ),
     ("GET", "/v1/runs/{run_id}/artifacts/{artifact_id}"): (
         "no MaxKit call site downloads a run artifact yet"
-    ),
-    ("GET", "/v1/push-preferences"): (
-        "the Notifications settings pane lands in a later task; "
-        "no MaxKit call site lists the switches"
-    ),
-    ("PUT", "/v1/push-preferences/{kind}"): (
-        "the Notifications settings pane lands in a later task; no MaxKit call site moves a switch"
     ),
     ("POST", "/hooks/{schedule_id}"): "signed hooks are called by outside callers, not MaxKit",
     ("POST", "/v1/schedules/{schedule_id}/hook-secret"): (
@@ -390,6 +391,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("feed", "[].error_detail.kind", _DETAIL_KINDS),
     _slot("library", "[].kind", ("file", "media")),
     _slot("library", "[].source", ("you", "max", "web")),
+    _slot("push-preferences", ".kinds[].kind", ("approval", "finished", "blocked", "question")),
     _slot("goals", "[].status", ("tracking", "active", "done")),
     _slot("goals", "[].previous_status", ("tracking", "active")),
     _slot("ideas", "[].kind", ("chat", "schedule")),

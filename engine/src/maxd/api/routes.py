@@ -75,6 +75,9 @@ from maxd.store.skills import SkillStore
 #: ``library``: ``GET /v1/library`` lists the files the owner sent and
 #: Max wrote; the apps' Library tab asks only when this name is listed
 #: (task 572).
+#: ``push_preferences``: ``GET /v1/push-preferences`` and ``PUT
+#: /v1/push-preferences/{kind}`` read and move the four push switches; the
+#: Notifications pane asks only when this name is listed (task 334).
 VERSION_FEATURES: tuple[str, ...] = (
     "message_edit",
     "attachments",
@@ -88,6 +91,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "activity_run_steps",
     "run_artifacts",
     "library",
+    "push_preferences",
 )
 
 

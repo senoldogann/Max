@@ -2449,7 +2449,8 @@
               }
             }
           }
-        }
+        },
+        "x-max-requires-capability": "push_preferences"
       }
     },
     "/v1/push-preferences/{kind}": {
@@ -2498,7 +2499,8 @@
               }
             }
           }
-        }
+        },
+        "x-max-requires-capability": "push_preferences"
       }
     },
     "/v1/devices/self/proof-key": {

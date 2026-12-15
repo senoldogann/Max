@@ -59,11 +59,17 @@ def _out(store: PushPreferenceStore) -> PushPreferencesOut:
 def register_push_preferences(router: APIRouter, database_path: Path) -> None:
     """Register the push switch routes on a protected router."""
 
-    @router.get("/v1/push-preferences")
+    @router.get(
+        "/v1/push-preferences",
+        openapi_extra={"x-max-requires-capability": "push_preferences"},
+    )
     def get_push_preferences() -> PushPreferencesOut:
         return _out(PushPreferenceStore(database_path))
 
-    @router.put("/v1/push-preferences/{kind}")
+    @router.put(
+        "/v1/push-preferences/{kind}",
+        openapi_extra={"x-max-requires-capability": "push_preferences"},
+    )
     def put_push_preference(kind: str, body: PushPreferenceBody) -> PushPreferencesOut:
         store = PushPreferenceStore(database_path)
         try:

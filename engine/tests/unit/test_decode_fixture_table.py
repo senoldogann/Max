@@ -184,6 +184,7 @@ _ALIASES = {
     "browser-teach-stop": "browser-teach",
     "browser-teach-discard": "browser-teach",
     "browser-teach-save": "browser-teach",
+    "push-preference-set": "push-preferences",
 }
 
 
