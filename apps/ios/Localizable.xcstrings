@@ -2350,6 +2350,22 @@
           }
         }
       }
+    },
+    "Soul, memory and avatar background" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soul, memory and avatar background"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruh, hafıza ve avatar arka planı"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -149,10 +149,12 @@ the menu bar item, or `⌘I`. On wide windows it pushes the content column; belo
 overlays with a scrim. A close `x` sits top-right; `Esc` closes it. It replaces today's
 280–360 pt `.inspector` and its three toolbar buttons.
 
-Header: the avatar large (~120 pt on the Mac; the reference draws ~150) with an edit pencil
-badge (hidden until avatar editing exists), the name in bold under it, and a green "Connected"
-status line — or the actual state, in its token color, when not connected. Under the header, a
-segmented control with icon tabs, in this order:
+Header: the avatar large (~120 pt on the Mac; the reference draws ~150), the name in bold
+under it, and a green "Connected" status line — or the actual state, in its token color,
+when not connected. Clicking the header avatar opens the same menu as the iPhone's:
+"Soul and Memory" (the inspector's Memory segment) and
+"Background color" (the Appearance avatar background choices, checked on the current one);
+the rail avatar keeps toggling the panel. Under the header, a segmented control with icon tabs, in this order:
 
 1. **Activity** (`list`): the schedules summary first — "N scheduled tasks", collapsible with a
    chevron, each row an icon, a bold title, a relative time ("in 1 min") and a gray detail line
