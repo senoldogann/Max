@@ -272,7 +272,7 @@ extension MacRootView {
         // No inspector here, so an empty chat centres its mascot.
         chatColumn(session: session, hasInspector: false)
             .onChange(of: session.isConnected) { _, connected in
-                if connected { Task { await connect() } }
+                if connected { Task { await connect(recoveringChat: session) } }
             }
             .onChange(of: session.connectionState) { _, state in
                 if state == .staleToken { Task { await connect() } }
