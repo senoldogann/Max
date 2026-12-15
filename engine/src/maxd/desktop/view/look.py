@@ -38,9 +38,9 @@ _TEXT_ROLE: str = "AXStaticText"
 _REGION_LABEL_CHARS: int = 40
 
 _REF_LINE: re.Pattern[str] = re.compile(r"^\s*\[(a[0-9]+)\]", re.MULTILINE)
-_FENCE_CLOSE: re.Pattern[str] = re.compile(r"</(?=untrusted-desktop)", re.IGNORECASE)
+FENCE_CLOSE: re.Pattern[str] = re.compile(r"</(?=untrusted-desktop)", re.IGNORECASE)
 
-Kind = Literal["full", "skeleton", "diff", "expanded"]
+Kind = Literal["full", "skeleton", "diff", "expanded", "search"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +64,8 @@ class Presentation:
     skeleton_presented: bool = False
 
 
-def _refs_in(text: str) -> frozenset[str]:
+def refs_in(text: str) -> frozenset[str]:
+    """The refs at the start of ``text``'s lines: the ones a presentation makes actable."""
     return frozenset(_REF_LINE.findall(text))
 
 
@@ -76,7 +77,7 @@ def _body_budget(view: DesktopView, marker: str) -> int:
 
 def _escaped(lines: tuple[Line, ...]) -> tuple[Line, ...]:
     """Lines with any fence-closing tag in screen text escaped, before fitting."""
-    return tuple(replace(line, text=_FENCE_CLOSE.sub(r"<\\/", line.text)) for line in lines)
+    return tuple(replace(line, text=FENCE_CLOSE.sub(r"<\\/", line.text)) for line in lines)
 
 
 def _subtree_end(view: DesktopView, start: int) -> int:
@@ -150,7 +151,7 @@ def _skeleton(view: DesktopView, marker: str) -> Presentation | None:
     body, omitted = fit_lines(_escaped(render_lines(lines_view)), _body_budget(view, marker))
     if omitted:
         return None
-    issued: frozenset[str] = _refs_in(body)
+    issued: frozenset[str] = refs_in(body)
     expandable: frozenset[str] = frozenset(f"a{bone.ref}" for bone in regions) & issued
     return Presentation(
         "skeleton", f"{marker}\n{body}", marker, issued, expandable, frozenset(), False, True
@@ -179,7 +180,7 @@ def _region_of(view: DesktopView, regions: dict[int, ViewNode], line: Line) -> s
 def _issued_after_diff(
     view: DesktopView, previous: DesktopView, previously_issued: frozenset[str], body: str
 ) -> tuple[frozenset[str], frozenset[str]]:
-    printed = _refs_in(body)
+    printed = refs_in(body)
     dirty = changed_scopes(previous.scopes, view.scopes)
     issued = set(printed)
     withdrawn: set[str] = set()
@@ -313,7 +314,7 @@ def present(
         shown = _skeleton(view, marker)
         if shown is not None:
             return shown
-    return Presentation("full", body, "", _refs_in(body), frozenset(), frozenset(), False)
+    return Presentation("full", body, "", refs_in(body), frozenset(), frozenset(), False)
 
 
 def expand_presentation(
@@ -366,7 +367,7 @@ def expand_presentation(
         "expanded",
         f"{marker}\n{body}",
         marker,
-        issued | _refs_in(body),
+        issued | refs_in(body),
         expandable,
         frozenset(),
         False,
