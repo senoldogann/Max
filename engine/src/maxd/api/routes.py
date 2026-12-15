@@ -19,6 +19,7 @@ from maxd.api.approvals import register_approvals
 from maxd.api.attachments import register_attachments
 from maxd.api.auth import API_VERSION, require_api_version, require_device_token
 from maxd.api.browser_teach import TEACH_FEATURE, register_browser_teach
+from maxd.api.chrome_history import register_chrome_history
 from maxd.api.conversations import register_conversations
 from maxd.api.devices import register_proof_key, register_push_token
 from maxd.api.feed import register_feed
@@ -33,11 +34,13 @@ from maxd.api.message_attachments import (
     attachment_limits,
 )
 from maxd.api.message_routes import register_literal_message_route, register_message_route
+from maxd.api.needs_you import register_needs_you
 from maxd.api.pairing import register_devices, register_exchange, register_local_pairing
 from maxd.api.parts import EngineParts
-from maxd.api.permissions import register_permissions
+from maxd.api.permissions import register_permission_request, register_permissions
 from maxd.api.policy import register_policy
 from maxd.api.privacy import register_privacy
+from maxd.api.providers import register_provider_models
 from maxd.api.reports import register_reports
 from maxd.api.responses import (
     ActiveRunOut,
@@ -76,6 +79,8 @@ from maxd.store.skills import SkillStore
 #: ``library``: ``GET /v1/library`` lists the files the owner sent and
 #: Max wrote; the apps' Library tab asks only when this name is listed
 #: (task 572).
+#: ``chrome_history``: the Privacy screen's own consent tick and manual
+#: Chrome history import (task 678).
 #: ``feed_generate``: feed prompt card and Generate button (task 659).
 VERSION_FEATURES: tuple[str, ...] = (
     "message_edit",
@@ -92,7 +97,12 @@ VERSION_FEATURES: tuple[str, ...] = (
     "run_resume",
     "activity_run_steps",
     "run_artifacts",
+    "permission_request",
     "library",
+    "chrome_history",
+    #: ``provider_models``: ``GET /v1/providers/{provider_id}/models`` lists the
+    #: models and efforts the selected provider accepts (task 629).
+    "provider_models",
     "feed_generate",
 )
 
@@ -303,11 +313,13 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     _activity,
     lambda w: register_feed(w.protected, w.parts.launcher),
     lambda w: register_library(w.protected, w.settings.database_path),
+    lambda w: register_needs_you(w.protected, w.settings.database_path),
     lambda w: register_ideas(
         w.protected, w.parts.ideas, w.parts.schedules, w.parts.schedules_changed
     ),
     lambda w: register_memory(w.protected, w.parts.files, w.parts.memory_writer),
     lambda w: register_permissions(w.protected),
+    lambda w: register_provider_models(w.protected),
     lambda w: register_policy(
         w.protected, PolicyStore(w.settings.database_path), w.parts.approval_broker
     ),
@@ -315,6 +327,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     lambda w: register_proof_key(w.protected, w.parts.token_store),
     lambda w: register_reports(w.protected, w.settings),
     lambda w: register_privacy(w.protected, w.settings, w.parts),
+    lambda w: register_chrome_history(w.protected, w.settings),
     lambda w: register_attachments(w.protected, w.parts.attachments),
     lambda w: register_media(
         w.protected, MediaStore(w.settings.database_path, w.settings.media_dir)
@@ -322,6 +335,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     lambda w: register_devices(w.protected, w.parts.sessions, w.parts.pairing),
     _include_routers,
     lambda w: register_local_pairing(w.app.router, w.parts.pairing, w.settings.public_url),
+    lambda w: register_permission_request(w.app.router),
     lambda w: register_settings(w.app.router, w.settings, w.parts.run_store, w.restart),
     _local_claude_schedule,
     _exchange,

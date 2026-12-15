@@ -31,6 +31,7 @@ from maxd.settings import PushEnvironment, Settings
 from maxd.store import DeviceTokenStore, Run, RunStore, connect
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
+from maxd.store.push_preferences import PushPreferenceStore
 from support.waits import HANG_GUARD_SECONDS
 
 NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
@@ -151,7 +152,14 @@ def build(
     schedules = ScheduleStore(settings.database_path)
     sender = RecordingSender(delivery)
     watchers = RunWatchers()
-    notifier = PushNotifier(sender, devices, schedules, APPROVAL_SECONDS, watchers)
+    notifier = PushNotifier(
+        sender,
+        devices,
+        schedules,
+        APPROVAL_SECONDS,
+        watchers,
+        PushPreferenceStore(settings.database_path),
+    )
     broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)
     broker.notify = notifier
     launcher = RunLauncher(

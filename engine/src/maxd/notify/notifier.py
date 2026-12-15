@@ -27,6 +27,7 @@ from maxd.notify.payloads import (
     help_payload,
     secret_payload,
     soul_changed_payload,
+    with_badge,
 )
 from maxd.notify.sender import PushOptions, PushSender
 from maxd.providers.base import Done, Error
@@ -35,6 +36,7 @@ from maxd.schedules.rules import MAX_CONSECUTIVE_SCHEDULE_FAILURES
 from maxd.secret_requests.types import SecretRequest
 from maxd.store import DeviceTokenStore, Run
 from maxd.store.goals import ScheduleStore
+from maxd.store.push_preferences import PushKind, PushPreferenceStore
 
 logger = logging.getLogger(__name__)
 
@@ -86,12 +88,15 @@ class PushNotifier:
         schedules: ScheduleStore,
         approval_seconds: float,
         watchers: RunWatchers,
+        preferences: PushPreferenceStore,
     ) -> None:
         self._sender = sender
         self._devices = devices
         self._schedules = schedules
         self._approval_seconds = approval_seconds
         self._watchers = watchers
+        #: The owner's switches, read at send time (task 334).
+        self._preferences = preferences
         self._blocked: str | None = None
         self._desktop_blocked: str | None = None
         self._tasks: set[asyncio.Task[None]] = set()
@@ -112,6 +117,7 @@ class PushNotifier:
                 body_loc=_messages_body_loc(approval),
             ),
             PushOptions(expires, approval.id),
+            "approval",
         )
         self._background(
             "approval",
@@ -158,7 +164,11 @@ class PushNotifier:
         """
         conversation_id = record.conversation_id
         if owner_visible and conversation_id is not None and self._claim_desktop_window(message):
-            self._start(lambda: blocked_payload(record.id, conversation_id, message, None), PLAIN)
+            self._start(
+                lambda: blocked_payload(record.id, conversation_id, message, None),
+                PLAIN,
+                "blocked",
+            )
 
     async def run_ended(
         self,
@@ -220,6 +230,7 @@ class PushNotifier:
                             record.id, conversation_id, message, event.resets_at
                         ),
                         PLAIN,
+                        "blocked",
                     )
             elif record.schedule_id is None:
                 if event.code not in SILENT_CHAT_CODES:
@@ -229,6 +240,7 @@ class PushNotifier:
                 self._start(
                     lambda: failed_payload(record.id, conversation_id, record.schedule_id, title),
                     PLAIN,
+                    "finished",
                 )
             elif (
                 schedule_failures is not None
@@ -238,6 +250,7 @@ class PushNotifier:
                 self._start(
                     lambda: disabled_payload(record.id, conversation_id, record.schedule_id, title),
                     PLAIN,
+                    "finished",
                 )
             return
         # A run that finished means the provider answers again: the usage
@@ -252,7 +265,11 @@ class PushNotifier:
             return
         title = self._title(record)
         summary = cut_on_word(reply, FINISHED_SUMMARY_LIMIT) or None
-        self._start(lambda: finished_payload(record.id, conversation_id, title, summary), PLAIN)
+        self._start(
+            lambda: finished_payload(record.id, conversation_id, title, summary),
+            PLAIN,
+            "finished",
+        )
 
     def soul_changed(self, run_id: str, conversation_id: str) -> None:
         """Tell the owner once per run that it changed SOUL.md; later writes in
@@ -285,6 +302,7 @@ class PushNotifier:
             self._start(
                 lambda: chat_failed_payload(record.id, conversation_id, message, body_key),
                 PLAIN,
+                "finished",
             )
 
     def _push_chat_finish(self, record: Run, reply: str) -> None:
@@ -292,7 +310,11 @@ class PushNotifier:
         conversation_id = record.conversation_id
         if conversation_id is not None and self._watchers.claim_unwatched(record.id):
             summary = cut_on_word(reply, FINISHED_SUMMARY_LIMIT) or None
-            self._start(lambda: chat_finished_payload(record.id, conversation_id, summary), PLAIN)
+            self._start(
+                lambda: chat_finished_payload(record.id, conversation_id, summary),
+                PLAIN,
+                "finished",
+            )
 
     def _claim_window(self, message: str) -> bool:
         """One blocked push per usage window.
@@ -335,9 +357,9 @@ class PushNotifier:
     ) -> None:
         """One silent wake-up beside the alert; ids only, short expiry.
 
-        No badge yet: the needs-you count is task 334's, and sending a
-        count nobody computed would clear a right badge. When that
-        lands, the count rides here and on the alerts together.
+        The needs-you badge (task 334) is set by ``_deliver`` like on every
+        other push. No ``kind``: a wake-up is not an alert, so no switch
+        decides it.
         """
         expires = int(time.time() + BACKGROUND_EXPIRY_SECONDS)
         self._start(
@@ -351,16 +373,40 @@ class PushNotifier:
             PushOptions(expires, collapse_id, push_type="background"),
         )
 
-    def _start(self, build: Callable[[], JsonObject], options: PushOptions) -> None:
-        task = asyncio.create_task(self._deliver(build, options))
+    def _start(
+        self,
+        build: Callable[[], JsonObject],
+        options: PushOptions,
+        kind: PushKind | None = None,
+    ) -> None:
+        """Queue one push; ``kind`` is the switch that decides it, or None for no switch."""
+        task = asyncio.create_task(self._deliver(build, options, kind))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
-    async def _deliver(self, build: Callable[[], JsonObject], options: PushOptions) -> None:
+    def _badge(self) -> int:
+        """The app icon badge: the needs-you list length at push time.
+
+        The import stays local: ``maxd.needs_you`` imports ``BLOCKED_CODES``
+        from this module, so a top-level import would be a cycle.
+        """
+        from maxd.needs_you import needs_you_count
+
+        return needs_you_count(self._devices.database_path)
+
+    async def _deliver(
+        self,
+        build: Callable[[], JsonObject],
+        options: PushOptions,
+        kind: PushKind | None = None,
+    ) -> None:
         # Building and reading the store happens here, so a store error stays
         # inside this task and never becomes an unretrieved task exception.
         try:
-            payload = build()
+            if kind is not None and not self._preferences.enabled(kind):
+                logger.info("push_suppressed", extra={"kind": kind})
+                return
+            payload = with_badge(build(), self._badge())
             targets = self._devices.push_targets()
         except Exception as error:
             logger.warning("push_skipped", extra={"error": type(error).__name__}, exc_info=True)

@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Collection, Iterable
-from typing import Literal
+from typing import Literal, cast
 
 from maxd.approvals.types import CATEGORIES_KNOWN_TO_SUPPORTED_APPS, ApprovalDetail
 from maxd.json_types import JsonObject
@@ -418,6 +418,17 @@ def background_payload(
         if value is not None:
             payload[key] = value
     return payload
+
+
+def with_badge(payload: JsonObject, badge: int) -> JsonObject:
+    """A copy of ``payload`` whose ``aps`` carries ``badge`` as the app icon badge.
+
+    Every push sets it to the needs-you list length read when the push is
+    built (task 334), so the icon and the list agree. The builders stay pure:
+    only the notifier knows the store. The original payload is not changed.
+    """
+    aps = cast(JsonObject, payload["aps"])
+    return {**payload, "aps": {**aps, "badge": badge}}
 
 
 def payload_size(payload: JsonObject) -> int:

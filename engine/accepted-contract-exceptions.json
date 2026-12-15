@@ -58,5 +58,11 @@
     "pair": "old_app_new_engine",
     "detail": "GET /v1/runs/{run_id}/events response 200<approval_requested>.title_key: value 'schedule_create' added",
     "reason": "task 561, lead-accepted for PR #312 (tasks 319/320): at stable-20261214 RunEvent approval_requested decodes title_key with decodeIfPresent as ApprovalTitleKey (RunEvent.swift:136-138), an OpenEnum with .unknown(String) (ApprovalCardModels.swift:59,88; OpenEnum.swift:22-24), proven by ApprovalTests.swift:301"
+  },
+  {
+    "tag": "stable-20261215",
+    "pair": "new_app_old_engine",
+    "detail": "POST /v1/approvals/{approval_id}/decision request.scope: field added",
+    "reason": "task 392 (exceptions list task 561): at stable-20261215 DecisionBody is extra='forbid' (engine/src/maxd/api/approvals.py:87), so scope must never reach an old engine; an old engine never sets scope_offered on the card (absent on GET /v1/approvals rows and approval_requested events), and the apps slice sends scope only when the card's scope_offered is true, gated where the decision body is built (ApprovalDecisionRequest/decideApproval, apps/MaxKit/Sources/MaxKit/API/MaxClient.swift:30,347-353), so a card from an old engine sends no scope field"
   }
 ]

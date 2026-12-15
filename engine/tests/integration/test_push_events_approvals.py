@@ -21,6 +21,7 @@ from maxd.store import DeviceTokenStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyStore
+from maxd.store.push_preferences import PushPreferenceStore
 from support.push_fixture import (
     APPROVAL_SECONDS,
     DEVICE_A,
@@ -54,7 +55,14 @@ def test_a_scheduled_run_waiting_for_approval_pushes_once(tmp_path: Path) -> Non
         devices.set_push_token(tablet, DEVICE_B, "production")
         schedules = ScheduleStore(settings.database_path)
         sender = RecordingSender("sent")
-        notifier = PushNotifier(sender, devices, schedules, APPROVAL_SECONDS, RunWatchers())
+        notifier = PushNotifier(
+            sender,
+            devices,
+            schedules,
+            APPROVAL_SECONDS,
+            RunWatchers(),
+            PushPreferenceStore(settings.database_path),
+        )
         broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)
         broker.notify = notifier
         run_tokens = RunTokens()
