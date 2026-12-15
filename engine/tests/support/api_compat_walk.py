@@ -106,6 +106,7 @@ _GATED_REQUEST_FIELDS: dict[str, str] = {
     "PATCH /v1/goals/{goal_id} request.parent_id": "goal_hierarchy",
     "POST /v1/conversations/{conversation_id}/messages request.reply_to": "reply_to",
     "PUT /v1/conversations/{conversation_id}/messages/{message_id} request.reply_to": "reply_to",
+    "POST /v1/approvals/{approval_id}/decision request.always_allow_site": "always_allow_site",
 }
 
 

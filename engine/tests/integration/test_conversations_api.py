@@ -197,7 +197,7 @@ def test_origin_is_scheduled_only_for_a_scheduled_slots_conversation(
     assert scheduled_row["display_title"] == "Summarize"
     # The store reads the same origin back for one conversation.
     assert store.get_conversation(chat.id) is not None
-    assert store.get_conversation(scheduled_run.conversation_id) is not None
+    assert store.get_conversation(scheduled_run.require_conversation_id()) is not None
     origins = {summary.id: summary.origin for summary in store.list_conversations(None)}
     assert origins == {chat.id: "chat", scheduled_run.conversation_id: "scheduled"}
 
