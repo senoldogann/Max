@@ -21,8 +21,9 @@ import SwiftUI
 /// 64 pt pill of `docs/mac-design.md` instead: the same `surface` and hairline, the
 /// softer pill shadow, and the chat text at `macChatBody`.
 ///
-/// While the drawer covers the composer, the field leaves the accessibility tree
-/// and gives up the keyboard, so VoiceOver stays in the drawer (task 301).
+/// While the drawer covers the composer, the field and each trailing button
+/// leave the accessibility tree one by one and the field gives up the
+/// keyboard, so VoiceOver stays in the drawer (tasks 301 and 656).
 public struct Composer: View {
     /// The appearance store, when an app root injected one; previews and
     /// components without it draw the default look.
@@ -30,6 +31,10 @@ public struct Composer: View {
 
     @Binding private var text: String
     private let placeholder: LocalizedStringResource
+    /// The placeholder's color: `textTertiary` for a plain "Message", but
+    /// `textSecondary` when the placeholder is a notice the owner must
+    /// read, such as why the composer is offline (task 668).
+    private let placeholderColor: MaxTheme.ColorToken
     private let onSend: () -> Void
     private let onMic: () -> Void
     private let onStop: (() -> Void)?
@@ -60,6 +65,8 @@ public struct Composer: View {
     /// - Parameters:
     ///   - text: The draft. The screen clears it after a send.
     ///   - placeholder: What the empty field says: "Message", or why it is disabled.
+    ///   - placeholderColor: `textSecondary` when that placeholder is a
+    ///     notice to read, not a hint; `textTertiary` otherwise.
     ///   - onSend: Runs for the send button and for the return key while text is present.
     ///   - onMic: Runs for the microphone button while the field is empty, and while recording.
     ///   - onStop: Stops the running reply; nil when nothing runs, which hides the control.
@@ -78,6 +85,7 @@ public struct Composer: View {
     public init(
         text: Binding<String>,
         placeholder: LocalizedStringResource,
+        placeholderColor: MaxTheme.ColorToken = .textTertiary,
         onSend: @escaping () -> Void,
         onMic: @escaping () -> Void,
         onStop: (() -> Void)?,
@@ -95,6 +103,7 @@ public struct Composer: View {
     ) {
         _text = text
         self.placeholder = placeholder
+        self.placeholderColor = placeholderColor
         self.onSend = onSend
         self.onMic = onMic
         self.onStop = onStop
@@ -194,7 +203,7 @@ public struct Composer: View {
 
     private var field: some View {
         TextField(localized("Message", table: "Shared"), text: $text,
-            prompt: MaxTheme.text(placeholder, style: ComposerMetrics.fieldTextStyle, color: .textTertiary),
+            prompt: MaxTheme.text(placeholder, style: ComposerMetrics.fieldTextStyle, color: placeholderColor),
             axis: .vertical
         )
             .textFieldStyle(.plain)
@@ -215,9 +224,14 @@ public struct Composer: View {
             .accessibilitySortPriority(1)
             // The field is hidden on its own, not only with the capsule around it:
             // a first-responder field kept its element under a hidden container.
-            .accessibilityHidden(coveredByDrawer)
+            .accessibilityHidden(isCovered)
             .accessibilityIdentifier("chat-composer-field")
             .padding(.vertical, ComposerMetrics.fieldVerticalPadding)
+    }
+
+    /// Whether the open drawer covers this composer (its covered case).
+    private var isCovered: Bool {
+        DrawerCoveredControl.composer.isCovered(drawerOpen: coveredByDrawer)
     }
 
     /// Dictation holds the field: recording, or finalizing the last words.
@@ -295,7 +309,10 @@ public struct Composer: View {
                 ),
                 id: \.self
             ) { control in
+                // Hidden at the button's own leaf under the composer's
+                // case, not only with the capsule (task 656).
                 trailingControl(control)
+                    .accessibilityHidden(isCovered)
             }
         }
     }
@@ -362,6 +379,7 @@ public struct Composer: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(localized("Stop the reply", table: "Chat")))
+        .accessibilityIdentifier("chat-stop-reply")
     }
 
     /// A control's 44 pt touch target around its smaller drawing.

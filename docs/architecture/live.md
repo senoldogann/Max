@@ -55,6 +55,17 @@
   "Hand back" returns the run. Input at any other time is dropped in the app, never sent. A refused batch
   (the page cannot take input right now) is worded under the picture and the stream stays live. The
   profile preview names no run, so it shows no controls.
+  In the full-screen browser viewer the same controls stay available on both apps.
+  While the owner holds the run, the input layer zooms with the picture and the local zoom
+  button replaces tap-to-zoom so that a click goes only to the page. Hand-back dismisses
+  the iPhone keyboard without sending a deletion to the page.
+  **Owner help (task 249):** at a login, CAPTCHA or payment step it may not pass, the agent calls
+  `request_owner_help` with that typed kind. The run pauses under the owner-holder state (input tools
+  refused) and waits; a `help_requested` run event (the kind only, never page text) and a Time Sensitive
+  push reusing the `APPROVAL_OPEN` category tell the owner, whose tap opens the live view. The owner's
+  explicit hand-back (Continue) ends the wait as `help_resolved`/`continued` and the stale-view rule
+  forces a fresh look; a disconnect does not resolve it, and Stop, Stop all or shutdown end it as
+  `stopped`. Nothing the owner types is stored or logged, as with any hold.
   The browser stream does not use acknowledgements. One viewer selects one stream at a time. Desktop uses the same 32-byte big-endian Max frame header as
   browser: kind 2, frame type 2 for a key or 3 for a delta, with a sequence and Unix-millisecond timestamp.
   A key payload is a big-endian uint16 avcC length, the avcC configuration (SPS/PPS), then one AVCC access unit.
