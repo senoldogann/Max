@@ -24,7 +24,7 @@ extension MacRootView {
         let previous = connection.session
         let recovery = recoveringChat === previous ? recoveringChat : nil
         let erasedAt = eraseGeneration
-        let next = await MacConnection.connect(handover: previous?.handover(), recoveringChat: recovery)
+        var next = await MacConnection.connect(handover: previous?.handover(), recoveringChat: recovery)
         guard !Task.isCancelled else {
             // A replacement may already be polling; the retained chat must keep watching.
             if let replacement = next.session, replacement !== connection.session {
@@ -41,6 +41,10 @@ extension MacRootView {
             }
             return
         }
+        // The live models held through the offline spell, and the open
+        // browser sheet's stream, carry into the reconnected chat.
+        next = adoptingHeldLive(next)
+        keepChatLiveBrowser(into: next)
         switch next {
         case .ready(_, _, _, _, let client):
             activitySession = ActivitySession(client: client, limit: 50)

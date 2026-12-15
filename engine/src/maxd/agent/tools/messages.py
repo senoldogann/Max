@@ -199,7 +199,9 @@ class MessagesTools:
             return ToolResult("Reading Messages timed out. Try again.", True)
         note_untrusted_read(run, "one_time_code")
         found = matching_codes(texts, now, DEFAULT_WINDOW_MINUTES, current)
-        return ToolResult(describe_codes(found, now, host, DEFAULT_WINDOW_MINUTES), False)
+        # No code yet is a wait for the text, not a loop (task 339 review).
+        text = describe_codes(found, now, host, DEFAULT_WINDOW_MINUTES)
+        return ToolResult(text, False, pending=not found)
 
     async def send(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:

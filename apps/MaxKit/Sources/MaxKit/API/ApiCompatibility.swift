@@ -139,7 +139,7 @@ public func updateNeededMessage(side: UpdateSide, locale: Locale) -> String {
     case .app:
         return String(
             localized: LocalizedStringResource(
-                "Update this app: maxd no longer speaks API version \(ClientVersion.current.apiVersion).",
+                "Update this app: maxd no longer speaks API version \(ClientVersion.current.apiVersion).", table: "API",
                 locale: locale,
                 bundle: .module
             )
@@ -147,7 +147,7 @@ public func updateNeededMessage(side: UpdateSide, locale: Locale) -> String {
     case .mac:
         return String(
             localized: LocalizedStringResource(
-                "Update Max on the Mac: maxd no longer speaks API version \(ClientVersion.current.apiVersion).",
+                "Update Max on the Mac: maxd no longer speaks API version \(ClientVersion.current.apiVersion).", table: "API",
                 locale: locale,
                 bundle: .module
             )
