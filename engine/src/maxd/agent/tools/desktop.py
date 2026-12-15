@@ -88,8 +88,10 @@ class DesktopTools:
                 (
                     _spec(
                         "desktop_act",
-                        "Act on Mac refs from desktop_look or desktop_search. "
-                        "Batch up to 25 steps. "
+                        "Act on Mac refs from desktop_look, desktop_search or the last "
+                        "desktop_act. Batch up to 25 steps: every step those refs already "
+                        "allow goes in one call. The result ends with a fresh look at the "
+                        "app; act on its refs. "
                         "open starts an app by bundle ID or name; focus brings a running one "
                         'forward. menu presses a menu bar path such as ["File", "Save As…"]; '
                         "key_combo sends a shortcut such as cmd+s to the app; select picks an "

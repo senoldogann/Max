@@ -575,4 +575,14 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE attachments ADD COLUMN run_id TEXT;
     CREATE INDEX attachments_drawn ON attachments(run_id) WHERE run_id IS NOT NULL;
     """,
+    # Task 539: the activity tab lists runs, not chats.
+    # Each finished run stores the title, one-line outcome and narrative
+    # written when it ended, so the tab never recomputes them on read.
+    # Nullable and default-less; older runs keep NULL and the apps fall
+    # back to the prompt-derived row they already know.
+    """
+    ALTER TABLE runs ADD COLUMN activity_title TEXT;
+    ALTER TABLE runs ADD COLUMN activity_outcome TEXT;
+    ALTER TABLE runs ADD COLUMN activity_narrative TEXT;
+    """,
 )
