@@ -144,8 +144,12 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   never polled: it answers unpaired devices too. A lost engine leaves the chat read-only on its cached history with
   the composer off only where a message cannot wait (see **Writing while Max is unreachable**), keeps what is on
   screen, and puts a message that never reached an engine without the chat queue back in the composer. When the engine answers again the chat reloads its conversation without a relaunch; a token the engine
-  no longer accepts asks the app to reconnect with a fresh one instead. The phone over the tailnet behaves the same
-  way.
+  no longer accepts asks the app to reconnect with a fresh one instead. On the Mac or iPhone, after an
+  authenticated recovery on the same address and token, the root keeps the recovered chat, its open
+  conversation, its draft and its pending sends. Only the other sessions are restarted. A changed
+  address or token, API mismatch, or failed chat recovery still takes the existing replacement path.
+  **Try again** on the same Mac while it is still unreachable keeps the existing offline chat and its draft.
+  The next successful watch reloads that chat, even if it is older or has not had a message yet.
 - **Writing while Max is unreachable:** in a chat that exists, a lost connection leaves the composer on. A message
   sent then is written to the pending-message journal (`PendingChatStore`, phase `waiting`, nothing posted) and
   shows "Waiting to send" under its bubble; the cache never holds it. A new chat, a rejected token and an API

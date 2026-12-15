@@ -2,20 +2,18 @@
 and to the run that view was issued to (task 353)."""
 
 import asyncio
-import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from secrets import token_hex
+from typing import Protocol, runtime_checkable
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity, matches_identity
-from maxd.desktop.input import Step
+from maxd.desktop.input import OBSERVE_STEPS, Step
 from maxd.desktop.types import (
     ACTION_STOPPED,
     APP_STEPS,
     EXPAND_MAX_AGE_SECONDS,
     EXPAND_STALE,
-    LOOK_MAX_CHARS,
     WHOLE_APP_STEPS,
     DesktopError,
     Driver,
@@ -33,20 +31,27 @@ from maxd.desktop.types import SELF_CONTROL_DENIED as SELF_CONTROL_DENIED
 from maxd.desktop.types import DesktopRefusal as DesktopRefusal
 from maxd.desktop.types import PreparedControl as PreparedControl
 from maxd.desktop.types import hard_denied as hard_denied
+from maxd.desktop.verify_text import visible_text_matches
 from maxd.desktop.view import (
     DesktopView,
-    Presentation,
     RefTable,
     ViewLimits,
+    ViewNode,
     build_view,
     expand_presentation,
     present,
     search_presentation,
 )
+from maxd.desktop.view.fence import LOOK_MAX_CHARS as LOOK_MAX_CHARS
+from maxd.desktop.view.fence import fenced_view, presentation_budget
 from maxd.desktop.window_root import focused_window_key
 
-#: The note a truncated view carries inside the fence.
-_BOUNDED_NOTE: str = "\n(View limited; more elements may exist.)"
+
+@runtime_checkable
+class DragDriver(Protocol):
+    def prepare_drag(
+        self, snapshot: Snapshot, key: int, destination: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl: ...
 
 
 class DesktopService:
@@ -122,35 +127,6 @@ class DesktopService:
         """
         return await self._call(lambda: self._driver.resolve_open(app))
 
-    def _fenced(self, app: str, presentation: Presentation, truncated: bool) -> str:
-        """The presentation as the model reads it: Max's marker line outside
-        and above the untrusted fence, only screen-derived lines inside it.
-        The whole string stays within :data:`LOOK_MAX_CHARS`: ``look`` and
-        ``expand`` budget the presentation for the room this takes."""
-        bounded: str = _BOUNDED_NOTE if truncated else ""
-        body: str = presentation.text
-        if presentation.marker:
-            body = body.removeprefix(presentation.marker).removeprefix("\n")
-        content = re.sub(r"</(?=untrusted-desktop)", r"<\\/", body, flags=re.IGNORECASE)
-        nonce = token_hex(8)
-        marker: str = f"{presentation.marker}\n" if presentation.marker else ""
-        return (
-            f"App: {app}\n{marker}"
-            f'<untrusted-desktop nonce="{nonce}">\n'
-            f'{content}{bounded}\n</untrusted-desktop nonce="{nonce}">'
-        )
-
-    def _presentation_budget(self, app: str) -> int:
-        """Characters a presentation of ``app`` may carry so the fenced
-        result, bounded note included, stays within the look cap."""
-        nonce: str = "0" * 16
-        frame: str = (
-            f"App: {app}\n\n"
-            f'<untrusted-desktop nonce="{nonce}">\n'
-            f'{_BOUNDED_NOTE}\n</untrusted-desktop nonce="{nonce}">'
-        )
-        return LOOK_MAX_CHARS - len(frame)
-
     async def look(self, app: str | None, run_id: str | None) -> str:
         """Read an app and present it: a skeleton when the window is dense, a
         diff on a repeat look at the same window within ``run_id``, else the
@@ -161,7 +137,7 @@ class DesktopService:
         withdrawn, recover = frozenset(self._withdrawn), self._recover_withdrawn
         self.invalidate()
         snapshot = await self._call(lambda: self._driver.read(app))
-        limits = ViewLimits(max_chars=self._presentation_budget(snapshot.app))
+        limits = ViewLimits(max_chars=presentation_budget(snapshot.app))
         view, refs = build_view(snapshot.root, limits, self._refs)
         # Keep the counter forever, but keep only keys visible in this snapshot.
         self._refs = RefTable({n.key: n.ref for n in view.nodes}, refs.next_ref)
@@ -205,7 +181,7 @@ class DesktopService:
             presentation.skeleton_presented,
             self._clock(),
         )
-        return self._fenced(snapshot.app, presentation, view.truncated)
+        return fenced_view(snapshot.app, presentation, view.truncated)
 
     async def search(
         self, app: str, run_id: str | None, query: str, redact: Callable[[str], str]
@@ -221,14 +197,14 @@ class DesktopService:
         no oracle on a filled value."""
         self.invalidate()
         snapshot = await self._call(lambda: self._driver.read(app))
-        limits = ViewLimits(max_chars=self._presentation_budget(snapshot.app))
+        limits = ViewLimits(max_chars=presentation_budget(snapshot.app))
         view, refs = build_view(snapshot.root, limits, self._refs)
         self._refs = RefTable({n.key: n.ref for n in view.nodes}, refs.next_ref)
         view = replace(view, truncated=view.truncated or snapshot.truncated)
         presentation = search_presentation(view, query, redact)
         self._snapshot, self._view = snapshot, view
         self._issued = dict.fromkeys(presentation.issued, run_id)
-        return self._fenced(snapshot.app, presentation, view.truncated)
+        return fenced_view(snapshot.app, presentation, view.truncated)
 
     async def expand(self, app: str | None, run_id: str | None, ref: str) -> str:
         """Read inside region ``ref`` of the skeleton the same run was last
@@ -258,7 +234,7 @@ class DesktopService:
         self._expandable = set(presentation.expandable)
         self._regions_shown |= presentation.expandable
         self._withdrawn.difference_update(presentation.issued)
-        return self._fenced(snapshot.app, presentation, view.truncated)
+        return fenced_view(snapshot.app, presentation, view.truncated)
 
     def resolve(self, step: Step, run_id: str | None) -> Target:
         if step.action in APP_STEPS and step.app is not None:
@@ -269,18 +245,56 @@ class DesktopService:
         if step.action in WHOLE_APP_STEPS:
             name = step.path[-1] if step.path is not None else None
             return Target(snapshot.app, step.action, None, snapshot, self._epoch, name)
-        # A ref issued to another run is refused exactly like a stale one:
-        # the caller was never shown that view (task 353).
-        if step.ref not in self._issued or self._issued[step.ref] != run_id:
-            if step.ref in self._withdrawn:
+        if step.action in OBSERVE_STEPS:
+            if self._base is None or self._base.run_id != run_id:
+                raise DesktopError("Look at this app in the current run first.")
+            return Target(snapshot.app, step.action, None, snapshot, self._epoch, None)
+        node = self._issued_node(view, step.ref, run_id)
+        destination = (
+            self._issued_node(view, step.to_ref, run_id) if step.action == "drag" else None
+        )
+        return Target(snapshot.app, step.action, node, snapshot, self._epoch, None, destination)
+
+    def _issued_node(self, view: DesktopView, ref: str | None, run_id: str | None) -> ViewNode:
+        if ref not in self._issued or self._issued[ref] != run_id:
+            if ref in self._withdrawn:
                 self._recover_withdrawn = True
             raise DesktopError("Look again and use a reference from the latest desktop view.")
         for node in view.nodes:
-            if f"a{node.ref}" == step.ref:
+            if f"a{node.ref}" == ref:
                 if node.secure() or not node.enabled:
                     raise DesktopError("This desktop control cannot be operated.")
-                return Target(snapshot.app, step.action, node, snapshot, self._epoch, None)
+                return node
         raise DesktopError("Look again and use a reference from the latest desktop view.")
+
+    def _checked_snapshot(self, snapshot: Snapshot, live: Callable[[], bool]) -> Snapshot:
+        if not live():
+            raise DesktopError(ACTION_STOPPED)
+        fresh = self._driver.read(snapshot.app)
+        if fresh.pid != snapshot.pid or focused_window_key(fresh.root) != focused_window_key(
+            snapshot.root
+        ):
+            raise DesktopError(DESKTOP_TARGET_CHANGED)
+        if not live():
+            raise DesktopError(ACTION_STOPPED)
+        return fresh
+
+    async def check_expectations(
+        self, snapshot: Snapshot, expected: tuple[str, ...], live: Callable[[], bool]
+    ) -> None:
+        fresh = await self._call(lambda: self._checked_snapshot(snapshot, live))
+        if any(visible_text_matches(fresh.root, text) for text in expected):
+            raise DesktopError("The expected text was already visible before the batch.")
+
+    async def _observe(self, snapshot: Snapshot, step: Step, live: Callable[[], bool]) -> None:
+        if step.action == "wait":
+            await asyncio.sleep(step.seconds or 0)
+            if not await self._call(live):
+                raise DesktopError(ACTION_STOPPED)
+            return
+        fresh = await self._call(lambda: self._checked_snapshot(snapshot, live))
+        if not step.text or not visible_text_matches(fresh.root, step.text):
+            raise DesktopError("The expected text was not visible after the action.")
 
     async def restore_focus(self) -> str | None:
         """Put the owner's app back in front after a focus step; its bundle or None."""
@@ -307,6 +321,9 @@ class DesktopService:
 
         if target.epoch != self._epoch:
             raise DesktopError(DESKTOP_TARGET_CHANGED)
+        if target.snapshot is not None and step.action in OBSERVE_STEPS:
+            await self._observe(target.snapshot, step, still_live)
+            return StepOutcome()
         if target.snapshot is not None and target.node is None:
             note = await self._apply_whole_app(target.snapshot, target.app, step, still_live)
             return StepOutcome(path_note=note)
@@ -321,10 +338,12 @@ class DesktopService:
 
             return StepOutcome(focused=await self._call(bring_in))
         snapshot, node = target.snapshot, target.node
-        approved = ActionIdentity(target.app, node.role, node.label, ())
+        destination = target.destination
+        fields = (destination.role, destination.label) if destination else ()
+        approved = ActionIdentity(target.app, node.role, node.label, fields)
 
         def perform() -> str | None:
-            current = self._driver.prepare(snapshot, node.key, step, still_live)
+            current = self._prepare_control(snapshot, node, destination, step, still_live)
             if not matches_identity(approved, current.identity):
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
             require_live()
@@ -343,6 +362,20 @@ class DesktopService:
         # first one ran, so they are unaffected.
         self._expandable.clear()
         return StepOutcome(path_note=note)
+
+    def _prepare_control(
+        self,
+        snapshot: Snapshot,
+        node: ViewNode,
+        destination: ViewNode | None,
+        step: Step,
+        live: Callable[[], bool],
+    ) -> PreparedControl:
+        if destination is None:
+            return self._driver.prepare(snapshot, node.key, step, live)
+        if not isinstance(self._driver, DragDriver):
+            raise DesktopError("This desktop does not support a drag between references.")
+        return self._driver.prepare_drag(snapshot, node.key, destination.key, step, live)
 
     async def _apply_whole_app(
         self, snapshot: Snapshot, app: str, step: Step, live: Callable[[], bool]

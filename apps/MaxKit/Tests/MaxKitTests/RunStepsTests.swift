@@ -11,7 +11,7 @@ final class RunStepsTests: XCTestCase {
             {"run_id":"run-1","groups":[
               {"agent":0,"steps":[
                 {"call_id":"task-1","agent":0,"depth":0,"kind":"subagent_start",
-                 "tool":"Task","target":null,"outcome":"unknown","reason":null,
+                 "tool":"subagent","target":null,"outcome":"unknown","reason":null,
                  "counts":{},"started_at":"2026-12-14T00:00:00+00:00",
                  "duration_ms":null}]},
               {"agent":1,"steps":[

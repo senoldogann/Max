@@ -11,6 +11,7 @@ import SwiftUI
 struct MarkdownTableView: View {
     let table: StyledMarkdownTable
     let foreground: Color
+    var textStyle = MaxTheme.TextStyle.body
 
     @Environment(\.displayScale) private var displayScale
     @ScaledMetric(relativeTo: .body) private var cellHorizontalPadding: CGFloat = 12
@@ -46,7 +47,7 @@ struct MarkdownTableView: View {
         Text(cell.text)
             .font(
                 cell.row == 0
-                    ? MaxTheme.TextStyle.body.font.weight(.semibold) : MaxTheme.TextStyle.body.font
+                    ? textStyle.font.weight(.semibold) : textStyle.font
             )
             .foregroundStyle(foreground)
             .multilineTextAlignment(textAlignment(cell.alignment))

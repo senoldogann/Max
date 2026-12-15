@@ -9,18 +9,10 @@ from pathlib import Path
 from typing import cast
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity
-from maxd.desktop.app_id import NOT_AN_APP, is_app_identifier, is_bundle_id
-from maxd.desktop.apps import (
-    AppInfo,
-    InstalledApp,
-    choose_installed,
-    find_running,
-    names_max,
-    refusal_message,
-    same_bundle,
-)
+from maxd.desktop.apps import AppInfo, find_running, same_bundle
 from maxd.desktop.ax import AX, Walk, app_element, attribute, set_timeout
-from maxd.desktop.background import AX_NOTE, StepInput
+from maxd.desktop.background import AX_NOTE
+from maxd.desktop.control_steps import EXTRA_CONTROLS, send_extra
 from maxd.desktop.focus import bring_forward_needed, plan_focus
 from maxd.desktop.front import FrontmostApp, RunningAppClass, WindowList
 from maxd.desktop.input import Step
@@ -33,7 +25,7 @@ from maxd.desktop.input_guard import (
 from maxd.desktop.launch import Apps, Front, LaunchServices, WorkspaceClass, activate
 from maxd.desktop.menus import choose_menu_item, select_option
 from maxd.desktop.native_input import Events
-from maxd.desktop.opening import OPEN_STOPPED, checked_sleep, open_resolved
+from maxd.desktop.opening import OPEN_STOPPED, checked_sleep, open_resolved, resolve_installed
 from maxd.desktop.presence import IdleAPI, idle_seconds
 from maxd.desktop.protected import PROTECTED_INPUT_DENIED, app_refused
 from maxd.desktop.restoring import restore_owner_focus
@@ -50,8 +42,15 @@ from maxd.desktop.service import (
     hard_denied,
     whole_app_identity,
 )
-from maxd.desktop.types import bundle_of, config_readiness_error, input_paths_from_env, live_front
+from maxd.desktop.types import (
+    bundle_of,
+    config_readiness_error,
+    input_paths_from_env,
+    live_front,
+    step_input,
+)
 from maxd.desktop.view import AxNode, label_of
+from maxd.desktop.window_root import focused_window_key
 from maxd.desktop.windows import read_tree, settle
 
 #: Focus/open settle waits: activation is asynchronous and may be declined.
@@ -62,7 +61,6 @@ _NOT_RUNNING = "This Mac app is not running. Open it with an open step first."
 
 class MacDriver:
     def __init__(self, data_dir: Path) -> None:
-        # The loaded settings' data dir (MAX_DATA_DIR already applied).
         self._data_dir = data_dir
         self._home = Path.home()
         self._native: tuple[AX, Events, DisplayAPI, Apps, Front] | None = None
@@ -136,22 +134,10 @@ class MacDriver:
         _, _, _, apps, frontmost = self._interfaces()
         return bundle_of(self._find(apps, frontmost, app))
 
-    def _resolve(self, apps: Apps, app: str) -> InstalledApp:
-        """The one installed app ``app`` may open; refusals run on its real ID."""
-        if not is_app_identifier(app):
-            raise DesktopError(NOT_AN_APP)
-        if names_max(app):
-            raise DesktopRefusal(SELF_CONTROL_DENIED, hard_denied())
-        if is_bundle_id(app) and (refusal := refusal_message(app)) is not None:
-            # A refused ID is refused even when no copy is installed, so
-            # the answer stays "do not retry", never "not installed".
-            raise DesktopRefusal(refusal, hard_denied(app))
-        return choose_installed(app, apps.installed(app), self._home)
-
     def resolve_open(self, app: str) -> ResolvedApp:
         """The app an open step resolves to, before the gate (task 323)."""
         _, _, _, apps, _ = self._interfaces()
-        resolved = self._resolve(apps, app)
+        resolved = resolve_installed(apps, app, self._home)
         return ResolvedApp(resolved.bundle_id, resolved.name)
 
     def window_key(self, app: str | None) -> int | None:
@@ -236,7 +222,7 @@ class MacDriver:
     def open(self, app: str, live: Callable[[], bool]) -> str:
         """Launch ``app`` when not running and activate it (see opening.py)."""
         _, _, _, apps, frontmost = self._interfaces()
-        resolved = self._resolve(apps, app)
+        resolved = resolve_installed(apps, app, self._home)
         sleep = checked_sleep(live, time.sleep, stopped=OPEN_STOPPED)
         return open_resolved(
             apps,
@@ -280,17 +266,19 @@ class MacDriver:
             raise DesktopError(DESKTOP_TARGET_CHANGED)
         return running
 
-    def _step_input(
-        self, step: Step, snapshot: Snapshot, bundle: str, node: AxNode | None,
-        element: object, root: object, native: tuple[AX, Events, Front],
-        owner: AppInfo, bring: Callable[[], AxNode | None], live: Callable[[], bool],
-    ) -> StepInput:  # fmt: skip
-        ax, events, frontmost = native
-        return StepInput(step, snapshot.pid, bundle, node, element, root, ax, events,
-                         frontmost, owner.bundle_id, owner.pid, bring, live)  # fmt: skip
+    def prepare_drag(
+        self, snapshot: Snapshot, key: int, destination: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
+        return self.prepare(snapshot, key, step, live, destination=destination)
 
     def prepare(
-        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+        self,
+        snapshot: Snapshot,
+        key: int,
+        step: Step,
+        live: Callable[[], bool],
+        *,
+        destination: int | None = None,
     ) -> PreparedControl:
         ax, events, _, apps, frontmost = self._interfaces()
         # Max may not drive itself; the target may sit behind other windows.
@@ -306,17 +294,27 @@ class MacDriver:
         element, expected = found
         root = app_element(ax, snapshot.pid)
         approved = guard_control(ax, root, element, expected, live)
-        identity = ActionIdentity(bundle, approved.role, label_of(approved), ())
+        extra = step.action in EXTRA_CONTROLS or bool(step.modifiers)
+        other = self._elements.get(destination) if destination is not None else None
+        if destination is not None and other is None:
+            raise DesktopError(DESKTOP_TARGET_CHANGED)
+        target_node = guard_control(ax, root, *other, live) if other else None
+        fields = (target_node.role, label_of(target_node)) if target_node else ()
+        identity = ActionIdentity(bundle, approved.role, label_of(approved), fields)
+
+        def check_window() -> None:
+            require_not_protected(ax, root, bundle, self._home, self._data_dir)
+            window = attribute(ax, root, "AXFocusedWindow")
+            if window is None or self._keys.get(window) != focused_window_key(snapshot.root):
+                raise DesktopError(DESKTOP_TARGET_CHANGED)
 
         def bring_forward() -> AxNode:
             owner = live_front(frontmost)
             require_not_max(owner, current)
             self._bring_forward(apps, frontmost, owner, current)
             node = guard_control(ax, root, element, expected, live)
-            if live_front(frontmost).pid != snapshot.pid or (
-                node.role,
-                label_of(node),
-            ) != (approved.role, label_of(approved)):
+            moved = (node.role, label_of(node)) != (approved.role, label_of(approved))
+            if live_front(frontmost).pid != snapshot.pid or moved:
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
             require_not_protected(ax, root, bundle, self._home, self._data_dir)
             return node
@@ -328,7 +326,13 @@ class MacDriver:
             require_not_protected(ax, root, bundle, self._home, self._data_dir)
             if not live():
                 raise DesktopError(ACTION_STOPPED)
-            if step.action == "select" and step.option is not None:
+            if extra:
+                if bring_forward_needed(owner.bundle_id, bundle, MAX_BUNDLE_IDS):
+                    bring_forward()
+                pair = (*other, target_node) if other and target_node else None
+                note = send_extra(ax, events, root, snapshot.pid, step, check_window, live,
+                                  (element, expected, approved), pair)  # fmt: skip
+            elif step.action == "select" and step.option is not None:
                 node = approved
                 if bring_forward_needed(owner.bundle_id, bundle, MAX_BUNDLE_IDS):
                     node = bring_forward()
@@ -336,7 +340,7 @@ class MacDriver:
                 note = AX_NOTE
             else:
                 native = (ax, events, frontmost)
-                note = self.paths.dispatch(self._step_input(
+                note = self.paths.dispatch(step_input(
                     step, snapshot, bundle, approved, element, root, native, owner,
                     bring_forward, live))  # fmt: skip
             settle(ax, snapshot.pid)
@@ -383,7 +387,7 @@ class MacDriver:
                 note = AX_NOTE
             elif step.action == "key_combo" and step.key is not None:
                 native = (ax, events, frontmost)
-                note = self.paths.dispatch(self._step_input(
+                note = self.paths.dispatch(step_input(
                     step, snapshot, bundle, None, None, root, native, owner,
                     bring_forward, live))  # fmt: skip
             else:

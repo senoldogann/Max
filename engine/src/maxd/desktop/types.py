@@ -14,18 +14,30 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from maxd.action_identity import ActionIdentity
-from maxd.approvals.types import ApprovalTitleArgs
+
+# Errors and the typed observations live in main's split modules (task
+# 610); they are re-exported here so one class backs every import path.
+from maxd.desktop.errors import ACTION_STOPPED as ACTION_STOPPED
+from maxd.desktop.errors import DesktopError as DesktopError
+from maxd.desktop.errors import DesktopRefusal as DesktopRefusal
+from maxd.desktop.errors import hard_denied as hard_denied
 from maxd.desktop.input import Step
 from maxd.desktop.protected import system_refused
-from maxd.desktop.view import AxNode, DesktopView, ViewNode
-from maxd.step_refused import StepRefusal
+from maxd.desktop.service_types import LookBase as LookBase
+from maxd.desktop.service_types import PreparedControl as PreparedControl
+from maxd.desktop.service_types import ResolvedApp as ResolvedApp
+from maxd.desktop.service_types import Snapshot as Snapshot
+from maxd.desktop.service_types import Target as Target
+from maxd.desktop.view.fence import LOOK_MAX_CHARS as LOOK_MAX_CHARS
 
 if TYPE_CHECKING:
     from maxd.desktop.apps import AppInfo
-    from maxd.desktop.background import InputPaths
+    from maxd.desktop.ax import AX
+    from maxd.desktop.background import InputPaths, StepInput
     from maxd.desktop.launch import Front
+    from maxd.desktop.native_input import Events
+    from maxd.desktop.view import AxNode
 
-ACTION_STOPPED = "This run has ended. The action was not taken."
 #: Max's own bundle ids, named once: desktop_act against either is
 #: hard-denied at the gate and again, by bundle id and pid, right before
 #: native input, whatever the policy or an approval says
@@ -35,8 +47,6 @@ ACTION_STOPPED = "This run has ended. The action was not taken."
 MAX_BUNDLE_IDS: tuple[str, str] = ("dev.senoldogan.max", "dev.senoldogan.max.agent")
 #: Only for a target that is Max itself, so "do not retry" stays true.
 SELF_CONTROL_DENIED = "Max cannot control itself. Do not retry this or an equivalent action."
-#: The most text one look returns, fence and its note included.
-LOOK_MAX_CHARS: int = 8500
 #: How old the snapshot behind a skeleton may be when a region of it is
 #: expanded. The expansion reads the snapshot already held, so past this the
 #: region it shows may no longer be what is on screen.
@@ -50,35 +60,6 @@ APP_STEPS = frozenset({"focus", "open"})
 #: path or a key combination. They need a look first, like a ref step.
 WHOLE_APP_STEPS = frozenset({"menu", "key_combo"})
 _BUNDLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{1,199}\Z")
-
-
-class DesktopError(RuntimeError):
-    """A safe, user-facing desktop error."""
-
-
-class DesktopRefusal(DesktopError):
-    """A native hard deny at input time, carrying its typed refusal.
-
-    Self-control and protected-app input are refused whatever the
-    policy or an approval said; the subclass lets the tool handler
-    tell that refusal from an ordinary desktop failure, so the result
-    carries it and the registry wrapper records the ``step_refused``
-    event (task 387).
-    """
-
-    def __init__(self, message: str, refusal: StepRefusal) -> None:
-        super().__init__(message)
-        self.refusal = refusal
-
-
-def hard_denied(bundle_id: str = "") -> StepRefusal:
-    """The typed refusal a native desktop hard deny records."""
-    return StepRefusal(
-        "hard_denied",
-        ("desktop_control",),
-        "desktop_control_app",
-        ApprovalTitleArgs(app=bundle_id),
-    )
 
 
 def bundle_of(app: AppInfo) -> str:
@@ -121,6 +102,20 @@ def input_paths_from_env(env: Mapping[str, str]) -> tuple[InputPaths, str | None
         return InputPaths(fallback), str(error)
 
 
+def step_input(
+    step: Step, snapshot: Snapshot, bundle: str, node: AxNode | None,
+    element: object, root: object, native: tuple[AX, Events, Front],
+    owner: AppInfo, bring: Callable[[], AxNode | None], live: Callable[[], bool],
+) -> StepInput:  # fmt: skip
+    """One approved step for input-path dispatch (moved from ``MacDriver``).
+    The import is local for the same cycle as ``input_paths_from_env``."""
+    from maxd.desktop.background import StepInput
+
+    ax, events, frontmost = native
+    return StepInput(step, snapshot.pid, bundle, node, element, root, ax, events,
+                     frontmost, owner.bundle_id, owner.pid, bring, live)  # fmt: skip
+
+
 def config_readiness_error(raw: str | None, config: object) -> str | None:
     """Why desktop input is not ready, from a bad env value, or None.
 
@@ -139,64 +134,6 @@ def config_readiness_error(raw: str | None, config: object) -> str | None:
     found = re.search(r"MAX_DESKTOP_[A-Z_]+", raw)
     variable = found.group(0) if found else "a MAX_DESKTOP_* variable"
     return f"Desktop is not ready: {variable} has an invalid value. Fix it and restart Max."
-
-
-@dataclass(frozen=True, slots=True)
-class Snapshot:
-    app: str
-    pid: int
-    root: AxNode
-    truncated: bool
-
-
-@dataclass(frozen=True, slots=True)
-class ResolvedApp:
-    """The installed app an open selector resolved to: ID and shown name."""
-
-    bundle_id: str
-    name: str
-
-
-@dataclass(frozen=True, slots=True)
-class Target:
-    app: str
-    action: str
-    node: ViewNode | None
-    snapshot: Snapshot | None
-    epoch: int
-    #: The resolved app's name for an open step, so the approval card
-    #: shows the name beside the bundle ID (task 323 round 2).
-    name: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class LookBase:
-    """The last fresh look: the diff base and the skeleton an expand reads.
-
-    A diff is only ever against the same run's look at the same window (the
-    app, its pid and the window element's key), so one run never reads a diff
-    against a view it never saw, and a new window in the same app is a first
-    look again. ``skeleton_presented`` keeps the fact that the model is
-    working from a skeleton of this window across expansions and diffs,
-    until a full view is shown. ``taken_at`` is when the snapshot was read,
-    on the injected monotonic clock: an expand older than the expand limit
-    is refused.
-    """
-
-    run_id: str | None
-    app: str
-    pid: int
-    root_key: int
-    view: DesktopView
-    skeleton_presented: bool
-    taken_at: float
-
-
-@dataclass(frozen=True, slots=True)
-class PreparedControl:
-    identity: ActionIdentity
-    #: Sends the step; returns its path note (task 609), or ``None``.
-    act: Callable[[], str | None]
 
 
 @dataclass(frozen=True, slots=True)

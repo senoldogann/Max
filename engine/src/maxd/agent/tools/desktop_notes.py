@@ -4,7 +4,9 @@ fixed text and plain tokens, and what a batch did to the front app.
 Split from :mod:`maxd.agent.tools.desktop` to keep it under 400 lines.
 """
 
+import asyncio
 import re
+from collections.abc import Awaitable
 
 #: A team, version or refusal code may reach the prompt only as one plain
 #: token; anything else in a path note is driver/signature text and the
@@ -84,3 +86,15 @@ def focus_note(focused: str | None, restored: str | None) -> str | None:
 def join_notes(path_notes: list[str], focus_note_text: str | None) -> str | None:
     notes = [*path_notes, *([focus_note_text] if focus_note_text else [])]
     return " ".join(notes) if notes else None
+
+
+async def finish_shielded(restore: Awaitable[object]) -> None:
+    """Restore focus while the batch task is being cancelled (finding 17):
+    shielded, and awaited through further cancellations."""
+    task = asyncio.ensure_future(restore)
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            if task.done():
+                break

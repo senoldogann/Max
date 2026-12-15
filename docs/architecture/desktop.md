@@ -61,6 +61,20 @@
   no diff base and nothing expandable, so the next look presents the window whole. A blank query is
   refused at the tool boundary, and a secure field's value is never matched on or printed.
 
+  **Additional gestures:** double click, right click, hover, modifier click and value replacement
+  use a ref from the current run's focused window. A drag needs two refs from that same view;
+  each endpoint is revalidated and both controls' policy categories apply. No step accepts raw
+  screen coordinates. A right-click option must be a unique, enabled item with the exact title
+  in a newly opened menu attached to that control. If the app does not expose that menu, the
+  choice is refused. Focused value replacement reads back the value before reporting success.
+  An explicit wait is capped at two seconds per step and six seconds per batch. An `expect_text`
+  step after an action checks for newly visible exact normalized text in the same window, without
+  searching secure fields. These gestures do not take the background paths below: they are
+  pid-targeted events (value replacement an accessibility write), with the target brought forward
+  first while Max is frontmost, and the result's note says `Path: pid` or `Path: ax`.
+  `desktop_apps` lists limited running app names and bundle IDs through Desktop Control, without
+  starting an app, returning paths, or listing protected apps.
+
   The accessibility adapter exposes `desktop_look`, `desktop_search` and `desktop_act` through the local tools endpoint. It reads a
   running app's focused window. It only acts on refs from the latest view. Accessibility actions come first; a step
   that needs events then takes one of three paths, chosen per step and named in the batch result's `Path:` note

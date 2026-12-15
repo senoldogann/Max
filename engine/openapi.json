@@ -3,7 +3,8 @@
   "info": {
     "title": "Max engine",
     "version": "0.1.0",
-    "x-max-api-version": 3
+    "x-max-api-version": 3,
+    "x-max-response-required": "sent"
   },
   "paths": {
     "/v1/browser-teach/start": {
@@ -910,6 +911,62 @@
             }
           }
         }
+      }
+    },
+    "/v1/runs/{run_id}/artifacts/{artifact_id}": {
+      "get": {
+        "summary": "Get Run Artifact",
+        "operationId": "get_run_artifact_v1_runs__run_id__artifacts__artifact_id__get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "artifact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Artifact Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Completed run artifact",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Run or artifact not found"
+          },
+          "429": {
+            "description": "Too many active file downloads"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-max-requires-capability": "run_artifacts"
       }
     },
     "/v1/runs/active": {
@@ -2407,6 +2464,76 @@
         }
       }
     },
+    "/v1/privacy": {
+      "get": {
+        "summary": "Privacy Summary",
+        "operationId": "privacy_summary_v1_privacy_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacySummaryOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/privacy/export": {
+      "get": {
+        "summary": "Export Data",
+        "operationId": "export_data_v1_privacy_export_get",
+        "responses": {
+          "200": {
+            "description": "One zip archive of the owner's data.",
+            "content": {
+              "application/zip": {}
+            }
+          }
+        }
+      }
+    },
+    "/v1/privacy/erase": {
+      "post": {
+        "summary": "Erase Data",
+        "operationId": "erase_data_v1_privacy_erase_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EraseBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EraseOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/attachments/{attachment_id}": {
       "put": {
         "summary": "Put Attachment",
@@ -3177,6 +3304,11 @@
             "type": "boolean",
             "title": "Is Main Chat"
           },
+          "subagents": {
+            "type": "integer",
+            "title": "Subagents",
+            "default": 0
+          },
           "can_resume": {
             "type": "boolean",
             "title": "Can Resume",
@@ -3233,10 +3365,15 @@
           "engine_title_kind",
           "actions",
           "conversation_title",
-          "is_main_chat"
+          "is_main_chat",
+          "subagents",
+          "can_resume",
+          "refusal",
+          "outcome",
+          "narrative"
         ],
         "title": "ActivityItemOut",
-        "description": "One activity timeline row: what Max did in a run, or is doing.\n\n``approval_id`` names the approval a waiting or running run asked for\nand has not had answered, so the apps can open it; every other row\ncarries ``None``.\n\n``state`` says what the row is: ``waiting`` while the approval is\npending, ``running`` while the run is still in flight (only with\n``include_running=true``), then ``finished``, ``failed`` or\n``interrupted`` once the run ends.\n``approval_summary`` carries the raw approval summary without the\nEnglish prefix in ``detail``, so the apps can format their own\nlocalized prefix around it; every other row carries ``None``.\n``detail`` keeps the English sentence for older clients.\n\n``title_kind`` says what ``title`` is: the run's prompt, or one of\nthe engine's own fallbacks (``scheduled`` and ``chat`` when no prompt\nis left, ``restarted`` when a restart cut the run short,\n``memory_tidy`` for the memory tidy run). The apps format the\nfallbacks from their catalog; ``title`` keeps the English text for\nolder clients.\n\n``actions`` says what Max did, one kind per kind of tool the run used,\nin the order it used them; the apps localize the kinds, so no raw tool\nid reaches the screen. It is empty for a waiting, failed or\ninterrupted row. ``detail`` keeps the raw tool ids for older clients.\n\n``conversation_title`` is the side chat's own title and\n``is_main_chat`` says the run belongs to the owner's main chat, so a\nrow named by what was asked can still say which chat it came from.\nOlder clients ignore both keys."
+        "description": "One activity timeline row: what Max did in a run, or is doing.\n\n``approval_id`` names the approval a waiting or running run asked for\nand has not had answered, so the apps can open it; every other row\ncarries ``None``.\n\n``state`` says what the row is: ``waiting`` while the approval is\npending, ``running`` while the run is still in flight (only with\n``include_running=true``), then ``finished``, ``failed`` or\n``interrupted`` once the run ends.\n``approval_summary`` carries the raw approval summary without the\nEnglish prefix in ``detail``, so the apps can format their own\nlocalized prefix around it; every other row carries ``None``.\n``detail`` keeps the English sentence for older clients.\n\n``title_kind`` says what ``title`` is: the run's prompt, or one of\nthe engine's own fallbacks (``scheduled`` and ``chat`` when no prompt\nis left, ``restarted`` when a restart cut the run short,\n``memory_tidy`` for the memory tidy run). The apps format the\nfallbacks from their catalog; ``title`` keeps the English text for\nolder clients.\n\n``actions`` says what Max did, one kind per kind of tool the run used,\nin the order it used them; the apps localize the kinds, so no raw tool\nid reaches the screen. It is empty for a waiting, failed or\ninterrupted row. ``detail`` keeps the raw tool ids for older clients.\n\n``conversation_title`` is the side chat's own title and\n``is_main_chat`` says the run belongs to the owner's main chat, so a\nrow named by what was asked can still say which chat it came from.\nOlder clients ignore both keys.\n\n``subagents`` counts the sub-agents the run started (task 547); their\nwork shows in ``actions``. Older clients ignore the key."
       },
       "ActivityRefusalOut": {
         "properties": {
@@ -3262,7 +3399,9 @@
         },
         "type": "object",
         "required": [
-          "reason"
+          "reason",
+          "title_key",
+          "title_args"
         ],
         "title": "ActivityRefusalOut",
         "description": "The last step refused before any card in a run (task 387).\n\n``reason`` is the closed refusal kind; ``title_key`` and\n``title_args`` name the step the way its approval card would have,\nso the apps word it in the owner's language. No page text, path or\ntyped value rides here. Additive: older clients ignore the field."
@@ -3302,7 +3441,9 @@
         "type": "object",
         "required": [
           "label",
-          "value"
+          "value",
+          "sensitive",
+          "kind"
         ],
         "title": "ApprovalDetailEvent"
       },
@@ -3336,7 +3477,9 @@
         "type": "object",
         "required": [
           "label",
-          "value"
+          "value",
+          "sensitive",
+          "kind"
         ],
         "title": "ApprovalDetailOut"
       },
@@ -3501,7 +3644,15 @@
           "status",
           "created_at",
           "decided_at",
-          "decided_by_device"
+          "decided_by_device",
+          "decided_credential_kind",
+          "conversation_id",
+          "conversation_title",
+          "schedule_id",
+          "title_key",
+          "title_args",
+          "icon",
+          "details"
         ],
         "title": "ApprovalOut"
       },
@@ -3566,7 +3717,11 @@
           "approval_id",
           "category",
           "categories",
-          "summary"
+          "summary",
+          "title_key",
+          "title_args",
+          "icon",
+          "details"
         ],
         "title": "ApprovalRequestedEvent"
       },
@@ -3649,6 +3804,15 @@
           }
         },
         "type": "object",
+        "required": [
+          "site",
+          "app",
+          "control",
+          "goal",
+          "file",
+          "entry",
+          "username"
+        ],
         "title": "ApprovalTitleArgsEvent",
         "description": "The typed values a card title may name; empty means unnamed."
       },
@@ -3691,6 +3855,15 @@
           }
         },
         "type": "object",
+        "required": [
+          "site",
+          "app",
+          "control",
+          "goal",
+          "file",
+          "entry",
+          "username"
+        ],
         "title": "ApprovalTitleArgsOut"
       },
       "ApprovalTitleKey": {
@@ -3846,7 +4019,10 @@
         "type": "object",
         "required": [
           "title",
-          "url"
+          "subtitle",
+          "price",
+          "url",
+          "image"
         ],
         "title": "Card",
         "description": "One result card. ``url`` opens in the system browser, never a WebView."
@@ -3906,6 +4082,7 @@
         "required": [
           "id",
           "type",
+          "fallback",
           "cards"
         ],
         "title": "CardsItem",
@@ -4401,6 +4578,68 @@
           "high"
         ]
       },
+      "EraseBody": {
+        "properties": {
+          "confirm": {
+            "type": "string",
+            "title": "Confirm"
+          },
+          "proof": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProofBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "confirm"
+        ],
+        "title": "EraseBody",
+        "description": "The typed confirmation, plus the proof a paired device must sign."
+      },
+      "EraseOut": {
+        "properties": {
+          "erased": {
+            "type": "boolean",
+            "title": "Erased"
+          },
+          "removed_rows": {
+            "type": "integer",
+            "title": "Removed Rows"
+          },
+          "removed_paths": {
+            "type": "integer",
+            "title": "Removed Paths"
+          },
+          "unpaired_devices": {
+            "type": "integer",
+            "title": "Unpaired Devices"
+          },
+          "failed_paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Failed Paths"
+          }
+        },
+        "type": "object",
+        "required": [
+          "erased",
+          "removed_rows",
+          "removed_paths",
+          "unpaired_devices",
+          "failed_paths"
+        ],
+        "title": "EraseOut",
+        "description": "What the erase removed; ``failed_paths`` are named to the owner."
+      },
       "ErrorEvent": {
         "properties": {
           "type": {
@@ -4454,7 +4693,8 @@
         "required": [
           "type",
           "code",
-          "message"
+          "message",
+          "error_detail"
         ],
         "title": "ErrorEvent",
         "description": "The run failed; no more events follow.\n\n``resets_at`` is the epoch second a used-up usage window resets, when\nthe provider said so; only a ``quota`` error carries one."
@@ -4641,6 +4881,10 @@
         "required": [
           "title",
           "category",
+          "status",
+          "progress_note",
+          "parent_id",
+          "previous_status",
           "id",
           "created_at"
         ],
@@ -5105,7 +5349,9 @@
         "type": "object",
         "required": [
           "code",
-          "message"
+          "message",
+          "error_detail",
+          "can_resume"
         ],
         "title": "MessageFailureOut",
         "description": "The error that ended the run a user message started, when it left no reply.\n\n``can_resume`` says the run was cut off and the owner may resume it\nthrough ``POST /v1/runs/{run_id}/resume`` (task 333); additive, and\nfalse for every failure an older engine would have shown."
@@ -5277,7 +5523,8 @@
           "role",
           "text",
           "created_at",
-          "failure"
+          "failure",
+          "attachments"
         ],
         "title": "MessageOut",
         "description": "One message, as returned by the message routes.\n\n``failure`` is set on a user message whose run ended in error before an\nassistant message was stored, so the chat can say why no reply came."
@@ -5336,6 +5583,7 @@
         "required": [
           "id",
           "type",
+          "fallback",
           "title",
           "html"
         ],
@@ -5455,8 +5703,7 @@
             "$ref": "#/components/schemas/EventGrant"
           },
           "full_disk_access": {
-            "$ref": "#/components/schemas/Grant",
-            "default": "denied"
+            "$ref": "#/components/schemas/Grant"
           }
         },
         "type": "object",
@@ -5465,7 +5712,8 @@
           "screen_recording",
           "automation",
           "calendar",
-          "reminders"
+          "reminders",
+          "full_disk_access"
         ],
         "title": "Permissions"
       },
@@ -5536,6 +5784,45 @@
         ],
         "title": "PolicyPatchBody",
         "description": "One complete category choice; partial or extra fields are refused."
+      },
+      "PrivacySummaryOut": {
+        "properties": {
+          "conversations": {
+            "type": "integer",
+            "title": "Conversations"
+          },
+          "messages": {
+            "type": "integer",
+            "title": "Messages"
+          },
+          "goals": {
+            "type": "integer",
+            "title": "Goals"
+          },
+          "schedules": {
+            "type": "integer",
+            "title": "Schedules"
+          },
+          "paired_devices": {
+            "type": "integer",
+            "title": "Paired Devices"
+          },
+          "memory_bytes": {
+            "type": "integer",
+            "title": "Memory Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "conversations",
+          "messages",
+          "goals",
+          "schedules",
+          "paired_devices",
+          "memory_bytes"
+        ],
+        "title": "PrivacySummaryOut",
+        "description": "What Max keeps on this Mac, as counts and a size."
       },
       "ProofBody": {
         "properties": {
@@ -5660,6 +5947,7 @@
         "required": [
           "id",
           "type",
+          "fallback",
           "question",
           "options"
         ],
@@ -5692,7 +5980,8 @@
         "type": "object",
         "required": [
           "id",
-          "label"
+          "label",
+          "description"
         ],
         "title": "QuestionOption",
         "description": "One answer of a question. ``id`` is the number the owner taps."
@@ -6149,11 +6438,24 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "goal_id",
           "prompt",
           "kind",
+          "cron",
+          "run_at",
+          "timezone",
+          "needs_desktop",
+          "approval_mode",
+          "provider",
+          "enabled",
+          "model",
+          "effort",
           "id",
           "last_slot",
-          "created_at"
+          "created_at",
+          "consecutive_failures",
+          "blocked",
+          "hook_enabled"
         ],
         "title": "ScheduleOut"
       },
@@ -6441,7 +6743,9 @@
           "entry_ref",
           "created_at",
           "decided_at",
-          "decided_by_device"
+          "decided_by_device",
+          "decided_credential_kind",
+          "conversation_id"
         ],
         "title": "SecretRequestOut"
       },
@@ -6531,7 +6835,8 @@
         "required": [
           "type",
           "request_id",
-          "status"
+          "status",
+          "entry_ref"
         ],
         "title": "SecretResolvedEvent"
       },
@@ -6807,7 +7112,9 @@
           "type",
           "tool",
           "reason",
-          "categories"
+          "categories",
+          "title_key",
+          "title_args"
         ],
         "title": "StepRefusedEvent",
         "description": "One step refused before any approval card (task 387).\n\n``reason`` is a closed set the apps read openly, so a newer\nengine's value decodes as unknown there; an older app skips the\nwhole event type, which is how this member joins the union\nwithout an API version bump. Categories and card keys only: no\npage text, path or typed value rides in it."
@@ -6953,6 +7260,13 @@
           }
         },
         "type": "object",
+        "required": [
+          "phase",
+          "lesson_id",
+          "steps",
+          "issue",
+          "review"
+        ],
         "title": "TeachState"
       },
       "TextDeltaEvent": {
@@ -7000,6 +7314,28 @@
               }
             ],
             "title": "Arguments Json"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "depth": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth"
           }
         },
         "type": "object",
@@ -7111,6 +7447,12 @@
           }
         },
         "type": "object",
+        "required": [
+          "results",
+          "files",
+          "tabs",
+          "items"
+        ],
         "title": "ToolStepCountsOut",
         "description": "How much a step touched, where the call itself said so."
       },
@@ -7368,6 +7710,28 @@
               }
             ],
             "title": "Output Tokens"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "depth": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth"
           }
         },
         "type": "object",
@@ -7377,7 +7741,7 @@
           "output_tokens"
         ],
         "title": "UsageEvent",
-        "description": "Token usage for the run so far; either count may be unknown."
+        "description": "Token usage; either count may be unknown.\n\nWithout ``agent`` it is the run's usage so far, every agent counted.\nWith ``agent`` it is what that one sub-agent used, reported when it\nhanded back (task 547); the run's total already includes it."
       },
       "ValidationError": {
         "properties": {
@@ -7524,7 +7888,10 @@
           "api_version",
           "engine_version",
           "engine_build",
-          "chat_queue"
+          "chat_queue",
+          "push_available",
+          "attachment_limits",
+          "goal_hierarchy"
         ],
         "title": "VersionOut",
         "description": "The engine and API versions.\n\n``engine_build`` identifies the exact installed engine source; it is null in a\ndevelopment checkout, which has no build id. ``push_available`` is whether\nthis Mac is configured for APNs (key id, team id and topic set); the key\nitself is checked once at startup, and a bad key still logs\n``push_disabled``. The apps ask for notification permission only when it\nis true, so a Mac that sends no pushes says so instead of asking. The\nengine always sends it; the field carries a schema default only so that\nadding it is compatible with an app built against an engine without it.\n``features`` names the optional route families this engine has, so an app\nreaches one of those routes only when its name is listed and hides the\naction on a Mac that has not updated; an engine that predates it omits it.\n``attachment_limits`` is set when ``features`` lists ``attachments``.\n``conversation_change`` there says the engine serves\n``GET /v1/conversations/{id}/change``, so a device polls it only when the\nname is listed and never reads an older engine's unknown route as a\ndeleted chat."

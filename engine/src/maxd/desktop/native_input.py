@@ -111,7 +111,7 @@ def _went_away(ax: AX, element: object) -> bool:
     return False
 
 
-def _ready(event: object | None) -> object:
+def ready_event(event: object | None) -> object:
     if event is None:
         raise DesktopError("Could not make a Mac input event.")
     return event
@@ -126,7 +126,7 @@ def _keys(
     text: tuple[int, str] | None,
 ) -> None:
     for down in (True, False):
-        event = _ready(events.CGEventCreateKeyboardEvent(None, code, down))
+        event = ready_event(events.CGEventCreateKeyboardEvent(None, code, down))
         events.CGEventSetFlags(event, flags)
         if text is not None:
             events.CGEventKeyboardSetUnicodeString(event, *text)
@@ -201,14 +201,16 @@ def attempt_ax_click(ax: AX, element: object, node: AxNode) -> bool:
 
 def click_events(events: Events, poster: Poster, pid: int, point: tuple[float, float]) -> None:
     for kind in (events.kCGEventLeftMouseDown, events.kCGEventLeftMouseUp):
-        event = _ready(events.CGEventCreateMouseEvent(None, kind, point, events.kCGMouseButtonLeft))
+        event = ready_event(
+            events.CGEventCreateMouseEvent(None, kind, point, events.kCGMouseButtonLeft)
+        )
         poster.post(pid, event)
 
 
 def scroll_event(
     events: Events, poster: Poster, pid: int, point: tuple[float, float], delta: int
 ) -> None:
-    event = _ready(
+    event = ready_event(
         events.CGEventCreateScrollWheelEvent(None, events.kCGScrollEventUnitPixel, 1, delta)
     )
     events.CGEventSetLocation(event, point)
