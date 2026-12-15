@@ -19,7 +19,7 @@ import uvicorn
 from mcp import ClientSession, types
 from mcp.client.streamable_http import streamable_http_client
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
@@ -207,7 +207,7 @@ def test_the_mcp_endpoint_appends_the_verdict_and_refuses_after_stop(tmp_path: P
         HANDOFF_KEEP_SECONDS,
     )
     mcp = LocalMcp(browser, tool.registry(), tokens)
-    run = RunContext("run-1", "full_auto", None, "fixture-chat")
+    run = RunContext("run-1", "full_auto", None, "fixture-chat", ConversationTaint(False))
     token = tokens.mint(run)
 
     async def scenario() -> list[str]:
