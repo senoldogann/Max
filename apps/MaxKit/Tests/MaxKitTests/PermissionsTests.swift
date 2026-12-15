@@ -90,6 +90,30 @@ final class PermissionsTests: XCTestCase {
         XCTAssertFalse(permissionRows(old, appNames: [:]).contains { $0.pane == .fullDiskAccess })
     }
 
+    /// Task 440: Calendar and Reminders decode, sit before Automation,
+    /// open their own panes, and show no row from an older engine.
+    func testCalendarAndRemindersRows() throws {
+        let wire = """
+        {"accessibility":"granted","screen_recording":"granted","calendar":"not_asked",
+         "reminders":"denied","automation":[]}
+        """
+        let permissions = try JSONDecoder().decode(Permissions.self, from: Data(wire.utf8))
+        XCTAssertEqual(permissions.calendar, .notAsked)
+        XCTAssertEqual(permissions.reminders, .denied)
+        let rows = permissionRows(permissions, appNames: [:])
+        XCTAssertEqual(rows.map(\.id), ["accessibility", "screen-recording", "calendar", "reminders"])
+        XCTAssertEqual(rows[2].pane.settingsURL?.query, "Privacy_Calendars")
+        XCTAssertEqual(rows[3].pane.settingsURL?.query, "Privacy_Reminders")
+        XCTAssertEqual(PermissionRequestKind(pane: .calendar), .calendar)
+        XCTAssertEqual(PermissionRequestKind(pane: .reminders), .reminders)
+        XCTAssertNil(PermissionRequestKind(pane: .accessibility))
+
+        let older = #"{"accessibility":"granted","screen_recording":"granted","automation":[]}"#
+        let old = try JSONDecoder().decode(Permissions.self, from: Data(older.utf8))
+        XCTAssertNil(old.calendar)
+        XCTAssertNil(old.reminders)
+    }
+
     /// The color sits in the dot; the words are the same everywhere.
     func testStatusPresentationForEachGrantState() {
         let granted = permissionStatusPresentation(for: .granted)
@@ -127,6 +151,11 @@ final class PermissionsTests: XCTestCase {
         XCTAssertEqual(englishString("Not asked"), "Not asked")
         XCTAssertEqual(englishString("Full Disk Access"), "Full Disk Access")
         XCTAssertEqual(englishString("Lets Max read your Messages."), "Lets Max read your Messages.")
+        XCTAssertEqual(englishString("Calendar"), "Calendar")
+        XCTAssertEqual(englishString("Calendars"), "Calendars")
+        XCTAssertEqual(englishString("Reminders"), "Reminders")
+        XCTAssertEqual(englishString("Lets Max read your calendar."), "Lets Max read your calendar.")
+        XCTAssertEqual(englishString("Lets Max read your reminders."), "Lets Max read your reminders.")
     }
 }
 

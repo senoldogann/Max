@@ -3851,6 +3851,39 @@
         }
       }
     }
+,
+    "Allow…" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzin ver…"
+          }
+        }
+      }
+    }
+,
+    "Allow %@ access" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ erişimine izin ver"
+          }
+        }
+      }
+    }
+,
+    "Waiting for your answer" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıtınız bekleniyor"
+          }
+        }
+      }
+    }
   },
   "version" : "1.0"
 }

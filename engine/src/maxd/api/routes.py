@@ -31,7 +31,7 @@ from maxd.api.message_attachments import (
 from maxd.api.not_started import not_started
 from maxd.api.pairing import register_devices, register_exchange, register_local_pairing
 from maxd.api.parts import EngineParts
-from maxd.api.permissions import register_permissions
+from maxd.api.permissions import register_permission_request, register_permissions
 from maxd.api.policy import register_policy
 from maxd.api.privacy import register_privacy
 from maxd.api.reports import register_reports
@@ -96,6 +96,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "run_resume",
     "activity_run_steps",
     "run_artifacts",
+    "permission_request",
 )
 
 
@@ -462,6 +463,7 @@ def register_routes(
         surface.include_router(versioned)
         surface.include_router(protected)
     register_local_pairing(app.router, parts.pairing, settings.public_url)
+    register_permission_request(app.router)
     register_settings(app.router, settings, parts.run_store, restart)
     register_local_claude_schedule(
         app.router, parts.schedules, parts.schedules_changed, settings.provider, parts.hook_secrets

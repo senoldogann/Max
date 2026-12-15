@@ -81,6 +81,10 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: "GET /v1/runs/run-old/steps") { client, engine in
                 _ = try await client.listRunSteps(runID: "run-old", engine: engine)
             }
+        case "POST /v1/permissions/request":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.requestPermission(.calendar, engine: engine)
+            }
         default:
             return nil
         }

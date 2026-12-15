@@ -52,6 +52,16 @@ extension MaxClient {
         return try await decode(try await send(request, path: path))
     }
 
+    /// A body-carrying call that waits on the owner, such as a system
+    /// permission prompt, with its own timeout in seconds.
+    func perform<T: Decodable, B: Encodable>(
+        _ method: Method, path: String, body: B, timeout: TimeInterval
+    ) async throws -> T {
+        var request = try jsonRequest(method: method, path: path, body: body, headers: [:])
+        request.timeoutInterval = timeout
+        return try await decode(try await send(request, path: path))
+    }
+
     /// A call whose answer is bytes, not JSON: an attachment's file.
     /// The status is checked exactly as for a decoding call, and the
     /// read timeout applies, as for every other GET.

@@ -46,5 +46,9 @@
   {
     "route": "GET /v1/runs/{run_id}/steps",
     "capability": "activity_run_steps"
+  },
+  {
+    "route": "POST /v1/permissions/request",
+    "capability": "permission_request"
   }
 ]
