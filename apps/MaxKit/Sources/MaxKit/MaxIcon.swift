@@ -120,7 +120,6 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case reply = "reply"
     /// "Buy with Max".
     case shoppingBag = "shopping-bag"
-    case copy = "copy"
 
     /// The Lucide icon name, as published by the Lucide project.
     public var lucideName: String {
