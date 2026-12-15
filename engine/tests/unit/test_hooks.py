@@ -149,3 +149,16 @@ def test_a_flood_of_invented_ids_stays_capped() -> None:
     assert refused == 19_000
     assert limiter.take("after-the-flood", NOW + timedelta(seconds=81)) is None
     assert limiter.keys() == 1
+
+
+def test_a_real_schedule_id_is_admitted_at_the_cap() -> None:
+    """review-525-r2 finding 4: a flood of invented ids filled the cap and the real
+    schedule's own id was refused too. A known id is admitted; a new unknown one is not."""
+    limiter = HookRateLimiter(60, 60.0, max_ids=1000)
+    for index in range(1000):
+        assert limiter.take(f"invented-{index}", NOW) is None
+    assert limiter.take("invented-new", NOW) is not None
+    assert limiter.take("real-schedule", NOW, known=True) is None
+    assert limiter.keys() == 1001
+    assert limiter.take("invented-new-2", NOW) is not None
+    assert limiter.take("real-schedule", NOW) is None

@@ -14,68 +14,6 @@ public enum DeviceProofKeyPresence: Equatable, Sendable {
     case unavailable
 }
 
-/// What one key load or signature error means: the failure to show,
-/// and whether the stored blob is dead and must be deleted. The blob
-/// is deleted only when the key itself is gone: invalidated by a
-/// biometric change, or the item is not found. Every other error (a
-/// stale context, a locked device, a transient refusal) keeps it.
-public struct DeviceProofKeyErrorOutcome: Equatable, Sendable {
-    public let failure: DeviceProofFailure
-    public let deletesKey: Bool
-
-    public init(failure: DeviceProofFailure, deletesKey: Bool) {
-        self.failure = failure
-        self.deletesKey = deletesKey
-    }
-}
-
-/// The outcome one load or signing error means, by its error domain and
-/// code. Both branches map through here, so a signature-time
-/// invalidation deletes the dead blob exactly as a load-time one does
-/// and the next attempt shows the detect, delete, re-pair path.
-///
-/// `errSecAuthFailed` after a successful biometric evaluation means the
-/// key's `.biometryCurrentSet` access control no longer matches the
-/// enrolled set: the key is invalidated and can never sign again.
-public func deviceProofKeyErrorOutcome(
-    domain: String, code: Int
-) -> DeviceProofKeyErrorOutcome {
-    if domain == LAErrorDomain, let laCode = LAError.Code(rawValue: code) {
-        return DeviceProofKeyErrorOutcome(
-            failure: deviceProofFailure(for: laCode), deletesKey: false
-        )
-    }
-    guard domain == NSOSStatusErrorDomain || domain == "com.apple.security" else {
-        return DeviceProofKeyErrorOutcome(failure: .notAvailable, deletesKey: false)
-    }
-    switch OSStatus(code) {
-    case errSecItemNotFound:
-        return DeviceProofKeyErrorOutcome(failure: .unenrolled, deletesKey: true)
-    case errSecAuthFailed:
-        return DeviceProofKeyErrorOutcome(failure: .biometricChanged, deletesKey: true)
-    case errSecInteractionNotAllowed:
-        return DeviceProofKeyErrorOutcome(failure: .deviceLocked, deletesKey: false)
-    case errSecUserCanceled:
-        return DeviceProofKeyErrorOutcome(failure: .cancelled, deletesKey: false)
-    default:
-        return DeviceProofKeyErrorOutcome(failure: .notAvailable, deletesKey: false)
-    }
-}
-
-/// The outcome one thrown load or signing error means, unwrapping the
-/// Security framework error behind Secure Enclave failures.
-func deviceProofKeyErrorOutcome(for error: Error) -> DeviceProofKeyErrorOutcome {
-    if let laError = error as? LAError {
-        return DeviceProofKeyErrorOutcome(
-            failure: deviceProofFailure(for: laError.code), deletesKey: false
-        )
-    }
-    // Secure Enclave key operations throw the Security framework's CFError,
-    // which bridges to NSError (NSOSStatusErrorDomain with the OSStatus).
-    let nsError = error as NSError
-    return deviceProofKeyErrorOutcome(domain: nsError.domain, code: nsError.code)
-}
-
 /// One read of the stored key blob: the blob, or why there is none to
 /// read. `absent` is the only answer that may create a key; `locked`
 /// and `failed` keep whatever is stored untouched.
@@ -158,15 +96,22 @@ public struct DeviceProofKeyStore: Sendable {
     /// kept and nil answered, so pairing never replaces an enrolled
     /// key it could not inspect. The device then cannot loosen.
     public func publicKeyForPairing() -> String? {
+        keyForEnrollment()?.publicKey
+    }
+
+    /// The public key, and whether it replaced a definitively invalid blob.
+    func keyForEnrollment() -> (publicKey: String, created: Bool, replaced: Bool)? {
         Self.lock.lock()
         defer { Self.lock.unlock() }
+        var replaced = false
         switch readBlob() {
         case .found(let blob):
             switch loadBlob(blob) {
             case .loaded(let publicKey):
-                return publicKey
+                return (publicKey, false, false)
             case .failed(let outcome) where outcome.deletesKey:
                 deleteBlob()
+                replaced = true
             case .failed:
                 return nil
             }
@@ -178,7 +123,7 @@ public struct DeviceProofKeyStore: Sendable {
         guard let created = makeKey(), writeBlob(created.blob) else {
             return nil
         }
-        return created.publicKey
+        return (created.publicKey, true, replaced)
     }
 
     /// Whether a key blob is stored, distinguishing a locked device
@@ -222,10 +167,25 @@ public struct DeviceProofKeyStore: Sendable {
     /// it; a key the enclave no longer loads or signs with is deleted
     /// when the error says it is gone, and kept otherwise.
     public func sign(_ canonicalBytes: Data, reason: String) async throws -> String {
+        try await sign(canonicalBytes, reason: reason, expectedPublicKey: nil)
+    }
+
+    func sign(
+        _ canonicalBytes: Data, reason: String, expectedPublicKey: String?
+    ) async throws -> String {
         guard SecureEnclave.isAvailable else {
             throw DeviceProofFailure.notAvailable
         }
         let blob = try storedBlob()
+        if let expectedPublicKey {
+            switch loadBlob(blob) {
+            case .loaded(let actualKey) where actualKey == expectedPublicKey: break
+            case .loaded: throw DeviceProofFailure.unenrolled
+            case .failed(let outcome):
+                throw await resolveKeyError(outcome, matching: blob)
+            }
+        }
+        try Task.checkCancellation()
         let context = LAContext()
         var canEvaluateError: NSError?
         guard
@@ -242,18 +202,22 @@ public struct DeviceProofKeyStore: Sendable {
         } catch let error as LAError {
             throw deviceProofFailure(for: error.code)
         }
+        try Task.checkCancellation()
+        if expectedPublicKey != nil, try storedBlob() != blob {
+            throw DeviceProofFailure.unenrolled
+        }
         let key: SecureEnclave.P256.Signing.PrivateKey
         do {
             key = try SecureEnclave.P256.Signing.PrivateKey(
                 dataRepresentation: blob, authenticationContext: context
             )
         } catch {
-            throw recordKeyError(error)
+            throw await resolveKeyError(deviceProofKeyErrorOutcome(for: error), matching: blob)
         }
         do {
             return base64URLEncoded(try key.signature(for: canonicalBytes).derRepresentation)
         } catch {
-            throw recordKeyError(error)
+            throw await resolveKeyError(deviceProofKeyErrorOutcome(for: error), matching: blob)
         }
     }
 
@@ -275,14 +239,27 @@ public struct DeviceProofKeyStore: Sendable {
         }
     }
 
-    /// Maps one load or signing error, deleting the blob first when the
-    /// error says the key itself is gone.
-    private func recordKeyError(_ error: Error) -> DeviceProofFailure {
-        let outcome = deviceProofKeyErrorOutcome(for: error)
+    /// Enrollment and removal share one lane on macOS, but the
+    /// biometric prompt itself never occupies it.
+    private func resolveKeyError(_ outcome: DeviceProofKeyErrorOutcome, matching blob: Data)
+        async -> DeviceProofFailure
+    {
         if outcome.deletesKey {
-            deleteKey()
+            #if os(macOS)
+                await MacEnrollmentCoordinator.shared.removeInvalidKey { deleteIfMatching(blob) }
+            #else
+                deleteIfMatching(blob)
+            #endif
         }
         return outcome.failure
+    }
+
+    private func deleteIfMatching(_ blob: Data) {
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        if case .found(let current) = readBlob(), current == blob {
+            deleteBlob()
+        }
     }
 
     private func failure(from error: NSError?) -> DeviceProofFailure {

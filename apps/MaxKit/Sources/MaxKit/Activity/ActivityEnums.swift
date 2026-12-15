@@ -137,6 +137,7 @@ public enum ActivityActionKind: OpenEnum {
     case updatedGoals
     case readMemory
     case updatedMemory
+    case startedSubagent
     case replied
     case unknown(String)
 
@@ -148,6 +149,7 @@ public enum ActivityActionKind: OpenEnum {
         case "updated_goals": self = .updatedGoals
         case "read_memory": self = .readMemory
         case "updated_memory": self = .updatedMemory
+        case "started_subagent": self = .startedSubagent
         case "replied": self = .replied
         default: self = .unknown(rawValue)
         }
@@ -162,6 +164,7 @@ public enum ActivityActionKind: OpenEnum {
         case .updatedGoals: return "updated_goals"
         case .readMemory: return "read_memory"
         case .updatedMemory: return "updated_memory"
+        case .startedSubagent: return "started_subagent"
         case .replied: return "replied"
         case .unknown(let raw): return raw
         }

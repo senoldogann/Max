@@ -100,7 +100,7 @@ actor EngineInstaller {
         // or races that process's directory.
         let stage = layout.root.appendingPathComponent(".engine-prepare-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: stage) }
-        try removeAbandonedStages()
+        try layout.removeAbandonedStages()
         try FileManager.default.copyItem(at: source, to: stage)
         let python = try String(contentsOf: stage.appendingPathComponent(".python-version"), encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -120,24 +120,29 @@ actor EngineInstaller {
         _ = try guardSchema(build: build, engine: schema, log: log)
         try layout.prepare(stage, build: build)
         let gate = try await holdGate()
+        var wroteMarker = false
         do {
-            let lock = try await stopAndLockEngine(log: log)
-            defer { close(lock) }
-            // With maxd stopped the version cannot move; the marker records it for a rollback.
-            let databaseVersion = try guardSchema(build: build, engine: schema, log: log)
-            let backups = EngineDatabaseBackup(root: layout.root)
-            if let backup = try backups.save(oldVersion: layout.build, now: Date()) {
-                try layout.recordDatabaseBackup(backup, in: stage)
+            let running = try await stopAndLockEngine(log: log)
+            defer { close(running) }
+            try layout.activate(stage) {
+                // Both the launcher and daemon are fenced; the version
+                // recorded here cannot advance during the backup and swap.
+                let databaseVersion = try guardSchema(build: build, engine: schema, log: log)
+                let backups = EngineDatabaseBackup(root: layout.root)
+                if let backup = try backups.save(oldVersion: layout.build, now: Date()) {
+                    try layout.recordDatabaseBackup(backup, in: stage)
+                }
+                if layout.failedBuild == build { try layout.clearFailedBuild() }
+                try layout.writeInstallMarker(EngineInstallMarker(build: build, databaseVersion: databaseVersion))
+                wroteMarker = true
             }
-            if layout.failedBuild == build { try layout.clearFailedBuild() }
-            try layout.writeInstallMarker(EngineInstallMarker(build: build, databaseVersion: databaseVersion))
-            try layout.activate(stage)
             return gate
         } catch {
-            // Not switched: KeepAlive restarts the engine that was running once the gate opens.
+            // A busy daemon did not enter the transition or write a marker.
             // A switched tree keeps its marker for the next launch to verify.
-            if !layout.isPending { try? layout.clearInstallMarker() }
+            if wroteMarker && !layout.isPending { try? layout.clearInstallMarker() }
             close(gate)
+            if error as? EngineLayoutError == .busy { throw EngineInstallFailure.busy }
             throw error
         }
     }
@@ -145,7 +150,18 @@ actor EngineInstaller {
     private func verifyOrRollBack(gate: Int32?, log: FileHandle) async throws {
         var heldGate = gate
         defer { if let heldGate { close(heldGate) } }
-        try layout.recoverBackup()
+        if heldGate == nil {
+            // Resuming an interrupted switch can move engine.new to the
+            // backup path. Fence it before trying to start the pending tree.
+            heldGate = try await holdGate()
+            let running = try await stopAndLockEngine(log: log)
+            defer { close(running) }
+            do {
+                try layout.recoverBackup()
+            } catch EngineLayoutError.busy {
+                throw EngineInstallFailure.busy
+            }
+        }
         guard let installed = layout.build else { throw EngineInstallFailure.unavailableBundle }
         if let gate = heldGate {
             close(gate)     // Release just before our restart, after the tree is stable.
@@ -160,14 +176,15 @@ actor EngineInstaller {
         }
         let databaseBackup = layout.databaseBackup
         let marker = layout.installMarker.flatMap { $0.build == installed ? $0 : nil }
-        do {
-            try layout.recordFailedBuild(installed)
-        } catch {
-            writeEngineInstallLog("Could not save failed-build receipt (\((error as NSError).code)).", to: log)
-        }
         let restored: Bool
         do {
-            restored = try await stopAndRestore(marker: marker, databaseBackup: databaseBackup, log: log)
+            restored = try await stopAndRestore(
+                failedBuild: installed, marker: marker, databaseBackup: databaseBackup, log: log
+            )
+        } catch EngineLayoutError.busy {
+            throw EngineInstallFailure.busy
+        } catch EngineInstallFailure.busy {
+            throw EngineInstallFailure.busy
         } catch {
             throw EngineInstallFailure.rollbackFailed(databaseBackup)
         }
@@ -281,14 +298,27 @@ actor EngineInstaller {
         return await EngineHealthCheck(root: layout.root).verify(build: build, currentAPI: currentAPI, log: log)
     }
 
-    private func stopAndRestore(marker: EngineInstallMarker?, databaseBackup: URL?, log: FileHandle) async throws -> Bool {
+    private func stopAndRestore(
+        failedBuild: String, marker: EngineInstallMarker?, databaseBackup: URL?, log: FileHandle
+    ) async throws -> Bool {
         let gate = try await holdGate()
         defer { close(gate) }
-        let lock = try await stopAndLockEngine(log: log)
-        defer { close(lock) }
-        guard try layout.rollback() else { return false }
-        restoreDatabaseIfMigrated(marker: marker, backup: databaseBackup, log: log)
-        return true
+        let running = try await stopAndLockEngine(log: log)
+        defer { close(running) }
+        return try layout.rollback(
+            beforeRollback: {
+                do {
+                    try layout.recordFailedBuild(failedBuild)
+                } catch {
+                    writeEngineInstallLog(
+                        "Could not save failed-build receipt (\((error as NSError).code)).", to: log
+                    )
+                }
+            },
+            restoreDatabase: {
+                restoreDatabaseIfMigrated(marker: marker, backup: databaseBackup, log: log)
+            }
+        )
     }
 
     private func holdGate() async throws -> Int32 {
@@ -361,27 +391,6 @@ actor EngineInstaller {
             throw error
         }
         return FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-    }
-
-    private func removeAbandonedStages() throws {
-        let cutoff = Date().addingTimeInterval(-86_400)
-        let files = try FileManager.default.contentsOfDirectory(
-            at: layout.root, includingPropertiesForKeys: [.contentModificationDateKey]
-        )
-        for file in files where isAbandonedStageName(file.lastPathComponent) {
-            if let modified = try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
-               modified < cutoff
-            {
-                try FileManager.default.removeItem(at: file)
-            }
-        }
-    }
-
-    private func isAbandonedStageName(_ name: String) -> Bool {
-        for prefix in [".engine-prepare-", ".max-db-backup-", ".max-db-restore-"] where name.hasPrefix(prefix) {
-            return UUID(uuidString: String(name.dropFirst(prefix.count))) != nil
-        }
-        return false
     }
 
     private func posixFailure() -> POSIXError {
