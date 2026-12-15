@@ -5,8 +5,9 @@ name: apps
 # The UI suites launch a real maxd, so API and store changes are app inputs too.
 # macOS jobs are the scarce runners (5 at a time on the free plan, shared with the merge queue's per-PR app
 # builds in landq-mac.yml). On a pull request the MaxKit tests, the device build and the UI suites run only with the
-# `mac-ci` label. A main push runs only the Linux jobs; every macOS job runs nightly and on workflow_dispatch, with no
-# change filter, so the nightly run covers every commit since the last. Main-push macOS runs were cancelled by the
+# `mac-ci` label, as do the probe pairs; the decode fixtures also run without it when the pull request changes the
+# engine-app wire contract (openapi.json, live-schema.json or the decode fixture code). A main push runs only the
+# Linux jobs; every macOS job runs nightly and on workflow_dispatch, with no change filter, so the nightly run covers every commit since the last. Main-push macOS runs were cancelled by the
 # next push or failed in 30 of 30 runs (2026-12-15), so they tied up the slots and told us nothing. This supersedes
 # the main-push routing of #447. The running main run is never cancelled: a newer one waits behind it.
 on:
@@ -30,6 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       apps: ${{ steps.diff.outputs.apps }}
+      contract: ${{ steps.contract.outputs.contract }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,6 +40,11 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: .github/scripts/changed.sh "$BASE" apps apps/ assets/brand/ engine/src/maxd/api/ engine/src/maxd/store/ engine/openapi.json engine/scripts/ .github/workflows/apps.yml .github/scripts/
+      # The engine-app wire contract: a pull request that changes it runs the decode fixtures without `mac-ci`.
+      - id: contract
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: .github/scripts/changed.sh "$BASE" contract engine/openapi.json engine/live-schema.json engine/scripts/capture_decode_fixtures.py engine/scripts/decode_fixture_ apps/MaxKit/Tests/MaxKitTests/DecodeFixture
 
   maxkit:
     name: MaxKit tests
@@ -99,7 +106,7 @@ jobs:
   probe-pairs:
     name: probe pairs (app and engine)
     needs: changes
-    if: needs.changes.outputs.apps == 'true' && github.event_name != 'push'
+    if: needs.changes.outputs.apps == 'true' && github.event_name != 'push' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
     runs-on: macos-latest
     timeout-minutes: 30
 
@@ -369,7 +376,7 @@ jobs:
   decode-fixtures:
     name: decode fixtures (app and engine pairs)
     needs: changes
-    if: needs.changes.outputs.apps == 'true' && github.event_name != 'push'
+    if: needs.changes.outputs.apps == 'true' && github.event_name != 'push' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci') || needs.changes.outputs.contract == 'true')
     runs-on: macos-latest
     timeout-minutes: 30
 
