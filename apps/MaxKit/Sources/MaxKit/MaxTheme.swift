@@ -260,6 +260,7 @@ public enum MaxTheme {
         public static let rowHover: CGFloat = 12
         public static let bubble: CGFloat = 22
         public static let card: CGFloat = 24
+        public static let compactCard: CGFloat = 20
         public static let sheet: CGFloat = 32
         public static let imageCard: CGFloat = 24
     }

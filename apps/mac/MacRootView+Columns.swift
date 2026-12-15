@@ -110,7 +110,7 @@ extension MacRootView {
                     .frame(width: 1)
                     .accessibilityHidden(true)
                 column
-                if showInspector, !overlays {
+                if showInspector, inspectorAvailable, !overlays {
                     Rectangle()
                         .fill(MaxTheme.ColorToken.separator.color)
                         .frame(width: 1)
@@ -119,7 +119,7 @@ extension MacRootView {
                         .transition(inspectorTransition)
                 }
             }
-            if showInspector, overlays {
+            if showInspector, inspectorAvailable, overlays {
                 Color.black.opacity(MaxTheme.Shadow.modalScrimOpacity)
                     .ignoresSafeArea()
                     .onTapGesture { showInspector = false }
@@ -138,7 +138,7 @@ extension MacRootView {
                     showSettings = false
                 }
             }
-            if showInspector, !showSettings {
+            if showInspector, inspectorAvailable, !showSettings {
                 // `Esc` closes the panel, wherever focus sits in it.
                 Button("") { showInspector = false }
                     .keyboardShortcut(.cancelAction)

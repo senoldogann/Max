@@ -127,9 +127,9 @@ def test_scrolling_a_long_page_finishes_without_a_progress_check(
     original = dispatch.observed_result
 
     def recording(
-        run: RunContext, name: str, arguments: JsonObject, result: ToolResult
+        run: RunContext, name: str, arguments: JsonObject, result: ToolResult, owner_holds: bool
     ) -> ToolResult:
-        judged = original(run, name, arguments, result)
+        judged = original(run, name, arguments, result, owner_holds)
         results.append(judged.text)
         return judged
 
