@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The size of the avatar in the chat header, from Appearance settings.
 ///
-/// `.medium` is the original 80 pt header avatar from `docs/design.md`.
+/// `.medium` is the original 80 pt header avatar from `docs/design/themes.md`.
 public enum AvatarSizeChoice: String, CaseIterable, Codable, Sendable {
     case small
     case medium
@@ -23,10 +23,10 @@ public enum AvatarSizeChoice: String, CaseIterable, Codable, Sendable {
     /// The row label for this size.
     public var title: String {
         switch self {
-        case .small: return String(localized: "Small", bundle: .module)
-        case .medium: return String(localized: "Medium", bundle: .module)
-        case .large: return String(localized: "Large", bundle: .module)
-        case .extraLarge: return String(localized: "Extra large", bundle: .module)
+        case .small: return String(localized: "Small", table: "Appearance", bundle: .module)
+        case .medium: return String(localized: "Medium", table: "Appearance", bundle: .module)
+        case .large: return String(localized: "Large", table: "Appearance", bundle: .module)
+        case .extraLarge: return String(localized: "Extra large", table: "Appearance", bundle: .module)
         }
     }
 }
@@ -67,7 +67,7 @@ public enum AvatarBackgroundChoice: Equatable, Hashable, Sendable {
     /// The row and swatch label for this choice.
     public var title: String {
         switch self {
-        case .system: return String(localized: "System", bundle: .module)
+        case .system: return String(localized: "System", table: "Appearance", bundle: .module)
         case .swatch(let swatch): return swatch.title
         }
     }

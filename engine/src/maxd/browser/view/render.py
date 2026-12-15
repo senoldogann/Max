@@ -7,7 +7,8 @@ when that is clearly smaller, and fit the whole fenced result to the character
 budget. Page text only ever leaves inside ``fence_untrusted``.
 """
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 
 from maxd.browser.driver.types import RawSnapshot
 from maxd.browser.snapshot import (
@@ -61,6 +62,17 @@ class RenderedFind:
 
     text: str
     refs: tuple[str, ...]
+
+
+def redacted_snapshot(snapshot: RawSnapshot, redact: Callable[[str], str]) -> RawSnapshot:
+    """``snapshot`` with its page text and title passed through ``redact`` in full.
+
+    The view clips a line, a title and a find hit, so a filled secret is
+    redacted before any of that: redacting the clipped result afterwards
+    misses a value cut at the clip and shows its prefix (task 639). The URL
+    stays as read: the gate and the diff base compare it.
+    """
+    return replace(snapshot, text=redact(snapshot.text), title=redact(snapshot.title))
 
 
 def _compose(lines: tuple[SnapshotLine, ...], width: int, height: int) -> str:
@@ -171,6 +183,22 @@ def render_view(snapshot: RawSnapshot, previous: PreviousView | None, nonce: str
     )
 
 
+def render_redacted(
+    snapshot: RawSnapshot,
+    previous: PreviousView | None,
+    nonce: str,
+    redact: Callable[[str], str],
+) -> RenderedView:
+    """``render_view`` of the redacted snapshot against the redacted diff base.
+
+    The base is redacted again with the run's current secrets, so a value
+    filled since it was kept reads the same on both sides of the diff
+    (task 639).
+    """
+    base = None if previous is None else replace(previous, body=redact(previous.body))
+    return render_view(redacted_snapshot(snapshot, redact), base, nonce)
+
+
 def _body_budget(snapshot: RawSnapshot, nonce: str) -> int:
     """Characters the unfenced body may use so the fenced result fits the budget."""
     return VIEW_BUDGET_CHARS - len(fence_untrusted(snapshot.url, "", nonce))
@@ -186,7 +214,9 @@ def _limit_note(count: int) -> str:
     return f" (the first {_FIND_LIMIT}; there may be more)"
 
 
-def render_find(snapshot: RawSnapshot, needle: str, nonce: str) -> RenderedFind:
+def render_find(
+    snapshot: RawSnapshot, needle: str, nonce: str, redact: Callable[[str], str]
+) -> RenderedFind:
     """The lines and links of the whole page that contain ``needle``.
 
     Unlike the budgeted view this searches past the viewport and the
@@ -196,7 +226,7 @@ def render_find(snapshot: RawSnapshot, needle: str, nonce: str) -> RenderedFind:
     """
     lines = fold_options(hide_values(parse_snapshot(snapshot.text), snapshot.secret_refs))
     hits = find_lines(lines, needle, _FIND_LIMIT)
-    links = link_lines(lines, snapshot.url, needle, _FIND_LIMIT)
+    links = link_lines(lines, snapshot.url, needle, _FIND_LIMIT, redact)
     if not hits and not links:
         body = "# no matches on this page; try different text, or browser_look"
     else:
@@ -221,7 +251,9 @@ def render_find(snapshot: RawSnapshot, needle: str, nonce: str) -> RenderedFind:
     return RenderedFind(text=text, refs=tuple(dict.fromkeys(shown)))
 
 
-def render_links(snapshot: RawSnapshot, limit: int, nonce: str) -> RenderedFind:
+def render_links(
+    snapshot: RawSnapshot, limit: int, nonce: str, redact: Callable[[str], str]
+) -> RenderedFind:
     """Every web link of the whole page as ``ref  text -> URL``, marked when outside
     the viewport; links the hiding rules catch are counted, not listed (see
     ``snapshot.links``).
@@ -236,7 +268,7 @@ def render_links(snapshot: RawSnapshot, limit: int, nonce: str) -> RenderedFind:
         if snapshot.unreachable_links is None
         else tuple(Box(*box) for box in snapshot.unreachable_links),
     )
-    found = page_links(parse_snapshot(snapshot.text), snapshot.url, viewport, limit)
+    found = page_links(parse_snapshot(snapshot.text), snapshot.url, viewport, limit, redact)
     if not found.links:
         body = "# no visible web links on this page"
     else:

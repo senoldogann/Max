@@ -76,7 +76,7 @@ async def approved_upload(
 async def look_eventually(service: BrowserService, run_id: str, needle: str) -> str:
     """Poll the view until ``needle`` shows (a busy frame may hold a look)."""
     async with asyncio.timeout(25):
-        while needle not in (look := await service.view(run_id).look()):
+        while needle not in (look := await service.view(run_id, str).look()):
             await asyncio.sleep(0.2)
     return look
 

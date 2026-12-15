@@ -202,8 +202,10 @@ PROBE_SCRIPT: str = r"""
 # nothing above it that is not part of it (a label around a checkbox is).
 UNDER_SCRIPT: str = r"""
 ([x, y, left, top, width, height, slack]) => {
+  // A NUL ends text cut here, so Python marks the cut before any redaction (task 639).
+  const words = (el) => (el.textContent || '').replace(/\s+/g, ' ').trim();
   const name = (el) => (el.tagName || '').toLowerCase() + (el.id ? '#' + el.id : '') + ' ' +
-    ((el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 30));
+    (words(el).length > 30 ? words(el).slice(0, 30) + '\u0000' : words(el));
   const stack = document.elementsFromPoint(x, y);
   const near = (r) => Math.abs(r.left - left) <= slack && Math.abs(r.top - top) <= slack &&
     Math.abs(r.width - width) <= slack && Math.abs(r.height - height) <= slack;

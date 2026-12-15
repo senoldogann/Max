@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
@@ -97,7 +97,7 @@ def test_every_mail_call_asks_even_in_full_auto(tmp_path: Path, mode: ApprovalMo
     """review-522-r1, finding 1: under Full Auto and the default policy a page
     could have Max search and read the owner's mail with no card."""
     database, chat = _chat(tmp_path)
-    run = RunContext("mail-run", mode, None, chat)
+    run = RunContext("mail-run", mode, None, chat, ConversationTaint(False))
     tokens = RunTokens()
     tokens.mint(run)
     broker = _DenyingBroker(ApprovalStore(database))
@@ -140,7 +140,7 @@ def test_desktop_tools_on_mail_and_messages_ask_in_full_auto(
     """review-522-r2, finding 2: ``desktop_look`` on Mail read the inbox with no
     card in Full Auto, so a page could exfiltrate mail through the screen."""
     database, chat = _chat(tmp_path)
-    run = RunContext("mail-run", "full_auto", None, chat)
+    run = RunContext("mail-run", "full_auto", None, chat, ConversationTaint(False))
     tokens = RunTokens()
     tokens.mint(run)
     broker = _RecordingBroker(ApprovalStore(database))
@@ -158,7 +158,7 @@ def _mail_rows(
     lookup: _LookupRunner | None = None,
 ) -> dict[str, str]:
     database, chat = _chat(tmp_path)
-    run = RunContext("mail-run", "full_auto", None, chat)
+    run = RunContext("mail-run", "full_auto", None, chat, ConversationTaint(False))
     tokens = RunTokens()
     tokens.mint(run)
     broker = _RecordingBroker(ApprovalStore(database))

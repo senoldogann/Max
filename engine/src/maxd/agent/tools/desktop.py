@@ -129,8 +129,10 @@ class DesktopTools:
 
         async def read(bundle: str) -> str:
             if request.expand is not None:
-                return await self._desktop.expand(bundle, run.run_id, request.expand)
-            return await self._desktop.look(bundle, run.run_id)
+                return await self._desktop.expand(
+                    bundle, run.run_id, request.expand, run.activity.redact
+                )
+            return await self._desktop.look(bundle, run.run_id, run.activity.redact)
 
         return await self._gated_read(run, "desktop_look", request.app, read)
 
@@ -284,7 +286,9 @@ class DesktopTools:
                 restored = True
                 try:
                     # An open step may name the app; its bundle is what was opened.
-                    view = await self._desktop.look(focused or targets[-1].app, run.run_id)
+                    view = await self._desktop.look(
+                        focused or targets[-1].app, run.run_id, run.activity.redact
+                    )
                 except Exception as error:
                     return _failed(error, completed, join_notes(path_notes, focus))
             except asyncio.CancelledError:
