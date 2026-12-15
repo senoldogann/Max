@@ -87,7 +87,7 @@ def test_live_capture_follows_an_adopted_popup_tab(
                 headless=True,
             )
         ) as session:
-            view = BrowserView(session, RUN)
+            view = BrowserView(session, RUN, str)
             opened = await view.navigate(f"{base}opener")
             hub = BrowserLiveHub(session)
             try:
