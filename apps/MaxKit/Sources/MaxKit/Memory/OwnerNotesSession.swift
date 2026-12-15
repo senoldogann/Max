@@ -61,7 +61,7 @@ public final class OwnerNotesSession {
     public func submit(name: String, addressForm: OwnerAddressForm?) async {
         guard stage == .asking else { return }
         guard let cleanName = ownerNotesName(fromInput: name) else {
-            issue = String(localized: "Enter a name, or skip.", bundle: .module)
+            issue = String(localized: "Enter a name, or skip.", table: "Memory", bundle: .module)
             return
         }
         stage = .saving
@@ -71,10 +71,10 @@ public final class OwnerNotesSession {
             try await appendSection(section)
             stage = .hidden
         } catch MaxClientError.http(let status, _) where status == 413 {
-            issue = String(localized: "Memory is over 64 KB. Shorten it before saving.", bundle: .module)
+            issue = String(localized: "Memory is over 64 KB. Shorten it before saving.", table: "Memory", bundle: .module)
             stage = .asking
         } catch MaxClientError.http(let status, _) where status == 409 {
-            issue = String(localized: "Max changed this file. Try again.", bundle: .module)
+            issue = String(localized: "Max changed this file. Try again.", table: "Memory", bundle: .module)
             stage = .asking
         } catch {
             issue = ownerFacingErrorText(for: error)

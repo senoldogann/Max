@@ -12,7 +12,7 @@ import sqlite3
 import stat
 from pathlib import Path
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import GateDecision, ToolTarget
@@ -27,7 +27,7 @@ from maxd.store.approvals import ApprovalStore
 from maxd.store.policy import PolicyStore
 from support.gates import FullAutoGate
 
-_RUN = RunContext("current-run", "full_auto", None, "fixture-chat")
+_RUN = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 _FAKE_HELPER = """#!/usr/bin/env python3
 import os
@@ -194,7 +194,7 @@ def _real_gate(tmp_path: Path, mode: str) -> tuple[ApprovalGate, ApprovalStore, 
     database = tmp_path / "maxd.sqlite3"
     initialize_database(database)
     tokens = RunTokens()
-    run = RunContext("shell-run", mode, None, "fixture-chat")  # type: ignore[arg-type]
+    run = RunContext("shell-run", mode, None, "fixture-chat", ConversationTaint(False))  # type: ignore[arg-type]
     tokens.mint(run)
     conversation = ConversationStore(database).create_conversation("shell")
     with sqlite3.connect(database) as connection:

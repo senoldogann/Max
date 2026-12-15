@@ -83,9 +83,18 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
 
     private func respond(actionID: String, kind: PushKind?, replyText: String?) async {
         switch (actionID, kind) {
-        case (Self.allowActionID, .approval(let id, let summary)):
-            await decide(id: id, allow: true, summary: summary)
-        case (Self.denyActionID, .approval(let id, let summary)):
+        case (Self.allowActionID, .approval(let id, let summary, let titleKey)):
+            // The same rule that chose the category, checked again
+            // here: a stored-text approval is opened and read on its
+            // card, never allowed from the summary (task 319 round 2).
+            if approvalNotificationOffersAllow(titleKey) {
+                await decide(id: id, allow: true, summary: summary)
+            } else {
+                open(.approvals)
+            }
+        case (Self.openActionID, .approval):
+            open(.approvals)
+        case (Self.denyActionID, .approval(let id, let summary, _)):
             await decide(id: id, allow: false, summary: summary)
         // A `where` clause, not a bare identifier in the tuple: a bare
         // name there would bind every action id and swallow the plain tap.

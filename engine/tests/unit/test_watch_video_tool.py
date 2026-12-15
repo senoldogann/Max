@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
-from maxd.agent.taint_sources import taints_conversation
+from maxd.agent.taint import taints_conversation
 from maxd.agent.tools import watch_video
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.registry import JsonObject, ToolResult
@@ -23,7 +23,7 @@ from maxd.store.approvals import ApprovalStore
 from maxd.store.policy import PolicyStore
 from support.gates import FullAutoGate
 
-_RUN = RunContext("current-run", "full_auto", None, "fixture-chat")
+_RUN = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _WATCH = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 _TIMEDTEXT = "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=en"
 _VTT = b"WEBVTT\n\n00:00:03.000 --> 00:00:05.000\nNever gonna give you up\n"
@@ -104,7 +104,7 @@ def test_a_blocked_web_browsing_never_reaches_the_fetcher(tmp_path: Path) -> Non
     policy = PolicyStore(database)
     policy.patch("web_browsing", "block", policy.read().revision)
     tokens = RunTokens()
-    run = RunContext("watch-run", "full_auto", None, "fixture-chat")
+    run = RunContext("watch-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
     tokens.mint(run)
     conversation = ConversationStore(database).create_conversation("watch")
     with sqlite3.connect(database) as connection:

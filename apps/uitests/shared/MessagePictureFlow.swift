@@ -49,10 +49,8 @@ enum MessagePictureFlow {
         let gone = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == false"), object: viewer
         )
-        try checkEqual(
-            XCTWaiter.wait(for: [gone], timeout: 10), .completed,
-            "the large picture did not close"
-        )
+        let closed = await XCTWaiter().fulfillment(of: [gone], timeout: 10)
+        try checkEqual(closed, .completed, "the large picture did not close")
     }
 }
 

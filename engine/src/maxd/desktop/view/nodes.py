@@ -5,8 +5,8 @@ hands it over as :class:`AxNode` values; everything in this package is a pure fu
 those values, so it builds and tests without a Mac. No ``AXUIElement`` call lives here.
 """
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 
 from maxd.desktop.view.scopes import ScopeIndex
@@ -157,3 +157,18 @@ class DesktopView:
     truncated: bool
     limits: ViewLimits
     scopes: ScopeIndex
+
+
+def redacted_view(view: DesktopView, redact: Callable[[str], str]) -> DesktopView:
+    """``view`` with every label and value passed through ``redact`` in full.
+
+    Rendering clips a label or value to a few dozen characters, so a filled
+    secret must be redacted before that clip: redacting the clipped line
+    afterwards misses a secret longer than the clip and shows its prefix
+    (task 639). The service redacts only the copy it presents; the view it
+    holds keeps the read labels, which an act's identity check compares.
+    """
+    nodes = tuple(
+        replace(node, label=redact(node.label), value=redact(node.value)) for node in view.nodes
+    )
+    return replace(view, nodes=nodes)
