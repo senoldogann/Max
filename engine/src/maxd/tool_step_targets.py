@@ -88,6 +88,11 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "goal_create": "goal_write",
     "goal_list": "goal_read",
     "goal_update_progress": "goal_write",
+    # Mail is an app Max reads and drafts in (task 612); the step names
+    # the app, never a query, an address or a subject.
+    "mail_draft": "app_act",
+    "mail_read": "app_read",
+    "mail_search": "app_read",
     "memory_append": "memory_write",
     "memory_edit": "memory_write",
     "memory_recall": "memory_search",
@@ -262,6 +267,8 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
             )
         case "memory_append" | "memory_edit":
             return "MEMORY.md"
+        case "mail_search" | "mail_read" | "mail_draft":
+            return "Mail"
         case _:
             return None
 

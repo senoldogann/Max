@@ -47,13 +47,13 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
     // says it all.
     let cards = cardLists(from: message)
     let questions = askQuestions(from: message)
+    let mail = mailCards(from: message)
     // An unknown kind has no words of its own, so the stored text reads
     // instead of an empty line.
     let kindText = (message.textKind?.text(locale: locale)).flatMap { $0.isEmpty ? nil : $0 }
     let storedText = kindText ?? message.text
-    let text = textWithoutItemFallback(
-        storedText, fallbacks: cards.map(\.fallback) + questions.map(\.fallback)
-    )
+    let drawn = cards.map(\.id) + questions.map(\.id) + mail.map(\.id)
+    let text = textWithoutItemFallback(storedText, fallbacks: drawnFallbacks(message, drawn: drawn))
     var mapped = ChatMessage(
         id: try uuid(fromHex: message.id),
         role: role,
@@ -77,9 +77,17 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
     mapped.rawRole = rawRole
     mapped.cardLists = cards
     mapped.questions = questions
+    mapped.mailCards = mail
     if role.isOwner { mapped.replyQuote = message.replyTo.map(chatReplyQuote(from:)) }
     mapped.pictures = chatPictures(from: message)
     return mapped
+}
+
+/// The fallback lines of the items this build draws, in the envelope's
+/// order, which is the order the engine wrote them into the text.
+func drawnFallbacks(_ message: MessageOut, drawn: [String]) -> [String] {
+    let ids = Set(drawn)
+    return (message.items ?? []).filter { ids.contains($0.id) }.map(\.fallback)
 }
 
 /// The engine's id for a chat message: its 32 hex digits, no dashes. A queued
