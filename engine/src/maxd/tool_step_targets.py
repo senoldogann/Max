@@ -87,6 +87,7 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # names the video's site, never the video.
     "watch_video": "web_fetch",
     "desktop_look": "app_read",
+    "desktop_apps": "app_read",
     "desktop_search": "app_read",
     "desktop_act": "app_act",
     "calendar_events": "calendar_read",
@@ -107,6 +108,7 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "goal_update_progress": "goal_write",
     "schedule_list": "schedule_read",
     "schedule_create": "schedule_write",
+    "schedule_delete": "schedule_write",
     # Cards and a question are part of the answer itself, so they record
     # no step, like the activity feed reads them as a reply. The secret
     # card is one of those cards, and its label, reason and site never

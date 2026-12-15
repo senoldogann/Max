@@ -11,6 +11,8 @@ value cannot ship without a fixture that carries it.
 it is the type MaxClient's own call returns. ``void`` routes answer
 with no body to decode, so their fixture records the status only.
 The run-event stream is ``sse``: its fixture is the raw event stream.
+An attachment read is ``bytes``: its fixture is the stored file
+itself, a picture's PNG (task 623).
 
 Enum slots name a base fixture and the field inside it, in the same
 shape the open-response-fields list uses. Every value of every slot
@@ -66,6 +68,13 @@ ROUTES: tuple[Route, ...] = (
         "/v1/conversations/{conversation_id}/messages",
         "[MessageOut]",
         "json",
+    ),
+    _route(
+        "attachment-read",
+        "GET",
+        "/v1/attachments/{attachment_id}",
+        "Data",
+        "bytes",
     ),
     _route(
         "message-send",
@@ -179,7 +188,6 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
     ("PUT", "/v1/attachments/{attachment_id}"): "no MaxKit call site uploads an attachment yet",
-    ("GET", "/v1/attachments/{attachment_id}"): "no MaxKit call site reads an attachment yet",
     ("DELETE", "/v1/attachments/{attachment_id}"): (
         "no MaxKit call site deletes an attachment yet"
     ),
@@ -412,6 +420,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("schedules", "[].provider", _PROVIDERS),
     _slot("schedules", "[].blocked.provider", _PROVIDERS),
     _slot("schedules", "[].effort", _EFFORTS),
+    _slot("schedules", "[].created_by", ("owner", "agent")),
     _slot("secret-requests", "[].kind", ("password", "api_key", "code")),
     _slot("secret-requests", "[].status", ("pending", "saved", "cancelled", "expired")),
     _slot("secret-requests", "[].decided_credential_kind", ("bearer", "device_proof")),

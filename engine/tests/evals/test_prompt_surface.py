@@ -97,11 +97,15 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
     assert served - CORE_TOOLS == {
         "browser_action_save",
         "browser_action_run",
+        "desktop_apps",
         "goal_list",
         "goal_create",
         "goal_update_progress",
         "schedule_list",
         "schedule_create",
+        # Task 326: deleting a schedule is rare and asks on a card, so it
+        # stays deferred like its siblings.
+        "schedule_delete",
         "calendar_events",
         "reminders_list",
         "web_fetch",

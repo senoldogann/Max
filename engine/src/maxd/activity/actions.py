@@ -62,6 +62,7 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     # Reading a video's captions is reading the web, like web_fetch.
     "watch_video": "browsed_web",
     "desktop_look": "used_mac",
+    "desktop_apps": "used_mac",
     "desktop_search": "used_mac",
     "desktop_act": "used_mac",
     "goal_list": "read_goals",
@@ -69,6 +70,7 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "goal_update_progress": "updated_goals",
     "schedule_list": "read_goals",
     "schedule_create": "updated_goals",
+    "schedule_delete": "updated_goals",
     "memory_recall": "read_memory",
     "memory_write": "updated_memory",
     "memory_append": "updated_memory",
