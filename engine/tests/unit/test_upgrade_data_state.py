@@ -56,7 +56,7 @@ def test_report_state_reads_row_and_file_independently(tmp_path: Path) -> None:
     compared nor skipped."""
     _report_db(tmp_path, row=True)
     state = upgrade_data.report_state(tmp_path)
-    assert state.screenshot_sha256 is None and state.error is None
+    assert state.screenshot_sha256 is None and state.row_error is None
     assert state.row == {
         "id": upgrade_data.REPORT_ID,
         "platform": "macos",
@@ -78,7 +78,7 @@ def test_report_state_missing_row_still_reads_the_file(tmp_path: Path) -> None:
     screenshot.parent.mkdir()
     screenshot.write_bytes(b"seed-jpeg")
     state = upgrade_data.report_state(tmp_path)
-    assert state.row is None and state.error is None
+    assert state.row is None and state.row_error is None
     assert state.screenshot_sha256 == hashlib.sha256(b"seed-jpeg").hexdigest()
 
 
@@ -91,21 +91,25 @@ def test_report_state_opens_the_database_read_only(tmp_path: Path) -> None:
     screenshot.parent.mkdir()
     screenshot.write_bytes(b"seed-jpeg")
     state = upgrade_data.report_state(tmp_path)
-    assert state.row is None and state.error is not None
+    assert state.row is None and state.row_error is not None
     assert state.screenshot_sha256 == hashlib.sha256(b"seed-jpeg").hexdigest()
     assert not (tmp_path / "maxd.sqlite3").exists()
 
 
-def test_report_state_unreadable_screenshot_raises_with_cause(tmp_path: Path) -> None:
-    """Round 5: only a missing screenshot reads as missing; a directory
-    in its place raised IsADirectoryError, which ``except OSError``
-    turned into "missing" and dropped. Fails on e12fee7f: digest None,
-    no error."""
+def test_report_state_unreadable_screenshot_returns_its_error_and_the_row(
+    tmp_path: Path,
+) -> None:
+    """Only a missing screenshot reads as missing; a directory in its
+    place is an error. Task 410 (fifth re-check of the upgrade smoke):
+    that error was raised, so the row was never read and verify named
+    only the read failure, never a changed row. Fails before the fix:
+    ApiError instead of a ReportState."""
     _report_db(tmp_path, row=True)
     (tmp_path / "reports" / f"{upgrade_data.REPORT_ID}.jpg").mkdir(parents=True)
-    with pytest.raises(ApiError) as raised:
-        upgrade_data.report_state(tmp_path)
-    assert isinstance(raised.value.__cause__, IsADirectoryError)
+    state = upgrade_data.report_state(tmp_path)
+    assert state.row is not None and state.row["platform"] == "macos"
+    assert state.screenshot_sha256 is None and state.row_error is None
+    assert state.screenshot_error is not None and "Is a directory" in state.screenshot_error
 
 
 def test_the_settle_wait_waits_for_a_queued_run() -> None:

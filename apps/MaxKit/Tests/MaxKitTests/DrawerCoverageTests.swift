@@ -4,10 +4,14 @@ import XCTest
 /// What an open drawer keeps out of VoiceOver's reach (task 301).
 final class DrawerCoverageTests: XCTestCase {
 
-    func testAnOpenDrawerCoversTheTopChromeAndTheComposer() {
+    /// The jump-to-end circle joins the covered controls: PR #305's review
+    /// (finding 7, task 483) found it covered by the open drawer but not
+    /// hidden on its own, so a circle that was just used could stay
+    /// reachable under the hidden live screen.
+    func testAnOpenDrawerCoversTheTopChromeTheComposerAndTheJumpToEndCircle() {
         XCTAssertEqual(
             Set(DrawerCoveredControl.allCases.map(\.rawValue)),
-            Set(["topChrome", "composer"])
+            Set(["topChrome", "composer", "jumpToEnd"])
         )
         for control in DrawerCoveredControl.allCases {
             XCTAssertTrue(control.isCovered(drawerOpen: true), "\(control) stayed reachable")

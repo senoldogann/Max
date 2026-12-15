@@ -156,7 +156,7 @@ final class ChatTranscriptTests: XCTestCase {
     /// machine's locale, so this test pins the key's English value.
     func testInterruptedCaptionIsEnglishInEnglishLocale() {
         XCTAssertEqual(
-            englishString("Max stopped before this reply finished."),
+            englishString("Max stopped before this reply finished.", table: "API"),
             "Max stopped before this reply finished."
         )
     }
@@ -164,6 +164,6 @@ final class ChatTranscriptTests: XCTestCase {
 
 /// The catalog's English value for a key, so a test can pin the key's
 /// English copy without depending on the machine's locale.
-private func englishString(_ key: String.LocalizationValue) -> String {
-    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
+private func englishString(_ key: String.LocalizationValue, table: String) -> String {
+    String(localized: LocalizedStringResource(key, table: table, locale: Locale(identifier: "en_US"), bundle: .module))
 }

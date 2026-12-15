@@ -209,11 +209,19 @@ struct ApprovalsInspector: View {
             if let details = approval.details, !details.isEmpty {
                 ApprovalDetailsView(categories: approval.categories, details: details)
             }
+            if !approvalOffersAllow(approval) {
+                MaxTheme.text(
+                    localized("Max asks about an action this app does not know yet; update this app to allow it.", table: "Chat"),
+                    style: .caption, color: .textSecondary
+                )
+                .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 8) {
                 Button("Allow") {
                     Task { await session.decide(id: approval.id, allow: true) }
                 }
                 .buttonStyle(MacPrimaryButtonStyle())
+                .disabled(!approvalOffersAllow(approval))
                 .accessibilityIdentifier("approval-row-allow")
                 Button("Deny") {
                     Task { await session.decide(id: approval.id, allow: false) }

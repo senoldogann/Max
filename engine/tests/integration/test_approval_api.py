@@ -29,6 +29,7 @@ from maxd.store.approvals import ApprovalStore
 from maxd.store.chat_queue import claim_next_chat_message
 from maxd.store.device_proof import canonical_proof_bytes, encode_base64url
 from maxd.store.goals import ScheduleStore
+from maxd.store.migrations import known_count
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
 from support.approval_fixture import (
@@ -399,7 +400,7 @@ def test_approval_schema_upgrade_preserves_conversations_and_runs(tmp_path: Path
         )
     create_app(settings, None)
     with closing(sqlite3.connect(settings.database_path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (len(MIGRATIONS),)
+        assert db.execute("PRAGMA user_version").fetchone() == (known_count(),)
         assert db.execute("SELECT title, approval_mode FROM conversations").fetchall() == [
             ("old title", "full_auto")
         ]

@@ -1,7 +1,7 @@
 # Design: the contract gate sees a response field added with a default (task 530)
 
 Status: landed. Reviewed once (accept with changes); every change was taken, see
-"After the review" at the end. The contract is in `engine-api.md` (Versions).
+"After the review" at the end. The contract is in `engine-api/versions.md` (Versions).
 
 ## Problem
 
@@ -183,7 +183,7 @@ After the change, 324 of 392 properties are required.
   gate with the 134 lines.
 
 Not in the prototype: the MaxKit list and its Swift test (no Swift toolchain on this host), and the
-contract text in `engine-api.md`.
+contract text in `engine-api/versions.md`.
 
 ## Risks
 
@@ -229,7 +229,8 @@ The review accepted option A with changes. What changed from the prototype above
   `test_api_compat_rebaseline.py` fails once the newest stable tag carries the stamp (delete the
   list, the module, the script and the context field then), fails when a new unstamped tag appears
   (measure again, after the regenerated-tag check above), and fails on a listed line that no longer
-  reads "became required". A planted test makes `MessageOut.run_id` required and expects one
+  reads "became required". That happened on 2026-12-15: `stable-20261215` carries the stamp, so the
+  list, the module, the script, the context field and that test are deleted. A planted test makes `MessageOut.run_id` required and expects one
   breaking line per route. Cutting a stable tag soon after this lands closes the window.
 - **The guard walks models, not a patched generator.** Patching `fastapi._compat.v2` could stop
   applying after an upgrade, and the guard would then pass without checking. `support.response_models`

@@ -19,6 +19,7 @@ from maxd.privacy.erase import ERASE_TABLES, KEPT_TABLES, erase_max
 from maxd.settings import Settings
 from maxd.store import ConversationStore
 from maxd.store.db import connect, migrate
+from maxd.store.mail_drafts import MailDraftStore, ReplyNotice
 
 _CHAT_MARK = "zqxchatmarkerowner"
 _MEMORY_MARK = "zqxmemorymarkerowner"
@@ -181,3 +182,20 @@ def test_erase_removes_the_reflection_bookkeeping(tmp_path: Path) -> None:
     assert _rows(settings, "memory_reflection_days") == 0
     # Both rows are counted, not silently cascaded away.
     assert result.removed_rows >= 2 + 1 + 2  # bookkeeping + chat + its two runs
+
+
+def test_erase_survives_a_saved_mail_draft_and_removes_it(tmp_path: Path) -> None:
+    """Found in review-522-r4: mail_drafts holds its chat and run by FK
+    (task 612) and neither table was in the erase, so once Max had saved
+    one draft every erase failed on a foreign key and erased nothing."""
+    settings = Settings(data_dir=tmp_path)
+    chat_id = _seed_runs(settings)
+    store = MailDraftStore(settings.database_path)
+    store.record(chat_id, "r1", "draft-1@mac")
+    [draft] = store.pending(datetime(2000, 1, 1, tzinfo=UTC))
+    notice = ReplyNotice("A reply to your draft arrived in Mail.", None, None)
+    assert store.deliver(draft, "reply-1@x", notice)
+    _ = erase_max(settings)
+    assert _rows(settings, "mail_draft_replies") == 0
+    assert _rows(settings, "mail_drafts") == 0
+    assert _rows(settings, "runs") == 0

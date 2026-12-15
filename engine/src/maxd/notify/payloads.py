@@ -51,6 +51,10 @@ SOUL_CHANGED_TITLE_KEY = "Max changed its SOUL.md"
 #: resolve on the phone, like ``FINISHED_BODY_KEY``.
 FAILED_BODY_KEY = "This scheduled run failed."
 DISABLED_BODY_KEY = "It failed 10 times in a row, so Max turned this schedule off."
+#: The body of a chat the progress watchdog stopped (task 339 review). The
+#: run's own reason names the tool it repeated, which stays out of pushes,
+#: so the phone words the stop from its catalog instead.
+NO_PROGRESS_BODY_KEY = "Stopped: Max kept repeating the same step without getting further."
 
 #: The custom key every payload carries, so a client decodes without guessing.
 KIND_APPROVAL = "approval"
@@ -237,13 +241,19 @@ def chat_finished_payload(run_id: str, conversation_id: str, summary: str | None
     }
 
 
-def chat_failed_payload(run_id: str, conversation_id: str, message: str) -> JsonObject:
+def chat_failed_payload(
+    run_id: str, conversation_id: str, message: str, body_key: str | None = None
+) -> JsonObject:
     """A chat reply failed while no device read it; the body says so.
 
     The body is the run's own diagnostic, as a blocked push carries the
     provider's message, and the category hides it like a finished reply.
+    A ``body_key`` replaces it with a fixed body the phone resolves, for a
+    failure whose diagnostic is not for the owner's screen.
     """
     alert: JsonObject = {"body": _body(message)}
+    if body_key is not None:
+        alert = {"body-loc-key": body_key}
     return {
         "aps": _aps(alert, FINISHED_CATEGORY, conversation_id),
         "kind": KIND_RUN_FINISHED,

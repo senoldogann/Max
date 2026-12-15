@@ -39,7 +39,8 @@ logger = logging.getLogger(__name__)
 #: points at a run, a message or a conversation goes before it (the reflection
 #: failure rows at their conversation, secret_requests,
 #: run_resumes, skill proposals and invocations, run_events and run_artifacts at their run,
-#: attachments at its message and its chat), a skill's revisions go before the
+#: attachments at its message and its chat, a Mail draft's replies at the draft
+#: and the draft at its run and chat), a skill's revisions go before the
 #: skill, and a sub-goal goes before its parent, because goals.parent_id is ON
 #: DELETE RESTRICT. The keyed memory history goes with MEMORY.md, because its
 #: rows hold the entries' text.
@@ -61,6 +62,9 @@ ERASE_TABLES: tuple[str, ...] = (
     "run_events",
     "run_artifacts",
     "attachments",
+    "mail_draft_replies",
+    "mail_drafts",
+    "mail_reply_mark",
     "messages",
     "runs",
     "conversations",
@@ -76,8 +80,8 @@ KEPT_TABLES: dict[str, str] = {
     "permission_policy": "reset to Inherit in place, so its revision only grows",
     "scheduler_state": "the scheduler-wide hold, configuration and no owner text",
     "attachment_admissions": "upload rate-limit counters, no owner text",
-    "vault_entries": "no writer yet; joins the erase with the Keychain delete when tasks "
-    "309/310 wire VaultStore.create",
+    "vault_entries": "rows and Keychain items join the erase together, since deleting rows "
+    "alone would orphan the passwords; reads begun before an erase are refused by generation",
 }
 #: The word either app asks the owner to type before an erase can run.
 ERASE_CONFIRMATION = "erase"
