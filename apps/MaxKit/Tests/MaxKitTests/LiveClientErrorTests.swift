@@ -15,10 +15,16 @@ final class LiveClientErrorTests: XCTestCase {
     }
 
     func testVersionMismatchMessageIsUpdateNeeded() {
-        let error = LiveClient.error(
-            forTextMessage: #"{"code":"api_version_mismatch","error":"update the app"}"#
+        // Task 500: the raw message is the body, so its flat
+        // `api_version` reaches `updateNeededSide`; the engine's
+        // sentence alone named this app even for an older engine.
+        let text =
+            #"{"code":"api_version_mismatch","error":"update the app","api_version":2}"#
+        let error = LiveClient.error(forTextMessage: text)
+        XCTAssertEqual(error as? MaxClientError, .updateNeeded(body: text))
+        XCTAssertEqual(
+            updateNeededSide(body: text, client: ClientVersion(apiVersion: 3)), .mac
         )
-        XCTAssertEqual(error as? MaxClientError, .updateNeeded(body: "update the app"))
     }
 
     func testOtherCodedMessageStaysCodedError() {

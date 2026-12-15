@@ -79,7 +79,8 @@ public func compatibility(server: VersionOut, client: ClientVersion) -> Compatib
 }
 
 /// The side a 426 answer asks the owner to update, from the engine's API
-/// version in its `detail` object (`api_version` in
+/// version in its `detail` object, or flat in the live view's
+/// refusal message (`api_version` in
 /// `engine/src/maxd/api/auth.py`): a newer engine than this build means
 /// this app updates, an older engine means Max on the Mac updates. A body
 /// without a readable version, or one naming this build's own version,
@@ -99,16 +100,30 @@ public func updateNeededSide(body: String, client: ClientVersion) -> UpdateSide 
         }
         let detail: Detail
     }
-    guard let envelope = try? JSONDecoder().decode(Envelope.self, from: Data(body.utf8)) else {
+    /// The live view's refusal is flat, with no `detail` wrapper: the
+    /// socket sends `LiveVersionMismatchMessage` (`code`, `error`,
+    /// `api_version`) before the 4426 close.
+    struct Flat: Decodable {
+        let apiVersion: Int
+
+        enum CodingKeys: String, CodingKey {
+            case apiVersion = "api_version"
+        }
+    }
+    let data = Data(body.utf8)
+    let engineVersion =
+        (try? JSONDecoder().decode(Envelope.self, from: data))?.detail.apiVersion
+        ?? (try? JSONDecoder().decode(Flat.self, from: data))?.apiVersion
+    guard let engineVersion else {
         apiCompatibilityLogger.warning(
             "426 body has no readable api_version, naming this app: \(loggedBody(body), privacy: .public)"
         )
         return .app
     }
-    if envelope.detail.apiVersion < client.apiVersion {
+    if engineVersion < client.apiVersion {
         return .mac
     }
-    if envelope.detail.apiVersion == client.apiVersion {
+    if engineVersion == client.apiVersion {
         apiCompatibilityLogger.warning(
             "426 body names this build's own api_version, naming this app: \(loggedBody(body), privacy: .public)"
         )

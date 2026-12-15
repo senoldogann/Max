@@ -114,15 +114,11 @@ enum IOSConnection {
         String(localized: "This iPhone couldn’t remove its old pairing. Unlock your iPhone, then try again.")
     }
 
-    /// The sentence for an engine on another API version, naming the side
-    /// to update, without version numbers or the engine's own name.
+    /// The sentence for an engine on another API version: MaxKit's one
+    /// sentence per side, the same words the notice and every other
+    /// screen show for this state.
     static func updateReason(side: UpdateSide) -> String {
-        switch side {
-        case .mac:
-            return String(localized: "Update Max on your Mac to keep working with this app.")
-        case .app:
-            return String(localized: "Update this app to keep working with Max on your Mac.")
-        }
+        updateNeededMessage(side: side)
     }
 
     /// Why there is no connection, or nil when connected.

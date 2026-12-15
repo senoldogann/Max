@@ -231,6 +231,9 @@ public actor LiveClient {
             try await send(watch, on: socket)
         } catch {
             if Self.refusedForUpdate(socket) {
+                // No refusal body was received on this path, so the
+                // side to update cannot be known; the empty body
+                // falls back to naming this app.
                 throw MaxClientError.updateNeeded(body: "")
             }
             if socket.closeCode.rawValue == 4401 {
@@ -245,6 +248,8 @@ public actor LiveClient {
             } catch {
                 if Task.isCancelled { throw error }
                 if Self.refusedForUpdate(socket) {
+                    // As above: a close code carries no body, so the
+                    // side cannot be known and names this app.
                     throw MaxClientError.updateNeeded(body: "")
                 }
                 switch socket.closeCode {
@@ -343,7 +348,10 @@ public actor LiveClient {
             return LiveClientError.invalidMessage(text)
         }
         if error.code == "api_version_mismatch" {
-            return MaxClientError.updateNeeded(body: error.error)
+            // The raw message is the body: it carries the engine's
+            // `api_version` flat, which is what names the side to
+            // update. The `error` sentence alone cannot.
+            return MaxClientError.updateNeeded(body: text)
         }
         if let code = error.code {
             return LiveClientError.codedError(code: code, message: error.error)
