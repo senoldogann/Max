@@ -44,7 +44,13 @@ public final class LiveViewModel: Identifiable {
 
     /// The run the controls act on, named by the chat that shows this
     /// view; nil where no run is in context (the profile preview).
-    public var controlRunID: String?
+    public var controlRunID: String? {
+        didSet {
+            if oldValue != controlRunID {
+                discardControlWork()
+            }
+        }
+    }
     /// Whether the engine lists `live_remote_input`; without it no
     /// control buttons show and no input is ever sent.
     public var remoteInputAvailable = false
@@ -56,22 +62,7 @@ public final class LiveViewModel: Identifiable {
     /// Control sends in the order they were asked for: a hand-back must
     /// never overtake the input typed just before it.
     var controlSendTask: Task<Void, Never>?
-
-    /// Whether the take-control buttons show for the named run.
-    public var canTakeControl: Bool {
-        liveCanTakeControl(
-            available: remoteInputAvailable, holder: browserState.holder,
-            holderRunID: browserState.holderRunID, runID: controlRunID
-        )
-    }
-
-    /// Whether input may travel now: only while the owner holds the run.
-    public var canSendInput: Bool {
-        liveInputAllowed(
-            available: remoteInputAvailable, holder: browserState.holder,
-            holderRunID: browserState.holderRunID, runID: controlRunID
-        )
-    }
+    var controlEpoch: UInt64 = 0
 
     let client: LiveClient
     private let baseURL: URL
@@ -127,9 +118,7 @@ public final class LiveViewModel: Identifiable {
         // ended or reconnecting state must not carry over either.
         browserState = LiveBrowserStreamState()
         controlErrorMessage = nil
-        inputBatcher = LiveInputBatcher()
-        inputFlushTask?.cancel()
-        inputFlushTask = nil
+        discardControlWork()
         latestFrameImage = nil
         latestFrame = nil
         decoding = false
@@ -173,6 +162,7 @@ public final class LiveViewModel: Identifiable {
             )
         else { return }
         browserState = outcome.state
+        discardControlWork()
         if let message = outcome.errorMessage {
             self.errorMessage = message
         }
@@ -185,6 +175,8 @@ public final class LiveViewModel: Identifiable {
         let generation = streamGeneration
         streamTask?.cancel()
         streamTask = nil
+        browserState.applyStreamEnded()
+        discardControlWork()
         do {
             try await client.stop()
         } catch {
@@ -195,8 +187,13 @@ public final class LiveViewModel: Identifiable {
     }
 
     private func handle(_ event: LiveStreamEvent, generation: Int) {
+        let wasHolding = canSendInput
         browserState.apply(event)
         switch event {
+        case .reconnecting, .ended:
+            discardControlWork()
+        case .control where wasHolding && !canSendInput:
+            discardControlWork()
         case .inputRefused:
             controlErrorMessage = String(
                 localized: "The page cannot take input right now.", bundle: .module

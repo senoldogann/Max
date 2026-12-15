@@ -67,10 +67,12 @@ public struct LiveBrowserStreamState: Sendable, Equatable {
             isEnded = false
             endedError = nil
         case .reconnecting:
+            clearControl()
             isReconnecting = true
             isEnded = false
             endedError = nil
         case .ended(let error):
+            clearControl()
             // A finished stream is never reconnecting: the end is what
             // the view shows, with the error when there is one.
             isReconnecting = false
@@ -89,8 +91,11 @@ public struct LiveBrowserStreamState: Sendable, Equatable {
     /// on screen is the last one and must not read as live.
     public mutating func applyStreamEnded(errorMessage: String? = nil) {
         apply(.ended(error: errorMessage))
-        // The connection closing hands every held run back, so the view
-        // no longer holds anything once its stream is over.
+    }
+
+    private mutating func clearControl() {
+        // A socket owns its hold. A replacement needs a new control answer,
+        // even if its first picture belongs to the same conversation.
         holder = nil
         holderRunID = nil
     }

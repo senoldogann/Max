@@ -60,6 +60,8 @@
   In the iPhone viewer, Trackpad is on by default: one finger moves the pointer, a tap clicks
   where it points, and two fingers scroll. Turn Trackpad off to tap the page directly.
   The Mac continues to use its mouse or trackpad as usual.
+  A reconnect clears the app's local control state and pending input. The owner takes
+  control again on the new connection; seeing the picture return does not restore a hold.
   The browser stream does not use acknowledgements. One viewer selects one stream at a time. Desktop uses the same 32-byte big-endian Max frame header as
   browser: kind 2, frame type 2 for a key or 3 for a delta, with a sequence and Unix-millisecond timestamp.
   A key payload is a big-endian uint16 avcC length, the avcC configuration (SPS/PPS), then one AVCC access unit.
