@@ -233,9 +233,12 @@ existing untrusted-output fence. It does not expose a live terminal or identify 
 with one bundled marker program: the parent observes a real stop, then only its private release pipe
 may continue its unreaped child; EOF, malformed input or deadline instead kills and reaps it. This
 tests a platform primitive, not TCC, sandbox isolation, or authority against another local process
-that can signal the child. No production helper path uses this protocol. A live adapter still needs
-to bind readiness to the original run, a verified child identity and current command approval, with
-no release channel accessible through terminal bytes. It also owes the native whole-tree stop proof.
+that can signal the child. No production helper path uses this protocol. The unregistered release
+controller checks the original run, both process birth identities, parent/session and responsibility,
+the stopped state, stored taint, and a matching current Run commands grant again after the approval
+wait. Replays, changed state, expiration or cancellation do not send a release. The native adapter
+still owes trusted observations, a private endpoint inaccessible through terminal bytes, and isolated
+whole-tree stop proof before any registration.
 
 ## File tools (task 322)
 
