@@ -156,10 +156,10 @@ def test_find_lines_names_the_context_and_link_lines_resolve_the_target() -> Non
         '- form "Checkout" [ref=e1]:\n  - button "Pay" [ref=e2]'
     )
     assert find_lines(named, "pay", 10) == ('- button "Pay" [ref=e2]   (in form "Checkout")',)
-    assert link_lines(lines, "https://shop.example/cart", "", 10) == (
+    assert link_lines(lines, "https://shop.example/cart", "", 10, str) == (
         "e3  Home -> https://shop.example/home",
     )
-    assert link_lines(lines, "https://shop.example/", "missing", 10) == ()
+    assert link_lines(lines, "https://shop.example/", "missing", 10, str) == ()
 
 
 def test_a_redrawn_control_is_found_by_role_name_and_frame() -> None:

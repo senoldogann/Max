@@ -28,9 +28,11 @@ final class MacLaunchDelegate: NSObject, NSApplicationDelegate, ObservableObject
     func applicationShouldHandleReopen(
         _ sender: NSApplication, hasVisibleWindows: Bool
     ) -> Bool {
-        // Bring an existing visible window forward normally; explicitly
-        // open the suppressed main scene when the owner reopens a menu-bar launch.
-        if hasVisibleWindows { return true }
+        // A visible utility window is not a substitute for main. Reopen
+        // main explicitly when it is closed, including after a menu-bar launch.
+        if hasVisibleWindows, sender.windows.contains(where: {
+            $0.isVisible && $0.identifier?.rawValue.hasPrefix("main") == true
+        }) { return true }
         hasMainWindowRequest = true
         return false
     }

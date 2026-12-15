@@ -10,10 +10,11 @@ the page, so the adapter fences it as untrusted like the view itself.
 
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from maxd.browser.snapshot import parse_snapshot
+from maxd.browser.view.render import PreviousView
 
 #: The step kinds whose effect the result checks.
 VERIFIED_ACTIONS = frozenset({"click", "type", "select"})
@@ -70,6 +71,16 @@ def page_state(url: str, body: str) -> PageState:
             focused = _focus(line.role, line.name, line.ref)
         lines.append(_REF.sub("", bare).replace(_ACTIVE, ""))
     return PageState(url, title, focused, tuple(lines))
+
+
+def redacted_states(
+    before: PreviousView | None, after: PreviousView, redact: Callable[[str], str]
+) -> tuple[PageState | None, PageState]:
+    """The two states a step check compares, redacted in full before the check clips
+    a URL or a line (task 639). The bodies were redacted when rendered; redacting
+    them again catches a value filled since the earlier one was kept."""
+    earlier = None if before is None else page_state(redact(before.url), redact(before.body))
+    return earlier, page_state(redact(after.url), redact(after.body))
 
 
 def wants_check(actions: Sequence[str]) -> bool:
