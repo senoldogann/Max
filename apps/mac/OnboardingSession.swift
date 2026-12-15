@@ -14,6 +14,9 @@ final class OnboardingSession {
     private(set) var appNames: [String: String] = [:]
     private(set) var errorText: String?
     private(set) var modelState = DictationModelState.unknown
+    /// The grant whose system prompt is up, so its row shows progress
+    /// and no second prompt starts (task 440).
+    private(set) var asking: PermissionRequestKind?
 
     private var client: MaxClient?
     private var refreshGate = RefreshGate()
@@ -54,6 +57,26 @@ final class OnboardingSession {
         } catch {
             permissions = nil
             client = nil
+            errorText = localEngineErrorText(for: error)
+        }
+    }
+
+    /// Asks macOS for Calendar or Reminders access (task 440). The
+    /// prompt is MaxAgent's, raised by the engine; the report that
+    /// answers replaces the rows, so a grant or a refusal shows at once.
+    func ask(_ kind: PermissionRequestKind) async {
+        guard asking == nil else { return }
+        asking = kind
+        defer { asking = nil }
+        do {
+            if client == nil { client = try MacConnection.localClient() }
+            guard let client else { return }
+            let engine = try await client.serverInfo()
+            let report = try await client.requestPermission(kind, engine: engine)
+            appNames = installedAppNames(bundleIDs: report.automation.map(\.bundleID))
+            permissions = report
+            errorText = nil
+        } catch {
             errorText = localEngineErrorText(for: error)
         }
     }
