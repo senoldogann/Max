@@ -53,6 +53,8 @@ _LITERAL_CHAT = (
 #: would start with no prompt and no note (review-491-r1).
 _NO_RESUME_PROVIDERS = frozenset({"opencode-go"})
 _UNCLAIMED = "NOT EXISTS (SELECT 1 FROM run_resumes WHERE original_run_id = runs.id)"
+#: An instant run is never resumable (task 691): no replay of its step.
+_NOT_INSTANT = "runs.instant = 0"
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,10 +99,10 @@ def load_cut_off(path: Path, run_id: str) -> CutOffRun | None:
     initialize_database(path)
     with closing(connect(path)) as db:
         row = cast(
-            "tuple[*RunRow, int, int, int] | None",
+            "tuple[*RunRow, int, int, int, int] | None",
             db.execute(
                 f"SELECT {_RUN_FIELDS}, {_LATEST}, {_LITERAL_CHAT},"
-                " EXISTS (SELECT 1 FROM run_resumes WHERE new_run_id = runs.id)"
+                " EXISTS (SELECT 1 FROM run_resumes WHERE new_run_id = runs.id), runs.instant"
                 " FROM runs WHERE id = ?",
                 (run_id,),
             ).fetchone(),
@@ -108,7 +110,7 @@ def load_cut_off(path: Path, run_id: str) -> CutOffRun | None:
         if row is None:
             return None
         run = run_from_row(row[:9])
-        latest, literal, is_resume = bool(row[9]), bool(row[10]), bool(row[11])
+        latest, literal, is_resume, instant = (bool(row[i]) for i in (9, 10, 11, 12))
         events = [
             event_from_dict(cast(JsonObject, json.loads(data)))
             for (data,) in cast(
@@ -135,7 +137,8 @@ def load_cut_off(path: Path, run_id: str) -> CutOffRun | None:
     summary = summarize_cut_off(events)
     error = next((event for event in reversed(events) if isinstance(event, Error)), None)
     eligible = (
-        run.status == "error"
+        not instant
+        and run.status == "error"
         and error is not None
         and resumable_error(error.code, error.message)
         and latest
@@ -167,7 +170,7 @@ def resumable_context_ids(path: Path, run_ids: list[str]) -> set[str]:
             "list[tuple[str]]",
             db.execute(
                 f"SELECT id FROM runs WHERE id IN ({placeholders}) AND status = 'error'"
-                f" AND {_LATEST} AND {_LITERAL_CHAT} AND {_UNCLAIMED}",
+                f" AND {_LATEST} AND {_LITERAL_CHAT} AND {_UNCLAIMED} AND {_NOT_INSTANT}",
                 run_ids,
             ).fetchall(),
         )

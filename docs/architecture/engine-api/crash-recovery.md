@@ -24,3 +24,8 @@ Part of [Max architecture: engine and API](../engine-api.md).
   the process ends, so a second maxd on the same data directory writes one `data_dir_in_use` log line and
   exits with status 1 before it opens the store.
   Schedules are idempotent per slot.
+
+- **A run without a model (task 691):** an instant run is marked in the store when claimed, and
+  a cut-off instant run is never resumable (`can_resume=false`): its one desktop step is never
+  replayed by a resume. Revise re-runs only on an explicit owner edit. SOUL.md and MEMORY.md
+  standing rules reach only the model, so no standing rule can resurrect or redirect the step.

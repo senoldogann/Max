@@ -133,3 +133,11 @@
   ripple and fade all run in the helper. This is a Mac desktop overlay, so there is no iPhone
   counterpart in the same PR. Check it on a Mac with
   `uv run pytest -m mac tests/integration/test_pointer_mac.py`.
+
+- **A run without a model (task 691):** an admitted instant command (owner-typed or dictated,
+  nothing else attached) runs one fixed step through the same `desktop_look`/`desktop_act` MCP
+  calls the CLI would make, so the gate, taint, tool steps and refusals are identical. A chord
+  looks at the live front app in the same run first and acts only on that app, never on another
+  run's snapshot; Max itself, terminals, script editors and code editors are refused, and the
+  reply names the app. SOUL.md and MEMORY.md standing rules reach only the model, so they do not
+  reach this path; the `instant_commands` setting (default on) turns it off.

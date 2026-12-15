@@ -196,7 +196,9 @@ class LocalMcp:
         queued, and their runs start next as they did before steering.
         """
         database = self.steering_database
-        if database is None or run.schedule_id is not None:
+        if database is None or run.schedule_id is not None or run.instant:
+            # An instant run has no model to steer (task 691): the queued
+            # message stays queued and starts its own run next.
             return None
         try:
             steered = await asyncio.to_thread(claim_steered_messages, database, run.run_id)

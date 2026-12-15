@@ -114,7 +114,8 @@ def _values(settings: Settings) -> dict[str, str | int | None]:
     """The running values; a masked setting never leaves the Mac in full."""
     values: dict[str, str | int | None] = {}
     for spec in SETTINGS:
-        value = cast("str | int | None", getattr(settings, spec.key))
+        raw = getattr(settings, spec.key)
+        value = cast("str | int | None", int(raw) if isinstance(raw, bool) else raw)
         values[spec.key] = masked(value) if spec.masked and isinstance(value, str) else value
     return values
 

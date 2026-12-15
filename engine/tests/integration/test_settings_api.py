@@ -31,6 +31,7 @@ FULL: dict[str, object] = {
     "apns_key_id": "KEY1234567",
     "apns_team_id": "TEAM123456",
     "apns_topic": "test.max.engine",
+    "instant_commands": 0,
 }
 
 
@@ -125,6 +126,7 @@ def test_get_reports_values_and_masks_the_apns_ids(tmp_path: Path) -> None:
                 "apns_key_id": "***4567",
                 "apns_team_id": "***3456",
                 "apns_topic": "test.max.engine",
+                "instant_commands": 0,
             }
             assert body["sources"] == dict.fromkeys(FILE_KEYS, "file")
             assert body["file_problem"] is None

@@ -55,6 +55,9 @@ SETTINGS: tuple[SettingSpec, ...] = (
     SettingSpec("apns_key_id", "MAX_APNS_KEY_ID", True),
     SettingSpec("apns_team_id", "MAX_APNS_TEAM_ID", True),
     SettingSpec("apns_topic", "MAX_APNS_TOPIC", False),
+    # 1/0, not a bool: settings values are str|int on the wire and in
+    # the file (task 691); the app switch is a later kit task.
+    SettingSpec("instant_commands", "MAX_INSTANT_COMMANDS", False),
 )
 SPECS: dict[str, SettingSpec] = {spec.key: spec for spec in SETTINGS}
 FILE_KEYS: tuple[str, ...] = tuple(spec.key for spec in SETTINGS)
@@ -68,6 +71,7 @@ DEFAULTS: dict[str, str | int] = {
     "apns_key_id": "",
     "apns_team_id": "",
     "apns_topic": "",
+    "instant_commands": 1,
 }
 
 
@@ -180,6 +184,10 @@ def check_value(key: str, value: object) -> str | int:
                 "must be claude-subscription or opencode-go; scripted stays in the environment"
             )
         return cast(str, value)
+    if key == "instant_commands":
+        if isinstance(value, bool) or value not in (0, 1, "0", "1"):
+            raise BadValue("must be 1 (on) or 0 (off)")
+        return int(value)
     if key == "tailnet_port":
         return _port(value)
     if key == "claude_model":
@@ -283,6 +291,8 @@ class Settings:
     apns_key_id: str = ""
     apns_team_id: str = ""
     apns_topic: str = ""
+    #: Instant commands without a model turn (task 691), on by default.
+    instant_commands: bool = True
     test_mode: bool = False
     scripted_provider_file: Path | None = None
     approval_timeout_seconds: float = 600.0
@@ -365,6 +375,7 @@ class Settings:
             apns_key_id=str(pick("apns_key_id")),
             apns_team_id=str(pick("apns_team_id")),
             apns_topic=str(pick("apns_topic")),
+            instant_commands=bool(check_value("instant_commands", pick("instant_commands"))),
             test_mode=test_mode,
             scripted_provider_file=Path(scripted).expanduser() if scripted else None,
             approval_timeout_seconds=float(env.get("MAX_APPROVAL_TIMEOUT_SECONDS", "600")),

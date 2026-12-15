@@ -372,6 +372,9 @@ class RunContext:
 
     #: Trusted runtime metadata, not part of the tool token identity.
     schedule_goal: str | None = field(default=None, repr=False, compare=False)
+    #: An instant run (task 691): no model turn, so owner steering never
+    #: joins it; a message sent during it starts its own run.
+    instant: bool = field(default=False, repr=False, compare=False)
 
 
 def _normalized_host(host: str) -> str:

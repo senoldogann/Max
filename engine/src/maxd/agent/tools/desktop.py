@@ -9,6 +9,7 @@ from typing import cast
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED
+from maxd.agent.gate.vocabulary import INSTANT_REFUSED_BUNDLE_IDS
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.desktop_notes import (
     finish_shielded,
@@ -28,6 +29,7 @@ from maxd.desktop.service import (
     DesktopRefusal,
     DesktopService,
     Target,
+    hard_denied,
 )
 
 _LOG = logging.getLogger(__name__)
@@ -357,6 +359,16 @@ class DesktopTools:
             if sum(step.seconds or 0 for step in steps) > 6:
                 raise DesktopError("A desktop batch can wait at most six seconds total.")
             targets = await self._targets(run, steps)
+            if run.instant:
+                # No instant step in a terminal, script or code editor
+                # (task 691), whatever name the step resolved from.
+                for target in targets:
+                    if target.app.casefold() in INSTANT_REFUSED_BUNDLE_IDS:
+                        raise DesktopRefusal(
+                            "Instant commands do not run in a terminal, script "
+                            "editor or code editor.",
+                            hard_denied(target.app),
+                        )
             approvals = [
                 self._tool_target(target, step) for target, step in zip(targets, steps, strict=True)
             ]

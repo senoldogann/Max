@@ -317,6 +317,8 @@ class ChatQueue:
             if failure is None:
                 # The one place instant admission is decided (task 691).
                 plan = replace(plan, instant=self._instant(run, plan, skill))
+                if plan.instant is not None:
+                    RunStore(settings.database_path).mark_instant(run.id)
         if skill is not None and isinstance(plan.access, RunToolAccess):
             # Search is Max's own gated web_search tool (task 351), so a skill run keeps it;
             # it starts no sub-agents (task 547), so the skill's steps stay its own.
@@ -328,6 +330,8 @@ class ChatQueue:
         self._spawn(run, plan, failure, True, self._seams.finalize(), "chat")
 
     def _instant(self, run: Run, plan: RunPlan, skill: Skill | None) -> InstantIntent | None:
+        if not self._settings.instant_commands:
+            return None
         path = self._settings.database_path
         message = current_chat_message(path, run)
         if message is None:

@@ -291,7 +291,7 @@ async def stream_run(
     text: list[str] = []
     ledger = ToolLedger(plan.keep_tool_digest)
     prompt = prompt if prompt is not None else plan.prompt()
-    if plan.prompt_version is not None:
+    if plan.prompt_version is not None and plan.instant is None:
         await asyncio.to_thread(store.record_prompt_version, run.run_id, plan.prompt_version)
     started = perf_counter()
     system = prompt.system

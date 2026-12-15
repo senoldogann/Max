@@ -272,6 +272,11 @@ class DesktopService:
         if snapshot is None or view is None:
             raise DesktopError("Look at the app before using a desktop reference.")
         if step.action in WHOLE_APP_STEPS:
+            # Whole-app steps act on the looked-at app, so the look must
+            # be this run's own (task 691): another run's snapshot never
+            # becomes this run's target.
+            if self._base is None or self._base.run_id != run_id:
+                raise DesktopError("Look at this app in the current run first.")
             name = step.path[-1] if step.path is not None else None
             return Target(snapshot.app, step.action, None, snapshot, self._epoch, name)
         if step.action in OBSERVE_STEPS:
