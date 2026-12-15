@@ -133,9 +133,9 @@ final class GoalTests: XCTestCase {
         XCTAssertEqual(
             sections.map(\.title),
             [
-                String(localized: "Tracking", bundle: .module),
-                String(localized: "Goals", bundle: .module),
-                String(localized: "Completed", bundle: .module),
+                String(localized: "Tracking", table: "Goals", bundle: .module),
+                String(localized: "Goals", table: "Shared", bundle: .module),
+                String(localized: "Completed", table: "Goals", bundle: .module),
             ]
         )
         XCTAssertEqual(sections.map(\.kind), [.tracking, .goals, .done])
@@ -225,19 +225,19 @@ final class GoalTests: XCTestCase {
     func testSectionsKeepEmptyTrackingAndOmitEmptyGoalsAndDone() {
         // Tracking stays, empty, so the screen says no goal is tracked yet.
         let empty = goalSections([])
-        XCTAssertEqual(empty.map(\.title), [String(localized: "Tracking", bundle: .module)])
+        XCTAssertEqual(empty.map(\.title), [String(localized: "Tracking", table: "Goals", bundle: .module)])
         XCTAssertEqual(empty[0].goals, [])
         XCTAssertEqual(
             goalSections([goal("only-tracking", .tracking)]).map(\.title),
-            [String(localized: "Tracking", bundle: .module)]
+            [String(localized: "Tracking", table: "Goals", bundle: .module)]
         )
         XCTAssertEqual(
             goalSections([goal("only-active", .active)]).map(\.title),
-            [String(localized: "Tracking", bundle: .module), String(localized: "Goals", bundle: .module)]
+            [String(localized: "Tracking", table: "Goals", bundle: .module), String(localized: "Goals", table: "Shared", bundle: .module)]
         )
         XCTAssertEqual(
             goalSections([goal("only-done", .done)]).map(\.title),
-            [String(localized: "Tracking", bundle: .module), String(localized: "Completed", bundle: .module)]
+            [String(localized: "Tracking", table: "Goals", bundle: .module), String(localized: "Completed", table: "Goals", bundle: .module)]
         )
     }
 
@@ -245,14 +245,14 @@ final class GoalTests: XCTestCase {
     /// en_US: the titles above compare against the catalog in the
     /// machine's locale, so this test pins the keys' English values.
     func testSectionTitlesAreEnglishInEnglishLocale() {
-        XCTAssertEqual(englishString("Tracking"), "Tracking")
-        XCTAssertEqual(englishString("Goals"), "Goals")
-        XCTAssertEqual(englishString("Done"), "Done")
+        XCTAssertEqual(englishString("Tracking", table: "Goals"), "Tracking")
+        XCTAssertEqual(englishString("Goals", table: "Shared"), "Goals")
+        XCTAssertEqual(englishString("Done", table: "Shared"), "Done")
     }
 }
 
 /// The catalog's English value for a key, so a test can pin the key's
 /// English copy without depending on the machine's locale.
-private func englishString(_ key: String.LocalizationValue) -> String {
-    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
+private func englishString(_ key: String.LocalizationValue, table: String) -> String {
+    String(localized: LocalizedStringResource(key, table: table, locale: Locale(identifier: "en_US"), bundle: .module))
 }

@@ -49,7 +49,7 @@ extension AppearanceSettingsScreen {
         Section {
             chatThemeSwatches
         } header: {
-            Text(localized("Chat theme"))
+            Text(localized("Chat theme", table: "Appearance"))
         }
         Section {
             LabeledContent {
@@ -61,19 +61,19 @@ extension AppearanceSettingsScreen {
                 .menuStyle(.button)
                 .fixedSize()
             } label: {
-                Text(localized("Size"))
+                Text(localized("Size", table: "Appearance"))
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text(localized("Background color"))
+                Text(localized("Background color", table: "Appearance"))
                 avatarBackgroundSwatches
             }
         } header: {
-            Text(localized("Avatar appearance"))
+            Text(localized("Avatar appearance", table: "Appearance"))
         }
         Section {
             modeRows
         } header: {
-            Text(localized("Mode"))
+            Text(localized("Mode", table: "Appearance"))
         }
     }
     #endif
@@ -85,21 +85,21 @@ extension AppearanceSettingsScreen {
         ScrollView {
             VStack(spacing: MaxTheme.Spacing.sectionGap) {
                 AppearancePreview()
-                phoneSection(localized("Chat theme")) {
+                phoneSection(localized("Chat theme", table: "Appearance")) {
                     chatThemeSwatches
                 }
-                phoneSection(localized("Avatar appearance")) {
+                phoneSection(localized("Avatar appearance", table: "Appearance")) {
                     VStack(spacing: 0) {
                         avatarSizeRow
                         AppearanceDivider()
-                        MaxTheme.text(localized("Background color"), style: .body)
+                        MaxTheme.text(localized("Background color", table: "Appearance"), style: .body)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
                             .padding(.top, MaxTheme.Spacing.listRowVertical)
                         avatarBackgroundSwatches
                     }
                 }
-                phoneSection(localized("Mode")) {
+                phoneSection(localized("Mode", table: "Appearance")) {
                     VStack(spacing: 0) {
                         modeRows
                     }
@@ -116,7 +116,7 @@ extension AppearanceSettingsScreen {
     /// "Size" with the current size and the up-down glyph of a pop-up.
     private var avatarSizeRow: some View {
         HStack(spacing: 12) {
-            MaxTheme.text(localized("Size"), style: .body)
+            MaxTheme.text(localized("Size", table: "Appearance"), style: .body)
             Spacer(minLength: 8)
             Menu {
                 avatarSizeItems
@@ -133,7 +133,7 @@ extension AppearanceSettingsScreen {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text(localized("Size")))
+            .accessibilityLabel(Text(localized("Size", table: "Appearance")))
             .accessibilityValue(store.settings.avatarSize.title)
         }
         .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)

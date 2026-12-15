@@ -11,8 +11,8 @@ public enum ChatMappingError: Error, Equatable {
 extension ChatMappingError: LocalizedError {
     public var errorDescription: String? {
         switch self {
-        case .invalidID(let id): return String(localized: "Invalid message id: \(id).", bundle: .module)
-        case .invalidDate(let text): return String(localized: "Invalid message date: \(text).", bundle: .module)
+        case .invalidID(let id): return String(localized: "Invalid message id: \(id).", table: "Chat", bundle: .module)
+        case .invalidDate(let text): return String(localized: "Invalid message date: \(text).", table: "Chat", bundle: .module)
         }
     }
 }

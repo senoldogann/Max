@@ -1,0 +1,598 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Allow Accessibility for Max in System Settings." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Accessibility for Max in System Settings."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistem Ayarları’nda Max’e Erişilebilirlik izni ver."
+          }
+        }
+      }
+    },
+    "Allow Screen Recording for Max in System Settings." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Screen Recording for Max in System Settings."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistem Ayarları’nda Max’e Ekran Kaydı izni ver."
+          }
+        }
+      }
+    },
+    "Connect your model provider and try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect your model provider and try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model sağlayıcını bağlayıp tekrar dene."
+          }
+        }
+      }
+    },
+    "Generate ideas" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Generate ideas"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fikir üret"
+          }
+        }
+      }
+    },
+    "Ideas are ready to review." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ideas are ready to review."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fikirler incelemeye hazır."
+          }
+        }
+      }
+    },
+    "Max could not start this run." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max could not start this run."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu işi başlatamadı."
+          }
+        }
+      }
+    },
+    "Max restarted before this finished." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max restarted before this finished."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iş bitmeden Max yeniden başladı."
+          }
+        }
+      }
+    },
+    "Max stopped before this reply finished." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max stopped before this reply finished."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu yanıtı bitiremeden durdu."
+          }
+        }
+      }
+    },
+    "Payment" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Payment"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ödeme"
+          }
+        }
+      }
+    },
+    "Schedule requires %@; Max is configured for %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schedule requires %@; Max is configured for %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamanlanmış iş %@ gerektiriyor; Max şu anda %@ kullanıyor."
+          }
+        }
+      }
+    },
+    "Skipped: this scheduled run was more than 7 days late." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skipped: this scheduled run was more than 7 days late."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atlandı: bu zamanlanmış çalışma 7 günden fazla gecikmişti."
+          }
+        }
+      }
+    },
+    "Stopped by the owner." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped by the owner."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sen durdurdun."
+          }
+        }
+      }
+    },
+    "The conversation has no title kind." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The conversation has no title kind."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbetin başlık türü eksik."
+          }
+        }
+      }
+    },
+    "The model provider could not finish. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model provider could not finish. Try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model sağlayıcın işi bitiremedi. Tekrar dene."
+          }
+        }
+      }
+    },
+    "The model provider returned a reply Max could not use." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model provider returned a reply Max could not use."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model sağlayıcının yanıtını Max kullanamadı."
+          }
+        }
+      }
+    },
+    "Timed out: the job took too long." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timed out: the job took too long."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaman aşımı: iş çok uzun sürdü."
+          }
+        }
+      }
+    },
+    "Timed out: the memory tidy run took too long." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timed out: the memory tidy run took too long."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaman aşımı: hafıza düzenleme işi çok uzun sürdü."
+          }
+        }
+      }
+    },
+    "Timed out: the reply took too long." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timed out: the reply took too long."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaman aşımı: yanıt çok uzun sürdü."
+          }
+        }
+      }
+    },
+    "Timed out: the scheduled run took too long." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timed out: the scheduled run took too long."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaman aşımı: zamanlanmış iş çok uzun sürdü."
+          }
+        }
+      }
+    },
+    "Timed out: this took too long." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timed out: this took too long."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaman aşımı: bu iş çok uzun sürdü."
+          }
+        }
+      }
+    },
+    "Unlock the Mac before using desktop controls." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlock the Mac before using desktop controls."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masaüstünü kullanmadan önce Mac’in kilidini aç."
+          }
+        }
+      }
+    },
+    "Update Max on the Mac: maxd no longer speaks API version %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Max on your Mac. It doesn’t support this app’s version (%lld) yet."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac’teki Max’i güncelle. Bu uygulamanın sürümünü (%lld) henüz desteklemiyor."
+          }
+        }
+      }
+    },
+    "Update this app: maxd no longer speaks API version %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update this app to keep using Max. Max on your Mac no longer supports this app’s version (%lld)."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’i kullanmaya devam etmek için bu uygulamayı güncelle. Mac’teki Max bu uygulamanın sürümünü (%lld) artık desteklemiyor."
+          }
+        }
+      }
+    },
+    "Wake the Mac display before using desktop controls." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wake the Mac display before using desktop controls."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masaüstünü kullanmadan önce Mac’in ekranını uyandır."
+          }
+        }
+      }
+    },
+    "Your model provider reset the run. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your model provider reset the run. Try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model sağlayıcın işi sıfırladı. Tekrar dene."
+          }
+        }
+      }
+    },
+    "Your model provider’s usage limit was reached." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your model provider’s usage limit was reached."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model sağlayıcının kullanım sınırına ulaşıldı."
+          }
+        }
+      }
+    },
+    "Your model provider’s usage limit was reached. It resets %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your model provider’s usage limit was reached. It resets %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model sağlayıcının kullanım sınırına ulaşıldı. %@ sıfırlanır."
+          }
+        }
+      }
+    },
+    "Your provider account cannot use this model." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your provider account cannot use this model."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sağlayıcı hesabın bu modeli kullanamıyor."
+          }
+        }
+      }
+    },
+    "could not build the maxd request URL for %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "could not build the maxd request URL for %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ için Max isteğinin adresi oluşturulamadı"
+          }
+        }
+      }
+    },
+    "could not decode the maxd response: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "could not decode the maxd response: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in yanıtı okunamadı: %@"
+          }
+        }
+      }
+    },
+    "could not read the local device token at %@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max couldn’t read its device key at %@: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, %@ konumundaki cihaz anahtarını okuyamadı: %@"
+          }
+        }
+      }
+    },
+    "local device token at %@ is empty" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max isn’t ready yet. Try again in a moment. (The device key at %@ is empty.)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max henüz hazır değil. Birazdan tekrar dene. (%@ konumundaki cihaz anahtarı boş.)"
+          }
+        }
+      }
+    },
+    "maxd returned HTTP %lld: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "maxd returned HTTP %lld: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’ten %lld durum kodu geldi: %@"
+          }
+        }
+      }
+    },
+    "maxd returned a response that was not HTTP" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "maxd returned a response that was not HTTP"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’ten geçersiz bir yanıt geldi"
+          }
+        }
+      }
+    },
+    "no local device token at %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max isn’t ready yet. Try again in a moment. (No device key at %@.)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max henüz hazır değil. Birazdan tekrar dene. (%@ konumunda cihaz anahtarı yok.)"
+          }
+        }
+      }
+    },
+    "the event stream of run %@ ended early" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the event stream of run %@ ended early"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İş %@ için olay akışı erken bitti"
+          }
+        }
+      }
+    },
+    "the event stream of run %@ ended early after event %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the event stream of run %@ ended early after event %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İş %@ için olay akışı %@ olayından sonra erken bitti"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

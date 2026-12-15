@@ -70,18 +70,18 @@ public struct ApprovalCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 if hasUnknownCategory {
                     MaxTheme.text(
-                        localized("Max asks about an action this app does not know yet; update this app to allow it."),
+                        localized("Max asks about an action this app does not know yet; update this app to allow it.", table: "Chat"),
                         style: .caption, color: .textSecondary
                     )
                 }
                 VStack(spacing: 4) {
-                    ChatCardButton(title: localized("Allow"), fill: .link, ink: nil) { onDecide(true) }
+                    ChatCardButton(title: localized("Allow", table: "Shared"), fill: .link, ink: nil) { onDecide(true) }
                         .disabled(approval.isDeciding || hasUnknownCategory)
                         .accessibilityIdentifier("approval-card-allow")
                     Button {
                         onDecide(false)
                     } label: {
-                        MaxTheme.text(localized("Deny"), style: .body, color: .textPrimary)
+                        MaxTheme.text(localized("Deny", table: "Chat"), style: .body, color: .textPrimary)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -95,13 +95,13 @@ public struct ApprovalCard: View {
                 }
             }
         case .allowed:
-            MaxTheme.text(localized("Allowed"), style: .caption, color: .textSecondary)
+            MaxTheme.text(localized("Allowed", table: "Shared"), style: .caption, color: .textSecondary)
         case .denied:
-            MaxTheme.text(localized("Denied"), style: .caption, color: .textSecondary)
+            MaxTheme.text(localized("Denied", table: "Shared"), style: .caption, color: .textSecondary)
         case .expired:
-            MaxTheme.text(localized("Expired"), style: .caption, color: .textSecondary)
+            MaxTheme.text(localized("Expired", table: "Shared"), style: .caption, color: .textSecondary)
         case .unknown:
-            MaxTheme.text(localized("Unknown"), style: .caption, color: .textSecondary)
+            MaxTheme.text(localized("Unknown", table: "Shared"), style: .caption, color: .textSecondary)
         }
     }
 }

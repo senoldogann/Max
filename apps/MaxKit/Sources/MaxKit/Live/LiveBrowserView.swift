@@ -6,9 +6,9 @@ import SwiftUI
 public func liveFrameAgeText(captureDate: Date, now: Date, locale: Locale) -> String {
     let seconds = max(0, Int(now.timeIntervalSince(captureDate)))
     if seconds == 0 {
-        return String(localized: LocalizedStringResource("just now", locale: locale, bundle: .module))
+        return String(localized: LocalizedStringResource("just now", table: "Shared", locale: locale, bundle: .module))
     }
-    return String(localized: LocalizedStringResource("\(seconds)s ago", locale: locale, bundle: .module))
+    return String(localized: LocalizedStringResource("\(seconds)s ago", table: "Live", locale: locale, bundle: .module))
 }
 
 /// Decodes a JPEG payload into a `CGImage` off the main actor. Returns nil
@@ -197,7 +197,7 @@ public final class LiveViewModel: Identifiable {
         switch event {
         case .inputRefused:
             controlErrorMessage = String(
-                localized: "The page cannot take input right now.", bundle: .module
+                localized: "The page cannot take input right now.", table: "Live", bundle: .module
             )
         case .control(.owner, _):
             controlErrorMessage = nil
@@ -257,7 +257,7 @@ public struct LiveBrowserView: View {
             {
                 VStack(alignment: .leading, spacing: 8) {
                     ZStack(alignment: .topTrailing) {
-                        Image(image, scale: 1, label: Text("Browser", bundle: .module))
+                        Image(image, scale: 1, label: Text("Browser", tableName: "Shared", bundle: .module))
                             .resizable()
                             .scaledToFit()
                             .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard))
@@ -286,13 +286,13 @@ public struct LiveBrowserView: View {
                 // maxd closes the stream cleanly only when it shuts down, so
                 // the end is said with a way back once it is up again.
                 LiveStreamNotice(
-                    kind: .failed(String(localized: "The live view ended.", bundle: .module)),
+                    kind: .failed(String(localized: "The live view ended.", table: "Live", bundle: .module)),
                     retry: retry
                 )
             } else if model.browserState.display == .idle {
                 idleState
             } else {
-                LiveStreamNotice(kind: .waiting(localized("Waiting for the browser…")), retry: retry)
+                LiveStreamNotice(kind: .waiting(localized("Waiting for the browser…", table: "Live")), retry: retry)
             }
         }
         .task {
@@ -316,7 +316,7 @@ public struct LiveBrowserView: View {
     }
 
     private var retry: MaxStateAction {
-        MaxStateAction(title: localized("Try again"), isRunning: false) {
+        MaxStateAction(title: localized("Try again", table: "Shared"), isRunning: false) {
             Task { await model.retry() }
         }
     }
@@ -344,7 +344,7 @@ public struct LiveBrowserView: View {
                 .background(MaxTheme.ColorToken.surfaceMuted.color, in: Circle())
                 .accessibilityHidden(true)
             MaxTheme.text(
-                localized("Max is not using the browser right now"), style: .body
+                localized("Max is not using the browser right now", table: "Live"), style: .body
             )
             .multilineTextAlignment(.center)
         }
@@ -375,7 +375,7 @@ public struct LiveBrowserView: View {
                 Circle()
                     .fill(MaxTheme.ColorToken.statusGreen.color)
                     .frame(width: 8, height: 8)
-                MaxTheme.text(localized("Live"), style: .caption)
+                MaxTheme.text(localized("Live", table: "Live"), style: .caption)
                 MaxTheme.verbatim(liveFrameAgeText(captureDate: frame.captureDate, now: context.date, locale: .current), style: .caption)
             }
         }

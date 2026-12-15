@@ -112,7 +112,7 @@ public struct MessageBubble: View {
                 if shownParts < parts.count {
                     TypingDots(showsLane: false)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(Text(localized("Max is typing")))
+                        .accessibilityLabel(Text(localized("Max is typing", table: "Chat")))
                 }
             }
             // Beside the bubble, over the column's empty side: an overlay,
@@ -271,7 +271,7 @@ public struct MessageBubble: View {
             let shown = bubbleHovered || actionsHovered
             HStack(spacing: 4) {
                 hoverButton(
-                    icon: .copy, label: localized("Copy text"),
+                    icon: .copy, label: localized("Copy text", table: "Chat"),
                     identifier: "chat-message-hover-copy", action: hoverActions.copy
                 )
                 if let menu = hoverActions.menu {
@@ -283,7 +283,7 @@ public struct MessageBubble: View {
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    .accessibilityLabel(Text(localized("Message actions")))
+                    .accessibilityLabel(Text(localized("Message actions", table: "Chat")))
                     .accessibilityIdentifier("chat-message-hover-menu")
                 }
             }
@@ -365,7 +365,7 @@ public struct MessageBubble: View {
             return ""
         }
         return message.role.isOwner
-            ? String(localized: "You: \(message.text)", bundle: .module)
+            ? String(localized: "You: \(message.text)", table: "Chat", bundle: .module)
             : MarkdownRenderCache.spokenText(for: message.text)
     }
 

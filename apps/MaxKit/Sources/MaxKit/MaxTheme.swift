@@ -366,13 +366,13 @@ public enum MaxTheme {
         /// The swatch name shown in Appearance settings.
         public var title: String {
             switch self {
-            case .ink: return String(localized: "Ink", bundle: .module)
-            case .blue: return String(localized: "Blue", bundle: .module)
-            case .violet: return String(localized: "Violet", bundle: .module)
-            case .teal: return String(localized: "Teal", bundle: .module)
-            case .green: return String(localized: "Green", bundle: .module)
-            case .rose: return String(localized: "Rose", bundle: .module)
-            case .amber: return String(localized: "Amber", bundle: .module)
+            case .ink: return String(localized: "Ink", table: "Shared", bundle: .module)
+            case .blue: return String(localized: "Blue", table: "Shared", bundle: .module)
+            case .violet: return String(localized: "Violet", table: "Shared", bundle: .module)
+            case .teal: return String(localized: "Teal", table: "Shared", bundle: .module)
+            case .green: return String(localized: "Green", table: "Shared", bundle: .module)
+            case .rose: return String(localized: "Rose", table: "Shared", bundle: .module)
+            case .amber: return String(localized: "Amber", table: "Shared", bundle: .module)
             }
         }
     }

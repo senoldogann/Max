@@ -308,16 +308,16 @@ public struct CardsBlock: View {
     // MARK: - Spoken text
 
     private var containerLabel: String {
-        String(localized: "Cards, \(list.cards.count)", bundle: .module)
+        String(localized: "Cards, \(list.cards.count)", table: "Chat", bundle: .module)
     }
 
     #if os(macOS)
         private var previousLabel: String {
-            String(localized: "Previous card", bundle: .module)
+            String(localized: "Previous card", table: "Chat", bundle: .module)
         }
 
         private var nextLabel: String {
-            String(localized: "Next card", bundle: .module)
+            String(localized: "Next card", table: "Chat", bundle: .module)
         }
     #endif
 
@@ -326,7 +326,7 @@ public struct CardsBlock: View {
         var parts = [card.title]
         if !card.subtitle.isEmpty { parts.append(card.subtitle) }
         if !card.price.isEmpty { parts.append(card.price) }
-        parts.append(String(localized: "Open browser", bundle: .module))
+        parts.append(String(localized: "Open browser", table: "Shared", bundle: .module))
         return parts.joined(separator: ", ")
     }
 }

@@ -46,7 +46,7 @@ public func scheduledEventText(
     let title = firstLine.flatMap(oneLineText)
         ?? String(
             localized: LocalizedStringResource(
-                "Scheduled work", locale: locale, bundle: .module
+                "Scheduled work", table: "Shared", locale: locale, bundle: .module
             )
         )
     let when = ChatTimeSeparator(date: message.date, includesDay: true)
@@ -88,6 +88,6 @@ public struct ScheduleChatIcon: View {
             .frame(width: Self.slotWidth, alignment: .trailing)
             .opacity(isScheduled ? 1 : 0)
             .accessibilityHidden(!isScheduled)
-            .accessibilityLabel(Text(localized("Scheduled")))
+            .accessibilityLabel(Text(localized("Scheduled", table: "Chat")))
     }
 }

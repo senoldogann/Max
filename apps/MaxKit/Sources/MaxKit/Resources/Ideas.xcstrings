@@ -1,0 +1,16 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "the ideas list returned an invalid time: %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fikir listesi geçersiz bir zaman döndürdü: %@"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

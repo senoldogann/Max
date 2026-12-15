@@ -119,9 +119,9 @@ public enum ActivityState: OpenEnum {
     }
 }
 
-/// The catalog table the action words live in: `ActivityActions.xcstrings`,
-/// so the Activity strings stay together instead of spreading through the
-/// shared `Localizable.xcstrings`.
+/// The Activity feature's string table, `ActivityActions.xcstrings`: the
+/// action words and the run sheet's steps and statuses, kept together like
+/// every MaxKit feature's strings.
 let activityActionsTable = "ActivityActions"
 
 /// What Max did in one run, as `GET /v1/activity` names it. Mirrors the

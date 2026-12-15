@@ -12,9 +12,9 @@ public enum AppearanceChoice: String, CaseIterable, Codable, Sendable {
     /// The row and picker label for this choice.
     public var title: String {
         switch self {
-        case .system: return String(localized: "System", bundle: .module)
-        case .light: return String(localized: "Light", bundle: .module)
-        case .dark: return String(localized: "Dark", bundle: .module)
+        case .system: return String(localized: "System", table: "Appearance", bundle: .module)
+        case .light: return String(localized: "Light", table: "Appearance", bundle: .module)
+        case .dark: return String(localized: "Dark", table: "Appearance", bundle: .module)
         }
     }
 }

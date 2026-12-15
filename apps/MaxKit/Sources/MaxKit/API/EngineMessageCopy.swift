@@ -47,11 +47,11 @@ public enum EngineMessageKind: OpenEnum, Hashable {
     func text(locale: Locale) -> String {
         switch self {
         case .ideasPrompt:
-            return String(localized: LocalizedStringResource("Generate ideas", locale: locale, bundle: .module))
+            return String(localized: LocalizedStringResource("Generate ideas", table: "API", locale: locale, bundle: .module))
         case .ideasReady:
-            return String(localized: LocalizedStringResource("Ideas are ready to review.", locale: locale, bundle: .module))
+            return String(localized: LocalizedStringResource("Ideas are ready to review.", table: "API", locale: locale, bundle: .module))
         case .memoryTidyPrompt:
-            return String(localized: LocalizedStringResource("Tidy up memory", locale: locale, bundle: .module))
+            return String(localized: LocalizedStringResource("Tidy up memory", table: "Shared", locale: locale, bundle: .module))
         case .unknown:
             return ""
         }
