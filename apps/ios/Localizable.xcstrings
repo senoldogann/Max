@@ -175,16 +175,6 @@
         }
       }
     },
-    "Allow for this run" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu çalışma için izin ver"
-          }
-        }
-      }
-    },
     "Appearance" : {
       "localizations" : {
         "tr" : {
@@ -1003,16 +993,6 @@
         }
       }
     },
-    "Mac control only, until this run ends. Sending, deleting and payments still ask." : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yalnızca Mac kontrolü, bu çalışma bitene kadar. Gönderim, silme ve ödemeler yine sorulur."
-          }
-        }
-      }
-    },
     "Max" : {
       "localizations" : {
         "en" : {
@@ -1105,6 +1085,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max seni bekliyor"
+          }
+        }
+      }
+    },
+    "Max is working" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max çalışıyor"
           }
         }
       }
@@ -1331,6 +1321,16 @@
         }
       }
     },
+    "Not running" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalışmıyor"
+          }
+        }
+      }
+    },
     "Nothing finished yet" : {
       "localizations" : {
         "en" : {
@@ -1375,6 +1375,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aç"
+          }
+        }
+      }
+    },
+    "Open Max to see it." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Görmek için Max’i aç."
           }
         }
       }
@@ -1969,6 +1979,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ruh ve Hafıza"
+          }
+        }
+      }
+    },
+    "Soul, memory and avatar background" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soul, memory and avatar background"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruh, hafıza ve avatar arka planı"
           }
         }
       }

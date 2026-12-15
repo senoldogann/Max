@@ -10,6 +10,7 @@ from collections.abc import Callable
 from typing import Protocol
 
 from maxd.agent.run_context import RunContext
+from maxd.agent.taint import asks_when_tainted
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.gate_categories import blocking_category
 from maxd.approvals.fill_card import redacted_presentation
@@ -73,6 +74,8 @@ def live_check(
     primary: CategoryId | None,
     target: ToolTarget,
     grant_revision: int | None = None,
+    *,
+    tainted_at_check: bool,
 ) -> LivePair:
     """The ``live`` re-check and why it last refused (task 387).
 
@@ -87,6 +90,11 @@ def live_check(
 
     def live() -> bool:
         if not tokens.is_live(run):
+            refused[0] = None
+            return False
+        # A plan formed before outside content entered the chat cannot use
+        # its clean decision for input that now requires an approval card.
+        if not tainted_at_check and asks_when_tainted(tool, run.taint.is_set()):
             refused[0] = None
             return False
         state = snapshot(run)

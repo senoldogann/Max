@@ -97,6 +97,9 @@ class DecisionBody(BaseModel):
     #: device with no key sends none either way: once any device has a
     #: key, a paired device without one cannot allow (task 279).
     proof: ProofBody | None = None
+    #: "Always allow this site" (task 246): with an allow, store the
+    #: card's per-site Web rule; a card never offered one stores nothing.
+    always_allow_site: StrictBool = False
 
 
 class ApprovalFilter(BaseModel):
@@ -134,6 +137,7 @@ def register_approvals(router: APIRouter, broker: ApprovalBroker) -> None:
                 device_id,
                 proof,
                 request_id_of(request.headers.get("x-max-request-id")),
+                always_allow_site=body.always_allow_site,
                 scope=body.scope,
             )
         except ScopeNotOfferedError:

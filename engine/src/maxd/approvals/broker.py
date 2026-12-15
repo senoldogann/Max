@@ -252,6 +252,7 @@ class ApprovalBroker:
         device_id: int,
         proof: DeviceProof | None,
         request_id: str | None = None,
+        always_allow_site: bool = False,
         scope: ApprovalScope = "once",
     ) -> Approval | None:
         if scope == "run" and not allow:
@@ -263,7 +264,7 @@ class ApprovalBroker:
             self.store.expire(approval_id)
             pending.waiter.set_result("expired")
             return None
-        decision = self.store.decide(approval_id, allow, device_id, proof, scope)
+        decision = self.store.decide(approval_id, allow, device_id, proof, always_allow_site, scope)
         if decision is not None:
             self._decision_scopes[approval_id] = scope
             # Record the deciding request only now that a decision

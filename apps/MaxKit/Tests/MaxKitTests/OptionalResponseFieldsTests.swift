@@ -118,6 +118,17 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 return row.accessibility == .granted && row.automation.isEmpty
                     && row.fullDiskAccess == nil
             }
+        case "GET /v1/permissions response 200.contacts":
+            // Permissions decodes contacts as nil from an engine that
+            // predates it, and shows no Contacts row then.
+            return {
+                let json =
+                    #"{"accessibility":"granted","screen_recording":"denied","automation":[],"#
+                    + #""calendar":"not_asked","reminders":"not_asked"}"#
+                let row = try JSONDecoder().decode(Permissions.self, from: Data(json.utf8))
+                return row.accessibility == .granted && row.automation.isEmpty
+                    && row.contacts == nil
+            }
         case "GET /v1/schedules response 200[].hook_enabled",
             "GET /v1/schedules/{schedule_id} response 200.hook_enabled",
             "PATCH /v1/schedules/{schedule_id} response 200.hook_enabled",
@@ -163,9 +174,11 @@ final class OptionalResponseFieldsTests: XCTestCase {
                     title: "Sony XM5", subtitle: "Sony", price: "$299", url: "https://shop.example/1"
                 )
             }
-        case "GET /v1/version response 200.reply_to":
-            // VersionOut has no reply_to property (task 641): the app does
-            // not read the flag, so an engine without it decodes as before.
+        case "GET /v1/version response 200.reply_to",
+            "GET /v1/version response 200.always_allow_site":
+            // VersionOut has no reply_to or always_allow_site property
+            // (tasks 641, 246): the app does not read the flags, so an engine
+            // without them decodes as before.
             return {
                 let json = #"{"api_version":3,"engine_version":"0.1.0","chat_queue":true}"#
                 let row = try JSONDecoder().decode(VersionOut.self, from: Data(json.utf8))
@@ -204,6 +217,21 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 let expected = ApprovalRequestedEvent(id: "a1", category: .desktopControl,
                     categories: [.desktopControl], summary: "Look")
                 return event == .approvalRequested(expected)
+            }
+        case "GET /v1/version response 200.attachment_limits.video_max_bytes",
+            "GET /v1/version response 200.attachment_limits.video_media_types":
+            // An engine before video attachments (task 574) sends the
+            // limits without the video pair; AttachmentLimitsOut reads
+            // both as nil and that engine takes no video.
+            return {
+                let json =
+                    #"{"max_per_message":10,"max_message_bytes":10,"max_message_pdf_pages":1,"#
+                    + #""max_upload_bytes":10,"image_max_edge_px":10,"image_max_bytes":10,"#
+                    + #""image_media_types":["image/png"],"pdf_max_bytes":10,"pdf_max_pages":1,"#
+                    + #""text_max_bytes":10,"text_suffixes":[".txt"]}"#
+                let row = try JSONDecoder().decode(AttachmentLimitsOut.self, from: Data(json.utf8))
+                return row.maxPerMessage == 10 && row.videoMaxBytes == nil
+                    && row.videoMediaTypes == nil
             }
         default:
             return nil

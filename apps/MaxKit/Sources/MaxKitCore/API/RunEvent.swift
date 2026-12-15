@@ -4,7 +4,8 @@ import Foundation
 ///
 /// The wire names are `text_delta`, `tool_call`, `usage`, `done`, `error`,
 /// `approval_requested`, `approval_resolved`, `tool_step`, `step_refused`,
-/// `secret_requested` and `secret_resolved`. An unknown event type
+/// `secret_requested`, `secret_resolved`, `help_requested` and
+/// `help_resolved`. An unknown event type
 /// throws, so the stream can skip it; an unknown approval category,
 /// resolution or refusal reason decodes as `.unknown` instead of failing.
 public enum RunEvent: Equatable, Sendable {
@@ -24,6 +25,9 @@ public enum RunEvent: Equatable, Sendable {
     /// The card settled; `entryRef` is the opaque vault ref once saved.
     /// The value itself is never in an event.
     case secretResolved(id: String, status: SecretRequestStatus, entryRef: String?)
+    /// The run paused at a step only the owner may pass (task 249).
+    case helpRequested(HelpRequestedEvent)
+    case helpResolved(id: String, status: HelpStatus)
 }
 
 extension RunEvent {
@@ -32,7 +36,8 @@ extension RunEvent {
         switch self {
         case .done, .error: return true
         case .started, .textDelta, .toolCall, .recoveryStep, .usage, .approvalRequested,
-            .approvalResolved, .toolStep, .stepRefused, .secretRequested, .secretResolved:
+            .approvalResolved, .toolStep, .stepRefused, .secretRequested, .secretResolved,
+            .helpRequested, .helpResolved:
             return false
         }
     }
@@ -181,6 +186,18 @@ extension RunEvent: Decodable {
                 id: try container.decode(String.self, forKey: .requestID),
                 status: try container.decode(SecretRequestStatus.self, forKey: .status),
                 entryRef: try container.decodeIfPresent(String.self, forKey: .entryRef)
+            )
+        case "help_requested":
+            self = .helpRequested(
+                HelpRequestedEvent(
+                    id: try container.decode(String.self, forKey: .requestID),
+                    kind: try container.decode(HelpKind.self, forKey: .kind)
+                )
+            )
+        case "help_resolved":
+            self = .helpResolved(
+                id: try container.decode(String.self, forKey: .requestID),
+                status: try container.decode(HelpStatus.self, forKey: .status)
             )
         default:
             throw RunEventDecodingError.unknownType(type)

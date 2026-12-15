@@ -32,10 +32,7 @@ public struct ApprovalCard: View {
         }
         .padding(MaxTheme.Spacing.screenMargin)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            MaxTheme.ColorToken.surface.color,
-            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-        )
+        .chatCardSurface(stroke: false)
     }
 
     private var header: some View {

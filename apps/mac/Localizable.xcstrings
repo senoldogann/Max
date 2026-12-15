@@ -173,6 +173,16 @@
         }
       }
     },
+    "Allow %@ access" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ erişimine izin ver"
+          }
+        }
+      }
+    },
     "Allow Max to run in the background to finish setup." : {
       "localizations" : {
         "en" : {
@@ -189,12 +199,12 @@
         }
       }
     },
-    "Allow for this run" : {
+    "Allow…" : {
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu çalışma için izin ver"
+            "value" : "İzin ver…"
           }
         }
       }
@@ -1361,16 +1371,6 @@
         }
       }
     },
-    "Mac control only, until this run ends. Sending, deleting and payments still ask." : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yalnızca Mac kontrolü, bu çalışma bitene kadar. Gönderim, silme ve ödemeler yine sorulur."
-          }
-        }
-      }
-    },
     "Max asks before paying, sending, deleting or changing system settings in the open chat." : {
       "localizations" : {
         "en" : {
@@ -2043,6 +2043,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Henüz fikir yok"
+          }
+        }
+      }
+    },
+    "No live view yet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No live view yet"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz canlı görünüm yok"
           }
         }
       }
@@ -3213,6 +3229,22 @@
         }
       }
     },
+    "Soul, memory and avatar background" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soul, memory and avatar background"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruh, hafıza ve avatar arka planı"
+          }
+        }
+      }
+    },
     "Start" : {
       "localizations" : {
         "en" : {
@@ -3405,6 +3437,16 @@
         }
       }
     },
+    "The buttons unlock in a moment, so a stray click cannot answer." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düğmeler birazdan etkinleşecek; böylece yanlışlıkla bir tıklama yanıt veremez."
+          }
+        }
+      }
+    },
     "The last engine update failed. Select Try again when you are ready." : {
       "localizations" : {
         "en" : {
@@ -3533,6 +3575,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hedeflerine göre Max’in senin için yapabilecekleri."
+          }
+        }
+      }
+    },
+    "This code has expired." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kodun süresi doldu."
           }
         }
       }
@@ -3833,6 +3885,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Seni bekliyor"
+          }
+        }
+      }
+    },
+    "Waiting for your answer" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıtın bekleniyor"
           }
         }
       }
