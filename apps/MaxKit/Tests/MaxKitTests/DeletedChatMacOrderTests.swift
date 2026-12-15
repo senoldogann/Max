@@ -120,6 +120,70 @@ final class DeletedChatMacOrderTests: DeletedChatTestCase {
         XCTAssertEqual(successor.notice, .chatDeletedElsewhereWithUnsentText)
     }
 
+    /// maxd accepts the entry after `finish` removed its bubble (review
+    /// round 8, item 1): the new session's post of the entry is in flight,
+    /// the old session gets its 404, recovers the text and sends it into a
+    /// new chat N, `finish` takes the entry and its bubble away, and then
+    /// the post answers 201 with a running run. The accepted message comes
+    /// back with its run from the chat's stored messages, and its reply is
+    /// followed.
+    func testAnAcceptedPostAfterTheFinishComesBackWithItsRunAndReply() async throws {
+        let (session, store) = try makeSession()
+        let (post, put) = try await sendHeld("hi", from: session)
+        answerEveryVersionCheck()
+        let (successor, connecting) = connectAsMac(session, store: store)
+        await until("the start read the journal") { successor.posts.contains { $0.id == post.id } }
+        put.answer(status: 404, body: notFound)
+        await until("the old session recovered the text") {
+            session.draft == "hi" && session.postTask == nil
+        }
+        // The old session sends the recovered text into a new chat N, so by
+        // the second handover the entry is one it acknowledged.
+        let sending = Task { await session.send(spoken: false, language: "en") }
+        try await held("POST /v1/conversations").answer(HeldEngine.conversationJSON("N"))
+        await settle(sending, "the old session's send ended")
+        // The start opens the chat it carried, A, then its flush posts the
+        // entry: the Mac's finish runs with that post still unanswered.
+        try await answerMessages("A")
+        try await answerMode("A")
+        await settle(connecting, "the connect ended")
+        XCTAssertEqual(successor.openConversationID, "A")
+        XCTAssertTrue(successor.posts.isEmpty, "the acknowledged entry stays in the queue")
+        XCTAssertFalse(
+            successor.transcript.messages.contains { $0.id == post.id },
+            "`finish` kept the bubble of the acknowledged entry"
+        )
+
+        let newPut = try await held("PUT /v1/conversations/A/messages/\(post.id.uuidString)")
+        newPut.answer(status: 201, body: #"{"run_id":"run-1","run_state":"running"}"#)
+        let hex = post.id.uuidString.replacingOccurrences(of: "-", with: "")
+        try await held("GET /v1/conversations/A/messages").answer(
+            HeldEngine.runningMessagesJSON(conversationID: "A", text: "hi", hexID: hex, runID: "run-1")
+        )
+        await until("the new session's post ended") { successor.postTask == nil }
+        let accepted = try XCTUnwrap(
+            successor.transcript.messages.first { $0.id == post.id },
+            "the accepted message did not come back from the chat"
+        )
+        XCTAssertEqual(accepted.runID, "run-1", "the accepted message has no run")
+        XCTAssertEqual(accepted.runState?.isUnfinished, true, "the accepted message's run is not running")
+        let events = try await held("GET /v1/runs/run-1/events")
+        events.openStream()
+        XCTAssertNotNil(successor.replyTask, "nothing follows the accepted message's reply")
+        events.send(HeldEngine.eventFrame(id: 1, json: #"{"type":"done"}"#))
+        // The end of the run refetches the chat; answer it so nothing waits.
+        try await held("GET /v1/conversations/A/messages").answer(
+            HeldEngine.stateMessagesJSON(
+                conversationID: "A", text: "hi", hexID: hex, runID: "run-1", runState: "done"
+            )
+        )
+        await until("the reply ended") { successor.replyTask == nil }
+        XCTAssertEqual(
+            successor.transcript.messages.first { $0.id == post.id }?.runState?.isUnfinished, false,
+            "the refetched message still looks unfinished"
+        )
+    }
+
     // MARK: - Helpers
 
     /// The cleared variant: `answerPost` answers a post of the cleared
