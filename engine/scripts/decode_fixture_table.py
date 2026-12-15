@@ -120,6 +120,21 @@ ROUTES: tuple[Route, ...] = (
     _route("scheduler-hold-set", "PUT", "/v1/schedules/hold", "SchedulerHold", "json"),
     _route("privacy", "GET", "/v1/privacy", "PrivacySummary", "json"),
     _route("privacy-erase", "POST", "/v1/privacy/erase", "EraseReport", "json"),
+    _route("chrome-history", "GET", "/v1/privacy/chrome-history", "ChromeHistoryStatus", "json"),
+    _route(
+        "chrome-history-consent",
+        "PUT",
+        "/v1/privacy/chrome-history/consent",
+        "ChromeHistoryStatus",
+        "json",
+    ),
+    _route(
+        "chrome-history-import",
+        "POST",
+        "/v1/privacy/chrome-history/import",
+        "ChromeHistoryImport",
+        "json",
+    ),
     # A zip the app saves to a file and never decodes: only its status is recorded.
     _route("privacy-export", "GET", "/v1/privacy/export", "Void", "void"),
     _route("activity", "GET", "/v1/activity", "[ActivityItem]", "json"),
@@ -206,13 +221,6 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ),
     ("DELETE", "/v1/schedules/{schedule_id}/hook-secret"): (
         "no MaxKit call site removes a hook secret yet"
-    ),
-    ("GET", "/v1/privacy/chrome-history"): "no MaxKit call site reads chrome history yet",
-    ("PUT", "/v1/privacy/chrome-history/consent"): (
-        "no MaxKit call site sets chrome history consent yet"
-    ),
-    ("POST", "/v1/privacy/chrome-history/import"): (
-        "no MaxKit call site imports chrome history yet"
     ),
 }
 

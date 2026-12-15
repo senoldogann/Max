@@ -687,6 +687,27 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
         },
     )
     capture.synthesise_body("privacy-export", {"status": 200})
+    # The tick starts off and an import needs the owner's Chrome closed,
+    # so the history answers are synthesised, never called.
+    capture.synthesise_body(
+        "chrome-history", {"consent": False, "imported_count": 0, "imported_at": None}
+    )
+    capture.synthesise_body(
+        "chrome-history-consent",
+        {"consent": True, "imported_count": 2, "imported_at": "2026-01-02T03:04:05Z"},
+    )
+    capture.synthesise_body(
+        "chrome-history-import",
+        {
+            "imported": 2,
+            "skipped_non_web": 1,
+            "skipped_too_old": 0,
+            "skipped_over_cap": 0,
+            "earliest_visited_at": "2026-01-01T03:04:05Z",
+            "latest_visited_at": "2026-01-02T03:04:05Z",
+            "imported_at": "2026-01-02T03:04:05Z",
+        },
+    )
     # An erase would wipe the seeded engine the capture reads, so its
     # answer is synthesised, never called.
     capture.synthesise_body(
