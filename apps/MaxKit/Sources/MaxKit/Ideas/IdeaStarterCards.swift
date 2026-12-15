@@ -65,7 +65,7 @@ private struct IdeaStarterRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(MaxPressedOpacityStyle())
-        .accessibilityHint(Text(localized("Opens a new chat with this prompt")))
+        .accessibilityHint(Text(localized("Opens a new chat with this prompt", table: "Ideas")))
         .accessibilityIdentifier("idea-starter-\(starter.id)")
     }
 }
