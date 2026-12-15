@@ -1,0 +1,1 @@
++3000 task 321: shell_run, shell_poll and shell_kill joined main's surface: the merged run sends 47,085, and the shell descriptions carry the review, approval and background-job rules the gate relies on (what runs without a card, what always asks, who owns a job), so neither side's guidance can be cut in this merge without dropping reviewed text.

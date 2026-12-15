@@ -25,7 +25,7 @@ public struct ApprovalCard: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            details
+            ApprovalDetailsView(categories: approval.categories, details: approval.details)
             footer
         }
         .padding(MaxTheme.Spacing.screenMargin)
@@ -56,43 +56,12 @@ public struct ApprovalCard: View {
         approval.icon.map(approvalIconGlyph) ?? approvalCategoryIcon(approval.category)
     }
 
-    /// One Category row per category the approval covers, with the
-    /// engine's detail rows around them: never fewer categories than
-    /// the approval actually spans.
-    private var detailRows: [ApprovalDetailRow] {
-        approvalCardRows(
-            categories: approval.categories,
-            details: approval.details,
-            locale: locale
-        )
-    }
-
-    /// Whether any covered category is one this build does not know:
-    /// then the card is neutral and only Deny is enabled, however
-    /// specific the primary category is.
-    private var hasUnknownCategory: Bool {
-        approval.categories.contains(where: \.isUnknown)
-    }
-
-    private var details: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(detailRows.enumerated()), id: \.offset) { _, row in
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        MaxTheme.verbatim(row.label, style: .caption)
-                            .frame(width: 96, alignment: .leading)
-                        MaxTheme.verbatim(row.value, style: .caption, color: .textPrimary)
-                            .textSelection(.enabled)
-                        Spacer(minLength: 0)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(maxHeight: 180)
-        .padding(12)
-        .background(MaxTheme.ColorToken.surfaceMuted.color, in: RoundedRectangle(cornerRadius: 16))
+    /// Whether the approval offers Allow (`approvalOffersAllow`): when a
+    /// covered category is one this build does not know, the card is
+    /// neutral and only Deny is enabled, however specific the primary
+    /// category is.
+    private var offersAllow: Bool {
+        approvalOffersAllow(approval)
     }
 
     @ViewBuilder
@@ -100,7 +69,7 @@ public struct ApprovalCard: View {
         switch approval.status {
         case .pending:
             VStack(alignment: .leading, spacing: 8) {
-                if hasUnknownCategory {
+                if !offersAllow {
                     MaxTheme.text(
                         localized("Max asks about an action this app does not know yet; update this app to allow it."),
                         style: .caption, color: .textSecondary
@@ -108,7 +77,7 @@ public struct ApprovalCard: View {
                 }
                 VStack(spacing: 4) {
                     ChatCardButton(title: localized("Allow"), fill: .link, ink: nil) { onDecide(true) }
-                        .disabled(approval.isDeciding || hasUnknownCategory)
+                        .disabled(approval.isDeciding || !offersAllow)
                         .accessibilityIdentifier("approval-card-allow")
                     Button {
                         onDecide(false)

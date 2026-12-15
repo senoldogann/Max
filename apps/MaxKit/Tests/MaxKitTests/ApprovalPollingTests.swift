@@ -63,3 +63,65 @@ final class ApprovalPollingTests: XCTestCase {
         )
     }
 }
+
+/// The pure notification-category choice (review-424-r2, r3): a card
+/// with a command-kind row gets no Allow action, so the card is opened
+/// before allowing; missing details fail closed.
+final class ApprovalNotificationKindTests: XCTestCase {
+
+    func testACommandRowOpensTheCardInsteadOfOfferingAllow() {
+        XCTAssertEqual(
+            approvalNotificationKind(
+                details: [ApprovalDetail(label: "Command", value: "rm file", kind: "command")]
+            ),
+            .openOnly
+        )
+        XCTAssertEqual(
+            approvalNotificationKind(details: [
+                ApprovalDetail(label: "Command 1/2", value: "rm", kind: "command"),
+                ApprovalDetail(label: "Command 2/2", value: "file", kind: "command"),
+                ApprovalDetail(label: "Folder", value: "/Users/owner", kind: "detail"),
+            ]),
+            .openOnly
+        )
+    }
+
+    func testMissingDetailsFailClosed() {
+        XCTAssertEqual(approvalNotificationKind(details: nil), .openOnly)
+    }
+
+    func testOtherCardsKeepTheirActions() {
+        XCTAssertEqual(approvalNotificationKind(details: []), .actionable)
+        XCTAssertEqual(
+            approvalNotificationKind(details: [
+                ApprovalDetail(label: "Site", value: "example.com", kind: "detail"),
+                ApprovalDetail(label: "Category", value: "Send", kind: "detail"),
+            ]),
+            .actionable
+        )
+    }
+
+    /// review-424-r4: a row whose kind is missing (older engine) or
+    /// unknown (newer engine) fails closed like a command row.
+    func testMissingOrUnknownKindFailsClosed() {
+        XCTAssertEqual(
+            approvalNotificationKind(details: [
+                ApprovalDetail(label: "Site", value: "example.com")
+            ]),
+            .openOnly
+        )
+        XCTAssertEqual(
+            approvalNotificationKind(details: [
+                ApprovalDetail(label: "Site", value: "example.com", kind: "command_v2")
+            ]),
+            .openOnly
+        )
+        XCTAssertEqual(
+            approvalNotificationKind(details: [
+                ApprovalDetail(label: "Site", value: "example.com", kind: "detail"),
+                ApprovalDetail(label: "Category", value: "Send"),
+            ]),
+            .openOnly
+        )
+    }
+}

@@ -34,7 +34,7 @@ class _ClosedView:
     async def current_url(self) -> str:
         return self.url
 
-    async def served_locally(self) -> bool:
+    async def served_locally(self, url: str) -> bool:
         return self.served_from_lan
 
     async def navigate(self, url: str) -> str:
@@ -165,9 +165,16 @@ def test_the_descriptions_say_how_to_work_the_run_tab() -> None:
     assert "9,000 characters" in specs["browser_look"]
     assert "# truncated" in specs["browser_look"]
     assert "absolute URLs" in specs["browser_find"]
-    assert "one at a time" in specs["browser_act"]
+    assert "one browser call at a time, never in parallel" in specs["browser_act"]
+    # Task 628: "one at a time" read as one step per call; the batching
+    # line and the new view in the result keep each call to many steps.
+    assert "not one call per step" in specs["browser_act"]
+    assert "one at a time" not in specs["browser_act"]
+    assert "then look" not in specs["browser_look"]
 
-    memory = MemoryTools(cast(MemoryFiles, object()), FullAutoGate(), Path("unused"))
+    memory = MemoryTools(
+        cast(MemoryFiles, object()), FullAutoGate(), Path("unused"), Path("unused.sqlite3")
+    )
     descriptions = {spec.name: spec.description for spec in memory.registry().specs}
     assert descriptions["memory_append"].startswith("Save one lasting fact or preference")
     assert "never store secrets" in descriptions["memory_append"]

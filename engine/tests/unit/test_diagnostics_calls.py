@@ -16,8 +16,8 @@ import pytest
 from starlette.routing import Route
 from starlette.types import Scope
 
-from maxd.agent.tools.approval_gate import _line_category
 from maxd.agent.tools.gate import ToolTarget
+from maxd.agent.tools.gate_categories import line_category as _line_category
 from maxd.api import routes
 from maxd.api.listeners import _log_response
 from maxd.diagnostics.current import request_id_of, set_sink, write_line

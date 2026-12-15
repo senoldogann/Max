@@ -1,1 +1,0 @@
-+934 task 610: give direct paste an explicit step and separate gated clipboard tools

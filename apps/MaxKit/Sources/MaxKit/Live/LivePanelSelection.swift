@@ -1,31 +1,47 @@
 /// The inspector issues a watch request only after the owner asks for the
 /// selected surface. Browsing in the open chat can supply its own frame.
-struct LivePanelSelection {
-    enum Presentation: Equatable {
+/// The full live viewer is opened to watch, so there picking a surface
+/// asks for it at once (`opensOnSelect`).
+///
+/// The caller holds the selection, so the Mac inspector's status line and
+/// buttons under the panel name the picture the panel shows, and the
+/// viewer window opens on the same stream.
+public struct LivePanelSelection: Equatable, Sendable {
+    public enum Presentation: Equatable, Sendable {
         case preview
         case browser
         case chatBrowser
         case desktop
     }
 
-    private(set) var choice: LiveStreamChoice
-    private(set) var startRequest: LiveStreamChoice?
+    public private(set) var choice: LiveStreamChoice
+    public private(set) var startRequest: LiveStreamChoice?
+    private let opensOnSelect: Bool
 
-    init(choice: LiveStreamChoice) {
+    public init(choice: LiveStreamChoice, opensOnSelect: Bool = false) {
         self.choice = choice
+        self.opensOnSelect = opensOnSelect
+        startRequest = opensOnSelect ? choice : nil
     }
 
-    mutating func select(_ choice: LiveStreamChoice) {
+    public mutating func select(_ choice: LiveStreamChoice) {
         guard self.choice != choice else { return }
         self.choice = choice
-        startRequest = nil
+        startRequest = opensOnSelect ? choice : nil
     }
 
-    mutating func open() {
+    public mutating func open() {
         startRequest = choice
     }
 
-    func presentation(hasChatBrowser: Bool) -> Presentation {
+    /// The panel left the screen: a stream it opened is no longer asked
+    /// for, so coming back starts nothing until the owner asks again.
+    public mutating func close() {
+        guard !opensOnSelect else { return }
+        startRequest = nil
+    }
+
+    public func presentation(hasChatBrowser: Bool) -> Presentation {
         switch startRequest {
         case .browser: return .browser
         case .desktop: return .desktop

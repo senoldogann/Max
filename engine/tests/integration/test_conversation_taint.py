@@ -64,7 +64,9 @@ class _Fixture:
         self.files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
         self.files.ensure_seeded()
         browser = ToolRegistry(((ToolSpec("browser_read", "Read the page.", {}), _read_page),))
-        memory = MemoryTools(self.files, gate, tmp_path / "memory-backups").registry()
+        memory = MemoryTools(
+            self.files, gate, tmp_path / "memory-backups", self.settings.database_path
+        ).registry()
         self.tools = browser.combined(memory).wrapped(tainting(self.taint))
         self.conversation = ConversationStore(self.settings.database_path).create_conversation(
             "taint"

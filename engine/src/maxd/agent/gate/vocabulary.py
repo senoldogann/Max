@@ -20,8 +20,10 @@ PASSIVE_ACTIONS = frozenset(
         "snapshot",
         "wait",
         "wait for",
-        # Only a file the run downloaded itself goes back to a page
-        # without asking; a file from ~/Downloads is a send like any other.
+        # Only a file the run downloaded itself, going back to the
+        # origin it came from, goes to a page without
+        # asking (task 398); a file from ~/Downloads, and a download
+        # given to another origin, is a send like any other.
         "upload run file",
     }
 )

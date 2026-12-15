@@ -1,9 +1,9 @@
 """Lazy PyObjC driver. All methods run on the desktop worker."""
 
-import re
 import sys
 import time
 from collections.abc import Callable
+from functools import partial
 from importlib import import_module
 from pathlib import Path
 from typing import cast
@@ -20,29 +20,25 @@ from maxd.desktop.apps import (
     same_bundle,
 )
 from maxd.desktop.ax import AX, Walk, app_element, attribute, set_timeout
+from maxd.desktop.control_steps import EXTRA_CONTROLS, bound_endpoint, dispatch_extra
 from maxd.desktop.focus import bring_forward_needed, plan_focus
 from maxd.desktop.front import FrontmostApp, RunningAppClass, WindowList
 from maxd.desktop.input import Step
 from maxd.desktop.input_guard import (
+    controllable_bundle,
     guard_app_input,
     guard_control,
     require_not_max,
     require_not_protected,
 )
-from maxd.desktop.launch import (
-    Apps,
-    Front,
-    LaunchServices,
-    WorkspaceClass,
-    activate,
-)
+from maxd.desktop.launch import Apps, Front, LaunchServices, WorkspaceClass, activate
 from maxd.desktop.menus import choose_menu_item, select_option
 from maxd.desktop.native_input import Events, click, keyboard, scroll, send_chord
 from maxd.desktop.opening import OPEN_STOPPED, checked_sleep, open_resolved
+from maxd.desktop.pointer_gestures import PointerEvents
 from maxd.desktop.protected import (
     PROTECTED_INPUT_DENIED,
     app_refused,
-    system_refused,
 )
 from maxd.desktop.restoring import restore_owner_focus
 from maxd.desktop.screen import DisplayAPI, require_ready
@@ -51,26 +47,24 @@ from maxd.desktop.service import (
     MAX_BUNDLE_IDS,
     SELF_CONTROL_DENIED,
     DesktopError,
+    DesktopRefusal,
     PreparedControl,
     ResolvedApp,
     Snapshot,
+    hard_denied,
     whole_app_identity,
 )
 from maxd.desktop.view import AxNode, label_of
+from maxd.desktop.window_root import focused_window_key
 from maxd.desktop.windows import read_tree, settle
 
-_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{1,199}\Z")
-#: How long a focus step waits for the target to really be in front, and how
-#: often it looks. Activation is asynchronous and macOS may decline it.
 FOCUS_SETTLE_SECONDS = 1.0
-#: How long an open step's app may take to come to the front once it runs.
 OPEN_SETTLE_SECONDS = 5.0
 _NOT_RUNNING = "This Mac app is not running. Open it with an open step first."
 
 
 class MacDriver:
     def __init__(self, data_dir: Path) -> None:
-        # The loaded settings' data dir (MAX_DATA_DIR already applied).
         self._data_dir = data_dir
         self._home = Path.home()
         self._native: tuple[AX, Events, DisplayAPI, Apps, Front] | None = None
@@ -79,10 +73,7 @@ class MacDriver:
         self._elements: dict[int, tuple[object, AxNode]] = {}
         self._keys: dict[object, int] = {}
         self._next_key = 1
-        # The app the owner had in front, and the app this driver
-        # activated, while a focus step's batch runs (task 138).
         self._restore_to: tuple[AppInfo, str] | None = None
-        # Apps asked once to build their accessibility tree (Electron).
         self._woken: set[int] = set()
 
     def _interfaces(self) -> tuple[AX, Events, DisplayAPI, Apps, Front]:
@@ -125,10 +116,7 @@ class MacDriver:
         return found
 
     def _bundle(self, app: AppInfo) -> str:
-        bundle = app.bundle_id
-        if not bundle or not _ID.fullmatch(bundle) or system_refused(bundle):
-            raise DesktopError("This Mac app is not available for desktop control.")
-        return bundle
+        return controllable_bundle(app)
 
     def identify(self, app: str | None) -> str:
         _, _, _, apps, frontmost = self._interfaces()
@@ -139,11 +127,11 @@ class MacDriver:
         if not is_app_identifier(app):
             raise DesktopError(NOT_AN_APP)
         if names_max(app):
-            raise DesktopError(SELF_CONTROL_DENIED)
+            raise DesktopRefusal(SELF_CONTROL_DENIED, hard_denied())
         if is_bundle_id(app) and (refusal := refusal_message(app)) is not None:
             # A refused ID is refused even when no copy is installed, so
             # the answer stays "do not retry", never "not installed".
-            raise DesktopError(refusal)
+            raise DesktopRefusal(refusal, hard_denied(app))
         return choose_installed(app, apps.installed(app), self._home)
 
     def resolve_open(self, app: str) -> ResolvedApp:
@@ -222,7 +210,7 @@ class MacDriver:
         """Activate a focus or open step's app and remember the owner's; its bundle."""
         bundle = self._bundle(target)
         if app_refused(bundle):
-            raise DesktopError(PROTECTED_INPUT_DENIED)
+            raise DesktopRefusal(PROTECTED_INPUT_DENIED, hard_denied(bundle))
         require_not_max(front, target)
         plan = plan_focus("focus", bundle, front.bundle_id if front else None)
         if not activate(apps, frontmost, target, settle_s, time.monotonic, sleep, self._home):
@@ -233,11 +221,12 @@ class MacDriver:
         return bundle
 
     def focus(self, app: str) -> str:
+        # The hard denies run before any native interface is touched.
         if app_refused(app):
-            raise DesktopError(PROTECTED_INPUT_DENIED)
-        _, _, _, apps, frontmost = self._interfaces()
+            raise DesktopRefusal(PROTECTED_INPUT_DENIED, hard_denied(app))
         if any(same_bundle(app, bundle) for bundle in MAX_BUNDLE_IDS):
-            raise DesktopError(SELF_CONTROL_DENIED)
+            raise DesktopRefusal(SELF_CONTROL_DENIED, hard_denied(app))
+        _, _, _, apps, frontmost = self._interfaces()
         front = self._live_front(frontmost)
         running = self._find(apps, frontmost, app)
         if not same_bundle(app, self._bundle(running)):
@@ -288,30 +277,48 @@ class MacDriver:
             raise DesktopError(DESKTOP_TARGET_CHANGED)
         return running
 
+    def prepare_drag(
+        self, snapshot: Snapshot, key: int, destination: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
+        return self.prepare(snapshot, key, step, live, destination=destination)
+
     def prepare(
-        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+        self,
+        snapshot: Snapshot,
+        key: int,
+        step: Step,
+        live: Callable[[], bool],
+        *,
+        destination: int | None = None,
     ) -> PreparedControl:
         ax, events, _, apps, frontmost = self._interfaces()
-        # Max may not drive itself. The target app may sit behind other
-        # windows, because AX actions and pid-targeted events reach
-        # background apps (task 138); only Max in front brings it forward.
         front = self._live_front(frontmost)
         current = self._target_app(apps, frontmost, snapshot)
         bundle = self._bundle(current)
         require_not_max(front, current)
         if app_refused(bundle):
-            raise DesktopError(PROTECTED_INPUT_DENIED)
+            raise DesktopRefusal(PROTECTED_INPUT_DENIED, hard_denied(bundle))
         found = self._elements.get(key)
         if found is None:
             raise DesktopError("This Mac control is no longer available. Look again.")
         element, expected = found
         root = app_element(ax, snapshot.pid)
         approved = guard_control(ax, root, element, expected, live)
-        identity = ActionIdentity(bundle, approved.role, label_of(approved), ())
+        extra = step.action in EXTRA_CONTROLS or bool(step.modifiers)
+        other = self._elements.get(destination) if destination is not None else None
+        if destination is not None and other is None:
+            raise DesktopError(DESKTOP_TARGET_CHANGED)
+        target_node = guard_control(ax, root, *other, live) if other else None
+        fields = (target_node.role, label_of(target_node)) if target_node else ()
+        identity = ActionIdentity(bundle, approved.role, label_of(approved), fields)
+
+        def check_window() -> None:
+            require_not_protected(ax, root, bundle, self._home, self._data_dir)
+            window = attribute(ax, root, "AXFocusedWindow")
+            if window is None or self._keys.get(window) != focused_window_key(snapshot.root):
+                raise DesktopError(DESKTOP_TARGET_CHANGED)
 
         def perform() -> None:
-            # Right before native input, whatever was approved earlier:
-            # an approval card answered in Max's window leaves Max in front.
             owner = self._live_front(frontmost)
             require_not_max(owner, current)
             require_not_protected(ax, root, bundle, self._home, self._data_dir)
@@ -328,7 +335,18 @@ class MacDriver:
                 require_not_protected(ax, root, bundle, self._home, self._data_dir)
             if not live():
                 raise DesktopError(ACTION_STOPPED)
-            if step.action == "click":
+            if extra:
+                dispatch_extra(
+                    ax,
+                    cast(PointerEvents, events),
+                    root,
+                    snapshot.pid,
+                    step,
+                    partial(bound_endpoint, ax, root, check_window, live),
+                    (element, expected, approved),
+                    (*other, target_node) if other and target_node else None,
+                )
+            elif step.action == "click":
                 click(ax, events, snapshot.pid, element, node)
             elif step.action == "scroll" and step.delta is not None:
                 scroll(ax, events, snapshot.pid, element, node, step.delta)
@@ -349,7 +367,7 @@ class MacDriver:
         bundle = self._bundle(current)
         require_not_max(self._live_front(frontmost), current)
         if app_refused(bundle):
-            raise DesktopError(PROTECTED_INPUT_DENIED)
+            raise DesktopRefusal(PROTECTED_INPUT_DENIED, hard_denied(bundle))
         root = app_element(ax, snapshot.pid)
         guard_app_input(ax, root, live)
 

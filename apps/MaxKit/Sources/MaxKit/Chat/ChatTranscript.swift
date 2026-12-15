@@ -78,6 +78,9 @@ public struct ChatTranscript: Equatable, Sendable {
     /// The typed values are never here; see `ChatSecretRequest`.
     public var secretRequests: [ChatSecretRequest] = []
     var recoverySteps: [ChatRecoveryStep] = []
+    /// The steps refused before any card in this chat, in the order
+    /// they were refused, equal adjacent rows collapsed.
+    var refusedSteps: [ChatRefusedStep] = []
     /// The reply segment still being collected from text deltas. It stays
     /// hidden until a non-text event or the end of the run completes it,
     /// then the whole bubble pops in at once.
@@ -92,6 +95,13 @@ public struct ChatTranscript: Equatable, Sendable {
     /// The host of the last page this run navigated to, for the card's step words.
     /// Nil before any navigation in this run.
     public var browserHost: String?
+    /// Whether this run has used the Mac's desktop, so its live card and
+    /// the watch button show until the reply pops in.
+    public var desktopUsedInRun: Bool = false
+    /// The live picture the run used most recently, so the card, the mini
+    /// player and the watch button name one picture and never flicker
+    /// between the browser and the Mac as tools come and go.
+    public var lastLiveKind: LiveWatchKind?
     /// Characters of assistant text streamed in the current run.
     public var streamedTextLength: Int
     var runOwnerMessageID: UUID?
@@ -183,6 +193,8 @@ public func startingRun(with text: String, at date: Date, in transcript: ChatTra
     next.activeToolName = nil
     next.browserUsedInRun = false
     next.browserHost = nil
+    next.desktopUsedInRun = false
+    next.lastLiveKind = nil
     next.streamedTextLength = 0
     next.isRunning = true
     next.failure = nil
@@ -219,8 +231,13 @@ public func applying(
         // front of the owner right now: a run that browsed keeps its card
         // while it finishes its reply, and the host stays from the last
         // navigation until the run ends.
+        if isDesktopTool(bareToolName(name)) {
+            next.desktopUsedInRun = true
+            next.lastLiveKind = .desktop
+        }
         if isBrowserTool(bareToolName(name)) {
             next.browserUsedInRun = true
+            next.lastLiveKind = .browser
             if bareToolName(name) == "browser_navigate",
                 let host = browserHost(fromArgumentsJSON: argumentsJSON)
             {
@@ -246,6 +263,8 @@ public func applying(
         next = requestingSecret(request, in: next)
     case .secretResolved(let id, let status, _):
         next = resolvingSecret(id: id, status: status, in: next)
+    case .stepRefused(let event):
+        next = refusingStep(event, in: next)
     case .done:
         next = endingRun(next)
         next.pendingReactions.insert(.completed)
@@ -342,6 +361,8 @@ func endingRun(_ transcript: ChatTranscript) -> ChatTranscript {
     next.activeToolName = nil
     next.browserUsedInRun = false
     next.browserHost = nil
+    next.desktopUsedInRun = false
+    next.lastLiveKind = nil
     next.streamedTextLength = 0
     return next
 }

@@ -1,7 +1,8 @@
 # Max architecture: agent and approvals
 
 - **Runs and the loop:** with the Claude subscription, `claude -p --output-format stream-json` owns the loop and
-  calls Max's tools through a loopback MCP server with Claude Code's built-in tools disabled; the approval gate runs
+  calls Max's tools through a loopback MCP server with Claude Code's built-in tools disabled except
+  sub-agents; the approval gate runs
   inside those MCP handlers. In an interactive OpenCode Go chat maxd owns the loop for public
   read-only `web_fetch` only. It validates the whole completed batch before dispatching calls
   sequentially, using the same gate, approval broker and call lifecycle as MCP but an in-process
@@ -10,14 +11,20 @@
   waits). An interrupted or malformed tool batch is not replayed. Tool schemas are defined
   once in Python.
   The loopback `/mcp` endpoint accepts only the bearer issued to the current run, not a paired device token.
-  The one built-in tool a chat or scheduled run gets is the CLI's own `WebSearch` (owner's decision): web
-  searches use it instead of a search engine in Max's browser, and its call reaches the run events as
-  `web_search` (a "searched the web" step). Opening pages, clicking and signing in stay on Max's browser tools;
-  `WebFetch` and every other built-in stay off. The memory tidy run and tool-free text jobs get no web search,
-  and neither does a run that starts while Web browsing is Block in Permissions (an unreadable policy counts as
-  Block). The CLI's search cannot pause for a card, so Ask leaves it on; a Block set mid-run reaches the next run.
-  The base prompt follows the provider: a provider without its own search keeps searching in the browser.
-  Go has no built-in search or browser tools; it may only read a public page with `web_fetch`.
+  Web search is Max's own `web_search` tool (task 351), served on the same endpoint as every other tool, so it
+  passes the approval gate as web browsing (Block refuses it, Ask asks, a Block set mid-run refuses the next
+  search) and its results go in the `web_content` fence. The backend is an adapter with one implementation,
+  DuckDuckGo's lite page (no key), read through the same `WebFetcher` network rules as `web_fetch`. Before the
+  tool returns results it awaits the run's `UntrustedContentHook` (`agent/tools/untrusted.py`), the one place
+  conversation taint marks a search: the mark is set before the model can read the results, and a hook that
+  fails withholds them. The daemon wires the conversation taint mark (`agent/tools/taint.py`), on top of the
+  registry wrapper that marks every untrusted tool before its handler runs. The CLI's own
+  `WebSearch`, `WebFetch` and every other built-in but `Agent` stay off: `--tools` carries only `ToolSearch` (a run with
+  Max's tools, plus `Agent` for a chat, scheduled, hook or resume run) or nothing. The memory tidy run's endpoint does not serve `web_search`, and tool-free text jobs
+  get no tools. Every provider gets the same base prompt (the Claude CLI's adds when to start sub-agents) and the same
+  tool; Go has no browser tools, only
+  `web_search` and `web_fetch` for public reads.
+  A chat, scheduled, hook or resume run also gets the CLI's sub-agent tool (see Sub-agents below).
 - **Tool steps (task 548):** every tool call a run makes is persisted as a `tool_step` run event: a closed
   `kind` (no catch-all; a tool with no kind fails the unit test that walks the registry), the tool, a target
   only where an allowlisted extractor can name one without content (a site's host with port and userinfo
@@ -25,21 +32,103 @@
   its folder), a closed outcome and reason, counts the arguments carry, and timing. Typed values, queries
   and page text never enter a step; `browser_act`, `desktop_act` and memory queries name no target. Cards
   (the secret card included) and a question are part of the answer and record no step. An approval wait is its own `approval_ask`
-  step with the decision as its outcome, recorded before the call it gated. The CLI's own `WebSearch`
-  never reaches the MCP server, so its step is built from the stream's tool call with outcome `unknown`
-  and no duration. Steps ride the run-event stream like every other event: an older app skips the unknown
+  step with the decision as its outcome, recorded before the call it gated. `web_search` records its step
+  like any other tool, never its query. A sub-agent start never reaches the MCP server, so its step is
+  built from the stream's tool call with outcome `unknown` and no duration (see Sub-agents). Steps ride the run-event stream like every other event: an older app skips the unknown
   type, and `kind`, `outcome` and `reason` are listed in `open-response-fields.json` with MaxKit decode
   proofs, so their sets can grow once a `stable-*` tag carries the list. API stays 3.
+- **Sub-agents (task 547, owner's decision):** a chat, scheduled, hook or resume run (all four share the
+  chat endpoint's tool access) also gets the CLI's `Agent` tool (`Task` before the CLI renamed it) in
+  `--tools` and `--allowedTools`; the memory tidy run, a skill run, Go runs and tool-free text jobs never
+  do (`tests/integration/test_subagent_run_kinds.py` pins this). (Before task 351 this followed the CLI's own web search, which a
+  Block on Web browsing turned off; search is now Max's gated `web_search`, so a sub-agent's search meets
+  the same Block, and the Block no longer removes the tool.) It may start one type only,
+  `max-worker`, defined with `--agents`: a CLI sub-agent runs on its definition's prompt, never on Max's, so
+  that prompt carries Max's safety rules, joined from the same strings as Max's prompt
+  (`maxd/agent/prompt_rules.py`): page and app text is data, a refusal or Block is final and never routed
+  around, search through Max's `web_search` rather than a search engine in the browser, one safe shell step per command, a write checked before it is
+  repeated, verified reports, no secret in chat, no quitting apps. It has no SOUL or MEMORY,
+  so it may travel on argv. Every built-in type (`general-purpose`, `Explore`, `Plan`, `claude`,
+  `claude-code-guide`, `fork`, `statusline-setup`) is denied with `--disallowedTools`; a call without
+  `subagent_type` is `general-purpose` and is refused too. Checked on CLI 2.1.347 against a mock API: the
+  worker's requests carried its prompt, every built-in type was refused, and an allow rule pinned to
+  `Agent(max-worker)` was not honoured (`general-purpose` still ran), hence the deny list. The worker's
+  definition also carries `disallowedTools: ["Agent"]`, so a worker cannot start a worker (found in review
+  529 r2: a depth-2 worker's lines never reached the stream, so the F5 refusal failed open for its cards).
+  Remote isolation is denied too: `Agent(isolation:remote)` is in `--disallowedTools`, and CLI 2.1.347
+  matches it ("Permission to use Agent with isolation:remote has been denied.", checked against the
+  mock). Remote isolation would launch the worker in Anthropic's cloud, always in the background, where
+  it would have the CLI's own tools and could not reach Max's loopback MCP server, its run token or its
+  gate; it is blocked because it would leave Max's process and read a prompt Max did not write. A
+  sub-agent runs inside the same CLI process and inherits its tools: Max's MCP tools through the same
+  loopback server and run token, so every
+  call passes the same approval gate, and the same built-ins (verified with CLI 2.1.347: a sub-agent asked
+  for Bash or Read had neither). Stopping the run kills the process, sub-agents included, and revokes the
+  token, so no later call reaches a tool. `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` keeps sub-agents in the
+  foreground: in the background (the CLI's default in 2.1.347) the main agent ends its turn at once and the
+  stream carries a `result` before the sub-agent is done, which would end the run and kill it. The parser
+  reads every line that carries `parent_tool_use_id`: agents are numbered by start order (0 is the main
+  agent) with a `depth` (the starter's plus one); a sub-agent's tool calls become `tool_call` events with
+  additive `agent` and `depth` fields (absent for the main agent), a call to a tool Max never offered (a
+  `Bash` the CLI refused, or a worker's own `Agent` call, so no phantom sub-agent is counted) is dropped, like `ToolSearch`, and an activity row skips any stored name with no
+  kind, its text never enters the reply, and a
+  start is a `subagent` tool call with a `subagent_start` step built from the stream (outcome `unknown`, no
+  duration, never the instructions), recorded under the agent that started it. The parser records each
+  sub-agent's `subagent_type` from the starting `Agent` call's input or its first line, lower-cased, so
+  Max's own layer fails closed whatever type the CLI adds later. The MCP server reads the
+  call's `tool_use` id from `_meta` (`claudecode/toolUseId`), and the run's ledger maps it to the agent the
+  stream named and the type it recorded, so the call's `tool_step` and its `approval_ask` step carry that
+  agent. A call whose provider id is not yet named waits for the stream reader, which commits every
+  earlier event first and can lag seconds behind a busy database: it runs once named, and is refused
+  when the stream ends without naming it or after a 30 s cap (found in review 529 r3). So is every Max
+  tool call from an agent whose type is not `max-worker`: a call with no provider id stays on the main agent only in a run
+  that starts no sub-agents; in one that does, it is refused like an unnamed one, so a CLI that stopped
+  sending the id fails closed (found in review 529 r4). The main agent's calls the stream always names
+  (found in review 529 r2). A sub-agent cannot show cards,
+  ask the owner or request a secret: `present_items`, `present_page`, `ask_owner` and `request_secret`
+  refuse a call the stream names as a sub-agent's, so nothing reaches the owner without the main agent's
+  review. It cannot change memory either: `memory_edit`, `memory_append` and `memory_write` (the SOUL.md
+  writer) are refused for every sub-agent, and its report is the only way a finding reaches Max (found in
+  review 529 r2); so the rule on what memory may hold is in Max's prompt only. Nor can it set work for later
+  runs: `schedule_create`, `goal_create`, `goal_update_progress` and `browser_action_save` are refused for
+  every sub-agent, because a schedule's prompt later runs as the main agent and the others are stored for
+  later runs (lead decision, review 529 r3; the last two from review 529 r4). `browser_extension_load`
+  and `browser_extension_remove` stay open to a worker: loading asks the owner twice. Each of these refusals, and an untraced or
+  foreign-type call's, records as a refused step: a `denied`/`hard_denied` `tool_step` and one
+  `step_refused` event per distinct refusal in the run (task 387), as the gate's refusals do; dispatch and
+  the registry wrapper share the run's key set, so a key records once whichever refused it. Owner steering reaches only the main agent's calls: a sub-agent's call, or one with an
+  unnamed id, leaves it queued for the main agent's next call (found in review 529 r3). A
+  denied approval ends that call only, as in the main agent. Usage counts every agent: each sub-agent
+  reports one `usage` event with its `agent` when
+  it hands back (its messages once by id, plus the hand-back report's usage, which the CLI writes only into
+  the `Agent` tool result); these are estimates, since a sub-agent's `assistant` lines carry partial output
+  counts. The final `usage` without `agent` is the run's total, sub-agents included: for a run that started
+  one, the result line's `modelUsage` summed over its models, which the CLI counts exactly. Activity rows carry an
+  additive `subagents` count; a start is no action of its own, the sub-agent's tools are. The prompt asks
+  for sub-agents only for long independent parts, at most three at once, and only as `max-worker`.
+- **Activity runs (task 539):** the activity tab lists one row per run, not chats. When a run ends, its
+  title (the prompt's first line), one-line outcome and narrative (from the model's reply, or the error)
+  are stored on the run row (migration 30) and served as optional `outcome`/`narrative` on
+  `GET /v1/activity`; they are never recomputed on read. `GET /v1/runs/{id}/steps`, behind the
+  `activity_run_steps` feature, returns the run's `tool_step` events grouped by their `agent`: MAIN (0),
+  then each sub-agent the CLI started (1, 2, ... by start order). The steps are the ones task 547 records
+  and nothing more: a start is the `subagent_start` step under the agent that started it, and a
+  sub-agent's own calls are its MCP calls' steps, stamped with its number through the call id, so they
+  carry a target and outcome like the main agent's. The start's `subagent` tool call drops its input once
+  the parser has read `subagent_type`, so the sub-agent's instructions never ride in a run event. API
+  stays 3; the new feature value and step fields need a `stable-*` tag before the engine sends them to
+  shipped apps.
 - **Deferred tool definitions (task 343):** Claude Code defers MCP tool definitions by default
   (tool search; only names load at session start, the model loads a definition with its built-in
   `ToolSearch` before calling), but leaving `ToolSearch` out of `--tools` loads every definition
   upfront — which is what Max's invocation did, so all 22 definitions rode in every prompt. A run
   with Max's tools now names `ToolSearch` in `--tools`/`--allowedTools` and pins
   `ENABLE_TOOL_SEARCH=true` in the child environment; the core tools (the `browser_*` and
-  `memory_*` tools, `ask_owner`, `present_items`, `desktop_look`) carry
-  `_meta: {"anthropic/alwaysLoad": true}` in `tools/list` and load upfront, and the other nine
-  (`desktop_act`, the goal and schedule tools, `calendar_events`, `reminders_list`, `web_fetch`)
-  stay deferred. Handlers do not change,
+  `memory_*` tools, `ask_owner`, `present_items`, `desktop_look`, `desktop_search`, and since task
+  628 `desktop_act`, whose deferral cost every desktop run a `ToolSearch` turn) carry
+  `_meta: {"anthropic/alwaysLoad": true}` in `tools/list` and load upfront, and the others
+  (the goal and schedule tools, `calendar_events`, `reminders_list`, `web_fetch`) stay deferred,
+  as do the three Messages tools added later (task 611). Handlers do not change,
   so a deferred tool is callable exactly as before once its schema is loaded, and the base prompt
   tells the model to load a name-only tool's definition before its first call and never guess
   parameters. A `ToolSearch` call is an internal lookup: the stream parser drops it, so it is not
@@ -75,7 +164,8 @@
   gets no activity row, and the transcript keeps the owner message where it was sent, before the
   reply that answers it. `steered_into` rides additively on the message and created-run responses
   (API 3). If the run ends or stops before any boundary, nothing is claimed and the queued run
-  starts next, as it did before steering.
+  starts next, as it did before steering. A queued skill run (task 236) is never steered: the claim
+  takes only the queued messages before the first one, and the rest start as their own turns.
 - **`web_fetch` (task 325):** Max's own read-only fetch, for a page, a PDF or a text file whose text is
   all that is wanted. It reaches public http and https addresses only, on ports 80 and 443, follows at most
   3 redirects, and allows 15 s for one hop and 30 s for the whole call. The body is read raw and decoded here:
@@ -86,6 +176,46 @@
   text, its title and its final address reach the model inside the same `web_content` fence the browser tools
   use, so one prompt rule covers both. Two limits stay: the wire bytes of a response are not capped (only the
   deadlines bound them), and the PDF worker's memory is not capped.
+- **Messages (task 611):** `messages_read` reads the newest iMessage chats (or one by its chat id) from
+  `~/Library/Messages/chat.db`, opened read-only (`mode=ro`, so a code still in the write-ahead log is seen;
+  `immutable=1` only when that open fails) with `query_only` on; a body kept only in `attributedBody` is decoded
+  from its typedstream. Full Disk Access for MaxAgent is required and a missing grant is a typed refusal naming
+  the pane, never a hang (macOS never prompts for it). Chat text is fenced in `<messages>` with a nonce like web
+  content. `messages_send` takes a phone number, an ASCII email or a one-person chat id (lookalike letters,
+  direction and zero-width characters, control characters in the text and group chats are refused before the
+  gate), goes through the gate as `send`, and asks in every mode while the chat is tainted; until taint lands
+  every chat counts as tainted, so every send asks. The card shows the recipient and the whole text, invisible
+  characters as escapes like a shell command, in `command` rows, so every push and Mac notification for it is
+  open-only. It sends through `osascript` with the recipient and text as arguments, never in the script
+  source, and reads back only an error number.
+  `one_time_code` needs the run's current tab on an http(s) page; with none it refuses. It returns only the
+  newest code from the last ten minutes whose message names that page's host, or a domain that host sits under,
+  as a whole token with Unicode-aware boundaries (so an IDN name never names its ASCII tail, and a
+  user-content host under the same registrable domain gets nothing; the card names the full host), its sender and age — never the message —
+  and refuses when the tab moved to another host while the card waited, or when different senders texted
+  different codes for that host. `messages_read` and `one_time_code` ask in every mode until taint lands,
+  and all three tools fall under Mac control, so its Block refuses them. Mail has no reader on main;
+  `incoming_since` is the seam a Mail reader would fill. Contact names are a `NameLookup` seam that answers nothing until contact lookup
+  (PR #514) lands. Both reads report to `maxd.agent.taint.note_untrusted_read`, a no-op until task 319. No
+  message text reaches a log, a step, Activity or a diagnostics line; steps record `app_read`/`app_act` with
+  no target; the stored tool digest keeps their names and outcomes only.
+- **`watch_video` (task 331):** a video's captions as `[m:ss] text` lines, through the same public-only fetch,
+  gate category (web browsing) and `web_content` fence as `web_fetch`. A YouTube address is read through the
+  watch page's caption tracks (timedtext, asked for as WebVTT), preferring the asked language and a written
+  track over an automatic one; any other address through its `<track kind="captions|subtitles">` files, or as
+  a WebVTT file itself. A video with no captions answers that it has none: nothing is guessed from the title,
+  and the video or its sound is never downloaded. Its result is untrusted text, so it is a taint source
+  (`maxd.agent.taint.TOOL_TRUST`); a drawing from `generate_image` is the run's own and does not taint.
+- **`generate_image` (task 331):** drawn mode only. The model writes SVG or an HTML page that draws on a
+  canvas; Max renders it to PNG in a headless browser started for that one drawing (the engine's own
+  Playwright channel, a fresh temporary profile, never Max's): the context is offline and aborts every
+  request, a content-security policy is the document's first element, the page is `about:blank` (no `file:`
+  reads), and WebRTC cannot connect directly. An SVG is shown as a `data:` image, which runs no script. The
+  PNG (at most 2048 px a side and 5 MB, five per reply) is stored as an attachment row naming the run that
+  drew it (the task 331 migration), and the run's reply claims it in the transaction that writes the reply, so it
+  arrives in the message's `attachments` like an upload; a run with no reply leaves it to the unclaimed
+  sweep, and a device can never claim a drawn row. The model sees the picture in the tool result. Photo
+  mode needs a paid image API and is not built. Showing a reply's attachments in the apps is not built yet.
 - **History across turns (task 338):** Max stays stateless — no CLI session — so a run's tool
   calls and short results are stored as a digest with its assistant message (migration 27) and
   travel inside that turn in later histories, under a `[Tool record from that turn]` header the
@@ -169,12 +299,20 @@
   behind, for example in a URL — password and card-field values are hidden in every page read,
   `desktop_look` screenshots of the visible Max Chrome window are not masked after a fill (their
   text is redacted, the image is not), maxd refuses to start with `DEBUG` containing `pw:`, a
-  non-empty `PWDEBUG` or `DEBUGP` present, and Playwright tracing is never enabled. Each fill writes one
+  non-empty `PWDEBUG`, `DEBUGP` present or `NODE_OPTIONS` carrying `--inspect`, and Playwright
+  tracing is never enabled. Each fill writes one
   `vault_fill` run event carrying the length only (see `docs/vault.md` section (b)).
   Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
-  needed (actionable), run blocked, run failed, schedule disabled, SOUL.md changed. Each device stores the
+  needed (actionable), run blocked, run failed, schedule disabled, SOUL.md changed. An approval push carries the
+  `APPROVAL` category (Allow and Deny) only when every category the approval covers is one every supported app
+  knows (`CATEGORIES_KNOWN_TO_SUPPORTED_APPS` in `approvals/types.py`); an approval covering a newer category
+  carries `APPROVAL_DENY_ONLY` (Deny only), and an app too old to have registered that category shows no action,
+  so the lock screen never offers Allow for an approval the app cannot describe. A category moves into the known
+  set when the API version that introduced it becomes the oldest supported; Run Commands is still outside it. An
+  approval whose card has a Command row, or whose title key does not name the whole action (a memory, goal or
+  schedule write, the generic card), carries `APPROVAL_OPEN` (Open and Deny, no Allow) whatever its categories. Each device stores the
   APNs environment of its build with its push token. Approval and blocked-run pushes are Time Sensitive when
   iOS permits it; every other push stays Active. Pushes with a known chat group by its opaque ID, never by
   preview text or run ID. Signed iPhone builds require the Time Sensitive Notifications capability and matching
@@ -192,7 +330,9 @@
   schedule off and pushes the final message. The count is kept whether or not pushes are configured. A finished push carries the prompt
   excerpt as its title; when the run has no prompt left the phone looks the "Scheduled work" title up in its
   own catalog, and when the run left no reply it looks "Finished." up the same way, so no English text the engine built reaches a Turkish screen.
-  Tapping a finished push opens its chat (`conversation_id`). Allow or Deny on an approval push is sent before
+  Tapping a finished push opens its chat (`conversation_id`); its `RUN_FINISHED` category also offers a reply
+  text input that needs an unlocked device and sends the answer to that chat (task 461, `docs/architecture/apps.md`).
+  Allow or Deny on an approval push is sent before
   the phone tells iOS it is done; one that does not reach maxd posts a local "couldn't allow/deny, open Max" notice.
   The phone registers its token again on every connection that reaches maxd.
 

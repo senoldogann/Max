@@ -150,4 +150,21 @@ final class PolicyPresentationTests: XCTestCase {
             ["accessibility", "screen-recording", "automation:com.example.App"]
         )
     }
+
+    /// Task 611: both surfaces show whether Max can read Messages.
+    func testFullDiskAccessShowsOnThePhoneAndTheMac() {
+        let permissions = Permissions(
+            accessibility: .granted, screenRecording: .granted,
+            automation: [Permissions.Automation(bundleID: "com.apple.MobileSMS", status: .granted)],
+            fullDiskAccess: .granted
+        )
+        XCTAssertEqual(
+            policyGrantRows(permissions, surface: .phone, appNames: [:]).map(\.id),
+            ["accessibility", "screen-recording", "full-disk-access"]
+        )
+        XCTAssertEqual(
+            policyGrantRows(permissions, surface: .mac, appNames: [:]).map(\.id),
+            ["accessibility", "screen-recording", "full-disk-access", "automation:com.apple.MobileSMS"]
+        )
+    }
 }

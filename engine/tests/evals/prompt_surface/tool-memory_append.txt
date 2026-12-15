@@ -1,6 +1,6 @@
 {
   "name": "memory_append",
-  "description": "Save one lasting fact or preference the owner told you about themselves or how they like to work, as one Markdown bullet. Use it whenever you learn one; never store secrets.",
+  "description": "Save one lasting fact or preference the owner told you, in Preferences. Prefer memory_edit; never store secrets.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {

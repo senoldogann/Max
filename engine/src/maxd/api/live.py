@@ -27,6 +27,7 @@ from maxd.live.messages import (
     LiveVersionMismatchMessage,
 )
 from maxd.pairing.sessions import DeviceSessions
+from maxd.store.device_status import is_active
 
 # The browser could not start (or died and could not restart): the watcher
 # gets a JSON error, then the socket closes with this code instead of 1011.
@@ -141,7 +142,7 @@ async def _authenticate_live(websocket: WebSocket, sessions: DeviceSessions) -> 
     except ValidationError:
         token = None
     device = sessions.store.lookup(token) if token is not None else None
-    if device is not None and device.pending_until is None:
+    if device is not None and is_active(device.pending_until, device.revoked_at):
         sessions.authenticated(device, sessions.now())
         return device.id
     await websocket.close(code=4401)
@@ -233,6 +234,8 @@ async def _hand_over(
     """
     if command.holder is Holder.OWNER:
         state = viewer.control.take_over(command.run_id, viewer.connection, command.finish_step)
+        # The owner drives now: Max's pointer and badge leave the tab (task 608).
+        await viewer.browser.hide_cursor(command.run_id)
     else:
         before = viewer.control.get(command.run_id)
         state = viewer.control.hand_back(command.run_id, viewer.connection)

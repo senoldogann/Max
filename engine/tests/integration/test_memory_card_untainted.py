@@ -5,7 +5,9 @@ steering what is stored unseen; in a conversation that read none they
 only cost ordinary edits, so they do not apply there. Through the real
 gate: a SOUL.md edit of a hand-written indented, double-space,
 trailing-space or variation-selector line asks with a card and is stored
-after Allow; a MEMORY.md write and memory_append are allowed.
+after Allow; memory_append is allowed. Main's keyed MEMORY.md writes
+(task 543) left memory_write SOUL.md-only, so the MEMORY.md cases of
+the whole-file write went with it at the merge.
 """
 
 import asyncio
@@ -40,7 +42,7 @@ _EDITS: dict[str, Callable[[str], str]] = {
 
 
 @pytest.mark.parametrize("edit", sorted(_EDITS))
-@pytest.mark.parametrize(("file", "expected"), [("soul", "card"), ("memory", "allowed")])
+@pytest.mark.parametrize(("file", "expected"), [("soul", "card")])
 def test_an_untainted_edit_of_a_hand_written_line_behaves_as_main(
     tmp_path: Path, edit: str, file: MemoryFile, expected: str
 ) -> None:
@@ -75,7 +77,7 @@ def test_an_untainted_memory_append_is_allowed(tmp_path: Path, text: str) -> Non
         run = writes.fixture.run("full_auto")
         outcome = await call_and_allow(writes, run, "memory_append", {"text": text})
         assert outcome.kind == "allowed", outcome.text
-        assert text_of(writes, "memory").startswith(before)
+        # The alias adds under Preferences (task 543), not at the end.
         assert len(text_of(writes, "memory")) > len(before)
 
     asyncio.run(scenario())
