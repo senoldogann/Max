@@ -71,9 +71,14 @@ extension AttachmentLoader {
             await withCheckedContinuation { continuation in
                 download.waiters[waiterID] = continuation
             }
-        } onCancel: { [weak self] in
+        } onCancel: {
+            // `self` is main-actor isolated and so Sendable: hand it to
+            // the main-actor task as is. A `[weak self]` capture here
+            // made Swift 6 reject sending it out of the nonisolated
+            // handler; the strong reference lives only until this task
+            // has run.
             Task { @MainActor in
-                self?.cancelVideoWaiter(id: id, download: download, waiterID: waiterID)
+                self.cancelVideoWaiter(id: id, download: download, waiterID: waiterID)
             }
         }
         guard cached else { return nil }
