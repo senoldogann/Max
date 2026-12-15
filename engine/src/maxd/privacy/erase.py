@@ -82,6 +82,8 @@ KEPT_TABLES: dict[str, str] = {
     "permission_policy": "reset to Inherit in place, so its revision only grows",
     "scheduler_state": "the scheduler-wide hold, configuration and no owner text",
     "attachment_admissions": "upload rate-limit counters, no owner text",
+    "push_preferences": "the owner's four push switches (task 334), the app's own settings, "
+    "no owner text; a missing row means on",
     "keyed_migrations": "the applied keyed migration ids, no owner text; erasing them "
     "would run every keyed migration again",
     "vault_entries": "rows and Keychain items join the erase together, since deleting rows "
