@@ -3,8 +3,9 @@
 Task 444. Max appears in the iPhone and Mac share sheets. The owner
 shares a link, text or up to five files, adds a note, picks a new chat
 or the current chat, and taps Send. The extension keeps the share in
-the App Group inbox (`ShareInbox` in MaxKit); Max sends it when it next
-opens, files through the attachment upload
+the App Group inbox (`ShareInbox` in MaxKitShare, the only product the
+extensions link, so the rest of MaxKit stays out of them); Max
+sends it when it next opens, files through the attachment upload
 (`docs/composer-attachments.md`). The extension never holds the device
 token, so a share made while the Mac is unreachable waits in the inbox
 instead of being lost. Nothing is kept before Send is tapped.
@@ -20,7 +21,8 @@ builds, and the sheet says the share could not be kept.
 
 ## Slices
 
-1. The App Group inbox and the shared sheet in MaxKit, with tests.
+1. The App Group inbox and the shared sheet, with tests; split into
+   the MaxKitShare product the extensions link on their own.
 2. Both extension targets, the App Group entitlements, this note.
 3. The apps take the inbox in on open: text and links into the chosen
    chat, files through the attachment upload, the payload removed only

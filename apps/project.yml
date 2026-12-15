@@ -190,7 +190,8 @@ targets:
 
   # The share extensions (task 444): one source folder, one target per
   # platform. They keep what was shared in the App Group inbox
-  # (`ShareInbox` in MaxKit); the app sends it on its next open.
+  # (`ShareInbox` in MaxKitShare, the only product they link);
+  # the app sends it on its next open.
   MaxShareIOS:
     type: app-extension
     platform: iOS
@@ -211,7 +212,7 @@ targets:
         SKIP_INSTALL: YES
     dependencies:
       - package: MaxKit
-        product: MaxKit
+        product: MaxKitShare
 
   MaxShareMac:
     type: app-extension
@@ -233,7 +234,7 @@ targets:
         SKIP_INSTALL: YES
     dependencies:
       - package: MaxKit
-        product: MaxKit
+        product: MaxKitShare
 
   # UI tests drive the app against a real local maxd with the scripted
   # provider; see uitests/README.md. They skip without MAX_DATA_DIR.
@@ -312,3 +313,4 @@ schemes:
             - "MaxIconTests/testEveryIconResolvesToAnAsset()"
             - "ReportTests/testReportDecodingRefusesUnknownKeys()"
             - "ReportTests/testSharedFixtureDecodesAndReencodes()"
+        - package: MaxKit/MaxKitShareTests

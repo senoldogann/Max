@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import MaxKit
+@testable import MaxKitShare
 final class ShareInboxTests: XCTestCase {
     private var directory: URL!
     private var inbox: ShareInbox!

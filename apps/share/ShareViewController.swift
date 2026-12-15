@@ -1,5 +1,5 @@
 import Foundation
-import MaxKit
+import MaxKitShare
 import Observation
 import SwiftUI
 import UniformTypeIdentifiers
