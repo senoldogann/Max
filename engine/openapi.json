@@ -2943,6 +2943,186 @@
         }
       }
     },
+    "/v1/browser/profiles": {
+      "get": {
+        "summary": "Get Browser Profiles",
+        "operationId": "get_browser_profiles_v1_browser_profiles_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserProfilesOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Add Browser Profile",
+        "operationId": "add_browser_profile_v1_browser_profiles_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrowserProfileBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserProfilesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/browser/profiles/in-use": {
+      "put": {
+        "summary": "Put Browser Profile In Use",
+        "operationId": "put_browser_profile_in_use_v1_browser_profiles_in_use_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrowserProfileBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserProfilesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/browser/profiles/{name}/zoom": {
+      "put": {
+        "summary": "Put Browser Profile Zoom",
+        "operationId": "put_browser_profile_zoom_v1_browser_profiles__name__zoom_put",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrowserProfileZoomBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserProfilesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/browser/profiles/{name}": {
+      "delete": {
+        "summary": "Delete Browser Profile",
+        "operationId": "delete_browser_profile_v1_browser_profiles__name__delete",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserProfilesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/pairing/exchange": {
       "post": {
         "summary": "Exchange",
@@ -3880,6 +4060,96 @@
           "status"
         ],
         "title": "AutomationPermission"
+      },
+      "BrowserProfileBody": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 44,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "BrowserProfileBody",
+        "description": "The name of the profile to add, or to switch to."
+      },
+      "BrowserProfileOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "default",
+              "incognito",
+              "added"
+            ],
+            "title": "Kind"
+          },
+          "zoom_percent": {
+            "type": "integer",
+            "title": "Zoom Percent"
+          },
+          "in_use": {
+            "type": "boolean",
+            "title": "In Use"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "zoom_percent",
+          "in_use"
+        ],
+        "title": "BrowserProfileOut",
+        "description": "One profile of Max's own Chrome."
+      },
+      "BrowserProfileZoomBody": {
+        "properties": {
+          "percent": {
+            "type": "integer",
+            "maximum": 500.0,
+            "minimum": 25.0,
+            "title": "Percent"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "percent"
+        ],
+        "title": "BrowserProfileZoomBody",
+        "description": "The zoom the profile draws pages at, in percent."
+      },
+      "BrowserProfilesOut": {
+        "properties": {
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/BrowserProfileOut"
+            },
+            "type": "array",
+            "title": "Profiles"
+          },
+          "in_use": {
+            "type": "string",
+            "title": "In Use"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profiles",
+          "in_use"
+        ],
+        "title": "BrowserProfilesOut",
+        "description": "Every profile, and which one new browser work goes to."
       },
       "Card": {
         "properties": {

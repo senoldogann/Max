@@ -42,12 +42,12 @@ from maxd.browser.driver.types import (
     Step,
 )
 from maxd.browser.failures import closed_page_result
+from maxd.browser.profiles import ProfileError, empty_profile_folder, prepare_profile_folder
 from maxd.browser.watch import TabWatch
 from maxd.browser.watch.console import ConsoleEntry
 from maxd.browser.watch.extract import extract_records, field_spec
 from maxd.browser.watch.network import CallGoneError, Fetched, answer_text
 from maxd.json_types import JsonValue
-from maxd.browser.profiles import ProfileError, empty_profile_folder, prepare_profile_folder
 from maxd.local_network import is_engine_url
 from maxd.teardown import finish_teardown
 
