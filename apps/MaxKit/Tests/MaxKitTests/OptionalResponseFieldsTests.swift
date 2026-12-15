@@ -135,6 +135,22 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 let row = try JSONDecoder().decode(Schedule.self, from: Data(json.utf8))
                 return row.id == "schedule-1" && row.kind == .cron && row.enabled
             }
+        case "GET /v1/conversations response 200[].tainted",
+            "POST /v1/conversations response 201.tainted",
+            "GET /v1/conversations/{conversation_id} response 200.tainted",
+            "PATCH /v1/conversations/{conversation_id} response 200.tainted":
+            // All four routes answer a ConversationOut, which MaxKit decodes
+            // without a tainted property (task 319): the app never reads it,
+            // so its absence cannot break the row.
+            return {
+                let json =
+                    #"{"id":"c1","title":null,"created_at":"2026-12-11T13:00:00Z","#
+                    + #""display_title":"Chat","last_message_at":"2026-12-11T13:00:00Z","#
+                    + #""preview":null,"approval_mode":"full_auto","origin":"chat","#
+                    + #""title_kind":"literal"}"#
+                let row = try JSONDecoder().decode(ConversationOut.self, from: Data(json.utf8))
+                return row.id == "c1" && row.origin == .chat && row.titleKind == .literal
+            }
         case "GET /v1/conversations/{conversation_id}/messages response 200[].items[]<cards>.cards[].original_price":
             // CardOut decodes original_price as optional (task 641), so a
             // card from an engine that predates it reads as having none.

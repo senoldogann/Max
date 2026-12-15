@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
-from maxd.agent.run_context import RunActivity, RunContext
+from maxd.agent.run_context import ConversationTaint, RunActivity, RunContext
 from maxd.agent.tools.present import PresentItems
 from maxd.agent.tools.registry import JsonObject, ToolResult
 from maxd.net.fetch import FetchAuthorizer
@@ -17,7 +17,7 @@ from support.gates import FullAutoGate
 
 
 def _run() -> RunContext:
-    return RunContext("run-1", "full_auto", None, "fixture-chat")
+    return RunContext("run-1", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 def _card(url: str = "https://shop.example/1") -> dict[str, object]:

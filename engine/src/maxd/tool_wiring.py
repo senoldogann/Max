@@ -31,6 +31,7 @@ from maxd.agent.tools.refusal_recording import recording_refusals
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.agent.tools.request_secret import RequestSecret
 from maxd.agent.tools.shell import ShellTools
+from maxd.agent.tools.taint import tainting, untrusted_mark
 from maxd.agent.tools.vault_wiring import guarded_vault_registry
 from maxd.agent.tools.watch_video import WatchVideoTools
 from maxd.agent.tools.web_fetch import WebFetchTools
@@ -44,6 +45,7 @@ from maxd.secret_requests.broker import SecretBroker
 from maxd.secret_requests.vault_seam import UnavailableSecretVault
 from maxd.settings import Settings
 from maxd.step_refused import StepRefused
+from maxd.store.conversation_taint import ConversationTaintStore
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.mail_drafts import MailDraftStore
 from maxd.store.runs import RunStore
@@ -62,6 +64,7 @@ class ToolServices:
     replay_trail: ReplayTrail | None
     secrets: SecretBroker
     shell_tools: ShellTools | None
+    taint: ConversationTaintStore
 
 
 #: One group of tools, built over the daemon's services.
@@ -114,8 +117,8 @@ TOOL_GROUPS: tuple[ToolGroup, ...] = (
     lambda s: CalendarTools.on_this_mac(s.gate).registry(),
     lambda s: MessagesTools.on_this_mac(s.gate, BrowserPageHost(s.browser)).registry(),
     lambda s: MailTools.on_this_mac(s.gate, MailDraftStore(s.settings.database_path)).registry(),
-    lambda s: WebSearchTools.on_this_mac(s.gate).registry(),
-    lambda s: FlightSearchTools.on_this_mac(s.gate).registry(),
+    lambda s: WebSearchTools.on_this_mac(s.gate, untrusted_mark(s.taint)).registry(),
+    lambda s: FlightSearchTools.on_this_mac(s.gate, untrusted_mark(s.taint)).registry(),
     _shell,
     lambda s: WebFetchTools.on_this_mac(s.gate).registry(),
     lambda s: WatchVideoTools.on_this_mac(s.gate).registry(),
@@ -168,10 +171,11 @@ def tool_registry(
     def record_refusal(run_id: str, event: StepRefused) -> None:
         runs.append_event(run_id, event)
 
+    taint = ConversationTaintStore(settings.database_path)
     services = ToolServices(
-        settings, browser, desktop, gate, memory_tools, replay_trail, secrets, shell_tools
+        settings, browser, desktop, gate, memory_tools, replay_trail, secrets, shell_tools, taint
     )
-    return recording_refusals(served_tools(services), record_refusal)
+    return recording_refusals(served_tools(services).wrapped(tainting(taint)), record_refusal)
 
 
 def shell_tools_on_this_mac(settings: Settings, gate: Gate) -> ShellTools:
