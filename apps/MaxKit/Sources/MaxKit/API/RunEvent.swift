@@ -3,10 +3,10 @@ import Foundation
 /// One run event payload, decoded on its `type` field.
 ///
 /// The wire names are `text_delta`, `tool_call`, `usage`, `done`, `error`,
-/// `approval_requested`, `approval_resolved`, `tool_step`,
+/// `approval_requested`, `approval_resolved`, `tool_step`, `step_refused`,
 /// `secret_requested` and `secret_resolved`. An unknown event type
-/// throws, so the stream can skip it; an unknown approval category or
-/// resolution decodes as `.unknown` instead of failing.
+/// throws, so the stream can skip it; an unknown approval category,
+/// resolution or refusal reason decodes as `.unknown` instead of failing.
 public enum RunEvent: Equatable, Sendable {
     case started
     case textDelta(String)
@@ -18,6 +18,8 @@ public enum RunEvent: Equatable, Sendable {
     case approvalRequested(ApprovalRequestedEvent)
     case approvalResolved(id: String, status: ApprovalResolution)
     case toolStep(ToolStep)
+    /// A step refused before any approval card existed (task 387).
+    case stepRefused(StepRefusedEvent)
     case secretRequested(SecretRequestedEvent)
     /// The card settled; `entryRef` is the opaque vault ref once saved.
     /// The value itself is never in an event.
@@ -30,7 +32,8 @@ extension RunEvent {
         switch self {
         case .done, .error: return true
         case .started, .textDelta, .toolCall, .recoveryStep, .usage, .approvalRequested,
-            .approvalResolved, .toolStep, .secretRequested, .secretResolved: return false
+            .approvalResolved, .toolStep, .stepRefused, .secretRequested, .secretResolved:
+            return false
         }
     }
 }
@@ -70,6 +73,7 @@ extension RunEvent: Decodable {
         case entryRef = "entry_ref"
         case channel
         case failed
+        case tool
     }
 
     public init(from decoder: Decoder) throws {
@@ -151,6 +155,13 @@ extension RunEvent: Decodable {
             self = .approvalResolved(id: id, status: ApprovalResolution(rawValue: raw))
         case "tool_step":
             self = .toolStep(try ToolStep(from: decoder))
+        case "step_refused":
+            self = .stepRefused(
+                StepRefusedEvent(
+                    tool: try container.decode(String.self, forKey: .tool),
+                    refusal: try StepRefusal(from: decoder)
+                )
+            )
         case "secret_requested":
             self = .secretRequested(
                 SecretRequestedEvent(

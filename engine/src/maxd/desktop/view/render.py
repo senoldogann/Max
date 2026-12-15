@@ -8,7 +8,7 @@ left-out lines becomes one ``... N more`` marker.
 """
 
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from maxd.desktop.view.nodes import INTERACTIVE_ROLES, DesktopView, ViewNode
@@ -99,19 +99,33 @@ def _geometry(node: ViewNode, scale: float) -> str:
 
 
 def _label_and_value(node: ViewNode) -> tuple[str, str]:
+    # A secure field's value is dropped when the view is built; blank it
+    # here too, so no rendering or search can match on or print it even
+    # from a view that somehow carries one (task 354).
+    if node.secure():
+        return _clip(node.label, _LABEL_CHARS), ""
     if node.role == _TEXT_ROLE:
         return _clip(node.value or node.label, _TEXT_CHARS), ""
     return _clip(node.label, _LABEL_CHARS), node.value
 
 
+def _shown_value(node: ViewNode, value: str) -> str:
+    """The value as the line prints it: a menu item's shortcut and a state role's value
+    whole, any other value clipped."""
+    if node.role == "AXMenuItem" or node.role in _STATE_ROLES:
+        return value
+    return _clip(value, _VALUE_CHARS)
+
+
 def _value_part(node: ViewNode, value: str) -> str:
     if not value:
         return ""
+    shown: str = _shown_value(node, value)
     if node.role == "AXMenuItem":
-        return f"({value})"
+        return f"({shown})"
     if node.role in _STATE_ROLES:
-        return f"={value}"
-    return f"='{_clip(value, _VALUE_CHARS)}'"
+        return f"={shown}"
+    return f"='{shown}'"
 
 
 def node_line(node: ViewNode, scale: float) -> str:
@@ -216,22 +230,37 @@ def _fold(text: str) -> str:
     return "".join(char for char in decomposed if not unicodedata.combining(char))
 
 
-def search(view: DesktopView, query: str, limit: int) -> tuple[tuple[str, ...], int]:
+def _haystack(node: ViewNode, redact: Callable[[str], str]) -> str:
+    """What a query is tested against: the role, label and value exactly as the line prints
+    them (the value clipped like the line), after ``redact``. A hit can then never come from
+    text the model is not shown: a filled secret the run's output redaction hides, or the
+    part of a long value past the clip (task 354)."""
+    label, value = _label_and_value(node)
+    shown: str = _shown_value(node, value) if value else ""
+    return _fold(redact(f"{role_name(node)} {label} {shown}"))
+
+
+def search(
+    view: DesktopView, query: str, limit: int, redact: Callable[[str], str]
+) -> tuple[tuple[str, ...], int]:
     """Elements whose role, label or value contain every word of ``query`` (any case, accents
     ignored), each with the nearest named ancestor so identical buttons can be told apart;
-    also the number of matches in all. At most ``limit`` lines are returned."""
+    also the number of matches in all. At most ``limit`` lines are returned. ``redact`` is the
+    run's secret redaction: the match runs on the redacted text, so the count is no oracle on
+    a filled value the result itself hides."""
     words: list[str] = _fold(query).split()
     hits: list[str] = []
     total: int = 0
     ancestors: list[ViewNode] = []
     for node in view.nodes:
         del ancestors[node.indent :]
-        label, value = _label_and_value(node)
-        if words and all(word in _fold(f"{role_name(node)} {label} {value}") for word in words):
+        haystack: str = _haystack(node, redact) if words else ""
+        if words and all(word in haystack for word in words):
             total += 1
             if len(hits) < limit:
                 context: ViewNode | None = next(
-                    (a for a in reversed(ancestors) if a.label or a.value), None
+                    (a for a in reversed(ancestors) if a.label or (a.value and not a.secure())),
+                    None,
                 )
                 where: str = (
                     f'   (in {role_name(context)} "{_clip(context.label or context.value, 60)}")'

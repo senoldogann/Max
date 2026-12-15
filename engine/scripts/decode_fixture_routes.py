@@ -212,7 +212,9 @@ def capture_scripted(client: Client, capture: Capture) -> None:
     )
     _capture_runs(client, capture, conversation_id)
     _capture_revisions(client, capture)
+    _capture_run_resume(capture)
     _capture_secret_settings(client, capture)
+    capture_browser_teach(client, capture)
     _capture_policy_devices(client, capture)
 
 
@@ -239,6 +241,25 @@ def _capture_live_or_synthesised(
     if status != 200:
         raise ApiError(f"GET {path} answered {status}, expected 200", status=status)
     capture.record(next(item for item in ROUTES if item.name == name), status, answer)
+
+
+def capture_browser_teach(client: Client, capture: Capture) -> None:
+    """Capture status when advertised; decode the Mac-only outcomes without launching Chrome."""
+    idle: JsonObject = {"phase": None, "lesson_id": None, "steps": 0, "issue": None, "review": []}
+    features = as_object(capture.bodies["version"]).get("features")
+    if isinstance(features, list) and "browser_teach" in features:
+        capture.call(client, "browser-teach", "/v1/browser-teach", None, {})
+    else:
+        capture.synthesise_body("browser-teach", idle)
+    # The scripted seed does not offer Teach and the baseline may predate it.
+    # These responses test decoding, not lesson execution or authorisation.
+    lesson: JsonObject = {**idle, "phase": "recording", "lesson_id": "a" * 32}
+    capture.synthesise_body("browser-teach-start", lesson)
+    capture.synthesise_body(
+        "browser-teach-stop", {**lesson, "phase": "review", "steps": 1, "review": ["click"]}
+    )
+    capture.synthesise_body("browser-teach-discard", idle)
+    capture.synthesise_body("browser-teach-save", idle)
 
 
 def _capture_conversation_change(client: Client, capture: Capture, conversation_id: str) -> None:
@@ -300,7 +321,18 @@ def _capture_chat(client: Client, capture: Capture) -> None:
     )
     _wait_state(client, throwaway, text(queued, "run_id"), ("done", "error"))
     _events(client, capture, text(sent, "run_id"))
+    _capture_run_steps(client, capture, text(sent, "run_id"))
     call(client, "conversation-delete", f"/v1/conversations/{throwaway}", None, {})
+
+
+def _capture_run_steps(client: Client, capture: Capture, run_id: str) -> None:
+    """A finished run's steps (task 539), behind ``activity_run_steps``;
+    an older baseline has no such route, so its fixture is built here."""
+    features = as_object(capture.bodies["version"]).get("features")
+    if isinstance(features, list) and "activity_run_steps" in features:
+        capture.call(client, "run-steps", f"/v1/runs/{run_id}/steps", None, {})
+    else:
+        capture.synthesise_body("run-steps", {"run_id": run_id, "groups": []})
 
 
 def _capture_revisions(client: Client, capture: Capture) -> None:
@@ -350,6 +382,18 @@ def _capture_revisions(client: Client, capture: Capture) -> None:
     )
     _wait_run_finished(client, text(regenerated, "run_id"))
     call(client, "conversation-delete", f"/v1/conversations/{throwaway}", None, {})
+
+
+def _capture_run_resume(capture: Capture) -> None:
+    """The resume route's fixture, copied from the send answer.
+
+    The seeded engine's runs finish, so it holds no cut-off run a
+    resume could continue, and a baseline predates the route
+    altogether. The answer is the same ``CreatedRun`` either way, so
+    the fixture is synthesised from ``message-send`` and marked as
+    such, the revision routes' baseline rule (task 346).
+    """
+    capture.synthesise("run-resume", "message-send")
 
 
 def _capture_policy_devices(client: Client, capture: Capture) -> None:
@@ -585,3 +629,27 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
     )
     capture.synthesise_body("settings-save", {"restart_follows": True, "path": "settings.json"})
     capture.synthesise_body("settings-claude", {"status": 200})
+    capture.synthesise_body(
+        "privacy",
+        {
+            "conversations": 1,
+            "messages": 2,
+            "goals": 0,
+            "schedules": 0,
+            "paired_devices": 1,
+            "memory_bytes": 128,
+        },
+    )
+    capture.synthesise_body("privacy-export", {"status": 200})
+    # An erase would wipe the seeded engine the capture reads, so its
+    # answer is synthesised, never called.
+    capture.synthesise_body(
+        "privacy-erase",
+        {
+            "erased": True,
+            "removed_rows": 3,
+            "removed_paths": 12,
+            "unpaired_devices": 1,
+            "failed_paths": [],
+        },
+    )

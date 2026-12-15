@@ -63,7 +63,7 @@ targets:
         SUPPORTS_MACCATALYST: NO
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Max listens only after you tap the mic button."
         INFOPLIST_KEY_NSCameraUsageDescription: "Max scans the pairing code on your Mac."
-        INFOPLIST_KEY_NSFaceIDUsageDescription: "Max uses Face ID to confirm loosening a permission."
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "Max uses Face ID to confirm loosening a permission or erasing your data."
     dependencies:
       - package: MaxKit
         product: MaxKit
@@ -124,6 +124,16 @@ targets:
         copy:
           destination: wrapper
           subpath: Contents/Library/LoginItems
+      # MaxShellHelper embeds at Contents/Helpers/, where MaxAgent
+      # finds it from its own bundle location and points maxd at it
+      # with MAX_SHELL_HELPER_PATH. Not linked: maxd starts it per
+      # shell command so the command disclaims MaxAgent's grants.
+      - target: MaxShellHelper
+        embed: true
+        link: false
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
 
   # The C launcher (agent/max_agent.c) launchd runs as the Max LaunchAgent.
   # It starts maxd as its child and waits, so the privacy grants macOS gives
@@ -142,6 +152,22 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: agent/Info.plist
         CODE_SIGN_ENTITLEMENTS: agent/MaxAgent.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        # Embedded in Max.app by the MaxMac target; not installed on its own.
+        SKIP_INSTALL: YES
+
+  # The C spawn helper (shell-helper/max_shell_spawn.c) maxd starts per
+  # shell command. It disclaims responsibility, so commands never
+  # inherit MaxAgent's privacy grants (task 321).
+  MaxShellHelper:
+    type: tool
+    platform: macOS
+    sources:
+      - path: shell-helper
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.senoldogan.max.shell-helper
+        PRODUCT_NAME: MaxShellHelper
         ENABLE_HARDENED_RUNTIME: YES
         # Embedded in Max.app by the MaxMac target; not installed on its own.
         SKIP_INSTALL: YES
@@ -182,8 +208,8 @@ targets:
 
 # MaxKit is a Swift package product and is built through the app that depends
 # on it, so it must not appear as a scheme target. The UI test bundles are
-# scheme test targets, built for testing only. MaxAgent is built through
-# MaxMac, which embeds it.
+# scheme test targets, built for testing only. MaxAgent and
+# MaxShellHelper are built through MaxMac, which embeds them.
 schemes:
   MaxIOS:
     build:

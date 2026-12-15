@@ -6,7 +6,10 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from maxd.agent.run_context import RunContext
+from maxd.agent.tools.registry import ToolResult
 from maxd.memory.diff import LineChange, LineCounts
+from maxd.shell.classify import ShellKind, primary_kind
+from maxd.step_refused import StepRefusal
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,10 +26,61 @@ class ToolTarget:
     change: LineChange | LineCounts | None = field(default=None, repr=False)
     #: The page was served from a local address though its URL names a public host.
     local_network: bool = False
+    #: A shell command and the folder it runs in, for the card: the owner
+    #: approves the command itself, so unlike typed text it is shown.
+    #: ``shell_kinds`` is its classification (the union of its segments'
+    #: kinds, review-424-r4) and ``tainted`` whether the conversation
+    #: carries untrusted text (task 319).
+    command: str | None = field(default=None, repr=False)
+    cwd: str | None = None
+    shell_kinds: frozenset[ShellKind] = frozenset()
+    tainted: bool = False
     #: The drop zone an upload was dropped on (task 504): its role and
     #: accessible name, for the card's Control row. Its presence is what
     #: makes the card read "drop" instead of "upload".
     drop_target: str | None = None
+    #: Second desktop control on the same approved operation: (role, label).
+    desktop_destination: tuple[str, str] | None = None
+    #: The saved login a fill_secret fills (task 359): the entry label,
+    #: its username hint and the field ref, for the approval card. The
+    #: secret itself never reaches the target.
+    fill_entry_label: str | None = None
+    fill_username: str | None = None
+    fill_field_ref: str | None = None
+    #: Keys a memory_edit forgets. The card names these and their count
+    #: only; the removed lines are kept out of the change it shows, so
+    #: the forgotten text never lands in approvals.target_json.
+    forgotten: tuple[str, ...] = ()
+    #: For a browser_upload of files the run downloaded: the origin
+    #: each file came from, distinct, in file order. ``None``
+    #: is a download whose origin Max does not know (task 398).
+    downloaded_from: tuple[str | None, ...] = ()
+
+    @classmethod
+    def fill_secret(
+        cls,
+        url: str,
+        role: str,
+        name: str,
+        entry_label: str,
+        username: str | None,
+        field_ref: str,
+    ) -> "ToolTarget":
+        """The gate's view of a fill: the field, and the saved login it fills."""
+        return cls(
+            url,
+            "fill_secret",
+            role,
+            name,
+            fill_entry_label=entry_label,
+            fill_username=username,
+            fill_field_ref=field_ref,
+        )
+
+    @property
+    def shell_kind(self) -> ShellKind | None:
+        """The primary shell kind, for readers that name only one."""
+        return primary_kind(self.shell_kinds)
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +88,19 @@ class GateDecision:
     allowed: bool
     reason: str = ""
     live: Callable[[], bool] | None = field(default=None, repr=False, compare=False)
+    #: Why this decision refused the step before any card, when it did
+    #: (task 387). ``None`` when the refusal is one the resolved card
+    #: already accounts for (the owner denied it or did not answer),
+    #: when another card is already waiting, or when the run ended.
+    step_refusal: StepRefusal | None = None
+    #: Why ``live`` last refused, when it refused for a reason that
+    #: records an event: a Block or an unreadable policy landing
+    #: mid-dispatch, or the owner taking control. ``None`` while the
+    #: step may still run and when the run simply ended, so a handler
+    #: whose dispatch was stopped can attach the refusal to its result.
+    live_refusal: Callable[[], StepRefusal | None] | None = field(
+        default=None, repr=False, compare=False
+    )
 
     def refusal(self, fallback: str) -> str | None:
         if not self.allowed:
@@ -41,6 +108,34 @@ class GateDecision:
         if self.live is not None and not self.live():
             return "This run has ended. The action was not taken."
         return None
+
+    def refused_result(self, fallback: str) -> ToolResult | None:
+        """The refused tool result, carrying the typed refusal, or ``None``.
+
+        The refusal rides on the result, not only on this decision, so
+        the registry wrapper that records ``step_refused`` events sees
+        every refused result pass (task 387). A step ``live`` refused
+        mid-dispatch carries ``live_refusal``'s answer; a run that
+        simply ended carries none and records no event.
+        """
+        text = self.refusal(fallback)
+        if text is None:
+            return None
+        refusal = self.step_refusal
+        if refusal is None and self.allowed and self.live_refusal is not None:
+            refusal = self.live_refusal()
+        return ToolResult(text, True, refusal=refusal)
+
+    def dispatch_refusal(self) -> StepRefusal | None:
+        """Why ``live`` stopped this dispatch, for the handler's error result.
+
+        A driver that converts a stopped step into its own error text
+        (the desktop and browser drivers do) loses the typed refusal;
+        the handler attaches this instead, so a Block or an owner
+        take-over mid-dispatch still records its event (task 387). A
+        run that simply ended returns ``None``.
+        """
+        return self.live_refusal() if self.live_refusal is not None else None
 
 
 async def refusal_off_loop(decision: GateDecision, fallback: str) -> str | None:
@@ -54,6 +149,14 @@ async def refusal_off_loop(decision: GateDecision, fallback: str) -> str | None:
     if not decision.allowed or decision.live is None:
         return decision.refusal(fallback)
     return await asyncio.to_thread(decision.refusal, fallback)
+
+
+async def refused_result_off_loop(decision: GateDecision, fallback: str) -> ToolResult | None:
+    """``decision.refused_result`` with its database read off the event loop,
+    the way :func:`refusal_off_loop` reads ``decision.refusal``."""
+    if not decision.allowed or decision.live is None:
+        return decision.refused_result(fallback)
+    return await asyncio.to_thread(decision.refused_result, fallback)
 
 
 class Gate(Protocol):

@@ -1,19 +1,23 @@
 """The constructed pieces the app factory and the routes share."""
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import RunLauncher
 from maxd.approvals.broker import ApprovalBroker
+from maxd.browser.teach_service import TeachService
 from maxd.live import BrowserLiveHub
 from maxd.live.desktop import DesktopLiveHub
 from maxd.live.handoff import OwnerControl
 from maxd.memory import MemoryFiles
+from maxd.memory.writer import MemoryWriter
 from maxd.pairing.sessions import DeviceSessions
 from maxd.pairing.state import Pairing
 from maxd.run_watchers import RunWatchers
+from maxd.schedules.hook_secrets import HookSecretStore
 from maxd.schedules.scheduler import SystemClock
 from maxd.secret_requests.broker import SecretBroker
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
@@ -28,10 +32,12 @@ class EngineParts:
     live_hub: BrowserLiveHub
     desktop: DesktopLiveHub
     files: MemoryFiles
+    memory_writer: MemoryWriter
     token_store: DeviceTokenStore
     conversation_store: ConversationStore
     run_store: RunStore
     schedules: ScheduleStore
+    hook_secrets: HookSecretStore
     schedules_changed: asyncio.Event
     clock: SystemClock
     pairing: Pairing
@@ -47,3 +53,13 @@ class EngineParts:
     owner_control: OwnerControl
     #: Who holds each run's event stream; the push notifier reads it.
     run_watchers: RunWatchers
+    teach: TeachService
+    teach_enabled: bool
+    #: Called with a deleted chat's id, so its shell jobs die with it
+    #: (review-424-r3). None when no shell tools are wired (tests).
+    chat_deleted: Callable[[str], Awaitable[None]] | None = None
+    #: Closes Chrome and forgets every tab; the next browser action launches it
+    #: again. The owner erase awaits it before the profile goes (review-386
+    #: finding 4). False when Chrome did not close in time (recheck-386-r2, F2).
+    #: None when no browser is wired (tests).
+    reset_browser: Callable[[], Awaitable[bool]] | None = None

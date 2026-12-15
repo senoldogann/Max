@@ -1,11 +1,14 @@
 """Read and edit the owner's Markdown documents over the device API."""
 
+import asyncio
 import logging
+import sqlite3
 from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
+from maxd.erase_generation import ERASE_GENERATION
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFiles
 from maxd.memory.files import (
     MemoryChangedError,
@@ -13,6 +16,7 @@ from maxd.memory.files import (
     MemorySnapshot,
     normalize_trailing_newline,
 )
+from maxd.memory.writer import MemoryWriter
 
 _LOG = logging.getLogger(__name__)
 _MAX_DOCUMENT_BYTES = 64 * 1024
@@ -56,7 +60,10 @@ def _validate(file: MemoryFile, content: str) -> None:
         raise HTTPException(422, "SOUL.md cannot be empty.", headers=_PRIVATE)
 
 
-def register_memory(router: APIRouter, files: MemoryFiles) -> None:
+def register_memory(router: APIRouter, files: MemoryFiles, writer: MemoryWriter) -> None:
+    # The one writer the app built over the real database path; a
+    # second writer on a hard-coded file name would split history.
+
     @router.get("/v1/memory/{file}")
     async def read_memory(file: MemoryFile, response: Response) -> MemoryDocumentOut:
         response.headers.update(_PRIVATE)
@@ -72,12 +79,19 @@ def register_memory(router: APIRouter, files: MemoryFiles) -> None:
         response.headers.update(_PRIVATE)
         _validate(file, edit.content)
         try:
-            # Synchronous file I/O with no yield serializes this small commit
-            # with Max's memory tools on the daemon's event loop.
-            document = _document(file, files.write_if_current(file, edit.content, edit.base_sha256))
+            # The owner save runs on a worker thread through the one write
+            # path: backup, a text-less owner_save history row, atomic
+            # replace, commit. The loop never waits on the disk or store.
+            # Taken on arrival: a save queued behind an owner erase is
+            # refused, even when its base matches the reseeded template.
+            read_at = ERASE_GENERATION.current()
+            saved = await asyncio.to_thread(
+                writer.owner_save, file, edit.content, edit.base_sha256, read_at
+            )
+            document = _document(file, saved)
         except MemoryChangedError as error:
             raise HTTPException(409, {"sha256": error.current_sha256}, headers=_PRIVATE) from error
-        except (OSError, UnicodeDecodeError) as error:
+        except (OSError, UnicodeDecodeError, sqlite3.Error) as error:
             raise HTTPException(500, "The file could not be saved.", headers=_PRIVATE) from error
         _LOG.info("owner_memory_edited", extra={"file": file, "bytes": document.bytes})
         return document

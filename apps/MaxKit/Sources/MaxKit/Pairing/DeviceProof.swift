@@ -29,6 +29,9 @@ public enum DeviceProofTarget: Equatable, Sendable {
         timezone: String, approvalMode: String
     )
     case approval(id: String)
+    /// Erasing Max: the whole owner data set, named by the same target
+    /// (`docs/privacy.md`).
+    case erase
     /// A secret card being saved to the vault (task 576): the target
     /// binds the card, never the value, which no signature covers.
     case secretRequest(id: String)
@@ -51,6 +54,7 @@ public enum DeviceProofTarget: Equatable, Sendable {
                 timezone: timezone, approvalMode: approvalMode
             )
         case .approval(let id): return "approval:\(id)"
+        case .erase: return "erase"
         case .secretRequest(let id): return "secret_request:\(id)"
         }
     }
@@ -64,6 +68,8 @@ public enum DeviceProofPurpose: String, Equatable, Sendable {
     case scheduleCreate = "schedule_create"
     case scheduleEdit = "schedule_edit"
     case approvalDecision = "approval_decision"
+    /// A paired device erasing the owner's data (`docs/privacy.md`).
+    case erase
     case secretSave = "secret_save"
 }
 
@@ -278,8 +284,6 @@ public func deviceProofFailure(
         return hasLocalKey ? .challengeInvalid : .unenrolled
     case (403, "needs_device_key"):
         return .needsDeviceKey
-    case (401, _):
-        return .revoked
     case (412, "stale_revision"):
         return .staleRevision
     default:

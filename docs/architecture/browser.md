@@ -7,7 +7,7 @@
   with the public mock key and copied owner cookies decrypt under the shared key. A cookie
   import adapter exists (`browser/profile/import_cookies.py`: it copies the owner's Chrome cookie files while
   Chrome is quit), but nothing calls it: no route, CLI or app entry, and onboarding does not offer it. Max
-  does not attach to the owner's running Chrome: runs stay in Max's own profile, one tab per run under the
+  does not attach to the owner's running Chrome: runs stay in Max's own profile, each run in its own tabs under the
   one profile lock. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper
   strip → overlays first → diff → 9,000 character budget, all pure functions. `browser_find` searches the whole page,
   past the viewport and the budget, for matching lines and links (absolute URLs) in the same fence and budget,
@@ -47,11 +47,29 @@
   this drop, because a dispatched event is untrusted, and `webkitGetAsEntry()` returns nothing for a File
   built in the page, so a widget that reads file-system entries does not take it. A zone with no role and
   no accessible name has no ref in the snapshot, and Max refuses instead of guessing by coordinates.
-  Only a file the run itself downloaded goes as web browsing; any other file, including one from the
-  owner's `~/Downloads`, is a Send, one absolute path per call, shown in full (as resolved on disk, with
-  its size) on the approval card, and it always asks, Full Auto included: the upload happens after the run
-  read a web page, so the instruction may have come from the page, and a file that leaves the Mac cannot
-  be taken back. The card's Site row is the origin (scheme, host, and a non-default port) of the frame
+  Only a file the run itself downloaded, given back to the origin it came from, goes as web browsing.
+  RunFiles records that origin's URL when the download starts, under the name the file is kept as and
+  with the kept file's device and inode: the download's own URL for an http(s) download, so a page on
+  site B linking to site A's statement records A, not the B page the tab stayed on, and a URL that
+  redirects to A records A; the origin inside the URL for a `blob:` download a page made, which is the
+  making frame's origin even inside a cross-origin iframe; and, for a `data:` download, no site
+  ever: its URL names none and the download event does not say which frame or window made it, so
+  the tab it lands in is never credited with it -- not even when every frame in the tab is one
+  site's, because another window can navigate an adopted popup to a `data:` download while the
+  popup still shows that site. A `data:` download is always of unknown origin, so giving it back
+  to any site asks. The record is trusted only for a file whose device and inode are the recorded
+  ones, so a download renamed over another download's name inherits no origin. Any other file,
+  including one from the owner's `~/Downloads`,
+  is a Send, one absolute path per call, shown in full (as resolved on disk, with its size) on the
+  approval card; and a download given to a different origin than it came from, or one whose origin is
+  unknown (no record, a source with no origin Max can spell, or a different file under a kept name),
+  is a Send too, named by its bare name.
+  Both always ask, Full Auto included, and an explicit Send Ask or Block applies as for any send:
+  the upload happens after the run read a web page, so the instruction may have come from the page — a page on site B telling the run to
+  hand it a statement downloaded while signed in to site A — and a file that leaves the Mac cannot be
+  taken back. The card names both sites: its Site row is where the file goes, and a Downloaded from row
+  per distinct origin says where a run download came from, or that the origin is unknown. The card's
+  Site row is the origin (scheme, host, and a non-default port) of the frame
   holding the input, computed in Python from Playwright's frame URL — through the chooser's element when
   a chooser answers, since a cross-origin iframe's input opens the same chooser and receives the file.
   No page script decides the Site row: a page can overwrite `window.origin` in its own JavaScript world,
@@ -135,7 +153,56 @@
   the top of the run's next view. No page gets clipboard access: long text is inserted as one input event.
   Opening or reading a page on the owner's own network (by its address, in every spelling Chrome accepts, or by
   the address it was served from) is System settings in the gate; a click or redirect that lands there is not
-  read until a gated look. maxd's own ports are never opened.
+  read until a gated look. A web page whose server address Max never saw counts as local: a tab a page opens
+  commits its first document before Max can listen to it, so such a tab (a popup, or one a click opened) is
+  System settings to read and its title is not listed (review-523-r1). maxd's own ports are never opened.
+
+## History, links, viewport, tabs and text waits
+
+`browser_history` goes back one entry in the run's current tab, or forward. The entry it will open is read
+from the tab's history first and judged as `browser_navigate` judges a URL: the same address rules (http or
+https, no credentials, never maxd's own pages; the tab's blank start is no page), then the gate on that exact
+address as a navigation. Under the profile lock the entry is read again and the move is refused as changed
+when it no longer names that address. `browser_tabs` lets a run hold several tabs in its own window, at most
+eight, popups included: a tab a page opens once the run holds eight is closed at once, with a notice. It lists them by number, opens a URL in a new tab (created in the background like the
+run's first tab, and judged exactly as `browser_navigate`), switches to one (a gated look at that tab's page,
+refused as changed when the tab moved on since the gate saw it) or closes one (judged on its address). The
+numbers are the run's own: a run lists, switches and closes only the tabs `RunPages` records for it, never
+another run's. The list's titles are page text, fenced; a tab on the owner's network shows its address but not
+its title, which the gate never read. Switching or closing the current tab is a new generation, so the old
+view's refs are dropped. `browser_links` lists the whole page's web links (ref, text, absolute URL, at most
+200) from the same aria snapshot as a look, through the same gate and budget; links the snapshot marks
+`aria-hidden`, links drawn at most one pixel, wholly before the page's start or wholly past where scrolling
+reaches (an axis whose overflow is hidden reaches only what shows), links in a `position: fixed` subtree
+wholly outside the viewport, and `javascript:` or `mailto:` targets are left out and counted, and a link
+outside the viewport is marked `[off view]`. Other ways a page hides a link (opacity, clip-path, a cover) are
+not detected, so a listed link may still be invisible; the list is fenced page text like a look. Its refs
+become actable like `browser_find`'s. `browser_viewport` sizes the current tab's viewport (320–3840 by
+320–2160 CSS pixels, through Playwright's viewport emulation) and returns the look at the new size.
+`browser_wait_text` waits, gated as a look, up to 30 s for visible text on the current tab, outside the
+profile lock, then returns the settled view of wherever the tab is; a page on the owner's network the gate
+never judged is withheld as after an act, and then whether the text showed is not said. The wait ends as
+soon as the tab reaches such a page, so its length says nothing about that page either. History, tabs and
+viewport are input tools under owner control, and a sequence that used them is not saved as a browser action.
+
+## Max's pointer in the page
+
+While a run drives a tab, the page shows Max's own pointer: a Max-blue arrow with a white edge, a soft halo,
+a label naming the step ("Max · click") and a ring on each click, plus a small "Max bu sekmede çalışıyor"
+badge in the top right corner. It is drawn inside the page, so it shows the same in Max's Chrome, in the owner's
+own Chrome session and in the live view stream. One overlay element per tab is put in through CDP, by
+`Page.addScriptToEvaluateOnNewDocument` for every document a navigation opens and by an evaluate for the
+current one; its markup lives in a closed shadow root and its state in the named CDP isolated world
+`max-agent-cursor`, so the page's own scripts cannot read or style it. The host is a random custom element
+name per session with `pointer-events: none`, `aria-hidden` and the top z-index, so it never takes a click,
+never appears in the accessibility snapshot and never shifts layout. Every `browser_act` step that has a point
+(click, type, select, scroll, click_at, drag_at) moves the pointer there before it acts and rings on a click; an
+upload moves it to the input before the files go in. A navigation keeps the pointer where it last was. The
+overlay is taken out before any picture the model gets (`browser_screenshot`, the masked screenshot and the
+human check's crop), at run end, on Stop, on Stop all and when the owner takes control, and a tab the run
+hands to the owner keeps no badge. `prefers-reduced-motion` turns the sway, the halo and the ring off. A
+cursor call is bounded (250 ms) and never fails an action: the pointer is decoration, so a page that does not
+answer it still gets the step.
 
 ## Saved browser actions
 
@@ -170,3 +237,27 @@ waits for the owner as it would during a regular scheduled run. A firing that
 waited in its home chat keeps its original slot binding. A queued firing
 recovered after a restart has no in-memory binding and runs normally without
 a pre-model replay.
+
+
+### Teach a browser action
+
+In the Mac live-browser panel, **Start recording** opens a dedicated tab
+in Max's managed Chrome. Open a page and show Max which controls to click.
+The tab displays a recording indicator.
+**Stop recording** ends the observation before review; **Save action**
+keeps it under the name you choose. **Discard recording** saves nothing.
+The iPhone shows the lesson's status and asks you to continue on the Mac.
+There is no model-facing recording tool.
+
+The first release records direct pointer clicks on simple, unique controls in
+one top-frame page. Keyboard activation, form input (including inside page
+components), and label or unknown clicks are not supported. These interactions,
+navigation, frames, popups, file uploads, or paste stop the lesson without saving
+any of it. Values, keystrokes, filenames, cookies,
+and secret field names aren't collected.
+The preview shows types of steps, not page text. Only the canonical page
+address and target digests are kept in the existing recipe format. An
+unfinished lesson expires after ten minutes, including waiting for review.
+As with other browser actions, replay finds targets again and applies
+current permissions; past approvals don't carry forward. Teaching never
+starts a run or adds a scheduled replay.

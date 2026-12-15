@@ -26,11 +26,13 @@ from maxd.ideas.store import IdeaStore, Reservation
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import BACKUP_DIR_NAME, MemoryConsolidation
 from maxd.memory.files import MEMORY_BUDGET_BYTES
+from maxd.memory.writer import MemoryWriter
 from maxd.run_error_detail import NOT_SAVED_MESSAGE
 from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import RunStore, connect
 from maxd.store.goals import GoalStore
+from maxd.store.memory_history import MemoryHistoryStore
 from maxd.store.policy import PolicyStore
 from support.run_stop import (
     HeldProvider,
@@ -73,9 +75,7 @@ def test_close_refuses_tidy_and_text_jobs(tmp_path: Path) -> None:
         settings = stop_settings(tmp_path)
         provider = HeldProvider(set(), False, False)
         launcher = stop_launcher(settings, provider, stop_limits(60, 60), None)
-        access = RunToolAccess(
-            "http://127.0.0.1:9/memory", RunTokens(), False, PolicyStore(settings.database_path)
-        )
+        access = RunToolAccess("http://127.0.0.1:9/memory", RunTokens())
         commit = BlockingCommit()
         commit.release.set()
         conversations = _row_count(settings, "conversations")
@@ -123,11 +123,17 @@ def test_callers_treat_a_closing_engine_as_not_started(tmp_path: Path) -> None:
             lambda: "en-US",
         )
         consolidation = MemoryConsolidation(
-            settings.data_dir, files, PolicyStore(settings.database_path), timedelta(hours=1)
+            settings.data_dir,
+            files,
+            PolicyStore(settings.database_path),
+            timedelta(hours=1),
+            MemoryWriter.production(
+                files,
+                MemoryHistoryStore(settings.database_path),
+                settings.data_dir / BACKUP_DIR_NAME,
+            ),
         )
-        access = RunToolAccess(
-            "http://127.0.0.1:9/memory", RunTokens(), False, PolicyStore(settings.database_path)
-        )
+        access = RunToolAccess("http://127.0.0.1:9/memory", RunTokens())
         consolidation.start_with(
             lambda snapshot: launcher.consolidate(access, snapshot),
             None,
@@ -382,11 +388,17 @@ def test_a_tidy_refused_during_shutdown_leaves_no_backup(tmp_path: Path) -> None
         memory = "The owner likes tea.\n" * (MEMORY_BUDGET_BYTES // 20 + 1)
         _ = (tmp_path / "MEMORY.md").write_text(memory, encoding="utf-8")
         consolidation = MemoryConsolidation(
-            settings.data_dir, files, PolicyStore(settings.database_path), timedelta(hours=1)
+            settings.data_dir,
+            files,
+            PolicyStore(settings.database_path),
+            timedelta(hours=1),
+            MemoryWriter.production(
+                files,
+                MemoryHistoryStore(settings.database_path),
+                settings.data_dir / BACKUP_DIR_NAME,
+            ),
         )
-        access = RunToolAccess(
-            "http://127.0.0.1:9/memory", RunTokens(), False, PolicyStore(settings.database_path)
-        )
+        access = RunToolAccess("http://127.0.0.1:9/memory", RunTokens())
         consolidation.start_with(
             lambda snapshot: launcher.consolidate(access, snapshot),
             None,

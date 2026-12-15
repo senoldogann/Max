@@ -18,10 +18,23 @@ public final class ActivitySession {
 
     private let client: MaxClient
     private let limit: Int
+    /// The engine's version answer, read once for the guarded steps route.
+    private var engineInfo: VersionOut?
 
     public init(client: MaxClient, limit: Int) {
         self.client = client
         self.limit = limit
+    }
+
+    /// One run's steps, grouped by agent; nil when they could not be
+    /// loaded or the engine does not list `activity_run_steps` (the
+    /// sheet then shows no steps, and an older engine is never asked).
+    public func loadSteps(runID: String) async -> RunSteps? {
+        if engineInfo == nil {
+            engineInfo = try? await client.serverInfo()
+        }
+        guard let engineInfo else { return nil }
+        return try? await client.listRunSteps(runID: runID, engine: engineInfo)
     }
 
     /// Fetches the newest rows. A failure keeps the rows already shown and sets `errorText`.

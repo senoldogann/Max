@@ -29,6 +29,7 @@ struct LiveViewSegment: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 browserCard
+                BrowserTeachView(client: client)
                 desktopCard
             }
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)

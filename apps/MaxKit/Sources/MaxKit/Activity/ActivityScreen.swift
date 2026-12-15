@@ -4,8 +4,9 @@ import SwiftUI
 /// "Yesterday" and date headers, with a 44 pt tinted icon circle per row.
 ///
 /// Every row opens something: a row waiting on an approval opens that approval
-/// through `onOpenApproval`, and every other row opens its conversation through
-/// `onOpenConversation`. Pull to refresh asks the engine again; the screen has no
+/// through `onOpenApproval`, and every other row opens its run sheet (task
+/// 539), which links on to the conversation through `onOpenConversation`.
+/// Pull to refresh asks the engine again; the screen has no
 /// toolbar button because the iOS profile sheet has no navigation stack to show one.
 public struct ActivityScreen: View {
     /// Whether the screen names itself. A host that already names it
@@ -16,6 +17,7 @@ public struct ActivityScreen: View {
     }
 
     @Bindable private var session: ActivitySession
+    @State private var selectedRun: ActivityItem?
     private let title: Title
     /// False when a host scrolls for it (the Mac inspector's Activity
     /// segment, under its schedules summary): the timeline then draws
@@ -113,6 +115,9 @@ public struct ActivityScreen: View {
         .padding(.top, title == .shown ? MaxTheme.Spacing.screenMargin : 0)
         .padding(.bottom, scrolls ? MaxTheme.Spacing.screenMargin : 0)
         .readableColumn()
+        .sheet(item: $selectedRun) { item in
+            RunSheet(item: item, session: session, onOpenConversation: onOpenConversation)
+        }
     }
 
     @ViewBuilder
@@ -158,7 +163,7 @@ public struct ActivityScreen: View {
                 ActivityRow(
                     item: item,
                     onOpenApproval: onOpenApproval,
-                    onOpenConversation: onOpenConversation
+                    onOpenRun: { selectedRun = item }
                 )
             }
         }
@@ -179,7 +184,7 @@ public struct ActivityScreen: View {
 private struct ActivityRow: View {
     let item: ActivityItem
     let onOpenApproval: (String) -> Void
-    let onOpenConversation: (String) -> Void
+    let onOpenRun: () -> Void
 
     var body: some View {
         if let approvalID = item.approvalID {
@@ -193,20 +198,12 @@ private struct ActivityRow: View {
             .accessibilityIdentifier("activity-row-approval")
         } else {
             Button {
-                onOpenConversation(item.conversationID)
+                onOpenRun()
             } label: {
                 rowContent
             }
             .buttonStyle(.plain)
-            .accessibilityHint(
-                Text(
-                    String(
-                        localized: LocalizedStringResource(
-                            "Opens the conversation", table: activityActionsTable, bundle: .module
-                        )
-                    )
-                )
-            )
+            .accessibilityHint(Text(localized("Opens the run")))
             .accessibilityIdentifier("activity-row")
         }
     }
@@ -236,6 +233,12 @@ private struct ActivityRow: View {
                     MaxTheme.verbatim(detailText, style: .rowSubtitle)
                         .lineLimit(2)
                 }
+                if let refusalText {
+                    // The last refused step, quiet under what Max did,
+                    // like the resolved card's caption in the chat.
+                    MaxTheme.verbatim(refusalText, style: .caption, color: .textSecondary)
+                        .lineLimit(2)
+                }
             }
             // Centers a one-line row on its circle; a taller row starts level with it.
             .frame(maxWidth: .infinity, minHeight: ActivityRowMetrics.circle, alignment: .leading)
@@ -251,6 +254,11 @@ private struct ActivityRow: View {
         activityTitleText(for: item, locale: .current)
     }
 
+    /// The last step refused in the run, when one was.
+    private var refusalText: String? {
+        activityRefusalText(for: item, locale: .current)
+    }
+
     /// Which chat it came from and what Max did, else the row's detail.
     private var secondText: String {
         activitySecondaryText(for: item, locale: .current)
@@ -262,7 +270,8 @@ private struct ActivityRow: View {
     /// localized or dynamic, so the sentence itself is verbatim.
     private func accessibilityText(timeText: String) -> Text {
         let suffix = secondText.isEmpty ? "" : ", \(secondText)"
-        return Text(verbatim: "\(rowTitleText)\(suffix), \(timeText)")
+        let refusal = refusalText.map { ", \($0)" } ?? ""
+        return Text(verbatim: "\(rowTitleText)\(suffix)\(refusal), \(timeText)")
     }
 }
 

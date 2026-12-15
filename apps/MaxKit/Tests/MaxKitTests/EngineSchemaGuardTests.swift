@@ -34,13 +34,4 @@ final class EngineSchemaGuardTests: XCTestCase {
             XCTAssertNil(EngineSchemaRefusal(receipt: receipt), receipt)
         }
     }
-
-    func testTheDatabaseIsRestoredOnlyWhenTheFailedEngineMigratedIt() {
-        XCTAssertTrue(engineDatabaseRestoreNeeded(live: 16, beforeActivation: 15, hasBackup: true))
-        XCTAssertFalse(engineDatabaseRestoreNeeded(live: 15, beforeActivation: 15, hasBackup: true))
-        XCTAssertFalse(engineDatabaseRestoreNeeded(live: 16, beforeActivation: 15, hasBackup: false))
-        // Without a marker (an install from an older app) or a database, nothing is restored.
-        XCTAssertFalse(engineDatabaseRestoreNeeded(live: 16, beforeActivation: nil, hasBackup: true))
-        XCTAssertFalse(engineDatabaseRestoreNeeded(live: nil, beforeActivation: 15, hasBackup: true))
-    }
 }

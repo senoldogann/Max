@@ -8,6 +8,7 @@ import SwiftUI
 final class EngineInstallSession {
     private(set) var stage: EngineInstallStage = .idle
     private(set) var connectionGeneration = 0
+    private(set) var recoveryIsBlocked = false
 
     private let worker = EngineInstaller(
         home: FileManager.default.homeDirectoryForCurrentUser,
@@ -31,6 +32,7 @@ final class EngineInstallSession {
 
     private func launch(agent: AgentRegistration, retry: Bool) {
         guard currentTask == nil else { return }
+        recoveryIsBlocked = false
         currentTask = Task {
             defer { currentTask = nil }
             do {
@@ -43,6 +45,12 @@ final class EngineInstallSession {
             } catch EngineInstallFailure.rolledBack(let backup) {
                 receive(.restored(message(for: EngineInstallFailure.rolledBack(backup))))
             } catch {
+                switch error as? EngineInstallFailure {
+                case .recoveryBlocked, .recoveryFilesUnavailable:
+                    recoveryIsBlocked = true
+                default:
+                    break
+                }
                 receive(.failed(message(for: error)))
             }
         }
@@ -79,6 +87,10 @@ final class EngineInstallSession {
             String(localized: "Max could not read its database, so it kept the engine that was running. Open the logs before trying again.")
         case .rollbackFailed(let backup):
             withBackup(String(localized: "Max could not restart the engine safely. Open the logs before trying again."), backup)
+        case .recoveryBlocked(let reason, let backup, let engineStopped):
+            withBackup(recoveryMessage(reason, engineStopped: engineStopped), backup)
+        case .recoveryFilesUnavailable(let backup, let engineStopped):
+            withBackup(recoveryMessage(.backupMissing, engineStopped: engineStopped), backup)
         case nil:
             if (error as? CocoaError)?.code == .fileWriteOutOfSpace || (error as? POSIXError)?.code == .ENOSPC {
                 String(localized: "Free up some disk space, then try again.")
@@ -87,8 +99,37 @@ final class EngineInstallSession {
             }
         }
     }
+    var recoveryFolder: URL? {
+        let folder = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Max")
+        guard let info = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+              info.isDirectory == true, info.isSymbolicLink == false else { return nil }
+        return folder
+    }
+
+    private func recoveryMessage(_ reason: EngineRollbackError, engineStopped: Bool) -> String {
+        let reasonText = switch reason {
+        case .backupMissing:
+            String(localized: "Max could not find the database backup needed for recovery.")
+        case .backupUnusable, .databaseNotRestored, .restoreNotVerifiable:
+            String(localized: "Max could not verify the restored database. Your recovery files were kept.")
+        case .databaseOriginUnknown:
+            String(localized: "Max could not identify which database belongs to the previous engine.")
+        case .invalidMarker:
+            String(localized: "Max could not read its recovery record. Your recovery files were kept.")
+        default:
+            String(localized: "Max could not finish engine recovery. Check the engine logs before trying again.")
+        }
+        if engineStopped {
+            return reasonText + "\n" + String(localized: "Max stopped the engine to protect your data.")
+        }
+        return reasonText
+    }
+
     private func withBackup(_ message: String, _ backup: URL?) -> String {
-        guard let backup else { return message }
+        guard let backup,
+              let info = try? backup.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              info.isRegularFile == true, info.isSymbolicLink == false else { return message }
         return message + "\n" + String(localized: "Database backup: \(backup.path)")
     }
 
@@ -114,7 +155,15 @@ struct EngineInstallStatusView: View {
                 MaxTheme.verbatim(reason, style: .caption, color: .destructive)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    Button("Try again", action: retry)
+                    if session.recoveryIsBlocked {
+                        if let folder = session.recoveryFolder {
+                            Button("Open Recovery Folder") { openURL(folder) }
+                                .accessibilityIdentifier("engine-open-recovery-folder")
+                        }
+                        Button("Try again after repair", action: retry)
+                    } else {
+                        Button("Try again", action: retry)
+                    }
                     Button("Open engine logs") {
                         openURL(
                             FileManager.default.homeDirectoryForCurrentUser

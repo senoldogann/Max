@@ -1,12 +1,13 @@
 name: engine
 
-# Runs on every pull request so the "engine" check can be required on main: when
-# no engine inputs changed, the jobs are skipped, and skipped jobs pass. The
-# packaged defaults live under engine/src/maxd/defaults/, inside engine/.
+# GitHub runs only the macOS engine jobs. The Linux suite, ruff and basedpyright run on the
+# project's own Linux runner before every landing; the Linux job here runs only on a manual
+# dispatch. The packaged defaults live under engine/src/maxd/defaults/, inside engine/.
 # macOS jobs are the scarce runners. On a pull request they run only with the `mac-ci` label;
 # MaxKit tests and both app builds run on Xcode Cloud for every pull request that touches apps/,
 # the lead runs them locally before landing. A main push runs every job with no change filter: the
-# concurrency group cancels older main runs, so the newest one must cover every commit since the last.
+# running main run is never cancelled: a newer push waits behind it, replacing any older waiting run, so
+# the newest one must cover every commit since the last.
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
@@ -19,7 +20,7 @@ permissions:
 
 concurrency:
   group: engine-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
@@ -33,11 +34,11 @@ jobs:
       - id: diff
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
-        run: .github/scripts/changed.sh "$BASE" engine engine/ .github/workflows/engine.yml .github/scripts/
+        run: .github/scripts/changed.sh "$BASE" engine engine/ apps/shell-helper/ .github/workflows/engine.yml .github/scripts/
 
   engine:
     needs: changes
-    if: needs.changes.outputs.engine == 'true'
+    if: needs.changes.outputs.engine == 'true' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -75,10 +76,20 @@ jobs:
         with:
           python-version: "3.13"
       - run: uv sync --locked
+      # Build the real shell spawn helper and point the mac shell tests
+      # at it (review-424): without MAX_SHELL_HELPER_PATH they always
+      # skipped, so a helper that started its child with stdio closed
+      # shipped green. The smoke run fails the job on that shape alone.
+      - name: Build the shell spawn helper
+        run: |
+          cc -O2 -Wall -Wextra -Werror -o "$RUNNER_TEMP/MaxShellHelper" ../apps/shell-helper/max_shell_spawn.c
+          test "$("$RUNNER_TEMP/MaxShellHelper" -- /bin/echo hi)" = "hi"
       # Only the darwin-marked tests: the Linux job already runs the rest.
       # MAX_RUN_DESKTOP_LIVE stays unset, so the opt-in live capture tests skip;
       # the Accessibility test skips itself when the runner has no grant.
       - name: Run macOS engine tests without live capture
+        env:
+          MAX_SHELL_HELPER_PATH: ${{ runner.temp }}/MaxShellHelper
         run: uv run pytest -m "mac and not live" -rs
 
   wheel:
