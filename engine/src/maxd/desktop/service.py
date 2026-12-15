@@ -5,174 +5,47 @@ import asyncio
 import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from secrets import token_hex
-from typing import Protocol
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity, matches_identity
-from maxd.approvals.types import ApprovalTitleArgs
 from maxd.desktop.input import Step
+from maxd.desktop.types import (
+    ACTION_STOPPED,
+    APP_STEPS,
+    EXPAND_MAX_AGE_SECONDS,
+    EXPAND_STALE,
+    LOOK_MAX_CHARS,
+    WHOLE_APP_STEPS,
+    DesktopError,
+    Driver,
+    LookBase,
+    ResolvedApp,
+    Snapshot,
+    StepOutcome,
+    Target,
+    whole_app_identity,
+)
+
+# Re-exported for existing importers (split for the size limit, finding 12).
+from maxd.desktop.types import MAX_BUNDLE_IDS as MAX_BUNDLE_IDS
+from maxd.desktop.types import SELF_CONTROL_DENIED as SELF_CONTROL_DENIED
+from maxd.desktop.types import DesktopRefusal as DesktopRefusal
+from maxd.desktop.types import PreparedControl as PreparedControl
+from maxd.desktop.types import hard_denied as hard_denied
 from maxd.desktop.view import (
-    AxNode,
     DesktopView,
     Presentation,
     RefTable,
     ViewLimits,
-    ViewNode,
     build_view,
     expand_presentation,
     present,
 )
 from maxd.desktop.window_root import focused_window_key
-from maxd.step_refused import StepRefusal
 
-ACTION_STOPPED = "This run has ended. The action was not taken."
-
-
-class DesktopError(RuntimeError):
-    """A safe, user-facing desktop error."""
-
-
-class DesktopRefusal(DesktopError):
-    """A native hard deny at input time, carrying its typed refusal.
-
-    Self-control and protected-app input are refused whatever the
-    policy or an approval said; the subclass lets the tool handler
-    tell that refusal from an ordinary desktop failure, so the result
-    carries it and the registry wrapper records the ``step_refused``
-    event (task 387).
-    """
-
-    def __init__(self, message: str, refusal: StepRefusal) -> None:
-        super().__init__(message)
-        self.refusal = refusal
-
-
-def hard_denied(bundle_id: str = "") -> StepRefusal:
-    """The typed refusal a native desktop hard deny records."""
-    return StepRefusal(
-        "hard_denied",
-        ("desktop_control",),
-        "desktop_control_app",
-        ApprovalTitleArgs(app=bundle_id),
-    )
-
-
-#: Max's own bundle ids, named once: desktop_act against either is
-#: hard-denied at the gate and again, by bundle id and pid, right before
-#: native input, whatever the policy or an approval says
-#: (docs/permissions.md). Max merely being in front is not refused: the
-#: target comes forward for the input (task 208). The agent id is
-#: MaxAgent's, the launcher that starts maxd (apps/agent/).
-MAX_BUNDLE_IDS: tuple[str, str] = ("dev.senoldogan.max", "dev.senoldogan.max.agent")
-#: Only for a target that is Max itself, so "do not retry" stays true.
-SELF_CONTROL_DENIED = "Max cannot control itself. Do not retry this or an equivalent action."
-#: The most text one look returns, fence and its note included.
-LOOK_MAX_CHARS: int = 8500
-#: How old the snapshot behind a skeleton may be when a region of it is
-#: expanded. The expansion reads the snapshot already held, so past this the
-#: region it shows may no longer be what is on screen.
-EXPAND_MAX_AGE_SECONDS: float = 30.0
-#: Said when the held snapshot is too old to expand from.
-EXPAND_STALE = "Look at the app again before expanding a region of it."
 #: The note a truncated view carries inside the fence.
 _BOUNDED_NOTE: str = "\n(View limited; more elements may exist.)"
-#: Steps that name an app instead of a ref, and bring it to the front. Each
-#: runs on its own, never in a batch.
-APP_STEPS = frozenset({"focus", "open"})
-#: Steps that act on the looked-at app as a whole, with no ref: a menu
-#: path or a key combination. They need a look first, like a ref step.
-WHOLE_APP_STEPS = frozenset({"menu", "key_combo"})
-
-
-@dataclass(frozen=True, slots=True)
-class Snapshot:
-    app: str
-    pid: int
-    root: AxNode
-    truncated: bool
-
-
-@dataclass(frozen=True, slots=True)
-class ResolvedApp:
-    """The installed app an open selector resolved to: ID and shown name."""
-
-    bundle_id: str
-    name: str
-
-
-@dataclass(frozen=True, slots=True)
-class Target:
-    app: str
-    action: str
-    node: ViewNode | None
-    snapshot: Snapshot | None
-    epoch: int
-    #: The resolved app's name for an open step, so the approval card
-    #: shows the name beside the bundle ID (task 323 round 2).
-    name: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class _LookBase:
-    """The last fresh look: the diff base and the skeleton an expand reads.
-
-    A diff is only ever against the same run's look at the same window (the
-    app, its pid and the window element's key), so one run never reads a diff
-    against a view it never saw, and a new window in the same app is a first
-    look again. ``skeleton_presented`` keeps the fact that the model is
-    working from a skeleton of this window across expansions and diffs,
-    until a full view is shown. ``taken_at`` is when the snapshot was read,
-    on the injected monotonic clock: an expand older than
-    :data:`EXPAND_MAX_AGE_SECONDS` is refused.
-    """
-
-    run_id: str | None
-    app: str
-    pid: int
-    root_key: int
-    view: DesktopView
-    skeleton_presented: bool
-    taken_at: float
-
-
-@dataclass(frozen=True, slots=True)
-class PreparedControl:
-    identity: ActionIdentity
-    #: Sends the step; returns its path note (task 609), or ``None``.
-    act: Callable[[], str | None]
-
-
-@dataclass(frozen=True, slots=True)
-class StepOutcome:
-    """What one applied step did: the bundle a focus or open step brought
-    forward, and the path note an input step took (task 609)."""
-
-    focused: str | None = None
-    path_note: str | None = None
-
-
-def whole_app_identity(app: str, step: Step) -> ActionIdentity:
-    """What a menu or key_combo step is approved as: its app and item or keys."""
-    if step.action == "menu" and step.path is not None:
-        return ActionIdentity(app, "AXMenuItem", " > ".join(step.path), ())
-    return ActionIdentity(app, None, step.key, ())
-
-
-class Driver(Protocol):
-    def identify(self, app: str | None) -> str: ...
-    def window_key(self, app: str | None) -> int | None: ...
-    def resolve_open(self, app: str) -> ResolvedApp: ...
-    def read(self, app: str | None) -> Snapshot: ...
-    def prepare(
-        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
-    ) -> PreparedControl: ...
-    def prepare_app(
-        self, snapshot: Snapshot, step: Step, live: Callable[[], bool]
-    ) -> PreparedControl: ...
-    def focus(self, app: str) -> str: ...
-    def open(self, app: str, live: Callable[[], bool]) -> str: ...
-    def restore_focus(self) -> str | None: ...
 
 
 class DesktopService:
@@ -196,16 +69,31 @@ class DesktopService:
         # (the held snapshot is stale) but not this, so the next look's diff
         # can make the regions still present expandable again.
         self._regions_shown: set[str] = set()
-        self._base: _LookBase | None = None
+        self._base: LookBase | None = None
         self._epoch = 0
+        self._closed = False
 
     @property
     def epoch(self) -> int:
         return self._epoch
 
     async def close(self) -> None:
+        """Close the driver (its processes) and stop the worker, once.
+
+        The driver's own ``close`` runs on the desktop worker, where all
+        its methods run; a driver without one is simply dropped. A
+        second close is a no-op (task 609 review finding 10).
+        """
         async with self.actions:
-            await asyncio.to_thread(self._worker.shutdown)
+            if self._closed:
+                return
+            self._closed = True
+            try:
+                close = getattr(self._driver, "close", None)
+                if callable(close):
+                    await self._call(close)
+            finally:
+                await asyncio.to_thread(self._worker.shutdown)
 
     async def _call[T](self, call: Callable[[], T]) -> T:
         return await asyncio.get_running_loop().run_in_executor(self._worker, call)
@@ -307,7 +195,7 @@ class DesktopService:
             if same_window
             else set(presentation.expandable)
         )
-        self._base = _LookBase(
+        self._base = LookBase(
             run_id,
             snapshot.app,
             snapshot.pid,

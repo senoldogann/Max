@@ -1,7 +1,6 @@
 """Lazy PyObjC driver. All methods run on the desktop worker."""
 
 import os
-import re
 import sys
 import time
 from collections.abc import Callable
@@ -21,7 +20,7 @@ from maxd.desktop.apps import (
     same_bundle,
 )
 from maxd.desktop.ax import AX, Walk, app_element, attribute, set_timeout
-from maxd.desktop.background import AX_NOTE, InputPaths, StepInput, config_from_env
+from maxd.desktop.background import AX_NOTE, StepInput
 from maxd.desktop.focus import bring_forward_needed, plan_focus
 from maxd.desktop.front import FrontmostApp, RunningAppClass, WindowList
 from maxd.desktop.input import Step
@@ -31,22 +30,12 @@ from maxd.desktop.input_guard import (
     require_not_max,
     require_not_protected,
 )
-from maxd.desktop.launch import (
-    Apps,
-    Front,
-    LaunchServices,
-    WorkspaceClass,
-    activate,
-)
+from maxd.desktop.launch import Apps, Front, LaunchServices, WorkspaceClass, activate
 from maxd.desktop.menus import choose_menu_item, select_option
 from maxd.desktop.native_input import Events
 from maxd.desktop.opening import OPEN_STOPPED, checked_sleep, open_resolved
 from maxd.desktop.presence import IdleAPI, idle_seconds
-from maxd.desktop.protected import (
-    PROTECTED_INPUT_DENIED,
-    app_refused,
-    system_refused,
-)
+from maxd.desktop.protected import PROTECTED_INPUT_DENIED, app_refused
 from maxd.desktop.restoring import restore_owner_focus
 from maxd.desktop.screen import DisplayAPI, require_ready
 from maxd.desktop.service import (
@@ -61,10 +50,10 @@ from maxd.desktop.service import (
     hard_denied,
     whole_app_identity,
 )
+from maxd.desktop.types import bundle_of, config_readiness_error, input_paths_from_env, live_front
 from maxd.desktop.view import AxNode, label_of
 from maxd.desktop.windows import read_tree, settle
 
-_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{1,199}\Z")
 #: Focus/open settle waits: activation is asynchronous and may be declined.
 FOCUS_SETTLE_SECONDS = 1.0
 OPEN_SETTLE_SECONDS = 5.0
@@ -85,9 +74,25 @@ class MacDriver:
         # The owner's front app and the one activated, for batch restore.
         self._restore_to: tuple[AppInfo, str] | None = None
         self._woken: set[int] = set()  # apps asked to build their AX tree
-        self.paths = InputPaths(config_from_env(os.environ))
+        self._closed = False
+        self.paths, self._config_error = input_paths_from_env(os.environ)
+
+    def check_ready(self) -> None:
+        """The desktop readiness surface: raise when not ready (finding 14)."""
+        if error := config_readiness_error(self._config_error, self.paths.config):
+            raise DesktopError(error)
+
+    def close(self) -> None:
+        """Release the input paths (driver processes), once (finding 10)."""
+        if self._closed:
+            return
+        self._closed = True
+        close = getattr(self.paths, "close", None)
+        if callable(close):
+            close()
 
     def _interfaces(self) -> tuple[AX, Events, DisplayAPI, Apps, Front]:
+        self.check_ready()
         if self._native is None:
             if sys.platform != "darwin":
                 raise DesktopError("Desktop tools are available on the Mac.")
@@ -127,19 +132,9 @@ class MacDriver:
             raise DesktopError(_NOT_RUNNING)
         return found
 
-    def _bundle(self, app: AppInfo) -> str:
-        bundle = app.bundle_id
-        if bundle and system_refused(bundle):
-            raise DesktopRefusal(
-                "This Mac app is not available for desktop control.", hard_denied(bundle)
-            )
-        if not bundle or not _ID.fullmatch(bundle):
-            raise DesktopError("This Mac app is not available for desktop control.")
-        return bundle
-
     def identify(self, app: str | None) -> str:
         _, _, _, apps, frontmost = self._interfaces()
-        return self._bundle(self._find(apps, frontmost, app))
+        return bundle_of(self._find(apps, frontmost, app))
 
     def _resolve(self, apps: Apps, app: str) -> InstalledApp:
         """The one installed app ``app`` may open; refusals run on its real ID."""
@@ -163,7 +158,7 @@ class MacDriver:
         """The last walk's key for the app's focused (else main) window."""
         ax, _, _, workspace, frontmost = self._interfaces()
         running = self._find(workspace, frontmost, app)
-        self._bundle(running)
+        bundle_of(running)
         if running.pid != self._pid:
             return None
         root = app_element(ax, self._pid)
@@ -173,7 +168,7 @@ class MacDriver:
     def read(self, app: str | None) -> Snapshot:
         ax, _, _, apps, frontmost = self._interfaces()
         running = self._find(apps, frontmost, app)
-        pid, bundle = running.pid, self._bundle(running)
+        pid, bundle = running.pid, bundle_of(running)
         if app is not None and not same_bundle(bundle, app):
             raise DesktopError("This Mac app is no longer available. Look again.")
         root = app_element(ax, pid)
@@ -192,16 +187,9 @@ class MacDriver:
         if ax.AXUIElementSetAttributeValue(root, "AXManualAccessibility", True) == 0:
             settle(ax, pid)
 
-    def _live_front(self, frontmost: Front) -> AppInfo:
-        """The live front app; fails closed when none can be read."""
-        front = frontmost.frontmost_app()
-        if front is None:
-            raise DesktopError("There is no front Mac app.")
-        return front
-
     def _bring_forward(self, apps: Apps, frontmost: Front, owner: AppInfo, target: AppInfo) -> None:
         """Bring the target forward; the owner's app comes back after the batch."""
-        bundle = self._bundle(target)
+        bundle = bundle_of(target)
         # Keep the owner's first front app across the batch's steps.
         if self._restore_to is None:
             self._restore_to = (owner, bundle)
@@ -220,7 +208,7 @@ class MacDriver:
         sleep: Callable[[float], None],
     ) -> str:
         """Activate a focus/open app, remembering the owner's; its bundle."""
-        bundle = self._bundle(target)
+        bundle = bundle_of(target)
         if app_refused(bundle):
             raise DesktopRefusal(PROTECTED_INPUT_DENIED, hard_denied(bundle))
         require_not_max(front, target)
@@ -239,9 +227,9 @@ class MacDriver:
         if any(same_bundle(app, bundle) for bundle in MAX_BUNDLE_IDS):
             raise DesktopRefusal(SELF_CONTROL_DENIED, hard_denied(app))
         _, _, _, apps, frontmost = self._interfaces()
-        front = self._live_front(frontmost)
+        front = live_front(frontmost)
         running = self._find(apps, frontmost, app)
-        if not same_bundle(app, self._bundle(running)):
+        if not same_bundle(app, bundle_of(running)):
             raise DesktopError("Focus a running Mac app by its bundle ID.")
         return self._bring_in(apps, frontmost, front, running, FOCUS_SETTLE_SECONDS, time.sleep)
 
@@ -263,15 +251,24 @@ class MacDriver:
         )
 
     def restore_focus(self) -> str | None:
-        """Put the owner's app back in front; its bundle or None."""
-        remembered, self._restore_to = self._restore_to, None
-        if remembered is None:
-            return None
-        owner, activated = remembered
-        _, _, _, apps, frontmost = self._interfaces()
-        return restore_owner_focus(
-            apps, frontmost, owner, activated, FOCUS_SETTLE_SECONDS, self._home
-        )
+        """Put the owner's app back in front; its bundle or None.
+
+        Runs at every batch end, so it also stops the cua driver's serve
+        socket (finding 17): no same-user process may drive apps through
+        it between batches."""
+        try:
+            remembered, self._restore_to = self._restore_to, None
+            if remembered is None:
+                return None
+            owner, activated = remembered
+            _, _, _, apps, frontmost = self._interfaces()
+            return restore_owner_focus(
+                apps, frontmost, owner, activated, FOCUS_SETTLE_SECONDS, self._home
+            )
+        finally:
+            end_batch = getattr(self.paths, "end_batch", None)
+            if callable(end_batch):
+                end_batch()
 
     def _target_app(self, apps: Apps, frontmost: Front, snapshot: Snapshot) -> AppInfo:
         """The snapshot's app, still running under the same pid."""
@@ -297,9 +294,9 @@ class MacDriver:
     ) -> PreparedControl:
         ax, events, _, apps, frontmost = self._interfaces()
         # Max may not drive itself; the target may sit behind other windows.
-        front = self._live_front(frontmost)
+        front = live_front(frontmost)
         current = self._target_app(apps, frontmost, snapshot)
-        bundle = self._bundle(current)
+        bundle = bundle_of(current)
         require_not_max(front, current)
         if app_refused(bundle):
             raise DesktopRefusal(PROTECTED_INPUT_DENIED, hard_denied(bundle))
@@ -312,11 +309,11 @@ class MacDriver:
         identity = ActionIdentity(bundle, approved.role, label_of(approved), ())
 
         def bring_forward() -> AxNode:
-            owner = self._live_front(frontmost)
+            owner = live_front(frontmost)
             require_not_max(owner, current)
             self._bring_forward(apps, frontmost, owner, current)
             node = guard_control(ax, root, element, expected, live)
-            if self._live_front(frontmost).pid != snapshot.pid or (
+            if live_front(frontmost).pid != snapshot.pid or (
                 node.role,
                 label_of(node),
             ) != (approved.role, label_of(approved)):
@@ -326,7 +323,7 @@ class MacDriver:
 
         def perform() -> str:
             # Guards run right before input, before any path dispatch.
-            owner = self._live_front(frontmost)
+            owner = live_front(frontmost)
             require_not_max(owner, current)
             require_not_protected(ax, root, bundle, self._home, self._data_dir)
             if not live():
@@ -353,8 +350,8 @@ class MacDriver:
         """A menu or shortcut on the looked-at app, under the same input guards."""
         ax, events, _, apps, frontmost = self._interfaces()
         current = self._target_app(apps, frontmost, snapshot)
-        bundle = self._bundle(current)
-        require_not_max(self._live_front(frontmost), current)
+        bundle = bundle_of(current)
+        require_not_max(live_front(frontmost), current)
         if app_refused(bundle):
             raise DesktopRefusal(PROTECTED_INPUT_DENIED, hard_denied(bundle))
         root = app_element(ax, snapshot.pid)
@@ -367,16 +364,16 @@ class MacDriver:
                 raise DesktopError(ACTION_STOPPED)
 
         def bring_forward() -> None:
-            owner = self._live_front(frontmost)
+            owner = live_front(frontmost)
             require_not_max(owner, current)
             self._bring_forward(apps, frontmost, owner, current)
-            if self._live_front(frontmost).pid != snapshot.pid:
+            if live_front(frontmost).pid != snapshot.pid:
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
             ready()
             return None
 
         def perform() -> str:
-            owner = self._live_front(frontmost)
+            owner = live_front(frontmost)
             require_not_max(owner, current)
             ready()
             if step.action == "menu" and step.path is not None:

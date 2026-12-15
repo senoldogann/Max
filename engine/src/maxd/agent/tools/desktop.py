@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 from dataclasses import replace
 from typing import cast
 
@@ -23,6 +24,66 @@ from maxd.desktop.service import (
 )
 
 _LOG = logging.getLogger(__name__)
+
+#: A team, version or refusal code may reach the prompt only as one plain
+#: token; anything else in a path note is driver/signature text and the
+#: note sits before the untrusted fence (task 609 review finding 8).
+_SAFE_TOKEN = re.compile(r"[A-Za-z0-9._-]{1,32}\Z")
+_FIXED_DETAILS = (
+    "accessibility; owner keeps pointer and focus",
+    "background, owner keeps pointer and focus",
+    "owner returned before the step was sent",
+    "background driver off",
+    "cua-driver could not start",
+    "not installed",
+    "owner away",
+    "owner present",
+    "background",
+    "no cua-driver",
+)
+
+
+def _safe_token(value: str) -> str:
+    return value if _SAFE_TOKEN.fullmatch(value) else "unrecognized"
+
+
+def safe_path_note(note: str) -> str:
+    """A path note rebuilt from fixed text and sanitized tokens only:
+    team/version/code come from the driver binary and its signature, so
+    nothing of the raw note reaches the prompt verbatim."""
+    match = re.match(r"Path: (ax|cua|real|pid)\b", note)
+    if match is None:
+        return "Path: unrecognized"
+    found = sorted((note.index(p), -len(p), p) for p in _FIXED_DETAILS if p in note)
+    details: list[str] = []
+    for _, _, phrase in found:
+        details = [kept for kept in details if kept not in phrase]
+        if not any(phrase in kept for kept in details):
+            details.append(phrase)
+    if refused := re.search(r"cua-driver refused: ([^\s);,]+)", note):
+        details.append(f"cua-driver refused: {_safe_token(refused.group(1))}")
+    if "is not signed by Cua AI" in note:
+        details.append("cua-driver is not signed by Cua AI")
+    if team := re.search(r"(?:its team is|; team) ([^\s);,]+)", note):
+        details.append(f"team {_safe_token(team.group(1))}")
+    if version := re.search(r"cua-driver ([^\s);,]+) is installed", note):
+        details.append(f"cua-driver {_safe_token(version.group(1))} is installed")
+    if key := re.search(r"key '([^']*)' is not named by cua-driver", note):
+        details.append(f"key {_safe_token(key.group(1))} is not named by cua-driver")
+    explained = any(
+        marker in note
+        for marker in (
+            "background driver off",
+            "not installed",
+            "is not signed",
+            "team ",
+            "could not start",
+        )
+    )
+    if "no cua-driver:" in note and not explained and "no cua-driver" in details:
+        details[details.index("no cua-driver")] = "no cua-driver: unrecognized"
+    suffix = f" ({'; '.join(details)})" if details else ""
+    return f"Path: {match.group(1)}{suffix}"
 
 
 class _Look(BaseModel):
@@ -153,6 +214,19 @@ class DesktopTools:
             return self._restore_failed(focused, error)
         return focus_note(focused, restored)
 
+    async def _restore_after_cancel(self, applied: int, focused: str | None) -> None:
+        """Restore focus while this task is being cancelled (finding 17):
+        shielded, and awaited through further cancellations."""
+        if applied == 0:
+            return
+        restore = asyncio.ensure_future(self._restore_focus(applied, focused))
+        while not restore.done():
+            try:
+                await asyncio.shield(restore)
+            except asyncio.CancelledError:
+                if restore.done():
+                    break
+
     async def _apply(
         self,
         run: RunContext,
@@ -165,49 +239,52 @@ class DesktopTools:
         completed = 0
         focused: str | None = None
         path_notes: list[str] = []
+        restored = False
         async with self._desktop.actions:
             try:
-                for target, step, decision in zip(targets, steps, decisions, strict=True):
-                    applied += 1
-                    outcome = await self._desktop.apply_checked(target, step, decision.live)
-                    completed += 1
-                    if outcome.focused is not None:
-                        focused = outcome.focused
-                    # Distinct consecutive paths only: a batch on one path
-                    # says so once, a path change mid-batch says both.
-                    if outcome.path_note and (
-                        not path_notes or path_notes[-1] != outcome.path_note
-                    ):
-                        path_notes.append(outcome.path_note)
-            except Exception as error:
-                note = _join_notes(path_notes, await self._restore_focus(applied, focused))
-                failed = _failed(error, completed, note)
-                if failed.refusal is None:
-                    # Stopped mid-batch: a Block or the owner taking
-                    # control after the gate answered records its event
-                    # (task 387); a run that ended records none.
-                    for decision in decisions:
-                        if (refusal := decision.dispatch_refusal()) is not None:
-                            return replace(failed, refusal=refusal)
-                return failed
-            focus = await self._restore_focus(applied, focused)
-            try:
-                # An open step may name the app; its bundle is what was opened.
-                view = await self._desktop.look(focused or targets[-1].app, run.run_id)
-            except Exception as error:
-                return _failed(error, completed, _join_notes(path_notes, focus))
+                try:
+                    for target, step, decision in zip(targets, steps, decisions, strict=True):
+                        applied += 1
+                        outcome = await self._desktop.apply_checked(target, step, decision.live)
+                        completed += 1
+                        if outcome.focused is not None:
+                            focused = outcome.focused
+                        # Distinct consecutive paths only: a batch on one path
+                        # says so once, a path change mid-batch says both.
+                        if outcome.path_note:
+                            note = safe_path_note(outcome.path_note)
+                            if not path_notes or path_notes[-1] != note:
+                                path_notes.append(note)
+                except Exception as error:
+                    focus = await self._restore_focus(applied, focused)
+                    restored = True
+                    failed = _failed(error, completed, _join_notes(path_notes, focus))
+                    if failed.refusal is None:
+                        # Stopped mid-batch: a Block or the owner taking
+                        # control after the gate answered records its event
+                        # (task 387); a run that ended records none.
+                        for decision in decisions:
+                            if (refusal := decision.dispatch_refusal()) is not None:
+                                return replace(failed, refusal=refusal)
+                    return failed
+                focus = await self._restore_focus(applied, focused)
+                restored = True
+                try:
+                    # An open step may name the app; its bundle is what was opened.
+                    view = await self._desktop.look(focused or targets[-1].app, run.run_id)
+                except Exception as error:
+                    return _failed(error, completed, _join_notes(path_notes, focus))
+            except asyncio.CancelledError:
+                if not restored:
+                    await self._restore_after_cancel(applied, focused)
+                raise
         notes = [*path_notes, *([focus] if focus else [])]
         return ToolResult("\n".join([*notes, view]) if notes else view, False)
 
     async def _targets(self, run: RunContext, steps: list[Step]) -> list[Target]:
-        """Each step's target, app steps resolved to a real bundle ID.
-
-        An open selector (bundle ID or name) resolves to the installed
-        app it names and a focus selector to the running app's bundle,
-        so the gate and its refusals run on that ID, never on the raw
-        string Launch Services would resolve case-insensitively or by
-        name (task 323). Resolution launches nothing.
-        """
+        """Each step's target, app steps resolved to a real bundle ID, so
+        the gate runs on that ID, never the raw selector (task 323).
+        Resolution launches nothing."""
         targets: list[Target] = []
         async with self._desktop.actions:
             for step in steps:

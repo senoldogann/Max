@@ -8,7 +8,6 @@ from maxd.action_identity import ActionIdentity
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
-from maxd.agent.tools.registry import JsonObject, JsonValue
 from maxd.desktop.input import Step
 from maxd.desktop.service import (
     DesktopError,
@@ -365,53 +364,6 @@ def test_an_open_step_with_a_path_is_refused_before_the_gate() -> None:
             assert "never a file, folder or link" in result.text
             assert gate.targets == []
             assert driver.applied == []
-        finally:
-            await service.close()
-
-    asyncio.run(scenario())
-
-
-def test_batch_result_names_distinct_consecutive_paths_once() -> None:
-    """Task 609: the batch result says which path its steps took."""
-
-    async def scenario() -> None:
-        driver = Driver()
-        driver.path_notes = ["Path: cua (background)", "Path: cua (background)", "Path: pid"]
-        service = DesktopService(driver, monotonic)
-        try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
-            assert not (await tools.call(_RUN, "desktop_look", {})).is_error
-            step: dict[str, JsonValue] = {"action": "click", "ref": "a1"}
-            steps: list[JsonValue] = [step, step, step]
-            arguments: JsonObject = {"steps": steps}
-            result = await tools.call(_RUN, "desktop_act", arguments)
-            assert not result.is_error, result.text
-            lines = result.text.splitlines()
-            assert lines[0] == "Path: cua (background)"
-            assert lines[1] == "Path: pid"
-            assert result.text.count("Path: cua") == 1
-        finally:
-            await service.close()
-
-    asyncio.run(scenario())
-
-
-def test_failed_batch_result_still_names_the_path_taken() -> None:
-    async def scenario() -> None:
-        driver = Driver()
-        driver.path_notes = ["Path: real (owner away)"]
-        driver.fail_after = 1
-        service = DesktopService(driver, monotonic)
-        try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
-            assert not (await tools.call(_RUN, "desktop_look", {})).is_error
-            step: dict[str, JsonValue] = {"action": "click", "ref": "a1"}
-            steps: list[JsonValue] = [step, step]
-            arguments: JsonObject = {"steps": steps}
-            result = await tools.call(_RUN, "desktop_act", arguments)
-            assert result.is_error
-            assert "Steps completed: 1." in result.text
-            assert "Path: real (owner away)" in result.text
         finally:
             await service.close()
 

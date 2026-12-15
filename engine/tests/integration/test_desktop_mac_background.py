@@ -21,7 +21,7 @@ from test_desktop_mac import (
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.desktop import DesktopTools
-from maxd.agent.tools.registry import JsonObject, JsonValue
+from maxd.agent.tools.registry import JsonObject, JsonValue, ToolRegistry
 from maxd.desktop.cua import DEFAULT_PATH, CuaUnavailable, find_binary, refusal_of
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopService
@@ -41,6 +41,46 @@ def _cua_available() -> bool:
     except CuaUnavailable:
         return False
     return refusal_of(team, version) is None
+
+
+async def _finder_in_front(driver: MacDriver) -> None:
+    """Another app in front: TextEdit is now the background window."""
+    subprocess.run(["open", "-a", "Finder"], check=True, timeout=5)
+    end = monotonic() + 5
+    while monotonic() < end and driver.identify(None) != "com.apple.finder":
+        await asyncio.sleep(0.05)
+    if driver.identify(None) != "com.apple.finder":
+        pytest.skip("Finder did not come to the front for the background test.")
+
+
+def _background_steps(ref: str) -> list[JsonValue]:
+    steps: list[JsonValue] = [
+        {"action": "press", "ref": ref, "key": "end"},
+        {"action": "type", "ref": ref, "text": "max-bg-entered"},
+    ]
+    if _cua_available():
+        steps.append({"action": "click", "ref": ref})
+    return steps
+
+
+async def _act_in_background(tools: ToolRegistry, driver: MacDriver, ref: str) -> None:
+    arguments: JsonObject = {"steps": _background_steps(ref)}
+    result = await tools.call(
+        RunContext("fixture", "full_auto", None, "fixture-chat"), "desktop_act", arguments
+    )
+    assert not result.is_error, result.text
+    assert "Path:" in result.text, result.text
+    if _cua_available():
+        assert "Path: cua" in result.text, result.text
+    # The owner's front app never moved, and the text landed.
+    assert driver.identify(None) == "com.apple.finder"
+    view = await tools.call(
+        RunContext("fixture", "full_auto", None, "fixture-chat"),
+        "desktop_look",
+        {"app": TEXTEDIT_BUNDLE},
+    )
+    assert "max-bg-entered" in view.text, view.text
+    assert driver.identify(None) == "com.apple.finder"
 
 
 def test_background_textedit_type_and_click_steal_no_focus(tmp_path: Path) -> None:
@@ -64,38 +104,8 @@ def test_background_textedit_type_and_click_steal_no_focus(tmp_path: Path) -> No
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
             ref = await editor_ref(tools, marker)
-            # Another app in front: TextEdit is now the background window.
-            subprocess.run(["open", "-a", "Finder"], check=True, timeout=5)
-            end = monotonic() + 5
-            while monotonic() < end and driver.identify(None) != "com.apple.finder":
-                await asyncio.sleep(0.05)
-            if driver.identify(None) != "com.apple.finder":
-                pytest.skip("Finder did not come to the front for the background test.")
-            steps: list[JsonValue] = [
-                {"action": "press", "ref": ref, "key": "end"},
-                {"action": "type", "ref": ref, "text": "max-bg-entered"},
-            ]
-            if _cua_available():
-                steps.append({"action": "click", "ref": ref})
-            arguments: JsonObject = {"steps": steps}
-            result = await tools.call(
-                RunContext("fixture", "full_auto", None, "fixture-chat"),
-                "desktop_act",
-                arguments,
-            )
-            assert not result.is_error, result.text
-            assert "Path:" in result.text, result.text
-            if _cua_available():
-                assert "Path: cua" in result.text, result.text
-            # The owner's front app never moved, and the text landed.
-            assert driver.identify(None) == "com.apple.finder"
-            view = await tools.call(
-                RunContext("fixture", "full_auto", None, "fixture-chat"),
-                "desktop_look",
-                {"app": TEXTEDIT_BUNDLE},
-            )
-            assert "max-bg-entered" in view.text, view.text
-            assert driver.identify(None) == "com.apple.finder"
+            await _finder_in_front(driver)
+            await _act_in_background(tools, driver, ref)
         finally:
             await service.close()
 

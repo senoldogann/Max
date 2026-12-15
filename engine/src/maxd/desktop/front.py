@@ -6,10 +6,12 @@ is exactly maxd. CGWindowListCopyWindowInfo is live on the desktop worker
 thread, so the first on-screen layer-0 window's owner is the front app.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from math import isfinite
 from typing import Protocol, cast
 
 from maxd.desktop.apps import AppInfo
+from maxd.desktop.ax import AX, attribute, set_timeout
 
 
 class _Url(Protocol):
@@ -99,6 +101,64 @@ def window_of(
             return None
         return int(number), (x, y, width, height)
     return None
+
+
+def system_focus(ax: AX) -> tuple[int | None, object | None]:
+    """The system-wide key focus: ``(focused app pid, focused element)``.
+
+    Spotlight, SecurityAgent and LocalAuthentication panels take key
+    focus without becoming the first layer-0 window, so the front pid
+    alone cannot say where real key events would land (task 609 review
+    finding 3). Either part is ``None`` when unreadable; callers fail
+    closed on that.
+    """
+    system = ax.AXUIElementCreateSystemWide()
+    set_timeout(ax, system)
+    app = attribute(ax, system, "AXFocusedApplication")
+    element = attribute(ax, system, "AXFocusedUIElement")
+    if app is None:
+        return None, element
+    get_pid = getattr(ax, "AXUIElementGetPid", None)
+    if not callable(get_pid):
+        return None, element
+    status, pid = cast(Callable[[object], tuple[int, int]], get_pid)(app)
+    if status != 0 or isinstance(pid, bool) or pid <= 0:
+        return None, element
+    return int(pid), element
+
+
+def _ax_pair(ax: AX, raw: object, kind: int) -> tuple[float, float] | None:
+    if raw is None or ax.AXValueGetType(raw) != kind:
+        return None
+    valid, pair = ax.AXValueGetValue(raw, kind, None)
+    if valid and pair is not None and len(pair) == 2 and all(isfinite(v) for v in pair):
+        return float(pair[0]), float(pair[1])
+    return None
+
+
+def control_window_frame(ax: AX, element: object) -> tuple[float, float, float, float] | None:
+    """The frame of the control's own ``AXWindow``, or ``None``.
+
+    The window server's first layer-0 window of an app need not be the
+    window the control sits in; a background step addressed to it would
+    land in the wrong window (task 609 review finding 7).
+    """
+    window = attribute(ax, element, "AXWindow")
+    if window is None:
+        return None
+    point = _ax_pair(ax, attribute(ax, window, "AXPosition"), ax.kAXValueCGPointType)
+    size = _ax_pair(ax, attribute(ax, window, "AXSize"), ax.kAXValueCGSizeType)
+    if point is None or size is None or size[0] <= 0 or size[1] <= 0:
+        return None
+    return point[0], point[1], size[0], size[1]
+
+
+def same_frame(
+    first: tuple[float, float, float, float], second: tuple[float, float, float, float]
+) -> bool:
+    """Whether two window frames name the same window (a point of slack
+    for the window server and AX rounding the same bounds)."""
+    return all(abs(a - b) <= 1.0 for a, b in zip(first, second, strict=True))
 
 
 class FrontmostApp:

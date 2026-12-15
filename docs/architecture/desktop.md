@@ -60,10 +60,12 @@
   (task 609): through cua-driver in the background when the pinned, Cua AI-signed driver is installed
   (`MAX_DESKTOP_BACKGROUND_DRIVER=off` disables it, `MAX_DESKTOP_CUA_DRIVER_PATH` moves it), taking neither the
   owner's pointer nor focus and never bringing the target forward; on the owner's real pointer and keyboard only
-  while the owner is away (no HID input for `MAX_DESKTOP_AWAY_AFTER_SECONDS`, default 600, our own input attributed
-  to us), with the target brought forward, the pointer put back, and the owner's app restored after the batch;
-  otherwise pid-targeted events, so the app may stay behind the owner's front app. Presence is checked before each
-  step, so an owner who returns mid-batch gets their pointer back at the next step boundary. Max never installs
+  while the owner is away (no HID input for `MAX_DESKTOP_AWAY_AFTER_SECONDS`, default 600; input during one of
+  our own steps, or within 50 ms after it, may have been the owner's, so it counts as the owner being present
+  from that step's end), with the target brought forward, the pointer put back, and the owner's app restored
+  after the batch; otherwise pid-targeted events, so the app may stay behind the owner's front app. Presence
+  is checked before each step, so an owner who returns mid-batch gets their pointer back at the next step
+  boundary, and a batch takes the real pointer for at most one step before presence must be earned again. Max never installs
   cua-driver; when it is missing or the wrong version the result names the one install command
   (`curl -fsSL https://cua.ai/driver/install.sh | CUA_DRIVER_RS_VERSION=0.28.2 bash -s -- --no-connect --no-test`),
   and a driver that refuses a step before sending anything falls back by presence, saying so. A separate focus step

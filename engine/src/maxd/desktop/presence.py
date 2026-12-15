@@ -6,18 +6,25 @@ answers nothing counts as the owner being present.
 
 Our own HID events reset the idle clock just like the owner's, so input
 inside a span we noted as ours is attributed to us, not to the owner
-(:func:`owner_input_at`). The price: owner input during our own step is
-masked until their next input after the span, which the step boundary
-check then sees and lets go of the real pointer.
+(:func:`owner_input_at`). Spans never merge and only a short tail after a
+span counts as ours, so owner input between steps is the owner's. Input
+inside a span could still be the owner's, indistinguishable from ours, so
+it advances the owner's known time to at least the span's end: after a
+real-pointer step the owner counts as present until the away threshold
+passes from the span's end with no further input.
 """
 
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Protocol
 
 #: Seconds without owner input before the owner counts as away, by default.
 DEFAULT_AWAY_AFTER_SECONDS = 600
+
+#: Seconds after our span ends in which input still counts as ours, for
+#: clock granularity between posting an event and noting the span's end.
+OWN_INPUT_TAIL_SECONDS = 0.05
 
 
 def is_away(owner_at: float | None, now: float, away_after_s: float) -> bool:
@@ -31,21 +38,25 @@ def is_away(owner_at: float | None, now: float, away_after_s: float) -> bool:
 
 def owner_input_at(
     last_input_at: float | None,
-    own_span: tuple[float, float] | None,
+    own_spans: Iterable[tuple[float, float]],
     known: float | None,
-    slack_s: float = 1.0,
+    tail_s: float = OWN_INPUT_TAIL_SECONDS,
 ) -> float | None:
     """The owner's last input time, given the HID clock's last input.
 
     ``last_input_at`` is when the HID system last saw input from anyone.
-    Input inside our own noted span (with ``slack_s`` of clock slack on
-    either side) is ours, so the previously known owner time stands.
-    Anything else is the owner's, and never moves the known time back.
+    Input within a noted span of ours, or ``tail_s`` after it ends, is
+    attributed to us; it may still have been the owner's, so the known
+    owner time advances to at least that span's end. Anything else is the
+    owner's, and never moves the known time back.
     """
     if last_input_at is None:
         return known
-    if own_span is not None and own_span[0] - slack_s <= last_input_at <= own_span[1] + slack_s:
-        return known
+    ends = [ended for began, ended in own_spans
+            if began <= last_input_at <= ended + tail_s]  # fmt: skip
+    if ends:  # overlapping spans: the latest containing end decides
+        latest = max(ends)
+        return latest if known is None else max(known, latest)
     return last_input_at if known is None else max(known, last_input_at)
 
 
@@ -84,7 +95,7 @@ class OwnerPresence:
         self._clock = clock
         self._away_after_s = away_after_s
         self._known: float | None = None
-        self._own_span: tuple[float, float] | None = None
+        self._own_spans: list[tuple[float, float]] = []
 
     def away(self) -> bool:
         """Whether the owner is away now; an unreadable clock says present."""
@@ -95,16 +106,17 @@ class OwnerPresence:
         if idle is None or not math.isfinite(idle) or idle < 0:
             return False
         now = self._clock()
-        self._known = owner_input_at(now - idle, self._own_span, self._known)
+        self._known = owner_input_at(now - idle, self._own_spans, self._known)
+        if self._known is not None:
+            # A span ending at or before the known time can no longer
+            # change it, so the noted spans stay bounded.
+            self._own_spans = [span for span in self._own_spans if span[1] > self._known]
         return is_away(self._known, now, self._away_after_s)
 
     def note_own_input(self, began: float, ended: float) -> None:
         """Remember a span of our own HID input, so it is not the owner's.
 
-        A span starting within a second of the last one merges into it, so
-        a batch's steps attribute as one stretch of our input.
+        Spans are kept separate, never merged: owner input between two
+        steps falls outside both and counts as the owner's.
         """
-        if self._own_span is not None and began <= self._own_span[1] + 1.0:
-            self._own_span = (self._own_span[0], max(self._own_span[1], ended))
-        else:
-            self._own_span = (began, ended)
+        self._own_spans.append((began, ended))
