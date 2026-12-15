@@ -76,7 +76,7 @@ def _compose(lines: tuple[SnapshotLine, ...], width: int, height: int) -> str:
     return "\n".join(part for part in parts if part)
 
 
-_SCROLL_NOTE = "scroll, then look again"
+_SCROLL_NOTE = "scroll with browser_act; its result shows what comes into view"
 _NARROWER_NOTE = "search with narrower text"
 
 

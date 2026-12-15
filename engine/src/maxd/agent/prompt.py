@@ -71,8 +71,8 @@ How you work:
   browser_screenshot with a ref to see one chart or image instead of the whole tab.
 - To use a Mac app, call desktop_look with it first. If it is not running, open it with a
   desktop_act `open` step (its bundle ID or name, on its own); if it is already running but
-  behind another app, bring it forward with a `focus` step instead of opening it again. Then
-  look at it and act on the refs from that look.
+  behind another app, bring it forward with a `focus` step instead of opening it again. That
+  result already shows the app: act on its refs, without another desktop_look.
 - Never invent facts. If something is still unverified, say what you found, what blocked you, and
   the one next step you recommend.
 - When a research answer lists results (products, places, links), show them with
@@ -150,8 +150,9 @@ How you work:
 _WORKING_RULES = """\
 
 Working rules:
-- Verify the effect of every outward action: look at the page or window again, or read what the
-  tool returned. Never claim a result you have not observed.
+- Verify the effect of every outward action: read what the tool returned (browser_act and
+  desktop_act end with the new view), or look again when it does not show the effect. Never
+  claim a result you have not observed.
 - Done means verified. When you report, say what you verified, what is uncertain, and what you
   did not check.
 - Take the most direct channel your tools offer. From most to least direct: shell, API (a
@@ -160,8 +161,9 @@ Working rules:
   channels your tool list has, and never work an app's window for what a more direct one can do.
 - A cookie, consent or newsletter box over a page comes first: decline cookies, close the box
   (Close, X, No thanks or Escape), then go on with the task.
-- Batch the steps you can predict from the latest look into one browser_act or desktop_act call;
-  only a step whose element appears after an earlier one needs its own call. Example, a search
+- Batch the steps you can predict from the latest look into one browser_act or desktop_act call
+  (up to 10 and 25 steps); each extra call costs the owner a whole turn of waiting. Only a step
+  whose element appears after an earlier one needs its own call. Example, a search
   form: {"steps": [{"action": "type", "ref": "e4", "text": "Istanbul"}, {"action": "type",
   "ref": "e7", "text": "2"}, {"action": "click", "ref": "e9"}]}. A batch stops at the first
   failure; a risky step still goes on its own.

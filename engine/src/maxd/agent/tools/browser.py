@@ -131,9 +131,9 @@ class BrowserTools:
                     browser_spec(
                         "browser_look",
                         f"Read the current page in the run's tab ({VIEW_BUDGET_CHARS:,} "
-                        "characters; '# truncated' means scroll with browser_act, then look "
-                        "again). Use browser_find to search the whole page for text, a control, "
-                        "or a link.",
+                        "characters; '# truncated' means scroll with browser_act, whose result "
+                        "shows the newly visible part). Use browser_find to search the whole "
+                        "page for text, a control, or a link.",
                         _NoArguments,
                     ),
                     self.look,
@@ -152,9 +152,12 @@ class BrowserTools:
                     browser_spec(
                         "browser_act",
                         "Batch up to ten steps using refs from the latest view or "
-                        "browser_find. Use the site's own menus, search, filters and sort. "
-                        "Call browser tools one at a time and read each result first. Send any "
-                        "risky step on its own. Prefer a ref; use click_at (x, y) or drag_at "
+                        "browser_find: put every step those refs already allow (type, type, "
+                        "click) in one call, not one call per step. The result ends with the "
+                        "new view. Use the site's own menus, search, filters and sort. Make "
+                        "one browser call at a time, never in parallel, and read its result "
+                        "before the next. Send any risky step on its own. Prefer a ref; use "
+                        "click_at (x, y) or drag_at "
                         "(x, y, to_x, to_y), in CSS pixels of the viewport as in a snapshot "
                         "[box=...], only for a widget with no usable element ref, a slider, or "
                         "a canvas.",
