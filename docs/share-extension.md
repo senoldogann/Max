@@ -46,3 +46,8 @@ builds, and the sheet says the share could not be kept.
    localized reason, Try again only where the refusal is
    retryable, and a Dismiss that drops the share.
 8. Simulator check sharing a Safari link; Mac share sheet check.
+9. Task 673: unpairing and the owner erase clear the inbox in
+   both apps (the extension's shared container included), so
+   one pairing's shares never reach the next; a blocked share
+   (corrupt or mismatched drain state) joins the "Could not
+   share" card with Dismiss only.

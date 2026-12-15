@@ -86,17 +86,21 @@ struct IOSAppRoot: View {
         connection = .connected(client, token)
     }
 
-    /// This iPhone unpaired itself: no more pushes through the revoked
+    /// This iPhone unpaired itself — directly, or through the owner
+    /// erase, which unpairs it: no more pushes through the revoked
     /// token, the old Mac's chat is deleted from this device, and the
     /// pairing screen comes back. The root view has already stopped its
-    /// chat, so no late write brings the files back.
+    /// chat, so no late write brings the files back. The share inbox
+    /// clears too (task 673), so the next pairing never sees or sends
+    /// this one's shares; a drain trigger after re-pairing waits for
+    /// the clear.
     private func unpaired() {
         pendingPairing = nil
         push.stop()
         forgetChatHistory()
         sessions = .none
         reportCenter.connectionLost()
-        shareDrain.unbind()
+        Task { await shareDrain.clearInbox() }
         connection = .unpaired
     }
 

@@ -14,9 +14,13 @@ extension MacRootView {
         eraseGeneration += 1
         let erased = connection.session
         connection = .starting
-        shareDrain.unbind()
         dropSessions()
         chatSearchText = ""
+        // The share inbox clears with the erase (task 673), before
+        // the reconnect binds a drain that could send its shares
+        // into the erased engine. Settings started the same clear;
+        // this waits for it rather than clearing twice.
+        await shareDrain.clearInbox()
         await erased?.forgetAfterOwnerErase()
         if isConnecting { reconnectWhenIdle = true } else { await connect() }
     }

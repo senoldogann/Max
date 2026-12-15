@@ -18,6 +18,16 @@ func refusedSharesHidden(count: Int) -> Int {
     max(0, count - refusedSharesShown)
 }
 
+/// Why a share is blocked, in the owner's words: its saved
+/// drain state is corrupt or mismatched (task 673), so Max
+/// cannot send it without risking a duplicate.
+func shareBlockedReason() -> LocalizedStringResource {
+    LocalizedStringResource(
+        "Max could not read this share's saved state.",
+        table: shareTable, bundle: .module
+    )
+}
+
 /// Why a share was refused, in the owner's words: the stored
 /// code localized, never the engine's English sentence. A code
 /// this build does not know shows the generic line.
@@ -52,12 +62,12 @@ func shareRefusalReason(_ code: ShareRefusalCode) -> LocalizedStringResource {
 }
 
 /// The "Could not share" row at the top of each app's root
-/// (task 444): one card listing the shares maxd refused for
-/// good, oldest first, each with what it was, why it was
-/// refused, Try again where the refusal can pass, and a
-/// Dismiss that drops the share. One row in both apps, read
-/// from the one coordinator, so a dismissal in one Mac window
-/// clears it in the others.
+/// (tasks 444, 673): one card listing the shares that cannot
+/// send — refused by maxd, or blocked on corrupt saved state —
+/// oldest first, each with what it was and why, Try again only
+/// where a refusal can pass, and a Dismiss that drops the
+/// share. One row in both apps, read from the one coordinator,
+/// so a dismissal in one Mac window clears it in the others.
 public struct RefusedShareRow: View {
     let coordinator: ShareDrainCoordinator
     /// Shares whose retry is in flight, so a second tap cannot
@@ -69,14 +79,14 @@ public struct RefusedShareRow: View {
     }
 
     public var body: some View {
-        if !coordinator.refused.isEmpty {
+        if !coordinator.problems.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 header
-                ForEach(coordinator.refused.prefix(refusedSharesShown)) { share in
+                ForEach(coordinator.problems.prefix(refusedSharesShown)) { share in
                     Divider()
                     item(share)
                 }
-                let hidden = refusedSharesHidden(count: coordinator.refused.count)
+                let hidden = refusedSharesHidden(count: coordinator.problems.count)
                 if hidden > 0 {
                     MaxTheme.text(
                         LocalizedStringResource(
@@ -99,7 +109,7 @@ public struct RefusedShareRow: View {
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
             .padding(.top, MaxTheme.Spacing.chromeTopPadding)
             .accessibilityIdentifier("share-refused")
-            .onAppear { coordinator.refreshRefused() }
+            .onAppear { coordinator.refreshProblems() }
         }
     }
 
@@ -116,7 +126,7 @@ public struct RefusedShareRow: View {
         }
     }
 
-    private func item(_ share: RefusedShare) -> some View {
+    private func item(_ share: ShareProblem) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             // The summary is the owner's own file name, link or
             // words: verbatim, never a link or Markdown.
@@ -124,11 +134,14 @@ public struct RefusedShareRow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             MaxTheme.text(
-                shareRefusalReason(share.refusal.code),
+                share.refusal.map { shareRefusalReason($0.code) }
+                    ?? shareBlockedReason(),
                 style: .caption, color: .textSecondary
             )
             HStack(spacing: 12) {
-                if share.refusal.retryable {
+                // A blocked share has no Try again: replaying it
+                // could duplicate a share maxd already holds.
+                if share.refusal?.retryable == true {
                     retryButton(share)
                 }
                 dismissButton(share)
@@ -141,7 +154,7 @@ public struct RefusedShareRow: View {
     /// Try again, only where the refusal can pass and a client
     /// is bound to send it; offline it waits, dimmed, instead
     /// of vanishing and promising nothing.
-    private func retryButton(_ share: RefusedShare) -> some View {
+    private func retryButton(_ share: ShareProblem) -> some View {
         Button {
             retrying.insert(share.id)
             Task {
@@ -173,7 +186,7 @@ public struct RefusedShareRow: View {
 
     /// Dismiss drops the share and its files for good, so it
     /// is a readable word, not an icon.
-    private func dismissButton(_ share: RefusedShare) -> some View {
+    private func dismissButton(_ share: ShareProblem) -> some View {
         Button {
             Task { await coordinator.dismiss(share.id) }
         } label: {

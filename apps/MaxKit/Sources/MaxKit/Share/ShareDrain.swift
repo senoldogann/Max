@@ -1,5 +1,6 @@
 import Foundation
 import MaxKitShare
+import Synchronization
 
 /// The engine calls the drain makes; tests pass fakes (task 444).
 public struct ShareDrainCalls: Sendable {
@@ -45,6 +46,17 @@ public actor ShareDrain {
     private var flight: Task<ShareDrainReport, Never>?
     /// Created chats not yet in saved state, by payload id.
     private var createdChats: [UUID: String] = [:]
+    /// Set when unpairing or the owner erase clears the inbox:
+    /// this drain then stops before its next upload or send, so
+    /// a share never lands in the next pairing or the erased
+    /// engine. Nonisolated, so the clear sets it at once.
+    private let cancelled = Mutex(false)
+
+    nonisolated func cancel() {
+        cancelled.withLock { $0 = true }
+    }
+
+    private var isCancelled: Bool { cancelled.withLock { $0 } }
 
     public init(inbox: ShareInbox, calls: ShareDrainCalls,
                 currentConversationID: @escaping @Sendable () async -> String?) {
@@ -68,6 +80,10 @@ public actor ShareDrain {
         defer { flight = nil }  // waiters never see a finished flight
         var report = ShareDrainReport()
         for payload in inbox.pending() {
+            if isCancelled {
+                report.deferred = true
+                return report
+            }
             switch await send(payload) {
             case .sent: report.sent.append(payload.id)
             case .refused: report.refused.append(payload.id)
@@ -127,6 +143,7 @@ public actor ShareDrain {
             // Undecodable or unwritable state: sending could duplicate.
             return .blocked
         }
+        guard !isCancelled else { return .deferred }
         for (file, id) in zip(payload.files, state.attachmentIDs) {
             guard let kept = try? inbox.data(for: file, in: payload)
             else { return .blocked }
@@ -154,6 +171,7 @@ public actor ShareDrain {
                 return refuse(error, phase: .upload, state: state, payload: payload)
             }
         }
+        guard !isCancelled else { return .deferred }
         do {
             try await calls.send(state.conversationID, payload.messageText,
                                  state.messageID, state.attachmentIDs)

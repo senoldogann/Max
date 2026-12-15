@@ -175,7 +175,7 @@ struct MaxMacApp: App {
             MacSettingsView(
                 onboarding: onboardingSession, agent: agentRegistration, loginItem: loginItem,
                 engineInstall: engineInstall, reportCenter: reportCenter, quickAsk: quickAsk,
-                ownerErase: ownerErase
+                ownerErase: ownerErase, shareDrain: shareDrain
             )
             .appearanceSettings(appearance)
             .macAppearance(appearance.settings.mode)
