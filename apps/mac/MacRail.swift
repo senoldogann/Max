@@ -43,8 +43,8 @@ struct MacRail: View {
     /// Stops every run in flight, after the root's confirmation; nil while
     /// maxd is unreachable, which disables the menu item.
     let onStopEverything: (() -> Void)?
-
-    @Environment(\.openSettings) private var openSettings
+    /// Opens the settings card over the window (`⌘,` is the app menu's).
+    let onSettings: () -> Void
 
     var body: some View {
         VStack(spacing: 4) {
@@ -79,16 +79,14 @@ struct MacRail: View {
                 .padding(.vertical, 8)
             railButton(
                 icon: .squarePlus, title: String(localized: "New chat"), identifier: "rail-new-chat",
-                isSelected: false, shortcut: "n", action: onNewChat
+                isSelected: false, shortcut: nil, action: onNewChat
             )
             .disabled(!canStartNewChat)
             Spacer(minLength: 0)
             railButton(
                 icon: .settings, title: String(localized: "Settings"), identifier: "rail-settings",
-                isSelected: false, shortcut: nil
-            ) {
-                openSettings()
-            }
+                isSelected: false, shortcut: nil, action: onSettings
+            )
             menuButton
         }
         .padding(.top, 40)

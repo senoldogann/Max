@@ -537,6 +537,22 @@
         }
       }
     },
+    "Close settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close settings"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayarları kapat"
+          }
+        }
+      }
+    },
     "Closes the welcome window until Max opens again" : {
       "localizations" : {
         "en" : {
@@ -3193,6 +3209,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ruh ve Hafıza"
+          }
+        }
+      }
+    },
+    "Soul, memory and avatar background" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soul, memory and avatar background"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruh, hafıza ve avatar arka planı"
           }
         }
       }

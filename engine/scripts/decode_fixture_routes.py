@@ -14,6 +14,8 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+from decode_fixture_attachments import capture_attachments
+from decode_fixture_card_picture import capture_card_picture
 from decode_fixture_synth import Entry
 from decode_fixture_table import ROUTES, Route
 from upgrade_client import ApiError, Client, http_json, http_status_json
@@ -212,7 +214,7 @@ def _pair_throwaway(client: Client, capture: Capture, name: str) -> int:
     return integer(exchanged, "device_id")
 
 
-def capture_scripted(client: Client, capture: Capture) -> None:
+def capture_scripted(client: Client, capture: Capture, data_dir: Path) -> None:
     """Every route except the schedule routes, on the seeded engine."""
     call = capture.call
     call(client, "health", "/v1/health", None, {})
@@ -227,6 +229,8 @@ def capture_scripted(client: Client, capture: Capture) -> None:
     _capture_conversation_change(client, capture, conversation_id)
     call(client, "messages", f"/v1/conversations/{conversation_id}/messages", None, {})
     _capture_attachment(client, capture, conversation_id)
+    capture_attachments(client, capture, conversation_id)
+    capture_card_picture(client, capture, data_dir)
     _capture_chat(client, capture)
     _capture_approvals(client, capture)
     _capture_goals_ideas(client, capture)
