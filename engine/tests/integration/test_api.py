@@ -98,6 +98,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "run_resume",
                 "activity_run_steps",
                 "run_artifacts",
+                "library",
             ],
             # The limits the attachments feature enforces, from one place.
             "attachment_limits": attachment_limits().model_dump(),
