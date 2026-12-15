@@ -258,8 +258,10 @@ def test_cut_prompt_copy_handshake_for_outside_key(tmp_path: Path) -> None:
         + ("- Lives in Helsinki. _said · 2026-12-01 · home-city_\n")
     )
     files, _, registry = _setup(tmp_path, memory)
+    # filler-300 sits in the cut middle (head ends near 224, tail starts
+    # near 327); filler-200 is inside the head and needs no handshake.
     ops: list[JsonObject] = [
-        {"kind": "update", "key": "filler-200", "text": "Filler changed.", "source": "said"}
+        {"kind": "update", "key": "filler-300", "text": "Filler changed.", "source": "said"}
     ]
     first = _edit(registry, ops)
     assert first.is_error and "full current text" in first.text
