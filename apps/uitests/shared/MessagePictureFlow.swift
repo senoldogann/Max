@@ -13,7 +13,8 @@ import XCTest
 /// `generate_image` (tools execute inside the real provider), and
 /// the bubble draws both through the one shared view. Guarded by
 /// `MAX_E2E_PICTURES=1`, because seeding consumes a scripted turn;
-/// `run-ui-tests.sh` arranges that phase on a fresh maxd.
+/// `run-ui-tests.sh` arranges that phase on a fresh maxd. Checks throw
+/// through `check(_:_:)`, so the flow ends at its first failure (task 476).
 enum MessagePictureFlow {
 
     @MainActor
@@ -29,26 +30,26 @@ enum MessagePictureFlow {
 
         let app = E2EHarness.launch(dataDirectory: dataDirectory)
         let composer = E2EHarness.composer(in: app)
-        XCTAssertTrue(composer.waitForExistence(timeout: 20), "composer did not appear")
+        try check(composer.waitForExistence(timeout: 20), "composer did not appear")
 
         let picture = E2EHarness.element(E2EHarness.ID.messagePicture, in: app)
-        XCTAssertTrue(
+        try check(
             picture.waitForExistence(timeout: 20),
             "the bubble picture did not load; saw \(app.debugDescription)"
         )
         E2EHarness.activate(picture)
 
         let viewer = E2EHarness.element(E2EHarness.ID.pictureViewer, in: app)
-        XCTAssertTrue(viewer.waitForExistence(timeout: 10), "the large picture did not open")
+        try check(viewer.waitForExistence(timeout: 10), "the large picture did not open")
 
         let close = E2EHarness.element(E2EHarness.ID.pictureClose, in: app)
-        XCTAssertTrue(close.waitForExistence(timeout: 5), "the viewer's close circle is missing")
+        try check(close.waitForExistence(timeout: 5), "the viewer's close circle is missing")
         E2EHarness.activate(close)
 
         let gone = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == false"), object: viewer
         )
-        XCTAssertEqual(
+        try checkEqual(
             XCTWaiter.wait(for: [gone], timeout: 10), .completed,
             "the large picture did not close"
         )

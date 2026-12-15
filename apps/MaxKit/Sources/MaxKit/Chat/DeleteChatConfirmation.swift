@@ -12,22 +12,22 @@ extension View {
         onDelete: @escaping (String) -> Void
     ) -> some View {
         alert(
-            Text(localized("Delete this chat?")),
+            Text(localized("Delete this chat?", table: "Chat")),
             isPresented: Binding(
                 get: { chat.wrappedValue != nil },
                 set: { isPresented in if !isPresented { chat.wrappedValue = nil } }
             ),
             presenting: chat.wrappedValue
         ) { presented in
-            Button(role: .cancel) {} label: { Text("Cancel", bundle: .module) }
+            Button(role: .cancel) {} label: { Text("Cancel", tableName: "Shared", bundle: .module) }
             Button(role: .destructive) {
                 chat.wrappedValue = nil
                 onDelete(presented.id)
             } label: {
-                Text("Delete", bundle: .module)
+                Text("Delete", tableName: "Shared", bundle: .module)
             }
         } message: { presented in
-            Text(localized("“\(presented.title)” will be deleted."))
+            Text(localized("“\(presented.title)” will be deleted.", table: "Shared"))
         }
     }
 }

@@ -15,6 +15,7 @@ from typing import cast
 import httpx
 from fastapi import FastAPI
 
+from maxd.agent.local_time import system_locale
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.browser_actions import ReplayRunner
@@ -36,6 +37,7 @@ from maxd.browser.schedule_replay import ScheduleRecordings
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.data_dir_lock import DataDirLock
 from maxd.desktop.mac import MacDriver
+from maxd.desktop.pointer import PointerOverlay
 from maxd.desktop.service import DesktopService
 from maxd.diagnostics.current import set_sink, utc_now
 from maxd.diagnostics.sink import DiagnosticsSink
@@ -139,7 +141,11 @@ async def _run_opencode_go(settings: Settings, config: OpenCodeGoConfig) -> None
 async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
     claude = _claude_executable()
     browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
-    desktop = DesktopService(MacDriver(settings.data_dir), monotonic)
+    # Max's own pointer while it acts (task 607): maxd starts the
+    # helper as its child, so MaxAgent launches nothing new. Off a Mac
+    # there is no desktop to draw on and steps simply show nothing.
+    pointer = PointerOverlay(enabled=sys.platform == "darwin", locale=system_locale)
+    desktop = DesktopService(MacDriver(settings.data_dir), monotonic, pointer)
     broker = ApprovalBroker(ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS)
     # The vault seam is unavailable until tasks 309/310 wire the signed
     # helper; the card, the wait and the signed save ship now (task 576).
