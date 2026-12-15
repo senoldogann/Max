@@ -23,6 +23,7 @@ from maxd.tool_steps import (
     clear_step_refusal,
     note_step_call,
     note_step_refusal,
+    step_call_id,
     take_step_refusal,
     utc_now_iso,
 )
@@ -31,7 +32,9 @@ logger = logging.getLogger(__name__)
 
 #: Tools that draw something for the owner. They must run alone in a model
 #: step, so a card never shows results another running tool has not returned.
-ITEM_TOOLS = frozenset({"present_items", "present_page", "ask_owner", "request_secret"})
+ITEM_TOOLS = frozenset(
+    {"present_items", "present_page", "ask_owner", "request_secret", "request_owner_help"}
+)
 #: Tools that add generated images directly to the owner's reply (task 638).
 IMAGE_TOOLS = frozenset({"generate_image"})
 #: The memory writers a sub-agent may not use (task 547, review 529 r2): only Max
@@ -54,7 +57,8 @@ PERSIST_TOOLS = frozenset(
 _AGENT_WAIT_SECONDS = 30.0
 #: A sub-agent's card, question or secret request: only the main agent talks to the owner.
 SUB_AGENT_ITEM_REFUSAL = (
-    "Only Max shows cards, asks the owner or requests a secret; put it in your report instead."
+    "Only Max shows cards, asks the owner, requests a secret or asks for the owner's "
+    "hands; put it in your report instead."
 )
 #: Only the main agent chooses which images to attach to the reply.
 SUB_AGENT_IMAGE_REFUSAL = (
@@ -162,6 +166,15 @@ def _agent_refusal(record: tuple[int, int, str | None], name: str) -> ToolResult
     if kind != SUB_AGENT_TYPE:
         return ToolResult(FOREIGN_AGENT_REFUSAL, True)
     return None
+
+
+def visible_tool_metadata(run: RunContext, name: str) -> bool:
+    """A listed tool is visible to help only when the caller can reach dispatch."""
+    call_id = step_call_id()
+    if run.activity.made_by_main_agent(call_id):
+        return True
+    record = run.activity.agent_record(call_id) if call_id is not None else None
+    return record is not None and record[0] > 0 and _agent_refusal(record, name) is None
 
 
 async def _refused(
