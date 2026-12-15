@@ -32,7 +32,7 @@ from maxd.agent.tools.gate_categories import (
     risk_category,
     shell_categories,
 )
-from maxd.agent.tools.gate_outcome import GateOutcome, hard_deny_text
+from maxd.agent.tools.gate_outcome import GateOutcome, hard_deny_text, unopened_card_outcome
 from maxd.agent.tools.gate_refusals import RunLiveness, live_check, step_refusal
 from maxd.approvals.broker import ApprovalAnswer, ApprovalBroker
 from maxd.approvals.types import ApprovalOpenRefusal
@@ -394,25 +394,5 @@ class ApprovalGate:
                 )
             case "not_running":
                 return GateOutcome(GateDecision(False, _ENDED), reason="ended")
-            case "already_pending":
-                text = (
-                    "Another approval card for this run is already waiting for "
-                    "the owner, so this action was not shown to them and was "
-                    f"not taken: {summary}. Do not retry it until that card "
-                    "is decided."
-                )
-                return GateOutcome(GateDecision(False, text), reason="already_asking")
-            case "earlier_denied":
-                text = (
-                    "The owner denied an earlier approval in this run, so no "
-                    f"new card was shown for this action: {summary}. "
-                    "Do not retry this or an equivalent action."
-                )
-                return GateOutcome(GateDecision(False, text), reason="owner")
-            case "earlier_expired":
-                text = (
-                    "An earlier approval in this run expired unanswered, so "
-                    f"no new card was shown for this action: {summary}. "
-                    "Do not retry this or an equivalent action."
-                )
-                return GateOutcome(GateDecision(False, text), reason="expired")
+            case "already_pending" | "earlier_denied" | "earlier_expired":
+                return unopened_card_outcome(refusal, summary)

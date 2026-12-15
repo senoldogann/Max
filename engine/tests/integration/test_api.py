@@ -105,6 +105,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
             "attachment_limits": attachment_limits().model_dump(),
             "goal_hierarchy": True,
             "reply_to": True,
+            "always_allow_site": True,
         }
     finally:
         client.close()

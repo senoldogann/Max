@@ -131,7 +131,11 @@ async def _browser_calls(client: ClientSession, url: str, gate: _RecordingGate) 
     action = {"steps": [{"action": "click", "ref": button}]}
     denied = await client.call_tool("browser_act", action)
     assert denied.isError and _text(denied) == "Fixture action stopped"
-    assert gate.targets[-1] == ("browser_act", ToolTarget(url, "click", "button", "Change"))
+    # The fixture is served from loopback, so the act's target says so (task 246).
+    assert gate.targets[-1] == (
+        "browser_act",
+        ToolTarget(url, "click", "button", "Change", local_network=True),
+    )
     assert "Max fixture heading" in _text(await client.call_tool("browser_look", {}))
     gate.block_changes = False
     clicked = await client.call_tool("browser_act", action)
