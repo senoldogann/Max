@@ -135,6 +135,23 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 let row = try JSONDecoder().decode(Schedule.self, from: Data(json.utf8))
                 return row.id == "schedule-1" && row.kind == .cron && row.enabled
             }
+        case "GET /v1/schedules response 200[].created_by",
+            "GET /v1/schedules/{schedule_id} response 200.created_by",
+            "PATCH /v1/schedules/{schedule_id} response 200.created_by",
+            "POST /v1/schedules response 201.created_by",
+            "PUT /v1/schedules/{schedule_id}/claude response 200.created_by":
+            // All five routes answer a ScheduleOut, which MaxKit decodes as
+            // Schedule; created_by (task 326) decodes as nil from an engine
+            // that predates it, and the row reads as the owner's.
+            return {
+                let json =
+                    #"{"approval_mode":"ask_risky","created_at":"2026-12-10T03:30:15Z","#
+                    + #""cron":"0 9 * * 1-5","enabled":true,"goal_id":null,"id":"schedule-1","#
+                    + #""kind":"cron","last_slot":null,"needs_desktop":false,"prompt":"Check","#
+                    + #""provider":"claude-subscription","run_at":null,"timezone":"UTC"}"#
+                let row = try JSONDecoder().decode(Schedule.self, from: Data(json.utf8))
+                return row.id == "schedule-1" && row.createdBy == nil && !row.createdByMax
+            }
         default:
             return nil
         }

@@ -1,0 +1,21 @@
+{
+  "name": "schedule_delete",
+  "description": "Delete a schedule by its id from schedule_list. The owner approves it on a card.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "schedule_id": {
+        "maxLength": 160,
+        "minLength": 1,
+        "pattern": "^[^\\r\\n]+$",
+        "title": "Schedule Id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "schedule_id"
+    ],
+    "title": "_ScheduleDelete",
+    "type": "object"
+  }
+}
