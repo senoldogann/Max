@@ -9,12 +9,14 @@ The contract is the set of these files; this index only links them:
 
 - [Engine and API](architecture/engine-api.md): shape, the API, problem reports, the store,
   operations, repository layout, porting from Dot, engineering rules and build order.
+- [Guarded routes](architecture/guarded-routes.md): how a new route merges at the same API version.
 - [Browser](architecture/browser.md)
 - [Desktop](architecture/desktop.md)
 - [Live view](architecture/live.md)
 - [Agent and approvals](architecture/agent.md): runs and the loop, the approval gate, notifications.
 - [Providers](architecture/providers.md)
 - [Schedules and ideas](architecture/schedules.md): goals and schedules, Feed and ideas.
+- [Travel](architecture/travel.md): flight search quotes from Kiwi.com, shown as cards.
 - [Memory](architecture/memory.md)
 - [Hands](architecture/hands.md): shell, files and app launch behind the gate (planned).
 - [Apps](architecture/apps.md): Mac packaging and permissions, the iOS and Mac apps.

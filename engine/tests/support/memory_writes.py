@@ -53,7 +53,9 @@ def memory_writes(tmp_path: Path) -> MemoryWrites:
     for file, text in seeded:
         snapshot = files.snapshot(file)
         _ = files.replace_if_current(file, text + SEEDED_LINES, snapshot.sha256, lambda _: None)
-    tools = MemoryTools(files, fixture.gate, tmp_path / "memory-backups").registry()
+    tools = MemoryTools(
+        files, fixture.gate, tmp_path / "memory-backups", fixture.settings.database_path
+    ).registry()
     return MemoryWrites(fixture, files, tools)
 
 

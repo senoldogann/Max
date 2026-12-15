@@ -14,6 +14,7 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.registry import JsonObject, ToolRegistry
+from maxd.json_types import JsonValue
 from maxd.store.goals import GoalStore, ScheduleStore
 from support.policy_fixture import PolicyFixture
 from support.waits import HANG_GUARD_SECONDS
@@ -56,10 +57,13 @@ def test_a_tainted_schedule_write_asks_as_memory_with_the_prompt_on_the_card(
                 await asyncio.sleep(0.01)
         [card] = pending
         assert card.tool == "schedule_create"
-        assert card.category == "memory" and card.categories == ("memory",)
-        assert card.title_key == "schedule_create"
+        # Memory first; the schedule's own System settings category stays (task 326).
+        assert card.category == "memory"
+        assert card.categories == ("memory", "system_settings")
+        # The schedule card is the generic title with the prompt on its own row.
+        assert card.title_key == "generic"
         rows = {detail.label: detail.value for detail in card.details}
-        assert rows["Prompt"] == prompt
+        assert rows["Schedule"] == prompt
         assert fixture.broker.decide(card.id, True, fixture.device_id, None) is not None
         assert not (await task).is_error
 
@@ -162,7 +166,7 @@ def test_a_tainted_write_that_does_not_fit_the_card_is_refused_before_the_gate(
     asyncio.run(scenario())
 
 
-def test_untainted_goal_and_schedule_writes_keep_no_category(tmp_path: Path) -> None:
+def test_untainted_goal_write_keeps_no_category_and_schedule_its_own(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = PolicyFixture(tmp_path, 3)
         # Even a Memory Block does not govern them untainted, and a long
@@ -170,10 +174,19 @@ def test_untainted_goal_and_schedule_writes_keep_no_category(tmp_path: Path) -> 
         fixture.set_policy("memory", "block")
         run = fixture.run("full_auto")
         tools = _goal_tools(fixture)
-        schedule = await tools.call(run, "schedule_create", _schedule_args("P" * 2000))
-        assert not schedule.is_error, schedule.text
         goal = await tools.call(run, "goal_create", {"title": "Pay\u200bnow", "category": "money"})
         assert not goal.is_error, goal.text
+        # A schedule write still asks in every mode (task 326), as System
+        # settings, never as Memory: the Memory Block does not refuse it.
+        task = asyncio.create_task(tools.call(run, "schedule_create", _schedule_args("P" * 2000)))
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            while not (pending := fixture.store.list(["pending"], 10)):
+                await asyncio.sleep(0.01)
+        [card] = pending
+        assert card.category == "system_settings" and card.categories == ("system_settings",)
+        assert fixture.broker.decide(card.id, True, fixture.device_id, None) is not None
+        schedule = await task
+        assert not schedule.is_error, schedule.text
         assert fixture.store.list(["pending"], 10) == []
 
     asyncio.run(scenario())
@@ -226,7 +239,9 @@ def _memory_tools(fixture: PolicyFixture, tmp_path: Path) -> ToolRegistry:
 
     files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
     files.ensure_seeded()
-    return MemoryTools(files, fixture.gate, tmp_path / "memory-backups").registry()
+    return MemoryTools(
+        files, fixture.gate, tmp_path / "memory-backups", fixture.settings.database_path
+    ).registry()
 
 
 def test_a_tainted_memory_append_that_does_not_fit_is_refused(tmp_path: Path) -> None:
@@ -238,29 +253,36 @@ def test_a_tainted_memory_append_that_does_not_fit_is_refused(tmp_path: Path) ->
             result = await tools.call(run, "memory_append", {"text": text})
             assert result.is_error and "280 characters" in result.text, text
         assert fixture.store.list(["pending"], 10) == []
-        # Untainted, the same long append is stored as today.
+        # Untainted, an append the entry rules accept is stored as today.
         clean = fixture.run("full_auto")
-        assert not (await tools.call(clean, "memory_append", {"text": "x" * 2000})).is_error
+        stored = await tools.call(clean, "memory_append", {"text": "Likes green tea."})
+        assert not stored.is_error, stored.text
 
     asyncio.run(scenario())
 
 
-def test_a_tainted_memory_write_change_must_fit_the_card(tmp_path: Path) -> None:
-    async def scenario() -> None:
-        from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+def test_a_tainted_memory_edit_change_must_fit_the_card(tmp_path: Path) -> None:
+    """Merge of #312 with main's keyed MEMORY.md writes (task 543):
+    memory_edit replaced the whole-file MEMORY.md write, and a tainted
+    edit whose change the card cannot show whole is refused before the
+    gate, like the tainted memory_write it replaced."""
 
+    async def scenario() -> None:
         fixture = PolicyFixture(tmp_path, 3)
         run = _tainted_run(fixture)
         tools = _memory_tools(fixture, tmp_path)
-        files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
-        revision = files.snapshot("memory").revision
-        current = files.read().memory
-        result = await tools.call(
-            run,
-            "memory_write",
-            {"file": "memory", "revision": revision, "content": current + "x" * 281 + "\n"},
-        )
-        assert result.is_error and "280 characters" in result.text
+        ops: list[JsonValue] = [
+            {
+                "kind": "add",
+                "section": "Preferences",
+                "key": f"long-{index}",
+                "text": f"Fact {index} " + "word " * 40,
+                "source": "said",
+            }
+            for index in range(2)
+        ]
+        result = await tools.call(run, "memory_edit", {"ops": ops})
+        assert result.is_error and "280 characters" in result.text, result.text
         assert fixture.store.list(["pending"], 10) == []
 
     asyncio.run(scenario())

@@ -18,6 +18,41 @@ final class MaxMacUITests: XCTestCase {
         E2EHarness.sendMessageAndAwaitReply(in: app)
     }
 
+    /// The inspector's live panel carries its status line and Expand
+    /// button once the owner opens a stream, and its segments answer to
+    /// their identifiers (task 579). Opening the segment alone starts no
+    /// capture, so the test asks for the browser first. Identifiers only,
+    /// never words.
+    @MainActor
+    func testLiveInspectorPanelIdentifiers() throws {
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        XCTAssertTrue(
+            E2EHarness.composer(in: app).waitForExistence(timeout: 20),
+            "composer did not appear"
+        )
+        let show = app.buttons[E2EHarness.ID.showInspector].firstMatch
+        XCTAssertTrue(show.waitForExistence(timeout: 10), "no inspector toggle")
+        show.click()
+        let liveSegment = app.buttons["inspector-segment-live"].firstMatch
+        XCTAssertTrue(liveSegment.waitForExistence(timeout: 10), "no live segment")
+        liveSegment.click()
+        let openBrowser = app.buttons["inspector-open-browser"].firstMatch
+        XCTAssertTrue(openBrowser.waitForExistence(timeout: 10), "no open-browser button")
+        XCTAssertFalse(
+            app.staticTexts["live-status-line"].exists,
+            "status line showed before a stream was asked for"
+        )
+        openBrowser.click()
+        XCTAssertTrue(
+            app.staticTexts["live-status-line"].waitForExistence(timeout: 10),
+            "live status line did not appear"
+        )
+        XCTAssertTrue(
+            app.buttons["live-expand"].exists,
+            "Expand button did not appear"
+        )
+    }
+
     /// The same launch with the app pinned to dark appearance. This only
     /// proves the app launches and reaches the composer in dark mode; it
     /// does not screenshot-verify the palette.
@@ -30,6 +65,21 @@ final class MaxMacUITests: XCTestCase {
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear in dark mode"
         )
+    }
+
+    /// The Schedules page keeps one way to add a schedule: the plus in its
+    /// title row, a labelled button (task 596; the review of PR 534 found the
+    /// moved control had no test). Identifier and a non-empty label only.
+    @MainActor
+    func testSchedulesPageHasItsCreateControl() throws {
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        E2EHarness.openRailDestination("schedules", in: app)
+        let create = app.buttons["schedules-create"].firstMatch
+        XCTAssertTrue(
+            create.waitForExistence(timeout: 20),
+            "no schedules-create button. Accessibility tree:\n\(app.debugDescription)"
+        )
+        XCTAssertFalse(create.label.isEmpty, "the create control has no VoiceOver label")
     }
 
     /// The rail replaces the sidebar (task 262): every destination icon

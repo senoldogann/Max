@@ -72,6 +72,35 @@ final class PermissionsTests: XCTestCase {
         XCTAssertEqual(rows.suffix(2).map(\.id), ["automation:com.apple.Safari", "automation:com.example.Gone"])
     }
 
+    /// Task 611: Full Disk Access reads Messages. It sits after Screen
+    /// Recording and before the Automation rows, opens its own pane, and
+    /// shows no row from an engine that does not report it.
+    func testFullDiskAccessRowFollowsScreenRecording() throws {
+        let wire = """
+        {"accessibility":"granted","screen_recording":"granted","full_disk_access":"denied",
+         "automation":[{"bundle_id":"com.apple.MobileSMS","status":"granted"}]}
+        """
+        let permissions = try JSONDecoder().decode(Permissions.self, from: Data(wire.utf8))
+        XCTAssertEqual(permissions.fullDiskAccess, .denied)
+        let rows = permissionRows(permissions, appNames: ["com.apple.MobileSMS": "Messages"])
+        XCTAssertEqual(
+            rows.map(\.id),
+            ["accessibility", "screen-recording", "full-disk-access", "automation:com.apple.MobileSMS"]
+        )
+        XCTAssertEqual(rows[2].status, .denied)
+        XCTAssertEqual(rows[2].pane, .fullDiskAccess)
+        XCTAssertEqual(rows[2].pane.settingsURL?.query, "Privacy_AllFiles")
+        XCTAssertEqual(
+            permissionDetail(for: .fullDiskAccess),
+            String(localized: "Lets Max read your Messages.", bundle: .module)
+        )
+
+        let older = #"{"accessibility":"granted","screen_recording":"granted","automation":[]}"#
+        let old = try JSONDecoder().decode(Permissions.self, from: Data(older.utf8))
+        XCTAssertNil(old.fullDiskAccess)
+        XCTAssertFalse(permissionRows(old, appNames: [:]).contains { $0.pane == .fullDiskAccess })
+    }
+
     /// The color sits in the dot; the words are the same everywhere.
     func testStatusPresentationForEachGrantState() {
         let granted = permissionStatusPresentation(for: .granted)
@@ -107,6 +136,8 @@ final class PermissionsTests: XCTestCase {
         XCTAssertEqual(englishString("Granted"), "Granted")
         XCTAssertEqual(englishString("Not granted"), "Not granted")
         XCTAssertEqual(englishString("Not asked"), "Not asked")
+        XCTAssertEqual(englishString("Full Disk Access"), "Full Disk Access")
+        XCTAssertEqual(englishString("Lets Max read your Messages."), "Lets Max read your Messages.")
     }
 }
 

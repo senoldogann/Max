@@ -34,7 +34,10 @@ import pytest
 
 from maxd.json_types import JsonObject, JsonValue
 from support import api_compat_baseline as _b
-from support.api_compat import Difference, api_version_of, classify, classify_live
+from support import api_compat_exceptions as _x
+from support import api_compat_guarded as _g
+from support.api_compat import api_version_of, classify, classify_live
+from support.api_compat_gate import failures as _failures
 
 
 def _obj(value: JsonValue) -> JsonObject:
@@ -49,24 +52,6 @@ def _gate_failures(
     open_fields: frozenset[str],
 ) -> list[str]:
     return _failures(classify(baseline, head, open_fields), baseline_api, api_version_of(head))
-
-
-def _failures(differences: list[Difference], baseline_api: int, head_api: int | None) -> list[str]:
-    failures = [
-        "unclassified difference, which cannot be accepted in "
-        "accepted-breaking-changes.md; extend the classifier with a rule "
-        f"and a test: {item.line()}"
-        for item in differences
-        if item.verdict == "unclassified"
-    ]
-    breaking = [item for item in differences if item.verdict == "breaking"]
-    if breaking and (head_api is None or head_api <= baseline_api):
-        failures += [
-            "breaking difference without an API version bump past "
-            f"{baseline_api} (HEAD reports {head_api}): {item.line()}"
-            for item in breaking
-        ]
-    return failures
 
 
 def test_the_newest_stable_tag_has_a_baseline() -> None:
@@ -110,18 +95,35 @@ def test_head_against_the_stable_baseline() -> None:
     baseline, baseline_api = _b.baseline(tag)
     head = _head_schema("engine/openapi.json")
     open_fields = _b.open_fields(tag)
-    failures = _gate_failures(baseline, baseline_api, head, open_fields)
+    guards = _b.guards(tag, baseline, head)
+    # HEAD's own list: the new app's optional fields (task 530,
+    # support.api_compat_sent).
+    # Breaking differences the lead accepted against this tag (task 561).
+    excepted = _x.load(_b.REPO)
+    differences = classify(baseline, head, open_fields, _b.new_app_optional_fields(), guards=guards)
+    seen = list(differences)
+    failures = _failures(_x.excuse(differences, tag, excepted), baseline_api, api_version_of(head))
+    failures += [
+        f"guarded-routes.json lists {route}, which HEAD does not serve"
+        for route in _g.unknown_routes(guards.entries, head)
+    ]
+    failures += [
+        f"{route} is both in guarded-routes.json and NOT_CALLED; the app calls it, "
+        "so drop it from NOT_CALLED"
+        for route in _g.listed_and_not_called(guards)
+    ]
     live_baseline = _b.live_baseline(tag)
     if live_baseline is not None:
         # The live socket's messages under the same classes and the
         # same bump: HEAD's live schema carries the same API stamp
         # as openapi.json (the drift test pins both to API_VERSION).
         live_head = _head_schema(_b.LIVE_SCHEMA_PATH)
+        live = classify_live(live_baseline, live_head, open_fields)
+        seen += live
         failures += _failures(
-            classify_live(live_baseline, live_head, open_fields),
-            baseline_api,
-            api_version_of(live_head),
+            _x.excuse(live, tag, excepted), baseline_api, api_version_of(live_head)
         )
+    failures += _x.stale(seen, tag, excepted)
     # The chosen tag is named in the pytest header on every run
     # (tests/conftest.py), not only in the failure message below.
     assert not failures, (
@@ -196,21 +198,6 @@ def test_a_planted_removed_route_method_fails() -> None:
     del _obj(_obj(head["paths"])["/v1/activity"])["get"]
     red = _gate_failures(baseline, baseline_api, head, frozenset())
     assert any("GET /v1/activity: route removed" in failure for failure in red), red
-
-
-def test_a_planted_added_route_is_compatible_on_both_pairs() -> None:
-    """Task 453, the lead's rule: a route an app reaches only when
-    ``GET /v1/version`` lists its feature is compatible, so adding one
-    needs no API version bump. The gate cannot read the app's gating;
-    this test pins the rule where a reader looks for it."""
-    baseline, baseline_api, head = _planted()
-    _obj(head["paths"])["/v1/planted"] = {"post": {"responses": {}}}
-    differences = classify(baseline, head, frozenset())
-    added = [item for item in differences if item.detail.endswith("POST /v1/planted: route added")]
-    assert sorted(item.verdict for item in added) == ["compatible", "compatible"], [
-        item.line() for item in differences
-    ]
-    assert _gate_failures(baseline, baseline_api, head, frozenset()) == []
 
 
 def test_a_planted_new_value_on_an_unlisted_response_field_fails() -> None:

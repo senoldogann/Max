@@ -39,7 +39,13 @@ class Permissions:
     automation: tuple[AutomationPermission, ...]
     calendar: EventGrant
     reminders: EventGrant
+    #: Full Disk Access lets Max read the Messages database (task 611).
+    full_disk_access: Grant
     contacts: ContactGrant | None = None
+
+
+#: The one app Max scripts through Apple Events: Messages, to send (task 611).
+MESSAGES_BUNDLE_ID = "com.apple.MobileSMS"
 
 
 def permission_report(
@@ -47,15 +53,27 @@ def permission_report(
     screen_recording: bool,
     calendar: EventGrant,
     reminders: EventGrant,
+    full_disk_access: Grant = "denied",
+    messages_automation: AutomationGrant | None = None,
     contacts: ContactGrant | None = None,
 ) -> Permissions:
-    """Map the preflight answers. Max currently scripts no apps via Apple Events."""
+    """Map the preflight answers.
+
+    The Messages Automation row is left out while its state cannot be read
+    (Messages is not running), rather than shown as a guess.
+    """
+    automation = (
+        (AutomationPermission(MESSAGES_BUNDLE_ID, messages_automation),)
+        if messages_automation is not None
+        else ()
+    )
     return Permissions(
         "granted" if accessibility else "denied",
         "granted" if screen_recording else "denied",
-        (),
+        automation,
         calendar,
         reminders,
+        full_disk_access,
         contacts,
     )
 
@@ -91,6 +109,8 @@ def read_permissions() -> Permissions:
     # Imported here so this module stays importable off macOS; the probe
     # only reads the status, it never prompts.
     from maxd.calendar.adapter import authorization
+    from maxd.messages.automation import messages_automation
+    from maxd.messages.store import ChatDatabase
 
     try:
         contacts = ContactStore().authorization()
@@ -102,5 +122,7 @@ def read_permissions() -> Permissions:
         recording.CGPreflightScreenCaptureAccess(),
         event_grant(authorization("calendar")),
         event_grant(authorization("reminders")),
+        ChatDatabase().access(),
+        messages_automation(),
         contacts,
     )

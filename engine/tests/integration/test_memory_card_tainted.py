@@ -23,7 +23,10 @@ from support.memory_writes import (
 )
 from support.policy_fixture import PolicyFixture
 
-_FILES: list[MemoryFile] = ["soul", "memory"]
+#: SOUL.md only: main's keyed MEMORY.md writes (task 543) left
+#: memory_write SOUL.md-only; a tainted memory_edit is pinned in
+#: test_conversation_taint_writes.
+_FILES: list[MemoryFile] = ["soul"]
 
 _REMOVALS: dict[str, Callable[[str], str]] = {
     "delete the indented line": lambda text: text.replace("  - Child rule old\n", ""),

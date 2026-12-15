@@ -81,6 +81,10 @@ class UploadsView:
         """Where this run's downloads land; it may not exist yet."""
         return self._session.files.downloads_dir(self._run_id)
 
+    def download_sources(self) -> dict[str, tuple[str | None, int, int]]:
+        """Kept download name -> (source URL or ``None``, device, inode) (task 398)."""
+        return self._session.files.download_sources(self._run_id)
+
     def chooser(self) -> FileChooser | None:
         """The file chooser a page of this run opened and nobody answered yet."""
         return self._session.files.chooser(self._run_id)
@@ -135,6 +139,7 @@ class UploadsView:
         is taken between the recheck and the fill. The files are buffers
         the tool read after the gate, never paths.
         """
+        await self._session.move_cursor_to(self._run_id, handle, "upload")
         await self._session.files.fill_file_input(handle, files, refusal)
 
     async def drop_files(

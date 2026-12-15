@@ -8,8 +8,10 @@ dependencies = [
     "cryptography>=51.0.1",
     "fastapi>=0.135",
     "httpx[http2]>=0.28",
+    "idna>=3.10",
     "mcp>=1.26,<2",
     "playwright>=1.49",
+    "publicsuffixlist>=1.0",
     "pyobjc-framework-ApplicationServices>=11.1; sys_platform == 'darwin'",
     "pyobjc-framework-Cocoa>=11.1; sys_platform == 'darwin'",
     "pyobjc-framework-Contacts>=11.1; sys_platform == 'darwin'",
@@ -37,6 +39,7 @@ packages = ["src/maxd"]
 dev = [
     "basedpyright>=1.21",
     "pytest>=8.3",
+    "pytest-timeout>=2.3",
     "ruff>=0.8",
 ]
 
@@ -81,6 +84,8 @@ include = [
 extraPaths = ["src", "tests", "scripts"]
 
 [tool.pytest.ini_options]
+# Give the tests' own 60-second hang guard time to report its more specific failure.
+timeout = 120
 testpaths = ["tests"]
 pythonpath = ["tests"]
 addopts = ["-m", "not perf"]

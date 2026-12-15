@@ -59,9 +59,18 @@ _ASK_RISKY_ASKS: frozenset[CategoryId] = frozenset(
 )
 #: What a tainted conversation asks for even where the policy resolves to
 #: Allow, Full Auto included (docs/architecture/hands.md, task 319): a
-#: command an injected page could have written. Memory writes ask by tool
-#: name instead (``maxd.agent.taint``), since a memory read never asks.
-_TAINT_ASKS: frozenset[CategoryId] = frozenset({"run_commands"})
+#: command an injected page could have written. ``system_settings`` is
+#: also where the desktop steps the classifier recognizes land: a submit
+#: key (Return, Enter, Cmd+Return) in a terminal, Cmd+R or a Run item in a
+#: script editor, opening a local page, a settings change (fix-312-r4
+#: review). That covers only what the classifier recognizes. Other desktop
+#: routes still run code, send or delete with no card in a tainted chat,
+#: Ask Risky included (recheck-312-r4 findings 1 to 5: Ctrl+J in a
+#: terminal, an invisible character in a menu path, a menu command's
+#: keyboard shortcut, an editor's built-in terminal, a Save panel); they
+#: predate taint and are a follow-up task. Memory writes ask by tool name
+#: instead (``maxd.agent.taint``), since a memory read never asks.
+_TAINT_ASKS: frozenset[CategoryId] = frozenset({"run_commands", "system_settings"})
 _RANK: dict[EffectiveResult, int] = {"allow": 0, "ask": 1, "block": 2}
 # Column names are fixed here, never built from request input.
 _COLUMNS: dict[CategoryId, str] = {category: f'"{category}"' for category in CATEGORIES}
@@ -160,15 +169,6 @@ def gate_result(
     if tainted and result == "allow" and category in _TAINT_ASKS:
         return "ask"
     return result
-
-
-def allows_web_search(policy: Policy, mode: ApprovalMode) -> bool:
-    """Whether a run may use the provider's own web search under this policy.
-
-    The CLI's built-in search cannot pause for a card, so only Block
-    turns it off; an Ask still applies to every Max browser tool.
-    """
-    return effective_result("web_browsing", policy.choice_for("web_browsing"), mode) != "block"
 
 
 def policy_blocks(connection: sqlite3.Connection, categories: Iterable[CategoryId]) -> bool:

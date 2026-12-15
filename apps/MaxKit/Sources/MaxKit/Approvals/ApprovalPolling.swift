@@ -16,3 +16,29 @@ public func newPendingApprovals(
         reported.insert(approval.id).inserted
     }
 }
+
+/// Whether an approval's notification may carry Allow and Deny actions,
+/// or offers only Open and Deny, so the full card is read before Allow.
+public enum ApprovalNotificationKind: Equatable, Sendable {
+    case actionable
+    case openOnly
+}
+
+/// The notification kind for a card presentation, as a pure function of
+/// its detail rows. A shell command is chunked across `command`-kind
+/// rows and a notification cannot show it whole, so such an approval
+/// posts with Open and Deny only, no Allow (the same open category the
+/// stored-text cards of task 319 use): the owner never approves a
+/// command they have not seen
+/// (review-424-r2). The row kind is the explicit engine field, never
+/// the English label, and missing details fail closed: an approval
+/// whose card cannot be read offers no Allow either (review-424-r3).
+/// Only a card whose rows are all explicitly plain `detail` rows is
+/// actionable: a missing or unknown kind (an older or newer engine)
+/// fails closed too (review-424-r4).
+public func approvalNotificationKind(
+    details: [ApprovalDetail]?
+) -> ApprovalNotificationKind {
+    guard let details else { return .openOnly }
+    return details.allSatisfy { $0.kind == "detail" } ? .actionable : .openOnly
+}

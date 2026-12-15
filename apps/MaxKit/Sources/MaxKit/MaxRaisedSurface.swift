@@ -10,16 +10,24 @@ extension View {
     /// renderer would have to composite the icon or text field offscreen and
     /// blur that, again whenever the content changes. The fill is opaque, so
     /// the shape's shadow looks the same.
+    /// - Parameters:
+    ///   - shadowOpacity: The shadow's black opacity; the chrome circles'
+    ///     by default, the Mac floating pills' softer one for the composer.
+    ///   - shadowRadius: The shadow's blur radius, likewise.
+    ///   - shadowY: The shadow's vertical offset, likewise.
     public func maxRaisedSurface<S: InsettableShape>(
-        _ shape: S, fill: MaxTheme.ColorToken, border: MaxTheme.ColorToken
+        _ shape: S, fill: MaxTheme.ColorToken, border: MaxTheme.ColorToken,
+        shadowOpacity: Double = MaxTheme.Shadow.circleOpacity,
+        shadowRadius: CGFloat = MaxTheme.Shadow.circleRadius,
+        shadowY: CGFloat = MaxTheme.Shadow.circleY
     ) -> some View {
         background {
             shape
                 .fill(fill.color)
                 .shadow(
-                    color: .black.opacity(MaxTheme.Shadow.circleOpacity),
-                    radius: MaxTheme.Shadow.circleRadius,
-                    y: MaxTheme.Shadow.circleY
+                    color: .black.opacity(shadowOpacity),
+                    radius: shadowRadius,
+                    y: shadowY
                 )
         }
         .overlay {

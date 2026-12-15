@@ -82,6 +82,10 @@ From `engine/`:
   - The default provider runs the signed-in Claude Code CLI: `claude` on PATH, or `MAX_CLAUDE_PATH`.
   - The vault helper path comes from `MAX_VAULT_HELPER_PATH` (set by MaxAgent); when it is missing or
     empty the vault is unavailable, with no fallback and no cached values.
+  - The shell spawn helper path comes from `MAX_SHELL_HELPER_PATH` (set by MaxAgent from its own
+    bundle location, `Contents/Helpers/MaxShellHelper` in Max.app); when it is missing, empty or
+    not executable the shell tools are unavailable, with no fallback spawn. Running maxd directly
+    for shell work means setting it to a built helper by hand.
 - Live tests against real providers: `uv run pytest -m live` (skipped where the provider is not set up).
 - Every fix comes with a regression test that fails before the fix.
 - The test docstring says where the bug was found.
@@ -131,8 +135,13 @@ mockup shows both platforms.
   with real-shaped data through its public API, upgraded by NEW's installer, and afterwards compared field by
   field: conversation and message rows, approvals, the permission policy, goals, ideas, schedules, devices,
   the values in `settings.json`, both memory files, and the problem report's stored row and screenshot file.
+  Before the real upgrade, a planted NEW that fails the health verdict is rolled back as the app does and the
+  OLD data afterwards is compared against the same seed, so a failed update is proven to lose nothing and the
+  good update still installs after it (task 394).
   What the smoke cannot cover prints as a `skip -` line instead of passing silently: attachments, push
-  tokens and `push_environment`, vault entries, runs and run events, policy challenges, and the derived
+  tokens and `push_environment`, vault entries, runs and run events, policy challenges, a policy change made
+  between the backup and a rollback (lost with the failed engine's writes when the database is restored, kept
+  when NEW adds no migration), and the derived
   fields it ignores by name (device `last_seen_at`/`current`, schedule `blocked`, env/default settings). It
   needs Internet access (the first install downloads the
   pinned Python and locked dependencies) and `swiftc` from Xcode. `UPGRADE_SMOKE_KEEP=1` keeps the scratch

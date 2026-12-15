@@ -7,7 +7,6 @@ import shutil
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
 from typing import cast
@@ -15,27 +14,13 @@ from typing import cast
 import httpx
 from fastapi import FastAPI
 
-from maxd.agent.local_time import system_zone
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
-from maxd.agent.tools.ask import AskOwner
 from maxd.agent.tools.browser_actions import ReplayRunner
-from maxd.agent.tools.calendar import CalendarTools
-from maxd.agent.tools.contacts import ContactTools
-from maxd.agent.tools.gate import Gate
-from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
-from maxd.agent.tools.owner_control import controlled_tools
-from maxd.agent.tools.page_files import PresentPage
-from maxd.agent.tools.present import PresentItems
-from maxd.agent.tools.recall import RecallTools
 from maxd.agent.tools.registry import ToolRegistry
-from maxd.agent.tools.request_secret import RequestSecret
 from maxd.agent.tools.schedule_actions import ScheduledActions
-from maxd.agent.tools.taint import tainting
-from maxd.agent.tools.vault_wiring import guarded_vault_registry
-from maxd.agent.tools.web_fetch import WebFetchTools
 from maxd.api.app import (
     MemoryMaintenance,
     create_app,
@@ -68,12 +53,13 @@ from maxd.secret_requests.vault_seam import UnavailableSecretVault
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
-from maxd.store.conversation_taint import ConversationTaintStore
-from maxd.store.goals import GoalStore, ScheduleStore
+from maxd.store.goals import ScheduleStore
 from maxd.store.local_token import computer_name, ensure_local_token
 from maxd.store.migrations import MIGRATIONS
 from maxd.store.policy import PolicyStore
 from maxd.store.secret_requests import SecretRequestStore
+from maxd.tool_wiring import shell_tools_on_this_mac as _shell_tools
+from maxd.tool_wiring import tool_registry as tool_registry
 from maxd.vault.debug_guard import debug_enables_password_logging
 
 logger = logging.getLogger(__name__)
@@ -148,65 +134,6 @@ async def _run_opencode_go(settings: Settings, config: OpenCodeGoConfig) -> None
         await _serve(settings, create_app(settings, provider))
 
 
-def tool_registry(
-    settings: Settings,
-    browser: BrowserService,
-    desktop: DesktopService,
-    gate: Gate,
-    memory_tools: MemoryTools,
-    replay_trail: ReplayTrail | None = None,
-    secret_broker: SecretBroker | None = None,
-) -> ToolRegistry:
-    """Every tool a claude-subscription run is served, as the model sees them.
-
-    Public so the eval harness renders the same tools the daemon serves.
-    The daemon passes its shared secret broker, so the card the tool
-    opens is the one the device routes settle; without one (the eval
-    harness) the tool still renders, over an unavailable vault seam.
-    """
-    secrets = secret_broker or SecretBroker(
-        SecretRequestStore(settings.database_path),
-        APPROVAL_TIMEOUT_SECONDS,
-        UnavailableSecretVault(),
-    )
-    return (
-        controlled_tools(
-            browser,
-            desktop,
-            gate,
-            home=Path.home(),
-            data_dir=settings.data_dir,
-            replay_trail=replay_trail,
-        )
-        .combined(
-            GoalTools(
-                GoalStore(settings.database_path),
-                gate,
-                ScheduleStore(settings.database_path),
-                # Only claude-subscription reaches this registry:
-                # provider_config (above) sends opencode-go and
-                # scripted to their own runners, and _run_claude is
-                # the sole tool_registry caller. A schedule created
-                # here is pinned to that provider.
-                provider="claude-subscription",
-                owner_zone=system_zone,
-                now=lambda: datetime.now(UTC),
-            ).registry()
-        )
-        .combined(memory_tools.registry())
-        .combined(RecallTools(settings.database_path, gate).registry())
-        .combined(CalendarTools.on_this_mac(gate).registry())
-        .combined(ContactTools.on_this_mac(gate).registry())
-        .combined(WebFetchTools.on_this_mac(gate).registry())
-        .combined(PresentItems().registry())
-        .combined(guarded_vault_registry(settings.database_path, browser, gate))
-        .combined(PresentPage(settings.workspace_dir).registry())
-        .combined(AskOwner().registry())
-        .combined(RequestSecret(secrets).registry())
-        .wrapped(tainting(ConversationTaintStore(settings.database_path)))
-    )
-
-
 async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
     claude = _claude_executable()
     browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
@@ -222,10 +149,15 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
     tokens = RunTokens()
     policy = PolicyStore(settings.database_path)
     gate = ApprovalGate(broker, tokens, policy)
+    shell_tools = _shell_tools(settings, gate)
     try:
         memory_files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
-        consolidation = MemoryConsolidation(settings.data_dir, memory_files, policy, COOLDOWN)
-        memory_tools = MemoryTools(memory_files, gate, settings.data_dir / BACKUP_DIR_NAME)
+        memory_tools = MemoryTools(
+            memory_files, gate, settings.data_dir / BACKUP_DIR_NAME, settings.database_path
+        )
+        consolidation = MemoryConsolidation(
+            settings.data_dir, memory_files, policy, COOLDOWN, memory_tools.writer
+        )
         memory_tools.on_memory_change(consolidation.changed)
         trail = ReplayTrail()
         registry = tool_registry(
@@ -236,6 +168,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             memory_tools,
             replay_trail=trail,
             secret_broker=secret_broker,
+            shell_tools=shell_tools,
         )
         scheduled_actions = ScheduledActions(
             ReplayRunner(browser, registry),
@@ -268,6 +201,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             broker,
             MemoryMaintenance(consolidation, tidy),
             secret_broker,
+            shell_tools,
         )
         # Pushes are off unless the key id, the team id, the topic and the key
         # are all present; this logs which one is missing and never fails.
@@ -290,7 +224,10 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             if notifier is not None:
                 await notifier.close()
     finally:
-        await desktop.close()
+        try:  # No background shell job outlives maxd (review-424-r2).
+            await shell_tools.close()
+        finally:
+            await desktop.close()
 
 
 async def _run(

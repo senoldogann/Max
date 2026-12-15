@@ -46,7 +46,9 @@ public enum DictationModelState: Equatable, Sendable {
 }
 
 /// The grant steps in order: Accessibility and Screen Recording, which
-/// Max needs, then optional Contacts and Automation rows reported by the engine.
+/// Max needs, then the optional Contacts and Full Disk Access rows (only reading
+/// Messages needs the latter) and one optional Automation row per app the
+/// engine reports.
 ///
 /// Pure: the app passes the engine's grants and the app names it resolved.
 public func onboardingSteps(

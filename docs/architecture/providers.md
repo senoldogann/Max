@@ -14,8 +14,9 @@
   - `claude-api` (**planned, not built**): Messages API with prompt caching and the owner's Console key. The
     name exists in the schedule and store schemas and in MaxKit, but settings refuse it as the configured
     provider and no Messages API provider runs today.
-  - `opencode-go`: OpenAI-compatible Chat Completions. Interactive chats can read public
-    web text with Max's existing read-only `web_fetch` tool. Max sends a standalone prompt and
+  - `opencode-go`: OpenAI-compatible Chat Completions. Interactive chats can search the web with
+    Max's `web_search` and read public web text with Max's read-only `web_fetch` tool, the same
+    tools the Claude runs get. Max sends a standalone prompt and
     the current owner message, not the conversation transcript, SOUL.md, MEMORY.md, or
     connected-account context. A follow-up must restate any details Go needs from an
     earlier message. A public web result returns inside the existing untrusted content fence. No browser profile or signed-in session is opened. Schedules use their
@@ -25,9 +26,11 @@
     it is sent to the model as written, and Max does not detect every credential-bearing URL.
     Shell, local files, memory, desktop, browser actions and connectors are not available.
     It keeps its own configured model and never takes a run's Claude choice.
-    Conversation taint (tasks 319 and 358) is not on main yet. When it lands, `web_fetch` for Go is
-    marked through the same registry wrapper as for Claude: `public_go_tools` is the one place that
-    builds the Go registry, and a wrapped handler is what a Go call runs (tested).
+    Conversation taint (task 319): a Go run yields each tool call to the run stream before it runs the
+    handler, and the stream marks the conversation for a tainting call (`web_fetch`, `web_search`) before
+    it reads the next event, so the mark lands before the result reaches the model. Wrapping the Go
+    registry like the Claude one (task 358) is still open: `public_go_tools` is the one place that builds
+    the Go registry, and a wrapped handler is what a Go call runs (tested).
     An isolated public browser profile is a separate follow-up, subject to independent review.
   - Default: `claude-subscription` (owner's decision). A schedule runs on the configured provider: creating
     or updating one pinned to another provider is refused, and a body that omits the provider gets the

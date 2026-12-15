@@ -167,7 +167,8 @@ def test_a_check_cancelled_while_its_card_is_open_writes_its_line(tmp_path: Path
         async def scenario() -> bool:
             task = asyncio.create_task(fixture.gate.check(run, "browser_open", _TARGET))
             await _pending_card(fixture)
-            # What a stop, the watchdog or shutdown does to the run task.
+            # The check task itself is cancelled while its card is open;
+            # cancellation through broker.end_run has its own test.
             task.cancel()
             try:
                 await task

@@ -326,6 +326,7 @@ func setupGrantIcon(_ pane: PermissionPane) -> MaxIcon {
     case .screenRecording: return .monitor
     case .automation: return .zap
     case .contacts: return .list
+    case .fullDiskAccess: return .chat
     }
 }
 

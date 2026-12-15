@@ -55,7 +55,9 @@ class _FakeSession:
     def notices(self, run_id: str) -> tuple[str, ...]:
         return ()
 
-    async def approved_snapshot(self, run_id: str, approved: ApprovedRead) -> RawSnapshot:
+    async def approved_snapshot(
+        self, run_id: str, approved: ApprovedRead, links: bool = False
+    ) -> RawSnapshot:
         return await self.snapshot(run_id)
 
     async def snapshot(self, run_id: str) -> RawSnapshot:
@@ -69,6 +71,8 @@ class _FakeSession:
             scroll_x=0,
             scroll_y=0,
             secret_refs=frozenset(),
+            # A public server, as a real page reports one.
+            served_from="93.184.216.34",
         )
 
     async def act_checked(

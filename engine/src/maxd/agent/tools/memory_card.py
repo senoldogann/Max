@@ -7,16 +7,24 @@ tainted conversation checks both files with ``tainted_change_misfit``.
 Each refusal names its reason and what the model can write instead.
 The untainted comparison collapses whitespace, so it has no whitespace
 refusal.
+
+A refused write carries its typed ``StepRefusal`` (task 387), named the
+way its card would have been: a card-fit refusal is ``unshowable``, a
+scheduled run's write is ``hard_denied``.
 """
 
+from maxd.agent.tools.memory_edit import SCHEDULED_REFUSAL
+from maxd.agent.tools.registry import ToolResult
 from maxd.approvals.card_fit import (
     CardMisfit,
     CollapsedMisfit,
     change_misfit,
     tainted_change_misfit,
 )
+from maxd.approvals.types import ApprovalCategory, ApprovalTitleArgs, ApprovalTitleKey
 from maxd.memory import MemoryFile
 from maxd.memory.diff import LineChange, LineCounts
+from maxd.step_refused import RefusalReason, StepRefusal
 
 _SOUL_REFUSALS: dict[CollapsedMisfit, str] = {
     "size": (
@@ -70,3 +78,26 @@ def untainted_write_refusal(file: MemoryFile, change: LineChange | LineCounts) -
         return None
     misfit = change_misfit(change)
     return None if misfit is None else _SOUL_REFUSALS[misfit]
+
+
+def _refused(tool: str, text: str, reason: RefusalReason) -> ToolResult:
+    """A memory write refused before any card, under the name its card carries."""
+    soul = tool == "memory_write"
+    categories: tuple[ApprovalCategory, ...] = (
+        ("memory", "system_settings") if soul else ("memory",)
+    )
+    title: ApprovalTitleKey = "memory_append" if tool == "memory_append" else "memory_edit"
+    file = "SOUL.md" if soul else "MEMORY.md"
+    return ToolResult(
+        text, True, refusal=StepRefusal(reason, categories, title, ApprovalTitleArgs(file=file))
+    )
+
+
+def scheduled_result(tool: str) -> ToolResult:
+    """A scheduled run's memory write: the engine hard-refuses every one."""
+    return _refused(tool, SCHEDULED_REFUSAL, "hard_denied")
+
+
+def unshowable_result(tool: str, text: str) -> ToolResult:
+    """A write whose change the card cannot show whole (task 319 and 387)."""
+    return _refused(tool, text, "unshowable")

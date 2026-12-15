@@ -154,31 +154,17 @@ private struct PendingApprovalCard: View {
                 ChatCardIcon(icon: approvalRowPresentation(for: approval).icon)
                 ApprovalRowText(approval: approval, meta: askedText, dot: nil)
             }
-            if approvalListRowShowsDetails(approval.titleKey) {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(
-                        Array(
-                            approvalDetailRows(approval.details ?? [], locale: .current)
-                                .enumerated()
-                        ), id: \.offset
-                    ) { _, row in
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            MaxTheme.verbatim(row.label, style: .caption)
-                                .frame(width: 96, alignment: .leading)
-                            MaxTheme.verbatim(row.value, style: .caption, color: .textPrimary)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .textSelection(.enabled)
-                            Spacer(minLength: 0)
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                }
+            // The full detail rows beside Allow, scrollable and never
+            // truncated (review-424): a shell command is approved as
+            // written, here as on the chat card.
+            if let details = approval.details, !details.isEmpty {
+                ApprovalDetailsView(categories: approval.categories, details: details)
             }
             HStack(spacing: 8) {
                 ChatCardButton(title: "Deny", fill: .surfaceMuted, ink: .textPrimary) { onDecide(false) }
                 ChatCardButton(title: "Allow", fill: .userBubble, ink: .background) { onDecide(true) }
-                    .disabled(hasUnknownCategory)
-                    .opacity(hasUnknownCategory ? 0.4 : 1)
+                    .disabled(!offersAllow)
+                    .opacity(offersAllow ? 1 : 0.4)
             }
             .disabled(isDeciding)
         }
@@ -190,8 +176,8 @@ private struct PendingApprovalCard: View {
         )
     }
 
-    private var hasUnknownCategory: Bool {
-        approval.categories.contains(where: \.isUnknown)
+    private var offersAllow: Bool {
+        approvalOffersAllow(approval)
     }
 
     /// When Max asked, or nothing when maxd sent a time that does not parse.

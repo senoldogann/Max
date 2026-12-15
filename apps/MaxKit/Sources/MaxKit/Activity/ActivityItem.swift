@@ -36,6 +36,10 @@ extension ActivityMappingError: LocalizedError {
 /// says what `title` is: the run's prompt, or one of the engine's own
 /// fallbacks, so the row can format the fallbacks from the catalog instead
 /// of showing the English text the engine kept for older clients.
+/// `refusal` is the last step refused before any card in the run
+/// (task 387), so a run the app did not watch still says why a step
+/// did not happen; nil when nothing was refused, and from an older
+/// maxd that sends no key at all.
 public struct ActivityItem: Identifiable, Equatable, Sendable {
     public var id: String
     public var conversationID: String
@@ -58,6 +62,14 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
     public var actions: [ActivityActionKind] = []
     public var conversationTitle: String? = nil
     public var isMainChat: Bool = false
+    public var refusal: StepRefusal? = nil
+    /// The run was cut off and may be resumed (task 333); false from an
+    /// older engine, which sends no such key.
+    public var canResume: Bool = false
+    /// The stored outcome line and narrative (task 539); nil from an
+    /// older maxd and for a run still in flight.
+    public var outcome: String? = nil
+    public var narrative: String? = nil
 
     public init(
         id: String,
@@ -103,6 +115,10 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
         case actions
         case conversationTitle = "conversation_title"
         case isMainChat = "is_main_chat"
+        case refusal
+        case canResume = "can_resume"
+        case outcome
+        case narrative
     }
 }
 
@@ -146,6 +162,10 @@ extension ActivityItem: Decodable {
         actions = rawActions.map(ActivityActionKind.init(rawValue:))
         conversationTitle = try container.decodeIfPresent(String.self, forKey: .conversationTitle)
         isMainChat = try container.decodeIfPresent(Bool.self, forKey: .isMainChat) ?? false
+        refusal = try container.decodeIfPresent(StepRefusal.self, forKey: .refusal)
+        canResume = try container.decodeIfPresent(Bool.self, forKey: .canResume) ?? false
+        outcome = try container.decodeIfPresent(String.self, forKey: .outcome)
+        narrative = try container.decodeIfPresent(String.self, forKey: .narrative)
     }
 }
 
@@ -221,6 +241,7 @@ public func activityActionText(for kind: ActivityActionKind, locale: Locale) -> 
     case .updatedGoals: return word("Updated your goals")
     case .readMemory: return word("Looked at past chats")
     case .updatedMemory: return word("Updated its memory")
+    case .startedSubagent: return word("Started a helper")
     case .replied: return word("Replied")
     case .unknown: return word("Unknown")
     }
@@ -243,6 +264,11 @@ public func activityActionsText(for item: ActivityItem, locale: Locale) -> Strin
 /// beside another action. A main-chat run that only replied has an empty
 /// second line, never the engine's raw tool list.
 public func activitySecondaryText(for item: ActivityItem, locale: Locale) -> String? {
+    // The stored outcome line is the row's second line (task 539);
+    // the action kinds are the fallback for older runs.
+    if let outcome = item.outcome, !outcome.isEmpty, item.state == .finished {
+        return outcome
+    }
     var parts: [String] = []
     if item.state == .running {
         parts.append(
@@ -310,4 +336,14 @@ public func activityDetailText(for item: ActivityItem, locale: Locale) -> String
         )
     }
     return item.detail
+}
+
+/// The refused step's line on the row, in the given locale: the same
+/// words the chat row shows, as one line under what Max did, so a
+/// scheduled or goal run the app did not watch still says why a step
+/// did not happen. Nil when nothing in the run was refused. The
+/// activity wire carries no categories, so a policy block's line
+/// names no category here.
+public func activityRefusalText(for item: ActivityItem, locale: Locale) -> String? {
+    item.refusal.map { stepRefusalLineText($0, locale: locale) }
 }

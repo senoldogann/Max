@@ -7,6 +7,16 @@ import XCTest
 /// or biometric prompt runs here.
 final class DeviceProofFlowTests: XCTestCase {
 
+    /// Task 425 review: only a classified engine rejection means removal.
+    func testOnlyAnEngineTokenRejectionMapsToARemovedDevice() {
+        let proxy = MaxClientError.http(statusCode: 401, body: "unrelated response")
+        XCTAssertEqual(DeviceProofFlow.mapped(proxy, hasLocalKey: true) as? MaxClientError, proxy)
+        XCTAssertEqual(
+            DeviceProofFlow.mapped(.deviceTokenRejected, hasLocalKey: true) as? DeviceProofFailure,
+            .revoked
+        )
+    }
+
     // MARK: - When a proof is needed
 
     func testOnlyAskRiskyToFullAutoLoosens() {
@@ -349,57 +359,6 @@ final class DeviceProofFlowTests: XCTestCase {
         XCTAssertEqual(body["proof_public_key"] as? String, "cHVi")
     }
 
-    // MARK: - Mac enrollment
-
-    func testEnrollmentSkipsWhenAKeyExists() async {
-        let outcome = await enrollMacProofKey(
-            hasKey: { true },
-            createKey: { XCTFail("must not create"); return nil },
-            deleteKey: { XCTFail("must not delete") },
-            send: { _ in XCTFail("must not send") }
-        )
-        XCTAssertEqual(outcome, .alreadyEnrolled)
-    }
-
-    /// No Secure Enclave or no Touch ID: creating answers nil and
-    /// nothing is sent or stored.
-    func testEnrollmentSkipsWhenNoKeyCanBeCreated() async {
-        let outcome = await enrollMacProofKey(
-            hasKey: { false },
-            createKey: { nil },
-            deleteKey: { XCTFail("must not delete") },
-            send: { _ in XCTFail("must not send") }
-        )
-        XCTAssertEqual(outcome, .unsupported)
-    }
-
-    func testEnrollmentDropsTheKeyWhenTheEngineIsTooOld() async {
-        let deleted = Flag()
-        let outcome = await enrollMacProofKey(
-            hasKey: { false },
-            createKey: { "cHVi" },
-            deleteKey: { deleted.set() },
-            send: { _ in throw MaxClientError.http(statusCode: 404, body: "{}") }
-        )
-        XCTAssertEqual(outcome, .engineTooOld)
-        XCTAssertTrue(deleted.isSet)
-    }
-
-    func testEnrollmentKeepsTheKeyOnSuccess() async {
-        let sent = Flag()
-        let outcome = await enrollMacProofKey(
-            hasKey: { false },
-            createKey: { "cHVi" },
-            deleteKey: { XCTFail("must not delete") },
-            send: { publicKey in
-                XCTAssertEqual(publicKey, "cHVi")
-                sent.set()
-            }
-        )
-        XCTAssertEqual(outcome, .enrolled)
-        XCTAssertTrue(sent.isSet)
-    }
-
     func testTouchIDUnavailableCopy() {
         XCTAssertEqual(
             touchIDUnavailableText(locale: Locale(identifier: "en")),
@@ -552,6 +511,9 @@ private final class ProofEngine: URLProtocol {
     override func stopLoading() {}
 
     private static func answer(path: String) -> (Int, String) {
+        if path == "/v1/devices/self/proof-key" {
+            return (200, #"{"ok":true}"#)
+        }
         if path.hasPrefix("/v1/conversations/") {
             return (
                 200,

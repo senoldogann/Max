@@ -44,9 +44,9 @@ def write_run_end(run_id: str, event: Done | Error, created_at: str, finished_at
     The store calls this after the run's end is committed, so nothing here may
     raise at the stop, the natural finish or the restart recovery that ended
     the run. A ``created_at`` that cannot be read is logged as
-    ``run_end_line_unbuilt`` with the row's own value and counted with the
-    sink's failed writes. No line is written: the file never carries a
-    duration nobody measured.
+    ``run_end_line_unbuilt`` with the row's own value and counted as an
+    unbuilt line, apart from the sink's failed writes. No line is written:
+    the file never carries a duration nobody measured.
     """
     try:
         line = run_end_line(run_id, event, created_at, finished_at)

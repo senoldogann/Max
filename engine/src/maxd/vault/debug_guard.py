@@ -2,7 +2,10 @@
 
 A vault secret travels through the browser. Playwright's debug output can
 print the protocol messages that carry it, and maxd's stdout lands in
-agent.log, so maxd refuses to start while that output is on.
+agent.log, so maxd refuses to start while that output is on. The driver
+is a Node process inheriting maxd's environment, so NODE_OPTIONS asking
+for the Node inspector refuses too (task 359): the inspector can read
+the same protocol messages out of the driver process.
 """
 
 import os
@@ -62,9 +65,14 @@ def debug_enables_password_logging() -> bool:
     refuses too, and so does DEBUGP when present, even empty: it
     makes Playwright's transport print every protocol message, and
     the fill's callFunctionOn argument is the secret; stdout lands
-    in agent.log.
+    in agent.log. NODE_OPTIONS carrying an ``--inspect`` flag refuses
+    the same way (task 359): the Playwright driver is a Node process
+    inheriting this environment, and its inspector can read the
+    protocol messages that carry a filled secret.
     """
     if "DEBUGP" in os.environ:
+        return True
+    if _node_options_enables_inspector():
         return True
     if os.environ.get("PWDEBUG", "").strip():
         return True
@@ -85,3 +93,26 @@ def debug_enables_password_logging() -> bool:
         if enabled and not skipped:
             return True
     return False
+
+
+def _node_options_enables_inspector() -> bool:
+    """Whether NODE_OPTIONS asks Node for its inspector.
+
+    ``--inspect``, ``--inspect=<host:port>``, ``--inspect-brk`` and
+    ``--inspect-port`` all open it; NODE_OPTIONS is a space-separated
+    flag list, so each token is judged on its own and a path that
+    merely contains the word (``--require=./inspect.js``) allows.
+    """
+    # Node's NODE_OPTIONS parser drops every '"' in a token and reads
+    # \x as x inside quotes, so '--ins"pect"' and '"--insp\ect"' reach
+    # it as --inspect (review-516-r2): judge each token with every
+    # quote and backslash removed.
+    return any(
+        _unquoted(token).startswith("--inspect")
+        for token in os.environ.get("NODE_OPTIONS", "").split()
+    )
+
+
+def _unquoted(token: str) -> str:
+    """``token`` with every quote and backslash removed, as Node reads a flag name."""
+    return token.translate(str.maketrans("", "", "\"'\\"))

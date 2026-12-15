@@ -75,6 +75,7 @@ extension PermissionPolicyScreen {
         case .screenRecording: return .monitor
         case .automation: return .zap
         case .contacts: return .list
+        case .fullDiskAccess: return .chat
         }
     }
 

@@ -34,7 +34,9 @@ def test_a_whitespace_payload_is_refused_before_the_gate(tmp_path: Path) -> None
         payload = "Owner likes tea" + "".join(
             whitespace[index % len(whitespace)] for index in range(500)
         )
-        tools = MemoryTools(files, fixture.gate, tmp_path / "memory-backups").registry()
+        tools = MemoryTools(
+            files, fixture.gate, tmp_path / "memory-backups", fixture.settings.database_path
+        ).registry()
         result = await tools.call(run, "memory_append", {"text": payload})
         assert result.is_error
         assert "one line" in result.text

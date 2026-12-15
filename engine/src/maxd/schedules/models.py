@@ -30,6 +30,8 @@ type GoalStatus = Literal["tracking", "active", "done"]
 type ScheduleKind = Literal["cron", "once"]
 type ApprovalMode = Literal["full_auto", "ask_risky"]
 type ProviderName = Literal["claude-subscription", "claude-api", "opencode-go"]
+#: Who created a schedule: the owner (apps, ideas, engine) or the agent's tool.
+type ScheduleCreator = Literal["owner", "agent"]
 
 
 def _one_line(value: str) -> str:
@@ -99,7 +101,7 @@ class GoalPatch(_Model):
 
 
 class GoalOut(GoalSpec):
-    model_config = ConfigDict(title="GoalOut")
+    model_config = ConfigDict(title="GoalOut", json_schema_serialization_defaults_required=True)
 
     previous_status: ReopenGoalStatus | None = None
     id: str
@@ -356,6 +358,8 @@ class ScheduleBlocked(_Model):
 
 
 class ScheduleOut(ScheduleSpec):
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
     id: str
     last_slot: AwareDatetime | None
     created_at: AwareDatetime
@@ -370,6 +374,14 @@ class ScheduleOut(ScheduleSpec):
     #: predates home chats), so an old client sees no new key; the
     #: ``schedule_home_chat`` version feature gates reading it.
     conversation_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: Whether a signed hook secret exists for this schedule, computed
+    #: at read time from the Keychain; never stored, and the secret
+    #: itself is never on the wire after its one rotation response.
+    hook_enabled: bool = False
+    #: ``agent`` when the agent's schedule_create made it (task 326).
+    created_by: ScheduleCreator = "owner"
+    #: The chat the agent created it from; omitted when null.
+    source_conversation_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 def schedule_blocked(schedule: ScheduleOut, configured_provider: str) -> ScheduleBlocked | None:

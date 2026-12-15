@@ -206,31 +206,25 @@ struct ApprovalsInspector: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("approval-row-summary")
-            if approvalListRowShowsDetails(approval.titleKey) {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(
-                        Array(
-                            approvalDetailRows(approval.details ?? [], locale: .current)
-                                .enumerated()
-                        ), id: \.offset
-                    ) { _, row in
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            MaxTheme.verbatim(row.label, style: .caption)
-                                .frame(width: 96, alignment: .leading)
-                            MaxTheme.verbatim(row.value, style: .caption, color: .textPrimary)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .textSelection(.enabled)
-                            Spacer(minLength: 0)
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                }
+            // The full detail rows beside Allow, scrollable and never
+            // truncated (review-424): a shell command is approved as
+            // written, here as on the chat card.
+            if let details = approval.details, !details.isEmpty {
+                ApprovalDetailsView(categories: approval.categories, details: details)
+            }
+            if !approvalOffersAllow(approval) {
+                MaxTheme.text(
+                    localized("Max asks about an action this app does not know yet; update this app to allow it."),
+                    style: .caption, color: .textSecondary
+                )
+                .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
                 Button("Allow") {
                     Task { await session.decide(id: approval.id, allow: true) }
                 }
                 .buttonStyle(MacPrimaryButtonStyle())
+                .disabled(!approvalOffersAllow(approval))
                 .accessibilityIdentifier("approval-row-allow")
                 Button("Deny") {
                     Task { await session.decide(id: approval.id, allow: false) }

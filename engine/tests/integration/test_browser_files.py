@@ -6,12 +6,12 @@ the classifier calls a send.
 """
 
 import asyncio
-import base64
 import re
 import threading
 import time
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -20,6 +20,9 @@ from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.settings import Settings
+from maxd.store.db import connect_existing
+from maxd.store.run_artifacts import ArtifactStore
 from support.policy_fixture import PolicyFixture
 
 _REPORT = b"day,steps\n" + b"2026-12-11,9000\n" * 76
@@ -32,18 +35,6 @@ _HOME = b"""<!doctype html><title>Files</title>
   onchange="out.textContent = [...this.files].map((f) => f.name + ':' + f.size).join(',')">
 </label>
 <div id="out">nothing chosen</div>"""
-
-
-_CHOOSER = (
-    """<!doctype html><title>Upload</title>
-<a href="data:text/csv;base64,"""
-    + base64.b64encode(_REPORT).decode()
-    + """" download="report.csv">Get report</a>
-<label>Attachment <input type="file" id="attachment" multiple
-  onchange="out.textContent = [...this.files].map((f) => f.name + ':' + f.size).join(',')">
-</label>
-<div id="out">nothing chosen</div>"""
-)
 
 
 class _Site(BaseHTTPRequestHandler):
@@ -105,9 +96,8 @@ def _ref(view: str, role: str, name: str) -> str:
 
 
 def _service(tmp_path: Path, max_download_bytes: int) -> BrowserService:
-    config = BrowserConfig(
-        tmp_path / "profile",
-        tmp_path / "runs",
+    config = replace(
+        BrowserConfig.from_settings(Settings(data_dir=tmp_path)),
         channel=None,
         headless=True,
         max_download_bytes=max_download_bytes,
@@ -126,6 +116,8 @@ async def _click(tools: BrowserTools, run: RunContext, role: str, name: str) -> 
 
 
 def test_downloads_land_in_the_run_folder_with_their_size(tmp_path: Path) -> None:
+    """Task 452 adds durable publications for complete browser downloads, not failed ones."""
+
     async def run(url: str) -> None:
         fixture = PolicyFixture(tmp_path, 3)
         service = _service(tmp_path, 1024 * 1024)
@@ -150,6 +142,18 @@ def test_downloads_land_in_the_run_folder_with_their_size(tmp_path: Path) -> Non
                 "report.csv",
             ]
             assert _Site.big_sent < _BIG_CHUNKS * len(_CHUNK)
+            with closing(connect_existing(fixture.settings.database_path)) as db:
+                records = db.execute(
+                    "SELECT id, name FROM run_artifacts WHERE run_id = ? ORDER BY name",
+                    (full_auto.run_id,),
+                ).fetchall()
+            assert [name for _, name in records] == ["report (1).csv", "report.csv"]
+            store = ArtifactStore(fixture.settings)
+            for identifier, _ in records:
+                artifact = store.open(full_auto.run_id, str(identifier))
+                assert artifact is not None
+                with open(artifact.fd, "rb") as file:
+                    assert file.read() == _REPORT
         finally:
             await service.close()
 
@@ -171,7 +175,7 @@ async def _decide_upload(fixture: PolicyFixture, other: Path) -> None:
 
 
 def test_the_file_chooser_takes_run_files_and_asks_for_any_other(tmp_path: Path) -> None:
-    async def run() -> None:
+    async def run(url: str) -> None:
         fixture = PolicyFixture(tmp_path, 5)
         service = _service(tmp_path, 1024 * 1024)
         tools = BrowserTools(service, fixture.gate)
@@ -180,34 +184,36 @@ def test_the_file_chooser_takes_run_files_and_asks_for_any_other(tmp_path: Path)
         other.parent.mkdir()
         other.write_text("owner's own notes")
         try:
-            ask_risky = fixture.run("ask_risky")
-            page = tmp_path / "upload.html"
-            page.write_text(_CHOOSER)
-            await service.session()
-            await service.view(ask_risky.run_id).navigate(page.as_uri())
-            downloaded = await _click(tools, ask_risky, "link", "Get report")
+            full_auto = fixture.run("full_auto")
+            # The report is downloaded over http from the served
+            # site, so giving it back to that site goes unasked
+            # (task 398; a data: download would record no site).
+            assert not (await tools.navigate(full_auto, {"url": url})).is_error
+            downloaded = await _click(tools, full_auto, "link", "Get report")
             assert 'downloaded a file: "report.csv" (1.2 KB)' in downloaded
-            assert "nothing chosen" in (await tools.look(ask_risky, {})).text
-            opened = await _click(tools, ask_risky, "button", "Attachment")
+            assert "nothing chosen" in (await tools.look(full_auto, {})).text
+            opened = await _click(tools, full_auto, "button", "Attachment")
             assert "opened a file chooser for one or more files" in opened
             # A file the run downloaded goes without asking.
-            mine = await files.upload(ask_risky, {"files": ["report.csv"]})
+            mine = await files.upload(full_auto, {"files": ["report.csv"]})
             assert not mine.is_error, mine.text
             assert fixture.store.list(["pending", "allowed"], 10) == []
-            assert "report.csv:1226" in (await tools.look(ask_risky, {})).text
-            # Any other file is a send the owner approves, named in full on the card.
-            again = await files.upload(ask_risky, {"files": [str(other)]})
+            assert "report.csv:1226" in (await tools.look(full_auto, {})).text
+            # Any other file is a send the owner approves even in
+            # Full Auto, named in full on the card.
+            again = await files.upload(full_auto, {"files": [str(other)]})
             assert again.is_error and "No file chooser is open" in again.text
-            await _click(tools, ask_risky, "button", "Attachment")
-            asking = asyncio.create_task(files.upload(ask_risky, {"files": [str(other)]}))
+            await _click(tools, full_auto, "button", "Attachment")
+            asking = asyncio.create_task(files.upload(full_auto, {"files": [str(other)]}))
             await _decide_upload(fixture, other)
             theirs = await asking
             assert not theirs.is_error, theirs.text
-            assert "notes.txt:17" in (await tools.look(ask_risky, {})).text
+            assert "notes.txt:17" in (await tools.look(full_auto, {})).text
         finally:
             await service.close()
 
-    asyncio.run(run())
+    with _serve() as url:
+        asyncio.run(run(url))
 
 
 def test_the_screenshot_is_a_png_of_the_run_tab(tmp_path: Path) -> None:

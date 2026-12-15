@@ -63,21 +63,29 @@ public struct Permissions: Decodable, Equatable, Sendable {
     public let accessibility: PermissionState
     public let screenRecording: PermissionState
     public let automation: [Automation]
+    /// Full Disk Access, which lets Max read Messages (task 611). `nil`
+    /// from an engine that predates it, so no row shows for it then.
+    public let fullDiskAccess: PermissionState?
+    /// Contacts, which lets Max look up a named contact (task 459). `nil`
+    /// from an engine that predates it, so no row shows for it then.
     public let contacts: PermissionState?
 
-    init(
+    public init(
         accessibility: PermissionState, screenRecording: PermissionState,
-        automation: [Automation], contacts: PermissionState? = nil
+        automation: [Automation], fullDiskAccess: PermissionState? = nil,
+        contacts: PermissionState? = nil
     ) {
         self.accessibility = accessibility
         self.screenRecording = screenRecording
         self.automation = automation
+        self.fullDiskAccess = fullDiskAccess
         self.contacts = contacts
     }
 
     enum CodingKeys: String, CodingKey {
         case accessibility, automation, contacts
         case screenRecording = "screen_recording"
+        case fullDiskAccess = "full_disk_access"
     }
 }
 
@@ -85,6 +93,7 @@ public enum PermissionPane: String, Hashable, Sendable {
     case accessibility = "Accessibility"
     case screenRecording = "Screen & System Audio Recording"
     case automation = "Automation"
+    case fullDiskAccess = "Full Disk Access"
     case contacts = "Contacts"
 
     /// The pane as the owner reads it, from the MaxKit catalog.
@@ -95,6 +104,7 @@ public enum PermissionPane: String, Hashable, Sendable {
         case .screenRecording:
             return String(localized: "Screen & System Audio Recording", bundle: .module)
         case .automation: return String(localized: "Automation", bundle: .module)
+        case .fullDiskAccess: return String(localized: "Full Disk Access", bundle: .module)
         case .contacts: return String(localized: "Contacts", bundle: .module)
         }
     }
@@ -106,6 +116,7 @@ public enum PermissionPane: String, Hashable, Sendable {
         case .accessibility: target = "Privacy_Accessibility"
         case .screenRecording: target = "Privacy_ScreenCapture"
         case .automation: target = "Privacy_Automation"
+        case .fullDiskAccess: target = "Privacy_AllFiles"
         case .contacts: target = "Privacy_Contacts"
         }
         return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(target)")
@@ -119,8 +130,9 @@ public struct PermissionRow: Identifiable, Equatable, Sendable {
     public let pane: PermissionPane
 }
 
-/// The grant rows in order: Accessibility, Screen Recording, Contacts when reported, then one
-/// Automation row per app the engine reports.
+/// The grant rows in order: Accessibility, Screen Recording, Full Disk
+/// Access and Contacts when the engine reports them, then one Automation
+/// row per app the engine reports.
 ///
 /// `appNames` maps a bundle ID to the app's name on this Mac (the Mac
 /// resolves it with `installedAppNames(bundleIDs:)`; the phone, which
@@ -138,13 +150,7 @@ public func permissionRows(
             id: "screen-recording", title: String(localized: "Screen Recording", bundle: .module),
             status: permissions.screenRecording, pane: .screenRecording
         ),
-    ]
-    if let contacts = permissions.contacts {
-        rows.append(PermissionRow(
-            id: "contacts", title: PermissionPane.contacts.label, status: contacts, pane: .contacts
-        ))
-    }
-    return rows + permissions.automation.map { item in
+    ] + fullDiskAccessRows(permissions) + contactsRows(permissions) + permissions.automation.map { item in
         let name = appNames[item.bundleID] ?? item.bundleID
         return PermissionRow(
             id: "automation:\(item.bundleID)",
@@ -152,6 +158,27 @@ public func permissionRows(
             status: item.status, pane: .automation
         )
     }
+}
+
+/// The Full Disk Access row, or none from an engine that does not report it.
+private func fullDiskAccessRows(_ permissions: Permissions) -> [PermissionRow] {
+    guard let status = permissions.fullDiskAccess else { return [] }
+    return [
+        PermissionRow(
+            id: "full-disk-access", title: String(localized: "Full Disk Access", bundle: .module),
+            status: status, pane: .fullDiskAccess
+        ),
+    ]
+}
+
+/// The Contacts row, or none from an engine that does not report it.
+private func contactsRows(_ permissions: Permissions) -> [PermissionRow] {
+    guard let status = permissions.contacts else { return [] }
+    return [
+        PermissionRow(
+            id: "contacts", title: PermissionPane.contacts.label, status: status, pane: .contacts
+        ),
+    ]
 }
 
 /// What one grant lets Max do: the line under the grant's title in
@@ -164,6 +191,8 @@ public func permissionDetail(for pane: PermissionPane) -> String {
         return String(localized: "Lets Max see the screen for desktop work.", bundle: .module)
     case .automation:
         return String(localized: "Lets Max script this app.", bundle: .module)
+    case .fullDiskAccess:
+        return String(localized: "Lets Max read your Messages.", bundle: .module)
     case .contacts:
         return String(localized: "Lets Max look up a contact’s phone number or email address.", bundle: .module)
     }
@@ -184,7 +213,9 @@ public struct PermissionStatusPresentation: Equatable, Sendable {
 
 /// The status of one grant, the same in Settings on both devices and in
 /// the welcome window: a green dot when granted, a red dot when refused,
-/// no dot while macOS has not asked yet or access is limited.
+/// no dot while macOS has not asked yet or access is limited. Only Automation
+/// can be unasked: macOS asks the first time Max scripts that app. Full Disk
+/// Access is never asked for; the owner turns it on in System Settings.
 public func permissionStatusPresentation(
     for state: PermissionState
 ) -> PermissionStatusPresentation {
