@@ -207,7 +207,8 @@ struct ChatTopBarIdentity: View {
         TopBarIdentity(
             avatarState: avatarState, statusLine: statusLine, onOpen: onOpen,
             onEditName: onEditName,
-            onCaptionTap: chatSession.map { session in { session.scrollToPendingCard() } }
+            onCaptionTap: chatSession.map { session in { session.scrollToPendingCard() } },
+            onReactionFinished: { state in chatSession?.reactionFinished(state) }
         )
     }
 
@@ -257,6 +258,8 @@ struct TopBarIdentity: View {
     /// Scrolls to the pending card; only the waiting caption calls it,
     /// and only while that caption shows (decision 3317).
     let onCaptionTap: (() -> Void)?
+    /// Called when a one-shot reaction's clip ends; a plain picture drops it.
+    var onReactionFinished: (AvatarState) -> Void = { _ in }
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
     /// The open drawer covers the identity; the avatar and the waiting
     /// caption leave the accessibility tree at their own leaves under the
@@ -268,8 +271,6 @@ struct TopBarIdentity: View {
         DrawerCoveredControl.topChrome.isCovered(drawerOpen: isBehindDrawer)
     }
 
-    /// The widest the pill may grow, so it stays between the two circles.
-    private static let pillMaxWidth: CGFloat = 240
 
     var body: some View {
         VStack(spacing: -MaxTheme.Spacing.namePillOverlap) {
@@ -280,7 +281,7 @@ struct TopBarIdentity: View {
                 .overlay(alignment: .top) {
                     pill(status: statusLine)
                         .fixedSize(horizontal: false, vertical: true)
-                        .frame(width: Self.pillMaxWidth, alignment: .top)
+                        .frame(width: MaxTheme.Spacing.phoneStatusPillMaxWidth, alignment: .top)
                 }
         }
         .fixedSize()
@@ -291,13 +292,15 @@ struct TopBarIdentity: View {
     /// the two taps never fight over the pill.
     @ViewBuilder
     private var avatar: some View {
-        // Reactions are dropped until the iOS app has a client that queues them.
+        // A reaction ends its own one-shot state here, so the avatar
+        // returns to what the run is doing once it has played.
         // The size and disc come from Appearance settings.
         let picture = AvatarView(
             state: avatarState,
             size: appearance.tokens.avatarDiameter,
-            background: appearance.tokens.avatarBackground.map { Color(pair: $0) }
-        ) { _ in }
+            background: appearance.tokens.avatarBackground.map { Color(pair: $0) },
+            onReactionFinished: onReactionFinished
+        )
         if let onOpen, let onEditName {
             AvatarMenu(onEditName: onEditName, onOpenProfile: onOpen) {
                 // The picture is the menu's only content, so the label

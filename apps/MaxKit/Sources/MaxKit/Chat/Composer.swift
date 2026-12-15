@@ -31,6 +31,10 @@ public struct Composer: View {
 
     @Binding private var text: String
     private let placeholder: LocalizedStringResource
+    /// The placeholder's color: `textTertiary` for a plain "Message", but
+    /// `textSecondary` when the placeholder is a notice the owner must
+    /// read, such as why the composer is offline (task 668).
+    private let placeholderColor: MaxTheme.ColorToken
     private let onSend: () -> Void
     private let onMic: () -> Void
     private let onStop: (() -> Void)?
@@ -61,6 +65,8 @@ public struct Composer: View {
     /// - Parameters:
     ///   - text: The draft. The screen clears it after a send.
     ///   - placeholder: What the empty field says: "Message", or why it is disabled.
+    ///   - placeholderColor: `textSecondary` when that placeholder is a
+    ///     notice to read, not a hint; `textTertiary` otherwise.
     ///   - onSend: Runs for the send button and for the return key while text is present.
     ///   - onMic: Runs for the microphone button while the field is empty, and while recording.
     ///   - onStop: Stops the running reply; nil when nothing runs, which hides the control.
@@ -79,6 +85,7 @@ public struct Composer: View {
     public init(
         text: Binding<String>,
         placeholder: LocalizedStringResource,
+        placeholderColor: MaxTheme.ColorToken = .textTertiary,
         onSend: @escaping () -> Void,
         onMic: @escaping () -> Void,
         onStop: (() -> Void)?,
@@ -96,6 +103,7 @@ public struct Composer: View {
     ) {
         _text = text
         self.placeholder = placeholder
+        self.placeholderColor = placeholderColor
         self.onSend = onSend
         self.onMic = onMic
         self.onStop = onStop
@@ -195,7 +203,7 @@ public struct Composer: View {
 
     private var field: some View {
         TextField(localized("Message", table: "Shared"), text: $text,
-            prompt: MaxTheme.text(placeholder, style: ComposerMetrics.fieldTextStyle, color: .textTertiary),
+            prompt: MaxTheme.text(placeholder, style: ComposerMetrics.fieldTextStyle, color: placeholderColor),
             axis: .vertical
         )
             .textFieldStyle(.plain)
@@ -371,6 +379,7 @@ public struct Composer: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(localized("Stop the reply", table: "Chat")))
+        .accessibilityIdentifier("chat-stop-reply")
     }
 
     /// A control's 44 pt touch target around its smaller drawing.
