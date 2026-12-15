@@ -24,15 +24,15 @@ def test_fresh_database_matches_the_recorded_schema() -> None:
     with sqlite3.connect(":memory:") as connection:
         db.migrate(connection)
         version = connection.execute("PRAGMA user_version").fetchone()[0]
-        assert version == len(migrations.MIGRATIONS)
-        assert header == f"-- user_version {len(migrations.MIGRATIONS)}"
+        assert version == migrations.known_count()
+        assert header == f"-- user_version {migrations.known_count()}"
         assert body == schema_dump(connection)
 
 
 def test_no_placeholder_migrations_and_taint_follows_main_migrations() -> None:
     # Postoffice msg 3786: no reserved numbers, no placeholder
-    # migrations. Main's migrations (through 37, the Mail drafts)
-    # are followed directly by this PR's taint (38) and run_commands (39).
+    # migrations. Main's numbered list is closed at 38; this PR's taint and
+    # run_commands migrations are keyed modules that run after it (task 650).
     assert all(sql.strip() != "SELECT 1;" for sql in migrations.MIGRATIONS)
     assert "parent_id" in migrations.MIGRATIONS[25]
     assert "attachments" in migrations.MIGRATIONS[26]
@@ -46,9 +46,10 @@ def test_no_placeholder_migrations_and_taint_follows_main_migrations() -> None:
     assert "created_by" in migrations.MIGRATIONS[35]
     assert "reply_to_message_id" in migrations.MIGRATIONS[36]
     assert "mail_drafts" in migrations.MIGRATIONS[37]
-    assert "tainted" in migrations.MIGRATIONS[38]
-    assert "run_commands" in migrations.MIGRATIONS[39]
-    assert len(migrations.MIGRATIONS) == 40
+    assert len(migrations.MIGRATIONS) == migrations.NUMBERED_COUNT
+    keyed = {migration.id: migration.sql for migration in migrations.KEYED}
+    assert "tainted" in keyed["m20261215120000_conversation_taint"]
+    assert "run_commands" in keyed["m20261215120100_run_commands_category"]
 
 
 def test_skills_upgrade_keeps_the_existing_scheduler_hold(
@@ -66,7 +67,7 @@ def test_skills_upgrade_keeps_the_existing_scheduler_hold(
         )
         connection.commit()
         db.migrate(connection)
-        assert connection.execute("PRAGMA user_version").fetchone() == (len(shipped),)
+        assert connection.execute("PRAGMA user_version").fetchone() == (migrations.known_count(),)
         assert connection.execute(
             "SELECT paused, updated_at FROM scheduler_state WHERE id = 1"
         ).fetchone() == (1, "fixture")

@@ -272,6 +272,9 @@ CREATE TABLE goals (
         CHECK (parent_id IS NULL OR parent_id <> id), previous_status TEXT
         CHECK (previous_status IN ('tracking', 'active')));
 
+-- table keyed_migrations on keyed_migrations
+CREATE TABLE keyed_migrations (id TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
+
 -- table mail_draft_replies on mail_draft_replies
 CREATE TABLE mail_draft_replies (
         reply_message_id TEXT PRIMARY KEY NOT NULL,

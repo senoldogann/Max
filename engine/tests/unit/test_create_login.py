@@ -44,6 +44,9 @@ class FakeActivity:
     def add_filled_host(self, host: str) -> None:
         self.hosts.append(host)
 
+    def redact(self, text: str) -> str:
+        return text
+
 
 class FakeView:
     def issued_ref(self, ref: str) -> ElementRef | None:
@@ -64,7 +67,7 @@ class FakeBrowser:
         self.fills: list[tuple[str, str]] = []
         self.fail_on: str | None = None
 
-    def view(self, run_id: str) -> FakeView:
+    def view(self, run_id: str, redact: object) -> FakeView:
         return FakeView()
 
     async def session(self) -> FakeSession:

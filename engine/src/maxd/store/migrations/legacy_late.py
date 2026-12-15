@@ -1,11 +1,82 @@
-"""Schema migrations from 21 on, appended to ``store.migrations.MIGRATIONS``.
+"""Numbered migrations 19-38, frozen.
 
-Same rules as there: append, never edit one that has shipped.
+Shipped SQL, moved here unchanged from the old ``store/migrations.py``
+(task 650). Never edit, reorder or append: a new migration is a keyed
+module in this package (see ``maxd.store.migrations``).
 """
 
 from maxd.store.skills_migration import SKILLS_SCHEMA
 
-HANDS_MIGRATIONS: tuple[str, ...] = (
+LATE: tuple[str, ...] = (
+    # Migration 19 (task 285), after task 272's migration 18: the system
+    # prompt version a chat or scheduled run was built with
+    # (maxd.agent.prompt_version.PROMPT_VERSION). Additive; older runs, and runs on
+    # their own prompt (memory tidy, ideas), keep NULL.
+    """
+    ALTER TABLE runs ADD COLUMN prompt_version INTEGER CHECK (prompt_version >= 1);
+    """,
+    # Migration 20 (task 308, vault 3): metadata rows for vault entries
+    # (docs/vault.md (a)). Values live only in the Keychain, reached
+    # through the signed helper; this table never holds a value, a length,
+    # or anything that names a Keychain item: `id` is the opaque
+    # model-visible ref, `keychain_account` is a separate random account
+    # mapped only here. Only passwords carry a host, in canonical form
+    # (lowercase ASCII, no port, no scheme); cards bind to the merchant
+    # at fill time and carry no host. A card row always carries its
+    # last4; brand is NULL when the helper could not determine one.
+    # Additive only.
+    """
+    CREATE TABLE vault_entries (
+        id TEXT PRIMARY KEY NOT NULL,
+        kind TEXT NOT NULL
+            CHECK (kind IN ('password', 'card', 'address', 'personal_info')),
+        label TEXT NOT NULL,
+        host TEXT,
+        username_hint TEXT,
+        card_brand TEXT,
+        card_last4 TEXT,
+        source TEXT NOT NULL CHECK (source IN ('chrome', 'owner')),
+        keychain_account TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_used_at TEXT,
+        CHECK (id <> keychain_account),
+        CHECK (
+            (kind = 'password' AND host IS NOT NULL)
+            OR (kind <> 'password' AND host IS NULL)
+        ),
+        CHECK (
+            host IS NULL
+            OR (
+                host = lower(host)
+                AND host NOT GLOB '*[^a-z0-9.-]*'
+                AND substr(host, 1, 1) <> '.'
+                AND substr(host, -1) <> '.'
+                AND length(host) BETWEEN 1 AND 253
+            )
+        ),
+        CHECK (username_hint IS NULL OR kind = 'password'),
+        CHECK (
+            card_brand IS NULL
+            OR card_brand IN (
+                'visa', 'mastercard', 'amex', 'discover', 'jcb',
+                'diners', 'unionpay', 'maestro', 'mir', 'troy'
+            )
+        ),
+        CHECK (
+            (kind = 'card' AND card_last4 IS NOT NULL)
+            OR (kind <> 'card' AND card_brand IS NULL AND card_last4 IS NULL)
+        ),
+        CHECK (
+            card_last4 IS NULL
+            OR (length(card_last4) = 4 AND card_last4 NOT GLOB '*[^0-9]*')
+        )
+    );
+    CREATE INDEX vault_entries_host_kind ON vault_entries(host, kind);
+    CREATE UNIQUE INDEX vault_entries_password_login
+        ON vault_entries(host, COALESCE(username_hint, ''))
+        WHERE kind = 'password';
+    """,
     # Migration 21 (task 340): owner steering. A queued owner message a
     # running chat run took in at a tool boundary ends done without its
     # own reply; steered_into names the run that received it. Nullable,
@@ -85,8 +156,6 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
         ON secret_requests(run_id) WHERE status = 'pending';
     """,
     # Migration 26 (task 244): nullable links and completion history.
-    # Landed on main in #378, in store.migrations there; it lives here
-    # with migrations 21 on, so neither file grows past its size limit.
     """
     ALTER TABLE goals ADD COLUMN parent_id TEXT REFERENCES goals(id) ON DELETE RESTRICT
         CHECK (parent_id IS NULL OR parent_id <> id);
@@ -257,7 +326,8 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
     # schedule_create marks its rows 'agent' and names the chat it was
     # created from (deleting that chat nulls the pointer); every other
     # row, older ones included, reads as the owner's. The index serves
-    # the cap on the agent's active schedules. Additive only.
+    # the cap on the agent's active schedules. Additive only. Placed after main's
+    # migrations at the merge.
     """
     ALTER TABLE schedules ADD COLUMN created_by TEXT NOT NULL DEFAULT 'owner'
         CHECK (created_by IN ('owner', 'agent'));
@@ -270,9 +340,10 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
     # on a question, the chosen option or, on a card list, the card's
     # 1-based place in that entry. No foreign key: a deleted target leaves
     # the reply's columns and the API answers ``deleted: true``. Nullable,
-    # so every existing row reads as no reply. ``origin`` is ``idea`` on
-    # the prompt of an accepted idea's chat, so a quote never calls it the
-    # owner's words; every other row keeps NULL. Additive only.
+    # so every existing row reads as no reply. Placed after task 452's
+    # entry at the merge with main. ``origin`` is ``idea`` on the prompt of
+    # an accepted idea's chat, so a quote never calls it the owner's words;
+    # every other row keeps NULL. Additive only.
     """
     ALTER TABLE messages ADD COLUMN reply_to_message_id TEXT;
     ALTER TABLE messages ADD COLUMN reply_to_item_id TEXT;
@@ -280,11 +351,12 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE messages ADD COLUMN origin TEXT CHECK (origin IS NULL OR origin = 'idea');
     """,
     # Task 612: Apple Mail drafts Max saved, so a reply to one comes back
-    # to the chat that drafted it. A row holds the draft's Message-ID and
-    # where it was made, never an address, a subject or a body. A routed
-    # reply keeps its own Message-ID so it is posted once. The sweep's
-    # high-water mark is a singleton row (task 632), so a restart does not
-    # re-scan every draft back to the oldest one. Additive only.
+    # to the chat that drafted it. Placed after main's entries at the merge.
+    # A row holds the draft's Message-ID and where it was made, never an
+    # address, a subject or a body. A routed reply keeps its own Message-ID
+    # so it is posted once. The sweep's high-water mark is a singleton row
+    # (task 632), so a restart does not re-scan every draft back to the
+    # oldest one. Additive only.
     """
     CREATE TABLE mail_drafts (
         id TEXT PRIMARY KEY NOT NULL,
@@ -304,86 +376,5 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         last_sweep_at TEXT NOT NULL
     );
-    """,
-    # No reserved migration numbers and no placeholder migrations, ever
-    # (postoffice msg 3786): a migration takes the next free number when
-    # its PR lands, so a store never records a version whose real
-    # migrations it has not run. Main's entries go first; this PR's taint
-    # and run_commands migrations follow them, renumbered at each merge.
-    # Task 319: conversation taint. Untrusted text (a web page, a web
-    # search, a video's captions, another app's window) has entered the
-    # conversation; it never clears. Existing conversations that already
-    # used one of those tools start tainted, because their history replays
-    # into every later turn: the backfill reads the stored tool calls with
-    # the names maxd.agent.taint.taints_conversation knows today, plus
-    # memory_recall: a historical recall carries no hit provenance, so its
-    # caller starts tainted conservatively even though new recalls mark
-    # only on a tainted hit. A row whose data is not JSON is skipped,
-    # never fails the migration. Edited in place before shipping (PR #312
-    # review): this migration has reached no install yet.
-    """
-    ALTER TABLE conversations ADD COLUMN tainted INTEGER NOT NULL DEFAULT 0
-        CHECK (tainted IN (0, 1));
-    UPDATE conversations SET tainted = 1 WHERE id IN (
-        SELECT r.conversation_id FROM runs r JOIN run_events e ON e.run_id = r.id
-        WHERE e.type = 'tool_call' AND (
-            CASE WHEN json_valid(e.data) THEN json_extract(e.data, '$.name') END
-                IN ('web_search', 'flight_search', 'web_fetch', 'watch_video', 'desktop_look',
-                    'desktop_act', 'desktop_search', 'desktop_apps',
-                    'safari_open', 'safari_read', 'safari_act',
-                    'calendar_events',
-                    'reminders_list', 'messages_read', 'one_time_code',
-                    'mail_search', 'mail_read',
-                    'memory_recall', 'shell_run', 'shell_poll', 'shell_kill')
-            OR substr(
-                CASE WHEN json_valid(e.data) THEN json_extract(e.data, '$.name') END, 1, 8
-            ) = 'browser_'
-        )
-    );
-    """,
-    # Task 320: the run_commands permission category, for the shell and
-    # the file writes outside the workspace that come later. Every
-    # existing policy row gets Inherit, which asks in Ask Risky and allows
-    # in Full Auto unless the conversation is tainted. The approvals table
-    # is rebuilt to widen its category CHECK, in the documented order the
-    # permission-enforcement rebuild used (foreign_keys off and
-    # foreign_key_check in migrate); every row, decided or pending, is
-    # copied unchanged.
-    """
-    ALTER TABLE permission_policy ADD COLUMN "run_commands" TEXT NOT NULL DEFAULT 'inherit'
-        CHECK ("run_commands" IN ('inherit', 'allow', 'ask', 'block'));
-    CREATE TABLE approvals_new (
-        id TEXT PRIMARY KEY NOT NULL,
-        run_id TEXT NOT NULL REFERENCES runs(id),
-        tool TEXT NOT NULL,
-        category TEXT NOT NULL CHECK (category IN (
-            'web_browsing', 'desktop_control', 'memory', 'payment', 'send',
-            'delete', 'system_settings', 'run_commands'
-        )),
-        categories_json TEXT NOT NULL CHECK (
-            json_type(categories_json) = 'array'
-            AND json_array_length(categories_json) >= 1
-        ),
-        summary TEXT NOT NULL,
-        target_json TEXT NOT NULL,
-        status TEXT NOT NULL CHECK (status IN ('pending', 'allowed', 'denied', 'expired')),
-        created_at TEXT NOT NULL,
-        decided_at TEXT,
-        decided_by_device INTEGER REFERENCES devices(id),
-        decided_credential_kind TEXT
-            CHECK (decided_credential_kind IN ('bearer', 'device_proof'))
-    );
-    INSERT INTO approvals_new (
-        id, run_id, tool, category, categories_json, summary, target_json,
-        status, created_at, decided_at, decided_by_device, decided_credential_kind
-    )
-    SELECT id, run_id, tool, category, categories_json, summary, target_json,
-        status, created_at, decided_at, decided_by_device, decided_credential_kind
-    FROM approvals;
-    DROP TABLE approvals;
-    ALTER TABLE approvals_new RENAME TO approvals;
-    CREATE INDEX approvals_status_created ON approvals(status, created_at);
-    CREATE INDEX approvals_run_status ON approvals(run_id, status);
-    CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
     """,
 )

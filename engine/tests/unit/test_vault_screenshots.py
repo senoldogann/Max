@@ -67,7 +67,7 @@ class _FailingBrowser:
     async def actions(self, run_id: str):  # type: ignore[no-untyped-def] # test double: untyped context manager
         yield
 
-    def view(self, run_id: str) -> _FailingView:
+    def view(self, run_id: str, redact: object) -> _FailingView:
         return _FailingView()
 
     async def session(self) -> _FailingSession:
@@ -179,7 +179,7 @@ class _FillBrowser:
     def actions(self, run_id: str) -> asyncio.Lock:
         return self._lock
 
-    def view(self, run_id: str) -> _FillView:
+    def view(self, run_id: str, redact: object) -> _FillView:
         return self._view
 
     async def session(self) -> _FillSession:
