@@ -540,6 +540,9 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     case cardMedia = "card_media"
     /// The run sheet's steps: `GET /v1/runs/{id}/steps` (task 539).
     case activityRunSteps = "activity_run_steps"
+    /// The library listing: `GET /v1/library`, the files the owner sent
+    /// and Max wrote, behind the Library tab (task 572).
+    case library = "library"
 }
 
 /// The engine health check.

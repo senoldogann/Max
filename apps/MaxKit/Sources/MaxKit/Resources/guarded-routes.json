@@ -50,5 +50,9 @@
   {
     "route": "GET /v1/runs/{run_id}/steps",
     "capability": "activity_run_steps"
+  },
+  {
+    "route": "GET /v1/library",
+    "capability": "library"
   }
 ]

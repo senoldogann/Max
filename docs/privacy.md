@@ -139,7 +139,10 @@ pairing on its own.
 The vault (`docs/vault.md`) is not part of the erase yet: it has no route and nothing writes to it today.
 When its routes land, its `vault_entries` rows and the Keychain items behind them join this erase; deleting
 only the rows would leave the owner's passwords in the Keychain with no way left to reach or remove them,
-which is why the erase does not half-do it.
+which is why the erase does not half-do it. A vault read that began before an erase is refused after it
+all the same: `fill_secret` captures the erase generation before the gate wait and the store rechecks it
+around the helper read, so a fill approved across an erase fills nothing and the saved logins must be
+listed again.
 
 The answer is 200 with what was removed:
 
