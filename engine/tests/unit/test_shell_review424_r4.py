@@ -137,17 +137,19 @@ def test_the_gate_applies_every_kind_in_the_union() -> None:
     """review-424-r4 F5: delete+send falls under both categories (a
     Block on either blocks), and run_commands in the union always asks
     under the interim mapping even beside a delete."""
-    categories, primary = applicable_categories("shell_run", _target({"delete", "send"}))
+    categories, primary = applicable_categories("shell_run", _target({"delete", "send"}), False)
     assert categories == ("send", "delete")
     assert primary == "delete"
-    categories, primary = applicable_categories("shell_run", _target({"delete", "run_commands"}))
+    categories, primary = applicable_categories(
+        "shell_run", _target({"delete", "run_commands"}), False
+    )
     assert categories == ("delete", "system_settings")
     assert primary == "delete"
     assert always_asks("shell_run", _target({"delete", "run_commands"}))
     assert always_asks("shell_run", _target({"always_ask", "delete"}))
     assert not always_asks("shell_run", _target({"delete"}))
-    assert applicable_categories("shell_run", _target({"safe"})) == ((), None)
-    assert applicable_categories("shell_run", _target({"safe"}, tainted=True)) == (
+    assert applicable_categories("shell_run", _target({"safe"}), False) == ((), None)
+    assert applicable_categories("shell_run", _target({"safe"}, tainted=True), False) == (
         ("system_settings",),
         "system_settings",
     )

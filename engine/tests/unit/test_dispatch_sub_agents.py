@@ -9,7 +9,7 @@ from contextlib import suppress
 
 import pytest
 
-from maxd.agent.run_context import RunActivity, RunContext
+from maxd.agent.run_context import ConversationTaint, RunActivity, RunContext
 from maxd.agent.tools import dispatch
 from maxd.agent.tools.dispatch import (
     FOREIGN_AGENT_REFUSAL,
@@ -24,7 +24,14 @@ from support.waits import HANG_GUARD_SECONDS
 
 
 def _run(steps: list[ToolStepEvent]) -> RunContext:
-    return RunContext("run-1", "ask_risky", None, "chat-1", RunActivity(step_sink=steps.append))
+    return RunContext(
+        "run-1",
+        "ask_risky",
+        None,
+        "chat-1",
+        ConversationTaint(False),
+        RunActivity(step_sink=steps.append),
+    )
 
 
 def _registry(name: str, called: list[str]) -> ToolRegistry:
@@ -39,7 +46,8 @@ def _registry(name: str, called: list[str]) -> ToolRegistry:
 def test_a_sub_agent_cannot_draw_a_card_ask_or_request_a_secret() -> None:
     """Found in review 529 r1: a sub-agent reading a hostile page could call an item tool
     itself, and its words reached the owner without passing Max's review."""
-    for tool in ("present_items", "present_page", "ask_owner", "request_secret"):
+    tools = ("present_items", "present_page", "ask_owner", "request_secret", "request_owner_help")
+    for tool in tools:
         called: list[str] = []
         run = _run([])
         run.activity.note_call_agent("sub-call", 1, 1, "max-worker")
