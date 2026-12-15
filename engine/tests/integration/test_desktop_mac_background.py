@@ -19,7 +19,7 @@ from test_desktop_mac import (
     open_own_textedit,
 )
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.registry import JsonObject, JsonValue, ToolRegistry
 from maxd.desktop.cua import DEFAULT_PATH, CuaUnavailable, refusal_of
@@ -67,7 +67,9 @@ def _background_steps(ref: str) -> list[JsonValue]:
 async def _act_in_background(tools: ToolRegistry, driver: MacDriver, ref: str) -> None:
     arguments: JsonObject = {"steps": _background_steps(ref)}
     result = await tools.call(
-        RunContext("fixture", "full_auto", None, "fixture-chat"), "desktop_act", arguments
+        RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False)),
+        "desktop_act",
+        arguments,
     )
     assert not result.is_error, result.text
     assert "Path:" in result.text, result.text
@@ -76,7 +78,7 @@ async def _act_in_background(tools: ToolRegistry, driver: MacDriver, ref: str) -
     # The owner's front app never moved, and the text landed.
     assert driver.identify(None) == "com.apple.finder"
     view = await tools.call(
-        RunContext("fixture", "full_auto", None, "fixture-chat"),
+        RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False)),
         "desktop_look",
         {"app": TEXTEDIT_BUNDLE},
     )

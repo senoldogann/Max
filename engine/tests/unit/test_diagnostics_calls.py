@@ -168,13 +168,19 @@ def test_a_tool_with_no_category_writes_a_gate_line_without_one(
 ) -> None:
     """A goal tool has no category, so its gate line names none instead of failing."""
     goal = ToolTarget("", "goal_list")
-    assert _line_category("goal_list", goal) is None
-    assert _line_category("browser_navigate", ToolTarget("https://example.test/", "navigate")) == (
-        "web_browsing"
-    )
+    assert _line_category("goal_list", goal, False) is None
+    assert _line_category(
+        "browser_navigate", ToolTarget("https://example.test/", "navigate"), False
+    ) == ("web_browsing")
     write_line(
         GateDecision(
-            "run-4", None, "goal_list", "allowed", _line_category("goal_list", goal), None, None
+            "run-4",
+            None,
+            "goal_list",
+            "allowed",
+            _line_category("goal_list", goal, False),
+            None,
+            None,
         )
     )
     assert [line["category"] for line in written()] == [None]

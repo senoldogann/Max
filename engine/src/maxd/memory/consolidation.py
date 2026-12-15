@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from maxd.engine_closing import EngineClosing, EngineErasing
+from maxd.hidden_text import strip_hidden_characters
 from maxd.memory.backups import BACKUP_DAILY_DAYS, BACKUP_DIR_NAME, BACKUP_LIMIT, back_up
 from maxd.memory.files import (
     MEMORY_BUDGET_BYTES,
@@ -101,8 +102,12 @@ def should_consolidate(
 
 
 def tidy_history(snapshot: str) -> list[ChatMessage]:
-    """The one message a tidy run sends: the instructions and the file, escaped as data."""
-    return [ChatMessage("user", f"{PROMPT}\n\n<memory>{escape(snapshot)}</memory>")]
+    """The one message a tidy run sends: the instructions and the file,
+    escaped as data. Hidden characters are stripped (task 319 round 3),
+    so a payload in MEMORY.md neither reaches the tidy prompt nor is
+    written back by the rewrite."""
+    text = escape(strip_hidden_characters(snapshot))
+    return [ChatMessage("user", f"{PROMPT}\n\n<memory>{text}</memory>")]
 
 
 def tidy_event(event: StreamEvent) -> StreamEvent | None:
