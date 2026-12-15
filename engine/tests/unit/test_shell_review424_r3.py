@@ -97,7 +97,7 @@ def test_kill_and_wait_is_bounded_when_a_descendant_holds_stdout(
     assert asyncio.run(scenario()) is True
 
 
-def test_the_notifier_wires_the_command_kind_to_the_open_category() -> None:
+def test_the_notifier_wires_the_command_kind_to_the_open_category(tmp_path: Path) -> None:
     """review-424-r3: the engine notifier itself, not only the payload
     helper, posts APPROVAL_OPEN for a command-kind approval and keeps
     APPROVAL for other cards."""
@@ -106,10 +106,14 @@ def test_the_notifier_wires_the_command_kind_to_the_open_category() -> None:
     from maxd.notify.notifier import PushNotifier, drain
     from maxd.notify.sender import PushOptions
     from maxd.run_watchers import RunWatchers
+    from maxd.settings import Settings
     from maxd.store import DeviceTokenStore
     from maxd.store.goals import ScheduleStore
 
     sent: list[JsonObject] = []
+    # Every push reads the needs-you badge from the store (task 334).
+    store_path = Settings(data_dir=tmp_path).database_path
+    DeviceTokenStore(store_path).initialize()
 
     class FakeSender:
         async def send(
@@ -123,6 +127,8 @@ def test_the_notifier_wires_the_command_kind_to_the_open_category() -> None:
             return None
 
     class FakeDevices:
+        database_path = store_path
+
         def push_targets(self) -> list[object]:
             from types import SimpleNamespace
 

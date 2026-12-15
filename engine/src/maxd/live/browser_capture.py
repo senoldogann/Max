@@ -23,6 +23,7 @@ from typing import cast
 from playwright.async_api import CDPSession, Page
 from playwright.async_api import Error as PlaywrightError
 
+from maxd.browser.cdp import cdp_on
 from maxd.browser.driver import BrowserDriverError, ChromeSession
 from maxd.live.browser_cdp import NoPage, cdp_call, cdp_send, stop_step
 from maxd.live.browser_stream import (
@@ -119,8 +120,8 @@ class BrowserCapture:
         def on_navigated(params: dict[str, object]) -> None:
             self._on_frame_navigated(cdp, params)
 
-        cdp.on("Page.screencastFrame", on_frame)
-        cdp.on("Page.frameNavigated", on_navigated)
+        cdp_on(cdp, "Page.screencastFrame", on_frame)
+        cdp_on(cdp, "Page.frameNavigated", on_navigated)
         try:
             # The Page domain must be enabled for frameNavigated events to
             # arrive; the enable goes first so no navigation is missed.

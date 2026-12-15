@@ -118,6 +118,17 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 return row.accessibility == .granted && row.automation.isEmpty
                     && row.fullDiskAccess == nil
             }
+        case "GET /v1/permissions response 200.contacts":
+            // Permissions decodes contacts as nil from an engine that
+            // predates it, and shows no Contacts row then.
+            return {
+                let json =
+                    #"{"accessibility":"granted","screen_recording":"denied","automation":[],"#
+                    + #""calendar":"not_asked","reminders":"not_asked"}"#
+                let row = try JSONDecoder().decode(Permissions.self, from: Data(json.utf8))
+                return row.accessibility == .granted && row.automation.isEmpty
+                    && row.contacts == nil
+            }
         case "GET /v1/schedules response 200[].hook_enabled",
             "GET /v1/schedules/{schedule_id} response 200.hook_enabled",
             "PATCH /v1/schedules/{schedule_id} response 200.hook_enabled",
@@ -164,9 +175,10 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 )
             }
         case "GET /v1/version response 200.reply_to",
-            "GET /v1/version response 200.message_source":
-            // VersionOut has no reply_to (task 641) or message_source
-            // (task 691) property: the app does not read either flag yet,
+            "GET /v1/version response 200.message_source",
+            "GET /v1/version response 200.always_allow_site":
+            // VersionOut has no reply_to, message_source or always_allow_site
+            // property (tasks 641, 691, 246): the app does not read the flags,
             // so an engine without them decodes as before.
             return {
                 let json = #"{"api_version":3,"engine_version":"0.1.0","chat_queue":true}"#
@@ -189,6 +201,21 @@ final class OptionalResponseFieldsTests: XCTestCase {
                     + #""provider":"claude-subscription","run_at":null,"timezone":"UTC"}"#
                 let row = try JSONDecoder().decode(Schedule.self, from: Data(json.utf8))
                 return row.id == "schedule-1" && row.createdBy == nil && !row.createdByMax
+            }
+        case "GET /v1/version response 200.attachment_limits.video_max_bytes",
+            "GET /v1/version response 200.attachment_limits.video_media_types":
+            // An engine before video attachments (task 574) sends the
+            // limits without the video pair; AttachmentLimitsOut reads
+            // both as nil and that engine takes no video.
+            return {
+                let json =
+                    #"{"max_per_message":10,"max_message_bytes":10,"max_message_pdf_pages":1,"#
+                    + #""max_upload_bytes":10,"image_max_edge_px":10,"image_max_bytes":10,"#
+                    + #""image_media_types":["image/png"],"pdf_max_bytes":10,"pdf_max_pages":1,"#
+                    + #""text_max_bytes":10,"text_suffixes":[".txt"]}"#
+                let row = try JSONDecoder().decode(AttachmentLimitsOut.self, from: Data(json.utf8))
+                return row.maxPerMessage == 10 && row.videoMaxBytes == nil
+                    && row.videoMediaTypes == nil
             }
         default:
             return nil

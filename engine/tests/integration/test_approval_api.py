@@ -355,7 +355,9 @@ def test_listing_names_the_chat_or_scheduled_job(tmp_path: Path) -> None:
     )
     assert scheduled_run is not None
     # Stored queued in its home chat (task 566); claim it first.
-    claimed = claim_next_chat_message(settings.database_path, scheduled_run.conversation_id)
+    claimed = claim_next_chat_message(
+        settings.database_path, scheduled_run.require_conversation_id()
+    )
     assert claimed is not None and claimed.id == scheduled_run.id
     scheduled_approval = approvals.open(
         ApprovalRequest(
@@ -419,7 +421,11 @@ def test_soul_approval_expires_as_a_permit_when_the_run_token_is_revoked(tmp_pat
         )
         assert record is not None
         run = RunContext(
-            record.id, record.approval_mode, None, record.conversation_id, ConversationTaint(False)
+            record.id,
+            record.approval_mode,
+            None,
+            record.require_conversation_id(),
+            ConversationTaint(False),
         )
         store = ApprovalStore(settings.database_path)
         tokens = RunTokens()

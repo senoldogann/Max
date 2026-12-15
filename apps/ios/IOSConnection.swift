@@ -9,9 +9,10 @@ import SwiftUI
 /// Simulator shares the Mac's loopback and filesystem, so without a pairing
 /// a Simulator build reads the same local device token file the Mac app
 /// reads and connects to maxd on loopback; the lead passes the data
-/// directory with `SIMCTL_CHILD_MAX_DATA_DIR`, and the UI tests a test
-/// maxd's port with `MAX_PORT` (`LocalEngine`). That code is compiled only
-/// for the Simulator, so a device build has no path to the token file.
+/// directory with `SIMCTL_CHILD_MAX_DATA_DIR` and the UI tests a test
+/// maxd's port with `MAX_PORT` (`LocalEngine`). Both are read only with
+/// `MAX_TEST_MODE=1` (`TestEnvironment`). That code is compiled only for the
+/// Simulator, so a device build has no path to the token file.
 enum IOSConnection {
     /// The client and the device token it holds, kept so a reconnect can
     /// tell a fresh token from the one maxd just rejected.

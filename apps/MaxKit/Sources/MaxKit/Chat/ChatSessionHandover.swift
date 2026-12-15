@@ -19,6 +19,13 @@ public struct ChatSessionHandover: Equatable, Sendable {
     let draftRecoveredIDs: Set<UUID>
     let acknowledgedRecoveredIDs: Set<UUID>
     let conversationsDeletedHere: Set<String>
+    /// The composer's attachment chips and the bytes behind them,
+    /// with the conversation they belong to: the replacing session
+    /// adopts them when it lands on that conversation, so a
+    /// reconnect never loses a picked file (task 574).
+    let pendingAttachments: [PendingAttachment]
+    let attachmentWork: [UUID: AttachmentWork]
+    let attachmentConversationID: String?
 }
 
 extension ChatSession {
@@ -32,7 +39,9 @@ extension ChatSession {
             openConversationID: conversationID,
             isOnNewConversation: conversationID == nil && landedOnNewConversation,
             draftRecoveredIDs: draftRecoveredIDs, acknowledgedRecoveredIDs: acknowledgedRecoveredIDs,
-            conversationsDeletedHere: conversationsDeletedHere
+            conversationsDeletedHere: conversationsDeletedHere,
+            pendingAttachments: pendingAttachments, attachmentWork: attachmentWork,
+            attachmentConversationID: attachmentConversationID
         )
     }
 
@@ -75,8 +84,10 @@ extension ChatSession {
     ///   and has not run yet sends nothing. A post of it already sent finds
     ///   nothing to recover when it gets a 404, saves and offers nothing
     ///   when it fails another way, and when maxd accepts it, it removes no
-    ///   other entry; its bubble, already gone, comes back only with a
-    ///   reload of the chat, and nothing here follows its reply.
+    ///   other entry; it then reloads the chat, so the accepted message
+    ///   comes back with its run and its reply is followed. A text a failed
+    ///   post of it put back in the composer leaves with `retryPost`, so the
+    ///   owner never sends that text into the deleted chat again.
     /// - The notice the old session had not shown, unless the start set
     ///   its own for text the old session did not recover.
     public func finish(replacing handover: ChatSessionHandover) {
@@ -92,14 +103,26 @@ extension ChatSession {
         // leaves the notice to the old session, which offered that text.
         let ownNotice = !alsoRecovered.isEmpty && alsoRecovered == draftRecoveredIDs ? nil : notice
         mergeDraft(of: handover, without: alsoRecovered)
-        for id in handover.acknowledgedRecoveredIDs where posts.contains(where: { $0.id == id }) {
+        for id in handover.acknowledgedRecoveredIDs {
+            guard let entry = posts.first(where: { $0.id == id }) else { continue }
             acknowledgePending(id)
             transcript.messages.removeAll { $0.id == id && $0.runID == nil }
+            // A failed post of the entry put its text back in the composer
+            // and set `retryPost`; the owner sent or cleared that entry on
+            // the replaced session, so sending the text here would post it
+            // into the chat maxd no longer has, under the same ID.
+            guard retryPost?.id == id else { continue }
+            retryPost = nil
+            let remaining = draftRemoving([entry.text], from: draft)
+            restoreDraft(remaining, dictated: remaining == draft ? draftIsDictated : false)
         }
         draftRecoveredIDs.subtract(handover.acknowledgedRecoveredIDs)
         draftRecoveredIDs.formUnion(handover.draftRecoveredIDs)
         handedOverRecoveredIDs = []
         notice = ownNotice ?? handover.notice
+        // After any new-chat move above, so the chips are judged
+        // against the conversation this session finally shows.
+        adoptHandoverAttachments(handover)
     }
 
     /// The old draft first, then this session's own draft without the

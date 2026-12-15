@@ -5,9 +5,12 @@ import logging
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager, suppress
+from datetime import datetime
+from typing import cast
 
 from fastapi import FastAPI
 
+from maxd.agent.local_time import system_zone
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import RunLauncher
@@ -17,10 +20,12 @@ from maxd.browser.service import BrowserService
 from maxd.browser.teach_service import TeachService
 from maxd.live import BrowserLiveHub
 from maxd.live.desktop import DesktopLiveHub
+from maxd.nightly_health import HealthUpdateProbe, NightlyHealth
 from maxd.pairing.state import Pairing
 from maxd.schedules.scheduler import FAILURE_BACKOFF_SECONDS, Clock, Scheduler
 from maxd.store.attachments import AttachmentStore
 from maxd.store.goals import ScheduleStore
+from maxd.vault.store import VaultStore
 
 logger = logging.getLogger(__name__)
 
@@ -61,10 +66,19 @@ def engine_lifespan(
     desktop: DesktopLiveHub,
     teach: TeachService,
     attachments: AttachmentStore,
+    vault: VaultStore,
     background: tuple[BackgroundLoop, ...] = (),
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
     @asynccontextmanager
-    async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        # Settle any vault write a crash left between the Keychain and
+        # the row, before runs resume and can stage a new entry. A
+        # vault failure never blocks startup; the journal stays for
+        # the next start (task 427).
+        try:
+            await vault.reconcile()
+        except Exception as error:
+            logger.warning("vault_reconcile_failed", extra={"error": type(error).__name__})
         async with AsyncExitStack() as stack:
             stack.push_async_callback(timed_step("browser", browser.close))
             stack.push_async_callback(timed_step("browser_teach", teach.close))
@@ -76,12 +90,20 @@ def engine_lifespan(
             stack.callback(pairing.close)
             pairing.resume()
             runs.resume_queue()
+            updates = cast(
+                HealthUpdateProbe | None, getattr(app.state, "health_update_probe", None)
+            )
+            nightly = NightlyHealth(runs.settings, runs.erase_gate, system_zone, updates)
+
+            async def check_builtin(now: datetime) -> None:
+                await asyncio.gather(ideas.daily(now), nightly.check(now))
+
             scheduler = Scheduler(
                 schedules,
                 runs.scheduled,
                 clock,
                 schedules_changed,
-                ideas.daily,
+                check_builtin,
                 FAILURE_BACKOFF_SECONDS,
             )
             sweeper = asyncio.create_task(
