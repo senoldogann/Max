@@ -231,6 +231,41 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE attachments ADD COLUMN run_id TEXT;
     CREATE INDEX attachments_drawn ON attachments(run_id) WHERE run_id IS NOT NULL;
     """,
+    # Task 539: the activity tab lists runs, not chats.
+    # Each finished run stores the title, one-line outcome and narrative
+    # written when it ended, so the tab never recomputes them on read.
+    # Nullable and default-less; older runs keep NULL and the apps fall
+    # back to the prompt-derived row they already know.
+    """
+    ALTER TABLE runs ADD COLUMN activity_title TEXT;
+    ALTER TABLE runs ADD COLUMN activity_outcome TEXT;
+    ALTER TABLE runs ADD COLUMN activity_narrative TEXT;
+    """,
+    # Task 452: IDs for completed browser downloads and Max-produced outputs.
+    # Placed after main's entries at the merge. Additive only.
+    """
+    CREATE TABLE run_artifacts (
+        id TEXT PRIMARY KEY NOT NULL,
+        run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('downloads', 'outputs')),
+        name TEXT NOT NULL,
+        identity TEXT NOT NULL
+    );
+    CREATE INDEX run_artifacts_run_id ON run_artifacts(run_id);
+    """,
+    # Task 326: who created a schedule. The agent's own
+    # schedule_create marks its rows 'agent' and names the chat it was
+    # created from (deleting that chat nulls the pointer); every other
+    # row, older ones included, reads as the owner's. The index serves
+    # the cap on the agent's active schedules. Additive only. Placed after main's
+    # migrations at the merge.
+    """
+    ALTER TABLE schedules ADD COLUMN created_by TEXT NOT NULL DEFAULT 'owner'
+        CHECK (created_by IN ('owner', 'agent'));
+    ALTER TABLE schedules ADD COLUMN source_conversation_id TEXT
+        REFERENCES conversations(id) ON DELETE SET NULL;
+    CREATE INDEX schedules_created_by ON schedules(created_by);
+    """,
     # No reserved migration numbers and no placeholder migrations, ever
     # (postoffice msg 3786): a migration takes the next free number when
     # its PR lands, so a store never records a version whose real
@@ -256,7 +291,9 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
             CASE WHEN json_valid(e.data) THEN json_extract(e.data, '$.name') END
                 IN ('web_search', 'web_fetch', 'watch_video', 'desktop_look',
                     'desktop_act', 'calendar_events', 'reminders_list',
-                    'memory_recall', 'shell_run', 'shell_poll', 'shell_kill')
+                    'memory_recall', 'shell_run', 'shell_poll', 'shell_kill',
+                    'desktop_search', 'desktop_apps', 'flight_search', 'messages_read',
+                    'one_time_code')
             OR substr(
                 CASE WHEN json_valid(e.data) THEN json_extract(e.data, '$.name') END, 1, 8
             ) = 'browser_'

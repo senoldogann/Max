@@ -189,7 +189,7 @@ def test_a_hook_payload_schedule_create_opens_a_memory_card(tmp_path: Path) -> N
         }
         card, result = await _hook_write(settings, "schedule_create", args)
         assert card.tool == "schedule_create"
-        assert card.category == "memory" and card.categories == ("memory",)
+        assert card.category == "memory" and card.categories == ("memory", "system_settings")
         assert "did not approve" in result
         prompts = [s.prompt for s in ScheduleStore(settings.database_path).list(None)]
         assert prompts == ["Check the failing build"]

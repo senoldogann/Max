@@ -2,7 +2,7 @@
 
 import pytest
 
-from maxd.agent.tools.gate import ToolTarget
+from maxd.agent.tools.gate import ScheduleFacts, ToolTarget
 from maxd.approvals.card_fit import change_fits_card, stored_text_fits_card
 from maxd.approvals.presentation import (
     approval_presentation,
@@ -202,14 +202,16 @@ def test_goal_and_schedule_cards_show_each_stored_field() -> None:
             "schedule_create",
             name=prompt[:100],
             stored=(("Prompt", prompt), ("When", "cron: 0 9 * * *")),
+            schedule=ScheduleFacts("0 9 * * * · UTC", "ask_risky", prompt),
         ),
     )
-    assert schedule.title_key == "schedule_create"
-    rows = {d.label: d.value for d in schedule.details}
-    assert rows["Prompt"] == prompt
+    # The schedule card is main's (task 326): the generic title, the whole prompt
+    # in its own rows.
+    assert schedule.title_key == "generic"
+    assert prompt in "".join(d.value for d in schedule.details)
     stored: JsonObject = {"presentation": presentation_json(schedule)}
     read_back = presentation_from_stored("schedule_create", "memory", stored)
-    assert {d.label: d.value for d in read_back.details}["Prompt"] == prompt
+    assert prompt in "".join(d.value for d in read_back.details)
 
 
 def test_stored_text_fits_card_only_whole_and_unhidden() -> None:

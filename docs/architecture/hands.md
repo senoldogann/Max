@@ -23,9 +23,12 @@ A conversation is **tainted** once untrusted text has entered it.
 
 - **Sources:**
   - every `browser_*` tool, Max's own `web_search` (task 351), `web_fetch` and `watch_video` (task 331);
-  - `desktop_look` text, and the same view `desktop_act` returns after its steps;
+  - `desktop_look` and `desktop_search` text, and the same view `desktop_act` returns after its steps (task 628);
   - `calendar_events` and `reminders_list`, whose results may carry other people's words;
   - `shell_run`, `shell_poll` and `shell_kill` output, which can carry any file's text or a fetched page;
+  - `flight_search` quotes (task 616) and `messages_read` and `one_time_code` (task 611), which bring other
+    people's words and codes into the chat: the registry wrapper marks them like every other source, and they
+    still ask in every mode (`asks_in_every_mode`);
   - a `memory_recall` excerpt from a conversation that is itself tainted;
   - `file_read` outside the Max workspace (**planned**, with the file tools);
   - memory written while the conversation is tainted (**planned**);
@@ -144,6 +147,8 @@ resolves to it until the shell lands. Under taint it asks in every mode, Full Au
 - The approvals category CHECK is rebuilt.
 - The Swift `ApprovalCategory` gains the case. The API version stays 3: the stable app does not mis-act on the new category or title-key fields, so nothing old breaks; the open-response rows count from the next stable tag that carries them, and this PR lands after that tag.
 - Deletes still use `delete`, and network sends use `send`.
+- The agent's `schedule_create` moves here from its stand-in, System settings (task 326), and its
+  always-ask narrows to tainted chats once task 319 lands.
 
 ## `shell_run`, `shell_poll`, `shell_kill` (task 321, landed engine-side)
 

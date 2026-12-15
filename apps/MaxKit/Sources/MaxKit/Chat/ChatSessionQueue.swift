@@ -130,6 +130,7 @@ extension ChatSession {
                 markPendingForReview(post)
             }
         }
+        restoreNotificationReplyBubbles()
     }
 
     /// Drops the deleted chat's unaccepted sends, journal included, so the
@@ -345,5 +346,7 @@ func losingRunStream(_ transcript: ChatTranscript) -> ChatTranscript {
     next.activeToolName = nil
     next.browserUsedInRun = false
     next.browserHost = nil
+    next.desktopUsedInRun = false
+    next.lastLiveKind = nil
     return next
 }

@@ -191,8 +191,7 @@ public func approvalDetailRows(
 /// stored text -- a memory, goal or schedule write, the SOUL.md write
 /// among them -- is opened and read on the card, never allowed from
 /// the summary. The generic card and any kind this build does not know
-/// (including a missing kind from an older engine, and
-/// `schedule_create`, which this build does not know yet) open too:
+/// (including a missing kind from an older engine) open too:
 /// only the kinds whose summary names the whole action offer Allow.
 /// The engine applies the same rule to the push category; both apps
 /// apply it here, the Mac when posting, iOS when an Allow arrives.
@@ -235,8 +234,20 @@ private func approvalDetailValue(_ detail: ApprovalDetail, locale: Locale) -> St
     }
     switch detail.label {
     case "Action": return approvalActionLabel(detail.value, locale: locale)
+    case "Risky actions": return approvalModeLabel(detail.value, locale: locale)
     default: return detail.value
     }
+}
+
+/// A schedule card's mode row: the mode id in the words the schedule menu uses.
+private func approvalModeLabel(_ value: String, locale: Locale) -> String {
+    let key: String.LocalizationValue
+    switch value {
+    case "ask_risky": key = "Ask before risky actions"
+    case "full_auto": key = "Run without asking"
+    default: return value
+    }
+    return String(localized: LocalizedStringResource(key, locale: locale, bundle: .module))
 }
 
 private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
@@ -255,7 +266,9 @@ private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
     case "Title": key = "Title"
     case "Prompt": key = "Prompt"
     case "Progress note": key = "Progress note"
+    case "Schedule": key = "Schedule"
     case "When": key = "When"
+    case "Risky actions": key = "Risky actions"
     case "Timezone": key = "Timezone"
     case "Goal category": key = "Goal category"
     case "Status": key = "Status"

@@ -21,6 +21,7 @@ from support.api_compat import api_version_of
 
 REPO = Path(__file__).parents[3]
 OPEN_FIELDS_PATH = "apps/MaxKit/Sources/MaxKit/Resources/open-response-fields.json"
+OPTIONAL_FIELDS_PATH = "apps/MaxKit/Sources/MaxKit/Resources/optional-response-fields.json"
 LIVE_SCHEMA_PATH = "engine/live-schema.json"
 GUARDED_ROUTES_PATH = "apps/MaxKit/Sources/MaxKit/Resources/guarded-routes.json"
 #: Where the engine names its ``features`` (``VERSION_FEATURES``); moving
@@ -205,6 +206,27 @@ def open_fields(tag: str) -> frozenset[str]:
         raise AssertionError(f"{OPEN_FIELDS_PATH} at {tag} is not JSON ({error})") from error
     assert isinstance(entries, list)
     return frozenset(str(_obj(entry)["field"]) for entry in entries)
+
+
+def new_app_optional_fields() -> frozenset[str]:
+    """Response fields HEAD's app decodes as optional (task 530).
+
+    Read from this checkout, never the tag: the pair it excuses is the
+    new app with the old engine, and the new app is HEAD. The list has
+    the open-response-fields shape (``field``, ``type``), and MaxKit's
+    ``OptionalResponseFieldsTests`` decodes each listed row with the
+    field absent, failing an entry it has no check for. A missing file
+    reads as empty, the strict side.
+    """
+    path = REPO / OPTIONAL_FIELDS_PATH
+    if not path.exists():
+        return frozenset()
+    entries: JsonValue = json.loads(path.read_text(encoding="utf-8"))
+    assert isinstance(entries, list), f"{OPTIONAL_FIELDS_PATH} is not a JSON array"
+    fields = frozenset(str(_obj(entry)["field"]) for entry in entries)
+    misplaced = sorted(field for field in fields if " response " not in field)
+    assert not misplaced, f"{OPTIONAL_FIELDS_PATH} lists fields outside a response: {misplaced}"
+    return fields
 
 
 def guarded_routes() -> dict[str, str]:

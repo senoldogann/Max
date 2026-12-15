@@ -10,6 +10,7 @@ extension ChatSession {
     func writeCache() {
         guard !isShutDown, let cacheStore, let conversationID else { return }
         let unaccepted = Set(posts.map(\.id)).union(retryPost.map { [$0.id] } ?? [])
+            .union(shownNotificationReplyIDs)
         let messages = messagesForCache(transcript, unaccepted: unaccepted)
         let savedAt = Date.now
         let scope = client.pendingChatScope()
@@ -27,6 +28,7 @@ extension ChatSession {
     public func shutDown() async {
         lifecycle = .shutDown
         stopWatching()
+        clearPictureCache()
         postTask?.cancel()
         await postTask?.value
         await cacheWrite?.value

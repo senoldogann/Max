@@ -174,6 +174,56 @@ final class DecodeFixturesTests: XCTestCase {
         }
     }
 
+    /// The privacy summary and erase answer, mirrored here because this file
+    /// also compiles against older apps that have no privacy models.
+    private struct PrivacySummaryMirror: Decodable {
+        let conversations: Int
+        let messages: Int
+        let goals: Int
+        let schedules: Int
+        let pairedDevices: Int
+        let memoryBytes: Int
+
+        enum CodingKeys: String, CodingKey {
+            case conversations, messages, goals, schedules
+            case pairedDevices = "paired_devices"
+            case memoryBytes = "memory_bytes"
+        }
+    }
+
+    private struct EraseReportMirror: Decodable {
+        let erased: Bool
+        let removedRows: Int
+        let removedPaths: Int
+        let unpairedDevices: Int
+        let failedPaths: [String]
+
+        enum CodingKeys: String, CodingKey {
+            case erased
+            case removedRows = "removed_rows"
+            case removedPaths = "removed_paths"
+            case unpairedDevices = "unpaired_devices"
+            case failedPaths = "failed_paths"
+        }
+    }
+
+    // The run-steps route (task 539) arrived after the baseline tag;
+    // its steps decode as MaxKit's own ToolStep, which the tag has.
+    private struct RunStepsMirror: Decodable {
+        struct Group: Decodable {
+            let agent: Int
+            let steps: [ToolStep]
+        }
+
+        let runID: String
+        let groups: [Group]
+
+        enum CodingKeys: String, CodingKey {
+            case groups
+            case runID = "run_id"
+        }
+    }
+
     func testEveryCapturedFixtureDecodes() throws {
         let environment = ProcessInfo.processInfo.environment
         guard let directory = environment["MAX_DECODE_FIXTURES_DIR"] else {
@@ -235,6 +285,12 @@ final class DecodeFixturesTests: XCTestCase {
             try decode(entry.swiftType, data)
         case "void":
             XCTAssertTrue((200..<300).contains(entry.status), "\(entry.name) answered \(entry.status)")
+        case "bytes":
+            // An attachment read: the stored file itself, which the
+            // client takes as `Data` and the bubble decodes as a
+            // picture. Empty bytes would draw nothing.
+            XCTAssertEqual(entry.status, 200, "\(entry.name) answered \(entry.status)")
+            XCTAssertFalse(data.isEmpty, "\(entry.name) captured no bytes")
         case "sse":
             try checkEventStream(data)
         case "event":
@@ -334,6 +390,9 @@ final class DecodeFixturesTests: XCTestCase {
         case "EngineSettingsSaved":
             _ = try decoder.decode(EngineSettingsSavedMirror.self, from: data)
         case "SchedulerHold": _ = try decoder.decode(SchedulerHoldMirror.self, from: data)
+        case "PrivacySummary": _ = try decoder.decode(PrivacySummaryMirror.self, from: data)
+        case "EraseReport": _ = try decoder.decode(EraseReportMirror.self, from: data)
+        case "RunSteps": _ = try decoder.decode(RunStepsMirror.self, from: data)
         case "BrowserTeachState": _ = try decoder.decode(BrowserTeachStateMirror.self, from: data)
         default: XCTFail("no decode case for \(swiftType); add one beside the route table row")
         }

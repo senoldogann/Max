@@ -50,6 +50,7 @@ from maxd.agent.tools.memory_edit import (
 from maxd.agent.tools.memory_tidy import consolidation_registry
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.approvals.card_fit import stored_text_fits_card
+from maxd.erase_generation import ERASE_GENERATION
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFile, MemoryFiles
 from maxd.memory.backups import back_up
 from maxd.memory.diff import line_change
@@ -152,6 +153,9 @@ class MemoryTools:
         request = parse_write(arguments)
         if isinstance(request, ToolResult):
             return request
+        # A write that read SOUL.md before an owner erase is refused as
+        # changed, as memory edits are (recheck-386-r2, fix 2).
+        read_at = ERASE_GENERATION.current()
         try:
             current = self._files.snapshot("soul")
             previous = current.data.decode("utf-8")
@@ -179,7 +183,7 @@ class MemoryTools:
                 keep = partial(self._keep_copy, run.run_id, "soul")
                 try:
                     written = await asyncio.to_thread(
-                        self._writer.soul_write, request.content, current.sha256, keep
+                        self._writer.soul_write, request.content, current.sha256, keep, read_at
                     )
                 except MemoryChangedError:
                     return changed_result("soul", self._files.snapshot("soul"))
@@ -202,6 +206,7 @@ class MemoryTools:
     async def memory_edit(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         if run.schedule_id is not None:
             return scheduled_result("memory_edit")
+        read_at = ERASE_GENERATION.current()
         try:
             current = self._files.snapshot("memory")
             text = current.data.decode("utf-8")
@@ -267,6 +272,7 @@ class MemoryTools:
                         actor="chat",
                         owner_messages=messages,
                         copy_keys=None if handed else copy_keys,
+                        read_at=read_at,
                     )
                 )
         except MemoryChangedError:
@@ -296,6 +302,7 @@ class MemoryTools:
             return ToolResult("Give memory_append one line of text up to 64 KB.", True)
         if run.taint.is_set() and not stored_text_fits_card(request.text):
             return unshowable_result("memory_append", TAINTED_CARD_REFUSAL)
+        read_at = ERASE_GENERATION.current()
         try:
             current = self._files.snapshot("memory")
             text = current.data.decode("utf-8")
@@ -334,7 +341,11 @@ class MemoryTools:
                     return denied
                 outcome = await asyncio.to_thread(
                     lambda: self._writer.apply(
-                        (op,), actor="chat", owner_messages=messages, copy_keys=None
+                        (op,),
+                        actor="chat",
+                        owner_messages=messages,
+                        copy_keys=None,
+                        read_at=read_at,
                     )
                 )
         except MemoryChangedError:

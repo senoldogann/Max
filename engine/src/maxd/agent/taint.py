@@ -54,9 +54,21 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "web_search": "untrusted",
     # The text of any page or PDF on the web, read without a browser.
     "web_fetch": "untrusted",
+    # Kiwi.com's quotes (task 616): a public MCP's text, strangers' words.
+    "flight_search": "untrusted",
     # A video's captions (task 331): the video owner's words.
     "watch_video": "untrusted",
     "desktop_look": "untrusted",
+    # The elements of an app found by words (task 559): its own text.
+    "desktop_search": "untrusted",
+    # The running apps' names, which each app's vendor chose.
+    "desktop_apps": "untrusted",
+    # Other people's chat text and codes (task 611); the wrapper marks the
+    # conversation, and the gate still asks for each of these in every mode.
+    "messages_read": "untrusted",
+    "one_time_code": "untrusted",
+    # Sends the owner's text; the result is a fixed confirmation.
+    "messages_send": "trusted",
     # It returns the app's view after its steps, the same text as a look.
     "desktop_act": "untrusted",
     # Their results may carry other people's words (an invite's title, a
@@ -76,6 +88,7 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "goal_update_progress": "trusted",
     "schedule_list": "trusted",
     "schedule_create": "trusted",
+    "schedule_delete": "trusted",
     "memory_write": "trusted",
     "memory_append": "trusted",
     "memory_edit": "trusted",
@@ -149,6 +162,17 @@ def taints_conversation(tool: str) -> bool:
     An unknown tool counts as untrusted.
     """
     return TOOL_TRUST.get(tool, "untrusted") == "untrusted"
+
+
+#: Messages calls that ask in every mode, Full Auto included; a Block still
+#: refuses them (task 611, review 528 r1 M1). A read puts other people's
+#: words or a code into the chat, so the read itself is the owner's decision.
+_ASK_IN_EVERY_MODE: frozenset[str] = frozenset({"messages_read", "messages_send", "one_time_code"})
+
+
+def asks_in_every_mode(tool: str) -> bool:
+    """Whether ``tool`` asks the owner whatever the approval mode and taint."""
+    return tool in _ASK_IN_EVERY_MODE
 
 
 def asks_when_tainted(tool: str, tainted: bool) -> bool:

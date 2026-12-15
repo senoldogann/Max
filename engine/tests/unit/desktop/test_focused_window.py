@@ -7,6 +7,7 @@ from time import monotonic
 
 import pytest
 
+from maxd.desktop.background import StepInput
 from maxd.desktop.input import Step
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopError, DesktopService
@@ -118,15 +119,22 @@ def desktop(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[EditorAX, 
     driver = MacDriver(tmp_path)
     monkeypatch.setattr(driver, "_interfaces", lambda: (ax, None, None, mac, mac))
 
-    def record_click(_ax: object, _events: object, pid: int, *_args: object) -> None:
-        ax.clicks.append(pid)
+    def dispatch(ctx: StepInput) -> str:
+        # Test-change (task 609): the seam moved from mac.click/keyboard to
+        # dispatch, which brings the target forward while Max is in front.
+        if ctx.front_bundle == "dev.senoldogan.max":
+            ctx.bring_forward()
+        if ctx.step.action == "click":
+            ax.clicks.append(ctx.pid)
+        else:
+            ax.keys.append(ctx.pid)
+        return "Path: pid (test)"
 
     def no_settle(_ax: object, _pid: int) -> None:
         # These tests count focus polls, not the separate post-input settle interval.
         return None
 
-    monkeypatch.setattr("maxd.desktop.mac.keyboard", ax.keyboard)
-    monkeypatch.setattr("maxd.desktop.mac.click", record_click)
+    monkeypatch.setattr(driver.paths, "dispatch", dispatch)
     monkeypatch.setattr("maxd.desktop.mac.settle", no_settle)
     return ax, driver
 

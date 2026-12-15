@@ -57,10 +57,11 @@ def test_a_tainted_schedule_write_asks_as_memory_with_the_prompt_on_the_card(
                 await asyncio.sleep(0.01)
         [card] = pending
         assert card.tool == "schedule_create"
-        assert card.category == "memory" and card.categories == ("memory",)
-        assert card.title_key == "schedule_create"
-        rows = {detail.label: detail.value for detail in card.details}
-        assert rows["Prompt"] == prompt
+        # Memory leads in a tainted chat; the System settings check every
+        # schedule write has (task 326) still applies.
+        assert card.category == "memory" and card.categories == ("memory", "system_settings")
+        assert card.title_key == "generic"
+        assert prompt in "".join(detail.value for detail in card.details)
         assert fixture.broker.decide(card.id, True, fixture.device_id, None) is not None
         assert not (await task).is_error
 
@@ -171,8 +172,11 @@ def test_untainted_goal_and_schedule_writes_keep_no_category(tmp_path: Path) -> 
         fixture.set_policy("memory", "block")
         run = fixture.run("full_auto")
         tools = _goal_tools(fixture)
+        # A schedule write always asks under System settings (task 326), so
+        # the owner sees the long prompt whole on its card rather than a
+        # card-fit refusal: the 280-character limit is taint-only.
         schedule = await tools.call(run, "schedule_create", _schedule_args("P" * 2000))
-        assert not schedule.is_error, schedule.text
+        assert "did not approve" in schedule.text, schedule.text
         goal = await tools.call(run, "goal_create", {"title": "Pay\u200bnow", "category": "money"})
         assert not goal.is_error, goal.text
         assert fixture.store.list(["pending"], 10) == []

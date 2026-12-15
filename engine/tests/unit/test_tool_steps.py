@@ -54,12 +54,15 @@ EXPECTED_TOOLS = {
     "browser_action_save",
     "browser_action_run",
     "desktop_look",
+    "desktop_search",
     "desktop_act",
+    "desktop_apps",
     "goal_list",
     "goal_create",
     "goal_update_progress",
     "schedule_list",
     "schedule_create",
+    "schedule_delete",
     "memory_recall",
     "memory_write",
     "memory_append",
@@ -69,7 +72,11 @@ EXPECTED_TOOLS = {
     "ask_owner",
     "calendar_events",
     "reminders_list",
+    "messages_read",
+    "messages_send",
+    "one_time_code",
     "web_fetch",
+    "flight_search",
     "watch_video",
     "generate_image",
     "request_secret",
@@ -125,9 +132,10 @@ def test_the_kind_set_is_the_closed_spec_list() -> None:
 
 def test_every_registered_tool_is_classified() -> None:
     assert _registered_tool_names() == EXPECTED_TOOLS
-    # The table names every registered tool, plus the CLI's own search,
-    # and nothing else: a new tool missing here fails this test.
-    assert set(TOOL_STEP_TOOLS) == EXPECTED_TOOLS | {"web_search"}
+    # The table names every registered tool, plus the CLI's own search and
+    # its sub-agent start (task 547), and nothing else: a new tool missing
+    # here fails this test.
+    assert set(TOOL_STEP_TOOLS) == EXPECTED_TOOLS | {"web_search", "subagent"}
     assert all(kind in TOOL_STEP_KINDS for kind in TOOL_STEP_TOOLS.values() if kind)
 
 
@@ -149,8 +157,10 @@ def test_every_registered_tool_is_classified() -> None:
         ("browser_extension_remove", "page_act"),
         ("web_fetch", "web_fetch"),
         ("web_search", "web_search"),
+        ("flight_search", "web_search"),
         ("desktop_look", "app_read"),
         ("desktop_act", "app_act"),
+        ("desktop_apps", "app_read"),
         ("calendar_events", "calendar_read"),
         ("reminders_list", "calendar_read"),
         ("memory_recall", "memory_search"),
@@ -299,6 +309,18 @@ def test_an_app_value_that_is_not_a_name_gives_none(value: object) -> None:
         ("browser_check", {}, None),
         ("browser_screenshot", {"ref": "e12"}, None),
         ("web_search", {"query": "owner's secret search"}, None),
+        # The search's route, dates and party are never a step's target;
+        # only the fixed Kiwi.com endpoint host is named.
+        (
+            "flight_search",
+            {
+                "origin": "IST",
+                "destination": "LHR",
+                "departure": "2030-05-01",
+                "adults": 2,
+            },
+            "mcp.kiwi.com",
+        ),
         ("goal_create", {"title": "Secret goal", "category": "work"}, None),
         ("goal_update_progress", {"goal_id": "g1", "note": "secret"}, None),
         ("schedule_create", {"prompt": "secret prompt"}, None),

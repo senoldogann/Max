@@ -25,6 +25,7 @@ from maxd.tool_steps import (
     ToolStepReason,
     approval_step,
 )
+from maxd.travel.kiwi import KIWI_HOST
 
 if TYPE_CHECKING:
     from maxd.agent.run_context import RunContext
@@ -39,6 +40,12 @@ _LOG = logging.getLogger(__name__)
 #: a SOUL.md write is a ``soul_write``, not a memory write.
 TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "web_search": "web_search",
+    # Kiwi.com's flight search is a public web read; the step names the
+    # endpoint's host, never the route, the dates or the party (task 616).
+    "flight_search": "web_search",
+    # The CLI's sub-agent start (task 547), named by its parser; its step comes
+    # from the stream (``stream_step``), since it never reaches the MCP server.
+    "subagent": "subagent_start",
     "browser_navigate": "page_open",
     "browser_look": "page_read",
     "browser_find": "page_search",
@@ -80,11 +87,18 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # names the video's site, never the video.
     "watch_video": "web_fetch",
     "desktop_look": "app_read",
+    "desktop_apps": "app_read",
+    "desktop_search": "app_read",
     "desktop_act": "app_act",
     "calendar_events": "calendar_read",
     # Reminders have no read kind of their own; the list reads the same
     # Mac store the calendar does, so it shares the kind.
     "reminders_list": "calendar_read",
+    # Messages is a Mac app: reading chats or a code reads it, a send acts
+    # in it. No recipient, chat or code ever names a step (task 611).
+    "messages_read": "app_read",
+    "one_time_code": "app_read",
+    "messages_send": "app_act",
     "memory_recall": "memory_search",
     "memory_write": "memory_write",
     "memory_append": "memory_write",
@@ -94,6 +108,7 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "goal_update_progress": "goal_write",
     "schedule_list": "schedule_read",
     "schedule_create": "schedule_write",
+    "schedule_delete": "schedule_write",
     # Cards and a question are part of the answer itself, so they record
     # no step, like the activity feed reads them as a reply. The secret
     # card is one of those cards, and its label, reason and site never
@@ -214,9 +229,12 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
     match tool:
         case "browser_navigate" | "web_fetch" | "watch_video":
             return host_target(arguments.get("url"))
+        case "flight_search":
+            # The one host the tool calls, from its fixed endpoint.
+            return KIWI_HOST
         case "browser_tabs" if arguments.get("action") == "open":
             return host_target(arguments.get("url"))
-        case "desktop_look":
+        case "desktop_look" | "desktop_search":
             return app_target(arguments.get("app"))
         case "browser_upload":
             files = arguments.get("files")
@@ -306,8 +324,11 @@ def _ask_target(tool: str, target: ToolTarget) -> str | None:
             return host_target(target.url)
         case "browser_history" | "browser_tabs" if target.action == "navigate":
             return host_target(target.url)
-        case "desktop_look":
+        case "desktop_look" | "desktop_search":
             return app_target(target.app_bundle_id)
+        case "flight_search":
+            # The card names the fixed endpoint host alone (task 616).
+            return KIWI_HOST
         case "memory_write":
             return {"soul": "SOUL.md", "memory": "MEMORY.md"}.get(target.name or "")
         case _:

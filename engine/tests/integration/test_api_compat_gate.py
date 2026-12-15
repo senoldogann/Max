@@ -98,7 +98,9 @@ def test_head_against_the_stable_baseline() -> None:
     guards = _b.guards(tag, baseline, head)
     # Breaking differences the lead accepted against this tag (task 561).
     excepted = _x.load(_b.REPO)
-    differences = classify(baseline, head, open_fields, guards)
+    # HEAD's own list: the new app's optional fields (task 530,
+    # support.api_compat_sent).
+    differences = classify(baseline, head, open_fields, _b.new_app_optional_fields(), guards=guards)
     seen = list(differences)
     failures = _failures(_x.excuse(differences, tag, excepted), baseline_api, api_version_of(head))
     failures += [

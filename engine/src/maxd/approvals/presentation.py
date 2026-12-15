@@ -23,8 +23,10 @@ from maxd.approvals.card_rows import row as _row
 from maxd.approvals.card_rows import rows as _rows
 from maxd.approvals.card_rows import site_icon as _site_icon
 from maxd.approvals.fill_card import fill_secret_card
+from maxd.approvals.message_card import message_presentation, messages_read_presentation
 from maxd.approvals.presentation_wire import presentation_from_json as presentation_from_json
 from maxd.approvals.presentation_wire import presentation_json as presentation_json
+from maxd.approvals.schedule_card import schedule_card
 from maxd.approvals.summary import clean_label, punycode_host, site_origin, visible_command
 from maxd.approvals.types import (
     ApprovalCategory,
@@ -136,6 +138,12 @@ def _desktop(category: ApprovalCategory, target: ToolTarget, look: bool) -> Appr
             _row("App", f"{name} ({bundle})" if app_step else bundle),
             _row("Action", action),
             _row("Control", "" if app_step else target.reviewed_menu or name),
+            _row(
+                "Target",
+                clean_label(target.desktop_destination[1], 100)
+                if target.desktop_destination
+                else "",
+            ),
             _row("Key", clean_label(target.key, 40)),
             _typed_text(target)
             if target.reviewed_text is None
@@ -297,7 +305,7 @@ def approval_presentation(
             return _browser(category, target, key)
         case "fill_secret":
             return fill_secret_card(category, target)
-        case "desktop_look":
+        case "desktop_look" | "desktop_search":
             return _desktop(category, target, look=True)
         case "desktop_act":
             return _desktop(category, target, look=False)
@@ -307,13 +315,16 @@ def approval_presentation(
             return _goal(category, target, "goal_read")
         case "goal_create" | "goal_update_progress":
             return _goal(category, target, "goal_update")
-        case "schedule_create":
-            # The apps do not know this key yet: they read it as the
-            # generic title for the category, Allow included. Their
-            # wording is a follow-up (task 319).
-            return _goal(category, target, "schedule_create")
         case "shell_run":
             return _shell(category, target)
+        case "schedule_create" | "schedule_delete":
+            card = schedule_card(target)
+            rows = (*card.rows, _category(category))
+            return ApprovalPresentation(card.title_key, card.title_args, "goal", rows)
+        case "messages_send":
+            return message_presentation(_category(category), target)
+        case "messages_read" | "one_time_code":
+            return messages_read_presentation(tool, _category(category), target)
         case _:
             return _generic(category, target)
 

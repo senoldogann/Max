@@ -6,8 +6,9 @@ import MaxKit
 ///
 /// The sheet is `groupedBackground` and the cards `groupedSurface`, so the cards stand
 /// out in light and dark. See `docs/design.md`, "Settings".
-/// Devices, Permissions, Appearance, Dictation and About push their screens (Devices and Permissions
-/// on the connection). Rows for screens that are not built are not listed at all.
+/// Devices, Permissions, Appearance, Dictation and About push their screens, and Privacy pushes
+/// its screen once the engine lists `data_export` (Devices, Permissions and Privacy on the
+/// connection). Rows for screens that are not built are not listed at all.
 ///
 /// Every page, the root and each pushed page, hides the system navigation bar and pins the
 /// same custom header above its scroll view (`settingsHeader`). One header model means the
@@ -30,6 +31,11 @@ struct SettingsSheet: View {
     /// The report row: opens the report sheet from the root.
     let onReportProblem: () -> Void
 
+    /// The engine's optional features, read once when the sheet opens: a row
+    /// behind one is listed only when the engine has it. Nil before the answer
+    /// and when Max is not reachable, which keeps such a row out.
+    @State private var engineFeatures: Set<EngineFeature>?
+
     @Environment(\.scenePhase) private var scenePhase
     @State private var skillsToken: String?
 
@@ -38,8 +44,10 @@ struct SettingsSheet: View {
         return skillsToken == token
     }
 
+    /// The card the sheet lists: the catalog without the rows this engine has
+    /// no route for, plus Skills when the engine offers it.
     private var settingGroups: [[SettingsItem]] {
-        SettingsCatalog.groups(supportsSkills: supportsSkills)
+        SettingsCatalog.groups(for: engineFeatures, supportsSkills: supportsSkills)
     }
 
     init(
@@ -85,6 +93,7 @@ struct SettingsSheet: View {
                 buttonEdge: .trailing
             )
             .keepsSwipeBack()
+            .task(id: connection.token) { await loadEngineFeatures() }
             .navigationDestination(for: SettingsItem.self) { item in
                 switch item.id {
                 case "Appearance":
@@ -103,6 +112,12 @@ struct SettingsSheet: View {
                     )
                 case "Dictation":
                     DictationSettingsView()
+                case "Privacy":
+                    PrivacySettingsView(
+                        connection: connection,
+                        onErased: onUnpaired,
+                        unavailableButton: unavailableButton
+                    )
                 case "Skills":
                     skillsDestination
                 default:
@@ -157,6 +172,17 @@ struct SettingsSheet: View {
             compatibility(server: $0, client: .current) == .ok && $0.supportsSkills
         } == true
         skillsToken = enabled ? token : nil
+    }
+
+    /// Reads the engine's features once per connection, so a gated row appears
+    /// only where the engine has it. Without a live client there is nothing to
+    /// ask, and those rows stay out.
+    private func loadEngineFeatures() async {
+        guard case .connected(let client, _) = connection else {
+            engineFeatures = nil
+            return
+        }
+        engineFeatures = await readEngineFeatures(client)
     }
 
     private func card(rows: [SettingsItem]) -> some View {
