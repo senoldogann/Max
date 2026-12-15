@@ -70,6 +70,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "desktop_act": "untrusted",
     # Element names from the app's own view, like a look (task 354).
     "desktop_search": "untrusted",
+    # Running apps' names (task 518): whoever made an app chose its name,
+    # and the result is fenced as untrusted desktop text.
+    "desktop_apps": "untrusted",
     # Their results may carry other people's words (an invite's title, a
     # shared reminder), as their own descriptions say.
     "calendar_events": "untrusted",

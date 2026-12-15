@@ -82,5 +82,21 @@
   {
     "field": "PUT /v1/schedules/{schedule_id}/claude response 200.hook_enabled",
     "type": "Schedule (not read)"
+  },
+  {
+    "field": "GET /v1/conversations response 200[].tainted",
+    "type": "ConversationOut (not read)"
+  },
+  {
+    "field": "POST /v1/conversations response 201.tainted",
+    "type": "ConversationOut (not read)"
+  },
+  {
+    "field": "GET /v1/conversations/{conversation_id} response 200.tainted",
+    "type": "ConversationOut (not read)"
+  },
+  {
+    "field": "PATCH /v1/conversations/{conversation_id} response 200.tainted",
+    "type": "ConversationOut (not read)"
   }
 ]

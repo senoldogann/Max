@@ -4287,7 +4287,8 @@
           "preview",
           "approval_mode",
           "origin",
-          "title_kind"
+          "title_kind",
+          "tainted"
         ],
         "title": "ConversationOut",
         "description": "One conversation, as returned by the conversation routes."

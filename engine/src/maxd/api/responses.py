@@ -28,7 +28,7 @@ from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
 from maxd.tool_steps import ToolStepKind, ToolStepOutcome, ToolStepReason
 
 
-class ConversationOut(BaseModel):
+class ConversationOut(ResponseModel):
     """One conversation, as returned by the conversation routes."""
 
     id: str
@@ -44,9 +44,9 @@ class ConversationOut(BaseModel):
     title_kind: ConversationTitleKind
     #: Untrusted text (a web page, a web search, another app's window) has
     #: entered this conversation, so memory writes ask (task 319). It never
-    #: clears. Additive: older apps ignore it, and an older engine never
-    #: sends it, so the default keeps the committed schema honest in that
-    #: direction. maxd always serializes the field.
+    #: clears. Additive: older apps ignore it, and the apps do not read
+    #: it yet. maxd always sends it, so the schema marks it required
+    #: (``ResponseModel``, task 530).
     tainted: bool = False
     preview_kind: EngineMessageKind | None = Field(
         default=None, exclude_if=lambda kind: kind is None

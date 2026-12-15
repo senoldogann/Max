@@ -277,7 +277,8 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
         WHERE e.type = 'tool_call' AND (
             CASE WHEN json_valid(e.data) THEN json_extract(e.data, '$.name') END
                 IN ('web_search', 'web_fetch', 'watch_video', 'desktop_look',
-                    'desktop_act', 'desktop_search', 'calendar_events',
+                    'desktop_act', 'desktop_search', 'desktop_apps',
+                    'calendar_events',
                     'reminders_list', 'messages_read', 'one_time_code',
                     'memory_recall', 'shell_run', 'shell_poll', 'shell_kill')
             OR substr(
