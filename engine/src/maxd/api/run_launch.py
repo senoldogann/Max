@@ -182,6 +182,10 @@ class RunLauncher:
             ),
         )
 
+    def is_active(self, run_id: str) -> bool:
+        """Whether ``run_id`` has a run task still executing."""
+        return run_id in self._run_tasks
+
     @property
     def tasks(self) -> ValuesView[asyncio.Task[None]]:
         """The runs still in flight, as a read-only view of the one task map."""

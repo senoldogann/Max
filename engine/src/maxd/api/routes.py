@@ -411,8 +411,22 @@ def register_routes(
     register_run_artifacts(protected, settings)
     _register_run_stop_routes(protected, parts.launcher, parts.run_store)
     register_run_resume(protected, parts.launcher)
-    register_live_route(app, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)
-    register_live_route(tailnet, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)
+    register_live_route(
+        app,
+        parts.sessions,
+        parts.live_hub,
+        parts.desktop,
+        parts.owner_control,
+        parts.launcher.is_active,
+    )
+    register_live_route(
+        tailnet,
+        parts.sessions,
+        parts.live_hub,
+        parts.desktop,
+        parts.owner_control,
+        parts.launcher.is_active,
+    )
     register_approvals(protected, parts.approval_broker)
     register_secret_requests(protected, parts.secret_broker)
     register_goals(protected, parts.goals)
