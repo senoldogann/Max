@@ -91,6 +91,11 @@ def snippet_of(text: str, limit: int = SNIPPET_CHARS) -> str:
     return folded if len(folded) <= limit else folded[: limit - 1].rstrip() + "…"
 
 
+def _one_line(value: str) -> str:
+    """``value`` with every run of whitespace, newlines included, folded to one space."""
+    return " ".join(value.split())
+
+
 def _item_out(item: MessageItem, target: ReplyTarget) -> ReplyToItemOut | None:
     if isinstance(item, CardsItem):
         card = next((c for c in item.cards if c.url == target.card_url), None)
@@ -189,15 +194,17 @@ def prompt_quote(target: ReplyTarget, resolved: ReplyToOut, text: str | None) ->
     ]
     if resolved.item is not None:
         item = resolved.item
-        named = item.title
+        # Card and option text is model- and web-written: fold each field onto
+        # one line so no newline can close the bracket and leave a line unfenced.
+        named = _one_line(item.title)
         if item.subtitle:
-            named += f" — {item.subtitle}"
+            named += f" — {_one_line(item.subtitle)}"
         if item.price:
-            named += f" — {item.price}"
+            named += f" — {_one_line(item.price)}"
         if target.card_url:
-            named += f" — {target.card_url}"
+            named += f" — {_one_line(target.card_url)}"
         lines.append(f"[The reply is about: {named}]")
         if item.option_label:
-            lines.append(f"[Chosen option: {item.option_label}]")
+            lines.append(f"[Chosen option: {_one_line(item.option_label)}]")
     lines.append("\n".join(f"> {line}" if line else ">" for line in body.splitlines()))
     return "\n".join(lines)

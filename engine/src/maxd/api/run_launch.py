@@ -38,12 +38,12 @@ from maxd.desktop.keep_awake import KeepAwake
 from maxd.engine_closing import EngineClosing as EngineClosing
 from maxd.erase_gate import EraseGate
 from maxd.providers.base import ChatMessage, Error, Provider
+from maxd.reply_to import ReplyTarget
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot
 from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
-from maxd.reply_to import ReplyTarget
 from maxd.store.chat_queue import SkillInvocation
 from maxd.store.chat_queue import claim_next_chat_message as claim_next_chat_message
 from maxd.store.chat_queue import finish_chat_message as finish_chat_message
