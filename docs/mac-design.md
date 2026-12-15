@@ -190,6 +190,8 @@ button top-right holding the page's actions (refresh, filters, create where the 
 content below with the soft top scroll edge. Rows are 56 pt leading tiles or avatars where the
 screen already has them, `rowTitle` over `rowSubtitle`, hairline dividers, hover highlight
 (`surfaceMuted`) and right-click menus for row actions that today hide behind swipe or buttons.
+A row is at least 28 pt tall (`Spacing.macRowMinHeight`, task 670): the 28 pt Mac control size,
+macOS standard density, as a floor under today's taller rows.
 
 - **Activity** is the full timeline the inspector segment summarizes: Today / Yesterday (then
   dates), status icon, title, detail, time, and the same row destinations. The page exists
@@ -302,6 +304,7 @@ Dark mode follows the appearance setting with the existing dark pairs. New Mac t
 | `Spacing.pageColumnWidth` | 900 | content pages |
 | `Spacing.inspectorWidth` | 420 | inspector panel |
 | `Spacing.composerHeight` | 64 | composer pill |
+| `Spacing.macRowMinHeight` | 28 | Mac content-page list rows, minimum height |
 | `Radius.bubbleMac` | 18 | Mac chat bubbles (iOS keeps 22) |
 | `Radius.panel` | 24 | chat list panel, grouped cards (existing `card`) |
 | `Radius.modal` | 28 | settings and onboarding cards |

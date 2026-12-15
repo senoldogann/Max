@@ -92,6 +92,11 @@ final class MaxMacFeedIdeasActivityUITests: XCTestCase {
             "no activity row for the sent message. Accessibility tree:\n"
                 + app.debugDescription
         )
+        // Task 670: a Mac content-page row is at least 28 pt tall.
+        XCTAssertGreaterThanOrEqual(
+            row.frame.height, 28,
+            "activity row is shorter than the 28 pt Mac row minimum"
+        )
         capture("activity-page", dark: dark)
     }
 

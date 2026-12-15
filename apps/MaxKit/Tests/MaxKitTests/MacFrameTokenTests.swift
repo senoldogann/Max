@@ -15,6 +15,9 @@ final class MacFrameTokenTests: XCTestCase {
         XCTAssertEqual(MaxTheme.Spacing.inspectorWidth, 420)
         XCTAssertEqual(MaxTheme.Spacing.composerHeight, 64)
         XCTAssertEqual(MaxTheme.Spacing.chatListPanelWidth, 340)
+        // Task 670: Mac content-page rows are at least the 28 pt Mac
+        // control size, macOS standard density.
+        XCTAssertEqual(MaxTheme.Spacing.macRowMinHeight, 28)
         // The reading column the chat already centers in is the chat column.
         XCTAssertEqual(MaxReadableColumn.width, MaxTheme.Spacing.chatColumnWidth)
     }

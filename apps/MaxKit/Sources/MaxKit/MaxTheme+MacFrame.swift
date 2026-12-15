@@ -22,6 +22,11 @@ extension MaxTheme.Spacing {
     public static let composerHeight: CGFloat = 64
     /// The chat list panel the "Chats" pill opens.
     public static let chatListPanelWidth: CGFloat = 340
+    /// The shortest a Mac content-page list row may be (task 670,
+    /// design pass 536 #12): the 28 pt Mac control size, macOS standard
+    /// density. Today's rows are taller (tile, two text lines, row
+    /// padding); the floor keeps a short row from collapsing under it.
+    public static let macRowMinHeight: CGFloat = 28
 }
 
 extension MaxTheme.Shadow {
