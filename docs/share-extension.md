@@ -40,7 +40,9 @@ builds, and the sheet says the share could not be kept.
 6. Wiring triggers: one `ShareDrainCoordinator` per app binds the
    drain to each usable client and drains on launch, on return to
    the foreground and when a chat opens.
-7. The refused row: refused shares in one row at the top of each
-   app's root, Try again only where the refusal is retryable, and
-   a dismiss that drops the share.
+7. The refused row: one "Could not share" card at the top of each
+   app's root (the active window only on the Mac), listing up to
+   three refused shares and counting the rest, each with its
+   localized reason, Try again only where the refusal is
+   retryable, and a Dismiss that drops the share.
 8. Simulator check sharing a Safari link; Mac share sheet check.
