@@ -422,6 +422,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("schedules", "[].provider", _PROVIDERS),
     _slot("schedules", "[].blocked.provider", _PROVIDERS),
     _slot("schedules", "[].effort", _EFFORTS),
+    _slot("schedules", "[].created_by", ("owner", "agent")),
     _slot("secret-requests", "[].kind", ("password", "api_key", "code")),
     _slot("secret-requests", "[].status", ("pending", "saved", "cancelled", "expired")),
     _slot("secret-requests", "[].decided_credential_kind", ("bearer", "device_proof")),

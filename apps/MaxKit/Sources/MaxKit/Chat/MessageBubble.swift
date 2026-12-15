@@ -166,6 +166,10 @@ public struct MessageBubble: View {
     private func partBubble(_ part: String, index: Int) -> some View {
         let isLast = index == parts.count - 1
         return VStack(alignment: .leading, spacing: 10) {
+            // An owner reply draws its quote above its text (task 642).
+            if index == 0, let quote = message.replyQuote {
+                ReplyQuoteView(quote: quote, foreground: foregroundColor)
+            }
             if !part.isEmpty {
                 content(part)
             }
@@ -363,6 +367,11 @@ public struct MessageBubble: View {
     private var spokenText: String {
         if message.text.isEmpty {
             return ""
+        }
+        if message.role.isOwner, let quote = message.replyQuote {
+            return String(
+                localized: "You, replying to \(replyQuoteSpokenTitle(quote)): \(message.text)", bundle: .module
+            )
         }
         return message.role.isOwner
             ? String(localized: "You: \(message.text)", bundle: .module)

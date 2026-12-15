@@ -86,7 +86,8 @@
   (found in review 529 r2). A sub-agent cannot show cards,
   ask the owner or request a secret: `present_items`, `present_page`, `ask_owner` and `request_secret`
   refuse a call the stream names as a sub-agent's, so nothing reaches the owner without the main agent's
-  review. It cannot change memory either: `memory_edit`, `memory_append` and `memory_write` (the SOUL.md
+  review. Nor can a worker attach a generated image: only Max may call `generate_image` (task 638).
+  It cannot change memory either: `memory_edit`, `memory_append` and `memory_write` (the SOUL.md
   writer) are refused for every sub-agent, and its report is the only way a finding reaches Max (found in
   review 529 r2); so the rule on what memory may hold is in Max's prompt only. Nor can it set work for later
   runs: `schedule_create`, `goal_create`, `goal_update_progress` and `browser_action_save` are refused for
@@ -245,7 +246,12 @@
   label that also carries a commit word ("Upload and send") still asks. A model judge
   would sit behind that same function, consulted only on unknown; it is not built because a
   provider call per click breaks the 200 ms p50 gated-call budget, and if it ever is, its failure
-  must keep the unknown verdict, never fall back to allowing. Regardless of mode: web page text
+  must keep the unknown verdict, never fall back to allowing. The agent's `schedule_create` and
+  `schedule_delete` ask on a card in every mode (task 326; see [Schedules](schedules.md)): a schedule
+  runs the agent unattended later, and until conversation taint (task 319) and the `run_commands`
+  category (task 320) land every chat counts as tainted. Create sits under System settings and delete
+  under Delete, so a Block on either refuses without a card; `schedule_list` never asks.
+  Regardless of mode: web page text
   and desktop views enter the prompt tagged as untrusted data, and Max never types into password fields or
   operates system security prompts (macOS blocks most of that anyway).
   Max fixes the run ID, approval mode and schedule ID when execution starts. Each local Claude process receives
