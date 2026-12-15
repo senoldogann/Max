@@ -1,25 +1,40 @@
 import SwiftUI
 
-/// The chip above the composer while a message replies to a card (task
-/// 642, `docs/rich-replies.md`, "The gesture and the chip"): the card's
-/// thumbnail, "Replying to Max", the card's title and an × that clears it.
-/// On the Mac, Escape clears it too. VoiceOver reads the chip as one
-/// element with a separate "Clear reply" button.
+/// The chip above the composer while a message replies to a message
+/// or a card (`docs/rich-replies.md`, "The gesture and the chip"):
+/// who it answers, the snippet or card title, and an × that clears
+/// it (Escape on the Mac). VoiceOver reads it as one element with a
+/// separate "Clear reply" button.
 struct ReplyChip: View {
     let target: ChatReplyTarget
     let onClear: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
-            ReplyThumbnail(quote: target.quote, size: 36)
+            if target.quote.itemTitle != nil {
+                ReplyThumbnail(quote: target.quote, size: 36)
+            } else {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(MaxTheme.ColorToken.surfaceMuted.color)
+                    .overlay(
+                        MaxIcon.reply.view(size: 16)
+                            .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                    )
+                    .frame(width: 36, height: 36)
+                    .accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 1) {
-                Text(localized("Replying to Max", table: "Chat"))
-                    .font(MaxTheme.TextStyle.caption.font)
-                    .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
+                Text(
+                    target.quote.isOwnerAuthor
+                        ? localized("Replying to yourself", table: "Chat")
+                        : localized("Replying to Max", table: "Chat")
+                )
+                .font(MaxTheme.TextStyle.caption.font)
+                .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
                 Text(verbatim: replyChipTitle(target.quote))
                     .font(MaxTheme.TextStyle.rowSubtitle.font)
                     .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                    .lineLimit(1)
+                    .lineLimit(2)
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("reply-chip-label")

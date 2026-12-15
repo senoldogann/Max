@@ -59,7 +59,7 @@ struct SetupChecklist: View {
     private func sleepRow(_ setting: MacSleepSetting) -> some View {
         let copy = macSleepRowCopy(setting: setting, locale: locale)
         return HStack(spacing: 10) {
-            MaxIcon.moon.view(size: 16)
+            MaxIcon.moon.view(size: MaxTheme.Spacing.smallIconSize)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -85,7 +85,7 @@ struct SetupChecklist: View {
     /// the one way forward: approve it in Login Items, or start it here.
     private var agentRow: some View {
         HStack(spacing: 10) {
-            MaxIcon.circlePlay.view(size: 16)
+            MaxIcon.circlePlay.view(size: MaxTheme.Spacing.smallIconSize)
                 .foregroundStyle(agent.status.glyphToken.color)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -131,6 +131,11 @@ struct SetupChecklist: View {
     /// it back and the row says what to do.
     private var loginItemRow: some View {
         HStack(spacing: 10) {
+            // The empty icon column keeps this row's text on the inset
+            // of the icon rows around it (16 pt glyph + 10 pt gap).
+            Color.clear
+                .frame(width: MaxTheme.Spacing.smallIconSize, height: 1)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Toggle(isOn: loginItemSwitch) {
                     Text("Open Max at login")
@@ -190,7 +195,7 @@ struct SetupChecklist: View {
             }
         } else if let errorText = session.errorText {
             HStack(spacing: 10) {
-                MaxIcon.alert.view(size: 16)
+                MaxIcon.alert.view(size: MaxTheme.Spacing.smallIconSize)
                     .foregroundStyle(MaxTheme.ColorToken.destructive.color)
                     .accessibilityHidden(true)
                 MaxTheme.verbatim(errorText, style: .caption)
@@ -216,7 +221,7 @@ struct SetupChecklist: View {
 
     private func grantRow(_ step: OnboardingStep) -> some View {
         HStack(spacing: 10) {
-            setupGrantIcon(step.pane).view(size: 16)
+            setupGrantIcon(step.pane).view(size: MaxTheme.Spacing.smallIconSize)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -226,15 +231,38 @@ struct SetupChecklist: View {
             }
             Spacer(minLength: 12)
             PermissionStatusLabel(presentation: permissionStatusPresentation(for: step.status))
-            if step.status != .granted, let url = step.pane.settingsURL {
-                Button("Open System Settings") {
-                    openURL(url)
-                }
-                .controlSize(.small)
-                .accessibilityLabel("Open System Settings for \(step.pane.label)")
-            }
+            grantControl(step)
         }
         .accessibilityElement(children: .contain)
+    }
+
+    /// A missing grant's one way forward. Calendar and Reminders can be
+    /// asked for here while macOS has not asked yet (task 440): their
+    /// Settings panes list only apps already prompted, so the button
+    /// would open a pane with no Max row. Once refused, the pane is the
+    /// way, as for every other grant.
+    @ViewBuilder
+    private func grantControl(_ step: OnboardingStep) -> some View {
+        if step.status == .notAsked, let kind = PermissionRequestKind(pane: step.pane) {
+            if session.asking == kind {
+                ProgressView().controlSize(.small)
+                    .accessibilityLabel("Waiting for your answer")
+            } else {
+                Button("Allow…") {
+                    Task { await session.ask(kind) }
+                }
+                .controlSize(.small)
+                .disabled(session.asking != nil)
+                .accessibilityLabel("Allow \(step.pane.label) access")
+                .accessibilityIdentifier("ask-\(step.id)")
+            }
+        } else if step.status != .granted, let url = step.pane.settingsURL {
+            Button("Open System Settings") {
+                openURL(url)
+            }
+            .controlSize(.small)
+            .accessibilityLabel("Open System Settings for \(step.pane.label)")
+        }
     }
 
     /// A row's title, with "Optional" after it when Done does not wait for it.
@@ -252,7 +280,7 @@ struct SetupChecklist: View {
     private var dictationRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                MaxIcon.microphone.view(size: 16)
+                MaxIcon.microphone.view(size: MaxTheme.Spacing.smallIconSize)
                     .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
@@ -301,21 +329,12 @@ struct DictationInstallButton: View {
     }
 }
 
-/// True once an engine is serving: the installed one, a development one,
-/// or the previous one a failed update restored.
-func setupCanReadGrants(_ stage: EngineInstallStage) -> Bool {
-    switch stage {
-    case .ready, .development, .restored: return true
-    case .idle, .preparing, .starting, .awaitingApproval, .failed: return false
-    }
-}
-
 /// True while the engine is still on its way, so the grants wait with a
 /// spinner; after a failed install the install row says what went wrong.
 func setupIsWaitingForEngine(_ stage: EngineInstallStage) -> Bool {
     switch stage {
     case .idle, .preparing, .starting, .awaitingApproval: return true
-    case .ready, .development, .restored, .failed: return false
+    case .ready, .development, .restored, .failed, .recoveryBlocked: return false
     }
 }
 
@@ -326,6 +345,8 @@ func setupGrantIcon(_ pane: PermissionPane) -> MaxIcon {
     case .screenRecording: return .monitor
     case .automation: return .zap
     case .fullDiskAccess: return .chat
+    case .calendar: return .calendar
+    case .reminders: return .listChecks
     }
 }
 
