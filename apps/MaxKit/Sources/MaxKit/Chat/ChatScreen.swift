@@ -349,7 +349,7 @@ public struct ChatScreen: View {
             ) { messageMenu(message) })
             .accessibilityActions {
                 if canReply {
-                    Button(String(localized: "Reply", table: "Chat", bundle: .module)) {
+                    Button(String(localized: "Reply", table: "Push", bundle: .module)) {
                         session.beginReply(to: message)
                     }
                 }
@@ -363,7 +363,7 @@ public struct ChatScreen: View {
         if session.canReply(to: message) {
             Button { session.beginReply(to: message) } label: {
                 Label {
-                    Text(localized("Reply", table: "Chat"))
+                    Text(localized("Reply", table: "Push"))
                 } icon: {
                     MaxIcon.reply.image
                 }

@@ -305,7 +305,7 @@ public struct MessageBubble: View {
             HStack(spacing: 4) {
                 if let reply = hoverActions.reply {
                     MessageHoverButton(
-                        icon: .reply, label: localized("Reply", table: "Chat"),
+                        icon: .reply, label: localized("Reply", table: "Push"),
                         identifier: "chat-message-hover-reply", action: reply
                     )
                 }
