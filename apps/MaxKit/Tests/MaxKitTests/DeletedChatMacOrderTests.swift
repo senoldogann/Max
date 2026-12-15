@@ -131,22 +131,26 @@ final class DeletedChatMacOrderTests: DeletedChatTestCase {
         let (session, store) = try makeSession()
         let (post, put) = try await sendHeld("hi", from: session)
         answerEveryVersionCheck()
-        let (successor, connecting) = connectAsMac(session, store: store)
-        await until("the start read the journal") { successor.posts.contains { $0.id == post.id } }
-        put.answer(status: 404, body: notFound)
-        await until("the old session recovered the text") {
-            session.draft == "hi" && session.postTask == nil
+        var heldPut: HeldRequest?
+        // The Mac's own order never has the post in flight at `finish`
+        // (`finish` runs before the start's post task does), so this uses
+        // the pause before `finish` that the helper models.
+        let successor = try await replaceWithAPauseBeforeFinish(session, store: store) { successor in
+            // The start opens the chat it carried, A, then its flush posts
+            // the entry, and that post stays unanswered through `finish`.
+            try await self.answerCarriedChat("A")
+            await self.until("the new session opened A") { successor.openConversationID == "A" }
+            heldPut = try await self.held("PUT /v1/conversations/A/messages/\(post.id.uuidString)")
+            put.answer(status: 404, body: self.notFound)
+            await self.until("the old session recovered the text") {
+                session.draft == "hi" && session.postTask == nil
+            }
+            // The old session sends the recovered text into a new chat N, so
+            // by the second handover the entry is one it acknowledged.
+            let sending = Task { await session.send(spoken: false, language: "en") }
+            try await self.held("POST /v1/conversations").answer(HeldEngine.conversationJSON("N"))
+            await self.settle(sending, "the old session's send ended")
         }
-        // The old session sends the recovered text into a new chat N, so by
-        // the second handover the entry is one it acknowledged.
-        let sending = Task { await session.send(spoken: false, language: "en") }
-        try await held("POST /v1/conversations").answer(HeldEngine.conversationJSON("N"))
-        await settle(sending, "the old session's send ended")
-        // The start opens the chat it carried, A, then its flush posts the
-        // entry: the Mac's finish runs with that post still unanswered.
-        try await answerMessages("A")
-        try await answerMode("A")
-        await settle(connecting, "the connect ended")
         XCTAssertEqual(successor.openConversationID, "A")
         XCTAssertTrue(successor.posts.isEmpty, "the acknowledged entry stays in the queue")
         XCTAssertFalse(
@@ -154,7 +158,7 @@ final class DeletedChatMacOrderTests: DeletedChatTestCase {
             "`finish` kept the bubble of the acknowledged entry"
         )
 
-        let newPut = try await held("PUT /v1/conversations/A/messages/\(post.id.uuidString)")
+        let newPut = try XCTUnwrap(heldPut, "the new session's post never arrived")
         newPut.answer(status: 201, body: #"{"run_id":"run-1","run_state":"running"}"#)
         let hex = post.id.uuidString.replacingOccurrences(of: "-", with: "")
         try await held("GET /v1/conversations/A/messages").answer(
