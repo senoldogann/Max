@@ -77,6 +77,8 @@ extension ChatSession {
             engineHasLiveRemoteInput = info.features.map {
                 $0.contains(EngineFeature.liveRemoteInput.rawValue)
             }
+            cardImages.record(engine: info)
+            recordAttachmentCapability(engine: info)
             engineInfo = info
             if let liveBrowserModel {
                 syncLiveControl(to: liveBrowserModel)
@@ -139,6 +141,8 @@ extension ChatSession {
         switch state {
         case .live(let messages):
             detachReply()
+            // A replacing session's chips adopt in `finish(replacing:)`, after this.
+            clearPendingAttachments(unlessBoundTo: opened?.id)
             conversationID = opened?.id
             conversationAllowsSkills = opened == nil || opened?.origin == .chat
             landedOnNewConversation = opened == nil
@@ -154,7 +158,10 @@ extension ChatSession {
             markReached(at: .now)
             writeCache()
         case .readOnly(let messages, let savedAt, let error, let reason):
-            if let cachedID = cache.conversationID { conversationID = cachedID }
+            if let cachedID = cache.conversationID {
+                clearPendingAttachments(unlessBoundTo: cachedID)
+                conversationID = cachedID
+            }
             // The read-only line under the composer says why; the
             // transcript itself carries no second copy of the error.
             transcript = .idle(messages: messages)
@@ -219,6 +226,7 @@ extension ChatSession {
         detachReply()
         stopSpeaking()
         editingMessageID = nil
+        clearPendingAttachments(unlessBoundTo: id)
         conversationID = id
         conversationAllowsSkills = fetched.opened.origin == .chat
         landedOnNewConversation = false
@@ -257,6 +265,8 @@ extension ChatSession {
     /// selection stays the latest. If that open fails, the deleted chat is
     /// left then.
     public func conversationWasDeleted(id: String) async {
+        // The deleted chat took its attachments with it.
+        if attachmentConversationID == id { clearPendingAttachments(deleteUploaded: false) }
         forgetDeletedConversation(id: id)
         if let selecting = selectingConversationID, selecting != id {
             if conversationID == id { deletedWhileSelecting = id }
