@@ -109,8 +109,10 @@ public func exchangePairing(
     request.httpBody = try JSONEncoder().encode(
         PairingExchangeRequest(code: code, deviceName: name, proofPublicKey: proofPublicKey)
     )
-    let (data, response) = try await session.data(for: request)
-    guard let http = response as? HTTPURLResponse else {
+    let (data, response) = try await session.data(
+        for: request, delegate: DeviceEndpointRedirectGuard()
+    )
+    guard let http = response as? HTTPURLResponse, http.url == request.url else {
         throw MaxClientError.invalidResponse
     }
     guard (200..<300).contains(http.statusCode) else {

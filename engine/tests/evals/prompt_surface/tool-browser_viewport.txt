@@ -1,0 +1,27 @@
+{
+  "name": "browser_viewport",
+  "description": "Resize the run's tab's viewport in CSS pixels, then read the page.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "width": {
+        "maximum": 3840,
+        "minimum": 320,
+        "title": "Width",
+        "type": "integer"
+      },
+      "height": {
+        "maximum": 2160,
+        "minimum": 320,
+        "title": "Height",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "width",
+      "height"
+    ],
+    "title": "_Viewport",
+    "type": "object"
+  }
+}

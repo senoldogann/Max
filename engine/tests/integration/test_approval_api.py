@@ -518,7 +518,7 @@ def test_a_decision_landing_while_the_card_opens_is_not_refused(
             assert broker.decide(pending.id, not allow, device_id, None) is None
         finally:
             release.set()
-        resolution = await asyncio.wait_for(task, HANG_GUARD_SECONDS)
-        assert resolution == ("allowed" if allow else "denied")
+        answer = await asyncio.wait_for(task, HANG_GUARD_SECONDS)
+        assert answer.resolution == ("allowed" if allow else "denied")
 
     asyncio.run(scenario())

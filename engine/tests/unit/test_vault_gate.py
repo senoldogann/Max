@@ -15,7 +15,7 @@ from typing import cast
 
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
-from maxd.approvals.broker import ApprovalBroker
+from maxd.approvals.broker import ApprovalAnswer, ApprovalBroker
 from maxd.approvals.types import ApprovalRequest
 from support.policy_fixture import PolicyFixture
 
@@ -29,12 +29,15 @@ class _CapturingBroker:
         self.requests: list[ApprovalRequest] = []
         self.store = _AlwaysRunningStore()
 
-    async def request(self, request: ApprovalRequest) -> str:
+    async def request(self, request: ApprovalRequest) -> ApprovalAnswer:
         self.requests.append(request)
-        return "allowed"
+        return ApprovalAnswer("allowed")
 
-    def take_decision_request(self, run_id: str) -> str | None:
+    def take_cancelled_answer(self, run_id: str) -> ApprovalAnswer | None:
         return None
+
+    def note_cancelled_answer(self, run_id: str, answer: ApprovalAnswer) -> None:
+        pass
 
 
 class _AlwaysRunningStore:
