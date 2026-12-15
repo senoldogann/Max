@@ -104,6 +104,8 @@ def _register_run_stop_routes(
 
     @protected.get("/v1/runs/active")
     def list_active_runs() -> list[ActiveRunOut]:
+        # A background memory pass has no row here, as in Activity;
+        # stop-all still ends it. Keyed on kind, never on NULL.
         return [
             ActiveRunOut(
                 id=run.id,
@@ -113,6 +115,10 @@ def _register_run_stop_routes(
                 created_at=run.created_at,
             )
             for run in run_store.list_in_flight()
+            # Kind decides; the conversation check only narrows the
+            # response type (a background pass has none to name).
+            if run.kind not in ("memory_reflection", "memory_review")
+            and run.conversation_id is not None
         ]
 
     @protected.post("/v1/runs/stop")

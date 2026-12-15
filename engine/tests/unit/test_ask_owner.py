@@ -180,7 +180,9 @@ def test_the_run_stops_at_the_question_and_drops_the_text_after_it(tmp_path: Pat
     settings = Settings(data_dir=tmp_path)
     conversation = ConversationStore(settings.database_path).create_conversation("ask")
     record = RunStore(settings.database_path).create_run(conversation.id)
-    run = RunContext(record.id, "ask_risky", None, record.conversation_id, ConversationTaint(False))
+    run = RunContext(
+        record.id, "ask_risky", None, record.require_conversation_id(), ConversationTaint(False)
+    )
     plan = RunPlan(
         prompt=lambda: ProviderPrompt([ChatMessage("user", "Pick one")], "system"),
         access=None,
