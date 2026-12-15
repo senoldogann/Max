@@ -105,6 +105,18 @@
   one, the result line's `modelUsage` summed over its models, which the CLI counts exactly. Activity rows carry an
   additive `subagents` count; a start is no action of its own, the sub-agent's tools are. The prompt asks
   for sub-agents only for long independent parts, at most three at once, and only as `max-worker`.
+- **Activity runs (task 539):** the activity tab lists one row per run, not chats. When a run ends, its
+  title (the prompt's first line), one-line outcome and narrative (from the model's reply, or the error)
+  are stored on the run row (migration 30) and served as optional `outcome`/`narrative` on
+  `GET /v1/activity`; they are never recomputed on read. `GET /v1/runs/{id}/steps`, behind the
+  `activity_run_steps` feature, returns the run's `tool_step` events grouped by their `agent`: MAIN (0),
+  then each sub-agent the CLI started (1, 2, ... by start order). The steps are the ones task 547 records
+  and nothing more: a start is the `subagent_start` step under the agent that started it, and a
+  sub-agent's own calls are its MCP calls' steps, stamped with its number through the call id, so they
+  carry a target and outcome like the main agent's. The start's `subagent` tool call drops its input once
+  the parser has read `subagent_type`, so the sub-agent's instructions never ride in a run event. API
+  stays 3; the new feature value and step fields need a `stable-*` tag before the engine sends them to
+  shipped apps.
 - **Deferred tool definitions (task 343):** Claude Code defers MCP tool definitions by default
   (tool search; only names load at session start, the model loads a definition with its built-in
   `ToolSearch` before calling), but leaving `ToolSearch` out of `--tools` loads every definition

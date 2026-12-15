@@ -22,6 +22,10 @@ ActivityActionKind = Literal[
     "updated_goals",
     "read_memory",
     "updated_memory",
+    # Named by task 539's apps; no tool maps to it, since a sub-agent start
+    # is no action of its own (``NON_ACTION_TOOLS``) and a row counts it in
+    # ``subagents`` instead (task 547).
+    "started_subagent",
     "replied",
 ]
 

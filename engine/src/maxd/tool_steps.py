@@ -365,3 +365,12 @@ def tool_step_from_dict(data: JsonObject) -> ToolStepEvent:
         depth=_require_int(data, "depth"),
         counts=_counts_from_dict(data.get("counts")),
     )
+
+
+def group_steps(steps: list[ToolStepEvent]) -> list[tuple[int, list[ToolStepEvent]]]:
+    """Steps grouped by agent: main (0) first, then sub-agents in
+    start order, each group in recorded order (task 539)."""
+    groups: dict[int, list[ToolStepEvent]] = {}
+    for step in steps:
+        groups.setdefault(step.agent, []).append(step)
+    return [(agent, groups[agent]) for agent in sorted(groups)]

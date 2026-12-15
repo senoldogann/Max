@@ -33,6 +33,7 @@ from maxd.activity.item import (
     ActivityState,
     ActivityTitleKind,
     refusal_of,
+    run_error,
 )
 from maxd.agent.resume_note import resumable_error
 from maxd.memory.consolidation import PROMPT, TITLE
@@ -89,25 +90,6 @@ def prompt_excerpt(prompt: str | None) -> str:
     if text[DETAIL_LIMIT - 1] != " " and " " in head:
         head = head.rsplit(" ", 1)[0]
     return head.rstrip() + "…"
-
-
-def _error(events: Iterable[RunEvent]) -> tuple[str | None, str | None, int | None]:
-    """The run's terminal error code, message and quota reset, if it recorded one."""
-    code: str | None = None
-    message: str | None = None
-    resets_at: int | None = None
-    for event in events:
-        if event.type != "error":
-            continue
-        raw_code = event.data.get("code")
-        raw_message = event.data.get("message")
-        raw_resets = event.data.get("resets_at")
-        code = raw_code if isinstance(raw_code, str) else None
-        message = raw_message if isinstance(raw_message, str) else None
-        resets_at = (
-            raw_resets if isinstance(raw_resets, int) and not isinstance(raw_resets, bool) else None
-        )
-    return code, message, resets_at
 
 
 def _kind(run: Run, error_code: str | None) -> ActivityKind | None:
@@ -314,7 +296,7 @@ def _item(
             conversation_title,
             is_main_chat,
         )
-    error_code, error_message, resets_at = _error(events)
+    error_code, error_message, resets_at = run_error(events)
     kind = _kind(run, error_code)
     if kind is None:
         return None
@@ -322,6 +304,10 @@ def _item(
     title_kind, title, detail, state, actions = _outcome(
         kind, prompt, run.schedule_id is not None, error_message, events
     )
+    if run.activity_title and title_kind == "prompt":
+        # The title stored when the run ended names the run; the
+        # prompt excerpt is only the fallback for older runs.
+        title = run.activity_title
     return ActivityItem(
         id=run.id,
         conversation_id=run.conversation_id,
@@ -346,6 +332,8 @@ def _item(
             and resumable_error(error_code, error_message or "")
         ),
         refusal=refusal_of(events),
+        outcome=run.activity_outcome,
+        narrative=run.activity_narrative,
     )
 
 

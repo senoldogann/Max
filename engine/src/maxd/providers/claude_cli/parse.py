@@ -29,16 +29,16 @@ rule without changing a caller).
 """
 
 import json
+from dataclasses import replace
 from typing import cast
 
 from maxd.providers.base import ProviderEvent, TextDelta, ToolCall, ToolResult, Usage
-from maxd.providers.claude_cli.agents import (
-    MAIN_AGENT,
-    SUBAGENT_TOOL_NAME,
-    SUBAGENT_TOOLS,
-    AgentRef,
-    AgentTracker,
-    agent_type,
+from maxd.providers.claude_cli.agents import MAIN_AGENT, SUBAGENT_TOOL_NAME, AgentTracker
+from maxd.providers.claude_cli.calls import (
+    started_type,
+    tool_call,
+    tool_calls_of,
+    tool_search_call_ids,
 )
 from maxd.providers.claude_cli.command import (
     MINIMUM_CLAUDE_VERSION,
@@ -79,11 +79,6 @@ __all__ = [
     "parse_stream_line",
 ]
 
-#: The CLI's built-in tool names as Max's run events and apps name them: only its
-#: sub-agent start, since web search is Max's own MCP tool (task 351).
-_BUILT_IN_TOOL_NAMES: dict[str, str] = dict.fromkeys(SUBAGENT_TOOLS, SUBAGENT_TOOL_NAME)
-_MCP_PREFIX = "mcp__max__"
-
 
 def _delta_text(line: JsonObject) -> str | None:
     """The text of a top-level text delta, or ``None`` when the line carries none."""
@@ -102,64 +97,6 @@ def _delta_text(line: JsonObject) -> str | None:
 def _text_delta(line: JsonObject) -> list[ProviderEvent]:
     text = _delta_text(line)
     return [TextDelta(text=text)] if text is not None else []
-
-
-def _tool_name(raw_name: object) -> str:
-    """Max's name for a CLI tool, or ``""`` for one Max never offered: only Max's MCP tools
-    and the built-ins in ``_BUILT_IN_TOOL_NAMES`` are steps. Any other
-    name (``ToolSearch``, or a ``Bash`` a sub-agent's prompt made it try, which the CLI
-    refuses) is dropped: no activity kind names it (found in review 529 r1).
-    """
-    if not isinstance(raw_name, str):
-        return ""
-    if raw_name in _BUILT_IN_TOOL_NAMES:
-        return _BUILT_IN_TOOL_NAMES[raw_name]
-    return raw_name.removeprefix(_MCP_PREFIX) if raw_name.startswith(_MCP_PREFIX) else ""
-
-
-def _tool_call(
-    block: JsonObject, agent: AgentRef = MAIN_AGENT, kind: str | None = None
-) -> ToolCall | None:
-    """One content block as ``agent``'s ``ToolCall``, or ``None`` when it is not a usable call."""
-    if block.get("type") != "tool_use":
-        return None
-    call_id = block.get("id")
-    name = _tool_name(block.get("name"))
-    # MCP receives proposal fields separately; never copy them to run events.
-    arguments = None if name == "skill_propose" else json_object(block.get("input"))
-    if isinstance(call_id, str) and call_id and name:
-        arguments_json = json.dumps(arguments) if arguments is not None else None
-        return ToolCall(call_id, name, arguments_json, agent.index, agent.depth, kind)
-    return None
-
-
-def _started_type(call: ToolCall) -> str | None:
-    """The ``subagent_type`` an ``Agent`` call asks for, as Max records it."""
-    if call.name != SUBAGENT_TOOL_NAME or call.arguments_json is None:
-        return None
-    try:
-        arguments = json_object(json.loads(call.arguments_json))
-    except ValueError:
-        return None
-    return agent_type(arguments.get("subagent_type")) if arguments is not None else None
-
-
-def _tool_calls(line: JsonObject) -> list[ProviderEvent]:
-    if line.get("parent_tool_use_id") is not None:
-        return []
-    return [call for block in content_blocks(line) if (call := _tool_call(block)) is not None]
-
-
-def _tool_search_call_ids(line: JsonObject) -> set[str]:
-    """The ids of one assistant line's ``ToolSearch`` calls (dropped, task 343)."""
-    return {
-        call_id
-        for block in content_blocks(line)
-        if block.get("type") == "tool_use"
-        and block.get("name") == TOOL_SEARCH_TOOL
-        and isinstance(call_id := block.get("id"), str)
-        and call_id
-    }
 
 
 def parse_stream_line(raw: str) -> list[ProviderEvent]:
@@ -187,7 +124,7 @@ def _line_events(line: JsonObject) -> list[ProviderEvent]:
         case "stream_event":
             return _text_delta(line)
         case "assistant":
-            return _tool_calls(line)
+            return tool_calls_of(line)
         case "user":
             return tool_results(line)
         case "rate_limit_event":
@@ -256,7 +193,7 @@ class ReplyStream:
         if message is not None:
             self._start_message(message.get("id"))
         if line.get("type") == "assistant" and line.get("parent_tool_use_id") is None:
-            self._tool_search_ids.update(_tool_search_call_ids(line))
+            self._tool_search_ids.update(tool_search_call_ids(line))
         return [
             event
             for event in self._events_for_line(line)
@@ -323,7 +260,10 @@ class ReplyStream:
 
     def _tool_call_event(self, call: ToolCall) -> ToolCall:
         if call.name == SUBAGENT_TOOL_NAME:
-            self._agents.start(call.id, MAIN_AGENT, _started_type(call))
+            self._agents.start(call.id, MAIN_AGENT, started_type(call))
+            # Its input is the sub-agent's instructions: once its type is read, the
+            # call carries none, so they never ride in a run event (task 539).
+            call = replace(call, arguments_json=None)
         self._steps.observe(call)
         # Some CLI streams omit message starts. A top-level tool call then
         # gives us the boundary before the next assistant text.
@@ -342,7 +282,7 @@ class ReplyStream:
         self._agents.note_message(agent, line)
         events: list[ProviderEvent] = []
         for block in content_blocks(line):
-            call = _tool_call(block, agent, self._agents.type_of(agent.index))
+            call = tool_call(block, agent, self._agents.type_of(agent.index))
             # A worker is never offered ``Agent``: the CLI refuses its start, so it opens
             # no sub-agent the feed would count (review 529 r3, N4).
             if call is None or call.name == SUBAGENT_TOOL_NAME:
@@ -368,7 +308,7 @@ class ReplyStream:
             # not this one. Its tool calls are still exposed, as before.
             return [
                 self._tool_call_event(event) if isinstance(event, ToolCall) else event
-                for event in _tool_calls(line)
+                for event in tool_calls_of(line)
             ]
         if message_id is None or message_id != self._assistant_id:
             # A message's text blocks, one line or one per block, are one text, as its
@@ -387,7 +327,7 @@ class ReplyStream:
                     text_events, _ = self._emit_text(self._assistant_text, 0)
                     events.extend(text_events)
             else:
-                call = _tool_call(block)
+                call = tool_call(block)
                 if call is not None:
                     events.append(self._tool_call_event(call))
         return events

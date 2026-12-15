@@ -84,7 +84,8 @@ def test_every_registered_tool_has_an_action_kind() -> None:
     assert unmapped_tools(_registered_tool_names()) == set()
 
 
-#: Tools a provider brings itself, named by its parser: the Claude CLI's search.
+#: Tools a provider brings itself, named by its parser: the Claude CLI's
+#: search. Its sub-agent start (``subagent``) is no action of its own (task 547).
 PROVIDER_TOOLS = {"web_search"}
 
 

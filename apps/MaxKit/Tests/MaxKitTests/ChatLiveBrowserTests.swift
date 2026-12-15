@@ -153,6 +153,7 @@ final class ChatLiveBrowserTests: XCTestCase {
             ("goal_list", "Looking at your goals", "Hedeflerine bakıyor"),
             ("goal_update_progress", "Updating your goals", "Hedeflerini güncelliyor"),
             ("memory_write", "Updating its memory", "Hafızasını güncelliyor"),
+            ("subagent", "Starting a helper", "Bir yardımcı başlatıyor"),
         ]
         for (tool, englishText, turkishText) in expected {
             var transcript = startingRun(with: "Go", at: now, in: .idle(messages: []))
