@@ -17,15 +17,16 @@ form (JSON out and back) lives in :mod:`maxd.approvals.presentation_wire`
 """
 
 from maxd.agent.tools.gate import ToolTarget
-from maxd.approvals.card_fit import EXCERPT_LIMIT, joined_lines
+from maxd.approvals.card_fit import EXCERPT_LIMIT
+from maxd.approvals.card_fit import excerpt as _excerpt
 from maxd.approvals.card_rows import category_row as _category
 from maxd.approvals.card_rows import row as _row
 from maxd.approvals.card_rows import rows as _rows
 from maxd.approvals.card_rows import site_icon as _site_icon
 from maxd.approvals.fill_card import fill_secret_card
-from maxd.approvals.full_text import full_text_value
 from maxd.approvals.message_card import message_presentation, messages_read_presentation
 from maxd.approvals.presentation_mail import mail_presentation
+from maxd.approvals.presentation_memory import memory_presentation
 from maxd.approvals.presentation_wire import presentation_from_json as presentation_from_json
 from maxd.approvals.presentation_wire import presentation_json as presentation_json
 from maxd.approvals.schedule_card import schedule_card
@@ -33,14 +34,12 @@ from maxd.approvals.summary import clean_label, display_host, display_origin, vi
 from maxd.approvals.types import (
     ApprovalCategory,
     ApprovalDetail,
-    ApprovalFullTextRow,
     ApprovalIcon,
     ApprovalPresentation,
     ApprovalTitleArgs,
     ApprovalTitleKey,
 )
 from maxd.json_types import JsonObject
-from maxd.memory.diff import LineCounts, change_counts
 
 _MAIL_BUNDLES = frozenset({"com.apple.mail", "com.apple.mobilesms"})
 _SETTINGS_BUNDLES = frozenset({"com.apple.systempreferences", "com.apple.settings"})
@@ -162,77 +161,6 @@ def _desktop(category: ApprovalCategory, target: ToolTarget, look: bool) -> Appr
     )
 
 
-def _excerpt(text: str) -> str:
-    """Text for a card row, cleaned and cut to ``EXCERPT_LIMIT`` with an ellipsis."""
-    flat = clean_label(text, EXCERPT_LIMIT + 1)
-    return flat if len(flat) <= EXCERPT_LIMIT else flat[: EXCERPT_LIMIT - 1] + "…"
-
-
-def _full_text_row(label: str, value: str) -> ApprovalFullTextRow | None:
-    return ApprovalFullTextRow(label, value) if value else None
-
-
-def _memory_text(
-    target: ToolTarget,
-) -> tuple[tuple[ApprovalDetail | None, ...], tuple[ApprovalFullTextRow, ...]]:
-    """What the owner approves: appended text, or a rewrite's added and
-    removed lines. Details keep today's excerpt; the same text rides
-    verbatim in ``full_text`` (task 361) for a declaring client. Over
-    the row bound it is refused before the gate, never cut here."""
-    change = target.change
-    if change is None:
-        text = target.text
-        if text is None:
-            return (), ()
-        whole = _full_text_row("Text", text)
-        return (_row("Text", _excerpt(text)),), (whole,) if whole else ()
-    if isinstance(change, LineCounts):
-        return (_row("Change", change_counts(change)),), ()
-    whole = tuple(
-        row
-        for row in (
-            _full_text_row("Adds", full_text_value(change.added)),
-            _full_text_row("Removes", full_text_value(change.removed)),
-        )
-        if row is not None
-    )
-    return (
-        _row("Change", change_counts(change)),
-        _row("Adds", _excerpt(joined_lines(change.added))),
-        _row("Removes", _excerpt(joined_lines(change.removed))),
-    ), whole
-
-
-def _memory(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
-    file = "SOUL.md" if target.name == "soul" else "MEMORY.md"
-    key: ApprovalTitleKey = "memory_append" if target.action == "memory_append" else "memory_edit"
-    # A forget shows key and count only; the card is stored.
-    count = len(target.forgotten)
-    forgotten = (
-        _row(
-            "Forget",
-            f"{', '.join(clean_label(k, 40) for k in target.forgotten)} "
-            f"({count} {'entry' if count == 1 else 'entries'})",
-        )
-        if count
-        else None
-    )
-    text_rows, full_text = _memory_text(target)
-    return ApprovalPresentation(
-        key,
-        ApprovalTitleArgs(file=file),
-        "memory",
-        _rows(
-            _row("File", file),
-            _row("Action", clean_label(target.action, 32)),
-            forgotten,
-            *text_rows,
-            _category(category),
-        ),
-        full_text,
-    )
-
-
 def _shell(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
     """A shell command's card: the command itself, whole.
 
@@ -344,7 +272,7 @@ def approval_presentation(
             # The card code lives in its own module (the 400-line limit).
             return mail_presentation(target, tool, _category(category).value)
         case "memory_recall" | "memory_write" | "memory_append" | "memory_edit":
-            return _memory(category, target)
+            return memory_presentation(category, target)
         case "goal_list" | "schedule_list":
             return _goal(category, target, "goal_read")
         case "goal_create" | "goal_update_progress":
