@@ -109,6 +109,10 @@ public actor MaxClient {
     /// system timeout, since a run's events can be minutes apart.
     public static let readTimeout: TimeInterval = 15
 
+    /// How long the export archive may take: it reads every chat of a long
+    /// history and can be several megabytes over the tailnet.
+    public static let downloadTimeout: TimeInterval = 120
+
     public init(
         baseURL: URL, deviceToken: String, session: URLSession, diagnostics: DiagnosticsLog
     ) {
@@ -126,8 +130,7 @@ public actor MaxClient {
     /// journal. The token itself is never stored. Nonisolated: it reads only
     /// constants, so the cache writes can take the name off the main actor.
     nonisolated func pendingChatScope() -> String {
-        let payload = Data("max-chat-outbox-v1\0\(baseURL.absoluteString)".utf8)
-        return SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
+        pairingScope(baseURL: baseURL)
     }
 
     /// The scope older builds kept the journal under: it also hashed the

@@ -57,9 +57,9 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Allow and Deny decide the approval before the system hears back, so
-    /// iOS keeps a background launch alive until the decision has left; a
-    /// tap on the body opens its screen.
+    /// Allow, Deny and the reply to a finished run act before the system
+    /// hears back, so iOS keeps a background launch alive until the answer
+    /// has left; a tap on the body opens its screen.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse,
@@ -73,23 +73,61 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
             }
         }
         let kind = pushKind(userInfo: payload)
+        let replyText = (response as? UNTextInputNotificationResponse)?.userText
         let completion = ResponseCompletion(handler: completionHandler)
         Task { @MainActor in
-            await self.respond(actionID: actionID, kind: kind)
+            await self.respond(actionID: actionID, kind: kind, replyText: replyText)
             completion.handler()
         }
     }
 
-    private func respond(actionID: String, kind: PushKind?) async {
+    private func respond(actionID: String, kind: PushKind?, replyText: String?) async {
         switch (actionID, kind) {
         case (Self.allowActionID, .approval(let id, let summary)):
             await decide(id: id, allow: true, summary: summary)
         case (Self.denyActionID, .approval(let id, let summary)):
             await decide(id: id, allow: false, summary: summary)
+        // A `where` clause, not a bare identifier in the tuple: a bare
+        // name there would bind every action id and swallow the plain tap.
+        case (let action, let kind) where action == notificationReplyActionID:
+            // Only a finished run names a chat to answer; the category is
+            // the rule, and this keeps the two in step.
+            guard canReplyFromNotification(kind: kind),
+                case .runFinished(let conversationID, _) = kind
+            else { break }
+            await reply(to: conversationID, text: replyText ?? "")
         case (UNNotificationDefaultActionIdentifier, .some(let kind)):
             open(pushDestination(for: kind))
         default:
             break
+        }
+    }
+
+    /// Sends an answer typed on a finished-run notification to the chat the
+    /// run wrote to (task 461), through the live connection or one made from
+    /// the stored pairing, so a background launch from the lock screen works
+    /// once the owner unlocked (the action requires it). MaxKit's sender
+    /// stores it before the send, under a message id made once, and posts
+    /// the notice when it does not land; with no pairing it says so at once.
+    private func reply(to conversationID: String, text: String) async {
+        guard let client = try? decisionClient() else {
+            await replies.reply(conversationID: conversationID, text: text, queue: nil, send: nil)
+            return
+        }
+        await replies.reply(
+            conversationID: conversationID, text: text,
+            queue: NotificationReplyQueue.forPairing(client: client)
+        ) { reply in
+            try await sendNotificationReply(reply, with: client)
+        }
+    }
+
+    /// Sends the replies typed on notifications that could not reach maxd,
+    /// oldest first, each under its own id, through a usable connection.
+    func drainReplies(client: MaxClient) async {
+        guard let queue = NotificationReplyQueue.forPairing(client: client) else { return }
+        await replies.drain(queue: queue) { reply in
+            try await sendNotificationReply(reply, with: client)
         }
     }
 

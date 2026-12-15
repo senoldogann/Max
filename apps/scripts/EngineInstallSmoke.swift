@@ -53,14 +53,12 @@ struct EngineInstallSmoke {
         // its receipt, the install marker, then the switch. The tree
         // stays pending until the caller's health verdict and finish.
         try layout.activate(stage) {
-            if let backup = try EngineDatabaseBackup(root: layout.root)
-                .save(oldVersion: layout.build, now: Date())
-            {
-                try layout.recordDatabaseBackup(backup, in: stage)
-            }
-            try layout.writeInstallMarker(
-                EngineInstallMarker(build: build, databaseVersion: stored)
-            )
+            let backup = try EngineDatabaseBackup(root: layout.root).save(oldVersion: layout.build, now: Date())
+            if let backup { try layout.recordDatabaseBackup(backup, in: stage) }
+            try layout.writeInstallMarker(EngineInstallMarker(
+                build: build, databaseVersion: stored, databaseBackup: backup?.lastPathComponent,
+                rollingBack: false, databaseWasAbsent: stored == nil
+            ))
         }
         print("installed \(build)")
     }

@@ -10,6 +10,9 @@ public struct ChatCacheStore: Sendable {
 
     private let fileURL: URL
     let pendingDirectory: URL
+    /// Where the answers typed on notifications wait, one folder per
+    /// pairing, beside the pending-message journal (task 461).
+    let notificationRepliesDirectory: URL
 
     public init(directory: URL) {
         self.init(directory: directory, pendingRoot: directory)
@@ -18,6 +21,9 @@ public struct ChatCacheStore: Sendable {
     private init(directory: URL, pendingRoot: URL) {
         self.fileURL = directory.appendingPathComponent(Self.fileName)
         self.pendingDirectory = pendingRoot.appendingPathComponent("PendingChat", isDirectory: true)
+        self.notificationRepliesDirectory = pendingRoot.appendingPathComponent(
+            NotificationReplyStore.folderName, isDirectory: true
+        )
     }
 
     /// The store in a `Max` folder under the user's Caches directory, or nil when
@@ -57,12 +63,12 @@ public struct ChatCacheStore: Sendable {
         try FileManager.default.removeItem(at: fileURL)
     }
 
-    /// Deletes the cache file and every pairing's pending-message journal,
-    /// for an iPhone that forgets its pairing: nothing the old Mac's chat
-    /// left on this device survives. Missing files are not an error; any
-    /// other failure throws.
+    /// Deletes the cache file, every pairing's pending-message journal and
+    /// its unsent notification replies, for an iPhone that forgets its
+    /// pairing: nothing the old Mac's chat left on this device survives.
+    /// Missing files are not an error; any other failure throws.
     public func removeAll() throws {
-        for url in [fileURL, pendingDirectory] where FileManager.default.fileExists(atPath: url.path) {
+        for url in [fileURL, pendingDirectory, notificationRepliesDirectory] where FileManager.default.fileExists(atPath: url.path) {
             try FileManager.default.removeItem(at: url)
         }
     }
@@ -73,6 +79,36 @@ public struct ChatCacheStore: Sendable {
             at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true
         )
         try encodeChatCache(cache).write(to: fileURL, options: .atomic)
+    }
+}
+
+extension ChatCacheStore {
+    /// The Mac's privacy-screen `onErased`: after the owner erases Max's
+    /// data, deletes the cached transcripts and every unsent-message journal
+    /// on this Mac too. The iPhone forgets them through its unpairing. The
+    /// removal queues behind the chat's earlier cache writes, so none of
+    /// them brings the transcript back. A nil store (no Caches directory)
+    /// has nothing to delete.
+    @MainActor
+    public static func afterOwnerErase(_ store: ChatCacheStore?) -> () -> Void {
+        { _ = store?.forgetEverything() }
+    }
+
+    /// Queues `removeAll` in cache-file order; a failure is logged, as a
+    /// failed cache write is, because the erase itself already succeeded.
+    @MainActor
+    @discardableResult
+    func forgetEverything() -> Task<Void, Never> {
+        let store = self
+        return enqueueMutation {
+            do {
+                try store.removeAll()
+            } catch {
+                chatCacheLogger.error(
+                    "Couldn't delete the chat cache after an erase: \(ownerFacingErrorText(for: error), privacy: .public)"
+                )
+            }
+        }
     }
 }
 
