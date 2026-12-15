@@ -5,12 +5,12 @@ JavaScript; each result is a ``result-link`` anchor followed by a
 ``result-snippet`` cell. An anchor's address is DuckDuckGo's redirect
 (``//duckduckgo.com/l/?uddg=<address>``), so the real address is decoded
 from it. A hit whose address is not public http or https, names a local
-host or a non-public IP address (judged in its ASCII form, as web_fetch and
-a browser read it), points back at DuckDuckGo itself (an ad's click
-tracker), carries a username, a password or a backslash, or carries a
-control character, whitespace or invisible formatting character (which
-could forge extra lines or read as a different address in the listing), is
-dropped.
+host or a non-public IP address (judged in every ASCII form web_fetch or
+a browser folds it to), points back at DuckDuckGo itself (an ad's click
+tracker, judged in the same folded forms), carries a username, a password
+or a backslash, or carries a control character, whitespace or invisible
+formatting character (which could forge extra lines or read as a different
+address in the listing), is dropped.
 """
 
 import re
@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from html.parser import HTMLParser
 from urllib.parse import SplitResult, parse_qs, urlencode, urlsplit
 
-from maxd.net.addresses import ascii_host, host_name_problem, host_problem
+from maxd.net.addresses import ascii_hosts, host_name_problem, host_problem
 
 LITE_ENDPOINT = "https://lite.duckduckgo.com/lite/"
 #: At most this many hits are kept from one page.
@@ -69,7 +69,7 @@ def result_address(href: str) -> str | None:
     """The public address a result anchor leads to, or ``None`` when it has none."""
     try:
         parts = urlsplit(href)
-        if (parts.hostname or "") in _OWN_HOSTS:
+        if _own_host(parts.hostname or ""):
             targets = parse_qs(parts.query).get("uddg", [])
             if len(targets) != 1:
                 return None
@@ -78,7 +78,7 @@ def result_address(href: str) -> str | None:
         host = parts.hostname or ""
     except ValueError:
         return None
-    if parts.scheme not in ("http", "https") or not host or host in _OWN_HOSTS:
+    if parts.scheme not in ("http", "https") or not host or _own_host(host):
         return None
     if len(href) > MAX_ADDRESS_CHARS or _unsafe_address(href) or _bent_authority(parts):
         return None
@@ -98,21 +98,39 @@ def _bent_authority(parts: SplitResult) -> bool:
     return "\\" in parts.netloc or "\\" in parts.path
 
 
+def _folded(host: str) -> frozenset[str] | None:
+    """The ASCII names web_fetch and a browser fold ``host`` to, or ``None`` when either fails."""
+    try:
+        return ascii_hosts(host)
+    except UnicodeError:
+        return None
+
+
+def _own_host(host: str) -> bool:
+    """Whether ``host``, in any folded form, is DuckDuckGo itself.
+
+    A fullwidth or ideographic-dot spelling of ``duckduckgo.com`` opens its
+    redirect too (review-553 finding 3).
+    """
+    names = _folded(host)
+    return names is not None and not names.isdisjoint(_OWN_HOSTS)
+
+
 def _public_host(host: str) -> bool:
     """Whether ``host`` names neither a local host nor a non-public address.
 
-    The host is judged in the ASCII form web_fetch and a browser fold it to,
-    so a fullwidth or circled spelling of a loopback or local name reads as
-    the name it is (review-624 finding 1); a host with no ASCII form is
-    dropped. A local name (``localhost``, ``.local``, ``.internal``) or a
-    non-public IP address (loopback, private, link-local, metadata) is no
-    search hit: the model must never see it as one (review-525-r2 finding 1).
+    The host is judged in every ASCII form web_fetch or a browser folds it
+    to, so a fullwidth, circled or segmented spelling of a loopback or local
+    name reads as the name it is (review-624 finding 1, review-553 finding 1);
+    a host either fold refuses is dropped. A local name (``localhost``,
+    ``.local``, ``.internal``) or a non-public IP address (loopback, private,
+    link-local, metadata) is no search hit: the model must never see it as
+    one (review-525-r2 finding 1).
     """
-    try:
-        name = ascii_host(host)
-    except UnicodeError:
-        return False
-    return host_name_problem(name) is None and host_problem(name) is None
+    names = _folded(host)
+    return names is not None and all(
+        host_name_problem(name) is None and host_problem(name) is None for name in names
+    )
 
 
 def _class_names(attrs: list[tuple[str, str | None]]) -> frozenset[str]:

@@ -19,6 +19,8 @@ network.
 
 import ipaddress
 
+import idna
+
 #: Names that are local by their ending, whatever they resolve to.
 _LOCAL_SUFFIXES: tuple[str, ...] = (".local", ".internal", ".home.arpa", ".localhost")
 _NAT64: ipaddress.IPv6Network = ipaddress.IPv6Network("64:ff9b::/96")
@@ -82,15 +84,34 @@ def is_public_address(text: str) -> bool:
 
 
 def ascii_host(host: str) -> str:
-    """``host`` in its ASCII (punycode) form, the one name every later rule judges.
+    """``host`` in the ASCII (punycode) form web_fetch resolves.
 
-    IDNA folds what a browser folds too: fullwidth letters and digits, circled
-    digits and the ideographic full stop, so a fullwidth spelling of
-    ``127.0.0.1`` is ``127.0.0.1`` here. Raises :class:`UnicodeError` when
-    ``host`` has no ASCII form (an empty or overlong label); a caller treats
-    that as no valid address.
+    This is Python's IDNA 2003 fold with Unicode 3.2 tables: fullwidth letters
+    and digits, circled digits and the ideographic full stop fold, so a
+    fullwidth spelling of ``127.0.0.1`` is ``127.0.0.1`` here. A browser folds
+    with UTS 46 and current tables, which reads some hosts differently; see
+    :func:`ascii_hosts`. Raises :class:`UnicodeError` when ``host`` has no
+    ASCII form (an empty or overlong label); a caller treats that as no valid
+    address.
     """
     return host.encode("idna").decode("ascii")
+
+
+def ascii_hosts(host: str) -> frozenset[str]:
+    """Every ASCII name ``host`` may be read as: web_fetch's fold and a browser's.
+
+    A browser folds a non-ASCII host with UTS 46 and current Unicode tables:
+    it drops fillers and variation selectors and maps segmented digits or
+    squared letters to ASCII where IDNA 2003 punycodes them, so
+    ``127.0.0.1`` followed by a Hangul filler opens 127.0.0.1 in a browser
+    (review-553 finding 1). A check with no lookup judges both names. Raises
+    :class:`UnicodeError` (``idna.IDNAError`` is one) when either fold fails.
+    """
+    names = {ascii_host(host)}
+    if not host.isascii():
+        browser = idna.uts46_remap(host, std3_rules=False, transitional=False)
+        names.add(ascii_host(browser))
+    return frozenset(names)
 
 
 def host_name_problem(host: str) -> str | None:
@@ -148,9 +169,13 @@ def _looks_numeric(name: str) -> bool:
 
 
 def _numeric_label(label: str) -> bool:
-    """Whether one address label is decimal, octal or hexadecimal, and not empty."""
+    """Whether one address label is decimal, octal or hexadecimal, and not empty.
+
+    A bare ``0x`` is the number 0 to a browser's IPv4 parser, so it counts as
+    one (review-553 finding 2).
+    """
     if label.startswith(("0x", "0X")):
-        return _is_digits(label[2:], "0123456789abcdefABCDEF")
+        return all(character in "0123456789abcdefABCDEF" for character in label[2:])
     if label.startswith("0") and len(label) > 1:
         return _is_digits(label[1:], "01234567")
     return _is_digits(label, "0123456789")
