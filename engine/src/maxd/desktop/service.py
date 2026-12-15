@@ -323,15 +323,17 @@ class DesktopService:
         search is not a look: it leaves no diff base and nothing
         expandable, so the next look presents the window whole instead
         of diffing against a view the model never saw. ``redact`` is the
-        run's secret redaction, applied before matching so the hit count is
-        no oracle on a filled value."""
+        run's secret redaction, applied to every full label and value
+        before matching and before a hit line clips them, the same redacted
+        view the look presents (task 639), so neither a hit nor the count
+        shows any part of a filled value."""
         self.invalidate()
         snapshot = await self._call(lambda: self._driver.read(app))
         limits = ViewLimits(max_chars=self._presentation_budget(snapshot.app))
         view, refs = build_view(snapshot.root, limits, self._refs)
         self._refs = RefTable({n.key: n.ref for n in view.nodes}, refs.next_ref)
         view = replace(view, truncated=view.truncated or snapshot.truncated)
-        presentation = search_presentation(view, query, redact)
+        presentation = search_presentation(redacted_view(view, redact), query, redact)
         self._snapshot, self._view = snapshot, view
         self._issued = dict.fromkeys(presentation.issued, run_id)
         return self._fenced(snapshot.app, presentation, view.truncated)

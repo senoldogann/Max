@@ -109,7 +109,7 @@ def test_a_reset_closes_chrome_and_held_tabs_and_stays_usable() -> None:
     async def run() -> None:
         fake = _FakeSession()
         service = _service(fake, 60.0)
-        _ = service.view("run-a")
+        _ = service.view("run-a", str)
         service.hold_for_owner("run-a")
         await service.close_run("run-a")
         await service.reset()
