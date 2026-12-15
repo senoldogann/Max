@@ -77,9 +77,11 @@ def test_a_command_row_push_has_no_allow_or_deny() -> None:
     )
     assert not has_command_row([ApprovalDetail("Site", "example.com")])
     assert not has_command_row([])
-    opened = approval_payload("a1", "summary", "run-1", "chat-1", actionable=False)
+    opened = approval_payload(
+        "a1", "summary", "run-1", "chat-1", ("system_settings",), actionable=False
+    )
     assert opened["aps"]["category"] == "APPROVAL_OPEN"  # type: ignore[index]
-    actionable = approval_payload("a1", "summary", "run-1", "chat-1")
+    actionable = approval_payload("a1", "summary", "run-1", "chat-1", ("system_settings",))
     assert actionable["aps"]["category"] == "APPROVAL"  # type: ignore[index]
 
 
@@ -145,7 +147,7 @@ def test_the_shell_says_it_has_no_network(tmp_path: Path) -> None:
     sentence = "The shell has no network until the taint signal lands."
     specs = {spec.name: spec for spec in _tools(tmp_path).registry().specs}
     assert sentence in specs["shell_run"].description
-    prompt = " ".join(base_system_prompt("claude-subscription").split())
+    prompt = " ".join(base_system_prompt().split())
     assert sentence in prompt
 
 

@@ -14,9 +14,11 @@ from uuid import uuid4
 from maxd.diagnostics.current import write_run_end
 from maxd.providers.base import Done, Error
 from maxd.providers.events import event_to_dict
+from maxd.run_summary import write_run_summary
 from maxd.store.attachments import claim_rows, unclaimed_rows
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
+from maxd.store.run_reply import ReplyItems, insert_reply, insert_terminal_event
 from maxd.store.run_wake import notify_run_changed
 from maxd.store.runs import Run, RunRow, run_from_row
 from maxd.store.skills import SkillError, active_revision, invocation_pin, pin_invocation
@@ -321,29 +323,16 @@ def finish_chat_message(
         if changed.rowcount != 1:
             logger.info("chat_completion_already_terminal", extra={"run_id": run.id})
             return False
-        if reply:
-            folded, turkish = search_keys(reply)
-            db.execute(
-                "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
-                " search_text, search_text_tr, items_json, items_schema, tool_digest)"
-                " VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    uuid4().hex,
-                    run.conversation_id,
-                    reply,
-                    now,
-                    run.id,
-                    folded,
-                    turkish,
-                    items_json,
-                    items_schema,
-                    tool_digest,
-                ),
-            )
-        db.execute(
-            "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
-            (run.id, data["type"], json.dumps(data), now),
+        insert_reply(
+            db,
+            run.id,
+            run.conversation_id,
+            reply,
+            now,
+            ReplyItems(items_json, items_schema, tool_digest),
         )
+        insert_terminal_event(db, run.id, data, now)
+        write_run_summary(db, run.id, reply, event.message if isinstance(event, Error) else None)
     # The chat's own end: the one line this run gets, as on every other path,
     # and before the notify, as in try_end_run.
     write_run_end(run.id, event, run.created_at, now)

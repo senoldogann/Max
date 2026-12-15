@@ -25,8 +25,8 @@ under the rows says what Default means in each chat mode.
 
 | ID | English / Turkish | Covered operations |
 | --- | --- | --- |
-| `web_browsing` | Web browsing / Web’de gezinme | All agent browser tools, including reading and navigation, and `web_fetch`, which reads a page over plain HTTP; Block also turns off the provider's own web search for runs that start after it. The owner opening a browser is not an agent action. |
-| `desktop_control` | Mac control / Mac’i kontrol etme | All `desktop_look` and `desktop_act` variants. The owner's native live view is separate. |
+| `web_browsing` | Web browsing / Web’de gezinme | All agent browser tools, including reading and navigation, `web_fetch`, which reads a page over plain HTTP, and `web_search`, Max's own web search (task 351); the provider's own search is never offered. The owner opening a browser is not an agent action. |
+| `desktop_control` | Mac control / Mac’i kontrol etme | All `desktop_look`, `desktop_search` and `desktop_act` variants. The owner's native live view is separate. |
 | `memory` | Memory / Hafıza | `memory_edit`, `memory_write` and `memory_append`, including SOUL.md writes and the background reflection and review passes. |
 | `payment` | Payments / Ödemeler | A resolved payment commit or payment credential field. Merely viewing a checkout does not pay. |
 | `send` | Sending / Gönderim | A resolved send or publish control or shortcut, or a Confirm, Submit or Sign in a form with a non-search field or in a messaging app or page; giving a page any file but a download going back to the origin it came from — a download given to another origin, or one whose origin is unknown, is a send and always asks, Full Auto included. Viewing and draft typing are not sending. |

@@ -1,4 +1,4 @@
--- user_version 32
+-- user_version 34
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -17,6 +17,9 @@ CREATE INDEX attachment_admissions_expiry ON attachment_admissions(received_at);
 
 -- index attachments_conversation on attachments
 CREATE INDEX attachments_conversation ON attachments(conversation_id);
+
+-- index attachments_drawn on attachments
+CREATE INDEX attachments_drawn ON attachments(run_id) WHERE run_id IS NOT NULL;
 
 -- index attachments_message on attachments
 CREATE INDEX attachments_message ON attachments(message_id);
@@ -204,7 +207,7 @@ CREATE TABLE attachments (
         width INTEGER CHECK (width IS NULL OR width > 0),
         height INTEGER CHECK (height IS NULL OR height > 0),
         page_count INTEGER CHECK (page_count IS NULL OR page_count > 0),
-        created_at TEXT NOT NULL,
+        created_at TEXT NOT NULL, run_id TEXT,
         CHECK ((kind = 'image') = (width IS NOT NULL)),
         CHECK ((kind = 'image') = (height IS NOT NULL)),
         CHECK ((kind = 'pdf') = (page_count IS NOT NULL))
@@ -366,7 +369,7 @@ CREATE TABLE runs (
         created_at TEXT NOT NULL,
         finished_at TEXT
     , approval_mode TEXT NOT NULL DEFAULT 'full_auto'
-        CHECK (approval_mode IN ('full_auto', 'ask_risky')), provider TEXT, schedule_id TEXT, chat_started INTEGER NOT NULL DEFAULT 0, prompt_version INTEGER CHECK (prompt_version >= 1), steered_into TEXT REFERENCES runs(id));
+        CHECK (approval_mode IN ('full_auto', 'ask_risky')), provider TEXT, schedule_id TEXT, chat_started INTEGER NOT NULL DEFAULT 0, prompt_version INTEGER CHECK (prompt_version >= 1), steered_into TEXT REFERENCES runs(id), activity_title TEXT, activity_outcome TEXT, activity_narrative TEXT);
 
 -- table saved_skills on saved_skills
 CREATE TABLE saved_skills (

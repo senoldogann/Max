@@ -18,33 +18,33 @@ extension IOSRootView {
     /// the chat applies nothing from it, as on the Mac.
     func connectAndStart() async {
         chatSession?.setForegroundActive(scenePhase == .active)
-        guard let session = chatSession else { return }
-        let server = await session.start()
-        guard case .connected(let client, _) = connection else { return }
-        switch server {
-        case .success(let info):
-            if let side = updateSide(compatibility(server: info, client: .current)) {
-                becomeUnavailable(
-                    reason: IOSConnection.updateReason(side: side),
-                    transition: .unavailableUpdateNeeded(side)
-                )
+        guard let session = chatSession, case .connected(let client, _) = connection else { return }
+        let captured = try? PairedDeviceStore.load()
+        let outcome = await session.start()
+        guard chatSession === session, connection.client === client, !isLeavingPairing else { return }
+        // A start a newer selection superseded routes only its update
+        // gate: its failure belongs to a check the owner already moved
+        // past, and the newer selection owns the connection. A chat it
+        // left lost still goes offline; anything else stays usable, and
+        // the session's watch drives the next move (task 356).
+        if case .superseded(.failure(_)) = outcome {
+            if session.connectionState == .lost {
+                switchToOffline(session: session, reason: session.lastConnectionError ?? "")
                 return
             }
-        case .failure(let error):
-            let transition = resolveConnectionAttempt(outcome: connectionAttemptOutcome(for: error))
-            switch transition {
-            case .openChat:
-                break
-            case .openOffline:
-                switchToOffline(session: session, reason: ownerFacingErrorText(for: error))
-                return
-            case .unavailableTokenRejected:
-                becomeUnavailable(reason: IOSConnection.tokenRejectedReason, transition: transition)
-                return
-            case .unavailableHTTPError, .unavailableOtherError, .unavailableUpdateNeeded,
-                .unavailableTailnet:
-                becomeUnavailable(reason: ownerFacingErrorText(for: error), transition: transition)
-                return
+        } else {
+            switch outcome.server {
+            case .success(let info):
+                if let side = updateSide(compatibility(server: info, client: .current)) {
+                    becomeUnavailable(
+                        reason: IOSConnection.updateReason(side: side),
+                        transition: .unavailableUpdateNeeded(side)
+                    )
+                    return
+                }
+            case .failure(let error):
+                guard await routeStartFailure(error, session: session, client: client, captured: captured)
+                else { return }
             }
         }
         // The connection is usable: reports leave with this client from
@@ -56,15 +56,72 @@ extension IOSRootView {
         reportCenter.connectionUsable(client: client)
         Task { await reportCenter.flushQueued() }
         await startOwnerNotes(client: client)
+        guard !isLeavingPairing, connection.client === client else { return }
         // Pushes start on every usable connection too, so a token issued
         // while maxd was away is sent on the next one.
         Task { await startPush(client: client) }
     }
 
-    /// This iPhone is no longer paired: the chat stops and waits for its
-    /// last cache write, so the app can then delete the old Mac's chat
-    /// from this device and show pairing.
+    /// Routes a failed start's version check: true when the chat still
+    /// opens, false when the root moved offline, to unavailable or to
+    /// the pairing wait.
+    private func routeStartFailure(
+        _ error: any Error, session: ChatSession, client: MaxClient, captured: PairedCredentials?
+    ) async -> Bool {
+        let transition = resolveConnectionAttempt(outcome: connectionAttemptOutcome(for: error))
+        switch transition {
+        case .openChat:
+            return true
+        case .openOffline:
+            switchToOffline(session: session, reason: ownerFacingErrorText(for: error))
+        case .waitingForPairing:
+            await resumePairingWait(captured, client: client)
+        case .unavailableTokenRejected:
+            if let captured, client.matchesPairing(captured) { recordRejectedPairing(captured) }
+            becomeUnavailable(reason: IOSConnection.tokenRejectedReason, transition: transition)
+        case .unavailableHTTPError, .unavailableOtherError, .unavailableUpdateNeeded,
+            .unavailableTailnet:
+            becomeUnavailable(reason: ownerFacingErrorText(for: error), transition: transition)
+        }
+        return false
+    }
+
+    /// A pending credential must not remain attached to any app session.
+    private func resumePairingWait(_ captured: PairedCredentials?, client: MaxClient) async {
+        guard let captured, client.matchesPairing(captured),
+            (try? PairedDeviceStore.load()) == captured
+        else {
+            becomeUnavailable(reason: IOSConnection.pairingUnreadableReason, transition: nil)
+            return
+        }
+        guard !isLeavingPairing else { return }
+        isLeavingPairing = true
+        let previous = chatSession
+        push.stop()
+        ownerNotes = nil
+        becomeUnavailable(reason: "", transition: .waitingForPairing)
+        await previous?.shutDown()
+        guard (try? PairedDeviceStore.load()) == captured else {
+            isLeavingPairing = false
+            becomeUnavailable(reason: IOSConnection.pairingUnreadableReason, transition: nil)
+            return
+        }
+        onWaitingForPairing(captured)
+    }
+
+    /// Keep the exact tuple captured before the rejection. A Keychain read
+    /// here could fail while the phone is locked and lose the retry target.
+    /// Pair again reads again and only clears a tuple matching this one.
+    private func recordRejectedPairing(_ captured: PairedCredentials) {
+        guard captured.token == currentToken else { return }
+        rejectedPairing = captured
+    }
+
+    /// This iPhone is no longer paired. Only one entry point may stop
+    /// the chat and hand off to pairing, even when callbacks race.
     func leavePairing() async {
+        guard !isLeavingPairing else { return }
+        isLeavingPairing = true
         await chatSession?.shutDown()
         onUnpaired()
     }
@@ -86,7 +143,7 @@ extension IOSRootView {
     /// finished, is queued by the gate and run next instead of starting
     /// a second reconnect or being dropped.
     func reconnect(trigger: ReconnectTrigger) async {
-        guard reconnectGate.request(trigger) else { return }
+        guard !isLeavingPairing, reconnectGate.request(trigger) else { return }
         await runReconnects(from: trigger)
     }
 
@@ -113,6 +170,7 @@ extension IOSRootView {
     /// whether the attempt ended unavailable, so a
     /// queued request cannot resurrect the sessions it dropped.
     private func performReconnect(trigger: ReconnectTrigger) async -> Bool {
+        let previousPairing = try? PairedDeviceStore.load()
         let handover = chatSession?.handover()
         chatSession?.stopWatching()
         switch IOSConnection.connect() {
@@ -120,12 +178,16 @@ extension IOSRootView {
             guard resolveReconnectCandidate(
                 trigger: trigger, candidateToken: token
             ) == .start else {
+                if let previousPairing, client.matchesPairing(previousPairing) {
+                    recordRejectedPairing(previousPairing)
+                }
                 becomeUnavailable(
                     reason: IOSConnection.tokenRejectedReason,
                     transition: .unavailableTokenRejected
                 )
                 return true
             }
+            rejectedPairing = nil
             currentToken = token
             let sessions = IOSSessions.make(client: client)
             if let handover {

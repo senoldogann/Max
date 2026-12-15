@@ -7,8 +7,9 @@ JSON object; this module maps the lines that matter to the engine's typed stream
 - ``stream_event`` / ``content_block_delta`` / ``text_delta`` at the top level → ``TextDelta``
 - ``rate_limit_event`` whose status is ``rejected`` → ``Error(quota)`` naming the window
 - top-level assistant ``tool_use`` blocks → ``ToolCall``; Max's MCP tools lose their
-  ``mcp__max__`` prefix, the CLI's own ``WebSearch`` becomes ``web_search``, and its
-  ``ToolSearch`` definition lookups are dropped (internal, not an owner-facing step)
+  ``mcp__max__`` prefix (web search is Max's own ``web_search`` since task 351; the
+  CLI's search is never offered), and its ``ToolSearch`` definition lookups are
+  dropped (internal, not an owner-facing step)
 - top-level ``tool_result`` blocks → ``ToolResult``, the internal event run execution
   folds into the assistant message's tool digest (task 338); never a run event
 - ``result`` → ``Usage`` then ``Done``, or ``Error`` with a code from the API status
@@ -29,6 +30,7 @@ from datetime import UTC, datetime
 from typing import cast
 
 from maxd.providers.base import (
+    SUBAGENT_TOOLS,
     Done,
     Error,
     ErrorCode,
@@ -49,7 +51,6 @@ from maxd.providers.claude_cli.names import (
     MCP_TOKEN_ENV,
     MCP_WAIT_MS,
     TOOL_SEARCH_TOOL,
-    WEB_SEARCH_TOOL,
 )
 from maxd.providers.claude_cli.recovery_steps import RecoverySteps
 from maxd.providers.claude_cli.retry import align_leading_whitespace, plan_emission
@@ -59,7 +60,6 @@ __all__ = [
     "MCP_WAIT_MS",
     "MINIMUM_CLAUDE_VERSION",
     "TOOL_SEARCH_TOOL",
-    "WEB_SEARCH_TOOL",
     "ReplyStream",
     "build_command",
     "build_prompt",
@@ -71,10 +71,6 @@ __all__ = [
 JsonObject = dict[str, object]
 
 _STATUS_CODES: dict[int, ErrorCode] = {401: "auth", 403: "entitlement", 429: "quota"}
-
-
-#: The CLI's built-in tool names as Max's run events and apps name them.
-_BUILT_IN_TOOL_NAMES: dict[str, str] = {WEB_SEARCH_TOOL: "web_search"}
 
 
 def _object(value: object) -> JsonObject | None:
@@ -108,8 +104,6 @@ def _text_delta(line: JsonObject) -> list[ProviderEvent]:
 
 
 def _tool_name(raw_name: str) -> str:
-    if raw_name in _BUILT_IN_TOOL_NAMES:
-        return _BUILT_IN_TOOL_NAMES[raw_name]
     return raw_name.removeprefix("mcp__max__")
 
 
@@ -125,6 +119,8 @@ def _tool_call(block: JsonObject) -> ToolCall | None:
     # MCP receives proposal fields separately; never copy them to run events.
     arguments = None if name == "skill_propose" else _object(block.get("input"))
     if isinstance(call_id, str) and call_id and name:
+        if name in SUBAGENT_TOOLS:
+            return ToolCall(call_id, name)
         return ToolCall(call_id, name, json.dumps(arguments) if arguments is not None else None)
     return None
 
@@ -348,6 +344,8 @@ class ReplyStream:
         #: ToolSearch call ids: their results load a deferred definition, so
         #: like the calls they are internal and never reach the tool digest.
         self._tool_search_ids: set[str] = set()
+        #: Sub-agents by their Task call id, numbered by start order.
+        self._subagents: dict[str, int] = {}
 
     def parse(self, raw: str) -> list[ProviderEvent]:
         line = _decode_line(raw)
@@ -411,7 +409,14 @@ class ReplyStream:
         self._has_text = True
         return TextDelta("\n\n" + text, starts_turn=True) if starts_turn else TextDelta(text)
 
+    def _number_subagent(self, call: ToolCall) -> ToolCall:
+        """Register a sub-agent start; its later calls carry its number."""
+        if call.name in SUBAGENT_TOOLS and call.agent == 0:
+            self._subagents.setdefault(call.id, len(self._subagents) + 1)
+        return call
+
     def _tool_call_event(self, call: ToolCall) -> ToolCall:
+        call = self._number_subagent(call)
         self._steps.observe(call)
         # Some CLI streams omit message starts. A top-level tool call then
         # gives us the boundary before the next assistant text.
@@ -425,8 +430,19 @@ class ReplyStream:
         return call
 
     def _assistant_events(self, line: JsonObject) -> list[ProviderEvent]:
-        if line.get("parent_tool_use_id") is not None:
-            return []
+        parent = line.get("parent_tool_use_id")
+        if parent is not None:
+            # A sub-agent's own line: its tool calls are steps of that
+            # agent (task 539); its text never joins the reply. A parent
+            # no Task call started is a nested tool, still dropped.
+            agent = self._subagents.get(parent) if isinstance(parent, str) else None
+            if agent is None:
+                return []
+            return [
+                ToolCall(call.id, call.name, None, agent=agent, depth=1)
+                for call in _tool_calls({**line, "parent_tool_use_id": None})
+                if isinstance(call, ToolCall)
+            ]
         message = _object(line.get("message"))
         content = message.get("content") if message is not None else None
         if not isinstance(content, list):

@@ -25,6 +25,7 @@ from maxd.rich_items import MessageItem, SkillProposalCard
 from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.schedules.models import ApprovalMode
 from maxd.secret_requests.types import SecretKind, SecretResolution
+from maxd.step_refused import RefusalReason
 from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
 from maxd.tool_steps import ToolStepKind, ToolStepOutcome, ToolStepReason
 
@@ -285,6 +286,8 @@ class ApprovalTitleArgsEvent(BaseModel):
     control: str = ""
     goal: str = ""
     file: str = ""
+    entry: str = ""
+    username: str = ""
 
 
 class ApprovalRequestedEvent(BaseModel):
@@ -356,6 +359,24 @@ class ToolStepEventOut(BaseModel):
     duration_ms: int | None
 
 
+class StepRefusedEvent(BaseModel):
+    """One step refused before any approval card (task 387).
+
+    ``reason`` is a closed set the apps read openly, so a newer
+    engine's value decodes as unknown there; an older app skips the
+    whole event type, which is how this member joins the union
+    without an API version bump. Categories and card keys only: no
+    page text, path or typed value rides in it.
+    """
+
+    type: Literal["step_refused"]
+    tool: str
+    reason: RefusalReason
+    categories: list[ApprovalCategory]
+    title_key: ApprovalTitleKey = "generic"
+    title_args: ApprovalTitleArgsEvent = ApprovalTitleArgsEvent()
+
+
 class SecretRequestedEvent(BaseModel):
     """The private card asking the owner for a secret. Copy only:
     the value the owner types is never in an event."""
@@ -390,6 +411,7 @@ RunEventOut = Annotated[
     | ApprovalResolvedEvent
     | VaultFillEvent
     | ToolStepEventOut
+    | StepRefusedEvent
     | SecretRequestedEvent
     | SecretResolvedEvent
     | StartedEvent,

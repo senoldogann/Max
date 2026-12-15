@@ -20,12 +20,13 @@ ActivityActionKind = Literal[
     "updated_goals",
     "read_memory",
     "updated_memory",
+    "started_subagent",
     "replied",
 ]
 
-#: Every tool the engine registers, mapped to the words the owner reads, plus
-#: ``web_search``: the Claude CLI's own search, as its parser names it. A search
-#: reads "Searched the web" in a row, like browsing, so it needs no new kind.
+#: Every tool the engine registers, mapped to the words the owner reads.
+#: ``web_search`` is Max's own search tool (task 351), not the Claude CLI's; a
+#: search reads "Searched the web" in a row, like browsing, so it needs no new kind.
 TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "web_search": "browsed_web",
     "browser_navigate": "browsed_web",
@@ -45,8 +46,16 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "browser_console": "browsed_web",
     "browser_network": "browsed_web",
     "browser_extract": "browsed_web",
+    "browser_history": "browsed_web",
+    "browser_links": "browsed_web",
+    "browser_viewport": "browsed_web",
+    "browser_tabs": "browsed_web",
+    "browser_wait_text": "browsed_web",
     "web_fetch": "browsed_web",
+    # Reading a video's captions is reading the web, like web_fetch.
+    "watch_video": "browsed_web",
     "desktop_look": "used_mac",
+    "desktop_search": "used_mac",
     "desktop_act": "used_mac",
     "goal_list": "read_goals",
     "goal_create": "updated_goals",
@@ -66,11 +75,16 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "shell_kill": "used_mac",
     # Cards and a question are part of the answer itself, so a run that
     # shows them replied.
+    # A sub-agent start (task 539); its own calls name their kinds too.
+    "Task": "started_subagent",
+    "Agent": "started_subagent",
     "present_items": "replied",
     "present_page": "replied",
     "ask_owner": "replied",
     # The secret card is part of the answer itself, like the question.
     "request_secret": "replied",
+    # A drawn picture is attached to the reply itself, like a card.
+    "generate_image": "replied",
 }
 
 

@@ -2,7 +2,7 @@
 
 Both files are read from the data dir on every run (:mod:`maxd.memory.files`)
 and joined here by a pure function, so an owner's edit applies on the next run.
-The base prompt varies by provider only in search; a tool-free run gets ``TOOL_FREE_BASE_PROMPT``.
+The base prompt is the same for every provider; a tool-free run gets ``TOOL_FREE_BASE_PROMPT``.
 The day's context comes last and the time of day goes in the latest user turn (cacheable).
 ``PROMPT_VERSION`` is an opaque hash of the templates on fixed inputs (provider
 set and memory transforms included), recorded by chat and scheduled runs; tool
@@ -18,7 +18,6 @@ from maxd.memory.entries import prompt_copy
 from maxd.memory.files import MEMORY_BUDGET_BYTES, MemoryContents, MemoryFile
 from maxd.providers.base import ChatMessage
 from maxd.schedules.models import ApprovalMode
-from maxd.settings import ProviderName
 
 #: The one place the reply language is stated; chat and tool-free jobs share it.
 OWNER_LANGUAGE_INSTRUCTION = (
@@ -72,8 +71,10 @@ How you work:
   browser_screenshot with a ref to see one chart or image instead of the whole tab.
 - To use a Mac app, call desktop_look with it first. If it is not running, open it with a
   desktop_act `open` step (its bundle ID or name, on its own); if it is already running but
-  behind another app, bring it forward with a `focus` step instead of opening it again. Then
-  look at it and act on the refs from that look.
+  behind another app, bring it forward with a `focus` step instead of opening it again. That
+  result already shows the app: act on its refs (for a skeleton, expand a region with
+  desktop_look), without another plain look. When a dense window's skeleton hides the element
+  you need, desktop_search finds it by name in one call instead of expanding regions.
 - Never invent facts. If something is still unverified, say what you found, what blocked you, and
   the one next step you recommend.
 - When a research answer lists results (products, places, links), show them with
@@ -107,6 +108,8 @@ How you work:
   behind a safe one. sudo is refused; the owner runs it. A run lasts at most 100 seconds:
   longer work goes to background=true, then shell_poll reads it and shell_kill stops it.
   Filter output with grep/head/tail instead of printing whole files.
+- To learn what a video says, call watch_video; it reads captions only. With no captions, say so.
+- To make a picture, call generate_image with SVG or a canvas page; it is attached to your reply.
 - When the owner tells you a lasting fact or preference, save it with memory_edit without
   asking: add it under its section with a short readable key, or update the existing key when
   the fact changed (moved house, new job). Say in one line when memory changed.
@@ -149,21 +152,25 @@ How you work:
 _WORKING_RULES = """\
 
 Working rules:
-- Verify the effect of every outward action: look at the page or window again, or read what the
-  tool returned. Never claim a result you have not observed.
+- Verify the effect of every outward action: read what the tool returned (browser_act and
+  desktop_act end with the new view), or look again when it does not show the effect.
+  Never claim a result you have not observed.
 - Done means verified. When you report, say what you verified, what is uncertain, and what you
   did not check.
 - Take the most direct channel your tools offer. From most to least direct: shell, API (a
   dedicated tool such as calendar_events or memory_recall), web fetch, AppleScript, browser
-  (browser_navigate, browser_act), desktop control (desktop_look, desktop_act). Use only the
-  channels your tool list has, and never work an app's window for what a more direct one can do.
+  (browser_navigate, browser_act), desktop control (desktop_look, desktop_search,
+  desktop_act). Use only the channels your tool list has, and never work an app's window for
+  what a more direct one can do.
 - A cookie, consent or newsletter box over a page comes first: decline cookies, close the box
   (Close, X, No thanks or Escape), then go on with the task.
-- Batch the steps you can predict from the latest look into one browser_act or desktop_act call;
-  only a step whose element appears after an earlier one needs its own call. Example, a search
+- Batch the steps you can predict from the latest look into one browser_act or desktop_act call
+  (up to 10 and 25 steps); each extra call costs the owner a whole turn of waiting. Only a step
+  whose element appears after an earlier one needs its own call. Example, a search
   form: {"steps": [{"action": "type", "ref": "e4", "text": "Istanbul"}, {"action": "type",
   "ref": "e7", "text": "2"}, {"action": "click", "ref": "e9"}]}. A batch stops at the first
-  failure; a risky step still goes on its own.
+  failure; a risky step still goes on its own, in a later call after you read the batch's
+  result; never send two act calls in parallel.
 - Ask the owner only when all three hold: the step is irreversible or reaches other people, the
   owner's intent is unclear, and no safe default exists. Otherwise take the safe default and say
   so in one line.
@@ -173,24 +180,15 @@ Working rules:
 """
 
 _SEARCH_WITH_TOOL = """\
-- For web research, use your WebSearch tool, not a search engine in the browser. Open the
-  primary source in the browser when you need more than the results show or must act on the page.
-"""
-
-_SEARCH_IN_BROWSER = """\
-- For web research, use https://html.duckduckgo.com/html/?q=... or bing.com rather than
-  google.com, then open the primary source.
+- For web research, call web_search, not a search engine in the browser. Open the primary
+  source in the browser when you need more than the results show or must act on the page.
 """
 
 
-def base_system_prompt(provider: ProviderName) -> str:
-    """The base prompt for a run on ``provider``, then the working rules: the Claude CLI
-    searches with its own web search tool; a provider without one searches in the browser."""
-    match provider:
-        case "claude-subscription":
-            return _BASE + _SEARCH_WITH_TOOL + _WORKING_RULES
-        case "opencode-go" | "scripted":
-            return _BASE + _SEARCH_IN_BROWSER + _WORKING_RULES
+def base_system_prompt() -> str:
+    """The base prompt, then the working rules. Every provider searches with Max's own
+    ``web_search`` tool (task 351), so the prompt no longer depends on the provider."""
+    return _BASE + _SEARCH_WITH_TOOL + _WORKING_RULES
 
 
 _WITHOUT_CLARIFICATION = """
@@ -264,28 +262,6 @@ def context_block(now: datetime, zone: str, locale: str) -> str:
 def current_time_line(now: datetime, zone: str) -> str:
     """The owner's local hour and minute, as the latest user turn carries it."""
     return f"[Current time: {_local(now, zone):%H:%M}]"
-
-
-#: The frame a scheduled run's prompt carries; never stored in the chat.
-SCHEDULED_FIRING_FRAME = (
-    "[This is a scheduled run firing now; do the task, do not set up a schedule.]"
-)
-
-
-def with_scheduled_frame(history: list[ChatMessage]) -> list[ChatMessage]:
-    """``history`` with the firing frame before its latest user turn.
-
-    Only what the provider receives changes; the stored message
-    keeps the schedule's own prompt.
-    """
-    for index in range(len(history) - 1, -1, -1):
-        turn = history[index]
-        if turn.role == "user":
-            framed = ChatMessage(
-                turn.role, f"{SCHEDULED_FIRING_FRAME}\n{turn.text}", turn.attachments
-            )
-            return [*history[:index], framed, *history[index + 1 :]]
-    raise ValueError("A run's history has no user turn to carry the firing frame.")
 
 
 def with_current_time(history: list[ChatMessage], line: str) -> list[ChatMessage]:

@@ -2,11 +2,12 @@
 
 Two tool calls and one denied approval persist three ``tool_step``
 events in order: the first call, the approval wait it did not need, and
-the second call the owner refused. The CLI's own search, which never
-reaches the MCP server, records its step from the stream instead.
+the second call the owner refused. Web search is Max's own tool (task
+351), so its step comes from the tool call, once, never from the stream.
 """
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -14,9 +15,12 @@ import httpx
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
+from maxd.agent.tools.dispatch import dispatch_tool
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
+from maxd.agent.tools.untrusted import ignore_untrusted_content
+from maxd.agent.tools.web_search import WebSearchTools
 from maxd.api.run_execute import (
     RunPlan,
     RunToolAccess,
@@ -40,9 +44,10 @@ from maxd.providers.base import (
 from maxd.settings import Settings
 from maxd.store import ConversationStore, RunStore
 from maxd.store.approvals import ApprovalStore
-from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
 from maxd.tool_steps import ToolStepEvent
+from maxd.web.search import SearchHit
+from support.gates import FullAutoGate
 from support.policy_fixture import PolicyFixture
 from support.waits import HANG_GUARD_SECONDS
 
@@ -139,8 +144,16 @@ def test_two_calls_and_a_denied_approval_persist_three_steps_in_order(tmp_path: 
     assert "secret" not in str(steps)
 
 
+class _NoHits:
+    def address(self, query: str) -> str:
+        return "https://lite.duckduckgo.com/lite/?q=x"
+
+    async def search(self, query: str) -> tuple[SearchHit, ...]:
+        return ()
+
+
 class _SearchProvider:
-    """A provider whose only tool is the CLI's own search."""
+    """A provider whose only tool call is Max's web_search, dispatched as the MCP server does."""
 
     def __init__(self, tokens: RunTokens) -> None:
         self.tokens = tokens
@@ -158,12 +171,17 @@ class _SearchProvider:
         run = self.tokens.resolve(mcp.token)
         assert run is not None
         self.sink_wired = run.activity.step_sink is not None
-        yield ToolCall("call-9", "web_search", '{"query": "a secret search"}')
+        arguments: JsonObject = {"query": "a secret search"}
+        yield ToolCall("call-9", "web_search", json.dumps(arguments))
+        registry = WebSearchTools(FullAutoGate(), _NoHits(), ignore_untrusted_content).registry()
+        await dispatch_tool(run, registry, "web_search", arguments)
         yield TextDelta("Found it.")
         yield Done()
 
 
-def test_a_web_search_records_its_step_from_the_stream(tmp_path: Path) -> None:
+def test_a_web_search_records_one_step_from_the_tool_not_the_stream(tmp_path: Path) -> None:
+    """Task 351: run execution built a second, ``unknown`` step from the stream's
+    ``web_search`` call; now the tool's own dispatch records the only one."""
     settings = Settings(data_dir=tmp_path)
     conversations = ConversationStore(settings.database_path)
     chat = conversations.create_conversation("search")
@@ -176,9 +194,7 @@ def test_a_web_search_records_its_step_from_the_stream(tmp_path: Path) -> None:
     broker = ApprovalBroker(ApprovalStore(settings.database_path), 30)
     plan = RunPlan(
         prompt=lambda: ProviderPrompt([ChatMessage("user", "search")], "system"),
-        access=RunToolAccess(
-            "http://127.0.0.1:9/mcp", tokens, True, PolicyStore(settings.database_path)
-        ),
+        access=RunToolAccess("http://127.0.0.1:9/mcp", tokens),
         keep=keep_event,
         choice=settings.claude_choice,
     )
@@ -191,7 +207,6 @@ def test_a_web_search_records_its_step_from_the_stream(tmp_path: Path) -> None:
     events = RunStore(settings.database_path).list_events(record.id, 0)
     assert [event.type for event in events] == ["tool_call", "tool_step", "text_delta", "done"]
     step = events[1].data
-    assert step["call_id"] == "call-9"
-    assert (step["kind"], step["tool"], step["outcome"]) == ("web_search", "web_search", "unknown")
-    assert (step["target"], step["reason"], step["duration_ms"]) == (None, None, None)
+    assert (step["kind"], step["tool"], step["outcome"]) == ("web_search", "web_search", "ok")
+    assert step["target"] is None
     assert "secret" not in str(step)
