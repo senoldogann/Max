@@ -14,6 +14,8 @@ extension ChatScreen {
                 ChatEditingRow(onCancel: { session.cancelEditingMessage() })
             } else if SkillSlashDraft(session.draft).isSlashLeading {
                 SkillComposerLane(session: session)
+            } else if let target = session.visibleReplyTarget {
+                ReplyChip(target: target) { session.clearReplyTarget() }
             }
             Composer(
                 text: draftBinding,

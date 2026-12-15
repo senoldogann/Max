@@ -25,6 +25,9 @@ public final class ChatSession {
     /// True after text was put in the composer for the owner to finish, until the
     /// composer takes focus. See `insertIntoComposer(_:)`.
     public internal(set) var isComposerFocusRequested = false
+    /// The card the next message replies to, drawn as the chip above the
+    /// composer; see `ChatSessionReply.swift`.
+    public internal(set) var replyTarget: ChatReplyTarget?
     /// Why the last dictation start failed, shown under the composer.
     public internal(set) var dictationError: DictationError?
     /// Push-to-talk dictation into the draft. It never sends.
