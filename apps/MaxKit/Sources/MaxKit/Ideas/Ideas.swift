@@ -1,37 +1,21 @@
 import Foundation
 
 /// What kind of work an idea suggests, as `GET /v1/ideas` names it: a
-/// chat, a recurring schedule, or one of the jobs the list draws its own
-/// glyph for. maxd sends `chat` and `schedule` today; the rest are read
-/// so a newer engine's idea still shows its title and a fitting glyph
-/// instead of the neutral one.
+/// chat or a recurring schedule, exactly the values of `IdeaOut.kind` in
+/// `engine/openapi.json`. A new kind lands in the engine contract first,
+/// then here with its glyph in `ideaIcon`.
 ///
 /// An unknown kind from a newer engine decodes as `.unknown` instead
 /// of failing the whole ideas list, so the row still shows its title.
 public enum IdeaKind: OpenEnum {
     case chat
     case schedule
-    /// A recurring check that follows something over time.
-    case tracking
-    /// A trip or a journey to plan.
-    case travel
-    /// Something to read, practise or learn.
-    case learning
-    /// A document to write or check.
-    case documents
-    /// Progress toward a goal.
-    case goals
     case unknown(String)
 
     public init(rawValue: String) {
         switch rawValue {
         case "chat": self = .chat
         case "schedule": self = .schedule
-        case "tracking": self = .tracking
-        case "travel": self = .travel
-        case "learning": self = .learning
-        case "documents": self = .documents
-        case "goals": self = .goals
         default: self = .unknown(rawValue)
         }
     }
@@ -41,11 +25,6 @@ public enum IdeaKind: OpenEnum {
         switch self {
         case .chat: return "chat"
         case .schedule: return "schedule"
-        case .tracking: return "tracking"
-        case .travel: return "travel"
-        case .learning: return "learning"
-        case .documents: return "documents"
-        case .goals: return "goals"
         case .unknown(let raw): return raw
         }
     }
@@ -176,11 +155,6 @@ public func ideaIcon(_ kind: IdeaKind) -> MaxIcon {
     switch kind {
     case .chat: return .chat
     case .schedule: return .clockThree
-    case .tracking: return .bell
-    case .travel: return .globe
-    case .learning: return .ideas
-    case .documents: return .fileText
-    case .goals: return .goals
     case .unknown: return .more
     }
 }

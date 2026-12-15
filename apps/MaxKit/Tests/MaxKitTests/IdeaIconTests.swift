@@ -1,19 +1,17 @@
 import XCTest
 @testable import MaxKit
 
-/// Task 596: every idea kind draws its own glyph, so the ideas list reads at
-/// a glance, and a kind this build does not know keeps the neutral one. The
-/// tests read the mapping, not the words on screen.
+/// Task 596: every idea kind the engine contract names (`IdeaOut.kind` in
+/// `engine/openapi.json`: `chat` and `schedule`) draws its own glyph, and a
+/// kind this build does not know keeps the neutral one. The review of PR 534
+/// found the app had invented five kinds the engine never sends; these tests
+/// pin the mapping to the contract. They read the mapping, not the words on
+/// screen.
 final class IdeaIconTests: XCTestCase {
 
     func testEveryKnownKindHasItsGlyph() {
         XCTAssertEqual(ideaIcon(.chat), .chat)
         XCTAssertEqual(ideaIcon(.schedule), .clockThree)
-        XCTAssertEqual(ideaIcon(.tracking), .bell)
-        XCTAssertEqual(ideaIcon(.travel), .globe)
-        XCTAssertEqual(ideaIcon(.learning), .ideas)
-        XCTAssertEqual(ideaIcon(.documents), .fileText)
-        XCTAssertEqual(ideaIcon(.goals), .goals)
     }
 
     func testAnUnknownKindKeepsTheNeutralGlyph() {
@@ -24,31 +22,35 @@ final class IdeaIconTests: XCTestCase {
 
     func testOnlyTheScheduleKindCarriesTheStatusBlue() {
         XCTAssertEqual(ideaTint(.schedule), .statusBlue)
-        for kind: IdeaKind in [
-            .chat, .tracking, .travel, .learning, .documents, .goals, .unknown("future"),
-        ] {
+        for kind: IdeaKind in [.chat, .unknown("future")] {
             XCTAssertEqual(ideaTint(kind), .textSecondary, "\(kind)")
         }
     }
 
+    func testOnlyTheContractKindsAreKnown() {
+        XCTAssertEqual(IdeaKind(rawValue: "chat"), .chat)
+        XCTAssertEqual(IdeaKind(rawValue: "schedule"), .schedule)
+        for raw in ["goal", "goals", "tracking", "travel", "learning", "documents"] {
+            XCTAssertEqual(IdeaKind(rawValue: raw), .unknown(raw), raw)
+        }
+    }
+
     func testEveryKindRoundTripsThroughTheWire() {
-        let kinds: [IdeaKind] = [
-            .chat, .schedule, .tracking, .travel, .learning, .documents, .goals,
-            .unknown("a_value_from_the_future"),
-        ]
+        let kinds: [IdeaKind] = [.chat, .schedule, .unknown("a_value_from_the_future")]
         for kind in kinds {
             XCTAssertEqual(IdeaKind(rawValue: kind.rawValue), kind)
         }
     }
 
-    func testARowOfANewKindCarriesItsGlyphAndTint() {
+    func testARowOfAnUnknownKindCarriesTheNeutralGlyph() {
         let row = ideaRowModel(
             Idea(
                 id: "idea-1", title: "A weekend in Rome", why: "You saved it in October.",
-                kind: .travel, prompt: "Plan a weekend in Rome.", cron: nil, createdAt: .now
+                kind: .unknown("travel"), prompt: "Plan a weekend in Rome.", cron: nil,
+                createdAt: .now
             )
         )
-        XCTAssertEqual(row.icon, .globe)
+        XCTAssertEqual(row.icon, .more)
         XCTAssertEqual(row.tint, .textSecondary)
         XCTAssertEqual(row.title, "A weekend in Rome")
     }
