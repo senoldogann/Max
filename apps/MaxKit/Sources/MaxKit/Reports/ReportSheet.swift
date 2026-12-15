@@ -20,6 +20,7 @@ import SwiftUI
 /// returns, and stays with the note intact when it throws.
 public struct ReportSheet: View {
     private let screenshot: Data?
+    private let onDiagnostics: (() -> Void)?
     private let onSend: (String, Data?) async throws -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -32,9 +33,11 @@ public struct ReportSheet: View {
     public init(
         screenshotJPEG: Data?,
         includeScreenshotInitially: Bool,
+        onDiagnostics: (() -> Void)? = nil,
         onSend: @escaping (String, Data?) async throws -> Void
     ) {
         self.screenshot = screenshotJPEG
+        self.onDiagnostics = onDiagnostics
         self.onSend = onSend
         _note = State(initialValue: "")
         _includeScreenshot = State(
@@ -60,6 +63,14 @@ public struct ReportSheet: View {
                     }
                     noteField
                     noteLimit
+                    if let onDiagnostics {
+                        Button {
+                            isNoteFocused = false
+                            onDiagnostics()
+                        } label: { Text(localized("Export diagnostics")) }
+                            .padding(.top, MaxTheme.Spacing.settingsSectionGap)
+                            .accessibilityIdentifier("report-export-diagnostics")
+                    }
                     if let screenshot {
                         screenshotCard(screenshot)
                             .padding(.top, MaxTheme.Spacing.settingsSectionGap)

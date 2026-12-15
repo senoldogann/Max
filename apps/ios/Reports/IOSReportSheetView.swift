@@ -9,11 +9,13 @@ import SwiftUI
 struct IOSReportSheetView: View {
     let center: IOSReportCenter
     let presentation: IOSReportPresentation
+    @State private var showsDiagnostics = false
 
     var body: some View {
         ReportSheet(
             screenshotJPEG: presentation.screenshotJPEG,
             includeScreenshotInitially: presentation.includeScreenshotInitially,
+            onDiagnostics: { showsDiagnostics = true },
             onSend: { note, screenshot in
                 try await center.send(
                     note: note, screenshotJPEG: screenshot,
@@ -27,6 +29,11 @@ struct IOSReportSheetView: View {
             buttonLabel: String(localized: "Close"),
             buttonEdge: .trailing
         )
+        .sheet(isPresented: $showsDiagnostics) {
+            DiagnosticsExportSheet(client: center.diagnosticsClient)
+                .id(center.diagnosticsClient.map { ObjectIdentifier($0) })
+                .presentationDetents([.medium, .large])
+        }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
     }

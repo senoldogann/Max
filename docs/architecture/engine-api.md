@@ -262,6 +262,10 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   writes and unbuilt lines are counted apart (`failed_writes`, `unbuilt_lines`, their sum `failures`) so a
   manifest reader can tell a broken file from a line that was never built.
   API 3 engines with the `diagnostics_export` feature serve `POST /v1/diagnostics/export`.
+  Open Export diagnostics from the Mac Help menu or the iPhone's report sheet.
+  The Mac must be reachable. Prepare downloads the ZIP but does not save or share it;
+  Save and Share open separate system controls. Opening this from an unsent report
+  does not send its draft or add its note or screenshot to the archive.
   The ZIP contains typed diagnostics from the last hour, or only the activity correlated with
   a named report. A paired device may name only its own reports; the Mac's local device can name
   any report on the local listener. The export excludes raw logs, paths, URLs, notes, screenshots

@@ -89,6 +89,7 @@ final class IOSReportCenter {
 
     private let outbox: ReportOutbox?
     private let delivery: ReportDelivery?
+    private(set) var diagnosticsClient: MaxClient?
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults) {
@@ -119,12 +120,14 @@ final class IOSReportCenter {
     /// Not async, so a `connectionLost` that follows is never overtaken
     /// by it.
     func connectionUsable(client: MaxClient) {
+        diagnosticsClient = client
         delivery?.connectionUsable(client: client)
     }
 
     /// The root went offline, unavailable or unpaired: reports sent
     /// from now on queue until the connection is usable again.
     func connectionLost() {
+        diagnosticsClient = nil
         delivery?.connectionLost()
     }
 

@@ -16,6 +16,26 @@ final class MaxIOSReportUITests: XCTestCase {
     }
 
     @MainActor
+    func testOpeningDiagnosticsDoesNotPresentSaveOrShare() throws {
+        let dataDirectory = try E2EHarness.requireDataDirectory()
+        let app = E2EHarness.launch(dataDirectory: dataDirectory)
+        XCTAssertTrue(E2EHarness.composer(in: app).waitForExistence(timeout: 20))
+        try E2EHarness.openSettingsFromDrawer(in: app)
+        let report = app.descendants(matching: .any)["settings-row-report-problem"].firstMatch
+        XCTAssertTrue(report.waitForExistence(timeout: 10))
+        E2EHarness.activate(report)
+        let export = app.buttons["report-export-diagnostics"].firstMatch
+        XCTAssertTrue(export.waitForExistence(timeout: 10))
+        E2EHarness.activate(export)
+        XCTAssertTrue(app.buttons["diagnostics-close"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["diagnostics-save"].exists)
+        XCTAssertFalse(app.buttons["diagnostics-share"].exists)
+        E2EHarness.activate(app.buttons["diagnostics-close"])
+        let note = app.descendants(matching: .any)["report-note-field"].firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 10))
+    }
+
+    @MainActor
     func testReportFromSettingsReachesMaxd() async throws {
         let dataDirectory = try E2EHarness.requireDataDirectory()
         let app = E2EHarness.launch(dataDirectory: dataDirectory)

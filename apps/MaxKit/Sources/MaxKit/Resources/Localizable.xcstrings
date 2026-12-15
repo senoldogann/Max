@@ -161,6 +161,22 @@
         }
       }
     },
+    "Another diagnostic package is being prepared." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another diagnostic package is being prepared."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başka bir tanılama paketi hazırlanıyor."
+          }
+        }
+      }
+    },
     "App" : {
       "localizations" : {
         "en" : {
@@ -349,6 +365,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Alt hedefi ayır"
+          }
+        }
+      }
+    },
+    "Export diagnostics" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export diagnostics"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tanılamayı dışa aktar"
           }
         }
       }
@@ -625,6 +657,22 @@
         }
       }
     },
+    "Prepare diagnostics" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prepare diagnostics"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tanılama paketini hazırla"
+          }
+        }
+      }
+    },
     "Privacy" : {
       "localizations" : {
         "en" : {
@@ -865,6 +913,54 @@
         }
       }
     },
+    "The diagnostic package could not be prepared." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The diagnostic package could not be prepared."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tanılama paketi hazırlanamadı."
+          }
+        }
+      }
+    },
+    "The diagnostic package could not be saved." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The diagnostic package could not be saved."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tanılama paketi kaydedilemedi."
+          }
+        }
+      }
+    },
+    "The diagnostic package is too large." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The diagnostic package is too large."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tanılama paketi çok büyük."
+          }
+        }
+      }
+    },
     "The model provider could not finish. Try again." : {
       "localizations" : {
         "en" : {
@@ -955,6 +1051,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu sohbet başka bir cihazda silindi. Gönderilmemiş metnin mesaj alanında."
+          }
+        }
+      }
+    },
+    "This package excludes messages, report notes and screenshots." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This package excludes messages, report notes and screenshots."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu paket mesajları, rapor notlarını ve ekran görüntülerini içermez."
+          }
+        }
+      }
+    },
+    "This report is not available on this device." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This report is not available on this device."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu rapora bu cihazdan erişilemiyor."
           }
         }
       }
@@ -1083,6 +1211,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Oku"
+          }
+        }
+      }
+    },
+    "Update Max to export diagnostics." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Max to export diagnostics."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tanılamayı dışa aktarmak için Max’i güncelle."
           }
         }
       }
@@ -1329,6 +1473,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ne ters gitti?"
+          }
+        }
+      }
+    },
+    "Your Mac needs to be reachable to prepare the package." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Mac needs to be reachable to prepare the package."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paketi hazırlamak için Mac’ine bağlanabilmen gerekir."
           }
         }
       }

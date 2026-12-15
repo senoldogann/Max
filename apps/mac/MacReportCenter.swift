@@ -71,6 +71,7 @@ final class MacReportCenter {
 
     private let outbox: ReportOutbox?
     private let delivery: ReportDelivery?
+    private(set) var diagnosticsClient: MaxClient?
     /// The root's latest context, snapshotted when a report opens.
     /// Before the root first connects, a report is `unavailable` and
     /// simply queues.
@@ -120,12 +121,14 @@ final class MacReportCenter {
     /// being offline or unavailable. Reports sent from now on leave with
     /// this client.
     func connectionUsable(client: MaxClient) {
+        diagnosticsClient = client
         delivery?.connectionUsable(client: client)
     }
 
     /// The root is no longer ready: reports sent from now on queue
     /// until the connection is usable again.
     func connectionLost() {
+        diagnosticsClient = nil
         delivery?.connectionLost()
     }
 

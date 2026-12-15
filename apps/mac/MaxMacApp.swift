@@ -122,8 +122,18 @@ struct MaxMacApp: App {
         .commands {
             CommandGroup(after: .help) {
                 ReportProblemMenuItem(center: reportCenter)
+                ExportDiagnosticsMenuItem()
             }
         }
+
+        Window(String(localized: localized("Export diagnostics")), id: "diagnostics-export") {
+            MacDiagnosticsExportView(center: reportCenter)
+                .appearanceSettings(appearance)
+                .macAppearance(appearance.settings.mode)
+        }
+        .defaultSize(width: 440, height: 260)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
 
         // The welcome window, Settings and the menu bar keep the system
         // accent: the chat theme's accent is for the chat, and with the ink
@@ -233,6 +243,28 @@ private struct QuickAskWindowOpener: ViewModifier {
             openWindow(id: "main")
             NSApp.activate()
         }
+    }
+}
+
+private struct MacDiagnosticsExportView: View {
+    let center: MacReportCenter
+    @Environment(\.dismissWindow) private var dismissWindow
+
+    var body: some View {
+        DiagnosticsExportSheet(client: center.diagnosticsClient) {
+            dismissWindow(id: "diagnostics-export")
+        }
+        .id(center.diagnosticsClient.map { ObjectIdentifier($0) })
+    }
+}
+
+private struct ExportDiagnosticsMenuItem: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button {
+            openWindow(id: "diagnostics-export")
+        } label: { Text(localized("Export diagnostics")) }
     }
 }
 
