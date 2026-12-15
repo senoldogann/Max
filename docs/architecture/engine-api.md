@@ -402,8 +402,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `live.md`); `data_export` gates the owner-data routes of Settings → Privacy. An engine that predates `features` omits it, and every feature then reads as off.
   A route added at the same API version is mergeable only as a guarded route (task 526, details and
   residual risks in [guarded-routes.md](guarded-routes.md)): (1) the engine reports a new capability on
-  `GET /v1/version`, either a boolean field declared with a default in `VersionOut` (so the field is not
-  required and adding it is compatible) or a new name in `VERSION_FEATURES`; (2)
+  `GET /v1/version`, either a boolean field declared with a default in `VersionOut` (listed in
+  `optional-response-fields.json`, below) or a new name in `VERSION_FEATURES`; (2)
   `apps/MaxKit/Sources/MaxKit/Resources/guarded-routes.json` names the route (`"METHOD /path"`, the
   path template exactly as in `openapi.json`) with that capability; (3) the one MaxKit client method
   that builds the route's request takes the version answer and throws `EngineCapabilityMissing`
@@ -418,6 +418,14 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   An added route no app calls (`NOT_CALLED` in `engine/scripts/decode_fixture_table.py`, proven by a
   scan of MaxKit's call sites) is compatible for both pairs; once the app calls it, it moves to
   `guarded-routes.json` with its capability.
+  A response field is required in `openapi.json` exactly when every answer carries it, default or
+  not: response models derive from `maxd.response_model.ResponseModel`, and a field the engine may
+  omit is declared with `exclude_if` (task 530). So a response field added with a default breaks
+  the new app against the old engine, unless the app decodes it as optional and lists it in
+  `apps/MaxKit/Sources/MaxKit/Resources/optional-response-fields.json`, read from the checkout and
+  proven entry by entry by `OptionalResponseFieldsTests`; capability flags on `GET /v1/version`
+  take that path. A field the app never decodes is listed too, with a check that the row decodes
+  without it (`hook_enabled` on the schedule routes). A response model is never a request body.
   The optional `goal_hierarchy` capability enables goal create and patch requests
   with `parent_id`; a client must omit that field unless the capability is true (including an explicit
   null when detaching). `GoalOut` can add nullable `parent_id` and `previous_status` even for old clients.
