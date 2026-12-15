@@ -18,10 +18,11 @@ from functools import partial
 from time import perf_counter
 
 from maxd.agent.run_context import RunContext
-from maxd.agent.taint import asks_when_tainted
+from maxd.agent.tools.desktop_card import UNSHOWABLE_TEXT, desktop_card_target
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.gate_card import ApprovalCard, build_card
 from maxd.agent.tools.gate_categories import (
+    action_categories,
     always_asks,
     applicable_categories,
     blocked_reason,
@@ -64,6 +65,7 @@ _STEP_REASONS: dict[GateReason, ToolStepReason] = {
     "policy_unreadable": "policy_unreadable",
     "ended": "run_ended",
     "hard_deny": "hard_denied",
+    "unshowable": "unshowable",
 }
 
 _ENDED = "This run has ended. The action was not taken."
@@ -179,9 +181,7 @@ class ApprovalGate:
         self, run: RunContext, tool: str, target: ToolTarget, *, ask: bool = True
     ) -> GateOutcome:
         tainted = run.taint.is_set()
-        categories: tuple[CategoryId, ...]
-        primary: CategoryId | None
-        categories, primary = applicable_categories(tool, target, tainted)
+        categories, primary, forced = action_categories(tool, target, tainted)
         mode = run.approval_mode
         # The per-site Web rule this step could match or be offered.
         rule = (
@@ -198,14 +198,9 @@ class ApprovalGate:
             return GateOutcome(GateDecision(False, _ENDED), reason="ended")
         if (denied := hard_deny_text(tool, target)) is not None:
             return refused(denied, "hard_denied", "hard_deny")
-        forced = always_asks(tool, target) or asks_when_tainted(tool, tainted)
-        if primary is None and forced:
-            # A tainted-ask tool with no category of its own still asks
-            # (task 319 round 2): it carries Memory for that check, like
-            # the goal and schedule writes, so it can never skip the card.
-            memory: CategoryId = "memory"
-            categories, primary = (memory,), memory
-        live, live_refusal = self._live_for(rule)(run, tool, categories, primary, target)
+        live, live_refusal = self._live_for(rule)(
+            run, tool, categories, primary, target, None, tainted_at_check=tainted
+        )
         allowed = GateOutcome(GateDecision(True, live=live, live_refusal=live_refusal))
         if primary is None:
             return allowed
@@ -228,10 +223,8 @@ class ApprovalGate:
         if blocking is not None:
             return refused(blocked_reason(blocking), "blocked_by_policy", "block")
         if "ask" in results.values() and refuses_instead_of_asking(tool):
-            # No card, no step refusal: the caller (a card picture
-            # fetch) simply goes without, and the tool call itself
-            # still succeeds (task 626 review). The outcome carries no
-            # reason, so ``check`` notes no step refusal for it.
+            # No card, no step refusal: a card picture fetch goes without and
+            # the tool call still succeeds (task 626 review); no reason is set.
             return GateOutcome(
                 GateDecision(False, "Not fetched: this needs the owner's approval first.")
             )
@@ -243,7 +236,13 @@ class ApprovalGate:
                 return GateOutcome(GateDecision(False, _ENDED), reason="ended")
             if granted:
                 live, live_refusal = self._live_for(rule)(
-                    run, tool, categories, primary, target, state.policy.revision
+                    run,
+                    tool,
+                    categories,
+                    primary,
+                    target,
+                    state.policy.revision,
+                    tainted_at_check=tainted,
                 )
             return GateOutcome(GateDecision(True, live=live, live_refusal=live_refusal))
         # A stored site rule answers the Web Ask; Block was checked above.
@@ -253,10 +252,13 @@ class ApprovalGate:
             return allowed
         if not ask:
             return allowed
+        shown = desktop_card_target(run, tool, target, tainted)
+        if shown is None:
+            return refused(UNSHOWABLE_TEXT, "unshowable", "unshowable")
         card = build_card(
-            run, tool, target, categories, primary, rule, offered, state.policy.revision
+            run, tool, shown, categories, primary, rule, offered, state.policy.revision
         )
-        return await self._ask(run, tool, target, categories, primary, card, live, live_refusal)
+        return await self._ask(run, tool, shown, categories, primary, card, live, live_refusal)
 
     async def _ask(
         self,
@@ -354,9 +356,17 @@ class ApprovalGate:
             and state.policy.revision == card.revision
         ):
             self.broker.grant_run(run.run_id, card.revision)
-            # Mac control carries no site rule, so the snapshot needs none.
+            # Mac control carries no site rule, so the snapshot needs none. The
+            # card was offered only on an unforced Ask, so the check was clean:
+            # a taint landing later refuses the next step of the batch.
             live, live_refusal = self._live_for(None)(
-                run, tool, categories, categories[0], target, card.revision
+                run,
+                tool,
+                categories,
+                categories[0],
+                target,
+                card.revision,
+                tainted_at_check=False,
             )
         return outcome(GateDecision(True, live=live, live_refusal=live_refusal), None)
 
