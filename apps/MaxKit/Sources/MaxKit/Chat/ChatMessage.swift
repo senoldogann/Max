@@ -58,6 +58,9 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// The files this message carries, in the order they were sent
     /// (task 574). Empty for a message without attachments.
     public internal(set) var attachments: [ChatAttachment] = []
+    /// The quote an owner reply draws above its text; nil when it replies
+    /// to nothing.
+    public internal(set) var replyQuote: ChatReplyQuote?
     /// The pictures this message carries, in display order: a reply's
     /// drawn pictures, or images the owner sent. Empty for a plain
     /// text message and for files that are not images (task 623).

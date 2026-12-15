@@ -130,27 +130,15 @@ public struct ConversationChangeOut: Codable, Equatable, Sendable {
     }
 }
 
-/// A card's picture as the engine stored it: the media id the app
-/// loads through `GET /v1/media/{media_id}`, never a third-party
-/// address (docs/rich-replies.md, task 626). `kind` stays a plain
-/// string so a kind this build does not know decodes and draws the
-/// letter tile instead of failing the message.
-public struct CardImageOut: Codable, Equatable, Sendable {
-    public var kind: String
-    public var id: String
-
-    public init(kind: String, id: String) {
-        self.kind = kind
-        self.id = id
-    }
-}
-
 /// One result card on a rich reply (docs/rich-replies.md).
 public struct CardOut: Codable, Equatable, Sendable {
     public var title: String
     public var subtitle: String
     public var price: String
     public var url: String
+    /// The price before a discount, drawn struck through (task 641). Absent
+    /// from an older engine and from a card without a discount.
+    public var originalPrice: String?
     /// The card's fetched picture, or nil when none could be had; an
     /// older engine sends no field at all. Open and optional: a
     /// malformed image degrades to the letter tile, never to a failed
@@ -159,17 +147,19 @@ public struct CardOut: Codable, Equatable, Sendable {
 
     public init(
         title: String, subtitle: String, price: String, url: String,
-        image: CardImageOut? = nil
+        originalPrice: String? = nil, image: CardImageOut? = nil
     ) {
         self.title = title
         self.subtitle = subtitle
         self.price = price
         self.url = url
+        self.originalPrice = originalPrice
         self.image = image
     }
 
     enum CodingKeys: String, CodingKey {
         case title, subtitle, price, url, image
+        case originalPrice = "original_price"
     }
 
     public init(from decoder: Decoder) throws {
@@ -178,6 +168,7 @@ public struct CardOut: Codable, Equatable, Sendable {
         subtitle = try container.decode(String.self, forKey: .subtitle)
         price = try container.decode(String.self, forKey: .price)
         url = try container.decode(String.self, forKey: .url)
+        originalPrice = try container.decodeIfPresent(String.self, forKey: .originalPrice)
         image = try? container.decodeIfPresent(CardImageOut.self, forKey: .image)
     }
 }
@@ -264,6 +255,10 @@ public struct MessageOut: Codable, Equatable, Sendable {
     /// never hides the words beside it. Always encoded, so the chat
     /// cache round-trips them.
     public var attachments: [MessageAttachmentOut] = []
+    /// What the owner replied to (`docs/rich-replies.md`, "API"), resolved
+    /// by the engine; absent on a message that is not a reply and from an
+    /// engine without replies.
+    public var replyTo: ReplyToOut?
 
     public init(
         id: String,
@@ -298,6 +293,7 @@ public struct MessageOut: Codable, Equatable, Sendable {
         case skillProposal = "skill_proposal"
         case kind
         case attachments
+        case replyTo = "reply_to"
     }
 
     public init(from decoder: Decoder) throws {
@@ -317,6 +313,7 @@ public struct MessageOut: Codable, Equatable, Sendable {
             SkillProposalReferenceOut.self, forKey: .skillProposal
         )
         kind = try container.decodeIfPresent(MessageKind.self, forKey: .kind)
+        replyTo = try container.decodeIfPresent(ReplyToOut.self, forKey: .replyTo)
         // Lossy on purpose: an absent field is no attachments, and a
         // malformed element (or a field that is not a list at all)
         // drops out instead of failing the whole message.

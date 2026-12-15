@@ -37,14 +37,17 @@ struct PendingChatSend: Codable, Equatable, Sendable {
     /// attachments. The bytes are already on maxd under these ids;
     /// the journal keeps only what the post and the bubble need.
     var attachments: [PendingChatAttachment]?
+    /// The card this message replies to, sent as `reply_to`; a journal
+    /// written before replies decodes as nil.
+    var replyTarget: ChatReplyTarget? = nil
 
     func repeats(
-        conversationID: String, text: String, slash: PendingSlashSend?,
+        conversationID: String, text: String, slash: PendingSlashSend?, replyTo: ReplyToIn? = nil,
         attachments: [PendingChatAttachment]? = nil
     ) -> Bool {
+        // The engine answers 409 for the same message id with another target.
         guard self.conversationID == conversationID, self.slash == slash,
-            self.attachments == attachments
-        else { return false }
+              replyTarget?.reply == replyTo, self.attachments == attachments else { return false }
         // The engine compares the pinned ID, revision and transmitted words;
         // editor whitespace around those words is not part of the request.
         if case .skill? = slash { return true }

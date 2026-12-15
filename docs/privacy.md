@@ -121,6 +121,12 @@ the erase answers, and its main window shuts its live chat down first, so no lat
 send or reconnect brings the erased transcript back; the window then connects again without carrying
 anything over. The phone shuts its chat down and clears its cache when it is unpaired.
 
+An erase started from the iPhone leaves three things on the Mac until the Mac app catches up: the Mac
+window's live chat still shows the erased transcript, the chat cache (`~/Library/Caches/Max/chat-cache.json`)
+keeps its copy, and the Spotlight entries for the erased chats stay. The Mac clears its live chat and cache
+itself only when the erase is started on the Mac. Spotlight is cleared only when the window reconnects and
+reloads the chat list, because that reload removes every result the list no longer has.
+
 What stays is deliberate: `settings.json` (provider, model, tailnet address, APNs ids) and the Mac's local
 credential, so Max keeps running and the Mac app stays connected. So do the scheduler-wide hold
 (`scheduler_state`), the attachment upload rate-limit rows (`attachment_admissions`), the local device's

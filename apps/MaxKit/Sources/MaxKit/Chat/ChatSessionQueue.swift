@@ -126,15 +126,12 @@ extension ChatSession {
         let retry = retryPost.flatMap {
             $0.conversationID == conversationID && (replaceReviewed || $0.slash == nil) ? $0 : nil
         }
-        var post = PendingChatSend(
-            id: retry?.repeats(
-                conversationID: conversationID, text: text, slash: slash,
-                attachments: journalAttachments
-            ) == true
-                ? (retry?.id ?? UUID()) : UUID(),
-            conversationID: conversationID, text: text,
-            date: retry?.date ?? orderedJournalDate(now: .now, after: posts.map(\.date).max()),
-            spokenLanguage: spoken ? language : nil, dictated: draftIsDictated, slash: slash
+        let target = sendingReplyTarget(
+            conversationID: conversationID, slash: slash, hasAttachments: !chips.isEmpty
+        )
+        var post = pendingPost(
+            conversationID: conversationID, text: text, slash: slash, target: target,
+            attachments: journalAttachments, retry: retry, spokenLanguage: spoken ? language : nil
         )
         post.attachments = journalAttachments
         do {
@@ -152,12 +149,49 @@ extension ChatSession {
             retryPost = nil
         }
         restoreDraft("", dictated: false)
-        transcript = queuingOwnerMessage(id: post.id, text: text, at: post.date, in: transcript)
+        if target != nil, replyTarget == target { replyTarget = nil }
+        transcript = queuingOwnerMessage(
+            id: post.id, text: text, at: post.date, in: transcript, quote: target?.quote
+        )
         setBubbleAttachments(chips.map(ChatAttachment.init), messageID: post.id)
         // The journal entry claims the uploads now; chips leave without a delete.
         if !chips.isEmpty { clearPendingAttachments(deleteUploaded: false) }
         posts.append(post)
         flushPendingPosts()
+    }
+
+    /// The chip's card when this send carries it: a skill run replies to
+    /// nothing, the attachment route has no `reply_to` field so a send with
+    /// files leaves the chip in the composer, and a target from another chat
+    /// never rides along.
+    private func sendingReplyTarget(
+        conversationID: String, slash: PendingSlashSend?, hasAttachments: Bool
+    ) -> ChatReplyTarget? {
+        guard slash == nil, !hasAttachments, replyToField(target: replyTarget, conversationID: conversationID) != nil
+        else { return nil }
+        return replyTarget
+    }
+
+    /// The journal entry for a send. A resend of the reviewed entry with the
+    /// same text, skill, target and attachments keeps its id, so the engine's
+    /// idempotent route answers with the original run.
+    private func pendingPost(
+        conversationID: String, text: String, slash: PendingSlashSend?, target: ChatReplyTarget?,
+        attachments: [PendingChatAttachment]?, retry: PendingChatSend?, spokenLanguage: String?
+    ) -> PendingChatSend {
+        let repeats = retry?.repeats(
+            conversationID: conversationID, text: text, slash: slash, replyTo: target?.reply,
+            attachments: attachments
+        ) == true
+        var post = PendingChatSend(
+            id: repeats ? (retry?.id ?? UUID()) : UUID(),
+            conversationID: conversationID, text: text,
+            date: retry?.date ?? orderedJournalDate(now: .now, after: posts.map(\.date).max()),
+            spokenLanguage: spokenLanguage, dictated: draftIsDictated, slash: slash,
+            replyTarget: target
+        )
+        post.attachments = attachments
+        return post
     }
 
     func restorePendingBubbles() {
@@ -167,7 +201,10 @@ extension ChatSession {
                 continue
             }
             if !transcript.messages.contains(where: { $0.id == post.id }) {
-                transcript = queuingOwnerMessage(id: post.id, text: post.text, at: post.date, in: transcript)
+                transcript = queuingOwnerMessage(
+                    id: post.id, text: post.text, at: post.date, in: transcript,
+                    quote: post.replyTarget?.quote
+                )
                 setBubbleAttachments(
                     (post.attachments ?? []).map(ChatAttachment.init), messageID: post.id
                 )
@@ -201,6 +238,8 @@ extension ChatSession {
         // Newer chips present: it stays in review, files and all.
         guard !post.hasAttachments || pendingAttachments.isEmpty else { return }
         restoreDraft(post.text, dictated: post.dictated)
+        // The same target goes back on the chip, so a resend keeps its id.
+        if let target = post.replyTarget { replyTarget = target }
         retryPost = post
         restoreAttachmentChips(from: post)
         if let issue = post.skillIssue { skillIssue = issue }
@@ -244,7 +283,18 @@ extension ChatSession {
     }
 
     private func unfinishedLegacyRunsAllow(_ post: PendingChatSend) async -> Bool {
-        guard let unfinished = try? await client.listActiveRuns() else { return false }
+        let unfinished: [ActiveRun]
+        do {
+            unfinished = try await client.listActiveRuns()
+        } catch {
+            // A failed check blocks the post: without the active runs the
+            // send cannot know the legacy run is finished, so the message
+            // stays queued. The failure is logged, never swallowed.
+            chatCacheLogger.warning(
+                "Could not list active runs before a legacy post: \(String(describing: error), privacy: .public)"
+            )
+            return false
+        }
         return !unfinished.contains { $0.conversationID == post.conversationID }
     }
 
@@ -314,10 +364,14 @@ extension ChatSession {
             try await client.sendLiteralSkillText(conversationID: post.conversationID, messageID: post.id, text: post.text)
         case .queued:
             try await client.sendQueuedMessage(
-                conversationID: post.conversationID, text: post.text, messageID: post.id
+                conversationID: post.conversationID, text: post.text, messageID: post.id,
+                replyTo: replyToField(target: post.replyTarget, conversationID: post.conversationID)
             )
         case .legacy:
-            try await client.sendMessage(conversationID: post.conversationID, text: post.text)
+            try await client.sendMessage(
+                conversationID: post.conversationID, text: post.text,
+                replyTo: replyToField(target: post.replyTarget, conversationID: post.conversationID)
+            )
         case .attachments:
             try await client.sendMessage(
                 conversationID: post.conversationID, text: post.text,

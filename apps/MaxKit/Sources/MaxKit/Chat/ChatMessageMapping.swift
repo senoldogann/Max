@@ -78,6 +78,7 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
     mapped.cardLists = cards
     mapped.questions = questions
     mapped.attachments = message.attachments.map(ChatAttachment.init)
+    if role.isOwner { mapped.replyQuote = message.replyTo.map(chatReplyQuote(from:)) }
     mapped.pictures = chatPictures(from: message)
     return mapped
 }

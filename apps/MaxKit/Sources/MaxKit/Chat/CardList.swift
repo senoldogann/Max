@@ -2,8 +2,8 @@ import Foundation
 
 /// One result card on a reply (docs/rich-replies.md, v1).
 ///
-/// The card is drawn from stored data only: no page is fetched for the app,
-/// and the only action is opening `url` in the system browser.
+/// The card is drawn from stored data only: no page is fetched for the app.
+/// A tap opens the product detail; its link opens in the in-app browser.
 public struct RichCard: Identifiable, Hashable, Sendable {
     /// The tool call that produced this card, plus its position, so two cards
     /// with the same link stay distinct rows.
@@ -12,19 +12,22 @@ public struct RichCard: Identifiable, Hashable, Sendable {
     public let subtitle: String
     public let price: String
     public let url: URL
+    /// The price before a discount, struck through beside `price` (task 641).
+    public let originalPrice: String?
     /// The engine media id of the card's fetched picture, or nil when
     /// the card draws its letter tile.
     public let imageID: String?
 
     public init(
         id: String, title: String, subtitle: String, price: String, url: URL,
-        imageID: String? = nil
+        originalPrice: String? = nil, imageID: String? = nil
     ) {
         self.id = id
         self.title = title
         self.subtitle = subtitle
         self.price = price
         self.url = url
+        self.originalPrice = originalPrice
         self.imageID = imageID
     }
 
@@ -37,14 +40,19 @@ public struct RichCard: Identifiable, Hashable, Sendable {
 
 /// One `cards` entry: a list of result cards drawn together under the reply.
 public struct CardList: Identifiable, Hashable, Sendable {
+    /// The entry's id: the `item_id` a reply to one of its cards sends.
     public let id: String
     public let fallback: String
     public let cards: [RichCard]
+    /// The engine id of the reply that carries the list, the reply target's
+    /// `message_id`. Empty in previews, where nothing is sent.
+    public let messageID: String
 
-    public init(id: String, fallback: String, cards: [RichCard]) {
+    public init(id: String, fallback: String, cards: [RichCard], messageID: String = "") {
         self.id = id
         self.fallback = fallback
         self.cards = cards
+        self.messageID = messageID
     }
 }
 
@@ -68,10 +76,12 @@ func cardLists(from message: MessageOut) -> [CardList] {
                 subtitle: card.subtitle,
                 price: card.price,
                 url: url,
+                originalPrice: card.originalPrice.flatMap { $0.isEmpty ? nil : $0 },
                 imageID: cardImageID(card.image)
             )
         }
-        return rich.isEmpty ? nil : CardList(id: item.id, fallback: item.fallback, cards: rich)
+        return rich.isEmpty
+            ? nil : CardList(id: item.id, fallback: item.fallback, cards: rich, messageID: message.id)
     }
 }
 

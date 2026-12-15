@@ -7,8 +7,8 @@ import SwiftUI
 /// horizontal row, so a product list is scanned in place instead of stacking
 /// to the end of the screen; the next card peeks at the edge. The iPhone
 /// snaps to a card; the Mac shows arrows on hover and scrolls with the
-/// trackpad. A card is one button that opens its link in the system browser;
-/// Max never opens a WebView.
+/// trackpad. A card is one button that opens the product detail (task 642)
+/// when the chat provides `maxCardActions`, and its link otherwise.
 public struct CardsBlock: View {
     private let list: CardList
     /// Where a card's fetched picture loads from, or nil in previews:
@@ -16,6 +16,7 @@ public struct CardsBlock: View {
     private let images: CardImageLoader?
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.maxCardActions) private var actions
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The card width follows the body type size, so a card grows with
     /// Dynamic Type instead of clipping its title.
@@ -66,7 +67,7 @@ public struct CardsBlock: View {
         LazyVStack(spacing: 8) {
             ForEach(Array(list.cards.enumerated()), id: \.element.id) { index, card in
                 Button {
-                    openURL(card.url)
+                    activate(index)
                 } label: {
                     row(card)
                 }
@@ -75,6 +76,7 @@ public struct CardsBlock: View {
                 // row's texts, so VoiceOver stops once per card.
                 .accessibilityLabel(Text(spoken(card)))
                 .accessibilityIdentifier("chat-card-\(index)")
+                .cardReplyAction(card, in: list, actions: actions)
             }
         }
         .cardRowContainer(label: containerLabel)
@@ -136,13 +138,14 @@ public struct CardsBlock: View {
             LazyHStack(alignment: .top, spacing: CardRowMetrics.spacing) {
                 ForEach(Array(list.cards.enumerated()), id: \.element.id) { index, card in
                     Button {
-                        openURL(card.url)
+                        activate(index)
                     } label: {
                         face(card)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text(spoken(card)))
                     .accessibilityIdentifier("chat-card-\(index)")
+                    .cardReplyAction(card, in: list, actions: actions)
                 }
             }
             .scrollTargetLayout()
@@ -318,8 +321,22 @@ public struct CardsBlock: View {
         var parts = [card.title]
         if !card.subtitle.isEmpty { parts.append(card.subtitle) }
         if !card.price.isEmpty { parts.append(card.price) }
-        parts.append(String(localized: "Open browser", bundle: .module))
+        parts.append(
+            actions == nil
+                ? String(localized: "Open browser", bundle: .module)
+                : String(localized: "Show details", bundle: .module)
+        )
         return parts.joined(separator: ", ")
+    }
+
+    /// A tap opens the detail at this card; without the chat's actions, the
+    /// link, which the in-app browser rule then opens.
+    private func activate(_ index: Int) {
+        if let actions {
+            actions.showDetail(list, index)
+        } else {
+            openURL(list.cards[index].url)
+        }
     }
 }
 
@@ -381,52 +398,3 @@ private extension View {
             .accessibilityIdentifier("chat-cards-row")
     }
 }
-
-#if os(macOS)
-    /// The sideways row's scroll edges: an arrow is enabled only while the
-    /// content has more to show in that direction.
-    private struct CardRowScroll: Equatable {
-        let atStart: Bool
-        let atEnd: Bool
-        let maxOffset: CGFloat
-
-        init(_ geometry: ScrollGeometry) {
-            maxOffset = max(0, geometry.contentSize.width - geometry.containerSize.width)
-            atStart = geometry.contentOffset.x <= 1
-            atEnd = geometry.contentOffset.x >= maxOffset - 1
-        }
-    }
-
-    /// The Mac's sideways-row arrow: a chrome circle that shows while the row
-    /// is hovered or the arrow itself is focused, so the keyboard reveals it
-    /// too. Disabled at either end, dimmed rather than gone.
-    private struct CardArrowButton: View {
-        let icon: MaxIcon
-        let label: String
-        let enabled: Bool
-        let hovering: Bool
-        let action: () -> Void
-
-        @FocusState private var focused: Bool
-
-        var body: some View {
-            Button(action: action) {
-                icon.view(size: 20)
-                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                    .frame(
-                        width: MaxTheme.Spacing.chromeButtonSize,
-                        height: MaxTheme.Spacing.chromeButtonSize
-                    )
-                    .maxRaisedSurface(Circle(), fill: .surface, border: .separator)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(MaxPressedOpacityStyle())
-            .disabled(!enabled)
-            .focused($focused)
-            .opacity(hovering || focused ? (enabled ? 1 : 0.4) : 0)
-            .allowsHitTesting(hovering || focused)
-            .accessibilityLabel(Text(label))
-            .help(Text(label))
-        }
-    }
-#endif
