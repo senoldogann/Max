@@ -286,41 +286,46 @@ class ShellRunner:
                 seconds=0.0,
                 timed_out=False,
             )
-        timeout = min(timeout_seconds, MAX_SYNC_SECONDS)
+        completed = False
         try:
-            # First inside the try so a cancel during the read reaches
-            # the synchronous kill below (review-531-r1).
-            job.anchor = await asyncio.to_thread(find_anchor, job.process.pid)
-            if not await _wait_reaped(job.process, timeout):
-                # Leader, group and reader all done: nothing to
-                # signal (review-424-r5).
-                needs_kill = _needs_kill(job)
-                if _sweepable(job):
-                    await self._kill_and_wait(job)
-                # An orphaned descendant cannot be verified dead, so
-                # a kill with anything to kill says so (review-424).
-                return await self._finish(job, timed_out=True, detached_may_remain=needs_kill)
-            # Drain grace: the reader finishing proves nothing
-            # detached still holds stdout (review-424-r5).
-            await asyncio.wait({job.reader}, timeout=_DRAIN_GRACE_SECONDS)
-            if _needs_kill(job):
-                # A synchronous run leaves no untracked job behind:
-                # a child in the group or holding stdout is killed
-                # where it can be named, and the outcome says a
-                # detached descendant may remain (r4, r5).
-                await self._kill_and_wait(job)
-                return await self._finish(job, timed_out=False, detached_may_remain=True)
-            return await self._finish(job, timed_out=False)
-        except asyncio.CancelledError:
-            # Shielded so the kill and reap finish despite the
-            # cancel; a possible survivor is reported (r2). Nothing
-            # alive, nothing signalled (r5).
-            may_remain = _sweepable(job) and await asyncio.shield(self._kill_and_wait(job))
-            if may_remain or not job.reader.done():
-                logger.warning("shell command cancelled: a detached descendant may still run")
-            raise
+            result = await self._run_synchronous(job, min(timeout_seconds, MAX_SYNC_SECONDS))
+            completed = True
+            return result
         finally:
-            await asyncio.shield(_stop_tasks([job]))
+            try:
+                if not completed:
+                    may_remain = _sweepable(job) and await asyncio.shield(self._kill_and_wait(job))
+                    if may_remain or not job.reader.done():
+                        logger.warning(
+                            "shell command interrupted: a detached descendant may still run"
+                        )
+            finally:
+                await asyncio.shield(_stop_tasks([job]))
+
+    async def _run_synchronous(self, job: _Job, timeout: int) -> ShellOutcome:
+        # Cleanup in run() also covers cancellation or failure during the
+        # auxiliary anchor lookup, before this job has an anchor assigned.
+        job.anchor = await asyncio.to_thread(find_anchor, job.process.pid)
+        if not await _wait_reaped(job.process, timeout):
+            # Leader, group and reader all done: nothing to
+            # signal (review-424-r5).
+            needs_kill = _needs_kill(job)
+            if _sweepable(job):
+                await self._kill_and_wait(job)
+            # An orphaned descendant cannot be verified dead, so
+            # a kill with anything to kill says so (review-424).
+            return await self._finish(job, timed_out=True, detached_may_remain=needs_kill)
+        # Drain grace: the reader finishing proves nothing
+        # detached still holds stdout (review-424-r5).
+        await asyncio.wait({job.reader}, timeout=_DRAIN_GRACE_SECONDS)
+        if _needs_kill(job):
+            # A synchronous run leaves no untracked job behind:
+            # a child in the group or holding stdout is killed
+            # where it can be named, and the outcome says a
+            # detached descendant may remain (r4, r5).
+            await self._kill_and_wait(job)
+            return await self._finish(job, timed_out=False, detached_may_remain=True)
+        return await self._finish(job, timed_out=False)
 
     def _remember(self, job: _Job) -> None:
         self._jobs[job.job_id] = job

@@ -126,14 +126,15 @@ async def _start_context(
     An unreadable flag fails closed as a start failure, so the run still
     finalizes and a scheduled run still feeds its failure streak and
     pushes; the latch is set, though no provider runs on it."""
+    conversation_id = record.require_conversation_id()
     try:
         store = ConversationTaintStore(settings.database_path)
-        tainted = await asyncio.to_thread(store.is_tainted, record.conversation_id)
+        tainted = await asyncio.to_thread(store.is_tainted, conversation_id)
         run = RunContext(
             record.id,
             record.approval_mode,
             record.schedule_id,
-            record.conversation_id,
+            conversation_id,
             ConversationTaint(tainted),
             schedule_goal=schedule_goal,
         )
@@ -147,7 +148,7 @@ async def _start_context(
             record.id,
             record.approval_mode,
             record.schedule_id,
-            record.conversation_id,
+            conversation_id,
             ConversationTaint(True),
             schedule_goal=schedule_goal,
         )
@@ -266,6 +267,7 @@ async def execute_run(
     owner_visible: bool,
     finalize: FinalizeRun,
     secret_broker: SecretBroker | None = None,
+    stop_sink: Callable[[str], None] | None = None,
 ) -> None:
     run, failure = await _start_context(
         settings,
@@ -276,6 +278,8 @@ async def execute_run(
     run.activity.step_sink = run.activity.refusal_sink = step_sink(
         settings.database_path, record.id
     )
+    # Before any tool can run, so the first stop ends the run at once (task 370).
+    run.activity.stop_sink = stop_sink
     scheduled = plan.access.scheduled_actions if isinstance(plan.access, RunToolAccess) else None
     outcome, attempt = await _run_outcome(
         settings, provider, broker, secret_broker, record, run, plan, failure

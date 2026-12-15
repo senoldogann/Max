@@ -89,6 +89,15 @@
             )
         }
 
+        @MainActor
+        func testIdentityCardsStayCompactAndOpenMemory() throws {
+            let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+            E2EHarness.requireConnected(E2EHarness.composer(in: app), what: "the composer", in: app)
+            app.typeKey("i", modifierFlags: .command)
+            clickSegment("inspector-segment-memory", in: app)
+            E2EHarness.assertCompactMemoryCards(in: app)
+        }
+
         /// An approval waiting in another chat is decided from the
         /// Approvals segment: while its card is on screen in its own
         /// chat the segment stands down for it (the note shows, no

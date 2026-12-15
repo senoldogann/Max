@@ -151,6 +151,7 @@ private struct ApprovalHistoryRow: View {
             ChatCardIcon(icon: approvalRowPresentation(for: approval).icon)
             ApprovalRowText(
                 approval: approval,
+                target: approvalTargetText(for: approval),
                 meta: approvalStatusLine(for: approval, now: .now, calendar: .current, locale: .current),
                 dot: approvalRowPresentation(for: approval).statusColor
             )
@@ -160,18 +161,23 @@ private struct ApprovalHistoryRow: View {
     }
 }
 
-/// The words of one approval row: the localized question, the chat or
-/// scheduled job it came from, and a last caption (the time, or the status
-/// and time) after an optional status dot. The engine's English summary
-/// is never shown.
+/// The words of one approval row: the localized question, the site or
+/// app a decided approval touched, the chat or scheduled job it came
+/// from, and a last caption (the time, or the status and time) after an
+/// optional status dot. The engine's English summary is never shown.
 private struct ApprovalRowText: View {
     let approval: Approval
+    var target: String? = nil
     let meta: String
     let dot: MaxTheme.ColorToken?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             MaxTheme.verbatim(approvalListTitle(for: approval, locale: .current), style: .body)
+            if let target {
+                MaxTheme.verbatim(target, style: .caption)
+                    .lineLimit(1)
+            }
             MaxTheme.verbatim(approvalSourceText(for: approval, locale: .current), style: .caption)
                 .lineLimit(1)
             if !meta.isEmpty {

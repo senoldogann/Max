@@ -53,14 +53,7 @@ public struct MailCardBlock: View {
         }
         .padding(12)
         .frame(maxWidth: maxWidth, alignment: .leading)
-        .background(
-            MaxTheme.ColorToken.assistantBubble.color,
-            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-                .stroke(MaxTheme.ColorToken.controlStroke.color, lineWidth: 1)
-        )
+        .chatCardSurface()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(card.kind == .draft ? "mail-card-draft" : "mail-card-reply")
     }
