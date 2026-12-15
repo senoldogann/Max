@@ -129,7 +129,8 @@ reloads the chat list, because that reload removes every result the list no long
 
 What stays is deliberate: `settings.json` (provider, model, tailnet address, APNs ids) and the Mac's local
 credential, so Max keeps running and the Mac app stays connected. So do the scheduler-wide hold
-(`scheduler_state`), the attachment upload rate-limit rows (`attachment_admissions`), the local device's
+(`scheduler_state`), the attachment upload rate-limit rows (`attachment_admissions`), the record of applied
+keyed migrations (`keyed_migrations`), the local device's
 row and the revoked paired rows without their names (`KEPT_TABLES` in `engine/src/maxd/privacy/erase.py`
 gives each kept table's reason; a test fails when a migration adds a table named in neither list), and the
 logs outside the data dir (`~/Library/Logs/Max`). The phone is unpaired and returns to
