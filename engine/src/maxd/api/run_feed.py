@@ -47,7 +47,9 @@ class FeedRuns:
         active = active_feed_run(self._settings.database_path)
         if active is not None:
             return "already_running", active
-        message = MessageRun(None, prompt, self._settings.provider, "ask_risky", None, feed=True)
+        message = MessageRun(
+            None, prompt, self._settings.provider, "ask_risky", None, kind="scheduled", feed=True
+        )
         if self._settings.provider == "opencode-go":
             go = RunPlan(
                 PublicGoPrompt(prompt, with_tools=False, attachments=()),

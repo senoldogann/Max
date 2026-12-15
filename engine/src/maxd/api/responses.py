@@ -230,6 +230,9 @@ class VersionOut(ResponseModel):
     #: The message POST and PUT take ``reply_to`` (task 641). An app sends
     #: it only when this is true: an older engine refuses unknown fields.
     reply_to: bool = True
+    #: The decision POST takes ``always_allow_site`` (task 246). An app sends
+    #: it only when this is true: an older engine refuses unknown fields.
+    always_allow_site: bool = True
 
 
 class HealthOut(BaseModel):

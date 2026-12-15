@@ -536,6 +536,23 @@ so the phase needs a fresh maxd on the chat fixture per platform;
   cached history containing the identical reply text could satisfy it too;
   use a fresh data directory (as above) to avoid that.
 
+### Matched chat cadence (task 600)
+
+On an isolated test Mac, run `MAX_UI_CADENCE_ONLY=1 apps/scripts/run-ui-tests.sh`
+(both platforms; add `mac` or `ios` for one). The optional phase starts its own
+scripted maxd; no signed-in model or page navigation is run. Read
+`cadence-results/chat-cadence-{mac,ios}.json` in the UI test artifact directory.
+Only the bounded JSON attachment is exported on success, not the result bundle.
+Failed runs retain the existing failure evidence. No metric is written into the repo.
+
+For each of short reply, browser work and approval, time starts just before the
+Send control is pressed and ends when the corresponding UI feedback is visible.
+The times include UI automation observation overhead. Counts are visible owner
+and assistant bubbles plus the instrumented typing, browser and approval rows.
+The approval phase measures a specific older row before and after the test engine
+resolves the approval; a lost anchor is recorded rather than scrolled back into view.
+These are baseline observations, not latency or scroll-improvement thresholds.
+
 ## Reply timing baseline (Task 600, opt-in)
 
 Use a disposable Mac runner and a fixed iPhone simulator; do **not** run this
