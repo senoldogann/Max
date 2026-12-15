@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from maxd.agent.prompt import base_system_prompt, build_system_prompt
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
@@ -26,7 +26,7 @@ from maxd.store.db import initialize_database
 from support.gates import FullAutoGate
 from support.policy_fixture import PolicyFixture
 
-RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 MEMORY = "# Memory\n\n## About you\n\n- Lives in Helsinki. _said · 2026-12-01 · home-city_\n"
 
 
@@ -129,7 +129,7 @@ def test_forgotten_key_cannot_return_on_older_evidence(tmp_path: Path) -> None:
     assert not forgotten.is_error
     assert "past chats" in forgotten.text
     # An older chat re-teaches it, same key and then a different key.
-    old = RunContext("old", "full_auto", None, "old-chat")
+    old = RunContext("old", "full_auto", None, "old-chat", ConversationTaint(False))
     _owner_message(tmp_path, "I live in Helsinki", "2026-12-01T10:00:00+00:00", "old-chat")
     for key in ("home-city", "city-home"):
         result = _edit(
@@ -165,7 +165,9 @@ def test_forget_blanks_history(tmp_path: Path) -> None:
 
 def test_scheduled_runs_refused_every_memory_write(tmp_path: Path) -> None:
     files, _, registry = _setup(tmp_path)
-    scheduled = RunContext("sched", "full_auto", "schedule-1", "fixture-chat")
+    scheduled = RunContext(
+        "sched", "full_auto", "schedule-1", "fixture-chat", ConversationTaint(False)
+    )
     calls: list[tuple[str, JsonObject]] = [
         (
             "memory_edit",

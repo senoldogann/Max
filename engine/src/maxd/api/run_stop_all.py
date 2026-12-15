@@ -181,7 +181,9 @@ class StopAll:
             # failed stop must not resume the chats it kept held
             # (recheck-386-r3).
             if snapshot_read:
-                held = frozenset(run.conversation_id for run, _ in failed)
+                held = frozenset(
+                    run.conversation_id for run, _ in failed if run.conversation_id is not None
+                )
                 self._held = held
                 for conversation_id in held:
                     self._cancel_advance(conversation_id)
