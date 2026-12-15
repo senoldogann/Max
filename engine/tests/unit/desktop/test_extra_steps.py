@@ -90,7 +90,7 @@ def test_drag_takes_both_refs_from_the_current_run() -> None:
         driver.read.return_value = Snapshot("com.fixture.App", 42, root, False)
         service = DesktopService(driver, monotonic)
         try:
-            view = await service.look("com.fixture.App", "first")
+            view = await service.look("com.fixture.App", "first", str)
             origin, destination = re.findall(r"\[(a\d+)\] button", view)
             step = Step(action="drag", ref=origin, to_ref=destination)
             assert service.resolve(step, "first").destination is not None

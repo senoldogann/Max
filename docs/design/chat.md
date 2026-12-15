@@ -69,3 +69,12 @@ Part of [Max design language](../design.md).
   dropped, and remembers the place per device. One tap shows a `maximize-2` button, a double tap opens the viewer,
   and the `chevron-down` button folds it to a 44 pt "Live" pill that drags the same way and expands on tap. It hides
   when the run ends, and Reduce Motion stills its animations.
+- **Attachments:** the composer's `plus` opens the attach menu and picked files wait as chips above the field
+  (`docs/composer-attachments.md`); a stored image draws once, as the picture above, and a photo just sent
+  shows at the image-card radius (160 pt on iOS, up to 240 pt wide on the Mac) until the chat syncs; a video
+  shows as a placeholder at that size — its cached poster when
+  it has one, else glyph, name and size — with a play circle and a `pictureControl` expand circle, and
+  a file as a glyph, name and size row; appearing downloads nothing, the tap downloads the video and
+  plays it inline; tapping the just-sent photo opens the full-screen viewer — black, pinch to zoom,
+  `pictureControl` close circle, `pictureBarScrim`
+  bar with Save and Share — and expanding the video opens the same black player with Share.

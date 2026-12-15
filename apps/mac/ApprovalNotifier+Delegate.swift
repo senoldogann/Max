@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import MaxKit
 import UserNotifications
 
 /// The notification center delegate: how a banner shows and what its
@@ -64,12 +65,22 @@ extension ApprovalNotifier: UNUserNotificationCenterDelegate {
             return
         }
         let approvalID = content.userInfo[Self.approvalIDKey] as? String
+        let titleKeyRawValue = content.userInfo[Self.titleKeyKey] as? String
         let summary = content.userInfo["summary"] as? String
         Task { @MainActor in
             switch actionID {
             case Self.allowActionID:
-                if let approvalID {
+                // The same rule that chose the category, checked again
+                // here, as iOS does (task 319 round 3): a notification
+                // an older app posted carries no title kind, and a
+                // stored-text approval is opened and read on its card,
+                // never allowed from the summary.
+                if let approvalID,
+                    approvalNotificationAllowPermitted(titleKeyRawValue: titleKeyRawValue)
+                {
                     await self.decide(id: approvalID, allow: true, summary: summary)
+                } else {
+                    self.openApprovals(approvalID: approvalID)
                 }
             case Self.denyActionID:
                 if let approvalID {

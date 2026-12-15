@@ -12,6 +12,9 @@ struct MaxMacApp: App {
     /// The segment itself is remembered per window; the menu bar bumps
     /// the request count and the window answers on its Live segment.
     @State private var showInspector = false
+    /// Whether the settings card floats over the main window; owned here
+    /// so the app menu's `⌘,` opens it even with no window up.
+    @State private var showSettings = false
     @State private var liveViewRequestCount = 0
     /// Owned by the app and started with it, so the menu bar glyph, the Dock
     /// badge and the news about work that ends follow maxd whichever window is
@@ -80,7 +83,7 @@ struct MaxMacApp: App {
     }
 
     var body: some Scene {
-        WindowGroup(id: "main") {
+        Window("Max", id: "main") {
             // The window's minimum height comes from here, not from the
             // screen on show: a wrapped notice or state message would
             // otherwise grow the open window past the bottom of the screen.
@@ -94,6 +97,13 @@ struct MaxMacApp: App {
                     reportCenter: reportCenter,
                     ownerErase: ownerErase,
                     showInspector: $showInspector,
+                    showSettings: $showSettings,
+                    settingsDependencies: MacSettingsDependencies(
+                        onboarding: onboardingSession, agent: agentRegistration,
+                        loginItem: loginItem, engineInstall: engineInstall,
+                        reportCenter: reportCenter, quickAsk: quickAsk,
+                        ownerErase: ownerErase
+                    ),
                     liveViewRequestCount: liveViewRequestCount,
                     liveViewerState: liveViewerState
                 )
@@ -120,12 +130,28 @@ struct MaxMacApp: App {
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .commands {
+            MacNewChatCommands()
+            // Settings is a card over the main window, not a `Settings`
+            // scene, so the app menu item and its `⌘,` are spelled out,
+            // after About where the system puts it.
+            CommandGroup(after: .appInfo) {
+                Button {
+                    showSettings.toggle()
+                    if showSettings {
+                        openWindow(id: "main")
+                        NSApp.activate()
+                    }
+                } label: {
+                    Text("Settings")
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
             CommandGroup(after: .help) {
                 ReportProblemMenuItem(center: reportCenter)
             }
         }
 
-        // The welcome window, Settings and the menu bar keep the system
+        // The welcome window and the menu bar keep the system
         // accent: the chat theme's accent is for the chat, and with the ink
         // theme in dark mode it would put white labels on near-white.
         Window("Welcome to Max", id: "onboarding") {
@@ -165,19 +191,6 @@ struct MaxMacApp: App {
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .windowResizability(.contentMinSize)
-
-        Settings {
-            MacSettingsView(
-                onboarding: onboardingSession, agent: agentRegistration, loginItem: loginItem,
-                engineInstall: engineInstall, reportCenter: reportCenter, quickAsk: quickAsk,
-                ownerErase: ownerErase
-            )
-            .appearanceSettings(appearance)
-            .macAppearance(appearance.settings.mode)
-        }
-        .defaultSize(width: 860, height: 640)
-        .defaultLaunchBehavior(.suppressed)
-        .restorationBehavior(.disabled)
 
         MenuBarExtra {
             MaxMenuBar(
@@ -221,6 +234,29 @@ struct MaxMacApp: App {
     }
 }
 
+/// Replaces File → New Window rather than racing the rail for Command-N.
+/// Only the ready main scene supplies an action, even if another window is key.
+private struct MacNewChatCommands: Commands {
+    @FocusedValue(\.maxNewChat) private var newChat
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New chat") { newChat?.perform() }
+                .keyboardShortcut("n", modifiers: .command)
+                .disabled(newChat?.isEnabled != true)
+        }
+    }
+}
+
+struct MacNewChatCommand {
+    let isEnabled: Bool
+    let perform: @MainActor () -> Void
+}
+
+extension FocusedValues {
+    @Entry var maxNewChat: MacNewChatCommand?
+}
+
 /// Brings the main window forward when the quick-ask panel sends a question:
 /// the question is sent in that window's chat and the reply shows there. A
 /// view of its own, because `openWindow` lives in a view's environment.
@@ -262,8 +298,8 @@ private struct ReportProblemMenuItem: View {
 /// `preferredColorScheme` is a one-way pin on the Mac: nil does not take a
 /// scheme off a window again, so after a switch from Light to System the
 /// windows stayed light while macOS was dark. The application's appearance
-/// takes nil, which is the system, and every window, panel and the Settings
-/// scene follows it.
+/// takes nil, which is the system, and every window and panel follows it,
+/// the settings card inside the main window included.
 @MainActor
 private struct MacAppearance: ViewModifier {
     let mode: AppearanceChoice

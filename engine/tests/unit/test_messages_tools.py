@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.messages import MAX_RESULT_CHARS, MessagesTools
 from maxd.agent.tools.registry import JsonObject, ToolResult
@@ -19,7 +19,7 @@ from maxd.tool_step_targets import call_step
 from support.gates import FullAutoGate
 from support.messages_db import ChatDb
 
-_RUN = RunContext("messages-run", "full_auto", None, "fixture-chat")
+_RUN = RunContext("messages-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _NOW = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
 _PRIVATE = "the spare key is under the blue pot"
 

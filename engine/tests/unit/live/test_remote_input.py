@@ -19,7 +19,14 @@ from maxd.browser.driver import ChromeSession
 from maxd.live.browser import BrowserLiveHub
 from maxd.live.browser_input import InputUnavailable
 from maxd.live.control import Control, Input, parse_control
-from maxd.live.handoff import Holder, OwnerControl, Surface, holder, stale_view_refusal
+from maxd.live.handoff import (
+    AGENT_CONTROL,
+    Holder,
+    OwnerControl,
+    Surface,
+    holder,
+    stale_view_refusal,
+)
 from maxd.live.remote_input import (
     NO_INPUT,
     InputBatch,
@@ -276,3 +283,24 @@ def test_hub_input_failure_drops_the_session_and_logs_no_text(
         assert session.opened_for == ["r1", "r1"]
 
     asyncio.run(run())
+
+
+def test_take_over_if_live_refuses_unknown_runs_and_forgets_dead_ones() -> None:
+    control = OwnerControl()
+    # Unknown run: refused, answered as the agent, nothing stored.
+    state = control.take_over_if_live("no-such-run", "phone", False, lambda run_id: False)
+    assert state == AGENT_CONTROL and holder(state) is Holder.AGENT
+    assert "no-such-run" not in control
+    # A dead run's leftover entry is forgotten by the refusal, not kept.
+    control.take_over("r1", "mac")
+    control.hand_back("r1", "mac")
+    assert "r1" in control  # the release stamp a live run still needs
+    state = control.take_over_if_live("r1", "phone", False, lambda run_id: False)
+    assert state == AGENT_CONTROL and "r1" not in control
+    # A live run is taken over as before.
+    state = control.take_over_if_live("r2", "phone", True, lambda run_id: True)
+    assert holder(state) is Holder.OWNER and state.finish_step and "r2" in control
+    # A run that ends while the take is in flight strands no entry.
+    answers = iter((True, False))
+    state = control.take_over_if_live("r3", "phone", False, lambda run_id: next(answers))
+    assert state == AGENT_CONTROL and "r3" not in control
