@@ -112,6 +112,11 @@ extension ChatScreen {
                 session.syncLiveControl(to: model)
             }
         }
+        .task(id: session.transcript.hasPendingHelp) {
+            if let model = session.liveBrowserModel {
+                session.syncLiveControl(to: model)
+            }
+        }
         .sheet(isPresented: $showingLiveViewer) {
             if let browser = session.liveBrowserModel,
                 let desktop = session.liveDesktopModel

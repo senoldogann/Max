@@ -765,6 +765,16 @@
         }
       }
     },
+    "Finish this step in the live view, then tap Continue. Nothing you type there is saved or logged." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu adımı canlı görünümde bitir, sonra Devam et’e dokun. Orada yazdığın hiçbir şey kaydedilmez veya günlüğe yazılmaz."
+          }
+        }
+      }
+    },
     "Finishing dictation…" : {
       "localizations" : {
         "en" : {
@@ -809,6 +819,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kimden: %@"
+          }
+        }
+      }
+    },
+    "Go to original" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go to original"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Asıl mesaja git"
           }
         }
       }
@@ -1021,6 +1047,36 @@
         }
       }
     },
+    "Max needs you to finish a payment" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in ödemeyi tamamlamana ihtiyacı var"
+          }
+        }
+      }
+    },
+    "Max needs you to pass a check" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in bir kontrolü geçmene ihtiyacı var"
+          }
+        }
+      }
+    },
+    "Max needs you to sign in" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in giriş yapmana ihtiyacı var"
+          }
+        }
+      }
+    },
     "Message actions" : {
       "localizations" : {
         "en" : {
@@ -1225,6 +1281,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tarayıcıda aç"
+          }
+        }
+      }
+    },
+    "Open live view" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canlı görünümü aç"
           }
         }
       }
@@ -2327,6 +2393,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "En fazla %lld dosya ekleyebilirsin."
+          }
+        }
+      }
+    },
+    "You finished this step" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu adımı tamamladın"
           }
         }
       }

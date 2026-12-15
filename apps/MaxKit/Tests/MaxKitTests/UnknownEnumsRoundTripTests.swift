@@ -32,7 +32,7 @@ final class UnknownEnumsRoundTripTests: XCTestCase {
         XCTAssertEqual(try encode(EngineMessageKind.unknown("digest")), "\"digest\"")
         XCTAssertEqual(try encode(DeviceKind.unknown("kiosk")), "\"kiosk\"")
         XCTAssertEqual(
-            try encode(PermissionState.unknown("limited")), "\"limited\""
+            try encode(PermissionState.unknown("future_grant")), "\"future_grant\""
         )
         XCTAssertEqual(try encode(ActivityKind.unknown("memory")), "\"memory\"")
         XCTAssertEqual(try encode(ActivityState.unknown("running")), "\"running\"")
@@ -93,7 +93,7 @@ final class UnknownEnumsRoundTripTests: XCTestCase {
         XCTAssertEqual(ideaRowModel(idea).icon, .more)
         XCTAssertEqual(ideaRowModel(idea).ink, .textSecondary)
         XCTAssertNil(ideaRowModel(idea).statusDot)
-        let status = permissionStatusPresentation(for: .unknown("limited"))
+        let status = permissionStatusPresentation(for: .unknown("future_grant"))
         XCTAssertEqual(status.text, unknown)
         XCTAssertNil(status.dot)
         XCTAssertEqual(scheduleProviderName("other"), "other")

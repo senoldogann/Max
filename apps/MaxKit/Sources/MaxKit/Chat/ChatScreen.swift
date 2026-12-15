@@ -199,6 +199,25 @@ public struct ChatScreen: View {
             // The Mac's 1 to 4 answer the newest waiting question, but only
             // while the composer does not hold the keyboard focus.
             .onKeyPress { press in answerWithDigit(press) }
+            // Command-R replies to the most recent replyable message
+            // (task 275), as Reply in Mail does; there is no message
+            // selection to name one. Disabled when there is none, so
+            // the key is never swallowed for nothing, and while the
+            // live viewer or the drawer covers the chat; the in-app
+            // browser sheet is its own window and keeps its reload.
+            .background {
+                #if os(macOS)
+                    Button("") { session.beginReplyToLatestMessage() }
+                        .keyboardShortcut("r", modifiers: .command)
+                        .disabled(
+                            !session.canReplyToLatestMessage || showingLiveViewer
+                                || isBehindDrawer
+                        )
+                        .opacity(0)
+                        .accessibilityLabel(Text(localized("Reply", table: "Push")))
+                        .accessibilityIdentifier("chat-reply-shortcut")
+                #endif
+            }
             // The transcript scrolls under the top chrome and under the composer; the
             // platform soft edge fades rows at both ends instead of cutting them off.
             .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
@@ -292,6 +311,11 @@ public struct ChatScreen: View {
                 ),
                 card: request.status == .pending ? .secret(request.id) : nil
             )
+        case .help(let request):
+            pendingCardTracked(
+                OwnerHelpCard(request: request) { openLiveViewer() },
+                card: request.status == .pending ? .help(request.id) : nil
+            )
         }
     }
 
@@ -352,18 +376,26 @@ public struct ChatScreen: View {
             },
             hoverActions: hoverActions(for: message),
             onSwipeReply: session.canReply(to: message)
-                ? { session.beginReply(to: message) } : nil
+                ? { session.beginReply(to: message) } : nil,
+            onGoToOriginal: { id in goToOriginal(id) }
         )
         .equatable()
         let canReply = session.canReply(to: message)
+        let originalID = message.replyQuote.flatMap { $0.deleted ? nil : $0.targetID }
         bubble
             .modifier(MessageMenu(
-                shown: canReply || session.canRevise(message) || offersReplyActions(message)
+                shown: canReply || originalID != nil || session.canRevise(message)
+                    || offersReplyActions(message)
             ) { messageMenu(message) })
             .accessibilityActions {
                 if canReply {
                     Button(String(localized: "Reply", table: "Push", bundle: .module)) {
                         session.beginReply(to: message)
+                    }
+                }
+                if let originalID {
+                    Button(String(localized: "Go to original", table: "Chat", bundle: .module)) {
+                        goToOriginal(originalID)
                     }
                 }
             }
@@ -381,7 +413,18 @@ public struct ChatScreen: View {
                     MaxIcon.reply.image
                 }
             }
+            #if os(macOS)
+                // Shown so the menu teaches the shortcut; in the chat
+                // itself Command-R replies to the latest message.
+                .keyboardShortcut("r", modifiers: .command)
+            #endif
             .accessibilityIdentifier("chat-message-reply")
+        }
+        if let originalID = message.replyQuote.flatMap({ $0.deleted ? nil : $0.targetID }) {
+            Button { goToOriginal(originalID) } label: {
+                Text(localized("Go to original", table: "Chat"))
+            }
+            .accessibilityIdentifier("chat-message-go-to-original")
         }
         if offersReplyActions(message) {
             Button { copyToClipboard(MarkdownRenderCache.spokenText(for: message.text)) } label: { Text(localized("Copy text", table: "Chat")) }
@@ -410,6 +453,14 @@ public struct ChatScreen: View {
                 Text(localized("Ask again", table: "Chat"))
             }
         }
+    }
+
+    /// Scrolls to a reply's original through the same ask a feed row
+    /// or a push makes; a target no longer in the transcript simply
+    /// does not move.
+    func goToOriginal(_ id: UUID) {
+        session.scrollToMessageID = id
+        session.scrollRequestCount += 1
     }
 
     /// One message with what hangs under it: its time separator above, and

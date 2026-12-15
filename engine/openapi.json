@@ -2181,7 +2181,8 @@
               }
             }
           }
-        }
+        },
+        "x-max-requires-capability": "needs_you"
       }
     },
     "/v1/ideas": {
@@ -2725,6 +2726,80 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/privacy/chrome-history": {
+      "get": {
+        "summary": "Chrome History Status",
+        "operationId": "chrome_history_status_v1_privacy_chrome_history_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChromeHistoryStatusOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/privacy/chrome-history/consent": {
+      "put": {
+        "summary": "Set Chrome History Consent",
+        "operationId": "set_chrome_history_consent_v1_privacy_chrome_history_consent_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChromeHistoryConsentBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChromeHistoryStatusOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/privacy/chrome-history/import": {
+      "post": {
+        "summary": "Import Chrome History",
+        "operationId": "import_chrome_history_v1_privacy_chrome_history_import_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChromeHistoryImportOut"
                 }
               }
             }
@@ -3914,6 +3989,11 @@
             "type": "array",
             "title": "Details",
             "default": []
+          },
+          "scope_offered": {
+            "type": "boolean",
+            "title": "Scope Offered",
+            "default": false
           }
         },
         "type": "object",
@@ -3935,7 +4015,8 @@
           "title_key",
           "title_args",
           "icon",
-          "details"
+          "details",
+          "scope_offered"
         ],
         "title": "ApprovalOut"
       },
@@ -3992,6 +4073,11 @@
             "type": "array",
             "title": "Details",
             "default": []
+          },
+          "scope_offered": {
+            "type": "boolean",
+            "title": "Scope Offered",
+            "default": false
           }
         },
         "type": "object",
@@ -4004,7 +4090,8 @@
           "title_key",
           "title_args",
           "icon",
-          "details"
+          "details",
+          "scope_offered"
         ],
         "title": "ApprovalRequestedEvent"
       },
@@ -4038,6 +4125,13 @@
           "status"
         ],
         "title": "ApprovalResolvedEvent"
+      },
+      "ApprovalScope": {
+        "type": "string",
+        "enum": [
+          "once",
+          "run"
+        ]
       },
       "ApprovalStatus": {
         "type": "string",
@@ -4439,6 +4533,113 @@
           "block"
         ]
       },
+      "ChromeHistoryConsentBody": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "ChromeHistoryConsentBody"
+      },
+      "ChromeHistoryImportOut": {
+        "properties": {
+          "imported": {
+            "type": "integer",
+            "title": "Imported"
+          },
+          "skipped_non_web": {
+            "type": "integer",
+            "title": "Skipped Non Web"
+          },
+          "skipped_too_old": {
+            "type": "integer",
+            "title": "Skipped Too Old"
+          },
+          "skipped_over_cap": {
+            "type": "integer",
+            "title": "Skipped Over Cap"
+          },
+          "earliest_visited_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earliest Visited At"
+          },
+          "latest_visited_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Visited At"
+          },
+          "imported_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Imported At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "imported",
+          "skipped_non_web",
+          "skipped_too_old",
+          "skipped_over_cap",
+          "earliest_visited_at",
+          "latest_visited_at",
+          "imported_at"
+        ],
+        "title": "ChromeHistoryImportOut",
+        "description": "One import's counts and date range; never a title or address."
+      },
+      "ChromeHistoryStatusOut": {
+        "properties": {
+          "consent": {
+            "type": "boolean",
+            "title": "Consent"
+          },
+          "imported_count": {
+            "type": "integer",
+            "title": "Imported Count"
+          },
+          "imported_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imported At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "consent",
+          "imported_count",
+          "imported_at"
+        ],
+        "title": "ChromeHistoryStatusOut",
+        "description": "The tick and the snapshot's size; counts and a date only."
+      },
       "ClaudeSettingsBody": {
         "properties": {
           "claude_model": {
@@ -4468,6 +4669,15 @@
         "type": "object",
         "title": "ClaudeSettingsBody",
         "description": "Only Claude settings, separate from the stable API 3 write body."
+      },
+      "ContactGrant": {
+        "type": "string",
+        "enum": [
+          "granted",
+          "limited",
+          "denied",
+          "not_asked"
+        ]
       },
       "ConversationChangeOut": {
         "properties": {
@@ -4756,6 +4966,10 @@
           "allow": {
             "type": "boolean",
             "title": "Allow"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ApprovalScope",
+            "default": "once"
           },
           "proof": {
             "anyOf": [
@@ -6435,6 +6649,16 @@
           },
           "full_disk_access": {
             "$ref": "#/components/schemas/Grant"
+          },
+          "contacts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContactGrant"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -6444,7 +6668,8 @@
           "automation",
           "calendar",
           "reminders",
-          "full_disk_access"
+          "full_disk_access",
+          "contacts"
         ],
         "title": "Permissions"
       },
