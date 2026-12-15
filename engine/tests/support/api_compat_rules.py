@@ -39,9 +39,6 @@ class Context:
     open_fields: frozenset[str]
     #: Response fields the new app reads as optional, from HEAD (task 530).
     new_app_optional: frozenset[str] = frozenset()
-    #: Response fields excused as "became required" while the baseline
-    #: predates the stamp; empty once it carries it (support.api_compat_sent).
-    rebaselined: frozenset[str] = frozenset()
 
 
 def both(old: Verdict, new: Verdict, detail: str) -> list[Difference]:

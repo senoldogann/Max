@@ -65,6 +65,9 @@ class _EditorTookTheFront:
     def has_window(self, pid: int) -> bool:
         return True
 
+    def window_frame(self, pid: int) -> tuple[int, tuple[float, float, float, float]] | None:
+        return None
+
 
 @pytest.mark.parametrize(
     "give_back_failure",
