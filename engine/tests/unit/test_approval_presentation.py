@@ -2,14 +2,14 @@
 
 import pytest
 
-from maxd.agent.tools.gate import ToolTarget
+from maxd.agent.tools.gate import ScheduleFacts, ToolTarget
 from maxd.approvals.card_fit import change_fits_card, stored_text_fits_card
 from maxd.approvals.presentation import (
     approval_presentation,
     presentation_from_stored,
     presentation_json,
 )
-from maxd.approvals.types import ApprovalCategory
+from maxd.approvals.types import ApprovalCategory, ApprovalDetail
 from maxd.hidden_text import is_hidden_character
 from maxd.json_types import JsonObject
 from maxd.memory.diff import LineChange, LineCounts, line_change
@@ -194,6 +194,8 @@ def test_goal_and_schedule_cards_show_each_stored_field() -> None:
     )
     assert goal["Title"] == title
     assert goal["Progress note"] == note
+    # The schedule card is main's (task 326): the whole prompt across its
+    # Schedule rows, plus the goal and desktop fields the write saves.
     schedule = approval_presentation(
         "schedule_create",
         "memory",
@@ -201,15 +203,22 @@ def test_goal_and_schedule_cards_show_each_stored_field() -> None:
             "",
             "schedule_create",
             name=prompt[:100],
-            stored=(("Prompt", prompt), ("When", "cron: 0 9 * * *")),
+            stored=(("Goal ID", "no goal"), ("Needs desktop", "false")),
+            schedule=ScheduleFacts("cron: 0 9 * * *", "ask_risky", prompt),
         ),
     )
-    assert schedule.title_key == "schedule_create"
-    rows = {d.label: d.value for d in schedule.details}
-    assert rows["Prompt"] == prompt
+    assert schedule.title_key == "generic"
+
+    def shown(details: tuple[ApprovalDetail, ...]) -> tuple[str, dict[str, str]]:
+        whole = "".join(d.value for d in details if d.label.startswith("Schedule"))
+        return whole, {d.label: d.value for d in details}
+
+    whole, rows = shown(schedule.details)
+    assert whole == prompt
+    assert rows["Goal ID"] == "no goal" and rows["Needs desktop"] == "false"
     stored: JsonObject = {"presentation": presentation_json(schedule)}
     read_back = presentation_from_stored("schedule_create", "memory", stored)
-    assert {d.label: d.value for d in read_back.details}["Prompt"] == prompt
+    assert shown(read_back.details)[0] == prompt
 
 
 def test_stored_text_fits_card_only_whole_and_unhidden() -> None:
