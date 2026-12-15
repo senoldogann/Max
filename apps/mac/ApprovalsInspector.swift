@@ -2,7 +2,8 @@ import MaxKit
 import SwiftUI
 
 /// The Approvals inspector panel: the open chat's ask-first switch, the
-/// approvals waiting for the owner, and the decided history under them.
+/// approvals waiting for the owner as cards, and the decided history
+/// under them, in one scroll column like the other segments.
 ///
 /// The Mac form of the iOS Approvals segment, on the same `ApprovalsSession`
 /// and presentation helpers. It lists the approvals whose chat card is
@@ -15,7 +16,7 @@ struct ApprovalsInspector: View {
     @Bindable var session: ApprovalsSession
     @Bindable var chatSession: ChatSession
     /// The approval the panel opened on, from an activity row or nothing for
-    /// a plain open; its row scrolls into view and stands out.
+    /// a plain open; its card scrolls into view and stands out.
     let highlightedApprovalID: String?
     /// The approval whose card is on screen in the open chat, if any.
     let onScreenApprovalID: String?
@@ -25,53 +26,26 @@ struct ApprovalsInspector: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            List {
-                Section {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
                     askFirstRow
-                }
-                if let errorText = session.errorText {
-                    Section {
+                    if let errorText = session.errorText {
                         MaxInlineError(message: errorText, action: retry)
                     }
-                }
-                if session.isLoading && !session.hasLoaded {
-                    Section {
+                    if session.isLoading && !session.hasLoaded {
                         ProgressView()
                             .frame(maxWidth: .infinity)
                             .accessibilityLabel("Loading approvals")
-                    }
-                } else if session.hasLoaded {
-                    if !visiblePending.isEmpty {
-                        Section {
-                            ForEach(visiblePending) { approval in
-                                pendingRow(approval)
-                            }
-                        } header: {
-                            sectionHeader("Waiting for you", showsScope: true)
-                        }
-                    } else if onScreenPending != nil {
-                        Section {
-                            MaxTheme.text(
-                                "The waiting approval is in the chat.", style: .rowSubtitle
-                            )
-                            .accessibilityIdentifier("approval-on-screen-note")
-                        }
-                    }
-                    Section {
-                        if session.history.isEmpty {
-                            MaxTheme.text("No approvals yet.", style: .rowSubtitle)
-                        } else {
-                            ForEach(session.history) { approval in
-                                historyRow(approval)
-                            }
-                        }
-                    } header: {
-                        sectionHeader("History", showsScope: visiblePending.isEmpty)
+                    } else if session.hasLoaded {
+                        waitingSection
+                        historySection
                     }
                 }
+                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                .padding(.bottom, MaxTheme.Spacing.screenMargin)
             }
-            .scrollContentBackground(.hidden)
             .background(MaxTheme.ColorToken.background.color)
+            .accessibilityIdentifier("inspector-approvals")
             .onAppear { scrollToHighlighted(proxy) }
             .onChange(of: highlightedApprovalID) { _, _ in scrollToHighlighted(proxy) }
             .onChange(of: session.pending) { _, _ in scrollToHighlighted(proxy) }
@@ -81,10 +55,49 @@ struct ApprovalsInspector: View {
         .task(id: ObjectIdentifier(session)) { await reloadWhileOpen() }
     }
 
+    @ViewBuilder
+    private var waitingSection: some View {
+        if !visiblePending.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                sectionHeader("Waiting for you", showsScope: true)
+                ForEach(visiblePending) { approval in
+                    PendingApprovalCard(
+                        approval: approval,
+                        isDeciding: session.decidingIDs.contains(approval.id),
+                        density: .mac,
+                        isHighlighted: approval.id == highlightedApprovalID
+                    ) { allow in
+                        Task { await session.decide(id: approval.id, allow: allow) }
+                    }
+                    .id(approval.id)
+                }
+            }
+        } else if onScreenPending != nil {
+            MaxCompactStateView(
+                icon: .shieldCheck, title: "The waiting approval is in the chat."
+            )
+            .accessibilityIdentifier("approval-on-screen-note")
+        }
+    }
+
+    private var historySection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHeader("History", showsScope: visiblePending.isEmpty)
+            if session.history.isEmpty {
+                MaxCompactStateView(icon: .shieldCheck, title: "No approvals yet.")
+                    .accessibilityIdentifier("approvals-empty")
+            } else {
+                ForEach(session.history) { approval in
+                    historyRow(approval)
+                }
+            }
+        }
+    }
+
     /// The waiting approvals this segment lists: every one but the
     /// card on screen, which keeps its place in the chat. The approval
     /// the panel was opened on is listed even then, so a notification
-    /// or activity click lands on its row.
+    /// or activity click lands on its card.
     private var visiblePending: [Approval] {
         inspectorListedApprovals(
             pending: session.pending,
@@ -100,21 +113,16 @@ struct ApprovalsInspector: View {
         return session.pending.first { $0.id == onScreenApprovalID }
     }
 
-    /// A list's header. The first list under the switch also says that the
-    /// lists, unlike the switch, hold approvals from every chat and
-    /// scheduled job.
+    /// A section's header; the first also names the lists' scope.
     private func sectionHeader(_ title: LocalizedStringResource, showsScope: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            // VoiceOver reads the title as written, not spelled out in capitals.
-            MaxTheme.text(title, style: .sectionHeader)
-                .accessibilityLabel(Text(title))
+            MaxTheme.text(title, style: .rowTitle)
+                .accessibilityAddTraits(.isHeader)
             if showsScope {
                 MaxTheme.text("Approvals from every chat and scheduled job.", style: .caption)
-                    .textCase(nil)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.top, 8)
     }
 
     private var retry: MaxStateAction {
@@ -154,6 +162,7 @@ struct ApprovalsInspector: View {
                 MaxTheme.text("Ask before risky actions", style: .body)
             }
             .toggleStyle(.switch)
+            .tint(MaxTheme.ColorToken.statusGreen.color)
             .disabled(!chatSession.canSetApprovalMode)
             .accessibilityIdentifier("ask-first-switch")
             MaxTheme.text(
@@ -166,7 +175,6 @@ struct ApprovalsInspector: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.vertical, 4)
     }
 
     /// The switch reads the open chat's mode and writes the other one through
@@ -182,67 +190,6 @@ struct ApprovalsInspector: View {
         )
     }
 
-    // MARK: - Waiting and history
-
-    private func pendingRow(_ approval: Approval) -> some View {
-        let presentation = approvalRowPresentation(for: approval)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
-                ChatCardIcon(icon: presentation.icon)
-                VStack(alignment: .leading, spacing: 2) {
-                    MaxTheme.verbatim(
-                        approvalListTitle(for: approval, locale: .current), style: .body
-                    )
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                    MaxTheme.verbatim(
-                        approvalSourceText(for: approval, locale: .current), style: .caption
-                    )
-                    MaxTheme.verbatim(metaLine(approval), style: .caption)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("approval-row-summary")
-            // The full detail rows beside Allow, scrollable and never
-            // truncated (review-424): a shell command is approved as
-            // written, here as on the chat card.
-            if let details = approval.details, !details.isEmpty {
-                ApprovalDetailsView(categories: approval.categories, details: details)
-            }
-            if !approvalOffersAllow(approval) {
-                MaxTheme.text(
-                    localized("Max asks about an action this app does not know yet; update this app to allow it.", table: "Chat"),
-                    style: .caption, color: .textSecondary
-                )
-                .fixedSize(horizontal: false, vertical: true)
-            }
-            HStack(spacing: 8) {
-                Button("Allow") {
-                    Task { await session.decide(id: approval.id, allow: true) }
-                }
-                .buttonStyle(MacPrimaryButtonStyle())
-                .disabled(!approvalOffersAllow(approval))
-                .accessibilityIdentifier("approval-row-allow")
-                Button("Deny") {
-                    Task { await session.decide(id: approval.id, allow: false) }
-                }
-                .buttonStyle(MacSecondaryButtonStyle())
-                .accessibilityIdentifier("approval-row-deny")
-            }
-            .disabled(session.decidingIDs.contains(approval.id))
-        }
-        .padding(.vertical, 4)
-        .id(approval.id)
-        .listRowBackground(highlightBackground(for: approval.id))
-    }
-
-    /// The tint that marks the approval the panel opened on; other rows keep
-    /// the list's own background.
-    private func highlightBackground(for id: String) -> Color? {
-        guard id == highlightedApprovalID else { return nil }
-        return MaxTheme.ColorToken.statusBlue.color.opacity(MaxTheme.Spacing.sectionDotOpacity)
-    }
-
     private func historyRow(_ approval: Approval) -> some View {
         let presentation = approvalRowPresentation(for: approval)
         return HStack(alignment: .top, spacing: 10) {
@@ -252,6 +199,10 @@ struct ApprovalsInspector: View {
                     approvalListTitle(for: approval, locale: .current), style: .body
                 )
                     .fixedSize(horizontal: false, vertical: true)
+                if let target = approvalTargetText(for: approval) {
+                    MaxTheme.verbatim(target, style: .caption)
+                        .lineLimit(1)
+                }
                 MaxTheme.verbatim(
                     approvalSourceText(for: approval, locale: .current), style: .caption
                 )
