@@ -20,7 +20,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   string maxd can trigger, and it has the Apple Events entitlement.
   Forwarded signals wait until the child has been assigned at startup. At exit, the launcher observes the child
   without reaping it, disarms forwarding, then releases the PID. `bash apps/scripts/test-launcher-signals.sh`
-  checks this ordering with an instrumented fixture that never starts the packaged launcher or engine.
+  checks the ordering with an instrumented fixture and two real startup signal cases. The latter builds a
+  throwaway launcher whose account lookup can only return a temporary home. It verifies the lookup substitution
+  in the binary before starting a tiny fake engine. Neither check starts the packaged launcher or engine.
 - **Python lives outside the bundle**: a uv-managed runtime and the engine in `~/Library/Application Support/Max/`.
   The launcher finds it there. This avoids signing every PyObjC and Playwright library for library validation.
   Max.app ships engine source, its lockfile and initial memory templates, plus a pinned uv binary checked at
@@ -38,13 +40,21 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   Just before the switch it writes `.engine-install-verifying` in the data directory (the build and the
   database version with the old engine stopped) and removes it once the health verdict is in. Restarting
   Max resumes verification after an interrupted switch, and discards a marker whose switch never happened.
+  Before activation or rollback mutates the engine tree or database, the installer also takes the daemon's
+  nonblocking `maxd.lock`. If another engine holds it, the operation reports busy instead of replacing files.
+  The lease is released before starting the replacement engine.
   The installer does not rewrite user data or roll back database migrations, except as described under
   Operations. A symlinked development engine and the existing Login Items approval are never overwritten.
-- **Grants:** Accessibility, Screen Recording, Automation per scripted app. Input Monitoring only if an event tap is
+- **Grants:** Accessibility, Screen Recording, Automation per scripted app, and Full Disk Access to read
+  Messages (task 611). Input Monitoring only if an event tap is
   added. Onboarding in Max.app reads grant status from a maxd endpoint, because maxd (through MaxAgent) is the
   process that holds them. Mac Settings → Permissions reads the device-authenticated `GET /v1/permissions`
   endpoint and links to the matching System Settings pane. Refresh uses preflight checks only, without prompts.
-  No Apple Events targets are scripted today, so the Automation report is empty. Mac Settings → Claude reads
+  Messages is the one scripted Apple Events target (to send an iMessage): its Automation row is read with
+  `AEDeterminePermissionToAutomateTarget` without asking, and left out while Messages is not running, because
+  macOS cannot answer for a closed app. `full_disk_access` is probed by opening `chat.db` (or the TCC database
+  when Messages was never set up) read-only; macOS never prompts for it. Settings → Permissions on both the
+  Mac and the iPhone shows a Full Disk Access row; the iPhone still leaves the Automation rows out. Mac Settings → Claude reads
   and saves the Claude model and effort through the Mac listener's `GET /v1/settings` and `PUT /v1/settings/claude`; a save stops
   maxd so it starts again with the values, and the pane says so.
 - **Development loop:** restart with `launchctl kickstart -k`, never `uv run maxd` from a terminal, which would
@@ -102,6 +112,23 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   engine's acknowledgement. An entry whose post is cut off by a dropped connection stays `postedWithID` on an engine
   with the chat queue and repeats the same PUT on the next connection, so it never needs review and never becomes
   two messages. Without the queue (an old engine) the ambiguous entry still goes to review, as before.
+- **Answering a finished run from its notification (task 461):** the finished-run notification carries a text input
+  (`RUN_REPLY`) on the iPhone and on the Mac's local banner, built once in MaxKit (`notificationReplyAction()`) with
+  `.authenticationRequired`: a reply is a full owner message, so it needs an unlocked device, as Allow and Deny do,
+  and the owner still answers from the lock screen after Face ID or Touch ID. The answer goes to the chat the
+  notification names, never another, through the same idempotent `PUT /v1/conversations/{id}/messages/{message_id}`
+  the offline composer uses, with a message id made once when the owner types. Both apps send through MaxKit's
+  `NotificationReplySender`. It stores the entry *before* the send, one 0600 JSON file per answer under
+  `Application Support/Max/NotificationReplies/<pairing scope>/` (0700, excluded from backups, protected until first
+  unlock on iOS, deleted on unpair), so a process killed mid-send keeps the words. A delivery removes it; a refusal
+  (the chat was deleted, a 4xx) removes it with a local "not sent" notice quoting the words, and the same notice goes
+  out when an entry expires (`NotificationReplyQueue.lifetime`, one day) or the cap of 20 pushes the oldest out. A
+  failure that does not say maxd refused it — no client yet, a lost connection, a 5xx while maxd restarts, a 426 —
+  keeps the entry with a "waiting to send" notice; the retry is the same message id, so it can never become two
+  messages, and delivery takes the notice down. Tapping either notice opens the chat. While an answer waits, its
+  chat shows it as a queued owner message ("Waiting to send" offline), so the owner does not type it again. The
+  iPhone sends queued answers on every usable connection and whenever Max comes to the front; the Mac after every
+  poll that reached maxd, after the approval banners.
 - **Latest chat wins:** every chat selection (an open, the cold start, a new chat, the reopen after a delete) starts
   a new generation in the chat session. A load that ends after a newer selection, including the reload after a
   reconnect, is logged and dropped: it never replaces the open chat on screen or in the disk cache, never shows its

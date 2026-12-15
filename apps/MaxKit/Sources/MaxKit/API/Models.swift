@@ -395,6 +395,8 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// stop, discard and save posts. Listed only when the engine enables
     /// teaching, so the panel and every request wait for it (PR #530).
     case browserTeach = "browser_teach"
+    /// The run sheet's steps: `GET /v1/runs/{id}/steps` (task 539).
+    case activityRunSteps = "activity_run_steps"
 }
 
 /// The engine health check.

@@ -2302,6 +2302,38 @@
           }
         }
       }
+    },
+    "Max wants to read your Messages." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max wants to read your Messages."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max mesajlarını okumak istiyor."
+          }
+        }
+      }
+    },
+    "Max wants to read a code from Messages for %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max wants to read a code from Messages for %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, %@ için Mesajlar'dan bir kod okumak istiyor."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
