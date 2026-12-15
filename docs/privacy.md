@@ -13,7 +13,7 @@ The page counts the owner's data from the store and the memory files:
 - chats and messages,
 - goals and scheduled work,
 - paired devices,
-- the size of SOUL.md and MEMORY.md.
+- the size of IDENTITY.md, SOUL.md and MEMORY.md.
 
 Everything else Max knows (which provider, which model, the tailnet address) is configuration, not data. The
 page says so in one sentence: the work the owner asks for goes to the model they chose, and nothing else
@@ -38,6 +38,7 @@ Device-authenticated, both listeners. Answers one `application/zip` with
 | `manifest.json` | `format` (`max-export-1`), `exported_at`, `engine_version` |
 | `README.txt` | what the archive is and what it leaves out, in plain words |
 | `chats.json` | every chat that has a message, newest first, each with its messages |
+| `memory/IDENTITY.md` | the owner's IDENTITY.md, byte for byte |
 | `memory/SOUL.md` | the owner's SOUL.md, byte for byte |
 | `memory/MEMORY.md` | the owner's MEMORY.md, byte for byte |
 | `schedules.json` | `{"goals": [...], "schedules": [...]}`, because a schedule may name a goal |
@@ -103,14 +104,14 @@ the engine, in this order:
    `failed_paths`, because text may remain until the next checkpoint,
 6. deletes `ideas.json`, `memory-backups/`, `reports/`, `backups/`, `chrome-profile/`, `attachments/`,
    `runs/`, `workspace/`, `browser-actions/`, `browser-tabs.json`, every `database-replaced-*/` (the
-   installer's copy of the old store), `SOUL.md` and `MEMORY.md`, the temp copies a crashed write of
-   those or of `ideas.json` left (`.SOUL.md.*.tmp`, `.MEMORY.md.*.tmp`, `.ideas-*.tmp`), plus any stale
+   installer's copy of the old store), `IDENTITY.md`, `SOUL.md` and `MEMORY.md`, the temp copies a crashed write of
+   those or of `ideas.json` left (`.IDENTITY.md.*.tmp`, `.SOUL.md.*.tmp`, `.MEMORY.md.*.tmp`, `.ideas-*.tmp`), plus any stale
    `.system-prompt-*.txt` a crashed run left. The Mac app is not sandboxed and shares the data dir, so
    its files go too: `PendingChat/` (unsent messages), `ReportOutbox/` (undelivered problem reports and
    their screenshots) and every `.max-db-backup-*/` and `.max-db-restore-*/` (store copies a crashed
    update or restore left). A symlink is unlinked, never followed, so nothing outside the data dir is
    touched,
-7. seeds SOUL.md and MEMORY.md again from the shipped templates, so Max still starts,
+7. seeds IDENTITY.md, SOUL.md and MEMORY.md again from the shipped templates, so Max still starts,
 8. closes the revoked devices' live sockets and streams, wakes the scheduler, deletes the erased
    schedules' hook secrets from the Keychain and kills the erased chats' background shell jobs.
 

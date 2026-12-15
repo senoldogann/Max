@@ -27,10 +27,12 @@ ERASE_PATHS: tuple[str, ...] = (
     "browser-actions",
     "browser-tabs.json",
     "database-replaced-*",
+    "IDENTITY.md",
     "SOUL.md",
     "MEMORY.md",
-    # Temp copies a crashed atomic write left beside SOUL.md, MEMORY.md and
-    # ideas.json; settings.json's own temp copy stays with the settings.
+    # Temp copies a crashed atomic write left beside IDENTITY.md, SOUL.md,
+    # MEMORY.md and ideas.json; settings.json's own temp copy stays with the settings.
+    ".IDENTITY.md.*.tmp",
     ".SOUL.md.*.tmp",
     ".MEMORY.md.*.tmp",
     ".ideas-*.tmp",
