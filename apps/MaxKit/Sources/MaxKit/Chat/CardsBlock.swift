@@ -116,17 +116,13 @@ public struct CardsBlock: View {
                     .monospacedDigit()
                     .foregroundStyle(MaxTheme.TextStyle.rowTitle.colorToken.color)
             }
-            Image(systemName: "chevron.right")
-                .font(.caption)
+            MaxIcon.disclosure.view(size: MaxTheme.Spacing.captionIconSize)
                 .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
+                .accessibilityHidden(true)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(cardFill, in: cardShape)
-        // The bubble behind the card uses the same fill, so a hairline outline
-        // is what shows where one card ends and the next begins.
-        .overlay(cardShape.stroke(MaxTheme.ColorToken.controlStroke.color, lineWidth: 1))
-        .contentShape(cardShape)
+        .chatCardSurface()
     }
 
     /// The card's picture slot: its fetched picture, or the site's initial
@@ -249,10 +245,8 @@ public struct CardsBlock: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(width: cardWidth, alignment: .leading)
-        .background(cardFill, in: cardShape)
+        .chatCardSurface()
         .clipShape(cardShape)
-        .overlay(cardShape.stroke(MaxTheme.ColorToken.controlStroke.color, lineWidth: 1))
-        .contentShape(cardShape)
     }
 
     /// The picture area of a card that carries an image id. The engine
@@ -269,10 +263,6 @@ public struct CardsBlock: View {
         }
         .frame(height: cardWidth * CardRowMetrics.pictureRatio)
         .accessibilityHidden(true)
-    }
-
-    private var cardFill: Color {
-        MaxTheme.ColorToken.assistantBubble.color
     }
 
     private var cardShape: RoundedRectangle {
@@ -385,7 +375,7 @@ private struct CardTile: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-            .fill(MaxTheme.ColorToken.assistantBubble.color)
+            .fill(MaxTheme.ColorToken.surfaceMuted.color)
             .overlay {
                 if let picture {
                     Image(decorative: picture, scale: 1)

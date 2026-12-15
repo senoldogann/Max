@@ -15,7 +15,7 @@ extension PermissionPolicyScreen {
             }
             // A warning reads as one, not as more of the description.
             ForEach(warnings(for: category), id: \.self) { line in
-                MaxTheme.verbatim(line, style: .caption, color: .destructive)
+                MaxTheme.verbatim(line, style: .caption, color: .destructiveText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -75,6 +75,8 @@ extension PermissionPolicyScreen {
         case .screenRecording: return .monitor
         case .automation: return .zap
         case .fullDiskAccess: return .chat
+        case .calendar: return .calendar
+        case .reminders: return .listChecks
         }
     }
 

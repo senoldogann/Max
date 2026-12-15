@@ -161,3 +161,15 @@ offline adapter tests capture exact input but do not validate the native parser.
 The current engine sends no finished-reply push for an interactive chat. Do not add a
 preview containing a skill body or model-echoed skill content if interactive pushes are
 added later. The assistant's ordinary chat reply remains in the transcript.
+
+## Local import preview
+
+`maxd --preview-skill-import /path/to/SKILL.md` reads only the selected regular file
+and exits without starting Max or opening its store. This first importer accepts a
+UTF-8 Markdown file up to 8 KiB: `---` fences around one `name:` (a Max skill slug)
+and one single-line `description:` (up to 256 characters), followed by plain-text
+instructions of at most 4 KiB. Metadata values are literal text or JSON double-quoted
+strings; extra fields, YAML constructs, non-text input and links are refused.
+The JSON preview shows the slug, description and original file size, not the
+instructions. It does not import, save or run the skill, and no content reaches a model.
+An apply path is separate from preview and is not part of this command.

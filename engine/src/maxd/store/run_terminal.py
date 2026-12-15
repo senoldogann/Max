@@ -56,7 +56,7 @@ def try_end_run(
             return False
         # The update matched this row, so it is there to read.
         created_at, conversation_id = cast(
-            "tuple[str, str]",
+            "tuple[str, str | None]",
             connection.execute(
                 "SELECT created_at, conversation_id FROM runs WHERE id = ?", (run_id,)
             ).fetchone(),
@@ -66,7 +66,8 @@ def try_end_run(
         # A stopped run has no text, but what it drew still reaches the owner.
         insert_reply(connection, run_id, conversation_id, "", now)
         insert_terminal_event(connection, run_id, data, now)
-        write_run_summary(connection, run_id, "", event.message)
+        if conversation_id is not None:
+            write_run_summary(connection, run_id, "", event.message)
     # Every end state reaches the sink here, once: a stop, the watchdog,
     # a crashed run and restart recovery. Before the notify, so a notify
     # that raises after the commit still leaves the run its line.
@@ -78,7 +79,7 @@ def try_end_run(
 def finish_existing_run(
     database_path: Path,
     run_id: str,
-    conversation_id: str,
+    conversation_id: str | None,
     created_at: str,
     event: Error | Done,
     reply: str,
@@ -115,9 +116,10 @@ def finish_existing_run(
             ReplyItems(items_json, items_schema, tool_digest),
         )
         insert_terminal_event(connection, run_id, data, now)
-        write_run_summary(
-            connection, run_id, reply, event.message if isinstance(event, Error) else None
-        )
+        if conversation_id is not None:
+            write_run_summary(
+                connection, run_id, reply, event.message if isinstance(event, Error) else None
+            )
     # The natural end of a chat, scheduled or private run: the same single
     # place a stopped run ends, so a run has exactly one of these lines.
     # Before the notify, as in try_end_run.
