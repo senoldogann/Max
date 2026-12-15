@@ -22,9 +22,12 @@ links (the design language) before any change. Setup, test, lint and run command
   `engine/openapi.json`, the prompt surface and the schema fixture. After merging `main` into a branch, run
   `sh engine/scripts/finish_merge.sh`, which regenerates all three from the merged tree and stops while
   conflict markers remain; commit what it stages.
-- Migrations: never run an unmerged branch's migration against the owner's real database. On a migration
-  conflict, main's entries go first and yours after, renumbered; name the task in a migration comment, never
-  the number.
+- Migrations: never run an unmerged branch's migration against the owner's real database. The numbered list
+  in `engine/src/maxd/store/migrations/` is closed; a new migration is its own module there,
+  `m<YYYYMMDDHHMMSS>_<slug>.py` (UTC time of writing, then `SQL` and an optional `backfill(connection)`),
+  with the task named in its docstring. Never rename, edit or delete one that has shipped. Ids order a fresh
+  store; the `keyed_migrations` table makes one that lands late run once on stores that already have newer
+  ones, so a keyed migration must not depend on another branch's unmerged migration.
 
 ## Rules
 

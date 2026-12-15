@@ -77,8 +77,8 @@ KEPT_TABLES: dict[str, str] = {
     "permission_policy": "reset to Inherit in place, so its revision only grows",
     "scheduler_state": "the scheduler-wide hold, configuration and no owner text",
     "attachment_admissions": "upload rate-limit counters, no owner text",
-    "vault_entries": "no writer yet; joins the erase with the Keychain delete when tasks "
-    "309/310 wire VaultStore.create",
+    "vault_entries": "rows and Keychain items join the erase together, since deleting rows "
+    "alone would orphan the passwords; reads begun before an erase are refused by generation",
 }
 #: The word either app asks the owner to type before an erase can run.
 ERASE_CONFIRMATION = "erase"
