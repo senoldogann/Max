@@ -141,7 +141,9 @@ def _chat(tmp_path: Path) -> tuple[Path, Run]:
 
 
 def _draw(tool: GenerateImage, run: Run, arguments: JsonObject) -> ToolResult:
-    context = RunContext(run.id, "full_auto", None, run.conversation_id, ConversationTaint(False))
+    context = RunContext(
+        run.id, "full_auto", None, run.require_conversation_id(), ConversationTaint(False)
+    )
     return asyncio.run(tool.draw(context, arguments))
 
 
@@ -161,16 +163,16 @@ def test_a_drawn_png_is_attached_to_the_runs_reply(tmp_path: Path) -> None:
     assert not result.is_error, result.text
     assert [image.mime_type for image in result.images] == ["image/jpeg"]
     store = AttachmentStore(database, root)
-    assert store.by_message(run.conversation_id) == {}
+    assert store.by_message(run.require_conversation_id()) == {}
     with connect(database) as db:
         key = cast(str, db.execute("SELECT id FROM attachments").fetchone()[0])
         # A device can never claim a picture a run drew.
         with pytest.raises(AttachmentUnavailable):
-            unclaimed_rows(db, run.conversation_id, [key])
+            unclaimed_rows(db, run.require_conversation_id(), [key])
     assert finish_chat_message(database, run, Done(), "Here is your drawing.")
-    claimed = store.by_message(run.conversation_id)
+    claimed = store.by_message(run.require_conversation_id())
     (message_id, records), *_ = claimed.items()
-    reply = ConversationStore(database).list_messages(run.conversation_id)[-1]
+    reply = ConversationStore(database).list_messages(run.require_conversation_id())[-1]
     assert reply.id == message_id and reply.role == "assistant"
     assert [(r.kind, r.name, r.media_type, r.width, r.height) for r in records] == [
         ("image", DRAWN_NAME, "image/png", 200, 100)
@@ -194,7 +196,7 @@ def test_the_model_sees_a_copy_at_most_1568_px_and_the_reply_keeps_the_full_png(
     assert image.mime_type == "image/jpeg"
     assert image_size(image.data) == (PREVIEW_EDGE, PREVIEW_EDGE // 2)
     assert finish_chat_message(database, run, Done(), "Wide.")
-    (records,) = AttachmentStore(database, root).by_message(run.conversation_id).values()
+    (records,) = AttachmentStore(database, root).by_message(run.require_conversation_id()).values()
     assert _size(AttachmentStore(database, root).path(records[0].id).read_bytes()) == (2048, 1024)
 
 

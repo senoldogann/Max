@@ -82,6 +82,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "desktop_act": "untrusted",
     # Element names from the app's own view, like a look (task 354).
     "desktop_search": "untrusted",
+    # Only Max's own fixed sentence comes back (task 692): the pointer
+    # moves to a ref from an earlier look, which already marked the chat.
+    "desktop_point": "trusted",
     # The owner's own Safari is a page like any other (task 634).
     "safari_open": "untrusted",
     "safari_read": "untrusted",
@@ -108,6 +111,8 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "shell_run": "untrusted",
     "shell_poll": "untrusted",
     "shell_kill": "untrusted",
+    # Contact names and addresses may come from a shared address book.
+    "contacts_lookup": "untrusted",
     # The owner's own stored rows and write confirmations. A goal or
     # schedule written while tainted was approved by the owner on a card
     # showing its full text, so reading it back does not taint.
@@ -181,6 +186,8 @@ TAINTED_CARD_REFUSAL = (
 #: Tools that ask the owner while the conversation is tainted, in every
 #: approval mode: an injected page must not write itself into memory, a
 #: goal or a schedule (a schedule prompt is a standing instruction).
+#: Generic desktop input can change state even when its label does not
+#: describe the effect. Ask for the input without interpreting app UI.
 _ASK_WHEN_TAINTED: frozenset[str] = frozenset(
     {
         "memory_append",
@@ -189,6 +196,8 @@ _ASK_WHEN_TAINTED: frozenset[str] = frozenset(
         "goal_create",
         "goal_update_progress",
         "schedule_create",
+        "desktop_act",
+        "browser_extension_remove",
     }
 )
 
