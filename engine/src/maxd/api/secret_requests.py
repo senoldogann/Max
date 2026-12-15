@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from maxd.api.auth import require_device_token
 from maxd.approvals.types import DecidedCredentialKind
+from maxd.response_model import ResponseModel
 from maxd.schedules.models import ProofBody
 from maxd.secret_requests.broker import SecretBroker
 from maxd.secret_requests.types import (
@@ -32,7 +33,7 @@ _LOG = logging.getLogger(__name__)
 _MAX_SAVE_BYTES = 16 * 1024
 
 
-class SecretRequestOut(BaseModel):
+class SecretRequestOut(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str

@@ -36,6 +36,7 @@ from maxd.json_types import JsonObject, JsonValue
 from support import api_compat_baseline as _b
 from support import api_compat_exceptions as _x
 from support import api_compat_guarded as _g
+from support import api_compat_rebaseline as _rb
 from support.api_compat import api_version_of, classify, classify_live
 from support.api_compat_gate import failures as _failures
 
@@ -96,9 +97,12 @@ def test_head_against_the_stable_baseline() -> None:
     head = _head_schema("engine/openapi.json")
     open_fields = _b.open_fields(tag)
     guards = _b.guards(tag, baseline, head)
+    # HEAD's own lists: the new app's optional fields and the measured
+    # re-baselined ones (task 530, support.api_compat_sent).
+    lists = (_b.new_app_optional_fields(), _rb.read().fields)
     # Breaking differences the lead accepted against this tag (task 561).
     excepted = _x.load(_b.REPO)
-    differences = classify(baseline, head, open_fields, guards)
+    differences = classify(baseline, head, open_fields, *lists, guards=guards)
     seen = list(differences)
     failures = _failures(_x.excuse(differences, tag, excepted), baseline_api, api_version_of(head))
     failures += [

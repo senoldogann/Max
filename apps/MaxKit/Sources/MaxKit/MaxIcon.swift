@@ -42,6 +42,8 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     // Chat
     /// The send state of the composer, in place of the microphone.
     case send = "arrow-up"
+    /// Copying a message from its Mac hover actions.
+    case copy = "copy"
 
     // Profile segments
     case list = "list"
