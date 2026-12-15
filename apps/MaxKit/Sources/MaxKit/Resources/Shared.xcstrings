@@ -425,22 +425,6 @@
         }
       }
     },
-    "Instant commands" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Instant commands"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anında komutlar"
-          }
-        }
-      }
-    },
     "Ink" : {
       "localizations" : {
         "en" : {
@@ -453,6 +437,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mürekkep"
+          }
+        }
+      }
+    },
+    "Instant commands" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instant commands"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anında komutlar"
           }
         }
       }
@@ -595,22 +595,6 @@
         }
       }
     },
-    "Simple commands like “open Safari” run at once, without the model. Your SOUL.md rules do not apply to them." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Simple commands like “open Safari” run at once, without the model. Your SOUL.md rules do not apply to them."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“Safari’yi aç” gibi basit komutlar model olmadan hemen çalışır. SOUL.md kuralların bunlara uygulanmaz."
-          }
-        }
-      }
-    },
     "Save" : {
       "localizations" : {
         "en" : {
@@ -671,6 +655,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gönder"
+          }
+        }
+      }
+    },
+    "Simple commands like “open Safari” run at once, without the model. Your SOUL.md rules do not apply to them." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simple commands like “open Safari” run at once, without the model. Your SOUL.md rules do not apply to them."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Safari’yi aç” gibi basit komutlar model olmadan hemen çalışır. SOUL.md kuralların bunlara uygulanmaz."
           }
         }
       }
