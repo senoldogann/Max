@@ -412,6 +412,22 @@ class RunStore:
                 steps.append(event)
         return steps
 
+    def has_vault_fill(self, host: str, kinds: tuple[str, ...]) -> bool:
+        """Whether a ``vault_fill`` of ``kinds`` landed on ``host`` (376).
+
+        A failed fill wrote no event, so the next fill asks again.
+        """
+        self.initialize()
+        marks = ", ".join("?" for _ in kinds)
+        with closing(connect(self.database_path)) as connection:
+            row = connection.execute(
+                "SELECT 1 FROM run_events WHERE type = 'vault_fill'"
+                " AND json_extract(data, '$.host') = ?"
+                f" AND json_extract(data, '$.kind') IN ({marks}) LIMIT 1",
+                (host, *kinds),
+            ).fetchone()
+        return row is not None
+
     def read_event(self, event_id: int) -> EventPayload | None:
         """Read one persisted event back as a typed event, if it exists."""
         self.initialize()

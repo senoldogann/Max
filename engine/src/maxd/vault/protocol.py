@@ -35,8 +35,9 @@ retried)::
 
     {"v": 1, "op": "delete", "account": "<keychain_account>"}
 
-list (the accounts only, never values; for uninstall, and for a sweep of
-orphans, items with no row, which is not built yet)::
+list (the accounts only, never values; for uninstall. It is never used
+to sweep orphans: cross-store intent is journaled in SQLite instead,
+see ``vault/store.py``, task 427)::
 
     {"v": 1, "op": "list"}
 

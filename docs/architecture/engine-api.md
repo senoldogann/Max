@@ -23,6 +23,7 @@ One file per area; a feature changes only its own file.
 - [Crash recovery](engine-api/crash-recovery.md): interrupted runs, resume and the data dir lock.
 - [Versions](engine-api/versions.md): the API version, the contract gate, `GET /v1/version` features, guarded routes, open enums, migrations and backups.
 - [Project](engine-api/project.md): repository layout, porting from Dot and build order.
+- [Push](engine-api/push.md): the APNs kinds, payloads and tokens (draft).
 
 ## Engine (maxd)
 
@@ -42,6 +43,10 @@ One file per area; a feature changes only its own file.
   The public request carries no credentials or local version. Either check can fail with a
   fixed reason; update availability is unknown unless both versions are valid. The command
   does not send reports, install updates, or change the configured update channel.
+  In the health command and the nightly report, `repair_proposals` gives one fixed reason
+  and manual step per failed version probe. These are suggestions, never executed actions.
+  Run counts and a newer version alone are not diagnoses; the report does not infer a
+  disk or privacy problem that it did not measure.
 
 - **Secrets:** provider keys and the APNs key live in the macOS Keychain, read by maxd; never in files, logs, the
   repo or the phone.

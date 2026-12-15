@@ -82,9 +82,9 @@ public struct QuestionBlock: View {
     /// The folded card: a check mark and the answer, with no rows left to read.
     private func answeredRow(_ answer: String) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: "checkmark")
-                .font(.caption)
+            MaxIcon.check.view(size: MaxTheme.Spacing.captionIconSize)
                 .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
+                .accessibilityHidden(true)
             Text(String(localized: "Answer: \(answer)", table: "ChatQuestions", bundle: .module))
                 .font(MaxTheme.TextStyle.rowTitle.font)
                 .foregroundStyle(MaxTheme.TextStyle.rowTitle.colorToken.color)

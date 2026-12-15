@@ -90,6 +90,7 @@ def _approval_requested_dict(event: ApprovalRequested) -> JsonObject:
             "username": title_args.username,
         },
         "icon": event.icon,
+        "scope_offered": event.scope_offered,
         "details": [
             {"label": d.label, "value": d.value, "sensitive": d.sensitive, "kind": d.kind}
             for d in event.details
@@ -209,6 +210,7 @@ def _require_error_code(data: JsonObject) -> ErrorCode:
             | "timed_out"
             | "no_progress"
             | "too_late"
+            | "owner_hold_expired"
         ):
             return code
         case _:
@@ -280,6 +282,7 @@ def _approval_requested_from(data: JsonObject) -> ApprovalRequested:
         title_args=_approval_title_args(data.get("title_args")),
         icon=icon_of(data.get("icon")),
         details=_approval_details(data.get("details")),
+        scope_offered=data.get("scope_offered") is True,
     )
 
 
