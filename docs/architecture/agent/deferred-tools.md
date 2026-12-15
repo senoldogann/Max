@@ -12,7 +12,7 @@ Part of [Max architecture: agent and approvals](../agent.md).
   628 `desktop_act`, whose deferral cost every desktop run a `ToolSearch` turn) carry
   `_meta: {"anthropic/alwaysLoad": true}` in `tools/list` and load upfront, and the others
   (the goal and schedule tools, `calendar_events`, `reminders_list`, `web_fetch`) stay deferred,
-  as do the three Messages tools added later (task 611). Handlers do not change,
+  as do the three Messages tools added later (task 611) and the three Mail tools of task 612. Handlers do not change,
   so a deferred tool is callable exactly as before once its schema is loaded, and the base prompt
   tells the model to load a name-only tool's definition before its first call and never guess
   parameters. A `ToolSearch` call is an internal lookup: the stream parser drops it, so it is not

@@ -58,6 +58,9 @@ class StopAll:
         self._resume_except = resume_except
         self._take_waiting = take_waiting
         self._stopping_all = 0
+        #: Every stop everything that has started, so background work that
+        #: is not a run (the Mail reply sweep, task 612) can stop on one.
+        self.started = 0
         #: Chats the last stop everything keeps held; None when its snapshot
         #: read failed, so no held set exists to resume around (task 587).
         self._held: frozenset[str] | None = frozenset()
@@ -146,6 +149,7 @@ class StopAll:
         failed: list[tuple[Run, Exception]] = []
         snapshot_read = False
         self._stopping_all += 1
+        self.started += 1
         try:
             snapshot = RunStore(self._database_path).list_in_flight()
             snapshot_read = True

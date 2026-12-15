@@ -11,6 +11,7 @@ One file per area; a feature changes only its own file.
 - [Deferred tool definitions](agent/deferred-tools.md): deferred MCP tool definitions.
 - [Owner steering](agent/steering.md): messages sent while a run works.
 - [`web_fetch`](agent/web-fetch.md): the read-only fetch tool.
+- [Apple Mail](agent/mail.md): read mail and save drafts, never send.
 - [Messages](agent/messages.md): the iMessage tools.
 - [`watch_video`](agent/watch-video.md): video captions.
 - [`generate_image`](agent/generate-image.md): drawn pictures.
