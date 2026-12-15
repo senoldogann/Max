@@ -136,7 +136,11 @@ device included. Until the apps ship the card option together with the Permissio
 list/remove surface, creation is feature-gated off in the engine
 (`always_allow_site` on `GET /v1/version` names the offer; the card's optional
 `always_allow_site` field carries the exact `scheme://host`), so no rule the owner
-cannot see or remove can be created. An erase deletes the rules with the approvals.
+cannot see or remove can be created. Stored rules ride `GET /v1/policy` as the
+additive optional `site_rules` list (`{scheme, host}`, API stays 3, empty when
+absent), removed by `DELETE /v1/policy/site-rules/{scheme}/{host}` under the
+category PATCH `If-Match` rule, answering the whole policy; unknown is 404
+`unknown_site_rule`. An erase deletes the rules with the approvals.
 Accepted v1 residual: navigation cannot know where a name will be served from before
 loading it, so a ruled public name that later resolves locally (rebound or split-horizon
 DNS) loads without a card. The next look or act is known to be served locally — a look

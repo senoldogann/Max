@@ -428,6 +428,9 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     case browserTeach = "browser_teach"
     /// The run sheet's steps: `GET /v1/runs/{id}/steps` (task 539).
     case activityRunSteps = "activity_run_steps"
+    /// Per-site Web rules: the card's always-allow offer and
+    /// `DELETE /v1/policy/site-rules/{scheme}/{host}` (task 246).
+    case alwaysAllowSite = "always_allow_site"
 }
 
 /// The engine health check.

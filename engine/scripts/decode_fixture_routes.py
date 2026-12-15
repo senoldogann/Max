@@ -480,6 +480,9 @@ def _capture_policy_devices(client: Client, capture: Capture) -> None:
         {"If-Match": f'"{integer(policy, "revision")}"'},
     )
     call(client, "policy-challenge", "/v1/policy/challenges", {}, {})
+    # No rule can be seeded while creation is gated off, and a
+    # baseline predates the route; the answer is the same policy.
+    capture.synthesise_body("policy-site-rule", policy)
     _capture_devices(client, capture)
     call(
         client,
