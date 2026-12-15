@@ -77,6 +77,16 @@ enum IOSConnection {
         return nil
     }
 
+    /// The connection as the live view sees it: offline is a short engine
+    /// restart the live view waits out; unpaired and unavailable are not.
+    var livePhase: LiveConnectionPhase {
+        switch self {
+        case .connected: return .connected
+        case .offline: return .offline
+        case .unpaired, .unavailable: return .unavailable
+        }
+    }
+
     /// The live client, or nil when no connection is open.
     var client: MaxClient? {
         if case .connected(let client, _) = self {

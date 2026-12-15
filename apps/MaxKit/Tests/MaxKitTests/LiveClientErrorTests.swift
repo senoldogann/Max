@@ -41,18 +41,18 @@ final class LiveClientErrorTests: XCTestCase {
     /// own error text: coded refusals name their cause, client and network
     /// failures read as everywhere else, anything else as a stopped view.
     func testStreamErrorsReadInTheOwnersWords() {
-        let stopped = String(localized: "The live view stopped.", bundle: .module)
+        let stopped = String(localized: "The live view stopped.", table: "Live", bundle: .module)
         XCTAssertEqual(liveStreamErrorText(for: LiveClientError.closed(code: 1006)), stopped)
         XCTAssertEqual(liveStreamErrorText(for: LiveClientError.serverError("boom")), stopped)
         XCTAssertEqual(liveStreamErrorText(for: LiveClientError.invalidMessage("x")), stopped)
         XCTAssertEqual(liveStreamErrorText(for: LiveFrameError.badMagic(3)), stopped)
         XCTAssertEqual(
             liveStreamErrorText(for: LiveClientError.codedError(code: "desktop_locked", message: "raw")),
-            String(localized: "The Mac screen is locked. Unlock the Mac to see its desktop.", bundle: .module)
+            String(localized: "The Mac screen is locked. Unlock the Mac to see its desktop.", table: "Live", bundle: .module)
         )
         XCTAssertEqual(
             liveStreamErrorText(for: LiveClientError.codedError(code: "something_new", message: "raw")),
-            String(localized: "The Mac desktop is unavailable right now.", bundle: .module)
+            String(localized: "The Mac desktop is unavailable right now.", table: "Live", bundle: .module)
         )
         XCTAssertEqual(liveStreamErrorText(for: LiveClientError.unauthorized), ownerFacingText(for: .notPaired))
         XCTAssertEqual(

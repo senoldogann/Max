@@ -15,6 +15,7 @@ from maxd.api.approval_events import (
     ApprovalResolvedEvent,
     StepRefusedEvent,
 )
+from maxd.api.reply_out import ReplyToOut
 from maxd.attachments.records import AttachmentKind
 from maxd.engine_message_copy import EngineMessageKind
 from maxd.json_types import JsonObject
@@ -28,7 +29,7 @@ from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
 from maxd.tool_steps import ToolStepKind, ToolStepOutcome, ToolStepReason
 
 
-class ConversationOut(BaseModel):
+class ConversationOut(ResponseModel):
     """One conversation, as returned by the conversation routes."""
 
     id: str
@@ -42,6 +43,12 @@ class ConversationOut(BaseModel):
     #: conversation a scheduled slot created. Derived from the runs.
     origin: ConversationOrigin
     title_kind: ConversationTitleKind
+    #: Untrusted text (a web page, a web search, another app's window) has
+    #: entered this conversation, so memory writes ask (task 319). It never
+    #: clears. Additive: older apps ignore it, and the apps do not read
+    #: it yet. maxd always sends it, so the schema marks it required
+    #: (``ResponseModel``, task 530).
+    tainted: bool = False
     preview_kind: EngineMessageKind | None = Field(
         default=None, exclude_if=lambda kind: kind is None
     )
@@ -131,6 +138,9 @@ class MessageOut(ResponseModel):
     skill_proposal: SkillProposalCard | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    #: The message, card or option this owner message replies to, resolved
+    #: (task 641); omitted unless the message is a reply.
+    reply_to: ReplyToOut | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CreatedRun(BaseModel):
@@ -209,6 +219,9 @@ class VersionOut(ResponseModel):
     features: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
     attachment_limits: AttachmentLimitsOut | None = None
     goal_hierarchy: bool = True
+    #: The message POST and PUT take ``reply_to`` (task 641). An app sends
+    #: it only when this is true: an older engine refuses unknown fields.
+    reply_to: bool = True
 
 
 class HealthOut(BaseModel):

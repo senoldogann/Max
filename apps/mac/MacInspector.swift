@@ -231,7 +231,8 @@ struct MacInspector: View {
             )
         case .desktop:
             let state = desktopPictureState(
-                failed: desktop.errorMessage != nil, isStreaming: desktop.isStreaming,
+                failed: desktop.errorMessage != nil, isReconnecting: desktop.isReconnecting,
+                isStreaming: desktop.isStreaming,
                 hasFrame: desktop.latestFrameDate != nil, viewerCount: desktop.viewerCount
             )
             return liveStatusLine(

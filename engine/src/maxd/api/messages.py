@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import cast
 
 from maxd.agent.resume_note import resumable_error
+from maxd.api.reply_out import reply_out
 from maxd.api.responses import ChatRunState, MessageAttachmentOut, MessageFailureOut, MessageOut
 from maxd.attachments.records import AttachmentRecord
 from maxd.engine_message_copy import engine_message_kind
@@ -172,6 +173,7 @@ def message_responses(
         if pending_skills is not None and conversation.origin == "chat"
         else {}
     )
+    by_id = {message.id: message for message in messages}
     return [
         MessageOut(
             id=message.id,
@@ -189,6 +191,7 @@ def message_responses(
             items_schema=message.items_schema if items else None,
             items=items,
             skill_proposal=_skill_card(message, references),
+            reply_to=reply_out(message, by_id),
             attachments=[
                 MessageAttachmentOut(
                     id=record.id,

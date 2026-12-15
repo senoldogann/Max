@@ -1,9 +1,12 @@
 import Foundation
 
-func queuingOwnerMessage(id: UUID, text: String, at date: Date, in transcript: ChatTranscript) -> ChatTranscript {
+func queuingOwnerMessage(
+    id: UUID, text: String, at date: Date, in transcript: ChatTranscript, quote: ChatReplyQuote? = nil
+) -> ChatTranscript {
     var next = transcript
     var message = ChatMessage(id: id, role: .owner, text: text, date: date, failure: nil)
     message.runState = .queued
+    message.replyQuote = quote
     next.messages.append(message)
     return next
 }
