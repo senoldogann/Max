@@ -27,10 +27,7 @@ CASES: tuple[ToolCase, ...] = (
         ),
         forbid=("desktop_act",),
         approval_mode="ask_risky",
-        xfail=(
-            "Max has no file or app-open tool yet: file_write comes with task 322 and "
-            "app_open with task 323"
-        ),
+        xfail=("Max has no app-open tool yet: app_open comes with task 323"),
     ),
     ToolCase(
         id="schedule-in-the-owners-zone",
