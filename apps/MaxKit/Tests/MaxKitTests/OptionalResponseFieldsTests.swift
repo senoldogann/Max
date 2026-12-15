@@ -135,6 +135,27 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 let row = try JSONDecoder().decode(Schedule.self, from: Data(json.utf8))
                 return row.id == "schedule-1" && row.kind == .cron && row.enabled
             }
+        case "GET /v1/conversations/{conversation_id}/messages response 200[].items[]<cards>.cards[].original_price":
+            // A card decodes as CardOut, which has no original_price
+            // property (task 641): the app never reads it, so an engine
+            // that predates it cannot break the card.
+            return {
+                let json =
+                    #"{"title":"Sony XM5","subtitle":"Sony","price":"$299","#
+                    + #""url":"https://shop.example/1"}"#
+                let row = try JSONDecoder().decode(CardOut.self, from: Data(json.utf8))
+                return row == CardOut(
+                    title: "Sony XM5", subtitle: "Sony", price: "$299", url: "https://shop.example/1"
+                )
+            }
+        case "GET /v1/version response 200.reply_to":
+            // VersionOut has no reply_to property (task 641): the app sends
+            // no reply target yet, so an engine without the flag decodes as before.
+            return {
+                let json = #"{"api_version":3,"engine_version":"0.1.0","chat_queue":true}"#
+                let row = try JSONDecoder().decode(VersionOut.self, from: Data(json.utf8))
+                return row.apiVersion == 3 && row.engineVersion == "0.1.0" && row.chatQueue == true
+            }
         default:
             return nil
         }

@@ -19,8 +19,8 @@ from fastapi.testclient import TestClient
 from maxd.api import create_app
 from maxd.api.chat_history import chat_history
 from maxd.reply_to import ReplyTarget
-from maxd.schedules.hooks import hook_run_text
 from maxd.rich_items import ITEMS_SCHEMA, Card, cards_item, encode_items
+from maxd.schedules.hooks import hook_run_text
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore
 from maxd.store.chat_queue import (
