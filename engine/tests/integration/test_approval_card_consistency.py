@@ -17,6 +17,7 @@ from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.types import Approval, ApprovalOpenRefusal, ApprovalRequest
 from maxd.store.approvals import ApprovalStore
 from maxd.store.gate_state import GateState
+from maxd.store.site_rules import SiteRule
 from support.policy_fixture import PolicyFixture
 from support.waits import HANG_GUARD_SECONDS
 
@@ -44,7 +45,9 @@ def test_block_between_policy_read_and_card_opening_leaves_no_card(
         read = approval_gate.read_gate_state
         flipped = False
 
-        def read_then_block(database_path: Path, run_id: str) -> GateState:
+        def read_then_block(
+            database_path: Path, run_id: str, rule: SiteRule | None = None
+        ) -> GateState:
             # The gate's snapshot still says Ask; the owner's Block and the
             # card expiry that follows it land before the card is opened,
             # exactly as the policy route applies them. The gate reads
@@ -52,7 +55,7 @@ def test_block_between_policy_read_and_card_opening_leaves_no_card(
             # (task 397), so the flip hangs off that read, not
             # ``PolicyStore.read``, which the gate no longer calls.
             nonlocal flipped
-            state = read(database_path, run_id)
+            state = read(database_path, run_id, rule)
             if not flipped:
                 flipped = True
                 fixture.set_policy("send", "block")
