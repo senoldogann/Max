@@ -164,6 +164,29 @@ final class ChatPictureLogicTests: XCTestCase {
         XCTAssertEqual(chatPictures(from: stored).map(\.id), ["a1"])
     }
 
+    /// Found at the merge of task 574 into main's task 623: a stored
+    /// image was both a picture and an attachment, so its bubble drew
+    /// it twice. It is drawn once, as its picture; the video beside it
+    /// stays an attachment.
+    func testAStoredImageIsDrawnOnceAsItsPicture() throws {
+        let stored = try JSONDecoder().decode(
+            MessageOut.self,
+            from: Data("""
+                {"id":"4e1e9d99f1fe4f4bb4885f195cbccf36","conversation_id":"c1",
+                 "role":"user","text":"","created_at":"2026-12-15T00:01:00Z",
+                 "failure":null,
+                 "attachments":[
+                   {"id":"a1","kind":"image","name":"photo.png",
+                    "byte_size":10,"width":8,"height":8},
+                   {"id":"v1","kind":"video","name":"clip.mov",
+                    "byte_size":10,"width":null,"height":null}]}
+                """.utf8)
+        )
+        let message = try chatMessage(from: stored)
+        XCTAssertEqual(message.pictures.map(\.id), ["a1"])
+        XCTAssertEqual(attachmentsBesidePictures(message).map(\.id), ["v1"])
+    }
+
     /// Found in the review of PR #561: every drawn picture shared one
     /// temporary path, and `.` or `..` broke the share.
     func testTheShareFileHasASafeNameInAFolderOfItsOwn() {

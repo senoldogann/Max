@@ -9,9 +9,10 @@ import SwiftUI
 /// Simulator shares the Mac's loopback and filesystem, so without a pairing
 /// a Simulator build reads the same local device token file the Mac app
 /// reads and connects to maxd on loopback; the lead passes the data
-/// directory with `SIMCTL_CHILD_MAX_DATA_DIR`, and the UI tests a test
-/// maxd's port with `MAX_PORT` (`LocalEngine`). That code is compiled only
-/// for the Simulator, so a device build has no path to the token file.
+/// directory with `SIMCTL_CHILD_MAX_DATA_DIR` and the UI tests a test
+/// maxd's port with `MAX_PORT` (`LocalEngine`). Both are read only with
+/// `MAX_TEST_MODE=1` (`TestEnvironment`). That code is compiled only for the
+/// Simulator, so a device build has no path to the token file.
 enum IOSConnection {
     /// The client and the device token it holds, kept so a reconnect can
     /// tell a fresh token from the one maxd just rejected.
@@ -124,15 +125,11 @@ enum IOSConnection {
         String(localized: "This iPhone couldn’t remove its old pairing. Unlock your iPhone, then try again.")
     }
 
-    /// The sentence for an engine on another API version, naming the side
-    /// to update, without version numbers or the engine's own name.
+    /// The sentence for an engine on another API version: MaxKit's one
+    /// sentence per side, the same words the notice and every other
+    /// screen show for this state.
     static func updateReason(side: UpdateSide) -> String {
-        switch side {
-        case .mac:
-            return String(localized: "Update Max on your Mac to keep working with this app.")
-        case .app:
-            return String(localized: "Update this app to keep working with Max on your Mac.")
-        }
+        updateNeededMessage(side: side)
     }
 
     /// Why there is no connection, or nil when connected.

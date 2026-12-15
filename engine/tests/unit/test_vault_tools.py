@@ -14,7 +14,7 @@ from typing import cast
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.vault import FILL_REFUSALS, VaultTools
@@ -269,7 +269,7 @@ class _RefusingGate:
 
 
 def _run(run_id: str = "run-vault") -> RunContext:
-    return RunContext(run_id, "full_auto", None, "fixture-chat")
+    return RunContext(run_id, "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 def test_vault_list_shows_only_this_hosts_metadata(tmp_path: Path) -> None:
@@ -285,6 +285,24 @@ def test_vault_list_shows_only_this_hosts_metadata(tmp_path: Path) -> None:
         assert rows[0]["host"] == _HOST
         assert rows[0]["username_hint"] == "ada"
         assert "s3cret" not in result.text
+
+    asyncio.run(run())
+
+
+def test_vault_list_folds_the_page_host_like_a_browser(tmp_path: Path) -> None:
+    """review-553 finding 1: the list compared the page's IDNA 2003 host
+    with the entry's host, so a browser-folded spelling of the same site
+    listed no saved login."""
+
+    async def run() -> None:
+        store, runs, session, entry, run_id = await _setup(
+            tmp_path, url=f"https://{_HOST}\u3164/login"
+        )
+        tools = _tools(store, runs, _FakeService(session, _password_view()))
+        result = await tools.list_entries(_run(run_id), {})
+        assert not result.is_error
+        rows = json.loads(result.text)
+        assert [row["ref"] for row in rows] == [entry.id]
 
     asyncio.run(run())
 

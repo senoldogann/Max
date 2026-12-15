@@ -7,7 +7,8 @@ before the result is returned. Conversation taint (tasks 319 and 358, PR
 text, so the mark is a guarantee and not a matter of stream timing. If the
 hook raises, the tool withholds the result instead of returning it unmarked.
 
-Main has no taint mark yet, so the daemon wires :func:`ignore_untrusted_content`.
+The daemon wires :func:`maxd.agent.tools.taint.untrusted_mark`; a test or a
+registry without a stored run passes :func:`ignore_untrusted_content`.
 """
 
 from typing import Protocol
@@ -22,5 +23,5 @@ class UntrustedContentHook(Protocol):
 
 
 async def ignore_untrusted_content(run: RunContext, tool: str) -> None:
-    """The hook until the taint work lands: it marks nothing."""
+    """A hook that marks nothing, for a registry no stored run uses."""
     del run, tool

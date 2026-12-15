@@ -22,3 +22,4 @@ The contract is the set of these files; this index only links them:
 - [Memory](architecture/memory.md)
 - [Hands](architecture/hands.md): shell, files and app launch behind the gate (planned).
 - [Apps](architecture/apps.md): Mac packaging and permissions, the iOS and Mac apps.
+- [Device connectors](architecture/device-connectors.md): Calendar, Contacts, Reminders, Health, Home, Bluetooth and Apple Music on the owner's devices (planned).
