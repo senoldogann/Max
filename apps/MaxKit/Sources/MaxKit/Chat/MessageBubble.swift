@@ -238,7 +238,9 @@ public struct MessageBubble: View {
         // lets a UI test count the parts without reading words.
         .accessibilityElement(children: hasItems && isLast ? .contain : .ignore)
         .accessibilityLabel(index == 0 ? spokenText : "")
-        .accessibilityIdentifier(message.role.isOwner ? "" : "chat-message-part")
+        .accessibilityIdentifier(
+            message.role.isOwner ? "chat-owner-message-\(message.id.uuidString)" : "chat-message-part"
+        )
         .id(ChatReplyPartID(messageID: message.id, index: index))
     }
 
