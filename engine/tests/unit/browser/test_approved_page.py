@@ -148,7 +148,7 @@ def test_redirect_after_gate(tmp_path: Path, tool: str, redirect: str, reason: s
             )
         assert result.is_error and reason in result.text
         assert "Private" not in result.text
-        assert browser.view(_ID).issued_ref("e2") is None
+        assert browser.view(_ID, str).issued_ref("e2") is None
 
     asyncio.run(run())
 
@@ -288,7 +288,7 @@ def test_same_name_downloads_each_enforce_cap(tmp_path: Path) -> None:
         page.fire("download", _Download(source))
         await session.files.finish(_ID, 1)
         assert (session.files.downloads_dir(_ID) / "file.txt").read_bytes() == b"small"
-        assert "Max saved it" in session.notices(_ID)[0]
+        assert "Max saved it" in str(session.notices(_ID)[0])
 
     asyncio.run(run())
 

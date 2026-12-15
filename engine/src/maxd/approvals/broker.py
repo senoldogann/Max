@@ -215,6 +215,14 @@ class ApprovalBroker:
             except asyncio.CancelledError:
                 continue
 
+    def waiting(self, run_id: str) -> bool:
+        """Whether ``run_id`` is waiting on an approval decision right now.
+
+        The silence watch reads this: an approval wait is the owner
+        thinking, not the run stalling, so it never counts as silence.
+        """
+        return any(pending.run_id == run_id for pending in self._pending.values())
+
     def take_cancelled_answer(self, run_id: str) -> ApprovalAnswer | None:
         """The answer a cancelled wait on ``run_id`` left, once."""
         return self._cancelled_answers.pop(run_id, None)
@@ -226,6 +234,7 @@ class ApprovalBroker:
         device_id: int,
         proof: DeviceProof | None,
         request_id: str | None = None,
+        always_allow_site: bool = False,
     ) -> Approval | None:
         pending = self._pending.get(approval_id)
         if pending is None or pending.waiter.done():
@@ -234,7 +243,7 @@ class ApprovalBroker:
             self.store.expire(approval_id)
             pending.waiter.set_result("expired")
             return None
-        decision = self.store.decide(approval_id, allow, device_id, proof)
+        decision = self.store.decide(approval_id, allow, device_id, proof, always_allow_site)
         if decision is not None:
             # Record the deciding request only now that a decision
             # exists, keyed by the approval it decided: a decide that

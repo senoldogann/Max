@@ -306,7 +306,7 @@ struct DictationInstallButton: View {
 func setupCanReadGrants(_ stage: EngineInstallStage) -> Bool {
     switch stage {
     case .ready, .development, .restored: return true
-    case .idle, .preparing, .starting, .awaitingApproval, .failed: return false
+    case .idle, .preparing, .starting, .awaitingApproval, .failed, .recoveryBlocked: return false
     }
 }
 
@@ -315,7 +315,7 @@ func setupCanReadGrants(_ stage: EngineInstallStage) -> Bool {
 func setupIsWaitingForEngine(_ stage: EngineInstallStage) -> Bool {
     switch stage {
     case .idle, .preparing, .starting, .awaitingApproval: return true
-    case .ready, .development, .restored, .failed: return false
+    case .ready, .development, .restored, .failed, .recoveryBlocked: return false
     }
 }
 

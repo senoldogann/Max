@@ -20,7 +20,7 @@ final class MaxIOSUITests: XCTestCase {
     @MainActor
     func testChatSendAndScriptedReply() throws {
         let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
-        E2EHarness.sendMessageAndAwaitReply(in: app)
+        try E2EHarness.sendMessageAndAwaitReply(in: app)
     }
 
     /// No run is using the browser or the Mac in the scripted reply, so
@@ -30,7 +30,7 @@ final class MaxIOSUITests: XCTestCase {
     @MainActor
     func testWatchButtonAndMiniPlayerHideWithoutALiveRun() throws {
         let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
-        E2EHarness.sendMessageAndAwaitReply(in: app)
+        try E2EHarness.sendMessageAndAwaitReply(in: app)
         XCTAssertFalse(
             app.buttons["chrome-watch-live"].exists,
             "watch button showed without a live run"
@@ -60,6 +60,29 @@ final class MaxIOSUITests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testProfileIdentityCardsStayCompactAndOpenMemory() throws {
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        openProfileSegment("soulAndMemory", in: app)
+        E2EHarness.assertCompactMemoryCards(in: app)
+    }
+
+    /// The profile reserves no large blank picture before the owner asks for
+    /// a stream. Only the two explicit start actions are present (task 594).
+    @MainActor
+    func testIdleLiveCardsAreCompactAndNeverStartCapture() throws {
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        openProfileSegment("liveView", in: app)
+        for surface in ["browser", "desktop"] {
+            let card = E2EHarness.element("profile-live-\(surface)-card", in: app)
+            let start = app.buttons["profile-live-\(surface)-start"].firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 10))
+            XCTAssertLessThanOrEqual(card.frame.height, 100)
+            XCTAssertTrue(start.exists)
+        }
+        XCTAssertFalse(app.buttons["profile-live-desktop-stop"].exists)
+    }
+
     /// The profile's Schedules segment keeps one way to add a schedule: the
     /// plus at the trailing end of its top line, a labelled button (task 596;
     /// the review of PR 534 found the moved control had no test). Identifiers
@@ -67,6 +90,16 @@ final class MaxIOSUITests: XCTestCase {
     @MainActor
     func testSchedulesSegmentHasItsCreateControl() throws {
         let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        openProfileSegment("schedules", in: app)
+        let create = app.buttons["schedules-create"].firstMatch
+        XCTAssertTrue(
+            create.waitForExistence(timeout: 20),
+            "no schedules-create button. Accessibility tree:\n\(app.debugDescription)"
+        )
+        XCTAssertFalse(create.label.isEmpty, "the create control has no VoiceOver label")
+    }
+    @MainActor
+    private func openProfileSegment(_ identifier: String, in app: XCUIApplication) {
         let opener = app.buttons[E2EHarness.ID.openProfile].firstMatch
         E2EHarness.requireConnected(
             opener, what: "the profile opener (\(E2EHarness.ID.openProfile))", in: app
@@ -77,14 +110,8 @@ final class MaxIOSUITests: XCTestCase {
         if profileItem.waitForExistence(timeout: 3) {
             E2EHarness.activate(profileItem)
         }
-        let segment = app.buttons["profile-segment-schedules"].firstMatch
-        XCTAssertTrue(segment.waitForExistence(timeout: 10), "no Schedules segment")
+        let segment = app.buttons["profile-segment-\(identifier)"].firstMatch
+        XCTAssertTrue(segment.waitForExistence(timeout: 10), "no \(identifier) segment")
         E2EHarness.activate(segment)
-        let create = app.buttons["schedules-create"].firstMatch
-        XCTAssertTrue(
-            create.waitForExistence(timeout: 20),
-            "no schedules-create button. Accessibility tree:\n\(app.debugDescription)"
-        )
-        XCTAssertFalse(create.label.isEmpty, "the create control has no VoiceOver label")
     }
 }

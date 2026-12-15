@@ -12,6 +12,12 @@ the seam main added before taint landed, and still ask in every mode
 (:func:`asks_until_taint`): main made every Messages call ask while taint
 was unknown, and narrowing that to a tainted-chat rule is a policy change
 for the lead, not part of landing the mark. A Block still refuses them.
+
+The Mail tools (task 612) work the same way: ``mail_search`` and ``mail_read``
+bring other people's mail in and report through :func:`note_untrusted_read`;
+``mail_draft`` only saves a draft. All three ask in every mode until taint
+narrows them, so a page read earlier in the chat cannot have Max search,
+read or draft mail with no card (review-522-r1).
 """
 
 from typing import TYPE_CHECKING, Literal
@@ -38,6 +44,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "browser_look": "untrusted",
     "browser_find": "untrusted",
     "browser_act": "untrusted",
+    # It fills and submits a sign-up form on the page (task 418): the page's
+    # own text comes back like any browser act.
+    "browser_create_login": "untrusted",
     "browser_check": "untrusted",
     "browser_upload": "untrusted",
     "browser_screenshot": "untrusted",
@@ -73,6 +82,10 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "desktop_act": "untrusted",
     # Element names from the app's own view, like a look (task 354).
     "desktop_search": "untrusted",
+    # The owner's own Safari is a page like any other (task 634).
+    "safari_open": "untrusted",
+    "safari_read": "untrusted",
+    "safari_act": "untrusted",
     # Running apps' names (task 518): whoever made an app chose its name,
     # and the result is fenced as untrusted desktop text.
     "desktop_apps": "untrusted",
@@ -80,17 +93,23 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # shared reminder), as their own descriptions say.
     "calendar_events": "untrusted",
     "reminders_list": "untrusted",
-    # Contact names and addresses may come from a shared address book.
-    "contacts_lookup": "untrusted",
     # Other people's messages, and a code someone sent (task 611):
     # both report through note_untrusted_read as well.
     "messages_read": "untrusted",
     "one_time_code": "untrusted",
+    # Other people's mail (task 612): search results and a mail's text.
+    "mail_search": "untrusted",
+    "mail_read": "untrusted",
+    # It only saves a draft for the owner to send; the result is a fixed
+    # confirmation. Like messages_send it asks in every mode.
+    "mail_draft": "trusted",
     # A command's output can carry any file's text or a fetched page.
     # Polling returns the same output; a kill returns its last output.
     "shell_run": "untrusted",
     "shell_poll": "untrusted",
     "shell_kill": "untrusted",
+    # Contact names and addresses may come from a shared address book.
+    "contacts_lookup": "untrusted",
     # The owner's own stored rows and write confirmations. A goal or
     # schedule written while tainted was approved by the owner on a card
     # showing its full text, so reading it back does not taint.
@@ -99,7 +118,8 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "goal_update_progress": "trusted",
     "schedule_list": "trusted",
     "schedule_create": "trusted",
-    # Names the owner's own schedule; a delete always asks on its card.
+    # A confirmation that the owner's own schedule is gone, approved on
+    # its card (task 326): no outside text.
     "schedule_delete": "trusted",
     "memory_write": "trusted",
     "memory_append": "trusted",
@@ -109,6 +129,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # A page from Max's own workspace, like present_items: the result
     # names the page and its beside-files, nothing from outside.
     "present_page": "trusted",
+    # Task 619: returns only names and descriptions of Max's own registered
+    # tools, matched against the owner's need; no outside text reaches it.
+    "find_help": "trusted",
     # The owner's own saved-login metadata, and a fill whose result is a
     # fixed outcome code: no page text and no secret value reaches the
     # model through either.
@@ -120,6 +143,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # The owner's own card outcome (saved, cancelled, expired); the value
     # never reaches the model, and the card itself is the owner's consent.
     "request_secret": "trusted",
+    # The owner finishing a login, CAPTCHA or payment step (task 249); the
+    # result is a fixed sentence, and no page text reaches the model.
+    "request_owner_help": "trusted",
     # A fixed confirmation naming the recipient the run itself gave
     # (task 611); no message text comes back. Sending still asks in
     # every mode (asks_until_taint), because the chat may already
@@ -187,13 +213,15 @@ def asks_when_tainted(tool: str, tainted: bool) -> bool:
 
 #: The tools that bring other people's words into a chat through the
 #: seam main added before taint landed (task 611).
-type TaintSource = Literal["messages_read", "one_time_code"]
+type TaintSource = Literal["messages_read", "one_time_code", "mail_search", "mail_read"]
 
 #: The Messages calls that ask in every mode (task 611, review 528 r1
 #: M1): on main every chat counted as tainted while taint was unknown.
 #: Taint landing keeps the rule as main shipped it; narrowing the reads
 #: to a tainted-chat rule is the lead's call.
-_ASK_UNTIL_TAINT = frozenset({"messages_read", "messages_send", "one_time_code"})
+_ASK_UNTIL_TAINT = frozenset(
+    {"messages_read", "messages_send", "one_time_code", "mail_search", "mail_read", "mail_draft"}
+)
 
 
 def note_untrusted_read(run: "RunContext", source: TaintSource) -> None:
@@ -212,3 +240,10 @@ def note_untrusted_read(run: "RunContext", source: TaintSource) -> None:
 def asks_until_taint(tool: str) -> bool:
     """Whether ``tool`` asks in every mode, tainted chat or not."""
     return tool in _ASK_UNTIL_TAINT
+
+
+#: Engine-posted item types whose card fields hold a stranger's words: the
+#: Mail sweep's reply notice (task 612). Its message text is fixed words;
+#: only the card shows the reply's sender and subject, and a card never
+#: reaches the model.
+UNTRUSTED_ITEM_TYPES: frozenset[str] = frozenset({"mail_reply"})

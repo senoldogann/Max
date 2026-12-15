@@ -7,16 +7,20 @@ fake session stands in for it, recording only the secret's length.
 
 import asyncio
 import json
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import cast
+
+import pytest
 
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.vault import FILL_REFUSALS, VaultTools
 from maxd.browser.driver import FILL_SECRET_CODES, ElementRef, FillSecretResult
-from maxd.browser.service import BrowserService
+from maxd.browser.service import BrowserErasing, BrowserService
+from maxd.erase_generation import ERASE_GENERATION
 from maxd.store import initialize_database
 from maxd.store.conversations import ConversationStore
 from maxd.store.runs import RunStore
@@ -84,7 +88,7 @@ class _FakeService:
             self._locks[run_id] = lock
         return lock
 
-    def view(self, run_id: str) -> _FakeView:
+    def view(self, run_id: str, redact: object) -> _FakeView:
         return self._view
 
     async def session(self) -> _FakeSession | None:
@@ -166,14 +170,92 @@ class _RecordingGate:
 class _LiveGate:
     """A gate that allows and carries a live check the run can end."""
 
+    def __init__(self) -> None:
+        self.allowed = True
+
     def live(self) -> bool:
-        return True
+        return self.allowed
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         return GateDecision(True, live=self.live)
 
     def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
         return False
+
+
+class _EraseAdvancingGate:
+    """A gate whose Ask wait an erase lands inside: it advances the
+    erase generation, then approves."""
+
+    async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
+        _ = ERASE_GENERATION.advance()
+        return GateDecision(True, live=lambda: True)
+
+    def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
+        return False
+
+
+class _EraseAdvancingSession(_FakeSession):
+    """A session whose URL read an erase lands inside."""
+
+    async def current_url(self, run_id: str) -> str:
+        _ = ERASE_GENERATION.advance()
+        return await super().current_url(run_id)
+
+
+class _EraseAfterGetStore(VaultStore):
+    """A store whose read succeeds, then an erase completes before the
+    fill lands: the generation advances after ``get`` returns."""
+
+    async def get(self, entry_id: str, read_at: int | None = None) -> tuple[VaultEntry, str]:
+        result = await super().get(entry_id, read_at=read_at)
+        _ = ERASE_GENERATION.advance()
+        return result
+
+
+class _EraseDuringFillSession(_FakeSession):
+    """A session an erase lands inside, before the secret is sent: it
+    consults the live check the way the browser service does, and a
+    refused check means nothing was filled."""
+
+    async def fill_secret(
+        self,
+        run_id: str,
+        ref: str,
+        expected: ElementRef | None,
+        host: str,
+        secret: str,
+        expected_url: str,
+        live: Callable[[], bool],
+    ) -> FillSecretResult:
+        _ = ERASE_GENERATION.advance()
+        if not live():
+            return FillSecretResult(False, "run_ended", None)
+        return await super().fill_secret(run_id, ref, expected, host, secret, expected_url, live)
+
+
+class _ErasingService(_FakeService):
+    """A browser service whose session refuses while an erase runs."""
+
+    async def session(self) -> _FakeSession | None:
+        raise BrowserErasing("Max is erasing its data")
+
+
+class _ErasingFillService(_FakeService):
+    """A browser service that serves the page, then refuses the fill
+    itself while an erase runs."""
+
+    async def fill_secret(
+        self,
+        run_id: str,
+        ref: str,
+        expected: ElementRef | None,
+        host: str,
+        secret: str,
+        expected_url: str,
+        live: Callable[[], bool],
+    ) -> FillSecretResult:
+        raise BrowserErasing("Max is erasing its data")
 
 
 class _RefusingGate:
@@ -351,9 +433,11 @@ def test_fill_secret_goes_through_the_gate_before_the_browser(tmp_path: Path) ->
 
 
 def test_fill_secret_passes_the_gate_live_check_to_the_browser(tmp_path: Path) -> None:
-    """The fill passes the gate's live check through to the browser
-    service, so the service can re-check it under the session lock
-    next to the owner-control check (second review, finding 5)."""
+    """The fill passes a live check to the browser service that
+    delegates to the gate's, so the service can re-check it under the
+    session lock next to the owner-control check (second review,
+    finding 5); task 637's recheck wraps it with the erase
+    generation, so it is no longer the gate's function itself."""
 
     async def run() -> None:
         store, runs, session, entry, run_id = await _setup(tmp_path, url=f"https://{_HOST}/login")
@@ -364,15 +448,17 @@ def test_fill_secret_passes_the_gate_live_check_to_the_browser(tmp_path: Path) -
         result = await tools.fill_secret(run_context, {"ref": entry.id, "field": "e5"})
         assert not result.is_error, result.text
         assert session.received_live is not None
-        assert session.received_live == gate.live
         assert session.received_live() is True
+        gate.allowed = False
+        assert session.received_live() is False
 
     asyncio.run(run())
 
 
 def test_every_fill_code_has_one_refusal_sentence(tmp_path: Path) -> None:
-    """The driver's fixed codes and the tool's refusal sentences cover each other exactly."""
-    assert set(FILL_REFUSALS) == set(FILL_SECRET_CODES)
+    """Every driver code has a refusal sentence; ``erased`` is the one
+    extra, for the store refusing a read an erase overtook (task 637)."""
+    assert set(FILL_REFUSALS) == set(FILL_SECRET_CODES) | {"erased"}
 
 
 def test_the_registry_redacts_a_filled_secret_from_later_results() -> None:
@@ -387,5 +473,137 @@ def test_the_registry_redacts_a_filled_secret_from_later_results() -> None:
         run_context.activity.add_secret("s3cret-value-123")
         result = await registry.call(run_context, "echo", {})
         assert result.text == "the page says [redacted]"
+
+    asyncio.run(run())
+
+
+def test_fill_approved_across_an_erase_fills_nothing(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Task 637: the gate's Ask wait is unbounded, so an erase could
+    land inside it and the approved fill still read and filled the
+    secret. The generation captured before the gate must refuse the
+    read before the helper is touched; a fresh fill after the erase
+    works again."""
+
+    async def run() -> None:
+        store, runs, session, entry, run_id = await _setup(tmp_path, url=f"https://{_HOST}/login")
+        helper = cast(FakeVaultHelper, store.helper)
+        service = cast(BrowserService, _FakeService(session, _password_view()))
+        tools = VaultTools(store, service, runs, _EraseAdvancingGate())
+        run_context = _run(run_id)
+        with caplog.at_level(logging.WARNING, logger="maxd.vault.store"):
+            result = await tools.fill_secret(run_context, {"ref": entry.id, "field": "e5"})
+        assert result.is_error
+        assert result.text == FILL_REFUSALS["erased"]
+        assert result.text.startswith("error [vault_erased]:")
+        assert "List the saved logins" in result.text
+        assert ("get", entry.keychain_account) not in helper.calls
+        assert session.fills == []
+        records = [r for r in caplog.records if r.getMessage() == "vault_read_after_erase"]
+        assert len(records) == 1
+        assert "s3cret-value-123" not in result.text
+        assert "s3cret-value-123" not in caplog.text
+        assert entry.keychain_account not in caplog.text
+        # A fresh capture after the erase fills normally.
+        fresh = _tools(store, runs, _FakeService(session, _password_view()))
+        filled = await fresh.fill_secret(run_context, {"ref": entry.id, "field": "e5"})
+        assert not filled.is_error, filled.text
+        assert session.fills == [("e5", _HOST, 16)]
+
+    asyncio.run(run())
+
+
+def test_vault_list_across_an_erase_refuses(tmp_path: Path) -> None:
+    """Task 637: an erase landing while vault_list reads refuses with
+    the same fixed sentence instead of returning rows across it."""
+
+    async def run() -> None:
+        store, runs, _session, _entry, run_id = await _setup(tmp_path, url=f"https://{_HOST}/login")
+        session = _EraseAdvancingSession(f"https://{_HOST}/login")
+        tools = _tools(store, runs, _FakeService(session, _password_view()))
+        result = await tools.list_entries(_run(run_id), {})
+        assert result.is_error
+        assert result.text == FILL_REFUSALS["erased"]
+        assert "s3cret" not in result.text
+
+    asyncio.run(run())
+
+
+def test_fill_refuses_when_an_erase_completes_after_the_read(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Task 637 adversarial review, low 1: the store's last generation
+    check runs after the helper read, so an erase completing between
+    that check and the fill landing relied on Stop/live. The fill
+    itself must recheck and refuse, logging exactly one line."""
+
+    async def run() -> None:
+        store, runs, session, entry, run_id = await _setup(tmp_path, url=f"https://{_HOST}/login")
+        erasing_store = _EraseAfterGetStore(store.database_path, store.helper)
+        tools = _tools(erasing_store, runs, _FakeService(session, _password_view()))
+        with caplog.at_level(logging.WARNING, logger="maxd.vault.store"):
+            result = await tools.fill_secret(_run(run_id), {"ref": entry.id, "field": "e5"})
+        assert result.is_error
+        assert result.text == FILL_REFUSALS["erased"]
+        assert session.fills == []
+        records = [r for r in caplog.records if r.getMessage() == "vault_read_after_erase"]
+        assert len(records) == 1
+        assert records[0].__dict__["entry_id"] == entry.id
+        assert "s3cret-value-123" not in result.text
+        assert "s3cret-value-123" not in caplog.text
+
+    asyncio.run(run())
+
+
+def test_fill_refuses_when_an_erase_lands_inside_the_browser_fill(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Task 637 adversarial review, low 1: an erase landing while the
+    browser resolves the field must refuse at the live check just
+    before the secret is sent, with the erased sentence — not the
+    run-ended one the live check otherwise maps to — and one log line."""
+
+    async def run() -> None:
+        store, runs, _session, entry, run_id = await _setup(tmp_path, url=f"https://{_HOST}/login")
+        session = _EraseDuringFillSession(f"https://{_HOST}/login")
+        tools = _tools(store, runs, _FakeService(session, _password_view()))
+        with caplog.at_level(logging.WARNING, logger="maxd.vault.store"):
+            result = await tools.fill_secret(_run(run_id), {"ref": entry.id, "field": "e5"})
+        assert result.is_error
+        assert result.text == FILL_REFUSALS["erased"]
+        assert session.fills == []
+        records = [r for r in caplog.records if r.getMessage() == "vault_read_after_erase"]
+        assert len(records) == 1
+        assert "s3cret-value-123" not in caplog.text
+
+    asyncio.run(run())
+
+
+def test_browser_erasing_maps_to_the_erased_refusal(tmp_path: Path) -> None:
+    """Task 637 adversarial review, low 2: BrowserErasing is a
+    RuntimeError, not a BrowserDriverError, so an in-progress erase
+    escaped vault_list and fill_secret as a generic exception instead
+    of the fixed vault_erased refusal."""
+
+    async def run() -> None:
+        store, runs, session, entry, run_id = await _setup(tmp_path, url=f"https://{_HOST}/login")
+        helper = cast(FakeVaultHelper, store.helper)
+        run_context = _run(run_id)
+        erasing = _tools(store, runs, _ErasingService(session, _password_view()))
+        listed = await erasing.list_entries(run_context, {})
+        assert listed.is_error
+        assert listed.text == FILL_REFUSALS["erased"]
+        filled = await erasing.fill_secret(run_context, {"ref": entry.id, "field": "e5"})
+        assert filled.is_error
+        assert filled.text == FILL_REFUSALS["erased"]
+        # The session refused before the gate and the secret read.
+        assert ("get", entry.keychain_account) not in helper.calls
+        assert session.fills == []
+        erasing_fill = _tools(store, runs, _ErasingFillService(session, _password_view()))
+        refused = await erasing_fill.fill_secret(run_context, {"ref": entry.id, "field": "e5"})
+        assert refused.is_error
+        assert refused.text == FILL_REFUSALS["erased"]
+        assert session.fills == []
 
     asyncio.run(run())

@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import MaxKit
 import UserNotifications
 
 /// The notification center delegate: how a banner shows and what its

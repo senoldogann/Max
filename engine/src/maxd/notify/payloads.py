@@ -70,10 +70,15 @@ SOUL_CHANGED_TITLE_KEY = "Max changed its SOUL.md"
 #: resolve on the phone, like ``FINISHED_BODY_KEY``.
 FAILED_BODY_KEY = "This scheduled run failed."
 DISABLED_BODY_KEY = "It failed 10 times in a row, so Max turned this schedule off."
+#: The body of a chat the progress watchdog stopped (task 339 review). The
+#: run's own reason names the tool it repeated, which stays out of pushes,
+#: so the phone words the stop from its catalog instead.
+NO_PROGRESS_BODY_KEY = "Stopped: Max kept repeating the same step without getting further."
 
 #: The custom key every payload carries, so a client decodes without guessing.
 KIND_APPROVAL = "approval"
 KIND_SECRET_REQUEST = "secret_request"
+KIND_OWNER_HELP = "owner_help"
 KIND_RUN_FINISHED = "run_finished"
 KIND_RUN_BLOCKED = "run_blocked"
 KIND_SOUL_CHANGED = "soul_changed"
@@ -213,6 +218,29 @@ def secret_payload(request_id: str, site: str, conversation_id: str | None = Non
     return payload
 
 
+#: The help push's body key, already in both apps' catalogs; the
+#: per-kind wording is the client slice's copy (task 249).
+HELP_BODY_KEY = "Waiting for you"
+
+
+def help_payload(request_id: str, kind: str, run_id: str, conversation_id: str) -> JsonObject:
+    """A time-sensitive push that the run waits in the live view.
+
+    Reuses the ``APPROVAL_OPEN`` category (no lock-screen action; a tap
+    opens Max, and the client opens the live view for this kind). The
+    typed kind and ids ride along; no page text ever does.
+    """
+    alert: JsonObject = {"title-loc-key": APPROVAL_TITLE_KEY, "body-loc-key": HELP_BODY_KEY}
+    return {
+        "aps": _aps(alert, APPROVAL_OPEN_CATEGORY, conversation_id, level="time-sensitive"),
+        "kind": KIND_OWNER_HELP,
+        "request_id": request_id,
+        "help_kind": kind,
+        "run_id": run_id,
+        "conversation_id": conversation_id,
+    }
+
+
 def finished_payload(
     run_id: str, conversation_id: str, title: str | None, summary: str | None
 ) -> JsonObject:
@@ -260,13 +288,19 @@ def chat_finished_payload(run_id: str, conversation_id: str, summary: str | None
     }
 
 
-def chat_failed_payload(run_id: str, conversation_id: str, message: str) -> JsonObject:
+def chat_failed_payload(
+    run_id: str, conversation_id: str, message: str, body_key: str | None = None
+) -> JsonObject:
     """A chat reply failed while no device read it; the body says so.
 
     The body is the run's own diagnostic, as a blocked push carries the
     provider's message, and the category hides it like a finished reply.
+    A ``body_key`` replaces it with a fixed body the phone resolves, for a
+    failure whose diagnostic is not for the owner's screen.
     """
     alert: JsonObject = {"body": _body(message)}
+    if body_key is not None:
+        alert = {"body-loc-key": body_key}
     return {
         "aps": _aps(alert, FINISHED_CATEGORY, conversation_id),
         "kind": KIND_RUN_FINISHED,

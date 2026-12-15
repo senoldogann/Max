@@ -62,7 +62,7 @@ class _Service:
             self._locks[run_id] = lock
         return lock
 
-    def view(self, run_id: str) -> BrowserView:
+    def view(self, run_id: str, redact: object) -> BrowserView:
         return cast(BrowserView, self.fake_view)
 
     async def session(self) -> None:

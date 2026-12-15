@@ -1,5 +1,6 @@
 """Console entry point: run maxd on 127.0.0.1:8770."""
 
+import argparse
 import asyncio
 import logging
 import os
@@ -14,6 +15,7 @@ from typing import cast
 import httpx
 from fastapi import FastAPI
 
+from maxd.agent.local_time import system_locale
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.browser_actions import ReplayRunner
@@ -35,10 +37,14 @@ from maxd.browser.schedule_replay import ScheduleRecordings
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.data_dir_lock import DataDirLock
 from maxd.desktop.mac import MacDriver
+from maxd.desktop.pointer import PointerOverlay
 from maxd.desktop.service import DesktopService
 from maxd.diagnostics.current import set_sink, utc_now
+from maxd.diagnostics.download_files import remove_abandoned_bundles
 from maxd.diagnostics.sink import DiagnosticsSink
+from maxd.health_report import print_health_report
 from maxd.json_logging import configure_logging
+from maxd.live.help import HelpBroker
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
 from maxd.notify.service import build_notifier
@@ -51,12 +57,14 @@ from maxd.run_watchers import RunWatchers
 from maxd.secret_requests.broker import SecretBroker
 from maxd.secret_requests.vault_seam import UnavailableSecretVault
 from maxd.settings import Settings
+from maxd.skill_import_preview import PREVIEW_SKILL_IMPORT_FLAG, print_skill_preview
 from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.local_token import computer_name, ensure_local_token
-from maxd.store.migrations import MIGRATIONS
+from maxd.store.migrations import known_count
 from maxd.store.policy import PolicyStore
+from maxd.store.runs import RunStore
 from maxd.store.secret_requests import SecretRequestStore
 from maxd.tool_wiring import shell_tools_on_this_mac as _shell_tools
 from maxd.tool_wiring import tool_registry as tool_registry
@@ -137,7 +145,11 @@ async def _run_opencode_go(settings: Settings, config: OpenCodeGoConfig) -> None
 async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
     claude = _claude_executable()
     browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
-    desktop = DesktopService(MacDriver(settings.data_dir), monotonic)
+    # Max's own pointer while it acts (task 607): maxd starts the
+    # helper as its child, so MaxAgent launches nothing new. Off a Mac
+    # there is no desktop to draw on and steps simply show nothing.
+    pointer = PointerOverlay(enabled=sys.platform == "darwin", locale=system_locale)
+    desktop = DesktopService(MacDriver(settings.data_dir), monotonic, pointer)
     broker = ApprovalBroker(ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS)
     # The vault seam is unavailable until tasks 309/310 wire the signed
     # helper; the card, the wait and the signed save ship now (task 576).
@@ -146,6 +158,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
         APPROVAL_TIMEOUT_SECONDS,
         UnavailableSecretVault(),
     )
+    help_broker = HelpBroker(browser.owner_control, RunStore(settings.database_path).append_event)
     tokens = RunTokens()
     policy = PolicyStore(settings.database_path)
     gate = ApprovalGate(broker, tokens, policy)
@@ -169,6 +182,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             replay_trail=trail,
             secret_broker=secret_broker,
             shell_tools=shell_tools,
+            help_broker=help_broker,
         )
         scheduled_actions = ScheduledActions(
             ReplayRunner(browser, registry),
@@ -215,6 +229,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             broker,
             cast(RunWatchers, app.state.run_watchers),
             secret_broker,
+            help_broker,
         )
         if notifier is not None:
             memory_tools.on_soul_change(notifier.soul_changed)
@@ -273,10 +288,28 @@ def main(argv: Sequence[str] | None = None) -> None:
     store to and exits without reading settings or touching the data directory. The
     Mac installer runs it on a staged engine so it never installs one older than the
     database.
+
+    ``maxd --health-report`` prints aggregate run counts from the existing store.
     """
     arguments = sys.argv[1:] if argv is None else list(argv)
     if arguments == [SCHEMA_VERSION_FLAG]:
-        print(len(MIGRATIONS))
+        print(known_count())
+        return
+    if arguments[:1] == ["--health-report"]:
+        argparse.ArgumentParser(prog="maxd --health-report").parse_args(arguments[1:])
+        status = print_health_report(Settings.from_env(os.environ).database_path)
+        if status:
+            raise SystemExit(status)
+        return
+    if arguments[:1] == ["--health-report"]:
+        argparse.ArgumentParser(prog="maxd --health-report").parse_args(arguments[1:])
+        status = print_health_report(Settings.from_env(os.environ).database_path)
+        if status:
+            raise SystemExit(status)
+        return
+    if arguments[:1] == [PREVIEW_SKILL_IMPORT_FLAG]:
+        if (code := print_skill_preview(arguments[1:])) != 0:
+            raise SystemExit(code)
         return
     settings = Settings.load(os.environ)
     configure_logging(logging.INFO, settings.log_dir)
@@ -296,6 +329,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     if not data_dir_lock.acquire():
         logger.error("data_dir_in_use", extra={"data_dir": str(settings.data_dir)})
         raise SystemExit(1)
+    # With the data-directory lock held, no earlier engine owns these files.
+    try:
+        remove_abandoned_bundles(settings.data_dir)
+    except OSError as error:
+        logger.warning("diagnostic_download_sweep_failed", extra={"errno": error.errno})
     _start(settings)
 
 
@@ -312,6 +350,7 @@ def _start(settings: Settings) -> None:
             extra={
                 "stored_version": error.stored_version,
                 "known_version": error.known_version,
+                "unknown_migrations": list(error.unknown_ids),
                 "database_path": str(settings.database_path),
             },
         )

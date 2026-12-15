@@ -15,7 +15,7 @@ public func approvalTitleText(
     // A category this build does not know cannot be described, so no
     // title key may word it as a specific action.
     if category.isUnknown {
-        return titleText("Approval needed", locale: locale)
+        return titleText("Approval needed", table: "Shared", locale: locale)
     }
     switch key ?? .generic {
     case .browserOpenSite, .browserReadSite, .browserUseControl, .browserSubmitForm:
@@ -29,8 +29,8 @@ public func approvalTitleText(
     }
 }
 
-private func titleText(_ value: String.LocalizationValue, locale: Locale) -> String {
-    String(localized: LocalizedStringResource(value, locale: locale, bundle: .module))
+private func titleText(_ value: String.LocalizationValue, table: String = "Approvals", locale: Locale) -> String {
+    String(localized: LocalizedStringResource(value, table: table, locale: locale, bundle: .module))
 }
 
 private func browserTitleText(
@@ -156,6 +156,6 @@ private func genericTitleText(category: ApprovalCategory, locale: Locale) -> Str
     case .runCommands:
         return titleText("Allow Max to run a command?", locale: locale)
     case .unknown:
-        return titleText("Approval needed", locale: locale)
+        return titleText("Approval needed", table: "Shared", locale: locale)
     }
 }

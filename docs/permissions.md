@@ -1,13 +1,13 @@
 # Permissions: engine policy
 
 **Status: engine policy and device proof built.** The engine stores the policy
-(a revision and the eight category choices), serves the read/tighten API below, and
-enforces the stored policy in the approval gate: explicit Ask and Block apply in every
+(a revision, the eight category choices and the per-site Web rules), serves the
+read/tighten API below, and enforces the stored policy in the approval gate: explicit Ask and Block apply in every
 mode, Block beats Ask beats Allow across the applicable categories, an unreadable policy
 fails closed for categorized tools, a mid-run change to Block expires pending cards in
 that category, Memory Block/Ask reaches the background memory passes, and `desktop_act`
 against Max or MaxAgent is hard-denied. The device API is API 3 (see
-[Architecture](architecture/engine-api.md), Versions).
+[Architecture](architecture/engine-api/versions.md), Versions).
 Loosening needs a biometric device proof ([Device proof](device-proof.md)): a `PATCH` that
 would loosen any mode without a valid proof answers 403 `needs_device_proof` and writes
 nothing, while tightening needs no proof.
@@ -15,8 +15,8 @@ nothing, while tightening needs no proof.
 ## What the owner controls
 
 Existing chats and schedules keep their stored approval mode. New chats still default to
-Full Auto and new schedules to Ask Risky. V1 does not add goal modes, exact-origin site
-rules, form-submit rules, “Always allow this site,” or a policy audit log.
+Full Auto and new schedules to Ask Risky. V1 does not add goal modes, form-submit rules,
+or a policy audit log. “Always allow this site” is the one site rule (below).
 
 Mac and iPhone show the same eight enforced rows. These IDs are the wire catalog, not
 labels. Areas without a policy ID (files, messages, connectors) are not shown until they
@@ -26,7 +26,7 @@ under the rows says what Default means in each chat mode.
 | ID | English / Turkish | Covered operations |
 | --- | --- | --- |
 | `web_browsing` | Web browsing / Web’de gezinme | All agent browser tools, including reading and navigation, `web_fetch`, which reads a page over plain HTTP, and `web_search`, Max's own web search (task 351); the provider's own search is never offered. The owner opening a browser is not an agent action. |
-| `desktop_control` | Mac control / Mac’i kontrol etme | All `desktop_look`, `desktop_search` and `desktop_act` variants, and the Messages tools (`messages_read`, `messages_send`, `one_time_code`; task 611). The owner's native live view is separate. |
+| `desktop_control` | Mac control / Mac’i kontrol etme | All `desktop_look`, `desktop_search` and `desktop_act` variants, and the Messages tools (`messages_read`, `messages_send`, `one_time_code`; task 611), and the Apple Mail tools (`mail_search`, `mail_read`, `mail_draft`; task 612), which control the Mail app. Until conversation taint (task 319) lands, every Mail call asks in every mode, Full Auto included, and so does a `desktop_look`, `desktop_search` or `desktop_act` on the Mail or Messages app; Allow cannot relax it below Ask, and a Block refuses it. A Block also stops the Mail reply sweep. The owner's native live view is separate. |
 | `memory` | Memory / Hafıza | `memory_edit`, `memory_write` and `memory_append`, including SOUL.md writes and the background reflection and review passes. |
 | `payment` | Payments / Ödemeler | A resolved payment commit or payment credential field. Merely viewing a checkout does not pay. |
 | `send` | Sending / Gönderim | A resolved send or publish control or shortcut, or a Confirm, Submit or Sign in a form with a non-search field or in a messaging app or page; giving a page any file but a download going back to the origin it came from — a download given to another origin, or one whose origin is unknown, is a send and always asks, Full Auto included. `messages_send` asks in every mode while the chat is tainted (task 611; every chat until taint lands). Viewing and draft typing are not sending. |
@@ -131,6 +131,28 @@ without dispatch. Show the result as a localized event or Activity row:
 “Blocked by permissions: Mac control” /
 “İzinler tarafından engellendi: Mac kontrolü.” Keep raw tool errors out of that
 user-facing path. Work already dispatched cannot be undone.
+
+“Always allow this site” (task 246) is offered only for Web, never payments or SOUL:
+the card's categories must be `web_browsing` alone, so a payment, send, delete,
+system-settings or SOUL.md step on an allowed site still asks or blocks under its own
+category, and a Web Block still refuses. Choosing it with Allow stores a per-site rule
+in the permission policy (exact scheme and punycoded host; no wildcard, subdomain or
+suffix match, no non-default port, IP literal, `localhost` or local-network name —
+including `.lan`, `.home`, `.corp` and `.onion`, and a public name the page was
+served from a local address for; only allowlisted Web tools are ever offered one,
+never fills, uploads or extension loads). Hosts are UTS #46 non-transitional
+IDNA, so `faß.de` and `fass.de` are different sites. It answers later Web Asks for
+that scheme and host only. Storing or removing a rule bumps the policy revision in the
+same transaction; removing is tightening, no proof needed. Creating a rule is a
+loosening, exactly like loosening a category: it always needs a device proof, the
+signed content binds the exact rule (`pending` to
+`allowed+site_rule:{scheme}://{host}`), a plain-Allow signature never creates one,
+and a keyless device cannot create one at all — there is no bearer path, the local
+device included. Until the apps ship the card option together with the Permissions
+list/remove surface, creation is feature-gated off in the engine
+(`always_allow_site` on `GET /v1/version` names the offer; the card's optional
+`always_allow_site` field carries the exact `scheme://host`), so no rule the owner
+cannot see or remove can be created. An erase deletes the rules with the approvals.
 
 Keep existing desktop batching when the effective result is Allow. When Mac control is
 Ask, separate the steps at protected points so a changed target cannot inherit an old

@@ -55,6 +55,10 @@ class _FakeSession:
     def notices(self, run_id: str) -> tuple[str, ...]:
         return ()
 
+    async def served_from(self, run_id: str) -> str | None:
+        # A public server, as a real page reports one.
+        return "93.184.216.34"
+
     async def approved_snapshot(
         self, run_id: str, approved: ApprovedRead, links: bool = False
     ) -> RawSnapshot:
@@ -96,8 +100,8 @@ class _FakeSession:
 def test_find_before_any_look_makes_its_refs_actable_on_its_run_only() -> None:
     async def run() -> None:
         session = _FakeSession({"run-a": (_SHOP_URL, _SHOP), "run-b": (_BANK_URL, _BANK)})
-        view_a = BrowserView(cast(ChromeSession, session), "run-a")
-        view_b = BrowserView(cast(ChromeSession, session), "run-b")
+        view_a = BrowserView(cast(ChromeSession, session), "run-a", str)
+        view_b = BrowserView(cast(ChromeSession, session), "run-b", str)
         assert view_a.issued_url() == "about:blank"
         found = await view_a.find("Go", ApprovedRead(_SHOP_URL, False))
         assert "[ref=e2]" in found
@@ -123,7 +127,7 @@ def test_find_before_any_look_makes_its_refs_actable_on_its_run_only() -> None:
 def test_a_find_on_another_page_drops_the_refs_of_the_first() -> None:
     async def run() -> None:
         session = _FakeSession({"run-a": (_SHOP_URL, _SHOP)})
-        view = BrowserView(cast(ChromeSession, session), "run-a")
+        view = BrowserView(cast(ChromeSession, session), "run-a", str)
         await view.find("Go", ApprovedRead(_SHOP_URL, False))
         await view.find("main", ApprovedRead(_SHOP_URL, False))
         assert view.issued_ref("e2") is not None
@@ -143,7 +147,7 @@ def test_reading_the_token_does_not_forget_the_view() -> None:
 
     async def run() -> None:
         session = _FakeSession({"run-a": (_SHOP_URL, _SHOP)})
-        view = BrowserView(cast(ChromeSession, session), "run-a")
+        view = BrowserView(cast(ChromeSession, session), "run-a", str)
         await view.find("Go", ApprovedRead(_SHOP_URL, False))
         session.generations["run-a"] = 1
         assert view.token() == view.token()
@@ -168,7 +172,7 @@ class _Service:
     def actions(self, run_id: str) -> asyncio.Lock:
         return self._lock
 
-    def view(self, run_id: str) -> BrowserView:
+    def view(self, run_id: str, redact: object) -> BrowserView:
         return self._view
 
     async def session(self) -> None:
@@ -182,7 +186,7 @@ def test_a_page_change_during_plan_is_reported_as_changed() -> None:
 
     async def run() -> None:
         session = _FakeSession({"run-a": (_SHOP_URL, _SHOP)})
-        view = BrowserView(cast(ChromeSession, session), "run-a")
+        view = BrowserView(cast(ChromeSession, session), "run-a", str)
         await view.find("Go", ApprovedRead(_SHOP_URL, False))
         session.bump_in_plan = True
         tools = BrowserTools(cast(BrowserService, _Service(view)), FullAutoGate())

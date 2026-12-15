@@ -13,8 +13,14 @@ from maxd.store.conversation_taint import (
     ConversationTaintStore,
     RunMissingError,
 )
+from maxd.store.migrations import KeyedMigration
 
-_TAINT_MIGRATION = 35
+_TAINT_ID = "m20261215120000_conversation_taint"
+
+
+def _before_taint(keyed: tuple[KeyedMigration, ...]) -> tuple[KeyedMigration, ...]:
+    """The keyed migrations a store had before the taint column existed."""
+    return tuple(migration for migration in keyed if migration.id < _TAINT_ID)
 
 
 def _tainted(path: Path) -> dict[str, int]:
@@ -57,8 +63,8 @@ def test_existing_rows_backfill_from_their_tool_calls(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "maxd.sqlite3"
-    shipped = migrations.MIGRATIONS
-    monkeypatch.setattr(migrations, "MIGRATIONS", shipped[: _TAINT_MIGRATION - 1])
+    shipped = migrations.KEYED
+    monkeypatch.setattr(migrations, "KEYED", _before_taint(shipped))
     db.initialize_database(path)
     with sqlite3.connect(path) as connection, connection:
         _insert_chat(connection, "browsed", ["memory_read", "browser_open"])
@@ -74,7 +80,7 @@ def test_existing_rows_backfill_from_their_tool_calls(
             "INSERT INTO run_events (run_id, type, data, created_at)"
             " VALUES ('run-broken', 'tool_call', 'not json', 'now')"
         )
-    monkeypatch.setattr(migrations, "MIGRATIONS", shipped)
+    monkeypatch.setattr(migrations, "KEYED", shipped)
     db.initialize_database(path)
     assert _tainted(path) == {
         "browsed": 1,
@@ -100,13 +106,13 @@ def test_backfill_covers_every_tool_trust_source_in_isolation(
     is the one conditional tool expected tainted here.
     """
     path = tmp_path / "maxd.sqlite3"
-    shipped = migrations.MIGRATIONS
-    monkeypatch.setattr(migrations, "MIGRATIONS", shipped[: _TAINT_MIGRATION - 1])
+    shipped = migrations.KEYED
+    monkeypatch.setattr(migrations, "KEYED", _before_taint(shipped))
     db.initialize_database(path)
     with sqlite3.connect(path) as connection, connection:
         for tool in TOOL_TRUST:
             _insert_chat(connection, tool, [tool])
-    monkeypatch.setattr(migrations, "MIGRATIONS", shipped)
+    monkeypatch.setattr(migrations, "KEYED", shipped)
     db.initialize_database(path)
     # Contacts first exists after this migration. It is covered at the
     # actual read boundary by test_contacts_taint_is_stored_before_the_native_reader_runs.
@@ -131,13 +137,13 @@ def test_a_historical_memory_recall_recipient_starts_tainted(
     conditional; only the historical rows are marked sight unseen.
     """
     path = tmp_path / "maxd.sqlite3"
-    shipped = migrations.MIGRATIONS
-    monkeypatch.setattr(migrations, "MIGRATIONS", shipped[: _TAINT_MIGRATION - 1])
+    shipped = migrations.KEYED
+    monkeypatch.setattr(migrations, "KEYED", _before_taint(shipped))
     db.initialize_database(path)
     with sqlite3.connect(path) as connection, connection:
         _insert_chat(connection, "recipient", ["memory_recall"])
         _insert_chat(connection, "quiet", [])
-    monkeypatch.setattr(migrations, "MIGRATIONS", shipped)
+    monkeypatch.setattr(migrations, "KEYED", shipped)
     db.initialize_database(path)
     store = ConversationTaintStore(path)
     assert store.is_tainted("recipient")
@@ -161,9 +167,3 @@ def test_marking_never_clears_and_an_unknown_run_raises(tmp_path: Path) -> None:
     assert store.is_tainted("chat")
     with pytest.raises(ConversationMissingError):
         store.is_tainted("missing")
-
-
-def test_the_first_migrations_tuple_never_grows() -> None:
-    # New migrations go in migrations_hands.py: appending to the first
-    # tuple would renumber shipped migrations (task 319 review).
-    assert len(migrations.FIRST_MIGRATIONS) == 20
