@@ -207,6 +207,24 @@ def test_vault_list_shows_only_this_hosts_metadata(tmp_path: Path) -> None:
     asyncio.run(run())
 
 
+def test_vault_list_folds_the_page_host_like_a_browser(tmp_path: Path) -> None:
+    """review-553 finding 1: the list compared the page's IDNA 2003 host
+    with the entry's host, so a browser-folded spelling of the same site
+    listed no saved login."""
+
+    async def run() -> None:
+        store, runs, session, entry, run_id = await _setup(
+            tmp_path, url=f"https://{_HOST}\u3164/login"
+        )
+        tools = _tools(store, runs, _FakeService(session, _password_view()))
+        result = await tools.list_entries(_run(run_id), {})
+        assert not result.is_error
+        rows = json.loads(result.text)
+        assert [row["ref"] for row in rows] == [entry.id]
+
+    asyncio.run(run())
+
+
 def test_vault_list_with_no_tab_or_no_entries_says_so(tmp_path: Path) -> None:
     async def run() -> None:
         store, runs, session, _, run_id = await _setup(tmp_path, url=f"https://{_HOST}/login")

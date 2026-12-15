@@ -34,6 +34,11 @@ LOCAL_URLS = (
     "http://127.0.0.%31/",
     "http://" + "127.0.0.1".translate({ord(d): 0xFF10 + int(d) for d in "0123456789"}) + "/",
     "http://127。0。0。1/",
+    # A browser folds these to a loopback or metadata address; the site
+    # gate must see the same site (review-553 finding 1).
+    "http://127.0.0.1\u3164/",
+    "http://169.254.169.254\uffa0/",
+    "http://127.0.0.1\U000e0100/",
 )
 PUBLIC_URLS = (
     "https://example.com/",

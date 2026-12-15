@@ -2,7 +2,7 @@ from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.summary import approval_summary, target_details
 
 
-def test_summary_uses_punycode_and_quotes_only_resolved_labels() -> None:
+def test_summary_keeps_a_public_idn_readable_and_quotes_only_resolved_labels() -> None:
     target = ToolTarget(
         "https://tést.example/path?password=ALPHA",
         "click",
@@ -14,12 +14,21 @@ def test_summary_uses_punycode_and_quotes_only_resolved_labels() -> None:
     )
     details = target_details(target)
     result = approval_summary("payment", details)
-    assert 'host "xn--tst-bma.example"' in result
+    assert 'host "tést.example"' in result
     assert 'name "Pay \\"now\\""' in result
     assert 'key "Return"' in result
     assert "typed text (12 characters; contents hidden)" in result
     assert "\n" not in result and "\u202e" not in result
     assert "ALPHA" not in str(details) and "secret input" not in str(details)
+
+
+def test_a_browser_folded_host_is_shown_as_the_browser_opens_it() -> None:
+    """review-553 finding 1: the card named the IDNA 2003 host, while a
+    browser folds with UTS 46 and opens 127.0.0.1."""
+    target = ToolTarget("https://127.0.0.1\u3164/", "click")
+    details = target_details(target)
+    assert details["host"] == "127.0.0.1"
+    assert 'host "127.0.0.1"' in approval_summary("web_browsing", details)
 
 
 def test_a_fill_summary_names_the_saved_login() -> None:

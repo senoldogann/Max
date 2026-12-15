@@ -97,6 +97,71 @@ def ascii_host(host: str) -> str:
     return host.encode("idna").decode("ascii")
 
 
+def browser_host(host: str) -> str:
+    """``host`` in the ASCII form a browser opens: UTS #46, then IDNA 2008.
+
+    A browser folds a non-ASCII host with UTS 46 and current Unicode tables:
+    it drops fillers and variation selectors and maps segmented digits or
+    squared letters to ASCII where IDNA 2003 punycodes them, so
+    ``127.0.0.1`` followed by a Hangul filler opens 127.0.0.1 in a browser
+    (review-553 finding 1). IDNA 2008 keeps ``ß`` distinct from ``ss``, as a
+    browser does. A symbol label IDNA 2008 rejects (emoji) and a label the
+    codec rejects but a browser's URL parser accepts (a 64-character label)
+    keep the IDNA 2003 or UTS 46 spelling, so a fill and a screenshot compare
+    the same site. Every rule that matches a host against a browser's site
+    uses this fold. Raises :class:`UnicodeError` when ``host`` is empty or UTS
+    46 cannot read it; a caller treats that as no valid site.
+    """
+    name = host.strip().rstrip(".").lower()
+    if not name:
+        raise UnicodeError("empty host")
+    try:
+        ipaddress.ip_address(name.strip("[]"))
+    except ValueError:
+        pass
+    else:
+        return name.strip("[]")
+    remapped = idna.uts46_remap(name, std3_rules=False, transitional=False)
+    try:
+        return idna.encode(remapped, uts46=False, std3_rules=False).decode("ascii")
+    except (UnicodeError, ValueError):
+        try:
+            return ascii_host(remapped)
+        except (UnicodeError, ValueError):
+            return remapped.lower()
+
+
+def readable_host(host: str) -> str:
+    """The host as the owner should read it, folded like a browser.
+
+    A host already written in UTS 46 form keeps that readable form, so a
+    public IDN such as ``münchen.de`` stays ``münchen.de``. A host that UTS 46
+    changes (a filler, a squared letter, a segmented digit) is shown as the
+    ASCII name the browser opens, so a card cannot name a different site from
+    the one the browser reaches. Raises :class:`UnicodeError` like
+    :func:`browser_host`.
+    """
+    name = host.strip().rstrip(".").lower()
+    if not name:
+        raise UnicodeError("empty host")
+    if name.isascii():
+        if "xn--" not in name:
+            return name
+        try:
+            return idna.decode(name)
+        except (UnicodeError, ValueError):
+            return name
+    folded = browser_host(name)
+    remapped = idna.uts46_remap(name, std3_rules=False, transitional=False)
+    if remapped.casefold() != name.casefold():
+        return folded
+    try:
+        decoded = idna.decode(folded)
+    except (UnicodeError, ValueError):
+        return name
+    return name if decoded.casefold() == name.casefold() else folded
+
+
 def ascii_hosts(host: str) -> frozenset[str]:
     """Every ASCII name ``host`` may be read as: web_fetch's fold and a browser's.
 
@@ -109,8 +174,7 @@ def ascii_hosts(host: str) -> frozenset[str]:
     """
     names = {ascii_host(host)}
     if not host.isascii():
-        browser = idna.uts46_remap(host, std3_rules=False, transitional=False)
-        names.add(ascii_host(browser))
+        names.add(browser_host(host))
     return frozenset(names)
 
 

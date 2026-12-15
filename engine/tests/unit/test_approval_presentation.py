@@ -202,6 +202,47 @@ def test_an_upload_card_shows_the_origin_not_the_bare_host() -> None:
     assert rows["Site"] == "site.example"
 
 
+def test_a_browser_folded_host_is_shown_on_the_card() -> None:
+    """review-553 finding 1: the card showed the IDNA 2003 host, while a
+    browser folds with UTS 46 and opens 127.0.0.1."""
+    target = ToolTarget("https://127.0.0.1\u3164/", "click")
+    card = approval_presentation("browser_act", "web_browsing", target)
+    assert card.title_args.site == "127.0.0.1"
+    assert _rows("browser_act", "web_browsing", target)["Site"] == "127.0.0.1"
+
+
+def test_a_public_idn_keeps_its_readable_form_on_the_card() -> None:
+    target = ToolTarget("https://tést.example/", "click")
+    card = approval_presentation("browser_act", "web_browsing", target)
+    assert card.title_args.site == "tést.example"
+    assert _rows("browser_act", "web_browsing", target)["Site"] == "tést.example"
+
+
+def test_an_upload_site_row_folds_the_host_like_a_browser() -> None:
+    rows = _rows(
+        "browser_upload",
+        "send",
+        ToolTarget("https://127.0.0.1\u3164/", "upload", "file chooser", "/tmp/a.txt (3 bytes)"),
+    )
+    assert rows["Site"] == "https://127.0.0.1"
+
+
+def test_a_public_idn_download_origin_keeps_its_readable_form() -> None:
+    card = approval_presentation(
+        "browser_upload",
+        "send",
+        ToolTarget(
+            "https://other.example",
+            "upload",
+            "file chooser",
+            "statement.csv",
+            downloaded_from=("https://xn--tst-bma.example",),
+        ),
+    )
+    rows = [(detail.label, detail.value) for detail in card.details]
+    assert ("Downloaded from", "https://tést.example") in rows
+
+
 def test_a_fill_secret_card_names_the_saved_login_not_a_control() -> None:
     """Task 359: a fill used the generic browser_use_control card, so the
     owner could not see which saved login Max was about to fill. The card
