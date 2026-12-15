@@ -25,6 +25,9 @@ public final class ChatSession {
     /// True after text was put in the composer for the owner to finish, until the
     /// composer takes focus. See `insertIntoComposer(_:)`.
     public internal(set) var isComposerFocusRequested = false
+    /// The card the next message replies to, drawn as the chip above the
+    /// composer; see `ChatSessionReply.swift`.
+    public internal(set) var replyTarget: ChatReplyTarget?
     /// Why the last dictation start failed, shown under the composer.
     public internal(set) var dictationError: DictationError?
     /// Push-to-talk dictation into the draft. It never sends.
@@ -397,6 +400,19 @@ public final class ChatSession {
     /// an older session keeps its history and shows the retry row instead.
     public var showsEmptyChat: Bool {
         showsChatEmptyState(transcript) && !isReadOnly
+    }
+
+    /// Takes over the shared browser stream of the session this one
+    /// replaces when maxd is back after a short restart, so an open
+    /// browser sheet keeps its stream; returns the model taken over, for
+    /// the caller to resume. Only on the same maxd and token; a session
+    /// that already has a model keeps its own.
+    public func adoptLiveBrowserModel(from previous: ChatSession) -> LiveViewModel? {
+        guard liveBrowserModel == nil, let model = previous.liveBrowserModel,
+            client.servesSameEndpoint(as: previous.client)
+        else { return nil }
+        liveBrowserModel = model
+        return model
     }
 
     /// Whether the ask-first switch can change the mode: in a known

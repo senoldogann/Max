@@ -31,7 +31,7 @@ async def _fill_same_host(tmp_path: Path, caplog: pytest.LogCaptureFixture, urls
     tools, browser, runs, run_context, entry, _ = await setup_vault_tools(
         tmp_path, urls.resolver_rules, FullAutoGate()
     )
-    view = browser.view(run_context.run_id)
+    view = browser.view(run_context.run_id, str)
     try:
         caplog.set_level(logging.DEBUG)
         first = await view.navigate(urls[0])
@@ -101,7 +101,7 @@ def test_a_prefilled_frame_password_stays_hidden(tmp_path: Path) -> None:
         _, browser, _, run_context, _, _ = await setup_vault_tools(
             tmp_path, urls.resolver_rules, FullAutoGate()
         )
-        view = browser.view(run_context.run_id)
+        view = browser.view(run_context.run_id, str)
         try:
             first = await view.navigate(urls[0])
             assert "frame-secret-1" not in first
@@ -123,7 +123,7 @@ def test_a_spoofed_url_object_cannot_steal_the_secret(tmp_path: Path) -> None:
         tools, browser, _, run_context, _, lookalike = await setup_vault_tools(
             tmp_path, urls.resolver_rules, FullAutoGate()
         )
-        view = browser.view(run_context.run_id)
+        view = browser.view(run_context.run_id, str)
         try:
             first = await view.navigate(f"{urls[0]}spoof")
             ref = ref_for(first, "textbox", "Password")
@@ -163,7 +163,7 @@ def test_a_mismatched_fill_is_redacted_from_the_view(tmp_path: Path) -> None:
         tools, browser, _, run_context, entry, _ = await setup_vault_tools(
             tmp_path, urls.resolver_rules, FullAutoGate()
         )
-        view = browser.view(run_context.run_id)
+        view = browser.view(run_context.run_id, str)
         try:
             first = await view.navigate(f"{urls[0]}echo")
             echo_ref = ref_for(first, "textbox", "Password")
@@ -191,7 +191,7 @@ def test_a_fill_on_a_fragment_url_uses_the_isolated_world(tmp_path: Path) -> Non
         tools, browser, _, run_context, entry, _ = await setup_vault_tools(
             tmp_path, urls.resolver_rules, FullAutoGate()
         )
-        view = browser.view(run_context.run_id)
+        view = browser.view(run_context.run_id, str)
         try:
             first = await view.navigate(f"{urls[0]}#signin")
             ref = ref_for(first, "textbox", "Password")
@@ -220,7 +220,7 @@ def test_a_cross_origin_iframe_cannot_steal_the_secret(tmp_path: Path) -> None:
         tools, browser, _, run_context, entry, _ = await setup_vault_tools(
             tmp_path, urls.resolver_rules, FullAutoGate()
         )
-        view = browser.view(run_context.run_id)
+        view = browser.view(run_context.run_id, str)
         try:
             first = await view.navigate(f"{urls[0]}steal")
             ref = ref_for(first, "textbox", "Frame password")
@@ -261,7 +261,7 @@ def test_a_copied_marker_does_not_steer_the_fill_to_a_decoy(tmp_path: Path) -> N
         tools, browser, _, run_context, entry, _ = await setup_vault_tools(
             tmp_path, urls.resolver_rules, FullAutoGate()
         )
-        view = browser.view(run_context.run_id)
+        view = browser.view(run_context.run_id, str)
         try:
             first = await view.navigate(f"{urls[0]}decoy")
             ref = ref_for(first, "textbox", "Password")
@@ -301,7 +301,7 @@ def test_a_top_url_change_during_the_fill_is_refused(tmp_path: Path) -> None:
         tools, browser, _, run_context, entry, _ = await setup_vault_tools(
             tmp_path, urls.resolver_rules, FullAutoGate()
         )
-        view = browser.view(run_context.run_id)
+        view = browser.view(run_context.run_id, str)
         try:
             first = await view.navigate(f"{urls[0]}pushstate")
             ref = ref_for(first, "textbox", "Password")

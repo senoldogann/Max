@@ -10,11 +10,14 @@ let privacyTable = "Privacy"
 /// The word the owner types before an erase; the engine takes it in any case.
 public let privacyConfirmationWord = "erase"
 
-/// One sentence of the privacy page, in the caller's language.
-public func privacySentence(_ key: String.LocalizationValue, locale: Locale) -> String {
+/// One sentence of the privacy page, in the caller's language. A word other
+/// screens use too, such as "Cancel", passes `table: "Shared"`.
+public func privacySentence(
+    _ key: String.LocalizationValue, table: String = "Privacy", locale: Locale
+) -> String {
     String(
         localized: LocalizedStringResource(
-            key, table: privacyTable, locale: locale, bundle: .module
+            key, table: table, locale: locale, bundle: .module
         )
     )
 }

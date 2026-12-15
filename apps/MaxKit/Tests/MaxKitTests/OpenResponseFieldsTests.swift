@@ -116,9 +116,10 @@ final class OpenResponseFieldsTests: XCTestCase {
             "title_key": "generic",
             "icon": "generic",
         ]
-        if field == "categories" {
+        switch field {
+        case "categories":
             row[field] = ["a_value_from_the_future"]
-        } else {
+        default:
             row[field] = "a_value_from_the_future"
         }
         return row
