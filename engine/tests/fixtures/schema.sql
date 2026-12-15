@@ -1,4 +1,4 @@
--- user_version 35
+-- user_version 37
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -76,6 +76,9 @@ CREATE INDEX runs_conversation_created ON runs(conversation_id, created_at);
 
 -- index runs_status_conversation on runs
 CREATE INDEX runs_status_conversation ON runs(status, conversation_id);
+
+-- index schedules_created_by on schedules
+CREATE INDEX schedules_created_by ON schedules(created_by);
 
 -- index schedules_goal_id on schedules
 CREATE INDEX schedules_goal_id ON schedules(goal_id);
@@ -293,7 +296,7 @@ CREATE TABLE messages (
         text TEXT NOT NULL,
         created_at TEXT NOT NULL
     , run_id TEXT REFERENCES runs(id), search_text TEXT, search_text_tr TEXT, items_json TEXT, items_schema INTEGER, kind TEXT
-        CHECK (kind IS NULL OR kind = 'scheduled_event'), tool_digest TEXT);
+        CHECK (kind IS NULL OR kind = 'scheduled_event'), tool_digest TEXT, reply_to_message_id TEXT, reply_to_item_id TEXT, reply_to_option_id TEXT, origin TEXT CHECK (origin IS NULL OR origin = 'idea'));
 
 -- table permission_policy on permission_policy
 CREATE TABLE permission_policy (
@@ -420,6 +423,8 @@ CREATE TABLE schedules (
         CHECK (consecutive_failures >= 0), model TEXT
         CHECK (model IS NULL OR length(model) <= 100), effort TEXT
         CHECK (effort IS NULL OR effort IN ('default', 'low', 'medium', 'high')), conversation_id TEXT
+        REFERENCES conversations(id) ON DELETE SET NULL, created_by TEXT NOT NULL DEFAULT 'owner'
+        CHECK (created_by IN ('owner', 'agent')), source_conversation_id TEXT
         REFERENCES conversations(id) ON DELETE SET NULL,
         CHECK (
             (kind = 'cron' AND cron IS NOT NULL AND run_at IS NULL)

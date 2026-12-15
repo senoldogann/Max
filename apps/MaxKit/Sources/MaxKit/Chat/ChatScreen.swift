@@ -91,6 +91,8 @@ public struct ChatScreen: View {
             // screen that owns the sheet answers.
             .onChange(of: session.liveViewerRequests) { _, _ in openLiveViewer() }
             .background(MaxTheme.ColorToken.background.color)
+            // Cards open their detail, links the in-app browser (task 642).
+            .chatProductCards(session: session)
             #if canImport(UIKit)
                 // Picture bytes are the chat's largest memory; the system
                 // asking for memory back drops them (task 623).
