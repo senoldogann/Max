@@ -81,6 +81,22 @@
         }
       }
     },
+    "Open the profile" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the profile"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profili aç"
+          }
+        }
+      }
+    },
     "Running a schedule" : {
       "localizations" : {
         "en" : {

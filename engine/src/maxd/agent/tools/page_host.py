@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 from maxd.agent.run_context import RunContext
 from maxd.browser.driver import BrowserDriverError
 from maxd.browser.service import BrowserService
+from maxd.net.addresses import browser_host
 
 
 class BrowserPageHost:
@@ -23,4 +24,7 @@ class BrowserPageHost:
         split = urlsplit(url)
         if split.scheme not in ("http", "https") or not split.hostname:
             return None
-        return split.hostname.lower()
+        try:
+            return browser_host(split.hostname)
+        except (UnicodeError, ValueError):
+            return None

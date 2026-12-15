@@ -27,3 +27,7 @@ Part of [Max architecture: agent and approvals](../agent.md).
   tool; Go has no browser tools, only
   `web_search` and `web_fetch` for public reads.
   A chat, scheduled, hook or resume run also gets the CLI's sub-agent tool (see [Sub-agents](sub-agents.md)).
+- **Tool help (task 619):** Claude subscription runs can use `find_help` to match a short
+  need against tools already offered by their MCP endpoint. It returns names and brief descriptions,
+  not schemas or results, and filters out tools the calling worker cannot use. It never runs a
+  tool or checks other apps, accounts or providers; a later call still needs its usual permissions.

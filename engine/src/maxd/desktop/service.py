@@ -346,7 +346,7 @@ class DesktopService:
         return await self.apply_checked(target, step, None)
 
     async def apply_checked(
-        self, target: Target, step: Step, live: Callable[[], bool] | None
+        self, target: Target, step: Step, live: Callable[[], bool] | None, *, tainted: bool = False
     ) -> StepOutcome:
         """Run one approved step: a focus or open step reports the bundle it
         brought forward, an input step the path it took."""
@@ -363,13 +363,16 @@ class DesktopService:
 
         if target.epoch != self._epoch:
             raise DesktopError(DESKTOP_TARGET_CHANGED)
-        if target.snapshot is not None and step.action in OBSERVE_STEPS:
-            await self._observe(target.snapshot, step, still_live)
+        snapshot = target.snapshot
+        if snapshot is not None and tainted:
+            snapshot = replace(snapshot, tainted_input=True)
+        if snapshot is not None and step.action in OBSERVE_STEPS:
+            await self._observe(snapshot, step, still_live)
             return StepOutcome()
-        if target.snapshot is not None and target.node is None:
-            note = await self._apply_whole_app(target.snapshot, target.app, step, still_live)
+        if snapshot is not None and target.node is None:
+            note = await self._apply_whole_app(snapshot, target.app, step, still_live)
             return StepOutcome(path_note=note)
-        if target.snapshot is None or target.node is None:
+        if snapshot is None or target.node is None:
             self.invalidate()
 
             def bring_in() -> str:
@@ -379,7 +382,7 @@ class DesktopService:
                 return self._driver.focus(target.app)
 
             return StepOutcome(focused=await self._call(bring_in))
-        snapshot, node = target.snapshot, target.node
+        node = target.node
         destination = target.destination
         fields = (destination.role, destination.label) if destination else ()
         approved = ActionIdentity(target.app, node.role, node.label, fields)

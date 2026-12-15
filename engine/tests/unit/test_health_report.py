@@ -8,6 +8,7 @@ from typing import cast
 
 import pytest
 
+from maxd.claude_updates import ClaudeUpdateStatus
 from maxd.main import main
 from maxd.store.db import connect, initialize_database
 
@@ -21,6 +22,11 @@ def test_report_compares_disjoint_windows_and_keeps_only_counts(
     monkeypatch.setenv("MAX_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("MAX_LOG_DIR", str(tmp_path / "logs"))
     monkeypatch.setattr("maxd.health_report._now", lambda: NOW)
+
+    async def versions() -> ClaudeUpdateStatus:
+        return ClaudeUpdateStatus(None, "2.1.2", None, installed_error="cli_failed")
+
+    monkeypatch.setattr("maxd.health_report.check_claude_updates", versions)
     db = tmp_path / "maxd.sqlite3"
     initialize_database(db)
     with closing(connect(db)) as conn, conn:
@@ -58,6 +64,24 @@ def test_report_compares_disjoint_windows_and_keeps_only_counts(
         "previous_24_hours": {"done": 0, "error": 2},
         "queued": 1,
         "running": 1,
+        "claude_code": {
+            "installed": None,
+            "latest": "2.1.2",
+            "update_available": None,
+            "installed_error": "cli_failed",
+            "latest_error": None,
+        },
+        "repair_proposals": [
+            {
+                "check": "claude_installed_version",
+                "proposal": "inspect_cli_version",
+                "reason": "The executable exited unsuccessfully while checking its version.",
+                "owner_step": (
+                    "In Terminal on the Mac, run the configured Claude executable with --version. "
+                    "Read the error shown there before deciding what to change."
+                ),
+            }
+        ],
     }
     assert db.read_bytes() == before
     assert not (tmp_path / "logs").exists()

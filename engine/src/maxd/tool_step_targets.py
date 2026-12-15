@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, cast
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from maxd.net.addresses import browser_host
 from maxd.tool_steps import (
     ToolStepCounts,
     ToolStepEvent,
@@ -73,6 +74,8 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "browser_viewport": "page_act",
     "browser_wait_text": "page_read",
     "calendar_events": "calendar_read",
+    # Record that Contacts was read, never the queried name or result.
+    "contacts_lookup": "app_read",
     "desktop_act": "app_act",
     "desktop_apps": "app_read",
     "desktop_look": "app_read",
@@ -81,6 +84,7 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # A vault fill types into a field on the page as browser_act does; its
     # target stays None, so neither the entry nor the field names a step.
     "fill_secret": "page_act",
+    "find_help": None,
     # Kiwi.com's flight search is a public web read; the step names the
     # endpoint's host, never the route, the dates or the party (task 616).
     "flight_search": "web_search",
@@ -112,6 +116,9 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # Reminders have no read kind of their own; the list reads the same
     # Mac store the calendar does, so it shares the kind.
     "reminders_list": "calendar_read",
+    # The help request is part of the answer itself, like the secret card;
+    # its kind never enters a step.
+    "request_owner_help": None,
     "request_secret": None,
     # The owner's own Safari opens, reads and acts like Chrome (task 634);
     # the tab's address is the target, never the page's text.
@@ -193,17 +200,23 @@ def host_target(value: object) -> str | None:
     else:
         return None
     try:
-        ascii_host = host.encode("idna").decode("ascii")
+        folded = browser_host(host)
     except (UnicodeError, ValueError):
         return None
-    labels = ascii_host.split(".")
+    try:
+        ipaddress.ip_address(folded)
+    except ValueError:
+        pass
+    else:
+        return None
+    labels = folded.split(".")
     if len(labels) < 2 or not all(_HOST_LABEL.match(label) for label in labels):
         return None
     if labels[-1] in ("local", "internal", "home", "lan", "intranet", "corp"):
         # A name that only resolves on the owner's network is an address
         # there, like the single-label names above.
         return None
-    return ascii_host
+    return folded
 
 
 def file_target(value: object) -> str | None:
