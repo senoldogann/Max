@@ -24,6 +24,7 @@ from maxd.api.run_limits import RUN_LIMITS as RUN_LIMITS
 from maxd.api.run_limits import RunKind, RunLimits
 from maxd.api.run_plans import RunPlans
 from maxd.api.run_private import PrivateRuns
+from maxd.api.run_progress_stop import NoProgressStop
 from maxd.api.run_scheduled import ScheduledRuns, scheduler_held
 from maxd.api.run_shutdown import LauncherWork, wind_down
 from maxd.api.run_stop import RunStopper
@@ -105,9 +106,12 @@ class RunLauncher:
             self._shutdown_cancelled.__contains__,
             self._tabs.close,
             self.advances.advance,
-            self._schedules.timed_out_schedule,
+            self._schedules.watchdog_ended_schedule,
         )
         self._watchdogs = RunWatchdogs(limits, self._end)
+        self._no_progress = NoProgressStop(
+            settings.database_path, self._end, lambda: self._broker.notify
+        )
         self._chats = self._chat_queue()
         self.stops = self._stop_everything()
         self._private = PrivateRuns(settings, provider, self._start)
@@ -286,6 +290,7 @@ class RunLauncher:
                 owner_visible,
                 finalize,
                 self._secret_broker,
+                stop_sink=self._no_progress.sink(run.id, owner_visible),
             )
         )
         self._run_tasks[run.id] = task
@@ -414,6 +419,7 @@ class RunLauncher:
                 self._watchdogs,
                 self._shutdown_cancelled,
                 self.stops.tasks,
+                self._no_progress,
                 self._schedules.push_tasks,
                 self._tabs,
                 self._keep_awake,
