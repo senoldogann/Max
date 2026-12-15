@@ -45,7 +45,7 @@ async def wait_for_editor(service: DesktopService) -> str:
     deadline = monotonic() + 8
     while monotonic() < deadline:
         try:
-            view = await service.look(None, None)
+            view = await service.look(None, None, str)
         except DesktopError as error:
             if "Accessibility" in str(error):
                 raise
@@ -60,7 +60,7 @@ async def wait_for_editor(service: DesktopService) -> str:
 
 async def _act(service: DesktopService, step: Step) -> tuple[float, str | None]:
     """One timed step on a fresh look; its milliseconds and path note."""
-    await service.look(None, None)
+    await service.look(None, None, str)
     target = service.resolve(step, None)
     if target.app != _APP:
         raise DesktopError("TextEdit is no longer frontmost.")
@@ -103,7 +103,7 @@ async def measure() -> int:
             ref = await wait_for_editor(service)
             for _ in range(_SAMPLES):
                 started = perf_counter()
-                await service.look(None, None)
+                await service.look(None, None, str)
                 looks.append((perf_counter() - started) * 1000)
             click = Step(action="click", ref=ref)
             key = Step(action="press", ref=ref, key="right")
