@@ -6,11 +6,13 @@ import math
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
+from typing import Protocol
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Locator, Page
 
 from maxd.action_identity import TARGET_CHANGED, ActionIdentity, matches_identity
+from maxd.browser.driver.cursor import PageCursor
 from maxd.browser.driver.identity import focused, form_fields, point_identity
 from maxd.browser.driver.secret_guard import (
     key_produces_text,
@@ -37,6 +39,19 @@ DRAG_MOVES = 10
 # never passes through the system clipboard: that would overwrite the
 # owner's clipboard and leave the text for the next page to read.
 INSERT_OVER_CHARS = 40
+
+#: The steps that announce themselves: Max's pointer moves to their point
+#: before the action (task 608). A key press or a wait has no point.
+CURSOR_ACTIONS = frozenset({"click", "type", "select", "scroll"})
+#: What the cursor's label says for each step that moves it.
+CURSOR_LABELS = {
+    "click": "click",
+    "type": "type",
+    "select": "select",
+    "scroll": "scroll",
+    "click_at": "click",
+    "drag_at": "drag",
+}
 
 # Refs come from model output: never splice free text into a selector.
 _REF_FORMAT: re.Pattern[str] = re.compile(r"^(f\d+)?e\d+$")
@@ -123,6 +138,7 @@ async def run_steps(
     live: Sequence[Callable[[], bool] | None] | None,
     commits: Sequence[bool] | None,
     allow_confirm: Callable[[bool], None],
+    cursor: PageCursor | None = None,
 ) -> ActResult:
     """Run steps in order, settling after each; stop at the first failure.
 
@@ -142,7 +158,7 @@ async def run_steps(
         allow_confirm(commits is not None and commits[index])
         try:
             result = await _run_step(
-                page, index, step, issued_refs, action_timeout_ms, identity, is_live
+                page, index, step, issued_refs, action_timeout_ms, identity, is_live, cursor
             )
         finally:
             allow_confirm(False)
@@ -163,6 +179,7 @@ async def _run_step(
     action_timeout_ms: int,
     approved: ActionIdentity | None,
     live: Callable[[], bool] | None,
+    cursor: PageCursor | None = None,
 ) -> StepResult:
     started = time.monotonic()
     try:
@@ -171,7 +188,9 @@ async def _run_step(
         # the event loop so a locked database cannot hold it.
         if live is not None and not await asyncio.to_thread(live):
             raise BrowserDriverError("This run has ended. The action was not taken.")
-        await _execute(page, step, locator, action_timeout_ms)
+        if cursor is not None:
+            await _point_cursor(page, step, locator, cursor)
+        await _execute(page, step, locator, action_timeout_ms, cursor)
     except BrowserDriverError as error:
         return _failed(index, step, started, error)
     except PlaywrightError as error:
@@ -252,11 +271,18 @@ async def _checked_locator(
     return locator if step.ref is not None else None
 
 
-async def _execute(page: Page, step: Step, locator: Locator | None, timeout_ms: int) -> None:
+async def _execute(
+    page: Page,
+    step: Step,
+    locator: Locator | None,
+    timeout_ms: int,
+    cursor: PageCursor | None = None,
+) -> None:
     match step.action:
         case "click":
             assert locator is not None
             await locator.click(timeout=timeout_ms)
+            await _ripple(page, cursor)
         case "type":
             assert locator is not None
             await _type_text(page, locator, _require(step.text, "type needs text"), timeout_ms)
@@ -287,16 +313,54 @@ async def _execute(page: Page, step: Step, locator: Locator | None, timeout_ms: 
             await page.mouse.move(x, y)
             await page.mouse.down()
             await page.mouse.up()
+            await _ripple(page, cursor)
         case "drag_at":
             x, y = _require_point(step.x, step.y, "drag_at needs x and y")
             to_x, to_y = _require_point(step.to_x, step.to_y, "drag_at needs to_x and to_y")
             await _require_in_viewport(page, step, [(x, y), (to_x, to_y)])
             await page.mouse.move(x, y)
             await page.mouse.down()
+            await _ripple(page, cursor)
             try:
                 await page.mouse.move(to_x, to_y, steps=DRAG_MOVES)
             finally:
                 await page.mouse.up()
+
+
+class _CursorSink(Protocol):
+    """What ``run_steps`` needs of Max's pointer (see ``cursor.py``)."""
+
+    async def move(self, page: Page, x: float, y: float, label: str) -> None: ...
+
+    async def ripple(self, page: Page) -> None: ...
+
+
+async def _point_cursor(
+    page: Page, step: Step, locator: Locator | None, cursor: _CursorSink
+) -> None:
+    """Move Max's pointer to the point of ``step`` before it acts there.
+
+    A ref step's point is the element's own box; a pixel step's is the
+    point it names. A box that cannot be read is no point: the action runs
+    and fails on its own terms, as it did before there was a pointer.
+    """
+    point: tuple[float, float] | None = None
+    if step.action in ("click_at", "drag_at"):
+        point = _require_point(step.x, step.y, f"{step.action} needs x and y")
+    elif step.action in CURSOR_ACTIONS and locator is not None:
+        try:
+            box = await locator.bounding_box(timeout=0)
+        except (PlaywrightError, TimeoutError):
+            box = None
+        if box is not None:
+            point = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    if point is not None:
+        await cursor.move(page, point[0], point[1], CURSOR_LABELS[step.action])
+
+
+async def _ripple(page: Page, cursor: PageCursor | None) -> None:
+    if cursor is not None:
+        await cursor.ripple(page)
 
 
 async def _require_in_viewport(page: Page, step: Step, points: list[tuple[float, float]]) -> None:
@@ -351,6 +415,8 @@ async def _type_text(page: Page, locator: Locator, text: str, action_timeout_ms:
 
 
 __all__ = [
+    "CURSOR_ACTIONS",
+    "CURSOR_LABELS",
     "DRAG_MOVES",
     "INSERT_OVER_CHARS",
     "MAX_STEPS",

@@ -40,8 +40,10 @@ gate, so a typo cannot pass as a guard.
 
 ## Adding a route at the same API version
 
-1. Add the capability with a default in the engine model: a `bool` field on `VersionOut` with a default,
-   so it is not required and adding it stays compatible, or a new name in `VERSION_FEATURES`.
+1. Add the capability in the engine model: a `bool` field on `VersionOut` with a default, or a new name
+   in `VERSION_FEATURES`. The engine always sends the field, so `openapi.json` marks it required (task
+   530); MaxKit decodes it as optional and lists it in `optional-response-fields.json` with its row check
+   in `OptionalResponseFieldsTests`, which keeps adding it compatible.
 2. Add the route's entry to `guarded-routes.json`.
 3. Give the route one MaxKit client method. It takes the engine's `VersionOut` and calls
    `engine.require(...)` before it builds the request, which throws `EngineCapabilityMissing` without

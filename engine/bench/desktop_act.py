@@ -1,8 +1,18 @@
-"""Measure Mac AX look and action latency on a disposable TextEdit document."""
+"""Measure Mac desktop look and per-path action latency (task 609).
+
+Runs against a disposable TextEdit document on a Mac. Each input path
+the budget covers gets its own samples, with the path the step actually
+took printed: cua click, cua key, the owner's real pointer/keyboard
+(owner away), and pid-targeted events (owner present). One warm-up step
+per path is unmeasured, so a first-step driver signature check does not
+land in the samples. A path that cannot be taken (no cua-driver, an AX
+click) is reported as skipped with the note it produced, never faked.
+"""
 
 import asyncio
 import re
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory, gettempdir
@@ -14,8 +24,21 @@ from maxd.desktop.service import DesktopError, DesktopService
 
 _MARKER = "max-desktop-benchmark"
 _APP = "com.apple.TextEdit"
-_SAMPLES = 30
+_SAMPLES = 10
 _BUDGET_MS = 150
+
+
+class _Presence:
+    """A fixed owner presence, so real and pid paths can both be timed."""
+
+    def __init__(self, away: bool) -> None:
+        self._away = away
+
+    def away(self) -> bool:
+        return self._away
+
+    def note_own_input(self, began: float, ended: float) -> None:
+        pass
 
 
 async def wait_for_editor(service: DesktopService) -> str:
@@ -35,10 +58,46 @@ async def wait_for_editor(service: DesktopService) -> str:
     raise DesktopError("The benchmark TextEdit document was not visible.")
 
 
+async def _act(service: DesktopService, step: Step) -> tuple[float, str | None]:
+    """One timed step on a fresh look; its milliseconds and path note."""
+    await service.look(None, None)
+    target = service.resolve(step, None)
+    if target.app != _APP:
+        raise DesktopError("TextEdit is no longer frontmost.")
+    started = perf_counter()
+    outcome = await service.apply(target, step)
+    return (perf_counter() - started) * 1000, outcome.path_note
+
+
+async def _measure_path(
+    service: DesktopService, label: str, step: Step, expected: str
+) -> float | None:
+    """Warm up, then sample ``step``; print the path taken and its p50.
+
+    Returns the p50, or ``None`` when the step did not take the
+    expected path (the note says what it took instead).
+    """
+    _, note = await _act(service, step)
+    if note is None or not note.startswith(f"Path: {expected}"):
+        print(f"{label}: skipped, step took {note!r}")
+        return None
+    samples: list[float] = []
+    for _ in range(_SAMPLES):
+        elapsed, note = await _act(service, step)
+        if note is None or not note.startswith(f"Path: {expected}"):
+            print(f"{label}: skipped mid-run, step took {note!r}")
+            return None
+        samples.append(elapsed)
+    p50 = median(samples)
+    print(f"{label}: path={expected} samples={_SAMPLES} p50={p50:.1f} ms ({note})")
+    return p50
+
+
 async def measure() -> int:
-    service = DesktopService(MacDriver(Path(gettempdir()) / "max-bench-data"), monotonic)
+    driver = MacDriver(Path(gettempdir()) / "max-bench-data")
+    service = DesktopService(driver, monotonic)
     looks: list[float] = []
-    actions: list[float] = []
+    results: dict[str, float | None] = {}
     try:
         async with service.actions:
             ref = await wait_for_editor(service)
@@ -46,17 +105,31 @@ async def measure() -> int:
                 started = perf_counter()
                 await service.look(None, None)
                 looks.append((perf_counter() - started) * 1000)
-                step = Step(action="press", ref=ref, key="right")
-                target = service.resolve(step, None)
-                if target.app != _APP:
-                    raise DesktopError("TextEdit is no longer frontmost.")
-                started = perf_counter()
-                await service.apply(target, step)
-                actions.append((perf_counter() - started) * 1000)
+            click = Step(action="click", ref=ref)
+            key = Step(action="press", ref=ref, key="right")
+            paths = driver.paths
+            auto = paths.config
+            # cua paths: driver auto, owner present (cua ignores presence).
+            paths.config = replace(auto, mode="auto")
+            paths.presence = _Presence(away=False)
+            results["cua click"] = await _measure_path(service, "cua click", click, "cua")
+            results["cua key"] = await _measure_path(service, "cua key", key, "cua")
+            # Real pointer/keyboard: no cua-driver, owner away.
+            paths.config = replace(auto, mode="off")
+            paths.presence = _Presence(away=True)
+            results["real"] = await _measure_path(service, "real", key, "real")
+            # Pid-targeted events: no cua-driver, owner present.
+            paths.presence = _Presence(away=False)
+            results["pid"] = await _measure_path(service, "pid", key, "pid")
+            paths.config = auto
     finally:
         await service.close()
-    print(f"{_SAMPLES} samples: look p50={median(looks):.1f} ms; act p50={median(actions):.1f} ms")
-    return int(median(actions) > _BUDGET_MS)
+    print(f"look: samples={_SAMPLES} p50={median(looks):.1f} ms")
+    measured = [p50 for p50 in results.values() if p50 is not None]
+    if not measured:
+        print("no path could be measured")
+        return 1
+    return int(any(p50 > _BUDGET_MS for p50 in measured))
 
 
 def main() -> int:

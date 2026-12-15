@@ -43,7 +43,8 @@ final class MaxStatusPoller {
     private let logger = Logger(subsystem: "dev.senoldogan.max", category: "MaxStatusPoller")
 
     private static let pollInterval = Duration.seconds(5)
-    private static let approvalLimit = 30
+    /// Internal so the approval notifier knows when a page was full.
+    static let approvalLimit = 30
     private static let feedLimit = 20
     /// How many failed polls in a row reread maxd's token.
     private static let failedPollsBeforeReconnect = 3
@@ -143,7 +144,7 @@ final class MaxStatusPoller {
         let finishedRuns = finishedRuns
         notifierWork = Task {
             await previous?.value
-            await approvals.applyPolled(polled.approvals)
+            await approvals.applyPolled(polled.approvals, pendingLimit: Self.approvalLimit)
             await finishedRuns.applyPolled(polled.feed)
         }
     }
