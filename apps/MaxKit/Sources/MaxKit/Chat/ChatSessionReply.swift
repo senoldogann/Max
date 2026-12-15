@@ -32,7 +32,7 @@ extension ChatSession {
         guard conversationID != nil, canCompose, !isReadOnly else { return }
         replyToCard(card, in: list)
         guard replyTarget != nil else { return }
-        let request = String(localized: "Buy this for me", bundle: .module)
+        let request = String(localized: "Buy this for me", table: "Chat", bundle: .module)
         switch buyWithMaxAction(
             draft: draft, isEditing: editingMessageID != nil, isReviewingPost: retryPost != nil
         ) {

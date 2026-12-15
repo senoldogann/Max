@@ -50,7 +50,7 @@ func refusingStep(
 /// refusal carries no category), the step named as its card would
 /// have named it, and the reason in a quiet caption under it, where
 /// a resolved card says "Denied". No buttons: there is nothing to
-/// decide. See `docs/design.md`, "Screens and components → Chat".
+/// decide. See `docs/design/chat.md`, "Screens and components → Chat".
 struct ChatRefusedStepRow: View {
     let step: ChatRefusedStep
     @Environment(\.locale) private var locale

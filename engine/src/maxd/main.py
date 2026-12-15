@@ -1,5 +1,6 @@
 """Console entry point: run maxd on 127.0.0.1:8770."""
 
+import argparse
 import asyncio
 import logging
 import os
@@ -40,6 +41,7 @@ from maxd.desktop.pointer import PointerOverlay
 from maxd.desktop.service import DesktopService
 from maxd.diagnostics.current import set_sink, utc_now
 from maxd.diagnostics.sink import DiagnosticsSink
+from maxd.health_report import print_health_report
 from maxd.json_logging import configure_logging
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
@@ -57,7 +59,7 @@ from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.local_token import computer_name, ensure_local_token
-from maxd.store.migrations import MIGRATIONS
+from maxd.store.migrations import known_count
 from maxd.store.policy import PolicyStore
 from maxd.store.secret_requests import SecretRequestStore
 from maxd.tool_wiring import shell_tools_on_this_mac as _shell_tools
@@ -279,10 +281,18 @@ def main(argv: Sequence[str] | None = None) -> None:
     store to and exits without reading settings or touching the data directory. The
     Mac installer runs it on a staged engine so it never installs one older than the
     database.
+
+    ``maxd --health-report`` prints aggregate run counts from the existing store.
     """
     arguments = sys.argv[1:] if argv is None else list(argv)
     if arguments == [SCHEMA_VERSION_FLAG]:
-        print(len(MIGRATIONS))
+        print(known_count())
+        return
+    if arguments[:1] == ["--health-report"]:
+        argparse.ArgumentParser(prog="maxd --health-report").parse_args(arguments[1:])
+        status = print_health_report(Settings.from_env(os.environ).database_path)
+        if status:
+            raise SystemExit(status)
         return
     settings = Settings.load(os.environ)
     configure_logging(logging.INFO, settings.log_dir)
@@ -318,6 +328,7 @@ def _start(settings: Settings) -> None:
             extra={
                 "stored_version": error.stored_version,
                 "known_version": error.known_version,
+                "unknown_migrations": list(error.unknown_ids),
                 "database_path": str(settings.database_path),
             },
         )

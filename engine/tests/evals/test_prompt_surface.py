@@ -115,6 +115,10 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "schedule_delete",
         "calendar_events",
         "reminders_list",
+        # Task 612: Mail is loaded on request, like the calendar.
+        "mail_search",
+        "mail_read",
+        "mail_draft",
         "web_fetch",
         # Task 616: the flight search is asked for on demand, so it waits
         # behind the ToolSearch lookup like web_fetch.
