@@ -37,6 +37,7 @@ ROUTES: tuple[Route, ...] = (
     _route("health", "GET", "/v1/health", "HealthOut", "json"),
     _route("version", "GET", "/v1/version", "VersionOut", "json"),
     _route("permissions", "GET", "/v1/permissions", "Permissions", "json"),
+    _route("permission-request", "POST", "/v1/permissions/request", "Permissions", "json"),
     _route("conversations-create", "POST", "/v1/conversations", "ConversationOut", "json"),
     _route("conversations", "GET", "/v1/conversations", "[ConversationOut]", "json"),
     _route(
@@ -204,6 +205,12 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/runs/{run_id}/artifacts/{artifact_id}"): (
         "no MaxKit call site downloads a run artifact yet"
     ),
+    ("GET", "/v1/providers/{provider_id}/models"): (
+        "the apps slice adds the MaxKit client behind the provider_models capability"
+    ),
+    ("GET", "/v1/needs-you"): (
+        "the Needs you screen lands in a later task; no MaxKit call site lists it"
+    ),
     ("POST", "/hooks/{schedule_id}"): "signed hooks are called by outside callers, not MaxKit",
     ("POST", "/v1/schedules/{schedule_id}/hook-secret"): (
         "no MaxKit call site rotates a hook secret yet"
@@ -265,6 +272,7 @@ _ERROR_CODES = (
     "timed_out",
     "too_late",
     "no_progress",
+    "owner_hold_expired",
 )
 _PROVIDERS = ("claude-subscription", "claude-api", "opencode-go")
 _RUN_STATES = ("queued", "running", "done", "error")
@@ -424,6 +432,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("run-steps", ".groups[].steps[].reason", _STEP_REASONS),
     _slot("permissions", ".accessibility", ("granted", "denied")),
     _slot("permissions", ".screen_recording", ("granted", "denied")),
+    _slot("permissions", ".contacts", ("granted", "denied", "not_asked", "limited")),
     _slot("permissions", ".calendar", ("granted", "denied", "not_asked")),
     _slot("permissions", ".reminders", ("granted", "denied", "not_asked")),
     _slot("permissions", ".full_disk_access", ("granted", "denied")),

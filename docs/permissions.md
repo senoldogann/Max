@@ -87,6 +87,28 @@ policy choice or approval overrides this restriction. Max merely being in front 
 a reason to refuse: the target app is brought forward for the input and Max is put
 back in front after the batch.
 
+### Source of memory evidence
+
+An actual owner message can support a verbatim memory quote. Scheduled turns, signed-hook payloads
+and generated idea prompts are not owner-authored even when their stored role is `user`. A follow-up
+the owner types remains eligible. Hook chats are marked untrusted at creation; the upgrade also
+marks older chats whose stored schedule turn carries the hook marker. Older rows lack a separate
+hook type, so the upgrade uses the stored run link (or matching timestamp) as well as that marker.
+A schedule prompt reproducing the exact marker can be marked conservatively.
+
+**Proposed follow-ups (not enabled here).** Attaching a file authorizes Max to read it, not to treat
+the file or its name as an instruction from the owner. Mark a chat when a filename or content becomes
+model input, including a retained attachment from an old chat. Uploading or removing an unsent chip
+alone does not mark the chat.
+
+When accepted assistant changes to MEMORY.md are committed in an untrusted chat, preserve one
+document-wide provenance marker before replacing the file. A later tool-capable run should read the
+exact memory snapshot and its marker together; if it uses that memory, mark the receiving chat
+before the model or any tool acts. Editing or tidying should not silently clear the marker. Unknown
+provenance on a legacy document is not a trusted copy. This simple rule puts more actions behind
+approval even when only one note reflects outside content; per-entry provenance and a reviewed
+reset can be separate work.
+
 ## Editing permissions
 
 Use device-authenticated `GET /v1/policy` (no-store, strong ETag) and
@@ -179,10 +201,32 @@ Warn when a Block conflicts with desktop schedules (“This schedule needs Mac c
 ## System grants and rollout
 
 `GET /v1/permissions` remains a read-only report of macOS grants, not engine policy.
+
+Contacts is an optional MaxAgent grant. The contacts lookup tool takes a specific name and
+one kind of address (phone or email); it does not read other fields or write contacts.
+The grant row and the lookup never request Contacts permission. Without existing access,
+Max reports the missing grant and links to macOS Privacy & Security → Contacts; opening
+this pane does not itself establish a first grant. A first-use, owner-initiated grant
+flow is not provided here. Limited access only exposes contacts macOS made available
+to MaxAgent. Contacts lookup does not send messages.
+
+This read uses the active-run gate and macOS grant without a new approval card in either
+mode. It is exposed to Claude subscription runs, not to the current restricted OpenCode Go
+runner. Its result uses the existing tool/provider handling; the Contacts adapter creates
+no separate contact cache, store, or diagnostic log. Tool events and later-turn tool
+records retain the lookup and its outcome, not the queried name or returned address.
+The requested answer itself can still appear in the conversation. The result is framed as data, not
+instructions. Max marks the conversation as having read outside content before the
+lookup runs, so later memory, goal, and schedule writes still need approval.
+
 On iPhone show each grant’s status only (the footer says grants change on the Mac); do
 not show the always-empty Automation row from `desktop/permissions.py`. The Mac names
 each Automation app (“Automation: Safari”) and offers System Settings only for a grant
-that is not given. When Mac control is Allow but
+that is not given. Calendar and Reminders show on both apps (task 440); while macOS has
+not asked yet, Mac setup offers “Allow…” instead of System Settings, because their
+panes list only apps already prompted. That button calls the Mac-listener-only
+`POST /v1/permissions/request` (feature `permission_request`), so the prompt is
+MaxAgent’s and a paired phone cannot raise it; once refused, the row offers the pane. When Mac control is Allow but
 Accessibility is missing, show “Accessibility is off on your Mac” /
 “Mac’inde Erişilebilirlik kapalı” on that row. Permissions, scope actions, and
 device-proof failure must be readable in English and Turkish on both surfaces.

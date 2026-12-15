@@ -56,6 +56,7 @@ struct MacClaudeSettingsPane: View {
                                 .accessibilityIdentifier("settings-claude-retry")
                         } else {
                             Button("Save") { Task { await save() } }
+                                .keyboardShortcut(.defaultAction)
                                 .disabled(!isDirty || isSaving)
                                 .accessibilityIdentifier("settings-claude-save")
                         }

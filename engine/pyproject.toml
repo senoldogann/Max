@@ -15,6 +15,7 @@ dependencies = [
     "publicsuffixlist>=1.0",
     "pyobjc-framework-ApplicationServices>=11.1; sys_platform == 'darwin'",
     "pyobjc-framework-Cocoa>=11.1; sys_platform == 'darwin'",
+    "pyobjc-framework-Contacts>=11.1; sys_platform == 'darwin'",
     "pyobjc-framework-CoreMedia>=11.1; sys_platform == 'darwin'",
     "pyobjc-framework-EventKit>=11.1; sys_platform == 'darwin'",
     "pyobjc-framework-Quartz>=11.1; sys_platform == 'darwin'",

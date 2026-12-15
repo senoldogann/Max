@@ -22,7 +22,9 @@ Part of [Max design language](../design.md).
   is how it saves. A long press on the iPhone and a right-click on the Mac offer Open picture and Copy
   picture. VoiceOver names several pictures in one message "Picture 1 of 2". A feed row and a finished run's notification open the
   home chat scrolled to that run's line. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
-  for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply. A
+  for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply.
+  A tool call clears provisional reply text, not the live view or a card asking the owner. The reply bubble
+  shows the final answer; when the model ends without one, the app reloads the engine's stored fallback. A
   failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
   the side of the message it belongs to. A step refused before any approval card (a policy block, an unreadable
   policy, the owner holding control, a hard deny, or a step that cannot be shown safely on a card) is one row where

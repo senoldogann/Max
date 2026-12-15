@@ -25,6 +25,7 @@ from maxd.notify.payloads import (
     help_payload,
     secret_payload,
     soul_changed_payload,
+    with_badge,
 )
 from maxd.notify.sender import PushOptions, PushSender
 from maxd.providers.base import Done, Error
@@ -287,11 +288,21 @@ class PushNotifier:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
+    def _badge(self) -> int:
+        """The app icon badge: the needs-you list length at push time.
+
+        The import stays local: ``maxd.needs_you`` imports ``BLOCKED_CODES``
+        from this module, so a top-level import would be a cycle.
+        """
+        from maxd.needs_you import needs_you_count
+
+        return needs_you_count(self._devices.database_path)
+
     async def _deliver(self, build: Callable[[], JsonObject], options: PushOptions) -> None:
         # Building and reading the store happens here, so a store error stays
         # inside this task and never becomes an unretrieved task exception.
         try:
-            payload = build()
+            payload = with_badge(build(), self._badge())
             targets = self._devices.push_targets()
         except Exception as error:
             logger.warning("push_skipped", extra={"error": type(error).__name__}, exc_info=True)
