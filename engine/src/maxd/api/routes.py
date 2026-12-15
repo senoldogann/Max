@@ -29,10 +29,12 @@ from maxd.api.message_attachments import (
     refuse_unsendable,
     too_large_for_one_message,
 )
+from maxd.api.not_started import not_started
 from maxd.api.pairing import register_devices, register_exchange, register_local_pairing
 from maxd.api.parts import EngineParts
 from maxd.api.permissions import register_permissions
 from maxd.api.policy import register_policy
+from maxd.api.privacy import register_privacy
 from maxd.api.reports import register_reports
 from maxd.api.responses import (
     ActiveRunOut,
@@ -43,6 +45,7 @@ from maxd.api.responses import (
     StoppedRunsOut,
     VersionOut,
 )
+from maxd.api.run_artifacts import register_run_artifacts
 from maxd.api.run_events import register_run_events
 from maxd.api.run_launch import RunLauncher
 from maxd.api.run_resume import register_run_resume
@@ -93,8 +96,10 @@ VERSION_FEATURES: tuple[str, ...] = (
     "live_remote_input",
     "chrome_sign_in_import",
     "scheduler_hold",
+    "data_export",
     "run_resume",
     "activity_run_steps",
+    "run_artifacts",
 )
 
 
@@ -203,8 +208,8 @@ def _admit_message(
             message.attachment_ids,
             literal=literal,
         )
-    except EngineClosing:
-        raise HTTPException(status_code=503, detail="engine is stopping") from None
+    except EngineClosing as error:
+        raise not_started(error) from None
     except MessageIDConflict:
         raise HTTPException(status_code=409, detail="message id already used") from None
     except AttachmentUnavailable:
@@ -228,8 +233,8 @@ def _revised_message(
     """
     try:
         run_id = launcher.revise(conversation_id, message_id.hex, text)
-    except EngineClosing:
-        raise HTTPException(status_code=503, detail="engine is stopping") from None
+    except EngineClosing as error:
+        raise not_started(error) from None
     except ChatBusy:
         raise HTTPException(status_code=409, detail=CHAT_BUSY) from None
     except NotRevisable as error:
@@ -400,12 +405,14 @@ def register_routes(
         chat_deleted=parts.chat_deleted,
         resume_supported=resume_supported,
         pending_skills=skills.pending_references if skills is not None else None,
+        erase_gate=parts.launcher.erase_gate,
     )
     _register_message_route(protected, parts.launcher, attachments)
     if skills is not None:
         register_skills(protected, parts.launcher)
         _register_literal_message_route(protected, parts.launcher, attachments)
     register_run_events(protected, parts.run_store, settings, parts.run_watchers)
+    register_run_artifacts(protected, settings)
     _register_run_stop_routes(protected, parts.launcher, parts.run_store)
     register_run_resume(protected, parts.launcher)
     register_live_route(app, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)
@@ -453,6 +460,7 @@ def register_routes(
     register_browser_profile(
         protected, BrowserProfileActions(parts.browser, settings.chrome_profile_dir)
     )
+    register_privacy(protected, settings, parts)
     register_attachments(protected, attachments)
 
     register_devices(protected, parts.sessions, parts.pairing)

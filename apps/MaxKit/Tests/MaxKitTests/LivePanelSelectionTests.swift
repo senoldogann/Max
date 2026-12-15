@@ -31,4 +31,25 @@ final class LivePanelSelectionTests: XCTestCase {
         XCTAssertEqual(selection.startRequest, .browser)
         XCTAssertEqual(selection.presentation(hasChatBrowser: true), .browser)
     }
+
+    /// Found merging task 579 (watch Max live) with task 595: the full
+    /// viewer, opened to watch, would otherwise show only an "Open browser"
+    /// button, and the Mac inspector, holding its selection across
+    /// segments, would restart a stream on coming back to Live view.
+    func testTheViewerStartsAtOnceAndTheInspectorForgetsOnLeaving() {
+        var viewer = LivePanelSelection(choice: .desktop, opensOnSelect: true)
+        XCTAssertEqual(viewer.presentation(hasChatBrowser: false), .desktop)
+        viewer.select(.browser)
+        XCTAssertEqual(viewer.presentation(hasChatBrowser: true), .browser)
+        viewer.close()
+        XCTAssertEqual(viewer.startRequest, .browser)
+
+        var inspector = LivePanelSelection(choice: .browser)
+        inspector.open()
+        XCTAssertEqual(inspector.presentation(hasChatBrowser: false), .browser)
+        inspector.close()
+        XCTAssertNil(inspector.startRequest)
+        XCTAssertEqual(inspector.choice, .browser)
+        XCTAssertEqual(inspector.presentation(hasChatBrowser: false), .preview)
+    }
 }

@@ -1,13 +1,15 @@
 """Authorization data fixed when a run starts."""
 
+import asyncio
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from threading import Lock
 from urllib.parse import urlsplit
 
 from maxd.rich_items import MessageItem
 from maxd.schedules.models import ApprovalMode
-from maxd.tool_steps import ToolStepEvent
+from maxd.step_refused import RefusalKey, StepRefused
+from maxd.tool_steps import ToolStepEvent, step_call_id
 from maxd.vault.redaction import redact_text
 
 
@@ -41,6 +43,31 @@ class RunActivity:
     step_sink: Callable[[ToolStepEvent], None] | None = field(
         default=None, compare=False, repr=False
     )
+    #: Where a ``step_refused`` event is persisted for a refusal dispatch makes
+    #: before any tool handler runs (a sub-agent's call, task 547); the registry
+    #: wrapper records the handlers' own refusals (task 387).
+    refusal_sink: Callable[[StepRefused], None] | None = field(
+        default=None, compare=False, repr=False
+    )
+    _refusal_keys: set[RefusalKey] = field(default_factory=set[RefusalKey], repr=False)
+    #: Whether the run may start the provider's sub-agents (task 547), set when its tool
+    #: lease is minted. Such a run refuses a call without a provider id, since only that
+    #: id tells a worker's call from the main agent's (found in review 529 r4, M1).
+    sub_agents: bool = False
+    #: The agent (index, depth, subagent_type) that made each provider call,
+    #: by the provider's call id (task 547). The run's stream fills it as
+    #: tool calls arrive; a step a call records reads its agent from here,
+    #: and a sub-agent's type decides what Max lets it call (review 529 r2).
+    _call_agents: dict[str, tuple[int, int, str | None]] = field(
+        default_factory=dict[str, tuple[int, int, str | None]]
+    )
+    #: Calls waiting for the stream to name their agent, each woken on its
+    #: own loop when a call is named or the stream ends (review 529 r3).
+    _call_waiters: list[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = field(
+        default_factory=list[tuple[asyncio.AbstractEventLoop, asyncio.Event]]
+    )
+    #: Set when the run's stream has ended: it names no further call.
+    _stream_closed: bool = False
     _in_flight: int = 0
     _turn_ended: bool = False
     _lock: Lock = field(default_factory=Lock)
@@ -63,9 +90,117 @@ class RunActivity:
             self._in_flight = max(0, self._in_flight - 1)
 
     def record_step(self, step: ToolStepEvent) -> None:
-        """Persist one tool step, when the executor wired a sink."""
-        if self.step_sink is not None:
-            self.step_sink(step)
+        """Persist one tool step, when the executor wired a sink.
+
+        A step made inside a call whose provider id names a sub-agent's
+        call is stamped with that agent (task 547); every other step keeps
+        the main agent.
+        """
+        if self.step_sink is None:
+            return
+        call_id = step_call_id()
+        agent = self.agent_of(call_id) if call_id is not None else None
+        if agent is not None and agent != (step.agent, step.depth):
+            step = replace(step, agent=agent[0], depth=agent[1])
+        self.step_sink(step)
+
+    def claim_refusal_key(self, key: RefusalKey) -> bool:
+        """Whether ``key`` is the run's first refusal of its kind (task 387). Dispatch and
+        the registry wrapper share this one set, so a key records once per run whichever
+        of them refused (found in review 529 r4, L2)."""
+        with self._lock:
+            if key in self._refusal_keys:
+                return False
+            self._refusal_keys.add(key)
+            return True
+
+    def release_refusal_key(self, key: RefusalKey) -> None:
+        """Forget a key whose write failed, so a later refusal of it records again."""
+        with self._lock:
+            self._refusal_keys.discard(key)
+
+    def record_refusal(self, event: StepRefused) -> None:
+        """Persist one dispatch refusal through the run's sink, once per distinct refusal
+        in the run. A sink that raises releases the key for a later retry; the daemon's
+        sink logs its own write failures instead of raising, so it keeps the key."""
+        if self.refusal_sink is None or not self.claim_refusal_key(event.refusal.key):
+            return
+        try:
+            self.refusal_sink(event)
+        except Exception:
+            self.release_refusal_key(event.refusal.key)
+            raise
+
+    def note_call_agent(
+        self, call_id: str, agent: int, depth: int, agent_type: str | None = None
+    ) -> None:
+        """Remember which agent made the provider call ``call_id``.
+
+        ``agent_type`` is the ``subagent_type`` the stream gave that agent
+        (review 529 r2); absent means the stream never named it, which
+        Max treats as untrusted rather than as the main agent.
+        """
+        with self._lock:
+            self._call_agents[call_id] = (agent, depth, agent_type)
+        self._wake_call_waiters()
+
+    def close_stream(self) -> None:
+        """Mark the run's stream ended: a call it has not named by now never will be."""
+        with self._lock:
+            self._stream_closed = True
+        self._wake_call_waiters()
+
+    def _wake_call_waiters(self) -> None:
+        with self._lock:
+            waiters, self._call_waiters = self._call_waiters, []
+        for loop, event in waiters:
+            # Thread-safe: the stream and the MCP call may not share a thread.
+            loop.call_soon_threadsafe(event.set)
+
+    def agent_of(self, call_id: str) -> tuple[int, int] | None:
+        """The (index, depth) of the agent that made ``call_id``, once the stream named it."""
+        with self._lock:
+            record = self._call_agents.get(call_id)
+        return None if record is None else (record[0], record[1])
+
+    def agent_record(self, call_id: str) -> tuple[int, int, str | None] | None:
+        """The (index, depth, subagent_type) of the agent that made ``call_id``."""
+        with self._lock:
+            return self._call_agents.get(call_id)
+
+    def made_by_main_agent(self, call_id: str | None) -> bool:
+        """Whether ``call_id`` is the main agent's call (review 529 r3, N2).
+
+        A call with no provider id is the main agent's only in a run that
+        starts no sub-agents (review 529 r4, M1); a call with one is the main
+        agent's only once the stream named it agent 0. An id the stream never
+        named is not.
+        """
+        if call_id is None:
+            return not self.sub_agents
+        record = self.agent_record(call_id)
+        return record is not None and record[0] == 0
+
+    async def wait_for_call(self, call_id: str, limit_seconds: float) -> None:
+        """Wait until the stream names the agent of ``call_id`` or ends, at most ``limit_seconds``.
+
+        The CLI writes a call's line before it calls the tool, so an unnamed id
+        means the stream reader is behind: it persists every earlier event first,
+        and a busy database can hold it for seconds (review 529 r3). Waking on each
+        named call, not a short timer, lets a lagged main-agent call run, while a
+        call the stream never names stays unnamed and Max refuses it.
+        """
+        try:
+            async with asyncio.timeout(limit_seconds):
+                while True:
+                    event = asyncio.Event()
+                    with self._lock:
+                        if call_id in self._call_agents or self._stream_closed:
+                            return
+                        self._call_waiters.append((asyncio.get_running_loop(), event))
+                    await event.wait()
+        except TimeoutError:
+            return
 
     def add(self, item: MessageItem) -> None:
         with self._lock:

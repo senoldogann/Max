@@ -36,6 +36,7 @@ from maxd.api.text_job import TextJob
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import KeepAwake
 from maxd.engine_closing import EngineClosing as EngineClosing
+from maxd.erase_gate import EraseGate
 from maxd.providers.base import ChatMessage, Error, Provider
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot
@@ -66,6 +67,7 @@ class RunLauncher:
         secret_broker: SecretBroker | None = None,
         *,
         go_tools: GoTools | None = None,
+        erase_gate: EraseGate | None = None,
     ) -> None:
         self.settings = settings
         self.provider = provider
@@ -107,6 +109,9 @@ class RunLauncher:
         self._chats = self._chat_queue()
         self._stop_all = self._stop_everything()
         self._private = PrivateRuns(settings, provider, self._start)
+        #: Up while the owner's erase runs: nothing starts (recheck-386-r2).
+        self.erase_gate = erase_gate if erase_gate is not None else EraseGate()
+        self.erase_gate.on_lowered(lambda: self._chats.resume_except(frozenset(), 1))
 
     def _scheduled_retry(self, limits: RunLimits) -> ScheduledRetry:
         return ScheduledRetry(
@@ -172,7 +177,7 @@ class RunLauncher:
         return self._run_tasks.values()
 
     def _paused(self) -> bool:
-        return self._closing or self._stop_all.stopping
+        return self._closing or self._stop_all.stopping or self.erase_gate.up
 
     def _task_done(self, run: Run, task: asyncio.Task[None]) -> None:
         shutdown_cancelled = task in self._shutdown_cancelled
@@ -338,13 +343,11 @@ class RunLauncher:
         return self._chats.revise(conversation_id, message_id, text)
 
     def refuse_when_closing(self) -> None:
-        """Every run entry point starts nothing once closing has begun.
-
-        The memory tidy asks before it writes its backup, so a refused
-        tidy leaves no copy behind.
-        """
+        """Every run entry point starts nothing while closing or erasing; the
+        memory tidy asks before it writes its backup, so a refusal leaves no copy."""
         if self._closing:
             raise EngineClosing
+        self.erase_gate.refuse()
 
     def resume_queue(self) -> None:
         self._retry.startup()
@@ -360,8 +363,9 @@ class RunLauncher:
         return self._chats.resume_run(run_id)
 
     def scheduled(self, due: DueSlot) -> None:
-        """Fire one due slot (see ``ScheduledRuns.offer``)."""
-        self._schedules.offer(due)
+        """Fire one due slot (see ``ScheduledRuns.offer``); none fires during an erase."""
+        if not self.erase_gate.up:
+            self._schedules.offer(due)
 
     def hook(self, schedule_id: str, payload: str) -> HookCall:
         """Queue an admitted hook call (see ``ScheduledRuns.hook``); refused while closing."""
@@ -369,13 +373,9 @@ class RunLauncher:
         return self._schedules.hook(schedule_id, payload)
 
     def begin_closing(self) -> None:
-        """Refuse new work from now on; running work is untouched.
-
-        No message, memory tidy, text job or scheduled slot starts after
-        this, and no queue advance is retried. A settings restart calls it
-        before stopping the server, so nothing can slip in between the
-        restart decision and shutdown.
-        """
+        """Refuse new work from now on (no message, tidy, text job, slot or
+        advance retry); running work is untouched. A settings restart calls it
+        before stopping the server, so nothing slips in before shutdown."""
         self._closing = True
         self.advances.close()
 

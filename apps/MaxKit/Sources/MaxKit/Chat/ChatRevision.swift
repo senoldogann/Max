@@ -40,6 +40,8 @@ public func revising(
     next.activeToolName = nil
     next.browserUsedInRun = false
     next.browserHost = nil
+    next.desktopUsedInRun = false
+    next.lastLiveKind = nil
     next.streamedTextLength = 0
     next.pendingReactions = []
     return followingReply(for: ownerMessage.id, in: next)

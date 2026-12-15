@@ -97,6 +97,7 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
     assert served - CORE_TOOLS == {
         "browser_action_save",
         "browser_action_run",
+        "desktop_apps",
         "goal_list",
         "goal_create",
         "goal_update_progress",
@@ -129,6 +130,11 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "browser_console",
         "browser_network",
         "browser_extract",
+        # Task 611: Messages is read or sent on request, and the prompt line
+        # naming one_time_code sends the model to ToolSearch for it.
+        "messages_read",
+        "messages_send",
+        "one_time_code",
         # Task 615: history, links, viewport, tabs and text waits are asked
         # for when a look is not enough, like the readers above.
         "browser_history",

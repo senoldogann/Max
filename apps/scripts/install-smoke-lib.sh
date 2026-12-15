@@ -24,6 +24,7 @@ compile_install_helper() {
         "$kit/EngineBuild.swift" "$kit/EngineSchemaGuard.swift" \
         "$kit/EngineDatabaseSchema.swift" "$kit/EngineDatabaseBackup.swift" \
         "$kit/EngineInstallMarker.swift" \
+        "$kit/EngineInstallFlush.swift" \
         "$repo/apps/scripts/EngineInstallSmoke.swift" -o "$scratch/install"
     install_helper="$scratch/install"
 }

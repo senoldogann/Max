@@ -32,11 +32,13 @@ class Difference:
 
 @dataclass(frozen=True)
 class Context:
-    """What the walk carries: both component maps and the open fields."""
+    """What the walk carries: both component maps, the open and optional fields."""
 
     baseline_components: JsonObject
     head_components: JsonObject
     open_fields: frozenset[str]
+    #: Response fields the new app reads as optional, from HEAD (task 530).
+    new_app_optional: frozenset[str] = frozenset()
 
 
 def both(old: Verdict, new: Verdict, detail: str) -> list[Difference]:

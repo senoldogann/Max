@@ -7,7 +7,10 @@ and decides; this module only names the categories that decision
 covers, which of them is most specific, and the calls that always ask.
 """
 
+from dataclasses import replace
+
 from maxd.agent.gate.classifier import RiskCategory, classify
+from maxd.agent.taint import asks_until_taint
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.targets import classifier_target
 from maxd.schedules.models import ApprovalMode
@@ -54,7 +57,15 @@ def tool_category(tool: str) -> CategoryId | None:
         return "desktop_control"
     if tool.startswith("memory_"):
         return "memory"
+    if tool in _MESSAGES_TOOLS:
+        # Max reads and sends through the Mac's Messages app (task 611), so
+        # Mac control governs it: a Block refuses every Messages call
+        # (review 528 r1, L4), like the Mail tools.
+        return "desktop_control"
     return None
+
+
+_MESSAGES_TOOLS = frozenset({"messages_read", "messages_send", "one_time_code"})
 
 
 def _kind_category(kind: str, tainted: bool) -> CategoryId | None:
@@ -101,6 +112,43 @@ def shell_category(target: ToolTarget) -> CategoryId | None:
     return _kind_category(primary, target.tainted) if primary is not None else None
 
 
+#: Desktop gestures classified as the plain action they act through.
+_DESKTOP_CLASSIFIED_AS = {
+    "drag": "click",
+    "right_click": "click",
+    "double_click": "click",
+    "expect_text": "read",
+}
+
+
+def desktop_risks(target: ToolTarget) -> tuple[CategoryId, ...]:
+    """A ``desktop_act`` step's risk categories, most specific first (task 610).
+
+    A gesture with a second control (a drag's drop target, a right
+    click's menu item) is classified on both; the second control comes
+    first, as it is the one the operation acts on. A drag nothing
+    classifies still asks under the send choice: it moves something
+    somewhere.
+    """
+    resolved = classifier_target("desktop_act", target)
+    action = _DESKTOP_CLASSIFIED_AS.get(target.action, target.action)
+    primary = _RISK_CATEGORIES.get(classify(replace(resolved, action=action)).category)
+    secondary = None
+    if target.desktop_destination is not None:
+        role, label = target.desktop_destination
+        alternate = replace(
+            resolved,
+            action="menu" if target.action == "right_click" else "click",
+            element_role=role,
+            element_name=label,
+        )
+        secondary = _RISK_CATEGORIES.get(classify(alternate).category)
+    risks: tuple[CategoryId, ...] = tuple(
+        dict.fromkeys(category for category in (secondary, primary) if category is not None)
+    )
+    return risks or (("send",) if target.action == "drag" else ())
+
+
 def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
     if tool == "memory_write" and target.name == "soul":
         # A SOUL.md write changes standing behavior: system settings on top
@@ -108,6 +156,12 @@ def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
         return "system_settings"
     if tool == "shell_run":
         return shell_category(target)
+    if tool == "desktop_act":
+        risks = desktop_risks(target)
+        return risks[0] if risks else None
+    if tool == "messages_send":
+        # An iMessage is a send by what the tool is, not by a control's label.
+        return "send"
     return _RISK_CATEGORIES.get(classify(classifier_target(tool, target)).category)
 
 
@@ -126,6 +180,9 @@ def applicable_categories(
     if tool == "shell_run":
         # Every kind in the union applies, not only the primary (r4).
         found |= set(shell_categories(target))
+    if tool == "desktop_act":
+        # Both controls of a two-control gesture apply (task 610).
+        found |= set(desktop_risks(target))
     return tuple(category for category in CATEGORIES if category in found), risk or own
 
 
@@ -148,6 +205,8 @@ def always_asks(tool: str, target: ToolTarget) -> bool:
     gate as ``upload``; only a download going back to its own origin
     reaches it as ``upload_run_file``."""
     if tool == "memory_write" and target.name == "soul":
+        return True
+    if asks_until_taint(tool):
         return True
     if tool == "shell_run":
         # osascript always asks, and so does every command in a tainted

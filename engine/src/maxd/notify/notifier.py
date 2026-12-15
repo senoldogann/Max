@@ -10,6 +10,8 @@ from maxd.activity import prompt_excerpt
 from maxd.approvals.types import Approval
 from maxd.json_types import JsonObject
 from maxd.notify.payloads import (
+    MESSAGES_CODE_BODY_KEY,
+    MESSAGES_READ_BODY_KEY,
     approval_payload,
     blocked_payload,
     chat_failed_payload,
@@ -58,6 +60,15 @@ async def drain(tasks: set[asyncio.Task[None]]) -> None:
         await asyncio.gather(*pending, return_exceptions=True)
 
 
+def _messages_body_loc(approval: Approval) -> tuple[str, tuple[str, ...]] | None:
+    """The localized push body for a Messages read approval (task 611)."""
+    if approval.tool == "messages_read":
+        return (MESSAGES_READ_BODY_KEY, ())
+    if approval.tool == "one_time_code" and approval.title_args.site:
+        return (MESSAGES_CODE_BODY_KEY, (approval.title_args.site,))
+    return None
+
+
 class PushNotifier:
     """Send one push per event to every paired device that has a token."""
 
@@ -90,6 +101,7 @@ class PushNotifier:
                 approval.conversation_id,
                 approval.categories,
                 actionable=not has_command_row(approval.details),
+                body_loc=_messages_body_loc(approval),
             ),
             PushOptions(expires, approval.id),
         )

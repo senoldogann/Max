@@ -1,8 +1,23 @@
 import Foundation
 
 /// The browser tools, as the engine names them, after the `mcp__max__` prefix is stripped.
+/// The one list: `isBrowserTool` and `actionKind(forTool:)` both read it.
+public let browserToolNames: Set<String> = [
+    "browser_navigate", "browser_look", "browser_find", "browser_act", "browser_check",
+]
+
+/// The desktop tools, as the engine names them, after the `mcp__max__` prefix is stripped,
+/// mirroring the engine's desktop tools in `TOOL_ACTION_KINDS`. The one list:
+/// `isDesktopTool`, the live card and the watch button, and `actionKind(forTool:)` all read
+/// it, so a tool added here shows the desktop picture and its status words together.
+public let desktopToolNames: Set<String> = ["desktop_look", "desktop_search", "desktop_act"]
+
 public func isBrowserTool(_ bareName: String) -> Bool {
-    ["browser_navigate", "browser_look", "browser_find", "browser_act", "browser_check"].contains(bareName)
+    browserToolNames.contains(bareName)
+}
+
+public func isDesktopTool(_ bareName: String) -> Bool {
+    desktopToolNames.contains(bareName)
 }
 
 /// The host of the URL in a `browser_navigate` call's arguments, or nil when there is none.
@@ -27,15 +42,15 @@ private struct NavigateArguments: Decodable {
 /// showing a tool id, and a tool the engine adds later gets its words
 /// from the engine mapping first.
 public func actionKind(forTool name: String) -> ActivityActionKind? {
-    switch bareToolName(name) {
-    case "web_search", "browser_navigate", "browser_look", "browser_find", "browser_act", "browser_check":
-        return .browsedWeb
-    case "desktop_look", "desktop_search", "desktop_act": return .usedMac
+    let bare = bareToolName(name)
+    if bare == "web_search" || isBrowserTool(bare) { return .browsedWeb }
+    if isDesktopTool(bare) { return .usedMac }
+    switch bare {
     case "goal_list": return .readGoals
     case "goal_update_progress": return .updatedGoals
     case "memory_recall": return .readMemory
     case "memory_write", "memory_append": return .updatedMemory
-    case "Task", "Agent": return .startedSubagent
+    case "subagent": return .startedSubagent
     default: return nil
     }
 }
@@ -47,7 +62,21 @@ public func actionKind(forTool name: String) -> ActivityActionKind? {
 /// never shows here; a run that used the browser earlier but has ended
 /// or was stopped has `isRunning` false, so its card is gone.
 public func showsLiveBrowserCard(_ transcript: ChatTranscript) -> Bool {
-    transcript.isRunning && transcript.browserUsedInRun
+    liveWatchKind(for: transcript) == .browser
+}
+
+/// Whether the live desktop card shows as the transcript's last item: this
+/// run used the Mac and is still going, and the browser card is not the
+/// picture the run offers (`liveWatchKind`), so one card shows at a time.
+public func showsLiveDesktopCard(_ transcript: ChatTranscript) -> Bool {
+    liveWatchKind(for: transcript) == .desktop
+}
+
+/// The desktop card's step words: the Mac action in the present tense.
+/// Nil when the run never used the Mac.
+public func liveDesktopStepText(for transcript: ChatTranscript, locale: Locale) -> String? {
+    guard transcript.desktopUsedInRun else { return nil }
+    return liveActionText(for: .usedMac, host: nil, locale: locale)
 }
 
 /// One action kind in words, in the present tense, for the live status line

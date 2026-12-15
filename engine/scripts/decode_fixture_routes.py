@@ -9,6 +9,7 @@ calls that delete, rename or decide.
 import base64
 import json
 import time
+import urllib.error
 import urllib.request
 import uuid
 from pathlib import Path
@@ -59,6 +60,24 @@ class Capture:
         )
         self.bodies[name] = body
         return body
+
+    def record_bytes(self, route: Route, status: int, data: bytes) -> None:
+        """Record one route whose answer is a file, not JSON."""
+        name = route.name
+        (self.out / f"{name}.bin").write_bytes(data)
+        self.entries = [e for e in self.entries if e["name"] != name]
+        self.entries.append(
+            {
+                "name": name,
+                "file": f"{name}.bin",
+                "route": f"{route.method} {route.template}",
+                "swift_type": route.swift_type,
+                "kind": route.kind,
+                "source": "live",
+                "status": status,
+            }
+        )
+        self.bodies[name] = {}
 
     def synthesise(self, name: str, from_name: str) -> Json:
         """Record ``name`` as a copy of another route's answer."""
@@ -197,6 +216,7 @@ def capture_scripted(client: Client, capture: Capture) -> None:
     call(client, "conversation", f"/v1/conversations/{conversation_id}", None, {})
     _capture_conversation_change(client, capture, conversation_id)
     call(client, "messages", f"/v1/conversations/{conversation_id}/messages", None, {})
+    _capture_attachment(client, capture, conversation_id)
     _capture_chat(client, capture)
     _capture_approvals(client, capture)
     _capture_goals_ideas(client, capture)
@@ -272,6 +292,59 @@ def _capture_conversation_change(client: Client, capture: Capture, conversation_
         f"/v1/conversations/{conversation_id}/change",
         {"change_token": "fixture-change-token"},
     )
+
+
+# A 1x1 transparent PNG: the picture the attachment capture stores
+# and reads back, so the fixture is a real image's bytes.
+_FIXTURE_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII="
+)
+
+
+def _raw_request(
+    client: Client, method: str, path: str, data: bytes | None, headers: dict[str, str]
+) -> tuple[int, bytes]:
+    """One request whose body or answer is bytes, not JSON."""
+    request = urllib.request.Request(
+        client.base_url + path,
+        data=data,
+        method=method,
+        headers=client.headers(client.token) | headers,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode(errors="replace")[:300]
+        raise ApiError(f"{method} {path} -> {error.code}: {detail}", status=error.code) from error
+
+
+def _capture_attachment(client: Client, capture: Capture, conversation_id: str) -> None:
+    """Store one picture, then capture reading it back (task 623).
+
+    The upload is setup, as the pairing exchange is: MaxKit calls
+    only the read, so only the read has a table row. The route is in
+    the baseline tag too, so the capture is live on both engines.
+    """
+    attachment_id = str(uuid.uuid4())
+    status, _ = _raw_request(
+        client,
+        "PUT",
+        f"/v1/attachments/{attachment_id}",
+        _FIXTURE_PNG,
+        {
+            "Content-Type": "image/png",
+            "X-Max-Conversation-Id": conversation_id,
+            "X-Max-Filename": "drawing.png",
+        },
+    )
+    if status != 201:
+        raise ApiError(f"attachment upload answered {status}, expected 201", status=status)
+    status, data = _raw_request(client, "GET", f"/v1/attachments/{attachment_id}", None, {})
+    if status != 200:
+        raise ApiError(f"attachment read answered {status}, expected 200", status=status)
+    route = next(item for item in ROUTES if item.name == "attachment-read")
+    capture.record_bytes(route, status, data)
 
 
 def _capture_chat(client: Client, capture: Capture) -> None:
@@ -630,6 +703,30 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
     )
     capture.synthesise_body("settings-save", {"restart_follows": True, "path": "settings.json"})
     capture.synthesise_body("settings-claude", {"status": 200})
+    capture.synthesise_body(
+        "privacy",
+        {
+            "conversations": 1,
+            "messages": 2,
+            "goals": 0,
+            "schedules": 0,
+            "paired_devices": 1,
+            "memory_bytes": 128,
+        },
+    )
+    capture.synthesise_body("privacy-export", {"status": 200})
+    # An erase would wipe the seeded engine the capture reads, so its
+    # answer is synthesised, never called.
+    capture.synthesise_body(
+        "privacy-erase",
+        {
+            "erased": True,
+            "removed_rows": 3,
+            "removed_paths": 12,
+            "unpaired_devices": 1,
+            "failed_paths": [],
+        },
+    )
 
 
 def _capture_browser_profile(capture: Capture) -> None:
