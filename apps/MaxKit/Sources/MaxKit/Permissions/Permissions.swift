@@ -141,7 +141,7 @@ public struct PermissionRow: Identifiable, Equatable, Sendable {
 public func permissionRows(
     _ permissions: Permissions, appNames: [String: String]
 ) -> [PermissionRow] {
-    var rows = [
+    return [
         PermissionRow(
             id: "accessibility", title: String(localized: "Accessibility", bundle: .module),
             status: permissions.accessibility, pane: .accessibility
