@@ -597,12 +597,25 @@ MIGRATIONS: tuple[str, ...] = (
     );
     CREATE INDEX run_artifacts_run_id ON run_artifacts(run_id);
     """,
+    # Task 326: who created a schedule. The agent's own
+    # schedule_create marks its rows 'agent' and names the chat it was
+    # created from (deleting that chat nulls the pointer); every other
+    # row, older ones included, reads as the owner's. The index serves
+    # the cap on the agent's active schedules. Additive only. Placed after main's
+    # migrations at the merge.
+    """
+    ALTER TABLE schedules ADD COLUMN created_by TEXT NOT NULL DEFAULT 'owner'
+        CHECK (created_by IN ('owner', 'agent'));
+    ALTER TABLE schedules ADD COLUMN source_conversation_id TEXT
+        REFERENCES conversations(id) ON DELETE SET NULL;
+    CREATE INDEX schedules_created_by ON schedules(created_by);
+    """,
     # Task 626: a picture the engine fetched for a card.
     # The id is random and the address is kept only as its hash, so the
     # app never sees the third-party address; the file name is random
     # and the row names it. Only successes are stored, so no status
     # column: a failed fetch leaves no row to remember. Additive only.
-    # Placed after main's entries at the merge, after task 452's run_artifacts.
+    # Placed after main's entries at the merge, after task 326's schedule columns.
     """
     CREATE TABLE media (
         id TEXT PRIMARY KEY,

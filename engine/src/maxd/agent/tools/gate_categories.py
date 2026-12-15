@@ -26,6 +26,12 @@ _RISK_CATEGORIES: dict[RiskCategory, CategoryId] = {
     # names it, and a form commit it might be is most often a send.
     RiskCategory.UNKNOWN: "send",
 }
+#: A schedule runs the agent unattended later (task 326): System settings
+#: stands in for task 320's run_commands, and a delete is a delete.
+_SCHEDULE_CATEGORIES: dict[str, CategoryId] = {
+    "schedule_create": "system_settings",
+    "schedule_delete": "delete",
+}
 
 
 def line_category(tool: str, target: ToolTarget) -> CategoryId | None:
@@ -48,12 +54,15 @@ def tool_category(tool: str) -> CategoryId | None:
     ``watch_video`` reads a video's captions through the same fetch (task 331),
     ``web_search`` reads a result page the same way (task 351), and
     ``present_items`` fetches each card's page and picture (task 626).
+    ``flight_search`` calls Kiwi.com's public MCP (task 616), so it is web
+    browsing too.
     """
     if tool.startswith("browser_") or tool in {
         "web_fetch",
         "watch_video",
         "web_search",
         "present_items",
+        "flight_search",
     }:
         return "web_browsing"
     if tool == "fill_secret":
@@ -68,7 +77,7 @@ def tool_category(tool: str) -> CategoryId | None:
         # Mac control governs it: a Block refuses every Messages call
         # (review 528 r1, L4), like the Mail tools.
         return "desktop_control"
-    return None
+    return _SCHEDULE_CATEGORIES.get(tool)
 
 
 _MESSAGES_TOOLS = frozenset({"messages_read", "messages_send", "one_time_code"})
@@ -221,6 +230,9 @@ def always_asks(tool: str, target: ToolTarget) -> bool:
     if tool == "memory_write" and target.name == "soul":
         return True
     if asks_until_taint(tool):
+        return True
+    # Task 326: no taint yet (task 319), so every chat counts as tainted.
+    if tool in ("schedule_create", "schedule_delete"):
         return True
     if tool == "shell_run":
         # osascript always asks, and so does every command in a tainted
