@@ -141,6 +141,7 @@ public struct ChatScreen: View {
             ScrollView {
                 transcriptContent
             }
+            .accessibilityIdentifier("chat-transcript-scroll")
             .overlay {
                 if session.showsEmptyChat {
                     ChatEmptyState(
@@ -198,6 +199,25 @@ public struct ChatScreen: View {
             // The Mac's 1 to 4 answer the newest waiting question, but only
             // while the composer does not hold the keyboard focus.
             .onKeyPress { press in answerWithDigit(press) }
+            // Command-R replies to the most recent replyable message
+            // (task 275), as Reply in Mail does; there is no message
+            // selection to name one. Disabled when there is none, so
+            // the key is never swallowed for nothing, and while the
+            // live viewer or the drawer covers the chat; the in-app
+            // browser sheet is its own window and keeps its reload.
+            .background {
+                #if os(macOS)
+                    Button("") { session.beginReplyToLatestMessage() }
+                        .keyboardShortcut("r", modifiers: .command)
+                        .disabled(
+                            !session.canReplyToLatestMessage || showingLiveViewer
+                                || isBehindDrawer
+                        )
+                        .opacity(0)
+                        .accessibilityLabel(Text(localized("Reply", table: "Push")))
+                        .accessibilityIdentifier("chat-reply-shortcut")
+                #endif
+            }
             // The transcript scrolls under the top chrome and under the composer; the
             // platform soft edge fades rows at both ends instead of cutting them off.
             .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
@@ -231,6 +251,14 @@ public struct ChatScreen: View {
     /// was measured from. This is layout, not the scroll anchor's alignment
     /// role: on macOS that role draws the rows at the bottom while clicks
     /// still land where they would sit at the top.
+    private static var transcriptTopInset: CGFloat {
+        #if os(macOS)
+            MaxTheme.Spacing.macTranscriptTopInset
+        #else
+            MaxTheme.Spacing.screenMargin
+        #endif
+    }
+
     private var transcriptContent: some View {
         ZStack(alignment: .bottom) {
             Color.clear
@@ -239,7 +267,12 @@ public struct ChatScreen: View {
                 .accessibilityHidden(true)
             VStack(spacing: 0) {
                 timelineStack
-                    .padding(MaxTheme.Spacing.screenMargin)
+                    .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                    .padding(.bottom, MaxTheme.Spacing.screenMargin)
+                    // On the Mac the floating pills occupy the top 48 pt;
+                    // the first row starts below them (task 669). The
+                    // iPhone chrome already reserves its own safe area.
+                    .padding(.top, Self.transcriptTopInset)
                     .readableColumn()
                 ChatTranscriptEndMarker()
             }
@@ -309,9 +342,9 @@ public struct ChatScreen: View {
         !message.role.isOwner && !message.text.isEmpty
     }
 
-    /// The bubble, with the message's menu when this message can be revised.
-    /// A menu is attached only when it has something in it, so a chat that
-    /// cannot revise a message opens no empty menu.
+    /// The bubble with its menu and VoiceOver actions; the swipe is
+    /// on the bubble itself. A swipe is never the only way in: the
+    /// same Reply is in the menu, on Mac hover and as a custom action.
     @ViewBuilder
     private func messageBubble(_ message: ChatMessage) -> some View {
         let bubble = MessageBubble(
@@ -336,22 +369,58 @@ public struct ChatScreen: View {
             onPartRevealed: { index in
                 revealedPart = ChatReplyPartID(messageID: message.id, index: index)
             },
-            hoverActions: hoverActions(for: message)
+            hoverActions: hoverActions(for: message),
+            onSwipeReply: session.canReply(to: message)
+                ? { session.beginReply(to: message) } : nil,
+            onGoToOriginal: { id in goToOriginal(id) }
         )
         .equatable()
-        if session.canRevise(message) || offersReplyActions(message) {
-            bubble.contextMenu { messageMenu(message) }
-        } else {
-            bubble
-        }
+        let canReply = session.canReply(to: message)
+        let originalID = message.replyQuote.flatMap { $0.deleted ? nil : $0.targetID }
+        bubble
+            .modifier(MessageMenu(
+                shown: canReply || originalID != nil || session.canRevise(message)
+                    || offersReplyActions(message)
+            ) { messageMenu(message) })
+            .accessibilityActions {
+                if canReply {
+                    Button(String(localized: "Reply", table: "Push", bundle: .module)) {
+                        session.beginReply(to: message)
+                    }
+                }
+                if let originalID {
+                    Button(String(localized: "Go to original", table: "Chat", bundle: .module)) {
+                        goToOriginal(originalID)
+                    }
+                }
+            }
     }
 
-    /// What the owner can do with one message: edit their own text, or ask for
-    /// another answer to the turn, from either side of it.
-    /// Internal: the hover `ellipsis` menu in `ChatScreen+HoverActions.swift`
-    /// shows these same items.
+    /// What the owner can do with one message. Internal: the hover
+    /// `ellipsis` menu shows these same items.
     @ViewBuilder
     func messageMenu(_ message: ChatMessage) -> some View {
+        if session.canReply(to: message) {
+            Button { session.beginReply(to: message) } label: {
+                Label {
+                    Text(localized("Reply", table: "Push"))
+                } icon: {
+                    MaxIcon.reply.image
+                }
+            }
+            #if os(macOS)
+                // Shown so the menu teaches the shortcut; in the chat
+                // itself Command-R replies to the latest message.
+                .keyboardShortcut("r", modifiers: .command)
+            #endif
+            .accessibilityIdentifier("chat-message-reply")
+        }
+        if let originalID = message.replyQuote.flatMap({ $0.deleted ? nil : $0.targetID }) {
+            Button { goToOriginal(originalID) } label: {
+                Text(localized("Go to original", table: "Chat"))
+            }
+            .accessibilityIdentifier("chat-message-go-to-original")
+        }
         if offersReplyActions(message) {
             Button { copyToClipboard(MarkdownRenderCache.spokenText(for: message.text)) } label: { Text(localized("Copy text", table: "Chat")) }
             Button { copyToClipboard(message.text) } label: { Text(localized("Copy Markdown", table: "Chat")) }
@@ -379,6 +448,14 @@ public struct ChatScreen: View {
                 Text(localized("Ask again", table: "Chat"))
             }
         }
+    }
+
+    /// Scrolls to a reply's original through the same ask a feed row
+    /// or a push makes; a target no longer in the transcript simply
+    /// does not move.
+    func goToOriginal(_ id: UUID) {
+        session.scrollToMessageID = id
+        session.scrollRequestCount += 1
     }
 
     /// One message with what hangs under it: its time separator above, and
@@ -587,6 +664,7 @@ public struct ChatScreen: View {
         TypingDots()
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(localized("Max is typing", table: "Chat")))
+            .accessibilityIdentifier("chat-typing-row")
     }
 
     private func failureLine(_ text: String, alignment: HorizontalAlignment) -> some View {

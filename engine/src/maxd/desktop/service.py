@@ -284,14 +284,27 @@ class DesktopService:
         )
         return Target(snapshot.app, step.action, node, snapshot, self._epoch, None, destination)
 
-    def _issued_node(self, view: DesktopView, ref: str | None, run_id: str | None) -> ViewNode:
+    def point_target(self, ref: str, run_id: str | None) -> Target:
+        """The element a guide points at (task 692): an issued ref of
+        this run's latest look or search, stale or withdrawn refused
+        exactly as an act's ref is. Pointing operates nothing, so a
+        disabled or secure element may still be shown."""
+        snapshot, view = self._snapshot, self._view
+        if snapshot is None or view is None:
+            raise DesktopError("Look at the app before using a desktop reference.")
+        node = self._issued_node(view, ref, run_id, operate=False)
+        return Target(snapshot.app, "look", node, snapshot, self._epoch, node.label or None)
+
+    def _issued_node(
+        self, view: DesktopView, ref: str | None, run_id: str | None, operate: bool = True
+    ) -> ViewNode:
         if ref not in self._issued or self._issued[ref] != run_id:
             if ref in self._withdrawn:
                 self._recover_withdrawn = True
             raise DesktopError("Look again and use a reference from the latest desktop view.")
         for node in view.nodes:
             if f"a{node.ref}" == ref:
-                if node.secure() or not node.enabled:
+                if operate and (node.secure() or not node.enabled):
                     raise DesktopError("This desktop control cannot be operated.")
                 return node
         raise DesktopError("Look again and use a reference from the latest desktop view.")
@@ -333,7 +346,7 @@ class DesktopService:
         return await self.apply_checked(target, step, None)
 
     async def apply_checked(
-        self, target: Target, step: Step, live: Callable[[], bool] | None
+        self, target: Target, step: Step, live: Callable[[], bool] | None, *, tainted: bool = False
     ) -> StepOutcome:
         """Run one approved step: a focus or open step reports the bundle it
         brought forward, an input step the path it took."""
@@ -350,13 +363,16 @@ class DesktopService:
 
         if target.epoch != self._epoch:
             raise DesktopError(DESKTOP_TARGET_CHANGED)
-        if target.snapshot is not None and step.action in OBSERVE_STEPS:
-            await self._observe(target.snapshot, step, still_live)
+        snapshot = target.snapshot
+        if snapshot is not None and tainted:
+            snapshot = replace(snapshot, tainted_input=True)
+        if snapshot is not None and step.action in OBSERVE_STEPS:
+            await self._observe(snapshot, step, still_live)
             return StepOutcome()
-        if target.snapshot is not None and target.node is None:
-            note = await self._apply_whole_app(target.snapshot, target.app, step, still_live)
+        if snapshot is not None and target.node is None:
+            note = await self._apply_whole_app(snapshot, target.app, step, still_live)
             return StepOutcome(path_note=note)
-        if target.snapshot is None or target.node is None:
+        if snapshot is None or target.node is None:
             self.invalidate()
 
             def bring_in() -> str:
@@ -366,7 +382,7 @@ class DesktopService:
                 return self._driver.focus(target.app)
 
             return StepOutcome(focused=await self._call(bring_in))
-        snapshot, node = target.snapshot, target.node
+        node = target.node
         destination = target.destination
         fields = (destination.role, destination.label) if destination else ()
         approved = ActionIdentity(target.app, node.role, node.label, fields)
