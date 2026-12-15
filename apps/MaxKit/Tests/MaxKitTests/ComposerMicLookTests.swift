@@ -16,14 +16,59 @@ final class ComposerMicLookTests: XCTestCase {
         XCTAssertEqual(ComposerMicLook.of(.finishing), .waiting(.finishing))
     }
 
-    /// The bug this task fixes: a mic that looks the same while it takes no tap. Only idle
-    /// and recording accept one.
+    /// The bug this task fixes: a mic that looks the same while it takes no tap. The waiting
+    /// control's `disabled` reads `acceptsTap`, so only idle and recording accept one.
     func testOnlyIdleAndRecordingTakeATap() {
         XCTAssertTrue(ComposerMicLook.of(.idle).acceptsTap)
         XCTAssertTrue(ComposerMicLook.of(.recording).acceptsTap)
         for wait in ComposerMicLook.Wait.allCases {
             XCTAssertFalse(ComposerMicLook.waiting(wait).acceptsTap, wait.rawValue)
         }
+    }
+
+    /// Found in PR #537's review: while dictation started or downloaded its model, the
+    /// spinner replaced the reply's stop circle, so a long download left a streaming reply
+    /// with no stop. The spinner now takes only the mic's place.
+    func testStopReplyStaysBesideTheDictationWait() {
+        let waits: [(DictationState, ComposerMicLook.Wait)] = [
+            (.starting, .starting), (.downloading, .downloading),
+        ]
+        for (state, wait) in waits {
+            XCTAssertEqual(
+                ComposerTrailing.controls(dictation: state, canSend: false, canStopReply: true),
+                [.waiting(wait), .stopReply],
+                wait.rawValue
+            )
+        }
+        XCTAssertEqual(
+            ComposerTrailing.controls(dictation: .idle, canSend: false, canStopReply: true),
+            [.record, .stopReply]
+        )
+    }
+
+    /// Found in PR #537's review: while dictation started, the field stayed editable and
+    /// Return still sent, but the spinner hid the send circle. A draft with content shows
+    /// send while dictation starts or downloads, as on main.
+    func testSendShowsForADraftWhileDictationStarts() {
+        for state: DictationState in [.idle, .starting, .downloading] {
+            XCTAssertEqual(
+                ComposerTrailing.controls(dictation: state, canSend: true, canStopReply: true),
+                [.send]
+            )
+        }
+    }
+
+    /// A recording and a finish hold the field, so they show only their own control,
+    /// with text or a running reply.
+    func testRecordingAndFinishingShowOnlyTheirControl() {
+        XCTAssertEqual(
+            ComposerTrailing.controls(dictation: .recording, canSend: true, canStopReply: true),
+            [.stopDictation]
+        )
+        XCTAssertEqual(
+            ComposerTrailing.controls(dictation: .finishing, canSend: true, canStopReply: true),
+            [.waiting(.finishing)]
+        )
     }
 
     /// One identifier per waiting phase, so a UI test finds the phase without reading words.

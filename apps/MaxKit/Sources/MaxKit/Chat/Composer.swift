@@ -9,65 +9,6 @@ public enum ComposerSendRule {
     }
 }
 
-/// What the microphone control shows for a dictation state. Pure, so the tests cover it
-/// on state and identifiers.
-///
-/// Only the idle mic and the recording mic take a tap. While dictation starts, downloads its
-/// model or finishes, the control waits: it draws progress or one still ring in `textTertiary`
-/// and names the phase to VoiceOver, so a second tap that does nothing has a reason the owner
-/// can see and hear (task 499).
-public enum ComposerMicLook: Equatable, Sendable {
-    /// The idle mic: a tap starts dictation.
-    case record
-    /// The recording mic in `destructive`: a tap stops dictation and finalizes the words.
-    case stop
-    /// A phase that takes no tap.
-    case waiting(Wait)
-
-    /// The three phases that take no tap.
-    public enum Wait: String, CaseIterable, Equatable, Sendable {
-        /// Asking for the microphone, checking the model and starting the capture.
-        case starting
-        /// Downloading the on-device model this locale needs.
-        case downloading
-        /// The microphone stopped; the recognizer is finalizing the last words.
-        case finishing
-
-        /// The accessibility identifier the waiting control carries: one per phase, so a UI
-        /// test tells them apart without reading words.
-        public var identifier: String { "chat-composer-\(rawValue)" }
-
-        /// What VoiceOver says while the phase runs.
-        public var label: LocalizedStringResource {
-            switch self {
-            case .starting: localized("Starting dictation…")
-            case .downloading: localized("Downloading the dictation model…")
-            case .finishing: localized("Finishing dictation…")
-            }
-        }
-    }
-
-    /// The look for a dictation state. Only a recording offers stop; a start, a download and
-    /// a finish wait.
-    public static func of(_ state: DictationState) -> ComposerMicLook {
-        switch state {
-        case .idle: .record
-        case .recording: .stop
-        case .starting: .waiting(.starting)
-        case .downloading: .waiting(.downloading)
-        case .finishing: .waiting(.finishing)
-        }
-    }
-
-    /// True only for the two looks that take a tap now.
-    public var acceptsTap: Bool {
-        switch self {
-        case .record, .stop: true
-        case .waiting: false
-        }
-    }
-}
-
 /// The message composer: one raised surface with the field, `mic` or send, and stop
 /// while Max replies. It is a capsule while the draft is one line, and grows into a
 /// rounded rectangle with the same corners up to five lines.
@@ -78,9 +19,8 @@ public enum ComposerMicLook: Equatable, Sendable {
 /// instead of switching to send, so tapping it again stops dictation. While dictation starts,
 /// downloads or finishes, the mic control takes no tap and shows why: progress while it works
 /// and one full still ring once the words settle, with the phase named to VoiceOver. While a
-/// reply runs
-/// and the field is empty, a filled stop circle follows the mic; typed text still sends,
-/// and the engine queues it behind the reply.
+/// reply runs and the field is empty, a filled stop circle follows the mic, or the spinner in
+/// its place; typed text still sends, and the engine queues it behind the reply.
 ///
 /// The round controls draw at 36 pt inside a 44 pt touch target, so one line is 48 pt
 /// tall with 2 pt around the targets. It carries the chrome circles' hairline and shadow,
@@ -264,18 +204,35 @@ public struct Composer: View {
         onSend()
     }
 
-    @ViewBuilder
+    /// The controls on the right, in the order the pure rule gives them.
     private var trailingControls: some View {
-        if case let .waiting(wait) = micLook {
-            waitingControl(wait)
-        } else if micLook == .stop {
+        HStack(spacing: 0) {
+            ForEach(
+                ComposerTrailing.controls(
+                    dictation: dictation,
+                    canSend: ComposerSendRule.canSend(text),
+                    canStopReply: onStop != nil
+                ),
+                id: \.self
+            ) { control in
+                trailingControl(control)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func trailingControl(_ control: ComposerTrailing) -> some View {
+        switch control {
+        case .stopDictation:
             Button(action: onMic) {
                 target(icon(.microphone, color: MaxTheme.ColorToken.destructive.color))
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(localized("Stop dictation")))
             .accessibilityIdentifier("chat-composer-stop")
-        } else if ComposerSendRule.canSend(text) {
+        case let .waiting(wait):
+            waitingControl(wait)
+        case .send:
             Button { send() } label: {
                 target(
                     icon(.send, color: Color(pair: appearance.tokens.onAccent))
@@ -286,17 +243,16 @@ public struct Composer: View {
             .buttonStyle(.plain)
             .accessibilityLabel(Text(localized("Send")))
             .accessibilityIdentifier("chat-composer-send")
-        } else {
-            HStack(spacing: 0) {
-                Button(action: onMic) {
-                    target(icon(.microphone, color: MaxTheme.ColorToken.textSecondary.color))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(localized("Record a voice message")))
-                .accessibilityIdentifier("chat-composer-record")
-                if let onStop {
-                    stopButton(onStop)
-                }
+        case .record:
+            Button(action: onMic) {
+                target(icon(.microphone, color: MaxTheme.ColorToken.textSecondary.color))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(localized("Record a voice message")))
+            .accessibilityIdentifier("chat-composer-record")
+        case .stopReply:
+            if let onStop {
+                stopButton(onStop)
             }
         }
     }
@@ -308,7 +264,7 @@ public struct Composer: View {
             target(waitingGlyph(wait))
         }
         .buttonStyle(.plain)
-        .disabled(true)
+        .disabled(!micLook.acceptsTap)
         .accessibilityLabel(Text(wait.label))
         .accessibilityIdentifier(wait.identifier)
     }
