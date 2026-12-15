@@ -15,12 +15,14 @@ from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.registry import JsonObject, ToolRegistry
 from maxd.approvals.broker import ApprovalBroker
+from maxd.approvals.types import Approval
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.policy import CategoryId, PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
+from support.waits import HANG_GUARD_SECONDS
 
 
 class _Fixture:
@@ -68,8 +70,7 @@ def test_a_soul_write_asks_under_both_memory_and_system_settings(tmp_path: Path)
         fixture.policy.patch("memory", "ask", fixture.policy.read().revision)
         call = fixture.tools.call(fixture.run(), "memory_write", fixture.soul_write())
         task = asyncio.create_task(call)
-        await asyncio.sleep(0.05)
-        [pending] = fixture.store.list(["pending"], 10)
+        [pending] = await _wait_for_one_pending(fixture)
         assert pending.categories == ("memory", "system_settings")
         assert pending.category == "system_settings"
         # The card shows what the write changes, not only the file name.
@@ -80,6 +81,14 @@ def test_a_soul_write_asks_under_both_memory_and_system_settings(tmp_path: Path)
         assert (await task).is_error
 
     asyncio.run(scenario())
+
+
+async def _wait_for_one_pending(fixture: _Fixture) -> list[Approval]:
+    """Wait for the write to reach the broker; a fixed sleep raced a loaded machine."""
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        while not (pending := fixture.store.list(["pending"], 10)):
+            await asyncio.sleep(0.01)
+    return pending
 
 
 def _allow_by_hand(fixture: _Fixture, category: CategoryId) -> None:
@@ -103,8 +112,7 @@ def test_full_auto_still_asks_for_a_soul_write(tmp_path: Path, allow: bool) -> N
         before = (tmp_path / "SOUL.md").read_bytes()
         call = fixture.tools.call(fixture.run(), "memory_write", fixture.soul_write())
         task = asyncio.create_task(call)
-        await asyncio.sleep(0.05)
-        [pending] = fixture.store.list(["pending"], 10)
+        [pending] = await _wait_for_one_pending(fixture)
         assert {detail.label: detail.value for detail in pending.details}["Adds"] == "- Be terse."
         assert (tmp_path / "SOUL.md").read_bytes() == before
         assert fixture.broker.decide(pending.id, True, fixture.device_id, None) is not None

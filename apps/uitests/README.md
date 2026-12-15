@@ -148,6 +148,13 @@ holds the findings read from that artifact.
 The tour needs Automation Mode, like the other Mac UI tests, and 8770/8771 free.
 No Mac UI test runs on the owner's Mac: CI only.
 
+`apps/scripts/ios-screen-tour.sh` is the iOS mirror (task 299): pairing, the
+chat, a long chat at its bottom, the keyboard up, the drawer, Feed, Ideas,
+Goals, the profile sheet's five segments, the schedule editor and Settings,
+light and dark, Turkish and English, exported by the same script into
+`UI_TEST_ARTIFACTS_DIR/ios-screen-tour` and uploaded by the `ui tests (ios)`
+job as the `ios-screen-tour` artifact, pass or fail.
+
 ## What a failed phase keeps
 
 A failed phase keeps what explains it in `UI_TEST_ARTIFACTS_DIR/<phase>`
