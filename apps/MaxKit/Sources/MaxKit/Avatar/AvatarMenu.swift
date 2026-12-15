@@ -41,7 +41,7 @@ public struct AvatarMenu<Content: View>: View {
         Menu {
             Button(action: onEditName) {
                 Label {
-                    Text(localized("Soul and Memory"))
+                    Text(localized("Soul and Memory", table: "Shared"))
                 } icon: {
                     MaxIcon.pencil.image
                 }
@@ -57,12 +57,12 @@ public struct AvatarMenu<Content: View>: View {
                             )
                     }
                 } label: {
-                    Text(localized("Background color"))
+                    Text(localized("Background color", table: "Appearance"))
                 }
                 .pickerStyle(.inline)
             } label: {
                 Label {
-                    Text(localized("Background color"))
+                    Text(localized("Background color", table: "Appearance"))
                 } icon: {
                     MaxIcon.brush.image
                 }
@@ -72,7 +72,7 @@ public struct AvatarMenu<Content: View>: View {
                 Divider()
                 Button(action: onOpenProfile) {
                     Label {
-                        Text(localized("Open the profile"))
+                        Text(localized("Open the profile", table: "Avatar"))
                     } icon: {
                         MaxIcon.fingerprint.image
                     }
