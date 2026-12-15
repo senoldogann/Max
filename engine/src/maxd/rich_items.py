@@ -136,7 +136,7 @@ MAIL_REPLY_TEXT = "A reply to your draft arrived in Mail."
 MAIL_REPLY_DRAFT_TEXT = "Reply draft saved in Mail."
 
 
-class MailDraftItem(BaseModel):
+class MailDraftItem(ResponseModel):
     """One entry of the stored array: a draft Max saved in Apple Mail (task 612).
 
     The draft sits in the owner's own Drafts; Max never sends it. The app
@@ -157,7 +157,7 @@ class MailDraftItem(BaseModel):
     message_id: str | None = Field(default=None, min_length=1, max_length=MAX_MAIL_MESSAGE_ID)
 
 
-class MailReplyItem(BaseModel):
+class MailReplyItem(ResponseModel):
     """One entry of the stored array: a reply to a draft Max saved (task 612).
 
     Posted into the chat that drafted it; the app opens the reply in Mail.

@@ -93,7 +93,7 @@ the engine, in this order:
    as this commits, not after the files,
 4. deletes the rows in `secret_requests`, `run_resumes`, `skill_proposals`, `skill_invocations`,
    `skill_revisions`, `saved_skills`, `memory_changes`, `memory_tombstones`, `approvals`,
-   `policy_challenges`, `problem_report_admissions`, `problem_reports`, `run_events`, `run_artifacts`, `attachments`,
+   `policy_challenges`, `problem_report_admissions`, `problem_reports`, `run_events`, `run_artifacts`, `attachments`, `mail_draft_replies`, `mail_drafts`,
    `messages`, `runs`, `conversations`, `schedules` and `goals` — a sub-goal before its parent — in that
    order, in the same transaction, under `secure_delete`, and resets the permission policy to Inherit in
    every category and bumps its revision, so an older app's stale `If-Match` is refused rather than

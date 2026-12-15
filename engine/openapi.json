@@ -5256,7 +5256,12 @@
         "type": "object",
         "required": [
           "id",
-          "type"
+          "type",
+          "fallback",
+          "subject",
+          "to",
+          "preview",
+          "message_id"
         ],
         "title": "MailDraftItem",
         "description": "One entry of the stored array: a draft Max saved in Apple Mail (task 612).\n\nThe draft sits in the owner's own Drafts; Max never sends it. The app\nopens it in Mail by ``message_id`` (``message://<id>``), or opens Mail\nwhen the id is unknown. ``preview`` is the start of Max's own text."
@@ -5304,6 +5309,9 @@
         "required": [
           "id",
           "type",
+          "fallback",
+          "sender",
+          "subject",
           "message_id"
         ],
         "title": "MailReplyItem",
