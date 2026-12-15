@@ -41,17 +41,16 @@ SWEEP_TIMEOUT_SECONDS = 90.0
 #: How far before the last sweep the next one looks again, for a reply
 #: Mail filed late or a clock step.
 SWEEP_OVERLAP = timedelta(hours=1)
-#: How far back the first-ever sweep looks, before a high-water mark
-#: exists (review-522-r2, finding 4): a big inbox must not make the
-#: first batch of ``allHeaders`` time out forever.
-FIRST_SWEEP_WINDOW = timedelta(hours=24)
 #: How much of a sweep one Mail call looks at; the pass pages through a
 #: longer window in these slices, oldest first, moving the mark after
 #: each one (review-522-r2, finding 4).
 SWEEP_SLICE = timedelta(hours=6)
-#: A window this short is scanned whole even if it says it truncated: more
-#: than a call's limit of messages in one minute of one inbox is not real.
-MIN_SPLIT_WINDOW = timedelta(minutes=1)
+#: A remainder shorter than this joins the slice before it, so a sweep
+#: never spends a Mail call on a few milliseconds of inbox.
+MIN_SWEEP_SLICE = timedelta(minutes=1)
+#: A window this short is scanned whole even if it says it truncated: Mail's
+#: date resolution cannot split it further without a loop of calls.
+MIN_SPLIT_WINDOW = timedelta(milliseconds=1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,9 +117,9 @@ def sweep_windows(since: datetime, until: datetime) -> list[tuple[datetime, date
         end = min(start + SWEEP_SLICE, until)
         windows.append((start, end))
         start = end
-    # A remainder shorter than one split merges into the slice before it, so
-    # a sweep never spends a Mail call on a few milliseconds of inbox.
-    if len(windows) > 1 and until - windows[-1][0] < MIN_SPLIT_WINDOW:
+    # A remainder shorter than MIN_SWEEP_SLICE merges into the slice before
+    # it, so a sweep never spends a Mail call on a few milliseconds of inbox.
+    if len(windows) > 1 and until - windows[-1][0] < MIN_SWEEP_SLICE:
         windows[-2:] = [(windows[-2][0], until)]
     return windows
 
@@ -130,13 +129,15 @@ def sweep_since(
 ) -> datetime:
     """Where a sweep starts: the last sweep less the overlap, never before the oldest draft.
 
-    With no persisted mark (a fresh engine or a first draft), the window is
-    capped to ``FIRST_SWEEP_WINDOW``, so the first batch stays bounded
-    (review-522-r2, finding 4); each pass that completes advances the mark.
+    With no persisted mark (a fresh engine, a first draft or an upgrade from
+    the old in-memory mark), the sweep starts at the oldest pending draft and
+    pages through it in bounded ``SWEEP_SLICE`` windows, so no reply older
+    than 24 h is skipped (review-522-r3, sweep gap). Each completed window
+    advances the persisted mark.
     """
     oldest = drafts[0].created_at
     if last_sweep is None:
-        return max(oldest, now - FIRST_SWEEP_WINDOW)
+        return oldest
     return max(oldest, last_sweep - SWEEP_OVERLAP)
 
 

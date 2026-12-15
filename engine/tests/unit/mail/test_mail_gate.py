@@ -1,6 +1,7 @@
 """The Mail tools ask in every mode until conversation taint lands (task 612)."""
 
 import asyncio
+import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -32,6 +33,18 @@ class _Runner:
     def run(self, script: str, timeout: float) -> str:
         self.scripts.append(script)
         raise AssertionError("Mail ran without a card")
+
+
+class _LookupRunner:
+    """Answers the reply-recipient lookup before the card opens."""
+
+    def __init__(self, answer: str) -> None:
+        self.answer = answer
+        self.scripts: list[str] = []
+
+    def run(self, script: str, timeout: float) -> str:
+        self.scripts.append(script)
+        return self.answer
 
 
 class _DenyingBroker(ApprovalBroker):
@@ -136,14 +149,20 @@ def test_desktop_tools_on_mail_and_messages_ask_in_full_auto(
     assert not decision.allowed
 
 
-def _mail_rows(tmp_path: Path, tool: str, arguments: JsonObject) -> dict[str, str]:
+def _mail_rows(
+    tmp_path: Path,
+    tool: str,
+    arguments: JsonObject,
+    lookup: _LookupRunner | None = None,
+) -> dict[str, str]:
     database, chat = _chat(tmp_path)
     run = RunContext("mail-run", "full_auto", None, chat)
     tokens = RunTokens()
     tokens.mint(run)
     broker = _RecordingBroker(ApprovalStore(database))
     gate = ApprovalGate(broker, tokens, PolicyStore(database))
-    tools = MailTools(gate, AppleMail(_Runner()), MailDraftStore(database))
+    runner = lookup if lookup is not None else _Runner()
+    tools = MailTools(gate, AppleMail(runner), MailDraftStore(database))
     asyncio.run(tools.registry().call(run, tool, arguments))
     (request,) = broker.requests
     return {detail.label: detail.value for detail in request.details}
@@ -178,11 +197,87 @@ def test_a_read_card_names_the_message(tmp_path: Path) -> None:
     assert rows["Message-ID"] == "m@x"
 
 
+def test_a_read_card_shows_the_sender_and_subject_from_the_ref(tmp_path: Path) -> None:
+    """review-522-r3, finding 2: a read card showed only the mailbox and the
+    Message-ID; the ref now carries the sender and subject, escaped."""
+    ref = encode_ref(MailRef("inbox", "m@x", "Eve <eve@x.co>", "Re: pay\u200b"))
+    rows = _mail_rows(tmp_path, "mail_read", {"ref": ref})
+    assert rows["Mailbox"] == "inbox"
+    assert rows["Message-ID"] == "m@x"
+    assert rows["From"] == "Eve <eve@x.co>"
+    assert rows["Subject"] == "Re: pay\\u200b"
+
+
 def test_a_reply_draft_card_names_the_original_and_reply_all(tmp_path: Path) -> None:
-    """review-522-r2, finding 1: the reply-all flag decides who receives the
-    reply, so the card names it and the message being replied to."""
+    """review-522-r2, finding 1 and review-522-r3, finding 1: the reply-all
+    flag decides who receives the reply, and Mail fills To from the original's
+    Reply-To/From and Cc from its Cc, so the card shows both."""
     ref = encode_ref(MailRef("inbox", "orig@x"))
-    rows = _mail_rows(tmp_path, "mail_draft", {"reply_to": ref, "body": "Yes", "reply_all": True})
+    lookup = _LookupRunner(
+        json.dumps(
+            {
+                "found": True,
+                "sender": "sender@x.example",
+                "reply_to": "boss@corp.example",
+                "cc": ["cc@x.example"],
+            }
+        )
+    )
+    rows = _mail_rows(
+        tmp_path,
+        "mail_draft",
+        {"reply_to": ref, "body": "Yes", "reply_all": True},
+        lookup,
+    )
     assert rows["Reply to"] == "orig@x"
     assert rows["Reply all"] == "yes"
-    assert "Subject" not in rows and "To" not in rows
+    assert rows["To"] == "boss@corp.example"
+    assert rows["Cc"] == "cc@x.example"
+    assert "Subject" not in rows
+    assert len(lookup.scripts) == 1
+
+
+def test_a_reply_draft_card_falls_back_to_from_and_hides_cc_without_reply_all(
+    tmp_path: Path,
+) -> None:
+    """review-522-r3, finding 1: with no Reply-To the card names the sender,
+    and Mail adds the original's Cc only when reply-all is on."""
+    ref = encode_ref(MailRef("inbox", "orig@x"))
+    lookup = _LookupRunner(
+        json.dumps(
+            {
+                "found": True,
+                "sender": "Eve\n<eve@x.co>",
+                "reply_to": "",
+                "cc": ["cc@x.example"],
+            }
+        )
+    )
+    rows = _mail_rows(
+        tmp_path,
+        "mail_draft",
+        {"reply_to": ref, "body": "No"},
+        lookup,
+    )
+    assert rows["To"] == "Eve⏎<eve@x.co>"
+    assert "Cc" not in rows
+    assert rows["Reply all"] == "no"
+
+
+def test_a_reply_draft_card_uses_reply_to_alone_without_reply_all(tmp_path: Path) -> None:
+    """review-522-r3, finding 1: a present Reply-To wins over From even when
+    the reply is to the sender only, and the Cc stays hidden."""
+    ref = encode_ref(MailRef("inbox", "orig@x"))
+    lookup = _LookupRunner(
+        json.dumps(
+            {
+                "found": True,
+                "sender": "sender@x.example",
+                "reply_to": "boss@corp.example",
+                "cc": ["cc@x.example"],
+            }
+        )
+    )
+    rows = _mail_rows(tmp_path, "mail_draft", {"reply_to": ref, "body": "No"}, lookup)
+    assert rows["To"] == "boss@corp.example"
+    assert "Cc" not in rows
