@@ -3,7 +3,7 @@ import SwiftUI
 /// One chat bubble.
 ///
 /// Assistant messages sit on the left in `assistantBubble` without an avatar; the owner's
-/// messages sit on the right in the chat theme's bubble color. See `docs/design.md`,
+/// messages sit on the right in the chat theme's bubble color. See `docs/design/chat.md`,
 /// "Screens and components → Chat".
 ///
 /// A reply longer than one screen shows as two or three bubbles, one

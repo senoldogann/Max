@@ -5,7 +5,7 @@ import SwiftUI
 /// (task 567): the schedule's prompt first line and when the run fired,
 /// centered in `caption` like a time separator, with the schedule glyph.
 /// It is not the owner's bubble: the owner did not write this turn, and
-/// the reply under it is the run's answer. See `docs/design.md`,
+/// the reply under it is the run's answer. See `docs/design/chat.md`,
 /// "Screens and components → Chat".
 public struct ScheduledEventLine: View {
     private let title: String

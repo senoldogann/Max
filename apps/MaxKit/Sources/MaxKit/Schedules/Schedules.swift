@@ -154,7 +154,7 @@ public struct SchedulerHold: Codable, Equatable, Sendable {
     }
 }
 
-/// The glyph for a schedule's kind, per `docs/design.md`: recurring is the
+/// The glyph for a schedule's kind, per `docs/design/profile.md`: recurring is the
 /// clock, one-off is the calendar (the row adds its yellow clock badge), and
 /// a kind this build does not know reads as the clock.
 public func scheduleGlyph(_ schedule: Schedule) -> MaxIcon {

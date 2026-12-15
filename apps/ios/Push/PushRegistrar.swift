@@ -66,7 +66,7 @@ final class PushRegistrar: NSObject {
     static let categoryID = "APPROVAL"
     /// The category maxd puts in `aps.category` instead when the approval
     /// covers a category the oldest supported app cannot describe
-    /// (docs/architecture/agent.md): Deny only, so the lock screen never
+    /// (docs/architecture/agent/notifications.md): Deny only, so the lock screen never
     /// offers Allow for it. Its Deny is the same action as APPROVAL's.
     static let denyOnlyCategoryID = "APPROVAL_DENY_ONLY"
     /// The category maxd puts in `aps.category` for an approval whose

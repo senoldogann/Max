@@ -140,7 +140,7 @@ extension AppearanceSettingsScreen {
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
     }
 
-    /// A section header over one `surface` card, as in `docs/design.md`.
+    /// A section header over one `surface` card, as in `docs/design/settings.md`.
     private func phoneSection<Content: View>(
         _ title: LocalizedStringResource,
         @ViewBuilder content: () -> Content

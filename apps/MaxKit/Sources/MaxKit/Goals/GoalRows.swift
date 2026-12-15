@@ -196,7 +196,7 @@ struct GoalCategoryRow: View {
     }
 }
 
-/// The goal categories from `docs/design.md`, for the create rows and the
+/// The goal categories from `docs/design/goals.md`, for the create rows and the
 /// create and edit sheets.
 enum GoalCategory: String, CaseIterable, Identifiable {
     case health = "Health"
