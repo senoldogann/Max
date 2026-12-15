@@ -30,6 +30,9 @@ class _Text(BaseModel):
     text: str = Field(min_length=1, max_length=CLIPBOARD_LIMIT)
 
 
+_DENIED = "Clipboard access denied."
+
+
 def _live(decision: GateDecision) -> bool:
     return decision.allowed and (decision.live is None or decision.live())
 
@@ -61,7 +64,9 @@ class ClipboardTools:
             run, "desktop_clipboard_read", ToolTarget("", "read clipboard", name="Mac clipboard")
         )
         if not decision.allowed:
-            return ToolResult(decision.reason or "Clipboard access denied.", True)
+            # The typed refusal rides on the result, so the registry records
+            # its step_refused event like every gated tool (task 387).
+            return decision.refused_result(_DENIED) or ToolResult(_DENIED, True)
         try:
             text = await asyncio.to_thread(self._board.read_text, lambda: _live(decision))
         except DesktopError as error:
@@ -96,7 +101,7 @@ class ClipboardTools:
             )
             decision = await self._gate.check(run, "desktop_clipboard_write", target)
             if not decision.allowed:
-                return ToolResult(decision.reason or "Clipboard access denied.", True)
+                return decision.refused_result(_DENIED) or ToolResult(_DENIED, True)
             if run.taint.is_set() != tainted:
                 return ToolResult("This chat’s trust changed. Nothing was copied.", True)
             await asyncio.to_thread(
