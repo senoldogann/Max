@@ -28,6 +28,8 @@ struct ProfileSheet: View {
     @State private var activitySession: ActivitySession?
     @State private var schedulesSession: SchedulesSession?
     @State private var approvalsSession: ApprovalsSession?
+    /// The top bar's plus asked the Schedules segment for its empty editor.
+    @State private var creatingSchedule = false
     /// The client the Live view segment last ran on, kept through an
     /// offline switch so a short engine restart never closes the browser
     /// sheet or the desktop stream the owner has open.
@@ -144,8 +146,9 @@ struct ProfileSheet: View {
     }
 
     /// The avatar sits in the same row as the close circle, level with it,
-    /// as in the reference. A clear 44 pt frame balances the close circle
-    /// so the avatar stays centered.
+    /// as in the reference. The trailing 44 pt slot balances the close
+    /// circle so the avatar stays centered; on Schedules it holds the plus
+    /// that adds one, mirroring the close circle (owner, 2026-12-15).
     private var topBar: some View {
         HStack {
             CircleIconButton(icon: .close, label: String(localized: "Close the profile"), diameter: 44) {
@@ -155,6 +158,18 @@ struct ProfileSheet: View {
             Spacer()
             avatar
             Spacer()
+            trailingControl
+        }
+    }
+
+    @ViewBuilder
+    private var trailingControl: some View {
+        if segment == .schedules, schedulesSession != nil {
+            CircleIconButton(icon: .plus, label: SchedulesScreen.createLabel, diameter: 44) {
+                creatingSchedule = true
+            }
+            .accessibilityIdentifier("schedules-create")
+        } else {
             Color.clear.frame(width: 44, height: 44)
         }
     }
@@ -240,6 +255,7 @@ struct ProfileSheet: View {
             if let schedulesSession {
                 SchedulesScreen(
                     embeddedSession: schedulesSession,
+                    createRequest: $creatingSchedule,
                     onOpenConversation: { id in
                         dismiss()
                         onOpenConversation(id)

@@ -14,6 +14,7 @@ from maxd.api.go_run import public_go_tools
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.lifespan import engine_lifespan
 from maxd.api.listeners import McpTransportRoute
+from maxd.api.mail_loop import background_loops
 from maxd.api.parts import EngineParts
 from maxd.api.routes import MAX_MESSAGE_TEXT_LENGTH as MAX_MESSAGE_TEXT_LENGTH
 from maxd.api.routes import register_routes
@@ -345,6 +346,7 @@ def _build_surfaces(
             parts.desktop,
             parts.teach,
             parts.attachments,
+            background_loops(settings, mcp, parts.launcher),
         ),
     )
     tailnet = FastAPI(title="Max tailnet API", docs_url=None, redoc_url=None, openapi_url=None)

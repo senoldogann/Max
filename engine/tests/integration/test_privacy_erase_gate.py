@@ -7,7 +7,7 @@ under ``tmp_path``; nothing here can touch the owner's install.
 
 import threading
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import cast
 
@@ -16,7 +16,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from maxd.api import create_app
+from maxd.api import create_app, idea_generation
 from maxd.api.not_started import ERASE_IN_PROGRESS
 from maxd.browser.service import BrowserService
 from maxd.ideas.store import IdeaStore
@@ -32,6 +32,20 @@ from support.waits import HANG_GUARD_SECONDS
 
 MARK = "zqmOLDFACTzq"
 _ERASE = {"confirm": "erase"}
+
+
+def _never_due(local: datetime, last_attempt: date | None, open_count: int) -> bool:
+    del local, last_attempt, open_count
+    return False
+
+
+@pytest.fixture(autouse=True)
+def _no_daily_ideas(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The daily ideas run starts at 09:00 in the owner's zone and calls the provider with the
+    test's non-template MEMORY.md. Found by the merge queue on 2026-12-15: from 09:00 UTC every
+    run of this file on the runner failed on ``provider.calls == []``. These tests are about the
+    erase gate, so the daily run stays off here; its own tests cover it."""
+    monkeypatch.setattr(idea_generation, "daily_due", _never_due)
 
 
 def _setup(tmp_path: Path) -> tuple[FastAPI, Settings, TurnProvider, dict[str, str]]:

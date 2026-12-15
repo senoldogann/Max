@@ -102,6 +102,11 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # Reminders have no read kind of their own; the list reads the same
     # Mac store the calendar does, so it shares the kind.
     "reminders_list": "calendar_read",
+    # Mail is an app Max reads and drafts in (task 612); the step names
+    # the app, never a query, an address or a subject.
+    "mail_search": "app_read",
+    "mail_read": "app_read",
+    "mail_draft": "app_act",
     # Messages is a Mac app: reading chats or a code reads it, a send acts
     # in it. No recipient, chat or code ever names a step (task 611).
     "messages_read": "app_read",
@@ -260,6 +265,8 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
             )
         case "memory_append" | "memory_edit":
             return "MEMORY.md"
+        case "mail_search" | "mail_read" | "mail_draft":
+            return "Mail"
         case _:
             return None
 

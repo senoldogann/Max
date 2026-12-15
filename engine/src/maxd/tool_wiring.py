@@ -19,6 +19,7 @@ from maxd.agent.tools.flight_search import FlightSearchTools
 from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.generate_image import GenerateImage
 from maxd.agent.tools.goals import GoalTools
+from maxd.agent.tools.mail import MailTools
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.messages import MessagesTools
 from maxd.agent.tools.owner_control import controlled_tools
@@ -43,6 +44,7 @@ from maxd.secret_requests.vault_seam import UnavailableSecretVault
 from maxd.settings import Settings
 from maxd.step_refused import StepRefused
 from maxd.store.goals import GoalStore, ScheduleStore
+from maxd.store.mail_drafts import MailDraftStore
 from maxd.store.runs import RunStore
 from maxd.store.secret_requests import SecretRequestStore
 
@@ -110,6 +112,7 @@ TOOL_GROUPS: tuple[ToolGroup, ...] = (
     lambda s: RecallTools(s.settings.database_path, s.gate).registry(),
     lambda s: CalendarTools.on_this_mac(s.gate).registry(),
     lambda s: MessagesTools.on_this_mac(s.gate, BrowserPageHost(s.browser)).registry(),
+    lambda s: MailTools.on_this_mac(s.gate, MailDraftStore(s.settings.database_path)).registry(),
     lambda s: WebSearchTools.on_this_mac(s.gate).registry(),
     lambda s: FlightSearchTools.on_this_mac(s.gate).registry(),
     _shell,
