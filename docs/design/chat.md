@@ -38,7 +38,7 @@ Part of [Max design language](../design.md).
   buttons: there is nothing to decide. Equal adjacent rows collapse into one. An empty chat shows a spinner while it loads and, in a new chat, the
   mascot centred above a quiet "Bugün ne yapalım?", bobbing gently while
   it waits; Reduce Motion holds it still, and the first message takes it
-  away. Composer is one `surface` shape with the chrome circles' hairline and shadow: a 48 pt
+  away. Composer is one glass shape in the chrome circles' material: a 48 pt
   capsule while the draft is one line, growing to five lines with the same 24 pt corners and the text at least
   13 pt inside its top and bottom edges; `plus` on the left, placeholder "Message" ("Çevrimdışı. Max dönünce
   gönderilir." while offline in a chat that exists, where the composer stays writable and the message waits to send;

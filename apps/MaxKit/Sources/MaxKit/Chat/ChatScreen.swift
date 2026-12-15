@@ -322,6 +322,11 @@ public struct ChatScreen: View {
                 ),
                 card: request.status == .pending ? .secret(request.id) : nil
             )
+        case .help(let request):
+            pendingCardTracked(
+                OwnerHelpCard(request: request) { openLiveViewer() },
+                card: request.status == .pending ? .help(request.id) : nil
+            )
         }
     }
 

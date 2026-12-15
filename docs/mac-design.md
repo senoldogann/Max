@@ -66,9 +66,9 @@ bottom:
 - **Destinations, vertically centered**, 24 pt Lucide outline icons, no text labels:
   Chat (`message-circle`), Search (`search`), Feed (`newspaper`), Ideas (`lightbulb`),
   Goals (`square-check`), Activity (`list`), Schedules (`clock-3`), then a thin divider and
-  New chat (`square-plus`). Search opens the chat list panel on its search field rather than a
-  page, until the command palette (step 8, below) lands.
-  The selected icon gets a soft `surfaceMuted` circle behind it (44 pt). Every icon has a
+  New chat (`square-plus`). Search opens the command palette (below) rather than a page.
+  Every icon sits on its own Liquid Glass circle (44 pt) in one container, from the shared MaxKit
+  dress (`docs/design.md`); the selected one's glass is tinted `surfaceMuted`. Every icon has a
   tooltip and an accessibility label with the destination name, and a keyboard shortcut
   (`⌘1`…`⌘6` for the pages in rail order, `⌘K` search, `⌘N` new chat).
 - **Badges.** Approvals waiting shows a count badge on the avatar (the inspector entry point)
@@ -88,7 +88,7 @@ Narrow windows: below ~900 pt the inspector overlays instead of pushing (below),
 
 The chat is the home screen and the one the reference leads with.
 
-- **Floating pills.** Top-left, a white (`surface`) pill with a soft shadow: `menu` icon +
+- **Floating pills.** Top-left, a Liquid Glass pill: `menu` icon +
   "Chats". It opens the chat list panel. Top-right, the status pill: connection state and,
   while a run works, the status line in words ("youtube.com'da geziniyor", "Onay gerekiyor" in
   the approval accent). When idle and connected it reads "Connected" with a green dot; clicking
@@ -141,10 +141,10 @@ The chat is the home screen and the one the reference leads with.
   the owner bubble): reply, copy, and `ellipsis` for the rest. They appear on hover only, never shift the
   layout, and every action
   is also in the right-click menu.
-- **Composer.** A floating white pill at the bottom of the column, 64 pt tall, `surface` fill,
-  hairline border, soft shadow: `plus` on the left (hidden until attachments work, per the
-  unbuilt-parts rule), placeholder "Message", `mic` on the right; with text present, a filled
-  round send button in the theme accent replaces the mic. The transcript scrolls under it with
+- **Composer.** A floating Liquid Glass pill at the bottom of the column, 64 pt tall: `plus` on the
+  left (hidden until attachments work, per the unbuilt-parts rule), placeholder "Message", `mic` on
+  the right; with text present, a prominent-glass round send button tinted with the theme accent
+  replaces the mic. The transcript scrolls under it with
   the soft bottom edge effect. `Return` sends, `Shift-Return` breaks the line, as today.
 
 ## Chat list panel
@@ -168,12 +168,12 @@ column; below ~900 pt it overlays with a scrim. A close `x` sits top-right; `Esc
 
 Header: the avatar large (120 pt on the Mac; the reference draws ~150) with an edit pencil
 badge (hidden until avatar editing exists), the name in bold under it, and a green "Connected"
-status line — or the actual state, in its token color, when not connected. Clicking the header
+status line — or the actual state, in its token color, when not connected. The header's close `x`
+is a glass circle. Clicking the header
 avatar opens the same menu as the iPhone's: "Soul and Memory" (the inspector's Memory segment)
 and "Background color" (the Appearance avatar background choices, checked on the current one);
-the rail avatar keeps toggling the panel. Under the header, an icon segment bar in a capsule
-(the selected segment on a `surfaceMuted` capsule, the waiting count badged on Approvals), in
-this order:
+the rail avatar keeps toggling the panel. Under the header, a glass segmented control with icon
+tabs (the waiting count badged on Approvals), in this order:
 
 1. **Activity** (`list`): the schedules summary first — "N scheduled tasks", collapsible with a
    chevron, each row an icon, a bold title, a relative time ("in 1 min") and a gray detail line
