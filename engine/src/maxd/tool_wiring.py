@@ -15,6 +15,8 @@ from pathlib import Path
 from maxd.agent.local_time import system_zone
 from maxd.agent.tools.ask import AskOwner
 from maxd.agent.tools.calendar import CalendarTools
+from maxd.agent.tools.contacts import ContactTools
+from maxd.agent.tools.find_help import with_find_help
 from maxd.agent.tools.flight_search import FlightSearchTools
 from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.generate_image import GenerateImage
@@ -22,7 +24,8 @@ from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mail import MailTools
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.messages import MessagesTools
-from maxd.agent.tools.owner_control import controlled_tools
+from maxd.agent.tools.owner_control import OwnerControlGate, controlled_tools
+from maxd.agent.tools.owner_help import RequestOwnerHelp
 from maxd.agent.tools.page_files import PresentPage
 from maxd.agent.tools.page_host import BrowserPageHost
 from maxd.agent.tools.present import PresentItems
@@ -40,6 +43,8 @@ from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS
 from maxd.browser.replay_trail import ReplayTrail
 from maxd.browser.service import BrowserService
 from maxd.desktop.service import DesktopService
+from maxd.live.help import HelpBroker
+from maxd.media.pictures import CardPictures
 from maxd.secret_requests.broker import SecretBroker
 from maxd.secret_requests.vault_seam import UnavailableSecretVault
 from maxd.settings import Settings
@@ -59,10 +64,13 @@ class ToolServices:
     browser: BrowserService
     desktop: DesktopService
     gate: Gate
+    #: ``gate`` that also refuses input tools while the owner holds the run (task 597).
+    held_gate: Gate
     memory_tools: MemoryTools
     replay_trail: ReplayTrail | None
     secrets: SecretBroker
     shell_tools: ShellTools | None
+    help_requests: HelpBroker
     taint: ConversationTaintStore
 
 
@@ -86,7 +94,7 @@ def _goals(services: ToolServices) -> ToolRegistry:
     database_path = services.settings.database_path
     return GoalTools(
         GoalStore(database_path),
-        services.gate,
+        services.held_gate,
         ScheduleStore(database_path),
         # Only claude-subscription reaches this registry:
         # provider_config in maxd.main sends opencode-go and
@@ -100,7 +108,7 @@ def _goals(services: ToolServices) -> ToolRegistry:
 
 
 def _shell(services: ToolServices) -> ToolRegistry:
-    shell = services.shell_tools or shell_tools_on_this_mac(services.settings, services.gate)
+    shell = services.shell_tools or shell_tools_on_this_mac(services.settings, services.held_gate)
     return shell.registry()
 
 
@@ -112,21 +120,25 @@ TOOL_GROUPS: tuple[ToolGroup, ...] = (
     _owner_controlled,
     _goals,
     lambda s: s.memory_tools.registry(),
-    lambda s: RecallTools(s.settings.database_path, s.gate).registry(),
-    lambda s: CalendarTools.on_this_mac(s.gate).registry(),
-    lambda s: MessagesTools.on_this_mac(s.gate, BrowserPageHost(s.browser)).registry(),
-    lambda s: MailTools.on_this_mac(s.gate, MailDraftStore(s.settings.database_path)).registry(),
-    lambda s: WebSearchTools.on_this_mac(s.gate, untrusted_mark(s.taint)).registry(),
-    lambda s: FlightSearchTools.on_this_mac(s.gate, untrusted_mark(s.taint)).registry(),
+    lambda s: RecallTools(s.settings.database_path, s.held_gate).registry(),
+    lambda s: CalendarTools.on_this_mac(s.held_gate).registry(),
+    lambda s: ContactTools.on_this_mac(s.held_gate).registry(),
+    lambda s: MessagesTools.on_this_mac(s.held_gate, BrowserPageHost(s.browser)).registry(),
+    lambda s: MailTools.on_this_mac(
+        s.held_gate, MailDraftStore(s.settings.database_path)
+    ).registry(),
+    lambda s: WebSearchTools.on_this_mac(s.held_gate, untrusted_mark(s.taint)).registry(),
+    lambda s: FlightSearchTools.on_this_mac(s.held_gate, untrusted_mark(s.taint)).registry(),
     _shell,
-    lambda s: WebFetchTools.on_this_mac(s.gate).registry(),
-    lambda s: WatchVideoTools.on_this_mac(s.gate).registry(),
+    lambda s: WebFetchTools.on_this_mac(s.held_gate).registry(),
+    lambda s: WatchVideoTools.on_this_mac(s.held_gate).registry(),
     lambda s: GenerateImage.on_this_mac(s.settings).registry(),
-    lambda s: PresentItems().registry(),
+    lambda s: PresentItems(CardPictures.on_this_mac(s.settings), s.held_gate).registry(),
     lambda s: guarded_vault_registry(s.settings.database_path, s.browser, s.gate),
     lambda s: PresentPage(s.settings.workspace_dir).registry(),
     lambda s: AskOwner().registry(),
     lambda s: RequestSecret(s.secrets).registry(),
+    lambda s: RequestOwnerHelp(s.help_requests).registry(),
 )
 
 
@@ -145,6 +157,7 @@ def tool_registry(
     replay_trail: ReplayTrail | None = None,
     secret_broker: SecretBroker | None = None,
     shell_tools: ShellTools | None = None,
+    help_broker: HelpBroker | None = None,
 ) -> ToolRegistry:
     """Every tool a claude-subscription run is served, as the model sees them.
 
@@ -166,15 +179,33 @@ def tool_registry(
         UnavailableSecretVault(),
     )
     runs = RunStore(settings.database_path)
+    # The daemon passes its shared help broker, so the push notifier
+    # attaches to the same one the tool waits on (task 249).
+    help_requests = help_broker or HelpBroker(browser.owner_control, runs.append_event)
 
     def record_refusal(run_id: str, event: StepRefused) -> None:
         runs.append_event(run_id, event)
 
+    # Every gate except the controlled and vault registries' (which wrap
+    # their own) re-checks owner control after an approval (task 597): a
+    # shell or memory card approved while the owner holds the run must
+    # not execute under their hands.
     taint = ConversationTaintStore(settings.database_path)
     services = ToolServices(
-        settings, browser, desktop, gate, memory_tools, replay_trail, secrets, shell_tools, taint
+        settings,
+        browser,
+        desktop,
+        gate,
+        OwnerControlGate(gate, browser.owner_control),
+        memory_tools,
+        replay_trail,
+        secrets,
+        shell_tools,
+        help_requests,
+        taint,
     )
-    return recording_refusals(served_tools(services).wrapped(tainting(taint)), record_refusal)
+    tools = served_tools(services).wrapped(tainting(taint))
+    return recording_refusals(with_find_help(tools), record_refusal)
 
 
 def shell_tools_on_this_mac(settings: Settings, gate: Gate) -> ShellTools:

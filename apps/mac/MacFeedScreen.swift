@@ -93,12 +93,12 @@ struct MacRowTile: View {
             .renderingMode(.template)
             .resizable()
             .scaledToFit()
-            .frame(width: 18, height: 18)
+            .frame(width: MaxTheme.Spacing.tileIconSize, height: MaxTheme.Spacing.tileIconSize)
             .foregroundStyle(tint.color)
             .frame(width: 40, height: 40)
             .background(
                 MaxTheme.ColorToken.surfaceMuted.color,
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                in: RoundedRectangle(cornerRadius: MaxTheme.Radius.rowHover, style: .continuous)
             )
             .accessibilityHidden(true)
     }

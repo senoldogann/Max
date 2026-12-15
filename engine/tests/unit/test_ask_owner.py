@@ -18,6 +18,7 @@ from maxd.providers.base import (
     ProviderPrompt,
     StreamEvent,
     TextDelta,
+    ToolCall,
 )
 from maxd.rich_items import (
     ITEMS_SCHEMA,
@@ -157,7 +158,7 @@ def test_a_reply_with_cards_and_a_question_keeps_both_fallbacks() -> None:
 
 
 class _QuestioningProvider:
-    """Text, then ask_owner, then more text: only the first text may reach the reply."""
+    """Only the answer segment immediately introducing the question belongs in the reply."""
 
     def __init__(self, run: RunContext) -> None:
         self._run = run
@@ -169,7 +170,10 @@ class _QuestioningProvider:
         mcp: McpConnection | None,
         choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
+        yield TextDelta("Earlier narration.")
+        yield ToolCall("look", "browser_look")
         yield TextDelta("Before the question.")
+        yield ToolCall("question", "ask_owner")
         result = await AskOwner().call(self._run, cast(JsonObject, _arguments()))
         assert result.is_error is False
         yield TextDelta("Text after the question.")
@@ -180,7 +184,9 @@ def test_the_run_stops_at_the_question_and_drops_the_text_after_it(tmp_path: Pat
     settings = Settings(data_dir=tmp_path)
     conversation = ConversationStore(settings.database_path).create_conversation("ask")
     record = RunStore(settings.database_path).create_run(conversation.id)
-    run = RunContext(record.id, "ask_risky", None, record.conversation_id, ConversationTaint(False))
+    run = RunContext(
+        record.id, "ask_risky", None, record.require_conversation_id(), ConversationTaint(False)
+    )
     plan = RunPlan(
         prompt=lambda: ProviderPrompt([ChatMessage("user", "Pick one")], "system"),
         access=None,
