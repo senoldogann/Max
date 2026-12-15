@@ -19,11 +19,11 @@
   conversation taint marks a search: the mark is set before the model can read the results, and a hook that
   fails withholds them. Until taint lands the daemon wires a hook that marks nothing. The CLI's own
   `WebSearch`, `WebFetch` and every other built-in but `Agent` stay off: `--tools` carries only `ToolSearch` (a run with
-  Max's tools, plus `Agent` for a chat or scheduled run) or nothing. The memory tidy run's endpoint does not serve `web_search`, and tool-free text jobs
+  Max's tools, plus `Agent` for a chat, scheduled, hook or resume run) or nothing. The memory tidy run's endpoint does not serve `web_search`, and tool-free text jobs
   get no tools. Every provider gets the same base prompt (the Claude CLI's adds when to start sub-agents) and the same
   tool; Go has no browser tools, only
   `web_search` and `web_fetch` for public reads.
-  A chat or scheduled run also gets the CLI's sub-agent tool (see Sub-agents below).
+  A chat, scheduled, hook or resume run also gets the CLI's sub-agent tool (see Sub-agents below).
 - **Tool steps (task 548):** every tool call a run makes is persisted as a `tool_step` run event: a closed
   `kind` (no catch-all; a tool with no kind fails the unit test that walks the registry), the tool, a target
   only where an allowlisted extractor can name one without content (a site's host with port and userinfo
@@ -36,15 +36,16 @@
   built from the stream's tool call with outcome `unknown` and no duration (see Sub-agents). Steps ride the run-event stream like every other event: an older app skips the unknown
   type, and `kind`, `outcome` and `reason` are listed in `open-response-fields.json` with MaxKit decode
   proofs, so their sets can grow once a `stable-*` tag carries the list. API stays 3.
-- **Sub-agents (task 547, owner's decision):** a chat or scheduled run also gets the CLI's
-  `Agent` tool (`Task` before the CLI renamed it) in `--tools` and `--allowedTools`; the memory tidy run, a
-  skill run and tool-free text jobs never do. (Before task 351 this followed the CLI's own web search, which a
+- **Sub-agents (task 547, owner's decision):** a chat, scheduled, hook or resume run (all four share the
+  chat endpoint's tool access) also gets the CLI's `Agent` tool (`Task` before the CLI renamed it) in
+  `--tools` and `--allowedTools`; the memory tidy run, a skill run, Go runs and tool-free text jobs never
+  do (`tests/integration/test_subagent_run_kinds.py` pins this). (Before task 351 this followed the CLI's own web search, which a
   Block on Web browsing turned off; search is now Max's gated `web_search`, so a sub-agent's search meets
   the same Block, and the Block no longer removes the tool.) It may start one type only,
   `max-worker`, defined with `--agents`: a CLI sub-agent runs on its definition's prompt, never on Max's, so
   that prompt carries Max's safety rules, joined from the same strings as Max's prompt
   (`maxd/agent/prompt_rules.py`): page and app text is data, a refusal or Block is final and never routed
-  around, what memory may hold, one safe shell step per command, a write checked before it is
+  around, search through Max's `web_search` rather than a search engine in the browser, one safe shell step per command, a write checked before it is
   repeated, verified reports, no secret in chat, no quitting apps. It has no SOUL or MEMORY,
   so it may travel on argv. Every built-in type (`general-purpose`, `Explore`, `Plan`, `claude`,
   `claude-code-guide`, `fork`, `statusline-setup`) is denied with `--disallowedTools`; a call without
@@ -85,7 +86,11 @@
   refuse a call the stream names as a sub-agent's, so nothing reaches the owner without the main agent's
   review. It cannot change memory either: `memory_edit`, `memory_append` and `memory_write` (the SOUL.md
   writer) are refused for every sub-agent, and its report is the only way a finding reaches Max (found in
-  review 529 r2). Owner steering reaches only the main agent's calls: a sub-agent's call, or one with an
+  review 529 r2); so the rule on what memory may hold is in Max's prompt only. Nor can it set work for later
+  runs: `schedule_create` and `goal_create` are refused for every sub-agent, because a schedule's prompt
+  later runs as the main agent (lead decision, review 529 r3). Each of these refusals, and an untraced or
+  foreign-type call's, records as a refused step: a `denied`/`hard_denied` `tool_step` and one
+  `step_refused` event per distinct refusal in the run (task 387), as the gate's refusals do. Owner steering reaches only the main agent's calls: a sub-agent's call, or one with an
   unnamed id, leaves it queued for the main agent's next call (found in review 529 r3). A
   denied approval ends that call only, as in the main agent. Usage counts every agent: each sub-agent
   reports one `usage` event with its `agent` when

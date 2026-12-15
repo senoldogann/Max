@@ -71,8 +71,8 @@ class RunToolAccess:
     tokens: RunTokens
     scheduled_actions: ScheduledActions | None = None
     private_diagnostics: bool = False
-    #: Whether its runs may start the provider's sub-agents (task 547): chat and
-    #: scheduled runs, never the memory tidy run or a skill run.
+    #: Whether its runs may start the provider's sub-agents (task 547): chat,
+    #: scheduled, hook and resume runs, never the memory tidy run or a skill run.
     sub_agents: bool = False
 
     @contextmanager

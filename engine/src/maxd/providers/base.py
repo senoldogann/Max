@@ -202,8 +202,8 @@ class McpConnection:
     serve it, so a tidy run can never send memory text to a search engine.
 
     ``sub_agents`` says whether the run may also start the provider's own
-    sub-agents (task 547). Chat and scheduled runs may; the memory tidy run and
-    a skill run may not.
+    sub-agents (task 547). Chat, scheduled, hook and resume runs may; the memory
+    tidy run and a skill run may not.
     """
 
     url: str

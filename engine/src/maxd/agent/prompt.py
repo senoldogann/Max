@@ -181,11 +181,6 @@ Working rules:
     + rules.NO_QUITTING_APPS_RULE
 )
 
-_SEARCH_WITH_TOOL = """\
-- For web research, call web_search, not a search engine in the browser. Open the primary
-  source in the browser when you need more than the results show or must act on the page.
-"""
-
 
 def base_system_prompt(provider: ProviderName = "claude-subscription") -> str:
     """The base prompt for a run on ``provider``, then the working rules. Every provider
@@ -194,9 +189,9 @@ def base_system_prompt(provider: ProviderName = "claude-subscription") -> str:
     provider's prompt."""
     match provider:
         case "claude-subscription":
-            return _BASE + _SEARCH_WITH_TOOL + SUB_AGENT_RULE + _WORKING_RULES
+            return _BASE + rules.SEARCH_WITH_TOOL_RULE + SUB_AGENT_RULE + _WORKING_RULES
         case "opencode-go" | "scripted":
-            return _BASE + _SEARCH_WITH_TOOL + _WORKING_RULES
+            return _BASE + rules.SEARCH_WITH_TOOL_RULE + _WORKING_RULES
 
 
 _WITHOUT_CLARIFICATION = """

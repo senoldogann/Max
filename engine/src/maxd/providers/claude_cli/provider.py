@@ -84,9 +84,9 @@ def _diagnostic(text: str, mcp: McpConnection | None) -> str:
 
 def built_in_tools(mcp: McpConnection | None) -> tuple[str, ...]:
     """The CLI's own tools a run may use besides ``ToolSearch``: sub-agents (task 547),
-    only for a run whose tool access offers them (a chat or scheduled run). A sub-agent
-    inherits the run's tools; the memory tidy run and a skill run get none, and a
-    tool-free text job has no access at all."""
+    only for a run whose tool access offers them (a chat, scheduled, hook or resume run).
+    A sub-agent inherits the run's tools; the memory tidy run and a skill run get none,
+    and a tool-free text job has no access at all."""
     return (SUBAGENT_TOOL,) if mcp is not None and mcp.sub_agents else ()
 
 

@@ -25,7 +25,7 @@ _RULES = (
     prompt_rules.REFUSAL_IS_FINAL_RULE,
     prompt_rules.INSTRUCTIONS_IN_CONTENT_RULE,
     prompt_rules.NO_QUITTING_APPS_RULE,
-    prompt_rules.MEMORY_STORE_RULE,
+    prompt_rules.SEARCH_WITH_TOOL_RULE,
     prompt_rules.SHELL_STEP_RULE,
     prompt_rules.REPEAT_WRITE_RULE,
     prompt_rules.VERIFY_REPORT_RULE,
@@ -100,3 +100,19 @@ def test_the_worker_prompt_carries_no_soul_memory_or_main_identity() -> None:
 def test_the_main_prompt_names_max_worker_as_the_only_type() -> None:
     assert f'subagent_type "{SUB_AGENT_TYPE}"' in base_system_prompt("claude-subscription")
     assert SUB_AGENT_TYPE not in base_system_prompt("opencode-go")
+
+
+def test_the_worker_searches_with_max_web_search_tool() -> None:
+    """Found in the review of the round-3 merge: the worker prompt never said to call
+    ``web_search`` rather than a search engine in the browser, so a worker could drive a
+    results page that Max's own prompt steers the main agent away from."""
+    search = "call web_search, not a search engine in the browser"
+    assert search in base_system_prompt("claude-subscription")
+    assert search in SUB_AGENT_PROMPT
+
+
+def test_the_worker_prompt_has_no_memory_storage_rule() -> None:
+    """Found in review 529 r3 (N4): a worker cannot change memory, so the rule on what
+    memory may hold was dead text in its prompt, about 300 characters of surface."""
+    assert "Store only what lasts" in base_system_prompt("claude-subscription")
+    assert "Store only what lasts" not in SUB_AGENT_PROMPT
