@@ -46,7 +46,8 @@ def _registry(name: str, called: list[str]) -> ToolRegistry:
 def test_a_sub_agent_cannot_draw_a_card_ask_or_request_a_secret() -> None:
     """Found in review 529 r1: a sub-agent reading a hostile page could call an item tool
     itself, and its words reached the owner without passing Max's review."""
-    for tool in ("present_items", "present_page", "ask_owner", "request_secret"):
+    tools = ("present_items", "present_page", "ask_owner", "request_secret", "request_owner_help")
+    for tool in tools:
         called: list[str] = []
         run = _run([])
         run.activity.note_call_agent("sub-call", 1, 1, "max-worker")
