@@ -37,6 +37,11 @@ class ToolTarget:
     change: LineChange | LineCounts | None = field(default=None, repr=False)
     #: The page was served from a local address though its URL names a public host.
     local_network: bool = False
+    #: Labelled text a write will store, for the approval card to show in
+    #: full (a goal's title and note, a schedule's prompt): the owner
+    #: approves the text itself, so it is never cut. It is not a target
+    #: the classifier reads and never enters the summary.
+    stored: tuple[tuple[str, str], ...] = field(default=(), repr=False)
     #: A shell command and the folder it runs in, for the card: the owner
     #: approves the command itself, so unlike typed text it is shown.
     #: ``shell_kinds`` is its classification (the union of its segments'

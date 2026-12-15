@@ -144,7 +144,9 @@ private struct AskFirstCard: View {
 /// One approval waiting for the owner: what Max asks, the engine's summary,
 /// which chat or scheduled job asked and when, and Deny and Allow as two
 /// equal capsules. An approval in a category this build does not know can
-/// only be denied, the same rule as the chat card.
+/// only be denied, the same rule as the chat card. When the summary alone
+/// does not name the whole action, the card's detail rows stand in full
+/// before Allow (task 319 round 3): a notification's Open lands here.
 private struct PendingApprovalCard: View {
     let approval: Approval
     let isDeciding: Bool

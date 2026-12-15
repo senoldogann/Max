@@ -29,7 +29,7 @@ Part of [Max design language](../design.md).
   (recurring = clock glyph, one-off = calendar glyph with a yellow clock badge and an `onBadge` clock;
   a row's `rowTitle` says when in words, "Weekdays at 09:00" ("Weekdays at 9:00 AM" in US English: every
   schedule time follows the locale's own clock, as the system time picker does), over the prompt's first line in `rowSubtitle`
-  and a `caption` with the next run and a failed last run; an on/off switch, then the 44 pt ellipsis menu
+  and a `caption` with the next run and a failed last run; a high-token mark (the `circle-alert` glyph in `destructive` beside a `caption` "High-token task") on a cron that can fire more often than once an hour, an on/off switch, then the 44 pt ellipsis menu
   with the risky-action mode and delete, read by VoiceOver as "Options for \<prompt\>"; tapping the words
   edits it. Above the rows, a "Pause all schedules" row — clock glyph, `rowTitle`, a switch on the right
   with the same track as a row's own — holds every schedule at once; while it is on, a `caption` under the
@@ -43,7 +43,7 @@ Part of [Max design language](../design.md).
   with `background` text; unchosen: `groupedBackground`, since `surfaceMuted` is the card's own color in
   dark mode), monthly with a day, or once with a
   date, plus a time. Never a cron, a time zone, a goal or a desktop switch; a cron made elsewhere shows
-  read-only as Custom until another choice replaces it),
+  read-only as Custom until another choice replaces it, and a custom cron that can fire more often than once an hour carries the same high-token mark in the editor's notes, with a caption saying it can use a lot of tokens),
   Soul and Memory (two image cards with a grainy gradient, `cardTitle`, `cardMeta`, date, and a heart or
   speech glyph; white text clears 4.5:1 on every stop; Edit opens SOUL.md's editor directly). The Mac
   inspector's Memory panel stacks the same two cards, one view shared from MaxKit (`MemoryCardView`).
