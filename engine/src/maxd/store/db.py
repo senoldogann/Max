@@ -35,6 +35,10 @@ def _prepare(connection: sqlite3.Connection) -> sqlite3.Connection:
     # waits out sqlite3.connect's default 5 s busy timeout instead of
     # failing with "database is locked".
     connection.execute("PRAGMA foreign_keys = ON")
+    # Deleted content is zeroed, not just unlinked, so an erased row does
+    # not linger in free pages (task 637). The pragma is per-connection
+    # and its build default varies, so every connection sets it here.
+    connection.execute("PRAGMA secure_delete = ON")
     return connection
 
 

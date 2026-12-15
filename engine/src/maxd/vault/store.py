@@ -16,6 +16,10 @@ removes the item first, then the row, so a crash between the two
 leaves an orphan item the list-based sweep can find, never a row
 without its item. A row whose item is missing fails closed with
 ``VaultEntryMissingError``: the row stays, and it is never refilled.
+Reads carry the erase generation from when they began, so a read an
+owner erase overtook — a fill waiting on the gate, a helper call in
+flight — refuses with ``VaultErasedError`` instead of returning what
+it read (``docs/privacy.md``).
 
 The store follows the other stores (``GoalStore``, ``PolicyStore``):
 a frozen dataclass holding ``database_path``, with each method
@@ -25,6 +29,8 @@ event loop never blocks on the store.
 """
 
 import asyncio
+import logging
+import re
 import secrets
 import sqlite3
 from collections.abc import Generator
@@ -33,11 +39,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
+from maxd.erase_generation import ERASE_GENERATION
 from maxd.store.db import connect
 from maxd.vault.errors import (
     UnknownVaultEntryError,
     VaultDuplicateEntryError,
     VaultEntryMissingError,
+    VaultErasedError,
     VaultInvalidEntryError,
     VaultNotFoundError,
 )
@@ -51,7 +59,10 @@ __all__ = [
     "build_entry",
     "new_entry_id",
     "new_keychain_account",
+    "refuse_if_erased",
 ]
+
+_LOGGER = logging.getLogger(__name__)
 
 type VaultEntryKind = Literal["password", "card", "address", "personal_info"]
 type VaultEntrySource = Literal["chrome", "owner"]
@@ -60,6 +71,11 @@ type VaultEntrySource = Literal["chrome", "owner"]
 ENTRY_ID_PREFIX = "vault_"
 #: The prefix of the Keychain account, distinct from the entry id prefix.
 KEYCHAIN_ACCOUNT_PREFIX = "vault_acct_"
+
+#: A real entry id's shape: the prefix plus ``secrets.token_urlsafe(24)``,
+#: which is always 32 urlsafe characters. A Keychain account never
+#: matches it (its suffix is longer), so the shape is safe to log.
+_ENTRY_ID_SHAPE = re.compile(re.escape(ENTRY_ID_PREFIX) + r"[A-Za-z0-9_-]{32}")
 
 #: Card brands the migration 20 CHECK knows; anything else is rejected.
 _CARD_BRANDS = (
@@ -266,6 +282,33 @@ def _connection(path: Path) -> Generator[sqlite3.Connection]:
         yield db
 
 
+def refuse_if_erased(entry_id: str | None, read_at: int | None) -> None:
+    """Refuse a vault read an erase overtook, logging one safe line.
+
+    The fill tool rechecks with this immediately before the fill
+    lands, so an erase completing after the store's own post-read
+    check still refuses (task 637). The log names only an entry id
+    with a real id's shape (``None`` for a list, and for anything
+    else: the caller's ref is model-supplied and unvalidated here,
+    so arbitrary text must not enter the log) and the two
+    generations — never a blob, an account or a host. The error
+    message names none of them either.
+    """
+    if not ERASE_GENERATION.moved_since(read_at):
+        return
+    _LOGGER.warning(
+        "vault_read_after_erase",
+        extra={
+            "entry_id": (
+                entry_id if entry_id is not None and _ENTRY_ID_SHAPE.fullmatch(entry_id) else None
+            ),
+            "read_at": read_at,
+            "generation": ERASE_GENERATION.current(),
+        },
+    )
+    raise VaultErasedError("an erase ran after this vault read began; refusing it")
+
+
 @dataclass(frozen=True, slots=True)
 class VaultStore:
     """The vault_entries rows plus the helper holding their blobs."""
@@ -325,12 +368,24 @@ class VaultStore:
         """One entry's metadata row only; the helper is never touched.
 
         The fill reads this first, so a host mismatch refuses before
-        the gate — and before any secret is read.
+        the gate — and before any secret is read. It is deliberately
+        not generation-checked: the caller captures the erase
+        generation before this read and the checked ``get`` after
+        the gate is what refuses a fill that waited across an erase.
         """
         return await asyncio.to_thread(self._lookup, entry_id)
 
-    async def get(self, entry_id: str) -> tuple[VaultEntry, str]:
-        """One entry and its blob; a row without its item fails closed."""
+    async def get(self, entry_id: str, read_at: int | None = None) -> tuple[VaultEntry, str]:
+        """One entry and its blob; a row without its item fails closed.
+
+        ``read_at`` is the erase generation when the caller began
+        the read (for a fill, before the gate wait, which Ask mode
+        can stretch without bound): an erase since then refuses
+        before the helper is touched, and again after it answers,
+        so a blob fetched across an erase is dropped, never
+        returned. ``None`` is an unchecked read.
+        """
+        refuse_if_erased(entry_id, read_at)
         entry = await asyncio.to_thread(self._lookup, entry_id)
         try:
             blob = await self.helper.get(entry.keychain_account)
@@ -338,6 +393,7 @@ class VaultStore:
             raise VaultEntryMissingError(
                 "vault entry has no Keychain item; refusing to refill it"
             ) from error
+        refuse_if_erased(entry_id, read_at)
         return entry, blob
 
     async def delete(self, entry_id: str) -> None:
@@ -354,9 +410,16 @@ class VaultStore:
         with _connection(self.database_path) as db:
             db.execute("DELETE FROM vault_entries WHERE id = ?", (entry_id,))
 
-    async def list_entries(self) -> list[VaultEntry]:
-        """Every metadata row, newest first; no blobs."""
-        return await asyncio.to_thread(self._list)
+    async def list_entries(self, read_at: int | None = None) -> list[VaultEntry]:
+        """Every metadata row, newest first; no blobs.
+
+        ``read_at`` is the erase generation when the caller began
+        the read: an erase since then refuses instead of returning
+        rows read across it. ``None`` is an unchecked read.
+        """
+        entries = await asyncio.to_thread(self._list)
+        refuse_if_erased(None, read_at)
+        return entries
 
     def _list(self) -> list[VaultEntry]:
         with _connection(self.database_path) as db:
