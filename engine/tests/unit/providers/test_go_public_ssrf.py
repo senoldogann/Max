@@ -21,6 +21,7 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.agent.tools.web_fetch import WebFetchTools
 from maxd.api import go_run
+from maxd.live.handoff import OwnerControl
 from maxd.net import fetch
 from maxd.net.fetch import REFUSED_TEXT, WebFetcher
 from maxd.providers.base import ChatMessage, Error, ProviderPrompt
@@ -124,7 +125,7 @@ class GoPublicSsrfTests(IsolatedAsyncioTestCase):
 
         registry: ToolRegistry = WebFetchTools.on_this_mac(FullAutoGate()).registry()
         access = go_run.GoToolAccess()
-        tools = go_run.GoTools(access, registry)
+        tools = go_run.GoTools(access, registry, OwnerControl())
         run = RunContext("ssrf-run", "full_auto", None, "ssrf-chat")
         prompt = ProviderPrompt([ChatMessage("user", "Read this page.")], "Read public pages.")
         async with httpx.AsyncClient(transport=httpx.MockTransport(intercept)) as client:

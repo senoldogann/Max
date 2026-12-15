@@ -12,6 +12,7 @@ from maxd.agent.tools.dispatch import (
 )
 from maxd.agent.tools.refusal_recording import recording_refusals
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
+from maxd.live.handoff import OwnerControl
 from maxd.step_refused import StepRefusal, StepRefused
 from maxd.tool_steps import ToolStepEvent
 
@@ -41,7 +42,9 @@ def test_a_max_worker_cannot_create_a_schedule_or_a_goal() -> None:
         called: list[str] = []
         run = _run([])
         run.activity.note_call_agent("worker-call", 1, 1, "max-worker")
-        result = asyncio.run(dispatch_tool(run, _registry(tool, called), tool, {}, "worker-call"))
+        result = asyncio.run(
+            dispatch_tool(run, _registry(tool, called), tool, {}, OwnerControl(), "worker-call")
+        )
         assert result.is_error and result.text.startswith("Only Max")
         assert called == []
 
@@ -51,7 +54,9 @@ def test_the_main_agent_still_creates_schedules_and_goals() -> None:
         called: list[str] = []
         run = _run([])
         run.activity.note_call_agent("main-call", 0, 0)
-        result = asyncio.run(dispatch_tool(run, _registry(tool, called), tool, {}, "main-call"))
+        result = asyncio.run(
+            dispatch_tool(run, _registry(tool, called), tool, {}, OwnerControl(), "main-call")
+        )
         assert result == ToolResult("ok", False)
         assert called == [tool]
 
@@ -65,7 +70,9 @@ def test_a_sub_agent_refusal_is_recorded_as_a_refused_step() -> None:
     run = _run(steps, refused)
     run.activity.note_call_agent("worker-call", 1, 1, "max-worker")
     result = asyncio.run(
-        dispatch_tool(run, _registry("memory_edit", []), "memory_edit", {}, "worker-call")
+        dispatch_tool(
+            run, _registry("memory_edit", []), "memory_edit", {}, OwnerControl(), "worker-call"
+        )
     )
     assert result.is_error and result.text.startswith("Only Max")
     assert [(step.tool, step.outcome, step.reason, step.agent) for step in steps] == [
@@ -75,7 +82,9 @@ def test_a_sub_agent_refusal_is_recorded_as_a_refused_step() -> None:
     # A card the worker tried records no step (cards never do), and its refusal shares
     # the one event this distinct refusal already recorded.
     asyncio.run(
-        dispatch_tool(run, _registry("present_items", []), "present_items", {}, "worker-call")
+        dispatch_tool(
+            run, _registry("present_items", []), "present_items", {}, OwnerControl(), "worker-call"
+        )
     )
     assert len(steps) == 1
 
@@ -89,7 +98,9 @@ def test_an_untraced_call_is_recorded_as_a_refused_step_once_per_run() -> None:
     run.activity.close_stream()
     registry = _registry("browser_navigate", [])
     for call_id in ("a", "b"):
-        result = asyncio.run(dispatch_tool(run, registry, "browser_navigate", {}, call_id))
+        result = asyncio.run(
+            dispatch_tool(run, registry, "browser_navigate", {}, OwnerControl(), call_id)
+        )
         assert result.text == UNTRACED_AGENT_REFUSAL
     assert [(step.outcome, step.reason) for step in steps] == [("denied", "hard_denied")] * 2
     assert refused == [StepRefused("browser_navigate", StepRefusal("hard_denied"))]
@@ -103,7 +114,7 @@ def test_a_call_without_a_provider_id_is_refused_in_a_run_with_sub_agents() -> N
     run = _run([])
     run.activity.sub_agents = True
     result = asyncio.run(
-        dispatch_tool(run, _registry("present_items", called), "present_items", {})
+        dispatch_tool(run, _registry("present_items", called), "present_items", {}, OwnerControl())
     )
     assert result.is_error and result.text == UNTRACED_AGENT_REFUSAL
     assert called == []
@@ -115,7 +126,7 @@ def test_a_call_without_a_provider_id_still_runs_without_sub_agents() -> None:
     called: list[str] = []
     run = _run([])
     result = asyncio.run(
-        dispatch_tool(run, _registry("present_items", called), "present_items", {})
+        dispatch_tool(run, _registry("present_items", called), "present_items", {}, OwnerControl())
     )
     assert result == ToolResult("ok", False)
     assert run.activity.made_by_main_agent(None)
@@ -143,6 +154,6 @@ def test_one_refusal_key_records_once_across_both_recorders() -> None:
     run = _run([], refused)
     run.activity.note_call_agent("main-call", 0, 0)
     run.activity.note_call_agent("worker-call", 1, 1, "max-worker")
-    asyncio.run(dispatch_tool(run, registry, "shell_run", {}, "main-call"))
-    asyncio.run(dispatch_tool(run, registry, "memory_edit", {}, "worker-call"))
+    asyncio.run(dispatch_tool(run, registry, "shell_run", {}, OwnerControl(), "main-call"))
+    asyncio.run(dispatch_tool(run, registry, "memory_edit", {}, OwnerControl(), "worker-call"))
     assert refused == [StepRefused("shell_run", StepRefusal("hard_denied"))]

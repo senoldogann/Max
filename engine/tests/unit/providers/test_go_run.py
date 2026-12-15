@@ -10,6 +10,7 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.api import go_run
 from maxd.attachments.records import PromptAttachment
+from maxd.live.handoff import OwnerControl
 from maxd.providers.base import ChatMessage, Done, Error, ProviderPrompt, TextDelta, ToolCall
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.providers.secrets import Secrets
@@ -185,7 +186,7 @@ class GoRunTests(IsolatedAsyncioTestCase):
                 "Read public text.",
             )
             access = go_run.GoToolAccess()
-            tools = go_run.GoTools(access, registry)
+            tools = go_run.GoTools(access, registry, OwnerControl())
             with access.lease(run):
                 events: list[object] = [item async for item in tools.stream(provider, prompt, run)]
         return events, wire, contexts

@@ -207,7 +207,7 @@ def _build_launcher(
         ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS
     )
     go_tools = (
-        public_go_tools(approval_broker, PolicyStore(settings.database_path))
+        public_go_tools(approval_broker, PolicyStore(settings.database_path), browser.owner_control)
         if mcp is None and settings.provider == "opencode-go" and isinstance(provider, OpenCodeGo)
         else None
     )
@@ -231,6 +231,7 @@ def _build_launcher(
         secrets,
         go_tools=go_tools,
         erase_gate=browser.erase_gate,
+        owner_control=browser.owner_control,
     )
     return approval_broker, secrets, launcher
 

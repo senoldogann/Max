@@ -16,7 +16,7 @@ from maxd.agent.tools.generate_image import GenerateImage
 from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.messages import MessagesTools
-from maxd.agent.tools.owner_control import controlled_tools
+from maxd.agent.tools.owner_control import OwnerControlGate, controlled_tools
 from maxd.agent.tools.page_files import PresentPage
 from maxd.agent.tools.page_host import BrowserPageHost
 from maxd.agent.tools.present import PresentItems
@@ -76,6 +76,12 @@ def tool_registry(
     def record_refusal(run_id: str, event: StepRefused) -> None:
         runs.append_event(run_id, event)
 
+    # Every gate in this registry re-checks owner control after an
+    # approval (task 597 review): a shell or memory card approved while
+    # the owner holds the run must not execute under their hands. The
+    # controlled and vault registries wrap their own.
+    held_gate = OwnerControlGate(gate, browser.owner_control)
+
     return recording_refusals(
         controlled_tools(
             browser,
@@ -88,7 +94,7 @@ def tool_registry(
         .combined(
             GoalTools(
                 GoalStore(settings.database_path),
-                gate,
+                held_gate,
                 ScheduleStore(settings.database_path),
                 # Only claude-subscription reaches this registry:
                 # provider_config in maxd.main sends opencode-go and
@@ -101,14 +107,14 @@ def tool_registry(
             ).registry()
         )
         .combined(memory_tools.registry())
-        .combined(RecallTools(settings.database_path, gate).registry())
-        .combined(CalendarTools.on_this_mac(gate).registry())
-        .combined(MessagesTools.on_this_mac(gate, BrowserPageHost(browser)).registry())
-        .combined(WebSearchTools.on_this_mac(gate).registry())
-        .combined(FlightSearchTools.on_this_mac(gate).registry())
-        .combined((shell_tools or shell_tools_on_this_mac(settings, gate)).registry())
-        .combined(WebFetchTools.on_this_mac(gate).registry())
-        .combined(WatchVideoTools.on_this_mac(gate).registry())
+        .combined(RecallTools(settings.database_path, held_gate).registry())
+        .combined(CalendarTools.on_this_mac(held_gate).registry())
+        .combined(MessagesTools.on_this_mac(held_gate, BrowserPageHost(browser)).registry())
+        .combined(WebSearchTools.on_this_mac(held_gate).registry())
+        .combined(FlightSearchTools.on_this_mac(held_gate).registry())
+        .combined((shell_tools or shell_tools_on_this_mac(settings, held_gate)).registry())
+        .combined(WebFetchTools.on_this_mac(held_gate).registry())
+        .combined(WatchVideoTools.on_this_mac(held_gate).registry())
         .combined(GenerateImage.on_this_mac(settings).registry())
         .combined(PresentItems().registry())
         .combined(guarded_vault_registry(settings.database_path, browser, gate))

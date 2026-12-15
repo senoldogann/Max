@@ -17,6 +17,15 @@ TIDY_RUN_LIMIT_MINUTES = 5
 TEXT_JOB_RUN_LIMIT_MINUTES = 5
 """A tool-free text job (ideas) still running after this is stopped as timed out."""
 
+OWNER_HOLD_CEILING_MINUTES = 60
+"""How long the owner may hold a run's control before it ends (task 597).
+
+The run's own limit pauses while the owner holds it, so without a
+ceiling a forgotten hold would keep the run alive for ever. Past the
+ceiling the run ends as ``owner_hold_expired``; the resume button
+(task 333) makes that recoverable.
+"""
+
 SCHEDULED_RUN_CONCURRENCY = 2
 """At most this many scheduled runs are in flight at once.
 
@@ -63,7 +72,10 @@ class RunLimits:
     advance that failed on a store error.
     The limit counts from the run's start, approval waits included; a run
     past it is stopped like an owner Stop, ending with one ``timed_out``
-    error event. Tests shrink the seconds; the message keeps the minutes.
+    error event. Time the owner holds the run's control does not count
+    (task 597); the hold itself is bounded by
+    ``OWNER_HOLD_CEILING_MINUTES``. Tests shrink the seconds; the message
+    keeps the minutes.
     """
 
     chat_seconds: float
@@ -101,3 +113,11 @@ def limit_seconds(limits: RunLimits, kind: RunKind) -> float:
 def timed_out_message(kind: RunKind) -> str:
     """The terminal ``timed_out`` text for a run of ``kind``."""
     return f"Timed out: {_WHAT[kind]} did not finish within {_MINUTES[kind]} minutes."
+
+
+def owner_hold_expired_message() -> str:
+    """The terminal ``owner_hold_expired`` text (task 597)."""
+    return (
+        f"The owner held control of this run for {OWNER_HOLD_CEILING_MINUTES} minutes, "
+        "so Max ended it. Resume to continue from where it stopped."
+    )

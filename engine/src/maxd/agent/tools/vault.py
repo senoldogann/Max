@@ -95,7 +95,8 @@ FILL_REFUSALS: dict[str, str] = {
     ),
     "owner_control": (
         "error [owner_has_control]: The owner has taken control of this run's live view, "
-        "so the saved login was not filled."
+        "so the saved login was not filled. Repeat the call; do not answer, ask or "
+        "finish while the owner holds control."
     ),
     "run_ended": ("error [vault_run_ended]: This run has ended. The action was not taken."),
     # The same words browser_act refuses with when the page moved on

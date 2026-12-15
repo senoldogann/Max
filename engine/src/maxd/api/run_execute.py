@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.schedule_actions import ScheduleAttempt, ScheduledActions
+from maxd.api.go_run import GoTools
 from maxd.api.run_crash import FinalWriteFailed
 from maxd.api.run_go_plan import tool_lease, valid_go_plan
 from maxd.api.run_step_sink import step_sink
@@ -22,6 +23,7 @@ from maxd.api.run_stream import persist_event as persist_event
 from maxd.api.text_job import TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
 from maxd.ideas.store import IdeaStoreError
+from maxd.live.handoff import OwnerControl
 from maxd.providers.base import Done, Error, Provider, ProviderPrompt, ToolCall
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.rich_items import stored_reply
@@ -117,6 +119,34 @@ def record_schedule_outcome(
 GO_TOTAL_SECONDS = 15 * 60
 
 
+async def _pause_go_deadline(control: OwnerControl, run_id: str, deadline: asyncio.Timeout) -> None:
+    """Keep the Go deadline from firing while the owner holds the run.
+
+    The watchdog pauses during a hold and its ceiling ends a forgotten
+    one (task 597); the Go run's own 15-minute limit must pause the same
+    way, or a held Go run dies as ``timed_out`` mid-wait. On take-over
+    the deadline moves past the hold ceiling (the watchdog ends the run
+    first); on hand-back it resumes with the time it had left.
+    """
+    loop = asyncio.get_running_loop()
+    remaining: float | None = None
+    while True:
+        generation = control.generation
+        state = control.get(run_id)
+        if control.closed or state.ended:
+            return
+        if state.owners:
+            if remaining is None:
+                when = deadline.when()
+                remaining = max(0.0, when - loop.time()) if when is not None else 0.0
+                held_since = state.held_since if state.held_since is not None else loop.time()
+                deadline.reschedule(held_since + 3600 + 60)
+        elif remaining is not None:
+            deadline.reschedule(loop.time() + remaining)
+            remaining = None
+        await control.wait_change(generation, loop.time() + 3600, run_id)
+
+
 async def _stream_with_lease(
     settings: Settings,
     provider: Provider,
@@ -136,8 +166,13 @@ async def _stream_with_lease(
     go = isinstance(provider, OpenCodeGo)
     deadline = asyncio.timeout(GO_TOTAL_SECONDS if go else None)
     attempt: ScheduleAttempt | None = None
+    pauser: asyncio.Task[None] | None = None
     try:
         async with deadline:
+            if go and isinstance(plan.access, GoTools):
+                pauser = asyncio.create_task(
+                    _pause_go_deadline(plan.access.control, run.run_id, deadline)
+                )
             with tool_lease(plan.access, run) as connection:
                 if scheduled is not None and plan.due is not None:
                     attempt = await scheduled.before(run, plan.due)
@@ -156,6 +191,9 @@ async def _stream_with_lease(
             raise
         outcome = RunOutcome(Error("timed_out", "OpenCode Go reached Max's 15-minute run limit."))
         return outcome, attempt
+    finally:
+        if pauser is not None:
+            pauser.cancel()
 
 
 async def _run_outcome(

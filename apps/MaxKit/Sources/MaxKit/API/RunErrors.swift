@@ -18,13 +18,14 @@ public struct RunErrorCode: RawRepresentable, Codable, Hashable, Sendable {
     public static let interrupted = Self(rawValue: "interrupted")
     public static let timedOut = Self(rawValue: "timed_out")
     public static let tooLate = Self(rawValue: "too_late")
+    public static let ownerHoldExpired = Self(rawValue: "owner_hold_expired")
 
     /// Whether the engine sent a code this build does not know yet.
     /// The raw value is kept either way, so the error stays legible.
     public var isUnknown: Bool {
         switch self {
         case .auth, .entitlement, .quota, .reset, .transient, .malformed,
-            .unavailable, .interrupted, .timedOut, .tooLate:
+            .unavailable, .interrupted, .timedOut, .tooLate, .ownerHoldExpired:
             return false
         default:
             return true
@@ -151,6 +152,11 @@ public func runErrorText(for failure: MessageFailureOut, locale: Locale) -> Stri
     case .tooLate:
         copy = .init(
             "Skipped: this scheduled run was more than 7 days late.",
+            locale: locale, bundle: .module
+        )
+    case .ownerHoldExpired:
+        copy = .init(
+            "You held control for an hour, so Max ended this run. Resume to continue.",
             locale: locale, bundle: .module
         )
     default:

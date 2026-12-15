@@ -20,7 +20,7 @@ def _final_status(code: ErrorCode) -> FinalStatus:
     basedpyright error here, not a silent ``failed`` in the owner's file.
     """
     match code:
-        case "timed_out":
+        case "timed_out" | "owner_hold_expired":
             return "timed_out"
         case "interrupted":
             return "cancelled"

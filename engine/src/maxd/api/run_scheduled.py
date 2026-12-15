@@ -148,7 +148,9 @@ class ScheduledRuns:
 
         The watchdog ends the run here, outside ``execute_run``, so
         without this a timed-out scheduled run would neither count
-        toward the failure rule nor push. The cancelled run task
+        toward the failure rule nor push. An owner hold past its ceiling
+        (task 597) comes through here too: it never counts as a failure,
+        but the owner still gets the push. The cancelled run task
         cannot finalize, so nothing counts twice. An owner stop
         (``interrupted``) never reaches here.
 

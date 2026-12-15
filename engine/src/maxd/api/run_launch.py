@@ -37,6 +37,7 @@ from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import KeepAwake
 from maxd.engine_closing import EngineClosing as EngineClosing
 from maxd.erase_gate import EraseGate
+from maxd.live.handoff import OwnerControl
 from maxd.providers.base import ChatMessage, Error, Provider
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot
@@ -68,6 +69,7 @@ class RunLauncher:
         *,
         go_tools: GoTools | None = None,
         erase_gate: EraseGate | None = None,
+        owner_control: OwnerControl | None = None,
     ) -> None:
         self.settings = settings
         self.provider = provider
@@ -105,7 +107,8 @@ class RunLauncher:
             self.advances.advance,
             self._schedules.timed_out_schedule,
         )
-        self._watchdogs = RunWatchdogs(limits, self._end)
+        self._owner_control = owner_control
+        self._watchdogs = RunWatchdogs(limits, self._end, owner_control)
         self._chats = self._chat_queue()
         self._stop_all = self._stop_everything()
         self._private = PrivateRuns(settings, provider, self._start)
@@ -382,6 +385,11 @@ class RunLauncher:
     async def close(self) -> None:
         """Refuse new work, then wind every run down (see ``run_shutdown``)."""
         self.begin_closing()
+        # Free tool calls waiting out an owner hold (task 597): they are
+        # HTTP request tasks, not run tasks, so cancelling runs alone
+        # would leave them parked until their slice expires.
+        if self._owner_control is not None:
+            self._owner_control.close()
         self._retry.close()
         await wind_down(
             LauncherWork(

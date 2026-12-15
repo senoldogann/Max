@@ -222,8 +222,10 @@ origin and path, and re-resolves a single, unambiguous control before each
 step. It uses the same browser tools and current approval gate as a model
 step, including owner take-over, Stop and current permission policy. Prior
 approval is never reused. If the page changed, a step was refused, or the
-owner took control, Max stops and shows the latest page state it was permitted
-to read. A partially executed action is not automatically repeated.
+owner took control, Max stops the replay; a replay call that was waiting on
+the owner then returns look-first after the hand-back (task 597), and a
+scheduled replay waits the hold out before the provider turn starts. A
+partially executed action is not automatically repeated.
 
 An unchanged recurring schedule can use a recipe only after two distinct
 successful firings produced the same supported sequence. Only a form value
