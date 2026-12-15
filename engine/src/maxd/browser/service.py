@@ -121,7 +121,10 @@ class BrowserService:
         session = await self.session()
 
         def check() -> str | None:
-            if self.owner_control.get(run_id).owners:
+            state = self.owner_control.get(run_id)
+            if state.ended:
+                return "run_ended"
+            if state.owners:
                 return "owner_control"
             if not live():
                 return "run_ended"
@@ -143,11 +146,12 @@ class BrowserService:
 
         return await session.on_page(run_id, _fill)
 
-    def view(self, run_id: str) -> BrowserView:
-        """The calling run's own view; never another run's."""
+    def view(self, run_id: str, redact: Callable[[str], str]) -> BrowserView:
+        """The calling run's own view; never another run's. ``redact`` is the
+        run's secret redaction, applied before the view clips page text."""
         view = self._views.get(run_id)
         if view is None:
-            view = BrowserView(self._session, run_id)
+            view = BrowserView(self._session, run_id, redact)
             self._views[run_id] = view
         return view
 
@@ -239,6 +243,9 @@ class BrowserService:
         return True
 
     async def close(self) -> None:
+        # Wake tool calls waiting out an owner hold (task 597) first:
+        # shutdown must not leave them parked on a hold nobody hands back.
+        self.owner_control.close()
         try:
             async with asyncio.timeout(CLOSE_TIMEOUT_SECONDS), self._lifecycle:
                 self._closed = True

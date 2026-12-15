@@ -34,7 +34,7 @@ struct LiveControlControls: View {
                 }
             } else if model.canSendInput {
                 HStack(spacing: 8) {
-                    MaxTheme.text(localized("You have control"), style: .caption)
+                    MaxTheme.text(localized("You have control", table: "Live"), style: .caption)
                         .accessibilityIdentifier("live-you-have-control")
                     Spacer()
                     controlButton("Hand back", identifier: "live-hand-back") {
@@ -66,7 +66,7 @@ struct LiveControlControls: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            MaxTheme.text(localized(title), style: .body)
+            MaxTheme.text(localized(title, table: "Live"), style: .body)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .padding(.horizontal, 12)
                 .background(
@@ -83,7 +83,7 @@ struct LiveControlControls: View {
     /// difference, and Return sends Enter and starts the field again.
     private var keyboardField: some View {
         HStack(spacing: 8) {
-            TextField(localized("Type into the page"), text: keyboardText)
+            TextField(localized("Type into the page", table: "Live"), text: keyboardText)
                 .focused($keyboardFocused)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled(true)

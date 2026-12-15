@@ -102,7 +102,7 @@ Note column.
 | Capability | Dot file | Max | Max file(s) | Note |
 | --- | --- | --- | --- | --- |
 | Live view of the run's page, following the watched run, with a watchdog | `session.py` | present | `live/browser*.py` | CDP screencast, task 138. |
-| Owner holds and hands back a run, and the run's tools are refused meanwhile | `session.py` | present | `live/handoff.py` | Pure `RunControl` rules. |
+| Owner holds and hands back a run, and the run's tools wait meanwhile | `session.py` | present | `live/handoff.py`, `agent/tools/dispatch.py` | Pure `RunControl` rules; the wait is the outer dispatch loop (task 597). |
 | Owner pointer, wheel and key events into the held page | `remote_input.py` | absent | searched `Input.dispatch`, `dispatch_mouse` | The owner can hold control but cannot click or type through the view. |
 | Hand the run's page to the owner to finish a step | `session.py` | absent | `live/handoff.py` | Control moves, input does not. |
 

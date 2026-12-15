@@ -1,15 +1,17 @@
 import Foundation
 
-/// What one stored attachment's bytes are, mirroring the engine's
-/// `AttachmentKind`: an image, a PDF or a text file.
+/// What kind of file a message attachment is, mirroring the engine's
+/// `AttachmentKind` (docs/composer-attachments.md, task 574).
 ///
-/// An unknown value from a newer engine decodes as `.unknown` instead of
-/// failing the whole transcript, and the message shows as it does today:
-/// its text, with no picture for a kind this build cannot draw (task 623).
-public enum AttachmentKind: OpenEnum {
+/// The engine stores image, PDF and text today; `video` is already
+/// known here so the video patch needs no wire change, and a kind
+/// from a newer engine decodes as `.unknown` instead of failing the
+/// message that carries it.
+public enum AttachmentKind: OpenEnum, Hashable {
     case image
     case pdf
     case text
+    case video
     case unknown(String)
 
     public init(rawValue: String) {
@@ -17,6 +19,7 @@ public enum AttachmentKind: OpenEnum {
         case "image": self = .image
         case "pdf": self = .pdf
         case "text": self = .text
+        case "video": self = .video
         default: self = .unknown(rawValue)
         }
     }
@@ -27,6 +30,7 @@ public enum AttachmentKind: OpenEnum {
         case .image: return "image"
         case .pdf: return "pdf"
         case .text: return "text"
+        case .video: return "video"
         case .unknown(let raw): return raw
         }
     }
@@ -38,14 +42,10 @@ public enum AttachmentKind: OpenEnum {
     }
 }
 
-/// One stored file a message carries, as the message routes list it in
-/// `attachments` (task 623): the owner's upload, or a picture Max drew
-/// for its reply (`generate_image`, task 331). The bytes themselves come
-/// from `GET /v1/attachments/{id}`; this row is only what the bubble
-/// needs to reserve the picture's shape before they arrive.
-///
-/// `width` and `height` are set for an image and null for a PDF or a
-/// text file, which have no dimensions to show.
+/// One stored file a message carries, as the message routes return
+/// it. The bytes themselves load through `GET /v1/attachments/{id}`;
+/// `width` and `height` are set for an image and absent for a file
+/// with no dimensions to show.
 public struct MessageAttachmentOut: Codable, Equatable, Sendable {
     public var id: String
     public var kind: AttachmentKind
@@ -55,12 +55,8 @@ public struct MessageAttachmentOut: Codable, Equatable, Sendable {
     public var height: Int?
 
     public init(
-        id: String,
-        kind: AttachmentKind,
-        name: String,
-        byteSize: Int,
-        width: Int?,
-        height: Int?
+        id: String, kind: AttachmentKind, name: String, byteSize: Int,
+        width: Int?, height: Int?
     ) {
         self.id = id
         self.kind = kind

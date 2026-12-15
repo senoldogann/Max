@@ -79,6 +79,10 @@ ASK_OWNER_RULE = """\
   short question and 2 to 4 numbered answers. It ends the reply: call it last, with no text after.
 """
 
+REQUEST_OWNER_HELP_RULE = """\
+- At a login, CAPTCHA or payment step, call `request_owner_help`; never pass it yourself.
+"""
+
 REQUEST_SECRET_RULE = (
     """\
 - When you need a password, an API key or a code from the owner, call `request_secret`:
@@ -113,6 +117,11 @@ SCHEDULE_RULE = """\
 - When the owner asks about their schedule, call calendar_events for the range they mean (today
   is from today's date to tomorrow's) and reminders_list for open reminders. You cannot add or
   change calendar events or Reminders items yet; say so if asked.
+"""
+
+MAIL_RULE = """\
+- Mail: mail_search, then mail_read. To write or answer, use mail_draft; you cannot send, so
+  say the draft waits in Mail.
 """
 
 REMIND_RULE = """\

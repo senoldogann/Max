@@ -23,7 +23,9 @@ extension ChatSession {
     @discardableResult
     public func sendQuickAsk(_ question: String, language: String) async -> QuickAskDelivery {
         let held = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard held.isEmpty, !isReadOnly else {
+        // Pending chips are a held draft too: the question never
+        // claims them as its own attachments.
+        guard held.isEmpty, pendingAttachments.isEmpty, !isReadOnly else {
             insertIntoComposer(question)
             return .inComposer
         }
