@@ -88,6 +88,9 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "goal_create": "goal_write",
     "goal_list": "goal_read",
     "goal_update_progress": "goal_write",
+    # Searching imported history (task 679); the query and the rows it
+    # finds are content, so the step names no target.
+    "history_search": "page_search",
     # Mail is an app Max reads and drafts in (task 612); the step names
     # the app, never a query, an address or a subject.
     "mail_draft": "app_act",

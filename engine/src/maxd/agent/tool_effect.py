@@ -27,6 +27,7 @@ READ_ONLY_TOOLS: frozenset[str] = frozenset(
         "goal_list",
         "schedule_list",
         "memory_recall",
+        "history_search",
         "calendar_events",
         "reminders_list",
         "present_items",
