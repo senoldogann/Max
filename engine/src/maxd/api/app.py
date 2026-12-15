@@ -14,7 +14,7 @@ from maxd.api.go_run import public_go_tools
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.lifespan import engine_lifespan
 from maxd.api.listeners import McpTransportRoute
-from maxd.api.message_routes import MAX_MESSAGE_TEXT_LENGTH as MAX_MESSAGE_TEXT_LENGTH
+from maxd.api.message_bodies import MAX_MESSAGE_TEXT_LENGTH as MAX_MESSAGE_TEXT_LENGTH
 from maxd.api.parts import EngineParts
 from maxd.api.routes import register_routes
 from maxd.api.run_launch import RUN_LIMITS, RunLauncher, RunToolAccess
@@ -314,6 +314,7 @@ def _build_parts(
         mcp is not None and settings.provider == "claude-subscription",
         shell_tools.kill_chat_jobs if shell_tools is not None else None,
         browser.reset,
+        shell_tools.kill_all_jobs if shell_tools is not None else None,
     )
 
 

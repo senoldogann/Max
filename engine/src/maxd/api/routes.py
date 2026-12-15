@@ -27,7 +27,9 @@ from maxd.api.hooks import delete_hook_secret_quietly, register_hooks
 from maxd.api.ideas import register_ideas
 from maxd.api.live import register_live_route
 from maxd.api.memory import register_memory
-from maxd.api.message_attachments import attachment_limits
+from maxd.api.message_attachments import (
+    attachment_limits,
+)
 from maxd.api.message_routes import register_literal_message_route, register_message_route
 from maxd.api.pairing import register_devices, register_exchange, register_local_pairing
 from maxd.api.parts import EngineParts

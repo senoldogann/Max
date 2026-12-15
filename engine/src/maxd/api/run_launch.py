@@ -38,6 +38,7 @@ from maxd.desktop.keep_awake import KeepAwake
 from maxd.engine_closing import EngineClosing as EngineClosing
 from maxd.erase_gate import EraseGate
 from maxd.providers.base import ChatMessage, Error, Provider
+from maxd.reply_to import ReplyTarget
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot
 from maxd.secret_requests.broker import SecretBroker
@@ -111,7 +112,18 @@ class RunLauncher:
         self._private = PrivateRuns(settings, provider, self._start)
         #: Up while the owner's erase runs: nothing starts (recheck-386-r2).
         self.erase_gate = erase_gate if erase_gate is not None else EraseGate()
-        self.erase_gate.on_lowered(lambda: self._chats.resume_except(frozenset(), 1))
+        self.erase_gate.on_lowered(self._resume_after_erase)
+
+    def _resume_after_erase(self) -> None:
+        """Resume the queues once the erase gate lowers, but keep a chat a
+        failed stop everything held held (recheck-386-r3)."""
+        held = self._stop_all.held_chats
+        if held is None:
+            # The stop could not read its snapshot: resuming no chat starts
+            # nothing the failed stop meant to keep held (task 587).
+            self._after_resume()
+            return
+        self._chats.resume_except(held, 1)
 
     def _scheduled_retry(self, limits: RunLimits) -> ScheduledRetry:
         return ScheduledRetry(
@@ -331,10 +343,11 @@ class RunLauncher:
         *,
         skill: SkillInvocation | None = None,
         literal: bool = False,
+        reply_to: ReplyTarget | None = None,
     ) -> str | None:
         self.refuse_when_closing()
         return self._chats.interactive(
-            conversation_id, text, message_id, attachment_ids, skill, literal
+            conversation_id, text, message_id, attachment_ids, skill, literal, reply_to
         )
 
     def revise(self, conversation_id: str, message_id: str, text: str | None) -> str | None:

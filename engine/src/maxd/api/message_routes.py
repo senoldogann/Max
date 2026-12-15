@@ -1,75 +1,41 @@
 """The chat message routes: send, put, edit, regenerate and the literal send.
 
 Split from :mod:`maxd.api.routes` (task 648), which lists this module's
-registration as one line of its route groups.
+registration as one line of its route groups. The bodies they take live in
+:mod:`maxd.api.message_bodies`.
 """
 
 from dataclasses import dataclass
-from typing import Self, cast
+from typing import cast
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import UUID4, BaseModel, ConfigDict, Field, model_validator
+from pydantic import UUID4
 
 from maxd.api.message_attachments import (
     UNAVAILABLE,
     refuse_unsendable,
     too_large_for_one_message,
 )
+from maxd.api.message_bodies import CreateMessageBody, MessageText, PutMessageBody, reply_target
 from maxd.api.not_started import not_started
-from maxd.api.responses import ChatRunState, CreatedRun
+from maxd.api.responses import (
+    ChatRunState,
+    CreatedRun,
+)
 from maxd.api.run_launch import RunLauncher
-from maxd.attachments.limits import MAX_PER_MESSAGE
 from maxd.attachments.message_limits import MessageTooLarge, MessageTooManyPages
 from maxd.diagnostics.current import request_id_of, write_line
 from maxd.diagnostics.lines import AdmitOutcome, RunAdmitted
 from maxd.engine_closing import EngineClosing
+from maxd.reply_to import ReplyTarget
 from maxd.store import RunStore
 from maxd.store.attachments import AttachmentStore, AttachmentUnavailable
 from maxd.store.chat_queue import MessageIDConflict, existing_message_run, message_id_taken
 from maxd.store.message_revise import ChatBusy, MessageNotFound, NotRevisable
-
-# One message is at most this many characters; over it the route answers 422.
-MAX_MESSAGE_TEXT_LENGTH = 100_000
+from maxd.store.reply_targets import ReplyTargetInvalid
 
 #: Why a chat refuses a revision: a reply it has in flight owns the chat.
 CHAT_BUSY = "This chat has a reply in flight. Stop it first, then change a message."
-
-
-class MessageText(BaseModel):
-    """Body of the idempotent message PUT.
-
-    Unknown fields are refused here too: this route carries no attachments, so
-    a client asking to send one must fail loudly rather than have the engine
-    answer without the file (docs/composer-attachments.md, "Data").
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    text: str = Field(min_length=1, max_length=MAX_MESSAGE_TEXT_LENGTH)
-
-
-class CreateMessageBody(BaseModel):
-    """Body of POST /v1/conversations/{id}/messages.
-
-    ``text`` may be empty when the message carries attachments: the files
-    are the message. Unknown fields are refused, so an engine that does not
-    know ``attachment_ids`` fails loudly instead of answering without the
-    file (docs/composer-attachments.md, "Data").
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    text: str = Field(min_length=0, max_length=MAX_MESSAGE_TEXT_LENGTH)
-    message_id: UUID4 | None = None
-    attachment_ids: list[UUID4] = Field(default_factory=list, max_length=MAX_PER_MESSAGE)
-
-    @model_validator(mode="after")
-    def _has_content(self) -> Self:
-        if not self.text.strip() and not self.attachment_ids:
-            raise ValueError("Send text or an attachment.")
-        if len(set(self.attachment_ids)) != len(self.attachment_ids):
-            raise ValueError("An attachment is listed twice.")
-        return self
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +46,7 @@ class MessageInput:
     text: str
     message_id: UUID4 | None
     attachment_ids: tuple[str, ...]
+    reply_to: ReplyTarget | None = None
 
 
 def _admitted_line(
@@ -130,7 +97,9 @@ def _admit_message(
         )
     try:
         replayed = (
-            existing_message_run(database_path, message.conversation_id, message.text, message_hex)
+            existing_message_run(
+                database_path, message.conversation_id, message.text, message_hex, message.reply_to
+            )
             is not None
         )
         run_id = launcher.interactive(
@@ -139,6 +108,7 @@ def _admit_message(
             message_hex,
             message.attachment_ids,
             literal=literal,
+            reply_to=message.reply_to,
         )
     except EngineClosing as error:
         raise not_started(error) from None
@@ -146,6 +116,8 @@ def _admit_message(
         raise HTTPException(status_code=409, detail="message id already used") from None
     except AttachmentUnavailable:
         raise HTTPException(status_code=422, detail=UNAVAILABLE) from None
+    except ReplyTargetInvalid as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
     except (MessageTooLarge, MessageTooManyPages) as error:
         raise too_large_for_one_message(error) from None
     if run_id is None:
@@ -193,20 +165,21 @@ def register_message_route(
                 body.text,
                 body.message_id,
                 tuple(str(attachment_id) for attachment_id in body.attachment_ids),
+                reply_target(body.reply_to),
             ),
             request_id_of(request.headers.get("x-max-request-id")),
         )
 
     @protected.put("/v1/conversations/{conversation_id}/messages/{message_id}", status_code=201)
     async def put_message(
-        conversation_id: str, message_id: UUID4, body: MessageText, request: Request
+        conversation_id: str, message_id: UUID4, body: PutMessageBody, request: Request
     ) -> CreatedRun:
         # Distinct route so rollback between discovery and retry cannot submit
         # a duplicate to the older POST handler that ignores message_id.
         return _admit_message(
             launcher,
             attachments,
-            MessageInput(conversation_id, body.text, message_id, ()),
+            MessageInput(conversation_id, body.text, message_id, (), reply_target(body.reply_to)),
             request_id_of(request.headers.get("x-max-request-id")),
         )
 
