@@ -40,7 +40,10 @@ mutate engine state:
 5. The pictures phase per platform (`MAX_E2E_PICTURES=1`) on the chat
    fixture: the test seeds a chat carrying a picture over the API
    (consuming a scripted turn), then opens the bubble picture large
-   and closes it, by accessibility identifier (task 623).
+   and closes it, by accessibility identifier (task 623). The seeded
+   picture is the owner's own upload, since the scripted provider cannot
+   run `generate_image`; a drawn picture in Max's reply goes through
+   the same shared bubble view and viewer.
 6. The permissions phase per platform:
    a fresh maxd per platform, because the policy is engine state and the
    test expects revision 1 before it tightens Send to Block.

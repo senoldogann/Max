@@ -3,20 +3,31 @@ import SwiftUI
 
 /// A bubble picture opened large (task 623): the picture on black,
 /// as the live viewer's picture sits, with a close circle and a
-/// share circle over it. Sharing is how the picture saves: the
-/// system sheet offers Save Image on the iPhone and the save and
-/// share services on the Mac, as it does for any attachment.
+/// share circle over it. Full screen on the iPhone; on the Mac a
+/// sheet sized to the window, not to the picture's pixels, that `Esc`
+/// closes. Sharing is how the picture saves: the system sheet offers
+/// Save Image on the iPhone and the save and share services on the
+/// Mac, as it does for any attachment.
+///
+/// The bubble's thumbnail shows at once; the viewer then reads the
+/// bytes through the loader (the session's cache, so normally no
+/// request) and decodes its own full-size copy off the main actor,
+/// held only while the viewer is open. The share file is written
+/// off the main actor too, under its own per-picture folder, and
+/// deleted when the viewer closes.
 ///
 /// Pinch zooms, a drag pans while zoomed, and a double tap toggles
 /// between fit and twice fit. VoiceOver gets the picture as one
-/// element with the same words the bubble used, plus the two
-/// controls by their labels.
+/// element with the bubble's words and its zoom action, plus the
+/// two controls by their labels.
 struct ChatPictureViewer: View {
     let picture: ChatPicture
-    let image: CGImage
-    let data: Data
+    let preview: CGImage?
+    let loader: ChatPictureLoader?
+    let label: LocalizedStringResource
 
     @Environment(\.dismiss) private var dismiss
+    @State private var full: CGImage?
     @State private var scale: CGFloat = 1
     @State private var offset: CGSize = .zero
     @State private var fileURL: URL?
@@ -27,33 +38,60 @@ struct ChatPictureViewer: View {
         ZStack {
             Color.black
                 .ignoresSafeArea()
-            Image(decorative: image, scale: 1)
-                .resizable()
-                .scaledToFit()
-                .scaleEffect(scale * pinch)
-                .offset(
-                    x: offset.width + drag.width,
-                    y: offset.height + drag.height
-                )
-                .gesture(zoomGesture)
-                .simultaneousGesture(panGesture)
-                .onTapGesture(count: 2) { toggleZoom() }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(localized("Picture")))
-                .accessibilityIdentifier("chat-picture-viewer")
+            if let shown = full ?? preview {
+                zoomable(shown)
+            } else {
+                ProgressView()
+                    .tint(.white)
+                    .accessibilityIdentifier("chat-picture-viewer")
+            }
         }
         .overlay(alignment: .top) { bar }
-        .presentationDetents([.large])
-        .task { writeShareFile() }
+        #if os(macOS)
+            .frame(minWidth: 480, idealWidth: 720, minHeight: 360, idealHeight: 560)
+        #endif
+        .task { await loadFull() }
+        .onDisappear {
+            if let fileURL {
+                removeChatPictureShareFile(fileURL)
+            }
+        }
+    }
+
+    private func zoomable(_ image: CGImage) -> some View {
+        Image(decorative: image, scale: 1)
+            .resizable()
+            .scaledToFit()
+            .scaleEffect(scale * pinch)
+            .offset(
+                x: offset.width + drag.width,
+                y: offset.height + drag.height
+            )
+            .gesture(zoomGesture)
+            .simultaneousGesture(panGesture)
+            .onTapGesture(count: 2) { toggleZoom() }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(label))
+            .accessibilityAddTraits(.isImage)
+            .accessibilityZoomAction { action in
+                setScale(chatPictureScale(stepping: scale, zoomIn: action.direction == .zoomIn))
+            }
+            .accessibilityIdentifier("chat-picture-viewer")
     }
 
     /// The close and share circles over the picture's top corners,
     /// on the translucent discs the live picture's controls use.
     private var bar: some View {
         HStack {
-            control(icon: .close, label: localized("Close"), identifier: "chat-picture-close") {
+            Button {
                 dismiss()
+            } label: {
+                disc(.close)
             }
+            .buttonStyle(MaxPressedOpacityStyle())
+            .keyboardShortcut(.cancelAction)
+            .accessibilityLabel(Text(localized("Close")))
+            .accessibilityIdentifier("chat-picture-close")
             Spacer()
             if let fileURL {
                 ShareLink(item: fileURL) {
@@ -65,20 +103,6 @@ struct ChatPictureViewer: View {
             }
         }
         .padding(MaxTheme.Spacing.screenMargin)
-    }
-
-    private func control(
-        icon: MaxIcon,
-        label: LocalizedStringResource,
-        identifier: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            disc(icon)
-        }
-        .buttonStyle(MaxPressedOpacityStyle())
-        .accessibilityLabel(Text(label))
-        .accessibilityIdentifier(identifier)
     }
 
     private func disc(_ icon: MaxIcon) -> some View {
@@ -101,10 +125,7 @@ struct ChatPictureViewer: View {
                 state = value.magnification
             }
             .onEnded { value in
-                scale = min(4, max(1, scale * value.magnification))
-                if scale == 1 {
-                    offset = .zero
-                }
+                setScale(chatPictureScale(afterPinch: scale, magnification: value.magnification))
             }
     }
 
@@ -123,30 +144,47 @@ struct ChatPictureViewer: View {
     }
 
     private func toggleZoom() {
-        if scale > 1 {
-            scale = 1
+        setScale(scale > 1 ? 1 : 2)
+    }
+
+    private func setScale(_ newValue: CGFloat) {
+        scale = newValue
+        if newValue == 1 {
             offset = .zero
-        } else {
-            scale = 2
         }
     }
 
-    /// The bytes as a file the share sheet can hand on, under the
-    /// name the engine stored (`drawing.png` for a drawn picture).
-    /// A name is never a path: separators come out before it joins
-    /// the temporary directory.
-    private func writeShareFile() {
-        let name = picture.name.replacingOccurrences(of: "/", with: "-")
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent(name.isEmpty ? "drawing.png" : name)
-        do {
-            try data.write(to: url, options: .atomic)
-            fileURL = url
-        } catch {
-            // No file, no share circle: the picture itself still
-            // shows, and closing is never blocked by a share that
-            // could not be prepared.
-            fileURL = nil
+    /// Reads the bytes once the viewer opens, then decodes the
+    /// full-size picture and writes the share file, both off the main
+    /// actor. A viewer closed meanwhile keeps neither.
+    private func loadFull() async {
+        guard let loader, let bytes = try? await loader(picture.id) else { return }
+        guard !Task.isCancelled else { return }
+        let decoded = await downsampleChatPicture(
+            bytes, maxPixelSize: chatPictureViewerMaxPixelSize
+        )
+        let url = await writeChatPictureShareFile(bytes, id: picture.id, name: picture.name)
+        guard !Task.isCancelled else {
+            if let url {
+                removeChatPictureShareFile(url)
+            }
+            return
         }
+        if let decoded {
+            full = decoded
+        }
+        fileURL = url
     }
+}
+
+/// The viewer's zoom after a pinch ends: the pinch applied, kept
+/// between fit (1) and four times fit.
+func chatPictureScale(afterPinch scale: CGFloat, magnification: CGFloat) -> CGFloat {
+    min(4, max(1, scale * magnification))
+}
+
+/// The viewer's zoom after one VoiceOver zoom step: twice or half the
+/// current zoom, kept between fit (1) and four times fit.
+func chatPictureScale(stepping scale: CGFloat, zoomIn: Bool) -> CGFloat {
+    zoomIn ? min(4, scale * 2) : max(1, scale / 2)
 }

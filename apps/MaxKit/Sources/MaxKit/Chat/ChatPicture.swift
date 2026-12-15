@@ -25,18 +25,42 @@ public struct ChatPicture: Identifiable, Hashable, Sendable {
         self.height = height
     }
 
+    /// Width over height, when the engine sent a usable size.
+    public var knownAspectRatio: Double? {
+        pictureAspectRatio(width: width, height: height)
+    }
+
     /// Width over height, for the placeholder's shape; square when
     /// the engine sent no usable size.
     public var aspectRatio: Double {
-        guard let width, let height, width > 0, height > 0 else { return 1 }
-        return Double(width) / Double(height)
+        knownAspectRatio ?? 1
+    }
+}
+
+/// Width over height for a pixel size, nil when either side is
+/// missing or not positive.
+func pictureAspectRatio(width: Int?, height: Int?) -> Double? {
+    guard let width, let height, width > 0, height > 0 else { return nil }
+    return Double(width) / Double(height)
+}
+
+/// Whether an attachment id is safe to put in the
+/// `/v1/attachments/{id}` path: letters, digits and hyphens only, 1 to
+/// 64 of them. An id from the engine or a cached transcript that is
+/// anything else (`../conversations/x`) never becomes a request, so a
+/// bad id cannot steer the bearer-token GET to another route.
+func isSafeAttachmentID(_ id: String) -> Bool {
+    guard (1...64).contains(id.utf8.count) else { return false }
+    return id.utf8.allSatisfy { byte in
+        (byte >= 0x30 && byte <= 0x39) || (byte >= 0x41 && byte <= 0x5A)
+            || (byte >= 0x61 && byte <= 0x7A) || byte == 0x2D
     }
 }
 
 /// The pictures one stored message carries, in the engine's order.
 func chatPictures(from message: MessageOut) -> [ChatPicture] {
     (message.attachments ?? []).compactMap { attachment in
-        guard attachment.kind == .image else { return nil }
+        guard attachment.kind == .image, isSafeAttachmentID(attachment.id) else { return nil }
         return ChatPicture(
             id: attachment.id,
             name: attachment.name,
@@ -47,13 +71,36 @@ func chatPictures(from message: MessageOut) -> [ChatPicture] {
 }
 
 /// How a picture sits in its bubble: at most `maxWidth` wide and
-/// `maxHeight` tall, its own shape kept, and never wider than the
-/// lane the bubble was proposed. Pure, so the sizing is tested
-/// without a view.
+/// `maxHeight` tall, its own shape kept, and never wider than
+/// `laneWidth`, the width the bubble proposes to its content (nil
+/// when the layout asks for the ideal size). `ChatPictureFrame` lays
+/// the placeholder, the failed state's floor and the loaded picture
+/// out with it, so all three take the same box and the transcript
+/// does not jump. Pure, so the sizing is tested without a view.
 func chatPictureSize(
-    aspectRatio: Double, maxWidth: Double, maxHeight: Double
+    aspectRatio: Double, maxWidth: Double, maxHeight: Double, laneWidth: Double? = nil
 ) -> (width: Double, height: Double) {
-    let ratio = aspectRatio > 0 ? aspectRatio : 1
-    let width = min(maxWidth, maxHeight * ratio)
+    let ratio = aspectRatio.isFinite && aspectRatio > 0 ? aspectRatio : 1
+    let widest = min(maxWidth, max(0, laneWidth ?? maxWidth))
+    let width = min(widest, maxHeight * ratio)
     return (width, width / ratio)
+}
+
+/// The longest side, in pixels, a bubble picture decodes to: the box
+/// it draws in at `scale` pixels per point. With a known shape that is
+/// the fitted box's longest side; without one the picture may turn out
+/// tall or wide, so the larger bound is kept. The lane only ever makes
+/// the box smaller, so this never draws a picture soft.
+func chatPictureThumbnailPixelSize(
+    aspectRatio: Double?, maxWidth: Double, maxHeight: Double, scale: Double
+) -> Int {
+    let pixelsPerPoint = scale.isFinite && scale >= 1 ? scale : 1
+    let longest: Double
+    if let aspectRatio {
+        let box = chatPictureSize(aspectRatio: aspectRatio, maxWidth: maxWidth, maxHeight: maxHeight)
+        longest = max(box.width, box.height)
+    } else {
+        longest = max(maxWidth, maxHeight)
+    }
+    return max(1, Int((longest * pixelsPerPoint).rounded(.up)))
 }

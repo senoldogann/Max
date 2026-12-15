@@ -12,8 +12,11 @@ extension MaxClient {
 
     /// The stored bytes of one attachment, with their stored type.
     /// maxd answers 404 for an unknown id, and for a row whose file
-    /// is gone.
+    /// is gone. An id that is not a plain attachment id (letters,
+    /// digits and hyphens) is refused before any request, so it can
+    /// never reach another route through the path.
     public func attachmentData(id: String) async throws -> Data {
-        try await performData(.get, path: "v1/attachments/\(id)")
+        guard isSafeAttachmentID(id) else { throw URLError(.badURL) }
+        return try await performData(.get, path: "v1/attachments/\(id)")
     }
 }

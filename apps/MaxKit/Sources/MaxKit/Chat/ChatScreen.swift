@@ -1,4 +1,8 @@
+import Combine
 import SwiftUI
+#if canImport(UIKit)
+    import UIKit
+#endif
 
 /// The chat column: the transcript, the run's failure if any, and the composer.
 ///
@@ -71,6 +75,15 @@ public struct ChatScreen: View {
     public var body: some View {
         transcript
             .background(MaxTheme.ColorToken.background.color)
+            #if canImport(UIKit)
+                // Picture bytes are the chat's largest memory; the system
+                // asking for memory back drops them (task 623).
+                .onReceive(
+                    NotificationCenter.default.publisher(
+                        for: UIApplication.didReceiveMemoryWarningNotification
+                    )
+                ) { _ in session.clearPictureCache() }
+            #endif
             // The notice travels with the alert, so its sentence stays on
             // screen while the alert closes.
             .alert(
@@ -280,9 +293,7 @@ public struct ChatScreen: View {
             // Behind the `attachments` version feature: before the
             // check answers, and on an engine without it, a picture
             // is its placeholder and no bytes are requested.
-            pictureLoader: session.engineHasAttachments == true
-                ? { id in try await session.pictureData(id: id) }
-                : nil,
+            pictureLoader: session.pictureLoader,
             onChooseQuestion: { question, option in answer(question, option) },
             onPopped: {
                 // Mark it after the pop, so the mark cannot cut it short.

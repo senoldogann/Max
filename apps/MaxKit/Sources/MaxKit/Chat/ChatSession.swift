@@ -221,10 +221,11 @@ public final class ChatSession {
         engineInfo?.features.map { $0.contains(EngineFeature.attachments.rawValue) }
     }
     /// Picture bytes already fetched, by attachment id, so scrolling
-    /// a picture out of the lazy transcript and back does not fetch
-    /// it again. Bounded in `pictureData(id:)`.
-    @ObservationIgnored var pictureCache: [String: Data] = [:]
-    @ObservationIgnored var pictureCacheOrder: [String] = []
+    /// a picture out of the lazy transcript and back, or opening it
+    /// large, does not fetch it again. Bounded by bytes.
+    @ObservationIgnored var pictureCache = ChatPictureCache()
+    /// Picture fetches in flight, by id, so concurrent asks share one.
+    @ObservationIgnored var pictureLoads: [String: Task<Data, any Error>] = [:]
     /// The message a feed row or a finished run's push asked the chat
     /// to scroll to, resolved when its conversation opened; nil when
     /// the open named no run or the transcript holds no such turn.

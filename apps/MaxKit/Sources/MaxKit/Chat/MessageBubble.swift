@@ -148,8 +148,13 @@ public struct MessageBubble: View {
                 content(part)
             }
             if isLast {
-                ForEach(message.pictures) { picture in
-                    ChatPictureView(picture: picture, loader: pictureLoader)
+                ForEach(Array(message.pictures.enumerated()), id: \.element.id) { position, picture in
+                    ChatPictureView(
+                        picture: picture,
+                        position: position,
+                        count: message.pictures.count,
+                        loader: pictureLoader
+                    )
                 }
                 ForEach(message.cardLists) { list in
                     CardsBlock(list)

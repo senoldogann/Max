@@ -206,8 +206,11 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   reply, or an image the owner sent — sits in the bubble under its text (a reply with no text is its
   picture alone), at most 280 pt wide on the iPhone and 360 pt in the Mac column, 14 pt corners and a
   hairline edge; its placeholder keeps the picture's shape while the bytes load, and a picture that
-  cannot load says so with a retry. A tap opens it large on black with close and share circles; sharing
-  is how it saves. A feed row and a finished run's notification open the
+  cannot load says so with a retry. Placeholder and picture take the same box, narrowed to the bubble on a
+  narrow iPhone, and only a thumbnail sized for that box is decoded. A tap opens it large on black with close
+  and share circles (full screen on the iPhone; a window-sized sheet on the Mac that `Esc` closes); sharing
+  is how it saves. A long press on the iPhone and a right-click on the Mac offer Open picture and Copy
+  picture. VoiceOver names several pictures in one message "Picture 1 of 2". A feed row and a finished run's notification open the
   home chat scrolled to that run's line. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
   for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply. A
   failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
