@@ -15,6 +15,7 @@ import ctypes
 import fcntl
 import logging
 import os
+import selectors
 import signal
 import subprocess
 import sys
@@ -172,6 +173,49 @@ def verify_or_kill(
         raise DesktopError(f"cua-driver's {what} failed the signature check; nothing was sent.")
     logger.warning("cua-driver %s stopped as it started. %s", what, tail())
     raise DesktopError(f"cua-driver's {what} stopped as it started.")
+
+
+#: A manifest is a few hundred bytes; more is not the driver.
+_MAX_OUTPUT = 1 << 20
+
+
+def run_verified(
+    argv: list[str], env: dict[str, str], verify: Callable[[int], bool], timeout_s: float
+) -> tuple[int, str]:
+    """Run ``argv`` to exit like ``subprocess.run``, but spawned suspended
+    and resumed only once ``verify`` passes for its pid; killed otherwise
+    (recheck-609-r3: the manifest child ran plain, so a binary swapped in
+    place ran with Max's grants). Returns exit code and stdout; raises
+    :class:`DesktopError` on a failed verify and ``TimeoutExpired``."""
+    child = spawn_suspended(argv, env, False, None, False)
+    assert child.stdout is not None  # stdout_fd None asks for a pipe
+    deadline = time.monotonic() + timeout_s
+    try:
+        verify_or_kill(child, "version check", verify, lambda: "")
+        chunks: list[bytes] = []
+        fd, size = child.stdout.fileno(), 0
+        with selectors.DefaultSelector() as selector:
+            selector.register(fd, selectors.EVENT_READ)
+            while (left := deadline - time.monotonic()) > 0 and size <= _MAX_OUTPUT:
+                if not selector.select(left):
+                    continue
+                if not (chunk := os.read(fd, 65536)):
+                    break
+                chunks.append(chunk)
+                size += len(chunk)
+            else:
+                if size > _MAX_OUTPUT:
+                    raise OSError(f"more than {_MAX_OUTPUT} bytes of output")
+                raise subprocess.TimeoutExpired(argv, timeout_s)
+        code = child.wait(timeout=max(0.0, deadline - time.monotonic()))
+    except BaseException:
+        child.kill()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            child.wait(timeout=2)
+        raise
+    finally:
+        child.stdout.close()
+    return code, b"".join(chunks).decode(errors="replace")
 
 
 def _trampoline_child(

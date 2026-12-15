@@ -32,7 +32,7 @@ from maxd.desktop.cua import (
     safe_token,
     session_ended,
 )
-from maxd.desktop.cua import verify_pid as _real_verify_pid
+from maxd.desktop.cua_check import verify_pid as _real_verify_pid
 from maxd.desktop.cua_spawn import Child, spawn_suspended, verify_or_kill
 from maxd.desktop.service import DesktopError
 

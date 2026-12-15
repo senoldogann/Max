@@ -19,7 +19,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
-from maxd.desktop import cua, native_input
+from maxd.desktop import cua, cua_check, native_input
 from maxd.desktop.ax import AX
 from maxd.desktop.focus import bring_forward_needed, choose_input_path
 from maxd.desktop.front import control_window_frame, same_frame, system_focus
@@ -111,7 +111,7 @@ class InputPaths:
         # Fail closed until the Mac idle clock is bound in _interfaces.
         self.presence: Presence = presence or OwnerPresence(lambda: None, clock,
                                                             config.away_after_s)  # fmt: skip
-        self.resolver = resolver or (lambda: cua.driver_or_why(config.cua_path))
+        self.resolver = resolver or (lambda: cua_check.driver_or_why(config.cua_path))
         self.clock = clock
         #: Resolved lazily; a NoDriver answer (failed start included) is
         #: rechecked after a minute, a closed driver resolved next step.

@@ -22,7 +22,8 @@ from test_desktop_mac import (
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.registry import JsonObject, JsonValue, ToolRegistry
-from maxd.desktop.cua import DEFAULT_PATH, CuaUnavailable, find_binary, refusal_of
+from maxd.desktop.cua import DEFAULT_PATH, CuaUnavailable, refusal_of
+from maxd.desktop.cua_check import find_binary
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopService
 from support.gates import FullAutoGate
