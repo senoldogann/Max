@@ -208,6 +208,14 @@ Dot's 5,230-line parser is not ported. The boundary is taint plus the sandbox, a
 the approval card. A Delete or Send Block covers only the recognised patterns, and blocking Run commands
 blocks the whole shell.
 
+## Interactive terminal (task 614, transport only)
+
+The engine has a dormant PTY transport, with non-inheritable descriptors, nonblocking master I/O and a
+16 KiB limit per operation. It retains no buffer, starts no child, and has no API or agent tool. A later
+slice must use MaxShellHelper and the existing sandbox, Run commands gate and persisted conversation taint.
+Before the agent can use it, verify device-side isolation, output masking, own-chat access and cleanup
+on a supported Mac. There is no network or new permission in this slice.
+
 ## File tools (task 322)
 
 The file tools are `file_read`, `file_write`, `file_edit`, `file_list` and `file_trash`.
