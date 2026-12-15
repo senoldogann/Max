@@ -21,6 +21,7 @@ extension ApprovalCategory {
         case .send: key = "Send"; table = "Shared"
         case .delete: key = "Delete"; table = "Shared"
         case .systemSettings: key = "System settings"; table = "PermissionPolicy"
+        case .runCommands: key = "Run commands"; table = "PermissionPolicy"
         case .unknown: key = "Unknown"; table = "Shared"
         }
         return String(localized: LocalizedStringResource(key, table: table, locale: locale, bundle: .module))

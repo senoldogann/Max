@@ -21,9 +21,8 @@ enum MacConnectionState {
 /// and New chat, and Settings and the menu at the foot. It replaces the
 /// sidebar; the destinations switch the column beside it.
 ///
-/// Search opens the chat list panel on its search field until the command
-/// palette lands (step 8 of the redesign); the panel is where searching
-/// chats already works, so the icon is never a dead end.
+/// Search opens the command palette (step 8 of the redesign), over
+/// whichever destination shows; `⌘K` is its shortcut.
 struct MacRail: View {
     let selection: Destination?
     let session: ChatSession?
@@ -44,8 +43,9 @@ struct MacRail: View {
     /// Stops every run in flight, after the root's confirmation; nil while
     /// maxd is unreachable, which disables the menu item.
     let onStopEverything: (() -> Void)?
+    /// Opens the settings card over the window (`⌘,` is the app menu's).
+    let onSettings: () -> Void
 
-    @Environment(\.openSettings) private var openSettings
     @State private var menuHovered = false
 
     var body: some View {
@@ -87,10 +87,8 @@ struct MacRail: View {
             Spacer(minLength: 0)
             railButton(
                 icon: .settings, title: String(localized: "Settings"), identifier: "rail-settings",
-                isSelected: false, shortcut: nil
-            ) {
-                openSettings()
-            }
+                isSelected: false, shortcut: nil, action: onSettings
+            )
             menuButton
         }
         .padding(.top, 40)
