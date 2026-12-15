@@ -7,9 +7,10 @@ looked up here at call time, so a patch still reaches the moved code.
 
 import asyncio
 import logging
-from collections.abc import Callable, ValuesView
+from collections.abc import Callable, Coroutine, ValuesView
 from datetime import datetime
 from functools import partial
+from typing import Any
 
 from maxd.api.chat_advance import ChatAdvances
 from maxd.api.go_run import GoTools
@@ -19,12 +20,14 @@ from maxd.api.run_crash import CrashEnding, FinalWriteFailed, crashed_run_event,
 from maxd.api.run_execute import FinalizeRun, RunPlan, StartFailure, execute_run
 from maxd.api.run_execute import RunToolAccess as RunToolAccess
 from maxd.api.run_execute import finish_existing_run as finish_existing_run
-from maxd.api.run_feed import FeedOutcome, FeedRuns
+from maxd.api.run_feed import FeedRuns
+from maxd.api.run_launch_entries import LauncherEntries
 from maxd.api.run_limits import RUN_LIMITS as RUN_LIMITS
 from maxd.api.run_limits import RunKind, RunLimits
 from maxd.api.run_plans import RunPlans
 from maxd.api.run_private import PrivateRuns
 from maxd.api.run_progress_stop import NoProgressStop
+from maxd.api.run_reflection import MemoryBackgroundRuns
 from maxd.api.run_scheduled import ScheduledRuns, scheduler_held
 from maxd.api.run_shutdown import LauncherWork, wind_down
 from maxd.api.run_stop import RunStopper
@@ -32,31 +35,27 @@ from maxd.api.run_stop_all import StopAll
 from maxd.api.run_stop_all import StopAllIncomplete as StopAllIncomplete
 from maxd.api.run_tabs import RunTabCloser, RunTabs
 from maxd.api.run_watchdogs import RunWatchdogs, StopOutcome
-from maxd.api.scheduled_queue import HookCall, ScheduledQueue
+from maxd.api.scheduled_queue import ScheduledQueue
 from maxd.api.scheduled_retry import ScheduledRetry
-from maxd.api.text_job import TextJob
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import KeepAwake
 from maxd.engine_closing import EngineClosing as EngineClosing
 from maxd.erase_gate import EraseGate
+from maxd.live.handoff import OwnerControl
 from maxd.providers.base import ChatMessage, Error, Provider
-from maxd.reply_to import ReplyTarget
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
-from maxd.schedules.due import DueSlot
 from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
-from maxd.store.chat_queue import SkillInvocation
 from maxd.store.chat_queue import claim_next_chat_message as claim_next_chat_message
 from maxd.store.chat_queue import finish_chat_message as finish_chat_message
 from maxd.store.chat_queue import waiting_chats as waiting_chats
 from maxd.store.run_queue import MessageRun, enqueue
-from maxd.turn_location import TurnLocation
 
 logger = logging.getLogger(__name__)
 
 
-class RunLauncher:
+class RunLauncher(LauncherEntries):
     def __init__(
         self,
         settings: Settings,
@@ -72,6 +71,7 @@ class RunLauncher:
         *,
         go_tools: GoTools | None = None,
         erase_gate: EraseGate | None = None,
+        owner_control: OwnerControl | None = None,
     ) -> None:
         self.settings = settings
         self.provider = provider
@@ -109,13 +109,17 @@ class RunLauncher:
             self.advances.advance,
             self._schedules.watchdog_ended_schedule,
         )
-        self._watchdogs = RunWatchdogs(limits, self._end)
+        self._owner_control = owner_control
+        self._watchdogs = RunWatchdogs(limits, self._end, owner_control)
         self._no_progress = NoProgressStop(
             settings.database_path, self._end, lambda: self._broker.notify
         )
         self._chats = self._chat_queue()
         self.stops = self._stop_everything()
         self._private = PrivateRuns(settings, provider, self._start)
+        self._memory_background = MemoryBackgroundRuns(
+            settings.database_path, self._spawn_task, self.stopping
+        )
         self._feed = FeedRuns(settings, self._plans, self._start, lambda: self.stops.stopping)
         #: Up while the owner's erase runs: nothing starts (recheck-386-r2).
         self.erase_gate = erase_gate if erase_gate is not None else EraseGate()
@@ -235,7 +239,7 @@ class RunLauncher:
             try:
                 self._tabs.close(run.id)
                 self._scheduled.ended(run.id)
-                if not task.cancelled():
+                if not task.cancelled() and run.conversation_id is not None:
                     self.advances.advance(run.conversation_id)
                 # A scheduled run cut off with no outward call claims its
                 # one retry here, whatever ended it (provider error,
@@ -279,7 +283,8 @@ class RunLauncher:
         finalize: FinalizeRun,
         kind: RunKind,
     ) -> asyncio.Task[None]:
-        task = asyncio.create_task(
+        return self._spawn_task(
+            run,
             execute_run(
                 self.settings,
                 self.provider,
@@ -292,8 +297,15 @@ class RunLauncher:
                 finalize,
                 self._secret_broker,
                 stop_sink=self._no_progress.sink(run.id, owner_visible),
-            )
+            ),
+            kind,
         )
+
+    def _spawn_task(
+        self, run: Run, work: Coroutine[Any, Any, None], kind: RunKind
+    ) -> asyncio.Task[None]:
+        """Register one run task: done callback, watchdog, keep-awake."""
+        task = asyncio.create_task(work)
         self._run_tasks[run.id] = task
         task.add_done_callback(partial(self._task_done, run))
         self._watchdogs.arm(run.id, kind)
@@ -315,6 +327,10 @@ class RunLauncher:
         if run is None:
             return None
         try:
+            if run.conversation_id is None:
+                # Only a reflection run has no conversation, and it
+                # never starts through this message path.
+                raise RuntimeError("a message run has no conversation")
             history = self._plans.history(
                 run.conversation_id,
                 ConversationStore(self.settings.database_path).list_messages(run.conversation_id),
@@ -336,38 +352,6 @@ class RunLauncher:
             )
             raise
 
-    def consolidate(self, access: RunToolAccess, snapshot: str) -> asyncio.Task[None]:
-        """Start the memory tidy run (see ``PrivateRuns.consolidate``); refused while closing."""
-        self.refuse_when_closing()
-        return self._private.consolidate(access, snapshot)
-
-    def text_job(self, job: TextJob) -> str | None:
-        """Track a tool-free private run (see ``PrivateRuns.text_job``); refused while closing."""
-        self.refuse_when_closing()
-        return self._private.text_job(job)
-
-    def interactive(
-        self,
-        conversation_id: str,
-        text: str,
-        message_id: str | None,
-        attachment_ids: tuple[str, ...] = (),
-        *,
-        skill: SkillInvocation | None = None,
-        literal: bool = False,
-        reply_to: ReplyTarget | None = None,
-        location: TurnLocation | None = None,
-    ) -> str | None:
-        self.refuse_when_closing()
-        return self._chats.interactive(
-            conversation_id, text, message_id, attachment_ids, skill, literal, reply_to, location
-        )
-
-    def revise(self, conversation_id: str, message_id: str, text: str | None) -> str | None:
-        """Cut the chat back to one message and answer it (see ``ChatQueue.revise``)."""
-        self.refuse_when_closing()
-        return self._chats.revise(conversation_id, message_id, text)
-
     def refuse_when_closing(self) -> None:
         """Every run entry point starts nothing while closing or erasing; the
         memory tidy asks before it writes its backup, so a refusal leaves no copy."""
@@ -383,36 +367,22 @@ class RunLauncher:
         self._scheduled.drain()
         self._retry.poke()
 
-    def resume_run(self, run_id: str) -> tuple[str, str | None]:
-        """Resume a cut-off run at the owner's request (see ``ChatQueue.resume_run``)."""
-        self.refuse_when_closing()
-        return self._chats.resume_run(run_id)
-
-    def scheduled(self, due: DueSlot) -> None:
-        """Fire one due slot (see ``ScheduledRuns.offer``); none fires during an erase."""
-        if not self.erase_gate.up:
-            self._schedules.offer(due)
-
-    def generate_feed(self) -> tuple[FeedOutcome, str | None]:
-        """Start a feed Generate run (see ``FeedRuns.generate``); refused while closing."""
-        self.refuse_when_closing()
-        return self._feed.generate()
-
-    def hook(self, schedule_id: str, payload: str) -> HookCall:
-        """Queue an admitted hook call (see ``ScheduledRuns.hook``); refused while closing."""
-        self.refuse_when_closing()
-        return self._schedules.hook(schedule_id, payload)
-
     def begin_closing(self) -> None:
-        """Refuse new work from now on (no message, tidy, text job, slot or
-        advance retry); running work is untouched. A settings restart calls it
-        before stopping the server, so nothing slips in before shutdown."""
+        """Refuse new work from now on (no message, tidy, text job,
+        reflection pass, slot or advance retry); running work is
+        untouched. A settings restart calls it before stopping the
+        server, so nothing slips in before shutdown."""
         self._closing = True
         self.advances.close()
 
     async def close(self) -> None:
         """Refuse new work, then wind every run down (see ``run_shutdown``)."""
         self.begin_closing()
+        # Free tool calls waiting out an owner hold (task 597): they are
+        # HTTP request tasks, not run tasks, so cancelling runs alone
+        # would leave them parked until their slice expires.
+        if self._owner_control is not None:
+            self._owner_control.close()
         self._retry.close()
         await wind_down(
             LauncherWork(

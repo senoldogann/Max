@@ -22,11 +22,20 @@ extension MacRootView {
 
     /// Shows or hides the inspector. Opening it while approvals wait shows
     /// them, since the avatar's badge is what invited the click.
+    /// Whether the inspector can show at all: only while maxd answers.
+    /// Toggling it earlier left a scrim over nothing, or a lone
+    /// separator beside a panel that never rendered (task 669).
+    var inspectorAvailable: Bool {
+        if case .ready = connection { return true }
+        return false
+    }
+
     func toggleInspector() {
         if showInspector {
             showInspector = false
             return
         }
+        guard inspectorAvailable else { return }
         if approvalNotifier.pendingCount > 0 {
             inspectorPanel = .approvals
         }

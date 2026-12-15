@@ -338,11 +338,20 @@ extension ChatSession {
         // one staleness rule, here as for a load.
         guard applies(ticket) else { return }
         spokenRuns[accepted.runID] = post.spokenLanguage
+        var needsReload = false
         if let index = transcript.messages.firstIndex(where: { $0.id == post.id }) {
             transcript.messages[index].runID = accepted.runID
             transcript.messages[index].runState = accepted.runState ?? .running
+        } else {
+            // The bubble is gone: `finish(replacing:)` removed it as an
+            // entry the replaced session recovered and then sent or
+            // cleared. maxd accepted this post anyway, so the chat's
+            // stored messages are the one place it shows again with its
+            // run; without it the accepted message is off the screen and
+            // nothing follows its reply.
+            needsReload = true
         }
-        if replyTask == nil, let state = accepted.runState, state != .running {
+        if replyTask == nil, needsReload || (accepted.runState.map { $0 != .running } ?? false) {
             // Another device may own the reply, or its ACK was lost.
             do {
                 try await reloadAcceptedQueue(in: post.conversationID, ticket: ticket)
