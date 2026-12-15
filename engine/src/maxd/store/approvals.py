@@ -21,6 +21,7 @@ from maxd.approvals.types import (
     ApprovalStatus,
     categories_of,
 )
+from maxd.json_types import JsonObject
 from maxd.providers.events import event_to_dict
 from maxd.store.approval_credential import decision_credential
 from maxd.store.approval_rows import (
@@ -36,6 +37,7 @@ from maxd.store.db import connect
 from maxd.store.device_proof import DeviceProof
 from maxd.store.policy import policy_blocks
 from maxd.store.run_wake import notify_run_changed
+from maxd.store.site_rules import SiteRule, add_site_rule, stored_offer
 
 
 def _now() -> str:
@@ -63,6 +65,21 @@ def expire_run_approvals(db: sqlite3.Connection, run_id: str, now: str) -> None:
     )
     for (approval_id,) in pending:
         _append(db, run_id, ApprovalResolved(approval_id, "expired"), now)
+
+
+def _offer_of_json(
+    tool: str, categories: tuple[ApprovalCategory, ...], target_json: str
+) -> SiteRule | None:
+    try:
+        target: object = json.loads(target_json)
+    except ValueError:
+        return None
+    return (
+        stored_offer(tool, categories, cast(JsonObject, target))
+        if isinstance(target, dict)
+        else None
+    )
+
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,6 +229,7 @@ class ApprovalStore:
         allow: bool,
         device_id: int,
         proof: DeviceProof | None,
+        always_allow_site: bool = False,
     ) -> Approval | None:
         """Decide one pending approval, proving an allow when the device can.
 
@@ -226,7 +244,23 @@ class ApprovalStore:
         now = _now()
         with closing(connect(self.database_path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            kind = decision_credential(db, approval_id, allow, device_id, proof)
+            # The rule this decision would create, revalidated before
+            # the credential check so the proof can bind to it: rule
+            # creation is a loosening and needs that proof (task 246).
+            pending = cast(
+                "tuple[str, ApprovalCategory, str, str] | None",
+                db.execute(
+                    "SELECT tool, category, categories_json, target_json FROM approvals"
+                    " WHERE id=? AND status='pending'",
+                    (approval_id,),
+                ).fetchone(),
+            )
+            rule = (
+                _offer_of_json(pending[0], stored_categories(pending[1], pending[2]), pending[3])
+                if pending is not None and allow and always_allow_site
+                else None
+            )
+            kind = decision_credential(db, approval_id, allow, device_id, proof, rule)
             if kind is None:
                 return None
             row = cast(
@@ -241,6 +275,8 @@ class ApprovalStore:
             )
             if row is None:
                 return None
+            if rule is not None:
+                add_site_rule(db, rule, now)
             presentation = presentation_for(row[2], row[3], row[11])
             approval = Approval(
                 row[0],

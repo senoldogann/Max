@@ -271,6 +271,10 @@ class BrowserTools:
                     key=step.key,
                     text=step.text,
                     fields=live.fields,
+                    # A public name served from a local address is a LAN
+                    # panel (task 246): the gate must see it, so a site
+                    # rule is never offered for or matched on it.
+                    local_network=await view.served_locally(url),
                 )
             )
         if view.changed_since(token):

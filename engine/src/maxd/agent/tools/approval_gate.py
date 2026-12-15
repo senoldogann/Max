@@ -44,6 +44,7 @@ from maxd.store.policy import (
     PolicyStore,
     effective_result,
 )
+from maxd.store.site_rules import SiteRule, site_rule_for
 from maxd.tool_step_targets import record_approval_step, record_cancelled_approval_step
 from maxd.tool_steps import ToolStepReason, note_step_refusal, utc_now_iso
 
@@ -67,7 +68,7 @@ class ApprovalGate:
         self.tokens = tokens
         self.policy = policy
 
-    def _snapshot(self, run: RunContext) -> GateState:
+    def _snapshot(self, run: RunContext, rule: SiteRule | None = None) -> GateState:
         """The policy and the run state, fresh, in one read.
 
         Both stores sit on the one engine database, so the read is one
@@ -77,12 +78,13 @@ class ApprovalGate:
         Synchronous: async callers run it in a thread.
         """
         if self.policy.database_path == self.broker.store.database_path:
-            return read_gate_state(self.policy.database_path, run.run_id)
+            return read_gate_state(self.policy.database_path, run.run_id, rule)
         try:
             policy = self.policy.read()
         except PolicyCorruptError:
             policy = None
-        return GateState(policy, self.broker.store.is_running(run.run_id))
+        site_allowed = rule is not None and rule in self.policy.site_rules()
+        return GateState(policy, self.broker.store.is_running(run.run_id), site_allowed)
 
     def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
         """Whether ``check`` would ask because of the target's risk category.
@@ -165,8 +167,21 @@ class ApprovalGate:
     async def _decide(self, run: RunContext, tool: str, target: ToolTarget) -> GateOutcome:
         categories, primary = applicable_categories(tool, target)
         mode = run.approval_mode
+        # The per-site Web rule this step could match or be offered.
+        rule = (
+            None
+            if always_asks(tool, target)
+            else site_rule_for(tool, categories, target.url, local_network=target.local_network)
+        )
         live, live_refusal = live_check(
-            self.tokens, self._snapshot, run, tool, categories, primary, target, mode
+            self.tokens,
+            lambda run: self._snapshot(run, rule),
+            run,
+            tool,
+            categories,
+            primary,
+            target,
+            mode,
         )
         allowed = GateOutcome(GateDecision(True, live=live, live_refusal=live_refusal))
 
@@ -183,7 +198,7 @@ class ApprovalGate:
         # One snapshot, off the loop: the policy and the run state the
         # decision below rests on. ``live`` re-reads before each step,
         # so a Block landing after this snapshot still refuses there.
-        state = await asyncio.to_thread(self._snapshot, run)
+        state = await asyncio.to_thread(self._snapshot, run, rule)
         if state.policy is None:
             return refused(
                 "The permission policy is unreadable, so this is blocked "
@@ -202,7 +217,12 @@ class ApprovalGate:
             if not self.tokens.is_live(run) or not state.running:
                 return GateOutcome(GateDecision(False, _ENDED), reason="ended")
             return allowed
-        return await self._ask(run, tool, target, categories, primary, live, live_refusal)
+        # A stored site rule answers the Web Ask; Block was checked above.
+        if rule is not None and state.site_allowed:
+            if not self.tokens.is_live(run) or not state.running:
+                return GateOutcome(GateDecision(False, _ENDED), reason="ended")
+            return allowed
+        return await self._ask(run, tool, target, categories, primary, live, live_refusal, rule)
 
     async def _ask(
         self,
@@ -213,10 +233,11 @@ class ApprovalGate:
         primary: CategoryId,
         live: Callable[[], bool],
         live_refusal: Callable[[], StepRefusal | None],
+        rule: SiteRule | None,
     ) -> GateOutcome:
         started = perf_counter()
         started_at = utc_now_iso()
-        card = build_card(run, tool, target, categories, primary)
+        card = build_card(run, tool, target, categories, primary, rule)
         try:
             answer = await self.broker.request(card.request)
         except asyncio.CancelledError:

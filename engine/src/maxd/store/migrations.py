@@ -625,4 +625,14 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
     ALTER TABLE messages ADD COLUMN origin TEXT CHECK (origin IS NULL OR origin = 'idea');
     """,
+    # Task 246: per-site Web rules, one row per exact scheme and host.
+    """
+    CREATE TABLE permission_site_rules (
+        category TEXT NOT NULL CHECK (category = 'web_browsing'),
+        scheme TEXT NOT NULL CHECK (scheme IN ('http', 'https')),
+        host TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (category, scheme, host)
+    );
+    """,
 )
