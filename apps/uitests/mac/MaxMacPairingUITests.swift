@@ -28,6 +28,7 @@ final class MaxMacPairingUITests: XCTestCase {
     private enum ID {
         static let needsTailscale = "pairing-needs-tailscale"
         static let sheetDone = "pairing-sheet-done"
+        static let sheetNewCode = "pairing-sheet-new-code"
         static let pairIPhone = "devices-pair-iphone"
         static let promptTitle = "pairing-prompt-title"
         static let promptAllow = "pairing-prompt-allow"
@@ -54,12 +55,16 @@ final class MaxMacPairingUITests: XCTestCase {
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear; the chat is the landing screen"
         )
-        openSettings(in: app)
+        try openSettings(in: app)
         openPairingSheet(in: app)
         XCTAssertTrue(
             E2EHarness.element(ID.needsTailscale, in: app).waitForExistence(timeout: 10),
             "pairing sheet did not show the Tailscale setup text"
         )
+        // No address a phone could reach, so no fresh code to ask for.
+        let newCode = app.buttons[ID.sheetNewCode].firstMatch
+        XCTAssertTrue(newCode.waitForExistence(timeout: 5), "pairing sheet has no New code")
+        XCTAssertFalse(newCode.isEnabled, "New code is enabled without a Tailscale address")
         E2EHarness.activate(app.buttons[ID.sheetDone])
     }
 
@@ -73,7 +78,7 @@ final class MaxMacPairingUITests: XCTestCase {
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear; the chat is the landing screen"
         )
-        openSettings(in: app)
+        try openSettings(in: app)
         openPairingSheet(in: app)
         XCTAssertTrue(
             E2EHarness.element(ID.needsTailscale, in: app).waitForExistence(timeout: 10),
@@ -156,7 +161,7 @@ final class MaxMacPairingUITests: XCTestCase {
         for (choice, message) in [
             ("light", "E2E light"), ("dark", "E2E dark"), ("system", "E2E system"),
         ] {
-            openSettings(in: app)
+            try openSettings(in: app)
             let segment = app.buttons[ID.appearanceMode(choice)].firstMatch
             XCTAssertTrue(
                 segment.waitForExistence(timeout: 10),
@@ -198,7 +203,7 @@ final class MaxMacPairingUITests: XCTestCase {
             "Turkish composer did not appear after relaunch"
         )
         XCTAssertEqual(turkishComposer.label, "Mesaj", "the composer is not named in Turkish")
-        E2EHarness.sendMessageAndAwaitReply(in: app)
+        try E2EHarness.sendMessageAndAwaitReply(in: app)
     }
 
     // MARK: - Phase guard and navigation
@@ -215,13 +220,13 @@ final class MaxMacPairingUITests: XCTestCase {
         return try PairingAPI()
     }
 
-    /// Opens the Settings window from the icon at the foot of the rail and
+    /// Opens the settings card from the icon at the foot of the rail and
     /// selects the Appearance section. The window remembers the last section,
     /// so an earlier test that left it on Devices must not decide where this
     /// one starts.
     @MainActor
-    private func openSettings(in app: XCUIApplication) {
-        E2EHarness.openSettings(in: app)
+    private func openSettings(in app: XCUIApplication) throws {
+        try E2EHarness.openSettings(in: app)
         selectSettingsSection("appearance", in: app)
         XCTAssertTrue(
             app.descendants(matching: .any)["appearance-settings"].waitForExistence(timeout: 10),
@@ -229,7 +234,7 @@ final class MaxMacPairingUITests: XCTestCase {
         )
     }
 
-    /// Clicks the Settings sidebar row for `section` (its raw value).
+    /// Clicks the settings section row for `section` (its raw value).
     @MainActor
     private func selectSettingsSection(_ section: String, in app: XCUIApplication) {
         let row = app.descendants(matching: .any)["settings-section-\(section)"].firstMatch
@@ -240,10 +245,10 @@ final class MaxMacPairingUITests: XCTestCase {
         E2EHarness.activate(row)
     }
 
-    /// Closes the Settings window with its standard shortcut.
+    /// Closes the settings card with Esc, as the card asks.
     @MainActor
     private func closeSettings(in app: XCUIApplication) {
-        app.typeKey("w", modifierFlags: .command)
+        app.typeKey(.escape, modifierFlags: [])
     }
 
     /// Opens the pairing sheet from Settings → Devices.

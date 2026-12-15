@@ -5,7 +5,7 @@ import SwiftUI
 /// (task 567): the schedule's prompt first line and when the run fired,
 /// centered in `caption` like a time separator, with the schedule glyph.
 /// It is not the owner's bubble: the owner did not write this turn, and
-/// the reply under it is the run's answer. See `docs/design.md`,
+/// the reply under it is the run's answer. See `docs/design/chat.md`,
 /// "Screens and components → Chat".
 public struct ScheduledEventLine: View {
     private let title: String
@@ -46,7 +46,7 @@ public func scheduledEventText(
     let title = firstLine.flatMap(oneLineText)
         ?? String(
             localized: LocalizedStringResource(
-                "Scheduled work", locale: locale, bundle: .module
+                "Scheduled work", table: "Shared", locale: locale, bundle: .module
             )
         )
     let when = ChatTimeSeparator(date: message.date, includesDay: true)
@@ -88,6 +88,6 @@ public struct ScheduleChatIcon: View {
             .frame(width: Self.slotWidth, alignment: .trailing)
             .opacity(isScheduled ? 1 : 0)
             .accessibilityHidden(!isScheduled)
-            .accessibilityLabel(Text(localized("Scheduled")))
+            .accessibilityLabel(Text(localized("Scheduled", table: "Chat")))
     }
 }

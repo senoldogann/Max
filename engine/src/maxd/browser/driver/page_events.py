@@ -18,20 +18,25 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from typing import cast
 
 from playwright.async_api import Dialog, Page, Response
 from playwright.async_api import Error as PlaywrightError
 
+from maxd.browser.cdp import cdp_on
 from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.served import ServedAddresses
 from maxd.browser.driver.types import BrowserDriverError
 from maxd.json_types import JsonObject
+from maxd.vault.redaction import clip, keep_head
 
 _LOG = logging.getLogger(__name__)
 
-#: A page's own text in a notice is cut to this many characters.
+#: A page's own text in a notice is cut to this many characters, once redacted.
 _NOTICE_TEXT_CHARS = 300
+#: How much of a dialog's message is kept raw until the run's next view.
+_KEPT_MESSAGE_CHARS = 8000
 #: Notices kept per run until its next view; older ones are dropped first.
 _MAX_NOTICES = 8
 #: How often an act checks whether the tab it opened has arrived.
@@ -41,16 +46,34 @@ _ARRIVAL_POLL_S = 0.01
 _SETTLE_S = 2.0
 
 
-def _clip(text: str) -> str:
-    flat = " ".join(text.split())
-    return flat if len(flat) <= _NOTICE_TEXT_CHARS else flat[: _NOTICE_TEXT_CHARS - 1] + "…"
+@dataclass(frozen=True, slots=True)
+class DialogNotice:
+    """A dialog Max answered, its message kept raw until the run's next view.
+
+    The message is cut only when the line is rendered, after the run's
+    redaction, so a filled value in it is matched whole (task 639).
+    """
+
+    kind: str
+    message: str
+    accepted: bool
+
+    def line(self, redact: Callable[[str], str]) -> str:
+        """The line the model reads, with the message redacted before it is cut."""
+        said = (
+            f': "{clip(self.message, _NOTICE_TEXT_CHARS, redact)}"' if self.message.strip() else ""
+        )
+        answer = "accepted it" if self.accepted else "dismissed it"
+        return f"The page showed a {self.kind} dialog{said}. Max {answer}."
 
 
-def dialog_notice(kind: str, message: str, accepted: bool) -> str:
-    """The line the model reads about a dialog Max answered."""
-    said = f': "{_clip(message)}"' if message.strip() else ""
-    answer = "accepted it" if accepted else "dismissed it"
-    return f"The page showed a {kind} dialog{said}. Max {answer}."
+#: What a run's tabs did on their own: a line, or a dialog rendered at view time.
+Notice = str | DialogNotice
+
+
+def dialog_notice(kind: str, message: str, accepted: bool) -> DialogNotice:
+    """The notice of a dialog Max answered; its message is kept raw, bounded."""
+    return DialogNotice(kind, keep_head(message, _KEPT_MESSAGE_CHARS), accepted)
 
 
 def adopted_notice(url: str) -> str:
@@ -95,7 +118,7 @@ class PageEvents:
     def __init__(self, on_popup: Callable[[str, Page, Page], None], pages: RunPages[Page]) -> None:
         self._on_popup = on_popup
         self._pages = pages
-        self._notices: dict[str, list[str]] = {}
+        self._notices: dict[str, list[Notice]] = {}
         self._adopted: dict[str, list[Page]] = {}
         self._loading: dict[str, list[Page]] = {}
         self._confirming: dict[str, Page] = {}
@@ -142,9 +165,9 @@ class PageEvents:
         def within(event: JsonObject) -> None:
             self._within(page, event)
 
-        cdp.on("Page.windowOpen", opening)
-        cdp.on("Page.frameNavigated", new_document)
-        cdp.on("Page.navigatedWithinDocument", within)
+        cdp_on(cdp, "Page.windowOpen", opening)
+        cdp_on(cdp, "Page.frameNavigated", new_document)
+        cdp_on(cdp, "Page.navigatedWithinDocument", within)
 
     def track_opens_later(self, run_id: str, page: Page) -> None:
         """``track_opens`` from a synchronous event handler."""
@@ -199,7 +222,7 @@ class PageEvents:
         else:
             self._confirming.pop(run_id, None)
 
-    def note(self, run_id: str, text: str) -> None:
+    def note(self, run_id: str, text: Notice) -> None:
         notices = self._notices.setdefault(run_id, [])
         notices.append(text)
         del notices[:-_MAX_NOTICES]
@@ -213,9 +236,9 @@ class PageEvents:
         """Adopted tabs not yet waited on, for the caller to wait on once."""
         return tuple(self._loading.pop(run_id, ()))
 
-    def take(self, run_id: str) -> tuple[str, ...]:
+    def take(self, run_id: str) -> tuple[Notice, ...]:
         """The run's notices since its last view, oldest first, then forget them."""
-        adopted = [adopted_notice(page.url) for page in self._adopted.pop(run_id, [])]
+        adopted: list[Notice] = [adopted_notice(page.url) for page in self._adopted.pop(run_id, [])]
         notices = self._notices.pop(run_id, [])
         return (*adopted, *notices)[-_MAX_NOTICES:]
 

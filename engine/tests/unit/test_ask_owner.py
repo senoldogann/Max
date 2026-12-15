@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import cast
 
-from maxd.agent.run_context import RunActivity, RunContext
+from maxd.agent.run_context import ConversationTaint, RunActivity, RunContext
 from maxd.agent.tools.ask import AskOwner
 from maxd.agent.tools.registry import JsonObject, ToolResult
 from maxd.api.run_execute import RunPlan, keep_event
@@ -18,6 +18,7 @@ from maxd.providers.base import (
     ProviderPrompt,
     StreamEvent,
     TextDelta,
+    ToolCall,
 )
 from maxd.rich_items import (
     ITEMS_SCHEMA,
@@ -31,7 +32,7 @@ from maxd.store import ConversationStore, RunStore
 
 
 def _run() -> RunContext:
-    return RunContext("run-1", "ask_risky", None, "fixture-chat")
+    return RunContext("run-1", "ask_risky", None, "fixture-chat", ConversationTaint(False))
 
 
 def _options() -> list[dict[str, object]]:
@@ -51,7 +52,7 @@ def _call(run: RunContext, arguments: dict[str, object]) -> ToolResult:
 
 def test_full_auto_chat_refuses_a_clarifying_question_without_ending_the_run() -> None:
     """Task 577: full auto cannot present a clarification if the model asks anyway."""
-    run = RunContext("full-auto-chat", "full_auto", None, "fixture-chat")
+    run = RunContext("full-auto-chat", "full_auto", None, "fixture-chat", ConversationTaint(False))
     result = _call(run, _arguments())
     assert result.is_error
     assert run.activity.items() == ()
@@ -157,7 +158,7 @@ def test_a_reply_with_cards_and_a_question_keeps_both_fallbacks() -> None:
 
 
 class _QuestioningProvider:
-    """Text, then ask_owner, then more text: only the first text may reach the reply."""
+    """Only the answer segment immediately introducing the question belongs in the reply."""
 
     def __init__(self, run: RunContext) -> None:
         self._run = run
@@ -169,7 +170,10 @@ class _QuestioningProvider:
         mcp: McpConnection | None,
         choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
+        yield TextDelta("Earlier narration.")
+        yield ToolCall("look", "browser_look")
         yield TextDelta("Before the question.")
+        yield ToolCall("question", "ask_owner")
         result = await AskOwner().call(self._run, cast(JsonObject, _arguments()))
         assert result.is_error is False
         yield TextDelta("Text after the question.")
@@ -180,7 +184,9 @@ def test_the_run_stops_at_the_question_and_drops_the_text_after_it(tmp_path: Pat
     settings = Settings(data_dir=tmp_path)
     conversation = ConversationStore(settings.database_path).create_conversation("ask")
     record = RunStore(settings.database_path).create_run(conversation.id)
-    run = RunContext(record.id, "ask_risky", None, record.conversation_id)
+    run = RunContext(
+        record.id, "ask_risky", None, record.require_conversation_id(), ConversationTaint(False)
+    )
     plan = RunPlan(
         prompt=lambda: ProviderPrompt([ChatMessage("user", "Pick one")], "system"),
         access=None,

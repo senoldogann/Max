@@ -42,8 +42,8 @@ def _service(fake: _FakeSession, keep: float) -> BrowserService:
 def test_each_run_has_its_own_view_and_tab() -> None:
     fake = _FakeSession()
     service = _service(fake, 0.05)
-    assert service.view("run-a") is service.view("run-a")
-    assert service.view("run-a") is not service.view("run-b")
+    assert service.view("run-a", str) is service.view("run-a", str)
+    assert service.view("run-a", str) is not service.view("run-b", str)
     assert service.has_tab("run-a")
     asyncio.run(service.close_run("run-a"))
     assert fake.closed == ["run-a"]
@@ -104,6 +104,25 @@ def test_late_hold_does_not_resurrect_a_closed_run() -> None:
     asyncio.run(run())
 
 
+def test_a_run_end_forgets_its_safari_tab() -> None:
+    """Review of task 634 (nit): the Safari desk is shared by every run, and
+    forget() was never called when a run ended; only its LRU cap bounded it."""
+
+    async def run() -> None:
+        service = _service(_FakeSession(), 60)
+
+        async def front(script: str, argv: tuple[str, ...]) -> str:
+            return '{"window": 1, "tab": 1, "url": "https://a.example/", "tabs": []}'
+
+        service.safari._runner = front  # pyright: ignore[reportPrivateUsage]
+        await service.safari.front("run-a")
+        assert service.safari.pinned("run-a") is not None
+        await service.close_run("run-a")
+        assert service.safari.pinned("run-a") is None
+
+    asyncio.run(run())
+
+
 def test_a_reset_closes_chrome_and_held_tabs_and_stays_usable() -> None:
     """review-386 finding 4: the owner erase removed the profile under a running
     Chrome; the reset it now awaits first must close Chrome, forget a tab held
@@ -112,7 +131,7 @@ def test_a_reset_closes_chrome_and_held_tabs_and_stays_usable() -> None:
     async def run() -> None:
         fake = _FakeSession()
         service = _service(fake, 60.0)
-        _ = service.view("run-a")
+        _ = service.view("run-a", str)
         service.hold_for_owner("run-a")
         await service.close_run("run-a")
         await service.reset()

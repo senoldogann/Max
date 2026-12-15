@@ -7,10 +7,10 @@ Services, never activateWithOptions_ (task 323).
 """
 
 from pathlib import Path
-from typing import cast
 
 import pytest
 
+from maxd.desktop.background import StepInput
 from maxd.desktop.input import Step
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopError, Snapshot
@@ -38,7 +38,8 @@ def test_a_click_reaches_a_background_app_without_activating_anything(
     monkeypatch.setattr(driver, "_pid", 7)
     monkeypatch.setattr(driver, "_elements", {42: (object(), node)})
 
-    def guard(*_args: object) -> AxNode:
+    def guard(*_args: object, tainted: bool = False) -> AxNode:
+        assert not tainted
         return node
 
     def app_element(*_args: object) -> object:
@@ -49,13 +50,15 @@ def test_a_click_reaches_a_background_app_without_activating_anything(
 
     clicks: list[int] = []
 
-    def click(*args: object) -> None:
-        clicks.append(cast(int, args[2]))
+    def dispatch(ctx: StepInput) -> str:
+        # Test-change (task 609): the seam moved from mac.click to dispatch.
+        clicks.append(ctx.pid)
+        return "Path: pid (test)"
 
     monkeypatch.setattr("maxd.desktop.mac.guard_control", guard)
     monkeypatch.setattr("maxd.desktop.mac.settle", no_settle)
     monkeypatch.setattr("maxd.desktop.mac.app_element", app_element)
-    monkeypatch.setattr("maxd.desktop.mac.click", click)
+    monkeypatch.setattr(driver.paths, "dispatch", dispatch)
 
     prepared = driver.prepare(
         Snapshot("test.editor", 7, node, False), 42, Step(action="click", ref="a1"), lambda: True
@@ -167,6 +170,30 @@ def test_a_focus_macos_never_shows_fails_and_restores_nothing(
     # Nothing moved, so nothing is put back and no focus is claimed.
     assert driver.restore_focus() is None
     assert editor.activated == 0
+
+
+def test_a_focus_that_lands_after_the_wait_still_gives_focus_back(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A focus step's activation can land only after the step stopped waiting
+    (M44): the owner's app is still put back when the batch ends."""
+    editor, other = FakeApp("test.editor", 7), FakeApp("test.other", 9)
+    # The activation lands only after many reads, past any wait of the step.
+    mac = FakeMac([editor, other], editor, lag=1000)
+    driver = _driver(monkeypatch, tmp_path, mac)
+    _quick(monkeypatch)
+
+    with pytest.raises(DesktopError, match=r"test\.other could not be brought forward"):
+        driver.focus("test.other")
+    assert mac.front is editor, "the test needs the target to land late"
+    for _ in range(1000):
+        mac.front_pid()
+    assert mac.front is other, "the target came forward only after the wait"
+    mac.lag = 0
+
+    assert driver.restore_focus() == "test.editor"
+    assert mac.front is editor
+    assert driver.restore_focus() is None
 
 
 def test_a_restore_macos_never_shows_is_reported(

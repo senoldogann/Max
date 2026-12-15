@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Product cards</title>
+<!--
+  Task 642 design mockup: result cards, the product detail with page dots,
+  the reply chip above the composer, and the in-app browser, on the iPhone
+  and the Mac side by side. Self-contained: no network, no fonts, no images.
+  Tokens and type scale from docs/design.md and docs/mac-design.md; icons are
+  Lucide outlines inlined as SVG (stroke 1.75).
+-->
+<style>
+  :root {
+    --background: #FAFAFA; --surface: #FFFFFF; --surface-muted: #F2F2F3;
+    --assistant-bubble: #EBEBED; --text-primary: #111111; --text-secondary: #6B6B70;
+    --user-bubble: #111111; --on-user-bubble: #FFFFFF; --separator: #E6E6E8;
+    --control-stroke: #C7C7CC; --frame: #1C1C1E; --desk: #E9E9EB;
+    --shadow: 0 2px 8px rgba(0,0,0,.08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --background: #000000; --surface: #1C1C1E; --surface-muted: #2C2C2E;
+      --assistant-bubble: #1F1F1F; --text-primary: #F5F5F5; --text-secondary: #9A9AA0;
+      --user-bubble: #F5F5F5; --on-user-bubble: #111111; --separator: #2C2C2E;
+      --control-stroke: #48484A; --frame: #3A3A3C; --desk: #111113;
+    }
+  }
+  :root[data-theme="dark"] {
+    --background: #000000; --surface: #1C1C1E; --surface-muted: #2C2C2E;
+    --assistant-bubble: #1F1F1F; --text-primary: #F5F5F5; --text-secondary: #9A9AA0;
+    --user-bubble: #F5F5F5; --on-user-bubble: #111111; --separator: #2C2C2E;
+    --control-stroke: #48484A; --frame: #3A3A3C; --desk: #111113;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--desk); color: var(--text-primary);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+  }
+  header.page { max-width: 1240px; margin: 0 auto; padding: 24px 16px 8px; }
+  header.page h1 { font-size: 28px; font-weight: 600; margin: 0 0 4px; }
+  header.page p { font-size: 15px; color: var(--text-secondary); margin: 0; }
+  .states { display: flex; flex-wrap: wrap; gap: 8px; max-width: 1240px; margin: 12px auto 0; padding: 0 16px; }
+  .states button {
+    font: 600 15px/1 inherit; font-family: inherit; padding: 12px 18px; border-radius: 999px; border: 0;
+    background: var(--surface-muted); color: var(--text-primary); cursor: pointer; min-height: 44px;
+  }
+  .states button[aria-pressed="true"] { background: var(--user-bubble); color: var(--on-user-bubble); }
+  .stage {
+    display: flex; flex-wrap: wrap; gap: 32px; justify-content: center; align-items: flex-start;
+    max-width: 1320px; margin: 0 auto; padding: 24px 16px 48px;
+  }
+  .label { font-size: 13px; color: var(--text-secondary); text-align: center; margin-top: 10px; }
+  svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75;
+    stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* iPhone */
+  .phone {
+    width: 360px; height: 740px; border-radius: 52px; padding: 12px; background: var(--frame);
+    max-width: 100%;
+  }
+  .screen {
+    position: relative; width: 100%; height: 100%; border-radius: 42px; overflow: hidden;
+    background: var(--background); display: flex; flex-direction: column;
+  }
+  .status { height: 44px; flex: none; }
+  .transcript { flex: 1; overflow: hidden; padding: 0 16px; display: flex; flex-direction: column;
+    justify-content: flex-end; gap: 12px; }
+  .bubble { padding: 12px 16px; border-radius: 22px; font-size: 17px; line-height: 1.3; max-width: 88%; }
+  .bubble.max { background: var(--assistant-bubble); align-self: flex-start; max-width: 100%; width: 100%; }
+  .bubble.owner { background: var(--user-bubble); color: var(--on-user-bubble); align-self: flex-end; }
+  .bubble p { margin: 0 0 10px; }
+  .bubble a { color: inherit; text-decoration: underline; cursor: pointer; }
+  .row { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 2px;
+    scrollbar-width: none; }
+  .card {
+    flex: none; width: 172px; border-radius: 16px; overflow: hidden; background: var(--assistant-bubble);
+    border: 1px solid var(--control-stroke); text-align: left; padding: 0; cursor: pointer;
+    scroll-snap-align: start; color: inherit; font: inherit;
+  }
+  .pic { aspect-ratio: 4 / 3; background: var(--surface-muted); display: grid; place-items: center;
+    font-size: 22px; font-weight: 700; color: var(--text-secondary); }
+  .card .t { padding: 8px 10px 10px; }
+  .card .title { font-size: 17px; font-weight: 600; line-height: 1.2; height: 2.4em; overflow: hidden; }
+  .card .price { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 3px; }
+  .card .site { font-size: 13px; color: var(--text-secondary); margin-top: 3px; }
+  .quote { display: flex; gap: 8px; padding: 8px; border-radius: 12px; background: rgba(127,127,127,.16);
+    margin-bottom: 8px; font-size: 13px; }
+  .quote .bar { width: 3px; border-radius: 2px; background: currentColor; opacity: .5; }
+  .thumb { width: 32px; height: 32px; border-radius: 8px; background: var(--surface-muted);
+    color: var(--text-secondary); display: grid; place-items: center; font-weight: 600; font-size: 13px; flex: none; }
+  .composer-area { padding: 8px 16px 28px; display: flex; flex-direction: column; gap: 8px; }
+  .chip { display: flex; align-items: center; gap: 10px; padding: 2px 0 2px 8px; border-radius: 16px;
+    background: var(--surface); border: 1px solid var(--control-stroke); }
+  .chip .thumb { width: 36px; height: 36px; }
+  .chip .who { font-size: 13px; color: var(--text-secondary); }
+  .chip .what { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip .grow { flex: 1; min-width: 0; }
+  .iconbtn { width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: none;
+    color: var(--text-primary); cursor: pointer; border-radius: 50%; flex: none; }
+  .composer { height: 48px; border-radius: 24px; background: var(--surface); border: 1px solid var(--separator);
+    box-shadow: var(--shadow); display: flex; align-items: center; padding: 0 6px 0 16px; font-size: 17px;
+    color: var(--text-secondary); }
+  .composer span { flex: 1; }
+  .round { width: 44px; height: 44px; border-radius: 50%; background: var(--surface);
+    border: 1px solid var(--separator); box-shadow: var(--shadow); display: grid; place-items: center;
+    color: var(--text-primary); cursor: pointer; flex: none; }
+  .round[disabled] { opacity: .4; cursor: default; }
+
+  /* Detail (shared) */
+  .detail { position: absolute; inset: 0; background: var(--background); display: none; flex-direction: column; }
+  .detail.on { display: flex; }
+  .detail .top { display: flex; align-items: center; gap: 8px; padding: 16px; }
+  .detail .top .sp { flex: 1; }
+  .pages { flex: 1; overflow: hidden; position: relative; }
+  .track { display: flex; height: 100%; transition: transform .25s ease-out; }
+  .page { flex: none; width: 100%; padding: 0 16px; overflow: auto; }
+  .bigpic { aspect-ratio: 1; max-height: 300px; width: 100%; border-radius: 16px; background: var(--surface-muted);
+    display: grid; place-items: center; font-size: 72px; font-weight: 600; color: var(--text-secondary); }
+  .brand { font-size: 15px; color: var(--text-secondary); margin-top: 16px; }
+  .ptitle { font-size: 22px; font-weight: 600; margin-top: 6px; line-height: 1.2; }
+  .prices { display: flex; align-items: baseline; gap: 8px; margin-top: 6px; }
+  .prices .now { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .prices .was { font-size: 13px; color: var(--text-secondary); text-decoration: line-through; }
+  .actions { display: flex; flex-direction: column; gap: 12px; margin: 16px 0 24px; }
+  .actions .line { display: flex; gap: 12px; }
+  .capsule { min-height: 44px; border-radius: 999px; border: 0; display: flex; align-items: center;
+    justify-content: center; gap: 8px; font: 600 15px inherit; font-family: inherit; padding: 0 20px; cursor: pointer; flex: 1; }
+  .capsule.primary { background: var(--user-bubble); color: var(--on-user-bubble); }
+  .capsule.secondary { background: var(--surface-muted); color: var(--text-primary); }
+  .dots { display: flex; gap: 8px; justify-content: center; padding: 12px 0 28px; }
+  .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--control-stroke); }
+  .dots i.on { background: var(--text-primary); }
+  .menu { position: absolute; right: 16px; bottom: 112px; background: var(--surface); border-radius: 14px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.18); display: none; min-width: 200px; overflow: hidden; z-index: 3; }
+  .menu.on { display: block; }
+  .menu button { display: flex; gap: 10px; align-items: center; width: 100%; border: 0; background: none;
+    padding: 12px 14px; font: 17px inherit; font-family: inherit; color: var(--text-primary); cursor: pointer; }
+  .menu button + button { border-top: 1px solid var(--separator); }
+
+  /* iOS in-app browser: Safari's sheet */
+  .safari { position: absolute; inset: 0; top: 44px; background: var(--surface); border-radius: 16px 16px 0 0;
+    box-shadow: 0 -4px 24px rgba(0,0,0,.2); display: none; flex-direction: column; z-index: 4; }
+  .safari.on { display: flex; }
+  .safari .bar { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px;
+    border-bottom: 1px solid var(--separator); font-size: 15px; }
+  .safari .url { color: var(--text-secondary); }
+  .web { flex: 1; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+  .web .blk { height: 14px; border-radius: 7px; background: var(--surface-muted); }
+  .web .hero { height: 160px; border-radius: 12px; background: var(--surface-muted); }
+  .safari .foot { display: flex; justify-content: space-around; padding: 12px 0 28px; border-top: 1px solid var(--separator);
+    color: var(--text-secondary); }
+
+  /* Mac */
+  .mac {
+    width: 820px; max-width: 100%; height: 600px; border-radius: 14px; overflow: hidden; position: relative;
+    background: var(--background); border: 1px solid var(--separator); box-shadow: 0 20px 50px rgba(0,0,0,.18);
+    display: flex;
+  }
+  .rail { width: 64px; background: var(--surface); border-right: 1px solid var(--separator); padding-top: 40px;
+    display: flex; flex-direction: column; align-items: center; gap: 14px; color: var(--text-secondary); flex: none; }
+  .traffic { position: absolute; top: 12px; left: 14px; display: flex; gap: 8px; }
+  .traffic i { width: 12px; height: 12px; border-radius: 50%; background: var(--control-stroke); }
+  .col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .col .transcript { padding: 0 24px; max-width: 720px; width: 100%; margin: 0 auto; }
+  .mac .bubble { font-size: 14px; border-radius: 18px; }
+  .mac .card { width: 196px; }
+  .mac .card .title, .mac .card .price { font-size: 13px; }
+  .mac .card .site { font-size: 11px; }
+  .mac .composer-area { max-width: 720px; width: 100%; margin: 0 auto; padding: 8px 24px 18px; }
+  .mac .composer { height: 64px; border-radius: 32px; font-size: 14px; }
+  .mac .chip .what { font-size: 13px; }
+  .mac .chip .who { font-size: 11px; }
+  .rowwrap { position: relative; }
+  .arrow { position: absolute; top: 50px; }
+  .arrow.l { left: 4px; } .arrow.r { right: 4px; }
+  .scrim { position: absolute; inset: 0; background: rgba(0,0,0,.16); display: none; z-index: 2; }
+  .scrim.on { display: block; }
+  .sheet { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); width: 440px; max-width: 94%;
+    bottom: 24px; background: var(--background); border-radius: 14px; box-shadow: 0 20px 50px rgba(0,0,0,.28);
+    display: none; flex-direction: column; overflow: hidden; z-index: 3; }
+  .sheet.on { display: flex; }
+  .sheet .bigpic { max-height: 200px; font-size: 56px; }
+  .sheet .ptitle { font-size: 17px; } .sheet .brand { font-size: 13px; } .sheet .prices .now { font-size: 14px; }
+  .sheet .capsule { font-size: 13px; }
+  .sheet .dots { padding-bottom: 14px; }
+  .sheet .menu { bottom: 90px; }
+  .sheet .menu button { font-size: 13px; }
+  .webwin { position: absolute; inset: 20px; background: var(--surface); border-radius: 12px;
+    box-shadow: 0 20px 50px rgba(0,0,0,.28); display: none; flex-direction: column; overflow: hidden; z-index: 4; }
+  .webwin.on { display: flex; }
+  .tb { display: flex; align-items: center; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--separator); }
+  .tb .host { flex: 1; text-align: center; font-size: 13px; font-weight: 600; }
+  .tb .iconbtn { width: 32px; height: 32px; }
+  .tb .capsule { flex: none; min-height: 30px; font-size: 13px; padding: 0 14px; }
+  .kbd { font-size: 11px; color: var(--text-secondary); text-align: center; padding: 0 0 8px; }
+  @media (max-width: 420px) { .phone { height: 680px; } }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>Product cards</h1>
+  <p>Task 642: card row, product detail with page dots, reply chip and in-app browser. Click the cards, arrows, Reply, Buy with Max and links.</p>
+</header>
+<div class="states" role="group" aria-label="State">
+  <button data-state="list" aria-pressed="true">Card list</button>
+  <button data-state="detail" aria-pressed="false">Detail</button>
+  <button data-state="chip" aria-pressed="false">Reply chip</button>
+  <button data-state="browser" aria-pressed="false">In-app browser</button>
+  <button data-state="sent" aria-pressed="false">Sent reply</button>
+  <button id="theme" aria-pressed="false">Dark</button>
+</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+  <symbol id="arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="refresh-cw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="external-link" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+  <symbol id="reply" viewBox="0 0 24 24"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></symbol>
+  <symbol id="shopping-bag" viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></symbol>
+  <symbol id="ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="share" viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" x2="12" y1="2" y2="15"/></symbol>
+  <symbol id="mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></symbol>
+  <symbol id="message-circle" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
+  <symbol id="newspaper" viewBox="0 0 24 24"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/></symbol>
+  <symbol id="lightbulb" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></symbol>
+</svg>
+
+<main class="stage">
+  <div>
+    <div class="phone"><div class="screen" id="ios"></div></div>
+    <div class="label">iPhone · full-screen detail, swipe between cards, Safari sheet</div>
+  </div>
+  <div>
+    <div class="mac" id="mac"></div>
+    <div class="label">Mac · detail sheet with arrow keys, chip with Escape, private web sheet</div>
+  </div>
+</main>
+
+<script>
+const cards = [
+  { title: "Noise-cancelling headphones, wireless", brand: "Audio Store", site: "audiostore.example", price: "€279", was: "€349" },
+  { title: "Over-ear studio monitor headphones", brand: "Sound House", site: "soundhouse.example", price: "€199", was: "" },
+  { title: "Travel headphones with case", brand: "Gadget Market", site: "gadgetmarket.example", price: "€149", was: "€189" },
+  { title: "Open-back reference headphones", brand: "Hi-Fi Corner", site: "hificorner.example", price: "€329", was: "" }
+];
+const S = { state: "list", index: 0, target: null, sent: false, menu: false, page: "" };
+const ico = (id, size = 20) => `<svg class="i" style="width:${size}px;height:${size}px" aria-hidden="true"><use href="#${id}"/></svg>`;
+const initial = c => c.brand[0].toUpperCase();
+
+function cardRow(mac) {
+  const items = cards.map((c, i) => `
+    <button class="card" data-act="open" data-i="${i}" aria-label="${c.title}, ${c.brand}, ${c.price}, Show details">
+      <div class="pic">${initial(c)}</div>
+      <div class="t"><div class="title">${c.title}</div><div class="price">${c.price}</div><div class="site">${c.site}</div></div>
+    </button>`).join("");
+  const arrows = mac ? `<button class="round arrow l" data-act="noop" aria-label="Previous card">${ico("arrow-left")}</button>
+    <button class="round arrow r" data-act="noop" aria-label="Next card">${ico("arrow-right")}</button>` : "";
+  return `<div class="rowwrap"><div class="row">${items}</div>${arrows}</div>`;
+}
+
+function transcript(mac) {
+  const owner = `<div class="bubble owner">Find me good headphones under €350.</div>`;
+  const max = `<div class="bubble max"><p>Here are four picks. Reviews are on <a data-act="link" data-url="reviews.example">reviews.example</a>.</p>${cardRow(mac)}</div>`;
+  let sent = "";
+  if (S.sent) {
+    const c = cards[S.target ?? 0];
+    sent = `<div class="bubble owner"><div class="quote"><div class="bar"></div><div class="thumb">${initial(c)}</div>
+      <div><b>Max</b><br>${c.title} · ${c.price}</div></div>${S.sentText}</div>`;
+  }
+  return `<div class="transcript">${owner}${max}${sent}</div>`;
+}
+
+function composer() {
+  const chip = S.target !== null && !S.sent ? `<div class="chip" role="group" aria-label="Reply chip">
+      <div class="thumb">${initial(cards[S.target])}</div>
+      <div class="grow"><div class="who">Replying to Max</div><div class="what">${cards[S.target].title} · ${cards[S.target].price}</div></div>
+      <button class="iconbtn" data-act="clear" aria-label="Clear reply">${ico("x", 16)}</button></div>` : "";
+  return `<div class="composer-area">${chip}<div class="composer"><span>Message</span>
+    <button class="iconbtn" data-act="send" aria-label="Send">${ico("mic")}</button></div></div>`;
+}
+
+function detailPage(c, mac) {
+  return `<div class="page">
+    <div class="bigpic">${initial(c)}</div>
+    <div class="brand">${c.brand}</div>
+    <div class="ptitle">${c.title}</div>
+    <div class="prices"><span class="now">${c.price}</span>${c.was ? `<span class="was" aria-label="Was ${c.was}">${c.was}</span>` : ""}</div>
+    <div class="actions">
+      <button class="capsule primary" data-act="buy">${ico("shopping-bag")}Buy with Max</button>
+      <div class="line">
+        <button class="capsule secondary" data-act="link" data-url="${c.site}">${ico("external-link")}Open page</button>
+        <button class="round" data-act="reply" aria-label="Reply">${ico("reply")}</button>
+        <button class="round" data-act="menu" aria-label="More">${ico("ellipsis")}</button>
+      </div>
+    </div></div>`;
+}
+
+function detail(mac) {
+  const pages = cards.map(c => detailPage(c, mac)).join("");
+  const dots = cards.map((_, i) => `<i class="${i === S.index ? "on" : ""}"></i>`).join("");
+  const nav = mac ? `<button class="round" data-act="prev" aria-label="Previous card" ${S.index === 0 ? "disabled" : ""}>${ico("arrow-left")}</button>
+    <button class="round" data-act="next" aria-label="Next card" ${S.index === cards.length - 1 ? "disabled" : ""}>${ico("arrow-right")}</button>` : "";
+  return `<div class="top">${nav}<span class="sp"></span><button class="round" data-act="close" aria-label="Close">${ico("x")}</button></div>
+    <div class="pages"><div class="track" style="transform:translateX(-${S.index * 100}%)">${pages}</div></div>
+    <div class="dots" role="img" aria-label="Card ${S.index + 1} of ${cards.length}">${dots}</div>
+    <div class="menu ${S.menu ? "on" : ""}">
+      <button data-act="menu">${ico("copy")}Copy link</button><button data-act="menu">${ico("share")}Share</button></div>
+    ${mac ? `<div class="kbd">Left and right arrow keys page · Escape closes</div>` : ""}`;
+}
+
+function webBlocks() {
+  return `<div class="web"><div class="hero"></div><div class="blk" style="width:70%"></div><div class="blk"></div><div class="blk" style="width:85%"></div><div class="blk" style="width:60%"></div></div>`;
+}
+
+function renderIOS() {
+  const el = document.getElementById("ios");
+  const showDetail = S.state === "detail" || (S.state === "browser" && S.page.startsWith("detail"));
+  el.innerHTML = `<div class="status"></div>${transcript(false)}${composer()}
+    <div class="detail ${showDetail ? "on" : ""}" id="ios-detail">${detail(false)}</div>
+    <div class="safari ${S.state === "browser" ? "on" : ""}">
+      <div class="bar"><button class="iconbtn" data-act="closebrowser" aria-label="Close">${ico("x")}</button>
+        <span class="url">${(S.page || "detail:reviews.example").split(":").pop()}</span><span style="width:44px"></span></div>
+      ${webBlocks()}
+      <div class="foot">${ico("chevron-left")}${ico("chevron-right")}${ico("share")}${ico("external-link")}</div>
+    </div>`;
+  addSwipe(el.querySelector(".pages"));
+}
+
+function renderMac() {
+  const el = document.getElementById("mac");
+  const showDetail = S.state === "detail" || (S.state === "browser" && S.page.startsWith("detail"));
+  el.innerHTML = `<div class="traffic"><i></i><i></i><i></i></div>
+    <nav class="rail">${ico("message-circle", 22)}${ico("newspaper", 22)}${ico("lightbulb", 22)}</nav>
+    <div class="col">${transcript(true)}${composer()}</div>
+    <div class="scrim ${showDetail || S.state === "browser" ? "on" : ""}"></div>
+    <div class="sheet ${showDetail ? "on" : ""}">${detail(true)}</div>
+    <div class="webwin ${S.state === "browser" ? "on" : ""}">
+      <div class="tb">
+        <button class="iconbtn" data-act="noop" aria-label="Back">${ico("arrow-left", 18)}</button>
+        <button class="iconbtn" data-act="noop" aria-label="Forward" disabled style="opacity:.4">${ico("arrow-right", 18)}</button>
+        <button class="iconbtn" data-act="noop" aria-label="Reload">${ico("refresh-cw", 18)}</button>
+        <span class="host">${(S.page || "detail:reviews.example").split(":").pop()}</span>
+        <button class="capsule secondary" data-act="noop">Open in browser</button>
+        <button class="iconbtn" data-act="closebrowser" aria-label="Close">${ico("x", 18)}</button>
+      </div>${webBlocks()}
+    </div>`;
+}
+
+function render() {
+  renderIOS();
+  renderMac();
+  document.querySelectorAll(".states button[data-state]").forEach(b =>
+    b.setAttribute("aria-pressed", String(b.dataset.state === S.state)));
+}
+
+function set(state) {
+  S.menu = false;
+  if (state === "list") { S.target = null; S.sent = false; }
+  if (state === "chip") { S.target = S.index; S.sent = false; }
+  if (state === "sent") { S.target = S.index; S.sent = true; S.sentText = S.sentText || "Buy this for me"; }
+  if (state === "browser" && !S.page) S.page = "detail:" + cards[S.index].site;
+  S.state = state === "sent" || state === "chip" ? "list" : state;
+  if (state === "chip") S.state = "list";
+  render();
+}
+
+function addSwipe(pages) {
+  if (!pages) return;
+  let x0 = null;
+  pages.addEventListener("pointerdown", e => { x0 = e.clientX; });
+  pages.addEventListener("pointerup", e => {
+    if (x0 === null) return;
+    const dx = e.clientX - x0; x0 = null;
+    if (Math.abs(dx) > 40) { step(dx < 0 ? 1 : -1); }
+  });
+}
+
+function step(by) {
+  const next = Math.min(Math.max(0, S.index + by), cards.length - 1);
+  if (next !== S.index) { S.index = next; S.menu = false; render(); }
+}
+
+document.addEventListener("click", e => {
+  const stateBtn = e.target.closest(".states button[data-state]");
+  if (stateBtn) {
+    const st = stateBtn.dataset.state;
+    if (st === "browser") S.page = "detail:" + cards[S.index].site;
+    set(st);
+    return;
+  }
+  const t = e.target.closest("[data-act]");
+  if (!t) return;
+  const act = t.dataset.act;
+  if (act === "open") { S.index = +t.dataset.i; S.state = "detail"; S.menu = false; render(); }
+  else if (act === "close") { S.state = "list"; render(); }
+  else if (act === "prev") step(-1);
+  else if (act === "next") step(1);
+  else if (act === "reply") { S.target = S.index; S.sent = false; S.state = "list"; render(); }
+  else if (act === "buy") { S.target = S.index; S.sent = true; S.sentText = "Buy this for me"; S.state = "list"; render(); }
+  else if (act === "clear") { S.target = null; render(); }
+  else if (act === "send" && S.target !== null) { S.sent = true; S.sentText = "Is this one in stock?"; render(); }
+  else if (act === "menu") { S.menu = !S.menu; render(); }
+  else if (act === "link") {
+    S.page = (S.state === "detail" ? "detail:" : "chat:") + t.dataset.url;
+    S.state = "browser"; render();
+  }
+  else if (act === "closebrowser") { S.state = S.page.startsWith("detail") ? "detail" : "list"; render(); }
+});
+
+document.addEventListener("keydown", e => {
+  if (S.state === "detail" && e.key === "ArrowLeft") step(-1);
+  if (S.state === "detail" && e.key === "ArrowRight") step(1);
+  if (e.key === "Escape") {
+    if (S.state === "browser") { S.state = S.page.startsWith("detail") ? "detail" : "list"; }
+    else if (S.state === "detail") { S.state = "list"; }
+    else if (S.target !== null && !S.sent) { S.target = null; }
+    render();
+  }
+});
+
+document.getElementById("theme").addEventListener("click", e => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme !== "dark";
+  root.dataset.theme = dark ? "dark" : "light";
+  e.currentTarget.setAttribute("aria-pressed", String(dark));
+});
+
+render();
+</script>
+</body>
+</html>

@@ -19,7 +19,7 @@ from maxd.settings import Settings
 from maxd.store import RunStore, connect
 from maxd.store.attachments import AttachmentStore
 from maxd.store.chat_queue import accept_chat_message
-from support.attachments import jpeg, pdf, text_file
+from support.attachments import jpeg, pdf, text_file, video
 from support.attachments_api import (
     RecordingProvider,
     client_for,
@@ -182,3 +182,68 @@ def test_the_sweep_keeps_a_claimed_row_whose_file_is_gone(tmp_path: Path) -> Non
         assert client.get(f"/v1/attachments/{report}").status_code == 404
         with connect(settings.database_path) as db:
             assert db.execute("SELECT count(*) FROM attachments").fetchone()[0] == 1
+
+
+def test_a_claimed_video_reaches_the_run_as_a_stub_without_its_bytes(tmp_path: Path) -> None:
+    """Task 574: the run is not refused and never carries the video's bytes."""
+    provider = RecordingProvider()
+    settings = Settings(data_dir=tmp_path)
+    with client_for(settings, provider) as client:
+        chat = conversation(client)
+        clip = upload(client, chat, video(), "clip.mp4")
+        first = client.post(
+            f"/v1/conversations/{chat}/messages",
+            json={"text": "watch this", "attachment_ids": [clip]},
+        )
+        assert first.status_code == 201, first.text
+        wait_finished(settings, str(first.json()["run_id"]))
+        carried = provider.calls[-1][-1].attachments
+        assert [(item.id, item.kind, item.data) for item in carried] == [(clip, "video", None)]
+
+        later = client.post(f"/v1/conversations/{chat}/messages", json={"text": "seen it?"})
+        wait_finished(settings, str(later.json()["run_id"]))
+        earlier = provider.calls[-1][0].attachments
+        assert [(item.id, item.kind, item.data) for item in earlier] == [(clip, "video", None)]
+
+
+def test_opencode_go_runs_a_message_that_carries_a_video(tmp_path: Path) -> None:
+    """Task 574: the stub is text, so a text-only provider is not refused."""
+    bodies: list[bytes] = []
+    settings = Settings(data_dir=tmp_path, provider="opencode-go")
+    with client_for(settings, go_provider(bodies)) as client:
+        chat = conversation(client)
+        clip = upload(client, chat, video(), "clip.mp4")
+        posted = client.post(
+            f"/v1/conversations/{chat}/messages",
+            json={"text": "watch this", "attachment_ids": [clip]},
+        )
+        assert posted.status_code == 201, posted.text
+        wait_finished(settings, str(posted.json()["run_id"]))
+    [body] = bodies
+    assert b"Max cannot watch videos" in body
+    assert b"clip.mp4" in body
+    assert video() not in body
+
+
+def test_videos_total_apart_from_the_files_a_run_sends(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 574: one video over the non-video total passes; two over theirs refuse."""
+    monkeypatch.setattr("maxd.attachments.message_limits.MAX_MESSAGE_BYTES", 10)
+    monkeypatch.setattr("maxd.attachments.message_limits.MAX_MESSAGE_VIDEO_BYTES", 100)
+    settings = Settings(data_dir=tmp_path)
+    with client_for(settings, RecordingProvider()) as client:
+        chat = conversation(client)
+        first = upload(client, chat, video() + b"\x00" * 40, "a.mp4")
+        second = upload(client, chat, video() + b"\x00" * 40, "b.mp4")
+        refused = client.post(
+            f"/v1/conversations/{chat}/messages",
+            json={"text": "both", "attachment_ids": [first, second]},
+        )
+        assert refused.status_code == 413
+        assert refused.json()["detail"]["limit_bytes"] == 100
+        alone = client.post(
+            f"/v1/conversations/{chat}/messages",
+            json={"text": "one", "attachment_ids": [first]},
+        )
+        assert alone.status_code == 201, alone.text
