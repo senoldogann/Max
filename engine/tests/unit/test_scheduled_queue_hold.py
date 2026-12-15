@@ -54,9 +54,11 @@ def test_a_scheduled_row_waits_in_its_chat_while_the_hold_is_on(tmp_path: Path) 
     run = enqueue(db, _scheduled_message(db))
     assert run is not None
 
-    assert claim_next_chat_message(db, run.conversation_id, include_scheduled=False) is None
+    assert (
+        claim_next_chat_message(db, run.require_conversation_id(), include_scheduled=False) is None
+    )
 
-    claimed = claim_next_chat_message(db, run.conversation_id)
+    claimed = claim_next_chat_message(db, run.require_conversation_id())
     assert claimed is not None and claimed.id == run.id
 
 
