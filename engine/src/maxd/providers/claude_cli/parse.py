@@ -30,6 +30,7 @@ from datetime import UTC, datetime
 from typing import cast
 
 from maxd.providers.base import (
+    SUBAGENT_TOOLS,
     Done,
     Error,
     ErrorCode,
@@ -118,6 +119,8 @@ def _tool_call(block: JsonObject) -> ToolCall | None:
     # MCP receives proposal fields separately; never copy them to run events.
     arguments = None if name == "skill_propose" else _object(block.get("input"))
     if isinstance(call_id, str) and call_id and name:
+        if name in SUBAGENT_TOOLS:
+            return ToolCall(call_id, name)
         return ToolCall(call_id, name, json.dumps(arguments) if arguments is not None else None)
     return None
 
@@ -341,6 +344,8 @@ class ReplyStream:
         #: ToolSearch call ids: their results load a deferred definition, so
         #: like the calls they are internal and never reach the tool digest.
         self._tool_search_ids: set[str] = set()
+        #: Sub-agents by their Task call id, numbered by start order.
+        self._subagents: dict[str, int] = {}
 
     def parse(self, raw: str) -> list[ProviderEvent]:
         line = _decode_line(raw)
@@ -404,7 +409,14 @@ class ReplyStream:
         self._has_text = True
         return TextDelta("\n\n" + text, starts_turn=True) if starts_turn else TextDelta(text)
 
+    def _number_subagent(self, call: ToolCall) -> ToolCall:
+        """Register a sub-agent start; its later calls carry its number."""
+        if call.name in SUBAGENT_TOOLS and call.agent == 0:
+            self._subagents.setdefault(call.id, len(self._subagents) + 1)
+        return call
+
     def _tool_call_event(self, call: ToolCall) -> ToolCall:
+        call = self._number_subagent(call)
         self._steps.observe(call)
         # Some CLI streams omit message starts. A top-level tool call then
         # gives us the boundary before the next assistant text.
@@ -418,8 +430,19 @@ class ReplyStream:
         return call
 
     def _assistant_events(self, line: JsonObject) -> list[ProviderEvent]:
-        if line.get("parent_tool_use_id") is not None:
-            return []
+        parent = line.get("parent_tool_use_id")
+        if parent is not None:
+            # A sub-agent's own line: its tool calls are steps of that
+            # agent (task 539); its text never joins the reply. A parent
+            # no Task call started is a nested tool, still dropped.
+            agent = self._subagents.get(parent) if isinstance(parent, str) else None
+            if agent is None:
+                return []
+            return [
+                ToolCall(call.id, call.name, None, agent=agent, depth=1)
+                for call in _tool_calls({**line, "parent_tool_use_id": None})
+                if isinstance(call, ToolCall)
+            ]
         message = _object(line.get("message"))
         content = message.get("content") if message is not None else None
         if not isinstance(content, list):

@@ -1,0 +1,16 @@
+{
+  "name": "browser_history",
+  "description": "Go back one page in the run's tab, or forward with forward=true, and read it.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "forward": {
+        "default": false,
+        "title": "Forward",
+        "type": "boolean"
+      }
+    },
+    "title": "_History",
+    "type": "object"
+  }
+}
