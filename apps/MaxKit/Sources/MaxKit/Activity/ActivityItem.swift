@@ -66,6 +66,10 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
     /// The run was cut off and may be resumed (task 333); false from an
     /// older engine, which sends no such key.
     public var canResume: Bool = false
+    /// The stored outcome line and narrative (task 539); nil from an
+    /// older maxd and for a run still in flight.
+    public var outcome: String? = nil
+    public var narrative: String? = nil
 
     public init(
         id: String,
@@ -113,6 +117,8 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
         case isMainChat = "is_main_chat"
         case refusal
         case canResume = "can_resume"
+        case outcome
+        case narrative
     }
 }
 
@@ -158,6 +164,8 @@ extension ActivityItem: Decodable {
         isMainChat = try container.decodeIfPresent(Bool.self, forKey: .isMainChat) ?? false
         refusal = try container.decodeIfPresent(StepRefusal.self, forKey: .refusal)
         canResume = try container.decodeIfPresent(Bool.self, forKey: .canResume) ?? false
+        outcome = try container.decodeIfPresent(String.self, forKey: .outcome)
+        narrative = try container.decodeIfPresent(String.self, forKey: .narrative)
     }
 }
 
@@ -233,6 +241,7 @@ public func activityActionText(for kind: ActivityActionKind, locale: Locale) -> 
     case .updatedGoals: return word("Updated your goals")
     case .readMemory: return word("Looked at past chats")
     case .updatedMemory: return word("Updated its memory")
+    case .startedSubagent: return word("Started a helper")
     case .replied: return word("Replied")
     case .unknown: return word("Unknown")
     }
@@ -255,6 +264,11 @@ public func activityActionsText(for item: ActivityItem, locale: Locale) -> Strin
 /// beside another action. A main-chat run that only replied has an empty
 /// second line, never the engine's raw tool list.
 public func activitySecondaryText(for item: ActivityItem, locale: Locale) -> String? {
+    // The stored outcome line is the row's second line (task 539);
+    // the action kinds are the fallback for older runs.
+    if let outcome = item.outcome, !outcome.isEmpty, item.state == .finished {
+        return outcome
+    }
     var parts: [String] = []
     if item.state == .running {
         parts.append(

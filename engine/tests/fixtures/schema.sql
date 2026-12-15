@@ -1,4 +1,4 @@
--- user_version 35
+-- user_version 36
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -372,7 +372,7 @@ CREATE TABLE runs (
         created_at TEXT NOT NULL,
         finished_at TEXT
     , approval_mode TEXT NOT NULL DEFAULT 'full_auto'
-        CHECK (approval_mode IN ('full_auto', 'ask_risky')), provider TEXT, schedule_id TEXT, chat_started INTEGER NOT NULL DEFAULT 0, prompt_version INTEGER CHECK (prompt_version >= 1), steered_into TEXT REFERENCES runs(id));
+        CHECK (approval_mode IN ('full_auto', 'ask_risky')), provider TEXT, schedule_id TEXT, chat_started INTEGER NOT NULL DEFAULT 0, prompt_version INTEGER CHECK (prompt_version >= 1), steered_into TEXT REFERENCES runs(id), activity_title TEXT, activity_outcome TEXT, activity_narrative TEXT);
 
 -- table saved_skills on saved_skills
 CREATE TABLE saved_skills (

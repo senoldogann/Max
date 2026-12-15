@@ -23,7 +23,7 @@ A conversation is **tainted** once untrusted text has entered it.
 
 - **Sources:**
   - every `browser_*` tool, Max's own `web_search` (task 351), `web_fetch` and `watch_video` (task 331);
-  - `desktop_look` text, and the same view `desktop_act` returns after its steps;
+  - `desktop_look` text, and `desktop_act`, whose result ends with a look at the app (task 628);
   - `calendar_events` and `reminders_list`, whose results may carry other people's words;
   - `shell_run`, `shell_poll` and `shell_kill` output, which can carry any file's text or a fetched page;
   - a `memory_recall` excerpt from a conversation that is itself tainted;

@@ -315,3 +315,37 @@ def test_the_prompt_strips_other_category_c_characters_from_the_memory_files() -
     assert "abcde\tf\ng" in prompt
     for char in ("\ufff9", "\u0600", "\U0001343f", "\U000f0041"):
         assert char not in prompt
+
+
+def test_the_prompt_acts_on_the_open_result_without_another_desktop_look() -> None:
+    """Task 628 phase 0: the prompt said to look at an app after opening it, though
+    desktop_act's result already ends with a look at that app (the test
+    ``test_an_open_step_looks_at_the_bundle_it_opened``), which cost every desktop
+    run one model turn."""
+    flat = " ".join(BASE_SYSTEM_PROMPT.split())
+    assert "Then look at it and act on the refs from that look" not in flat
+    assert "That result already shows the app: act on its refs" in flat
+    assert "without another plain look" in flat
+    assert "each extra call costs the owner a whole turn of waiting" in flat
+
+
+def test_the_open_line_still_allows_expanding_a_skeleton() -> None:
+    """Task 628 re-check, finding 1: the open line said "without another desktop_look",
+    but for a dense window the look at the end of desktop_act is a skeleton whose
+    marker (desktop/view/look.py) says to call desktop_look with expand set to a
+    region ref; the prompt forbade the only way to read inside it."""
+    flat = " ".join(BASE_SYSTEM_PROMPT.split())
+    assert "without another desktop_look" not in flat
+    assert "(for a skeleton, expand a region with desktop_look)" in flat
+
+
+def test_the_batching_line_forbids_parallel_act_calls() -> None:
+    """Task 628 re-check, finding 2: the batching line's turn-cost incentive had no
+    "never in parallel" for desktop_act, so a model could send a typing batch and a
+    risky Send as two act calls in one turn, firing Send before it read whether the
+    typing landed."""
+    flat = " ".join(BASE_SYSTEM_PROMPT.split())
+    assert (
+        "a risky step still goes on its own, in a later call after you read the batch's result;"
+        " never send two act calls in parallel." in flat
+    )

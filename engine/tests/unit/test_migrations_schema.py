@@ -31,8 +31,8 @@ def test_fresh_database_matches_the_recorded_schema() -> None:
 
 def test_no_placeholder_migrations_and_taint_follows_main_migrations() -> None:
     # Postoffice msg 3786: no reserved numbers, no placeholder
-    # migrations. Main's migrations (through 33, drawn pictures) are
-    # followed directly by this PR's taint (34) and run_commands (35).
+    # migrations. Main's migrations (through 34, activity rows) are
+    # followed directly by this PR's taint (35) and run_commands (36).
     assert all(sql.strip() != "SELECT 1;" for sql in migrations.MIGRATIONS)
     assert "parent_id" in migrations.MIGRATIONS[25]
     assert "attachments" in migrations.MIGRATIONS[26]
@@ -41,9 +41,10 @@ def test_no_placeholder_migrations_and_taint_follows_main_migrations() -> None:
     assert "run_resumes" in migrations.MIGRATIONS[29]
     assert "memory_changes" in migrations.MIGRATIONS[31]
     assert "attachments_drawn" in migrations.MIGRATIONS[32]
-    assert "tainted" in migrations.MIGRATIONS[33]
-    assert "run_commands" in migrations.MIGRATIONS[34]
-    assert len(migrations.MIGRATIONS) == 35
+    assert "activity_title" in migrations.MIGRATIONS[33]
+    assert "tainted" in migrations.MIGRATIONS[34]
+    assert "run_commands" in migrations.MIGRATIONS[35]
+    assert len(migrations.MIGRATIONS) == 36
 
 
 def test_skills_upgrade_keeps_the_existing_scheduler_hold(

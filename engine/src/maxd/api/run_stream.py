@@ -31,6 +31,7 @@ from maxd.diagnostics.run_lines import elapsed_ms, provider_call
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
+    SUBAGENT_TOOLS,
     ChatMessage,
     Done,
     Error,
@@ -52,6 +53,8 @@ from maxd.schedules.due import DueSlot
 from maxd.settings import Settings
 from maxd.store import RunStore
 from maxd.store.conversation_taint import ConversationTaintStore
+from maxd.tool_step_targets import stream_step
+from maxd.tool_steps import subagent_start_step, utc_now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -289,6 +292,16 @@ async def stream_run(
                 if kept is None:
                     continue
                 await persist_event(store, run.run_id, kept)
+                if isinstance(kept, ToolCall) and kept.name in SUBAGENT_TOOLS:
+                    await persist_event(
+                        store,
+                        run.run_id,
+                        subagent_start_step(kept.id, kept.name, utc_now_iso()),
+                    )
+                elif isinstance(kept, ToolCall) and kept.agent > 0:
+                    step = stream_step(kept.id, kept.name, kept.agent, kept.depth, utc_now_iso())
+                    if step is not None:
+                        await persist_event(store, run.run_id, step)
                 if isinstance(kept, TextDelta):
                     text.append(kept.text)
         code = "transient"
