@@ -1,4 +1,4 @@
--- user_version 38
+-- user_version 39
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -27,6 +27,9 @@ CREATE INDEX attachments_message ON attachments(message_id);
 -- index attachments_unclaimed_created on attachments
 CREATE INDEX attachments_unclaimed_created
         ON attachments(created_at) WHERE message_id IS NULL;
+
+-- index chrome_history_last_visited on chrome_history
+CREATE INDEX chrome_history_last_visited ON chrome_history (last_visited_at DESC);
 
 -- index conversations_kind_title_kind on conversations
 CREATE INDEX conversations_kind_title_kind
@@ -237,6 +240,17 @@ CREATE TABLE attachments (
         CHECK ((kind = 'pdf') = (page_count IS NOT NULL))
     );
 
+-- table chrome_history on chrome_history
+CREATE TABLE chrome_history (
+    id INTEGER PRIMARY KEY,
+    url TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    last_visited_at TEXT NOT NULL,
+    visit_count INTEGER NOT NULL,
+    imported_at TEXT NOT NULL,
+    source_profile TEXT NOT NULL
+);
+
 -- table conversations on conversations
 CREATE TABLE conversations (
         id TEXT PRIMARY KEY,
@@ -269,6 +283,9 @@ CREATE TABLE goals (
     , parent_id TEXT REFERENCES goals(id) ON DELETE RESTRICT
         CHECK (parent_id IS NULL OR parent_id <> id), previous_status TEXT
         CHECK (previous_status IN ('tracking', 'active')));
+
+-- table keyed_migrations on keyed_migrations
+CREATE TABLE keyed_migrations (id TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
 
 -- table mail_draft_replies on mail_draft_replies
 CREATE TABLE mail_draft_replies (
