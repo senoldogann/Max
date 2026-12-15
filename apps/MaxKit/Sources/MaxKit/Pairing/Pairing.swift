@@ -33,7 +33,7 @@ public struct PairingCode: Codable, Equatable, Sendable {
 /// fails decoding instead of guessing a deadline. `proofKey` is whether the
 /// device sent a proof key with the exchange, so it can approve permission
 /// changes once paired; false from an older engine.
-public struct PendingDevice: Decodable, Equatable, Sendable, Identifiable {
+public struct PendingDevice: Decodable, Hashable, Sendable, Identifiable {
     public var id: Int
     public var name: String
     public var tailscaleLogin: String?
