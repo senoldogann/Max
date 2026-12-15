@@ -212,33 +212,32 @@ def queue(fixture: PushFixture) -> str:
     return last_run_id(fixture.settings)
 
 
-def newest_run_id(settings: Settings) -> str | None:
-    """The id of the most recently created run, or None before the first."""
+def run_count(settings: Settings) -> int:
     with connect(settings.database_path) as db:
-        row = db.execute("SELECT id FROM runs ORDER BY rowid DESC LIMIT 1").fetchone()
-    return None if row is None else cast(str, row[0])
+        row = db.execute("SELECT COUNT(*) FROM runs").fetchone()
+    return cast(int, row[0])
 
 
-async def wait_new_run(settings: Settings, previous: str | None) -> str:
-    """Wait until a run other than ``previous`` is the newest and return its id."""
+async def wait_run_count(settings: Settings, count: int) -> None:
+    """Wait until the runs table holds ``count`` rows."""
     async with asyncio.timeout(HANG_GUARD_SECONDS):
-        while (run_id := newest_run_id(settings)) is None or run_id == previous:
+        while run_count(settings) < count:
             await asyncio.sleep(0.01)
-    return run_id
 
 
 async def launch_slot(fixture: PushFixture, schedule_id: str, slot: datetime) -> Run:
     """Fire one slot of an existing schedule and wait for its run to end.
 
-    The slot may wait in the scheduled queue until the schedule's previous
-    run is released, so its run can appear after this call returns; wait
-    for that new run, or the previous (already ended) one is mistaken for it.
+    A slot due while the schedule's previous run is still being torn down
+    waits in the scheduled queue, so its run row can appear a moment after
+    the offer. Waiting for the row first keeps ``last_run_id`` from naming
+    the previous run, which is already finished and would end the wait early.
     """
     schedule = fixture.schedules.get(schedule_id)
     assert schedule is not None
-    previous = newest_run_id(fixture.settings)
+    before = run_count(fixture.settings)
     fixture.launcher.scheduled(DueSlot(schedule, slot))
-    run_id = await wait_new_run(fixture.settings, previous)
-    run = await wait_finished(fixture.settings, run_id)
+    await wait_run_count(fixture.settings, before + 1)
+    run = await wait_finished(fixture.settings, last_run_id(fixture.settings))
     await settle(fixture)
     return run
