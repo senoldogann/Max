@@ -90,7 +90,7 @@ struct ChatPictureViewer: View {
             }
             .buttonStyle(MaxPressedOpacityStyle())
             .keyboardShortcut(.cancelAction)
-            .accessibilityLabel(Text(localized("Close")))
+            .accessibilityLabel(Text(localized("Close", table: "Shared")))
             .accessibilityIdentifier("chat-picture-close")
             Spacer()
             if let fileURL {
@@ -98,7 +98,7 @@ struct ChatPictureViewer: View {
                     disc(MaxIcon.share)
                 }
                 .buttonStyle(MaxPressedOpacityStyle())
-                .accessibilityLabel(Text(localized("Share")))
+                .accessibilityLabel(Text(localized("Share", table: "Chat")))
                 .accessibilityIdentifier("chat-picture-share")
             }
         }

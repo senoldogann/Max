@@ -9,9 +9,13 @@ public enum LiveBrowserDisplayState: Sendable, Equatable {
     case idle
     /// A page is showing.
     case live
-    /// The stream ended or failed: the last frame is stale, so no Live
-    /// caption and no frame, even though one arrived before the end.
-    case ended
+    /// The socket dropped and the client is retrying. It wins over a
+    /// stale frame: a frozen picture must not read as live.
+    case reconnecting
+    /// The stream finished: `error` is the failure text, or nil on a
+    /// normal close. It wins over reconnecting: a finished stream is
+    /// never shown as reconnecting.
+    case ended(error: String?)
 }
 
 /// The browser stream's state, folded from `LiveStreamEvent`s. Pure: the
@@ -20,8 +24,13 @@ public enum LiveBrowserDisplayState: Sendable, Equatable {
 public struct LiveBrowserStreamState: Sendable, Equatable {
     public var isIdle = false
     public var hasFrame = false
-    /// True once the stream ended or failed, until a new frame arrives.
-    public var streamEnded = false
+    public var isReconnecting = false
+    /// Whether the stream finished. Kept apart from `endedError`
+    /// because a normal close ends with no error.
+    public private(set) var isEnded = false
+    /// The failure text when the stream ended with an error; nil on a
+    /// normal close, and nil while the stream is running.
+    public private(set) var endedError: String?
     /// Who holds the run the engine last answered about; nil
     /// until a take-control or hand-back is answered. The owner holding
     /// the run is what lets the view send input into the page.
@@ -31,12 +40,13 @@ public struct LiveBrowserStreamState: Sendable, Equatable {
 
     public init() {}
 
-    /// The state to show, from the events seen so far. Idle wins over a
-    /// stale frame: the last page stays on screen only while a page is
-    /// showing, never as a white frame with a Live caption. An ended
-    /// stream wins over both, so a frozen frame never keeps the Live dot.
+    /// The state to show, from the events seen so far. Ended wins over
+    /// reconnecting; reconnecting wins over a stale frame; idle wins over
+    /// a stale frame: the last page stays on screen only while a page is
+    /// showing, never as a white frame with a Live caption.
     public var display: LiveBrowserDisplayState {
-        if streamEnded { return .ended }
+        if isEnded { return .ended(error: endedError) }
+        if isReconnecting { return .reconnecting }
         if isIdle { return .idle }
         if hasFrame { return .live }
         return .waiting
@@ -45,13 +55,27 @@ public struct LiveBrowserStreamState: Sendable, Equatable {
     public mutating func apply(_ event: LiveStreamEvent) {
         switch event {
         case .frame:
-            // Frames only flow while a page is showing, so a frame ends
-            // idle and revives a stream that had ended.
+            // Frames only flow while a page is showing, so a frame ends idle.
             hasFrame = true
             isIdle = false
-            streamEnded = false
+            isReconnecting = false
+            isEnded = false
+            endedError = nil
         case .browserIdle(let idle):
             isIdle = idle
+            isReconnecting = false
+            isEnded = false
+            endedError = nil
+        case .reconnecting:
+            isReconnecting = true
+            isEnded = false
+            endedError = nil
+        case .ended(let error):
+            // A finished stream is never reconnecting: the end is what
+            // the view shows, with the error when there is one.
+            isReconnecting = false
+            isEnded = true
+            endedError = error
         case .control(let holder, let runID):
             self.holder = holder
             holderRunID = runID
@@ -63,8 +87,8 @@ public struct LiveBrowserStreamState: Sendable, Equatable {
 
     /// The stream closed or failed, with or without an error: the frame
     /// on screen is the last one and must not read as live.
-    public mutating func applyStreamEnded() {
-        streamEnded = true
+    public mutating func applyStreamEnded(errorMessage: String? = nil) {
+        apply(.ended(error: errorMessage))
         // The connection closing hands every held run back, so the view
         // no longer holds anything once its stream is over.
         holder = nil
@@ -89,6 +113,6 @@ func liveStreamEnd(
 ) -> LiveStreamEndOutcome? {
     guard generation == current else { return nil }
     var ended = state
-    ended.applyStreamEnded()
+    ended.applyStreamEnded(errorMessage: errorMessage)
     return LiveStreamEndOutcome(state: ended, errorMessage: errorMessage)
 }

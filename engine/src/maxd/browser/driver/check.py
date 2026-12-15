@@ -40,6 +40,7 @@ from maxd.browser.driver.check_logic import (
     boxes_still,
     checks_passed,
     counterpart,
+    covering_name,
     make_outcome,
     press_point,
     reading_settled,
@@ -58,7 +59,6 @@ _PROBE_TIMEOUT_S = 2.0
 _POLL_S = 0.12
 _HOLD_MOST_S = 6.0
 _BOX_SLACK_PX = 6.0
-_NAME_CHARS = 60
 _SETTLE_READS = 6
 _MAX_ATTEMPTS = 3
 
@@ -118,7 +118,7 @@ async def _covered_by(check: Check, point: tuple[float, float]) -> str:
             _PROBE_TIMEOUT_S,
         )
         if covering != "":
-            return str(covering)[:_NAME_CHARS] or "an unknown element"
+            return covering_name(covering)
         while frame.parent_frame is not None:
             parent: Frame = frame.parent_frame
             parent_offset: tuple[float, float] | None = await frame_offset(parent)
@@ -130,7 +130,7 @@ async def _covered_by(check: Check, point: tuple[float, float]) -> str:
                 _PROBE_TIMEOUT_S,
             )
             if over != "":
-                return str(over)[:_NAME_CHARS] or "an unknown element"
+                return covering_name(over)
             frame = parent
     except (PlaywrightError, TimeoutError):
         return "something that could not be read"

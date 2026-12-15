@@ -31,9 +31,10 @@ extension MacRootView {
     /// "Chats" top-left; top-right the status pill while the inspector is
     /// closed (its header shows the status while it is open, so the pill
     /// stands down, decision 3317) and the inspector's one toggle at the
-    /// trailing edge in both states (task 534). Other destinations carry
-    /// their own titles until the page frame lands (step 5), and the rail
-    /// avatar's dot and badge carry the state there.
+    /// trailing edge in both states (task 534). Goals and Schedules sit
+    /// in the page frame (step 5); the other destinations carry their own
+    /// titles until step 6, and the rail avatar's dot and badge carry
+    /// the state there.
     var column: some View {
         detail
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -98,7 +99,7 @@ extension MacRootView {
                     isInspectorShown: showInspector,
                     canStartNewChat: sideChatListAvailable,
                     onSelect: { selection = $0 },
-                    onSearch: openChatsPanel,
+                    onSearch: toggleCommandPalette,
                     onNewChat: startNewChat,
                     onAvatar: toggleInspector,
                     onStopEverything: stopEverythingAction
@@ -199,7 +200,7 @@ extension MacRootView {
         case (.chat, .ready(let session, _, _, _, _)):
             liveChat(session: session)
         case (.goals, .ready(_, _, _, let goals, _)):
-            GoalsScreen(session: goals, onCompose: composeInChat)
+            MacGoalsPage(session: goals, onCompose: composeInChat)
         case (.schedules, .ready(_, _, _, _, _)):
             schedulesColumn
         case (.chat, .offline(let session)):
@@ -288,7 +289,7 @@ extension MacRootView {
     @ViewBuilder
     var schedulesColumn: some View {
         if let schedulesSession {
-            SchedulesScreen(
+            MacSchedulesPage(
                 session: schedulesSession,
                 onOpenConversation: { openSideChat($0) }
             )
@@ -332,7 +333,7 @@ extension MacRootView {
     @ViewBuilder
     var ideasColumn: some View {
         if let ideasSession {
-            MacIdeasScreen(session: ideasSession, onCompose: composeInChat)
+            MacIdeasScreen(session: ideasSession, onCompose: composeInChat, onStart: composeInNewChat)
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
