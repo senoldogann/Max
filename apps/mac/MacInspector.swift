@@ -147,6 +147,20 @@ struct MacInspector: View {
     /// browser lesson controls. A double click on the picture expands too. While this panel shows, the
     /// in-chat live card hides, so the picture never shows twice.
     private var livePanel: some View {
+        // Scrolls like the other segments (minimum-height overflow).
+        ScrollView { liveContent }
+        .accessibilityIdentifier("inspector-live")
+        // The inspector's live view controls the run the
+        // open chat is following, like the chat card does.
+        .task(id: chatSession.runningRunID) {
+            chatSession.syncLiveControl(to: live)
+        }
+        // Leaving Live view stops any stream the inspector opened; coming
+        // back starts nothing until the owner asks again.
+        .onDisappear { liveSelection.close() }
+    }
+
+    private var liveContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             LivePanelView(
                 browser: live, desktop: desktop, selection: $liveSelection,
@@ -175,19 +189,9 @@ struct MacInspector: View {
             if liveSelection.choice == .browser {
                 BrowserTeachView(client: client)
             }
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.bottom, MaxTheme.Spacing.screenMargin)
-        .accessibilityIdentifier("inspector-live")
-        // The inspector's live view controls the run the
-        // open chat is following, like the chat card does.
-        .task(id: chatSession.runningRunID) {
-            chatSession.syncLiveControl(to: live)
-        }
-        // Leaving Live view stops any stream the inspector opened; coming
-        // back starts nothing until the owner asks again.
-        .onDisappear { liveSelection.close() }
     }
 
     /// The open chat's browser, lent to the panel while its run browses:
