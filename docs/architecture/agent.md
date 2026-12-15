@@ -86,7 +86,8 @@
   (found in review 529 r2). A sub-agent cannot show cards,
   ask the owner or request a secret: `present_items`, `present_page`, `ask_owner` and `request_secret`
   refuse a call the stream names as a sub-agent's, so nothing reaches the owner without the main agent's
-  review. It cannot change memory either: `memory_edit`, `memory_append` and `memory_write` (the SOUL.md
+  review. Nor can a worker attach a generated image: only Max may call `generate_image` (task 638).
+  It cannot change memory either: `memory_edit`, `memory_append` and `memory_write` (the SOUL.md
   writer) are refused for every sub-agent, and its report is the only way a finding reaches Max (found in
   review 529 r2); so the rule on what memory may hold is in Max's prompt only. Nor can it set work for later
   runs: `schedule_create`, `goal_create`, `goal_update_progress` and `browser_action_save` are refused for
@@ -127,7 +128,7 @@
   628 `desktop_act`, whose deferral cost every desktop run a `ToolSearch` turn) carry
   `_meta: {"anthropic/alwaysLoad": true}` in `tools/list` and load upfront, and the others
   (the goal and schedule tools, `calendar_events`, `reminders_list`, `web_fetch`) stay deferred,
-  as do the three Messages tools added later (task 611). Handlers do not change,
+  as do the three Messages tools added later (task 611) and the three Mail tools of task 612. Handlers do not change,
   so a deferred tool is callable exactly as before once its schema is loaded, and the base prompt
   tells the model to load a name-only tool's definition before its first call and never guess
   parameters. A `ToolSearch` call is an internal lookup: the stream parser drops it, so it is not
@@ -175,6 +176,35 @@
   text, its title and its final address reach the model inside the same `web_content` fence the browser tools
   use, so one prompt rule covers both. Two limits stay: the wire bytes of a response are not capped (only the
   deadlines bound them), and the PDF worker's memory is not capped.
+- **Apple Mail (task 612):** `mail_search` (inbox, sent or drafts, by subject or sender, newest
+  first), `mail_read` (one message by the opaque ref a search returned; the ref's sender and subject,
+  shown on the read card, are signed with a per-process key, and a forged or older ref shows only
+  the Message-ID) and `mail_draft` (a new
+  mail, or a reply to a ref) run JavaScript for Automation through `osascript`, the script on
+  stdin and every input one JSON literal, so no word of a mail is in argv or spliced into code.
+  All three are Mac control in the policy, and until conversation taint (task 319) lands each
+  call asks in every mode, Full Auto included (a Block refuses; the card is the Mail app's). A
+  draft card's body is in `command` rows, so its push and Mac notification are open-only.
+  Reads come back in a nonce `mail` fence, which the base prompt names with the other fences. A
+  draft is saved into the owner's own Drafts and stops there: no tool, script or argument can
+  send, and the reply shows a `mail_draft` card the apps open in Mail (`message://<Message-ID>`)
+  to edit and send. The draft's Message-ID is kept only when exactly one new draft with its
+  subject appeared, and the hidden compose window is closed after the save. The draft's
+  Message-ID, chat and run are stored (`mail_drafts`, no address, subject or body); a sweep every
+  five minutes, only while a draft from the last 30 days exists and only while Mail is already
+  running, posts a reply that names a draft in In-Reply-To or References into the drafting chat
+  once, as an assistant message with a `mail_reply` card. The message text is fixed words; the
+  reply's sender and subject live only on the card. The sweep starts one hour before its
+  persisted mark (`mail_reply_mark`; the oldest pending draft when there is none), pages forward in
+  6-hour windows (lower bound inclusive, upper exclusive), splits a window that held more than one
+  batch and scans its older half first, and advances the mark only after a window's replies are
+  delivered. It reads in batched Apple Events and checks that Mail still runs before each. It is skipped while Mac control is Blocked
+  in any mode or the policy is unreadable, while the scheduler hold is on and while Stop
+  everything runs; a Stop everything or shutdown during a sweep stops it before the Mail call and
+  before each chat write. A Mail tool's history digest is a fixed line ("read one mail"), so no
+  mail text is kept in `tool_digest` or the history summary. Errors are fixed words chosen by
+  osascript's error number; no mail text reaches a log, a step or diagnostics. Gmail and Outlook
+  stay with task 247.
 - **Messages (task 611):** `messages_read` reads the newest iMessage chats (or one by its chat id) from
   `~/Library/Messages/chat.db`, opened read-only (`mode=ro`, so a code still in the write-ahead log is seen;
   `immutable=1` only when that open fails) with `query_only` on; a body kept only in `attributedBody` is decoded
@@ -245,7 +275,12 @@
   label that also carries a commit word ("Upload and send") still asks. A model judge
   would sit behind that same function, consulted only on unknown; it is not built because a
   provider call per click breaks the 200 ms p50 gated-call budget, and if it ever is, its failure
-  must keep the unknown verdict, never fall back to allowing. Regardless of mode: web page text
+  must keep the unknown verdict, never fall back to allowing. The agent's `schedule_create` and
+  `schedule_delete` ask on a card in every mode (task 326; see [Schedules](schedules.md)): a schedule
+  runs the agent unattended later, and until conversation taint (task 319) and the `run_commands`
+  category (task 320) land every chat counts as tainted. Create sits under System settings and delete
+  under Delete, so a Block on either refuses without a card; `schedule_list` never asks.
+  Regardless of mode: web page text
   and desktop views enter the prompt tagged as untrusted data, and Max never types into password fields or
   operates system security prompts (macOS blocks most of that anyway).
   Max fixes the run ID, approval mode and schedule ID when execution starts. Each local Claude process receives
@@ -280,6 +315,40 @@
   A row without its `title_kind` still fails to decode; a `title_kind` the
   apps do not know reads as unknown and shows the row's title as it arrived
   (see Versions).
+- **Progress watchdog:** every MCP tool result is judged by a pure
+  `observe(history, call, result)` over the run's earlier calls. The same call
+  failing three times in a row (or succeeding three times with the identical
+  result), two calls alternating A-B-A-B with the identical result on each
+  side every round, or five tool failures in a row append a nudge to the tool
+  result; the pattern continuing appends an ask (stop calling tools and ask
+  the owner in the reply), then a stop: later tool calls are refused without
+  running and the run ends with a `no_progress` error. Its message is the
+  reason, kept in the stored detail and the log; the apps word `no_progress`
+  from their own catalog, so the reason's tool names stay out of the chat
+  bubble, the Activity row and the push. A changed approach, a success, or a
+  changed result while polling clears the pattern, so scrolling and looking
+  at each new screen is progress. Results are compared as returned, so a
+  result that differs on every call is never identical twice. That holds for
+  every result fenced with a per-call nonce (browser and desktop views, also
+  after a navigate, a find or an act; `calendar_events` and `reminders_list`;
+  `goal_list`, `goal_create`, `schedule_list` and `schedule_create`; a
+  `memory_recall` that finds something) and for results that count (the file
+  name of a `browser_screenshot`, the revision of a `memory_append`). For
+  those calls the watchdog catches a call that keeps failing and a streak of
+  failures, while calls that succeed and change nothing end only at the run's
+  time limit. A pending result is waiting, not looping, and never counts
+  toward a repeat or a cycle: the tool marks it with the typed `pending`
+  flag on its `ToolResult`, never by its text. `shell_poll` of a background
+  job that still runs and `one_time_code` before the text with the code
+  arrives are pending; `browser_wait_text` needs no flag, as its view is
+  fenced with a per-call nonce. A finished poll or a found code is not
+  pending, so the same answer five times in a row still stops the run. A
+  chat stopped as `no_progress` pushes a fixed body the phone words from its
+  catalog ("Stopped: Max kept repeating the same step without getting
+  further."), never the reason. Separately, a silence watch
+  fails a run after 600 seconds with no provider output and no tool working
+  (`timed_out`, with a `timed_out_silent` error detail so the apps word it
+  apart from a wall-clock timeout); approval waits never count toward it.
 - **Vault:** the signed Keychain helper's path comes from `MAX_VAULT_HELPER_PATH`, set by MaxAgent and read
   at call time; when it is missing or empty the vault is unavailable, with no fallback and no cached
   values. The engine speaks one JSON object per invocation over stdin/stdout (see

@@ -597,4 +597,59 @@ MIGRATIONS: tuple[str, ...] = (
     );
     CREATE INDEX run_artifacts_run_id ON run_artifacts(run_id);
     """,
+    # Task 326: who created a schedule. The agent's own
+    # schedule_create marks its rows 'agent' and names the chat it was
+    # created from (deleting that chat nulls the pointer); every other
+    # row, older ones included, reads as the owner's. The index serves
+    # the cap on the agent's active schedules. Additive only. Placed after main's
+    # migrations at the merge.
+    """
+    ALTER TABLE schedules ADD COLUMN created_by TEXT NOT NULL DEFAULT 'owner'
+        CHECK (created_by IN ('owner', 'agent'));
+    ALTER TABLE schedules ADD COLUMN source_conversation_id TEXT
+        REFERENCES conversations(id) ON DELETE SET NULL;
+    CREATE INDEX schedules_created_by ON schedules(created_by);
+    """,
+    # Task 641: replying to a message or to one result card. The target is
+    # the message id, the item entry's id (the tool call that drew it) and,
+    # on a question, the chosen option or, on a card list, the card's
+    # 1-based place in that entry. No foreign key: a deleted target leaves
+    # the reply's columns and the API answers ``deleted: true``. Nullable,
+    # so every existing row reads as no reply. Placed after task 452's
+    # entry at the merge with main. ``origin`` is ``idea`` on the prompt of
+    # an accepted idea's chat, so a quote never calls it the owner's words;
+    # every other row keeps NULL. Additive only.
+    """
+    ALTER TABLE messages ADD COLUMN reply_to_message_id TEXT;
+    ALTER TABLE messages ADD COLUMN reply_to_item_id TEXT;
+    ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
+    ALTER TABLE messages ADD COLUMN origin TEXT CHECK (origin IS NULL OR origin = 'idea');
+    """,
+    # Task 612: Apple Mail drafts Max saved, so a reply to one comes back
+    # to the chat that drafted it. Placed after main's entries at the merge.
+    # A row holds the draft's Message-ID and where it was made, never an
+    # address, a subject or a body. A routed reply keeps its own Message-ID
+    # so it is posted once. The sweep's high-water mark is a singleton row
+    # (task 632), so a restart does not re-scan every draft back to the
+    # oldest one. Additive only.
+    """
+    CREATE TABLE mail_drafts (
+        id TEXT PRIMARY KEY NOT NULL,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        message_id TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX mail_drafts_created ON mail_drafts(created_at);
+    CREATE TABLE mail_draft_replies (
+        reply_message_id TEXT PRIMARY KEY NOT NULL,
+        draft_id TEXT NOT NULL REFERENCES mail_drafts(id),
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX mail_draft_replies_draft ON mail_draft_replies(draft_id);
+    CREATE TABLE mail_reply_mark (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        last_sweep_at TEXT NOT NULL
+    );
+    """,
 )

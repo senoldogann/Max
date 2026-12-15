@@ -35,7 +35,6 @@ import pytest
 from maxd.json_types import JsonObject, JsonValue
 from support import api_compat_baseline as _b
 from support import api_compat_guarded as _g
-from support import api_compat_rebaseline as _rb
 from support.api_compat import api_version_of, classify, classify_live
 from support.api_compat_gate import failures as _failures
 
@@ -96,11 +95,10 @@ def test_head_against_the_stable_baseline() -> None:
     head = _head_schema("engine/openapi.json")
     open_fields = _b.open_fields(tag)
     guards = _b.guards(tag, baseline, head)
-    # HEAD's own lists: the new app's optional fields and the measured
-    # re-baselined ones (task 530, support.api_compat_sent).
-    lists = (_b.new_app_optional_fields(), _rb.read().fields)
+    # HEAD's own list: the new app's optional fields (task 530,
+    # support.api_compat_sent).
     failures = _failures(
-        classify(baseline, head, open_fields, *lists, guards=guards),
+        classify(baseline, head, open_fields, _b.new_app_optional_fields(), guards=guards),
         baseline_api,
         api_version_of(head),
     )
@@ -465,3 +463,17 @@ def test_a_baseline_file_nested_too_deep_fails_as_not_json(
     with pytest.raises(AssertionError, match="is not JSON") as raised:
         _ = _b.baseline(tag)
     assert isinstance(raised.value.__cause__, RecursionError)
+
+
+def test_reply_to_addition_remains_breaking_without_advertised_capability() -> None:
+    """Task 641: the message bodies refuse unknown fields, so an app may send
+    ``reply_to`` only when the version answer advertises it."""
+    planted, baseline_api, _ = _planted()
+    parsed: JsonValue = json.loads((_b.REPO / "engine" / "openapi.json").read_text())
+    head = _obj(parsed)
+    _ = _properties(_component(head, "VersionOut")).pop("reply_to")
+    failures = _gate_failures(planted, baseline_api, head, frozenset())
+    for method in ("POST", "PUT"):
+        assert any(
+            method + " /v1/conversations" in issue and "reply_to" in issue for issue in failures
+        )

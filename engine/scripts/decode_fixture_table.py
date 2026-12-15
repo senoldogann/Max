@@ -200,6 +200,7 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/runs/{run_id}/artifacts/{artifact_id}"): (
         "no MaxKit call site downloads a run artifact yet"
     ),
+    ("GET", "/v1/library"): "the Library tab lands in a later task; no MaxKit call site lists it",
     ("POST", "/hooks/{schedule_id}"): "signed hooks are called by outside callers, not MaxKit",
     ("POST", "/v1/schedules/{schedule_id}/hook-secret"): (
         "no MaxKit call site rotates a hook secret yet"
@@ -243,6 +244,7 @@ _DETAIL_KINDS = (
     "timed_out_scheduled",
     "timed_out_tidy",
     "timed_out_text_job",
+    "timed_out_silent",
 )
 _ERROR_CODES = (
     "auth",
@@ -255,6 +257,7 @@ _ERROR_CODES = (
     "interrupted",
     "timed_out",
     "too_late",
+    "no_progress",
 )
 _PROVIDERS = ("claude-subscription", "claude-api", "opencode-go")
 _RUN_STATES = ("queued", "running", "done", "error")
@@ -373,6 +376,8 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("messages", "[].text_kind", _TEXT_KINDS),
     _slot("messages", "[].failure.code", _ERROR_CODES),
     _slot("messages", "[].failure.error_detail.kind", _DETAIL_KINDS),
+    _slot("messages", "[].reply_to.author", ("owner", "max", "schedule", "idea")),
+    _slot("messages", "[].reply_to.item.type", ("card", "question", "page")),
     _slot("devices", "[].kind", ("local", "paired")),
     _slot("feed", "[].status", ("done", "failed", "interrupted")),
     _slot("feed", "[].title_kind", ("prompt", "scheduled")),
@@ -423,6 +428,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("schedules", "[].provider", _PROVIDERS),
     _slot("schedules", "[].blocked.provider", _PROVIDERS),
     _slot("schedules", "[].effort", _EFFORTS),
+    _slot("schedules", "[].created_by", ("owner", "agent")),
     _slot("secret-requests", "[].kind", ("password", "api_key", "code")),
     _slot("secret-requests", "[].status", ("pending", "saved", "cancelled", "expired")),
     _slot("secret-requests", "[].decided_credential_kind", ("bearer", "device_proof")),
@@ -467,6 +473,7 @@ RUN_ERROR_PAIRS: tuple[tuple[str, str], ...] = (
     ("timed_out", "timed_out_scheduled"),
     ("timed_out", "timed_out_tidy"),
     ("timed_out", "timed_out_text_job"),
+    ("timed_out", "timed_out_silent"),
     ("unavailable", "schedule_provider_mismatch"),
     ("unavailable", "desktop_locked"),
     ("unavailable", "display_asleep"),

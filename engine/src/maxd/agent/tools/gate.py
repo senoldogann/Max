@@ -13,6 +13,17 @@ from maxd.step_refused import StepRefusal
 
 
 @dataclass(frozen=True, slots=True)
+class ScheduleFacts:
+    """What a schedule card shows (task 326): the whole prompt, when it
+    runs, as the stored cron or one-off time with its zone, and how its
+    risky actions run."""
+
+    when: str
+    approval_mode: str
+    prompt: str = field(default="", repr=False)
+
+
+@dataclass(frozen=True, slots=True)
 class ToolTarget:
     url: str
     action: str
@@ -39,6 +50,8 @@ class ToolTarget:
     #: accessible name, for the card's Control row. Its presence is what
     #: makes the card read "drop" instead of "upload".
     drop_target: str | None = None
+    #: The schedule a schedule_create or schedule_delete card is about.
+    schedule: ScheduleFacts | None = None
     #: Second desktop control on the same approved operation: (role, label).
     desktop_destination: tuple[str, str] | None = None
     #: The saved login a fill_secret fills (task 359): the entry label,
@@ -55,6 +68,21 @@ class ToolTarget:
     #: each file came from, distinct, in file order. ``None``
     #: is a download whose origin Max does not know (task 398).
     downloaded_from: tuple[str | None, ...] = ()
+    #: Apple Mail approval-card fields (task 612, review-522-r2): the
+    #: validated arguments, shown whole on the card so the owner approves
+    #: exactly what is sent or read, with invisible and bidi characters
+    #: visible. Never typed text: the owner approves these words.
+    mail_to: tuple[str, ...] = ()
+    mail_cc: tuple[str, ...] = ()
+    mail_subject: str | None = None
+    mail_sender: str | None = None
+    mail_body: str | None = None
+    mail_reply_to: str | None = None
+    mail_reply_all: bool = False
+    mail_query: str | None = None
+    mail_mailbox: str | None = None
+    mail_days: int | None = None
+    mail_message_id: str | None = None
 
     @classmethod
     def fill_secret(
