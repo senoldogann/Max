@@ -23,6 +23,7 @@ from typing import cast
 from playwright.async_api import Dialog, Page, Response
 from playwright.async_api import Error as PlaywrightError
 
+from maxd.browser.cdp import cdp_on
 from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.served import ServedAddresses
 from maxd.browser.driver.types import BrowserDriverError
@@ -142,9 +143,9 @@ class PageEvents:
         def within(event: JsonObject) -> None:
             self._within(page, event)
 
-        cdp.on("Page.windowOpen", opening)
-        cdp.on("Page.frameNavigated", new_document)
-        cdp.on("Page.navigatedWithinDocument", within)
+        cdp_on(cdp, "Page.windowOpen", opening)
+        cdp_on(cdp, "Page.frameNavigated", new_document)
+        cdp_on(cdp, "Page.navigatedWithinDocument", within)
 
     def track_opens_later(self, run_id: str, page: Page) -> None:
         """``track_opens`` from a synchronous event handler."""
