@@ -196,9 +196,9 @@ def test_a_made_password_holds_every_class_and_reads_clean() -> None:
 def test_a_made_login_always_asks() -> None:
     target = ToolTarget(URL, "create_login")
     assert always_asks("browser_create_login", target)
-    assert tool_category("browser_create_login") == "web_browsing"
-    assert tool_category("safari_act") == "web_browsing"
-    assert tool_category("safari_read") == "web_browsing"
+    assert tool_category("browser_create_login", False) == "web_browsing"
+    assert tool_category("safari_act", False) == "web_browsing"
+    assert tool_category("safari_read", False) == "web_browsing"
 
 
 @_async
