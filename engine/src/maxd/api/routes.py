@@ -76,6 +76,7 @@ from maxd.store.skills import SkillStore
 #: ``library``: ``GET /v1/library`` lists the files the owner sent and
 #: Max wrote; the apps' Library tab asks only when this name is listed
 #: (task 572).
+#: ``feed_generate``: feed prompt card and Generate button (task 659).
 VERSION_FEATURES: tuple[str, ...] = (
     "message_edit",
     "attachments",
@@ -92,6 +93,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "activity_run_steps",
     "run_artifacts",
     "library",
+    "feed_generate",
 )
 
 
@@ -204,7 +206,12 @@ def _live(w: RouteWiring) -> None:
     for surface in (w.app, w.tailnet):
         parts = w.parts
         register_live_route(
-            surface, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control
+            surface,
+            parts.sessions,
+            parts.live_hub,
+            parts.desktop,
+            parts.owner_control,
+            parts.launcher.is_active,
         )
 
 
@@ -294,7 +301,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     _schedules,
     _hooks,
     _activity,
-    lambda w: register_feed(w.protected, w.settings.database_path),
+    lambda w: register_feed(w.protected, w.parts.launcher),
     lambda w: register_library(w.protected, w.settings.database_path),
     lambda w: register_ideas(
         w.protected, w.parts.ideas, w.parts.schedules, w.parts.schedules_changed

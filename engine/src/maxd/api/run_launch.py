@@ -20,6 +20,7 @@ from maxd.api.run_crash import CrashEnding, FinalWriteFailed, crashed_run_event,
 from maxd.api.run_execute import FinalizeRun, RunPlan, StartFailure, execute_run
 from maxd.api.run_execute import RunToolAccess as RunToolAccess
 from maxd.api.run_execute import finish_existing_run as finish_existing_run
+from maxd.api.run_feed import FeedRuns
 from maxd.api.run_launch_entries import LauncherEntries
 from maxd.api.run_limits import RUN_LIMITS as RUN_LIMITS
 from maxd.api.run_limits import RunKind, RunLimits
@@ -112,6 +113,7 @@ class RunLauncher(LauncherEntries):
         self._memory_background = MemoryBackgroundRuns(
             settings.database_path, self._spawn_task, self.stopping
         )
+        self._feed = FeedRuns(settings, self._plans, self._start, lambda: self.stops.stopping)
         #: Up while the owner's erase runs: nothing starts (recheck-386-r2).
         self.erase_gate = erase_gate if erase_gate is not None else EraseGate()
         self.erase_gate.on_lowered(self._resume_after_erase)
@@ -184,6 +186,10 @@ class RunLauncher(LauncherEntries):
                 lambda: finish_chat_message,
             ),
         )
+
+    def is_active(self, run_id: str) -> bool:
+        """Whether ``run_id`` has a run task still executing."""
+        return run_id in self._run_tasks
 
     @property
     def tasks(self) -> ValuesView[asyncio.Task[None]]:

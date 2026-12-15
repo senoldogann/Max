@@ -31,6 +31,9 @@ class MessageRun:
     #: Persisted as ``runs.kind``; private passes name themselves,
     #: scheduled entry points pass ``scheduled``.
     kind: RunKind = "chat"
+    #: Feed Generate (task 659): fresh engine conversation, run marked
+    #: ``feed``, no schedule behind it.
+    feed: bool = False
 
 
 def enqueue(path: Path, message: MessageRun) -> Run | None:
@@ -42,8 +45,9 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
     slot is consumed when the row is stored, so the slot starts at
     most once. A hook run starts ``running`` in a fresh chat of its
     own, never the home chat: its payload is untrusted, and one call
-    must not taint the chat every later slot appends to. An ordinary
-    run (an engine job) starts ``running`` in its chat as before.
+    must not taint the chat every later slot appends to. A feed
+    generate starts ``running`` in a fresh engine chat of its own. An
+    ordinary run (an engine job) starts ``running`` in its chat as before.
     Return None if the target chat vanished or
     another writer changed/claimed the schedule after the scheduler
     read it; then nothing is stored and the slot is not consumed.
@@ -59,6 +63,9 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
             mode = message.approval_mode
         elif hook is not None:
             conversation_id = _open_hook_conversation(db, hook, message.approval_mode, stamp)
+            mode = message.approval_mode
+        elif message.feed:
+            conversation_id = _insert_conversation(db, stamp, message.approval_mode, engine=True)
             mode = message.approval_mode
         else:
             conversation_id = message.conversation_id
@@ -87,11 +94,16 @@ def _claim_schedule(db: sqlite3.Connection, due: DueSlot, stamp: str) -> str | N
     return resolve_home(db, current, stamp)
 
 
-def _insert_conversation(db: sqlite3.Connection, stamp: str, mode: ApprovalMode) -> str:
+def _insert_conversation(
+    db: sqlite3.Connection, stamp: str, mode: ApprovalMode, *, engine: bool = False
+) -> str:
     conversation_id = uuid4().hex
+    # A feed chat is an engine chat: out of the chat list, one per
+    # generate, still readable by id to discuss the post.
     db.execute(
-        "INSERT INTO conversations (id, title, created_at, approval_mode) VALUES (?, ?, ?, ?)",
-        (conversation_id, None, stamp, mode),
+        "INSERT INTO conversations (id, title, created_at, approval_mode, kind)"
+        " VALUES (?, ?, ?, ?, ?)",
+        (conversation_id, None, stamp, mode, "engine" if engine else "chat"),
     )
     return conversation_id
 
@@ -179,7 +191,7 @@ def _insert_message_and_run(
     )
     db.execute(
         "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider,"
-        " schedule_id, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        " schedule_id, kind, feed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             run.id,
             run.conversation_id,
@@ -189,12 +201,13 @@ def _insert_message_and_run(
             run.provider,
             run.schedule_id,
             run.kind,
+            int(message.feed),
         ),
     )
     folded, turkish = search_keys(message.text)
-    # A scheduled turn links to its run and carries its kind, so the
-    # chat queue can claim it and history can tell it from an owner
-    # turn. An engine job's prompt stays unlinked, as before.
+    # A scheduled turn links to its run and carries its kind; a feed turn
+    # links too (the feed titles the post from it) but is the owner's own
+    # words, so no kind. An engine job's prompt stays unlinked.
     db.execute(
         "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id, kind,"
         " search_text, search_text_tr) VALUES (?, ?, 'user', ?, ?, ?, ?, ?, ?)",
@@ -203,7 +216,7 @@ def _insert_message_and_run(
             conversation_id,
             message.text,
             stamp,
-            run.id if schedule_id is not None else None,
+            run.id if schedule_id is not None or message.feed else None,
             "scheduled_event" if schedule_id is not None else None,
             folded,
             turkish,

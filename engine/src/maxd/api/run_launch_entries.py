@@ -9,6 +9,7 @@ import asyncio
 
 from maxd.api.run_chat_queue import ChatQueue
 from maxd.api.run_execute import RunToolAccess
+from maxd.api.run_feed import FeedOutcome, FeedRuns
 from maxd.api.run_private import PrivateRuns
 from maxd.api.run_reflection import MemoryBackgroundRuns, ReflectionWork
 from maxd.api.run_scheduled import ScheduledRuns
@@ -27,6 +28,7 @@ class LauncherEntries:
     _private: PrivateRuns
     _memory_background: MemoryBackgroundRuns
     _schedules: ScheduledRuns
+    _feed: FeedRuns
     erase_gate: EraseGate
 
     def refuse_when_closing(self) -> None:
@@ -81,6 +83,11 @@ class LauncherEntries:
         """Fire one due slot (see ``ScheduledRuns.offer``); none fires during an erase."""
         if not self.erase_gate.up:
             self._schedules.offer(due)
+
+    def generate_feed(self) -> tuple[FeedOutcome, str | None]:
+        """Start a feed Generate run (see ``FeedRuns.generate``); refused while closing."""
+        self.refuse_when_closing()
+        return self._feed.generate()
 
     def hook(self, schedule_id: str, payload: str) -> HookCall:
         """Queue an admitted hook call (see ``ScheduledRuns.hook``); refused while closing."""

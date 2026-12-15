@@ -865,6 +865,22 @@
         }
       }
     },
+    "Couldn’t load approvals" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load approvals"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylar yüklenemedi"
+          }
+        }
+      }
+    },
     "Delete a schedule" : {
       "localizations" : {
         "en" : {
@@ -1009,6 +1025,22 @@
         }
       }
     },
+    "Loading approvals" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading approvals"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylar yükleniyor"
+          }
+        }
+      }
+    },
     "Max never allows this" : {
       "localizations" : {
         "en" : {
@@ -1021,6 +1053,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max buna hiç izin vermiyor"
+          }
+        }
+      }
+    },
+    "No approvals yet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No approvals yet."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz onay yok."
           }
         }
       }

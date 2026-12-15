@@ -33,7 +33,8 @@ chat queue order by relative rowid), both runs indexes and the
 retired-skill-body trigger the drop would otherwise take with
 it. runs.kind is the persisted discriminator (never a NULL
 conversation_id): existing rows backfill from what the store
-knows -- a schedule_id means scheduled, the engine
+knows -- a schedule_id or a feed Generate run (runs.feed, kept
+across the rebuild) means scheduled, the engine
 conversation's title_kind names tidy and ideas (text_job)
 runs, any other engine conversation is a private text job,
 and everything else is chat. The memory review pass shares
@@ -91,6 +92,7 @@ CREATE TABLE runs_new (
     activity_title TEXT,
     activity_outcome TEXT,
     activity_narrative TEXT,
+    feed INTEGER NOT NULL DEFAULT 0 CHECK (feed IN (0, 1)),
     kind TEXT NOT NULL DEFAULT 'chat' CHECK (kind IN (
         'chat', 'scheduled', 'tidy', 'text_job',
         'memory_reflection', 'memory_review'
@@ -99,14 +101,14 @@ CREATE TABLE runs_new (
 INSERT INTO runs_new (
     rowid, id, conversation_id, status, created_at, finished_at, approval_mode,
     provider, schedule_id, chat_started, prompt_version, steered_into,
-    activity_title, activity_outcome, activity_narrative, kind
+    activity_title, activity_outcome, activity_narrative, feed, kind
 )
 SELECT runs.rowid, runs.id, runs.conversation_id, runs.status, runs.created_at,
     runs.finished_at, runs.approval_mode, runs.provider, runs.schedule_id,
     runs.chat_started, runs.prompt_version, runs.steered_into,
-    runs.activity_title, runs.activity_outcome, runs.activity_narrative,
+    runs.activity_title, runs.activity_outcome, runs.activity_narrative, runs.feed,
     CASE
-        WHEN runs.schedule_id IS NOT NULL THEN 'scheduled'
+        WHEN runs.schedule_id IS NOT NULL OR runs.feed = 1 THEN 'scheduled'
         WHEN c.title_kind = 'memory_tidy' THEN 'tidy'
         WHEN c.title_kind = 'ideas' THEN 'text_job'
         WHEN c.kind = 'engine' THEN 'text_job'

@@ -1,4 +1,4 @@
--- user_version 43
+-- user_version 44
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -279,6 +279,13 @@ CREATE TABLE devices (
         CHECK (kind IN ('local', 'paired')), pending_until REAL, tailscale_login TEXT, push_token TEXT, push_environment TEXT, name_set_by_owner INTEGER NOT NULL DEFAULT 0
         CHECK (name_set_by_owner IN (0, 1)), proof_public_key TEXT);
 
+-- table feed_state on feed_state
+CREATE TABLE feed_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    prompt TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 -- table goals on goals
 CREATE TABLE goals (
         id TEXT PRIMARY KEY NOT NULL,
@@ -488,6 +495,7 @@ CREATE TABLE "runs" (
     activity_title TEXT,
     activity_outcome TEXT,
     activity_narrative TEXT,
+    feed INTEGER NOT NULL DEFAULT 0 CHECK (feed IN (0, 1)),
     kind TEXT NOT NULL DEFAULT 'chat' CHECK (kind IN (
         'chat', 'scheduled', 'tidy', 'text_job',
         'memory_reflection', 'memory_review'

@@ -64,6 +64,7 @@ _BASE_PARTS: tuple[str, ...] = (
     work.PRESENT_RESULTS_RULE,
     work.SOURCES_HEADING_RULE,
     work.ASK_OWNER_RULE,
+    work.REQUEST_OWNER_HELP_RULE,
     work.REQUEST_SECRET_RULE,
     rules.REFUSAL_IS_FINAL_RULE,
     work.END_WITH_RESULT_RULE,
