@@ -54,6 +54,7 @@ EXPECTED_TOOLS = {
     "browser_action_save",
     "browser_action_run",
     "desktop_look",
+    "desktop_search",
     "desktop_act",
     "goal_list",
     "goal_create",

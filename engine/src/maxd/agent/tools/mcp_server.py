@@ -33,12 +33,13 @@ MEMORY_MCP_PATH = "/mcp/memory-tidy"
 _RUN_STATE = "max_run_context"
 #: Tools whose full definition loads into the prompt at run start (task 343):
 #: the browser and memory tools, asking and presenting to the owner, and
-#: looking at and acting on the Mac (``desktop_act`` since task 628: deferring it
-#: cost every desktop run a ToolSearch turn), and ``web_search`` (task 351), which
-#: replaced the CLI's own search that was always loaded. Every other served tool
-#: stays deferred behind the CLI's ``ToolSearch`` lookup, which returns its full
-#: schema before the first call; the handlers are unchanged, so a deferred tool
-#: is callable exactly as before.
+#: looking at, searching and acting on the Mac (task 354: a search behind
+#: ToolSearch would cost the extra model turn it exists to save; ``desktop_act``
+#: since task 628: deferring it cost every desktop run a ToolSearch turn), and
+#: ``web_search`` (task 351), which replaced the CLI's own search that was always
+#: loaded. Every other served tool stays deferred behind the CLI's ``ToolSearch``
+#: lookup, which returns its full schema before the first call; the handlers are
+#: unchanged, so a deferred tool is callable exactly as before.
 CORE_TOOLS = frozenset(
     {
         "ask_owner",
@@ -50,6 +51,7 @@ CORE_TOOLS = frozenset(
         "browser_upload",
         "browser_screenshot",
         "desktop_look",
+        "desktop_search",
         "desktop_act",
         "memory_write",
         "memory_append",

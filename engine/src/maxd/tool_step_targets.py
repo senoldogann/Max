@@ -84,6 +84,7 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # names the video's site, never the video.
     "watch_video": "web_fetch",
     "desktop_look": "app_read",
+    "desktop_search": "app_read",
     "desktop_act": "app_act",
     "calendar_events": "calendar_read",
     # Reminders have no read kind of their own; the list reads the same
@@ -112,6 +113,34 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # A drawn picture is part of the answer, like a card: no step.
     "generate_image": None,
 }
+
+
+def stream_step(
+    call_id: str, tool: str, agent: int, depth: int, started_at: str
+) -> ToolStepEvent | None:
+    """The step for a sub-agent's call, built from the stream (task 539).
+
+    A sub-agent's call reaches the MCP server without naming its
+    agent, so the stream is the only place the grouping is known; the
+    arguments were dropped by the parser, so no target is named and
+    the outcome is ``unknown``. A tool the table does not know, or
+    one that records no step, gives ``None``.
+    """
+    kind = TOOL_STEP_TOOLS.get(tool)
+    if kind is None:
+        return None
+    return ToolStepEvent(
+        call_id=call_id,
+        kind=kind,
+        tool=tool,
+        target=None,
+        outcome="unknown",
+        reason=None,
+        started_at=started_at,
+        duration_ms=None,
+        agent=agent,
+        depth=depth,
+    )
 
 
 def step_kind(tool: str, arguments: Mapping[str, object]) -> ToolStepKind | None:
@@ -223,7 +252,7 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
             return KIWI_HOST
         case "browser_tabs" if arguments.get("action") == "open":
             return host_target(arguments.get("url"))
-        case "desktop_look":
+        case "desktop_look" | "desktop_search":
             return app_target(arguments.get("app"))
         case "browser_upload":
             files = arguments.get("files")
@@ -313,7 +342,7 @@ def _ask_target(tool: str, target: ToolTarget) -> str | None:
             return host_target(target.url)
         case "browser_history" | "browser_tabs" if target.action == "navigate":
             return host_target(target.url)
-        case "desktop_look":
+        case "desktop_look" | "desktop_search":
             return app_target(target.app_bundle_id)
         case "memory_write":
             return {"soul": "SOUL.md", "memory": "MEMORY.md"}.get(target.name or "")
