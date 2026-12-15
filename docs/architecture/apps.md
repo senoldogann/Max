@@ -138,6 +138,10 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   away. The menu is offered only while the chat is idle, the engine advertises
   `message_edit` in its version features, the message reached the engine, and the chat is not read-only; the app never replays a
   revision by itself, so an ambiguous failure is left to the next load.
+- **iPhone foreground watch:** the scene's phase observer owns the current active flag.
+  Cold start and a replacement chat after reconnect bind to that same flag before their
+  watch starts. A reconnect that was waiting when the phase changed does not reuse an old
+  root view's phase.
 - **Noticing a lost engine:** while a chat is open (on the phone, while the app is in the foreground), the chat
   session polls the device-authenticated `GET /v1/version` every two seconds; two failed polls in a row, or a failed
   send, mean the engine is gone within five seconds, even while a reply streams. The public `/v1/health` route is
