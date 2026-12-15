@@ -25,13 +25,13 @@ final class NotificationLocalizationTests: XCTestCase {
     private static let macCatalog = "../mac/Localizable.xcstrings"
 
     private static let sources: [Source] = [
-        Source(path: "../ios/Push/PushRegistrar.swift", catalog: Self.iosCatalog, tables: Self.iosPushTable),
-        Source(path: "../ios/Push/PushRegistrar+Responses.swift", catalog: Self.iosCatalog, tables: Self.iosPushTable),
-        Source(path: "../mac/ApprovalNotifier.swift", catalog: Self.macCatalog),
-        Source(path: "../mac/ApprovalNotifier+Responses.swift", catalog: Self.macCatalog),
-        Source(path: "../mac/RunNotifier.swift", catalog: Self.macCatalog),
-        Source(path: "Sources/MaxKit/Push/NotificationReplies.swift", catalog: Self.kitCatalog),
-        Source(path: "Sources/MaxKit/Push/NotificationReplyNotice.swift", catalog: Self.kitCatalog),
+        Source(path: "../ios/Push/PushRegistrar.swift", catalog: NotificationLocalizationTests.iosCatalog, tables: NotificationLocalizationTests.iosPushTable),
+        Source(path: "../ios/Push/PushRegistrar+Responses.swift", catalog: NotificationLocalizationTests.iosCatalog, tables: NotificationLocalizationTests.iosPushTable),
+        Source(path: "../mac/ApprovalNotifier.swift", catalog: NotificationLocalizationTests.macCatalog),
+        Source(path: "../mac/ApprovalNotifier+Responses.swift", catalog: NotificationLocalizationTests.macCatalog),
+        Source(path: "../mac/RunNotifier.swift", catalog: NotificationLocalizationTests.macCatalog),
+        Source(path: "Sources/MaxKit/Push/NotificationReplies.swift", catalog: NotificationLocalizationTests.kitCatalog),
+        Source(path: "Sources/MaxKit/Push/NotificationReplyNotice.swift", catalog: NotificationLocalizationTests.kitCatalog),
     ]
 
     func testEveryKeyTheNotificationCodeUsesIsInTheCatalogItReads() throws {
