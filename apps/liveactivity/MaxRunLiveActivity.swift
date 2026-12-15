@@ -16,7 +16,9 @@ struct MaxRunLiveActivity: Widget {
                 .widgetURL(Self.tapURL(context.attributes))
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { PhaseIcon(state: context.state) }
+                DynamicIslandExpandedRegion(.leading) {
+                    PhaseIcon(state: context.state).accessibilityHidden(true)
+                }
                 DynamicIslandExpandedRegion(.bottom) {
                     Text(context.state.phaseWord).font(.headline)
                         .foregroundStyle(context.state.accent)
@@ -24,13 +26,15 @@ struct MaxRunLiveActivity: Widget {
                 }
             } compactLeading: {
                 PhaseIcon(state: context.state)
+                    .accessibilityLabel(context.state.accessibilityText)
             } compactTrailing: {
                 Text("\(context.state.stepCount)").font(.caption).foregroundStyle(context.state.accent)
+                    .accessibilityHidden(true)
             } minimal: {
                 PhaseIcon(state: context.state)
+                    .accessibilityLabel(context.state.accessibilityText)
             }
             .widgetURL(Self.tapURL(context.attributes))
-            .accessibilityLabel(context.state.accessibilityText)
         }
     }
 
@@ -54,7 +58,7 @@ private struct LockScreenView: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            PhaseIcon(state: state).font(.title2)
+            PhaseIcon(state: state).font(.title2).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: "Max").font(.headline)
                 Text(state.phaseWord).font(.subheadline)
@@ -69,7 +73,8 @@ private struct LockScreenView: View {
     }
 }
 
-/// The phase glyph; pulses while working unless Reduce Motion is on.
+/// The phase glyph; pulses while working unless Reduce Motion is on. The
+/// caller hides it or labels it, depending on the presentation.
 private struct PhaseIcon: View {
     let state: MaxRunActivityAttributes.ContentState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -78,7 +83,6 @@ private struct PhaseIcon: View {
         Image(systemName: state.iconName)
             .foregroundStyle(state.accent)
             .symbolEffect(.pulse, isActive: !reduceMotion && state.phase == .working)
-            .accessibilityHidden(true)
     }
 }
 
