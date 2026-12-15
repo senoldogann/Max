@@ -95,7 +95,7 @@ def scheduled_claim(
             f"Scheduled run requires {run.provider}; Max is configured for {configured_provider}.",
             False,
         )
-    messages = ConversationStore(database_path).list_messages(run.conversation_id)
+    messages = ConversationStore(database_path).list_messages(run.require_conversation_id())
     turns = bounded_scheduled_history(
         [
             HistoryTurn(

@@ -115,23 +115,23 @@ final class ApprovalPresentationTests: ApprovalTestCase {
     func testCategoryLabels() {
         XCTAssertEqual(
             ApprovalCategory.webBrowsing.label,
-            String(localized: "Web browsing", bundle: .module)
+            String(localized: "Web browsing", table: "PermissionPolicy", bundle: .module)
         )
         XCTAssertEqual(
             ApprovalCategory.desktopControl.label,
-            String(localized: "Mac control", bundle: .module)
+            String(localized: "Mac control", table: "PermissionPolicy", bundle: .module)
         )
-        XCTAssertEqual(ApprovalCategory.memory.label, String(localized: "Memory", bundle: .module))
-        XCTAssertEqual(ApprovalCategory.payment.label, String(localized: "Payment", bundle: .module))
-        XCTAssertEqual(ApprovalCategory.send.label, String(localized: "Send", bundle: .module))
-        XCTAssertEqual(ApprovalCategory.delete.label, String(localized: "Delete", bundle: .module))
+        XCTAssertEqual(ApprovalCategory.memory.label, String(localized: "Memory", table: "Shared", bundle: .module))
+        XCTAssertEqual(ApprovalCategory.payment.label, String(localized: "Payment", table: "API", bundle: .module))
+        XCTAssertEqual(ApprovalCategory.send.label, String(localized: "Send", table: "Shared", bundle: .module))
+        XCTAssertEqual(ApprovalCategory.delete.label, String(localized: "Delete", table: "Shared", bundle: .module))
         XCTAssertEqual(
             ApprovalCategory.systemSettings.label,
-            String(localized: "System settings", bundle: .module)
+            String(localized: "System settings", table: "PermissionPolicy", bundle: .module)
         )
         XCTAssertEqual(
             ApprovalCategory.unknown(raw: "teleport").label,
-            String(localized: "Unknown", bundle: .module)
+            String(localized: "Unknown", table: "Shared", bundle: .module)
         )
     }
 
@@ -139,33 +139,33 @@ final class ApprovalPresentationTests: ApprovalTestCase {
     /// en_US: the labels above compare against the catalog in the
     /// machine's locale, so this test pins the keys' English values.
     func testCategoryLabelsAreEnglishInEnglishLocale() {
-        XCTAssertEqual(englishString("Web browsing"), "Web browsing")
-        XCTAssertEqual(englishString("Mac control"), "Mac control")
-        XCTAssertEqual(englishString("Memory"), "Memory")
-        XCTAssertEqual(englishString("Payment"), "Payment")
-        XCTAssertEqual(englishString("Send"), "Send")
-        XCTAssertEqual(englishString("Delete"), "Delete")
-        XCTAssertEqual(englishString("System settings"), "System settings")
-        XCTAssertEqual(englishString("Unknown"), "Unknown")
+        XCTAssertEqual(englishString("Web browsing", table: "PermissionPolicy"), "Web browsing")
+        XCTAssertEqual(englishString("Mac control", table: "PermissionPolicy"), "Mac control")
+        XCTAssertEqual(englishString("Memory", table: "Shared"), "Memory")
+        XCTAssertEqual(englishString("Payment", table: "API"), "Payment")
+        XCTAssertEqual(englishString("Send", table: "Shared"), "Send")
+        XCTAssertEqual(englishString("Delete", table: "Shared"), "Delete")
+        XCTAssertEqual(englishString("System settings", table: "PermissionPolicy"), "System settings")
+        XCTAssertEqual(englishString("Unknown", table: "Shared"), "Unknown")
     }
 
     /// The new category labels' Turkish copy, resolved from the catalog:
     /// the words `docs/permissions.md` gives the permission rows.
     func testCategoryLabelsInTurkish() {
         let turkish = Locale(identifier: "tr")
-        func string(_ key: String.LocalizationValue) -> String {
-            String(localized: LocalizedStringResource(key, locale: turkish, bundle: .module))
+        func string(_ key: String.LocalizationValue, table: String) -> String {
+            String(localized: LocalizedStringResource(key, table: table, locale: turkish, bundle: .module))
         }
-        XCTAssertEqual(string("Web browsing"), "Web’de gezinme")
-        XCTAssertEqual(string("Mac control"), "Mac’i kontrol etme")
-        XCTAssertEqual(string("Category"), "Kategori")
+        XCTAssertEqual(string("Web browsing", table: "PermissionPolicy"), "Web’de gezinme")
+        XCTAssertEqual(string("Mac control", table: "PermissionPolicy"), "Mac’i kontrol etme")
+        XCTAssertEqual(string("Category", table: "Shared"), "Kategori")
     }
 
     /// The status texts' English copy, pinned in en_US.
     func testStatusTextsAreEnglishInEnglishLocale() {
-        XCTAssertEqual(englishString("Pending"), "Pending")
-        XCTAssertEqual(englishString("Allowed"), "Allowed")
-        XCTAssertEqual(englishString("Denied"), "Denied")
-        XCTAssertEqual(englishString("Expired"), "Expired")
+        XCTAssertEqual(englishString("Pending", table: "Approvals"), "Pending")
+        XCTAssertEqual(englishString("Allowed", table: "Shared"), "Allowed")
+        XCTAssertEqual(englishString("Denied", table: "Shared"), "Denied")
+        XCTAssertEqual(englishString("Expired", table: "Shared"), "Expired")
     }
 }

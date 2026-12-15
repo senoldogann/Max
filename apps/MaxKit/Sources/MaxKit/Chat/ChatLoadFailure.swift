@@ -107,15 +107,15 @@ public enum ChatSessionNotice: Equatable, Sendable {
     public var text: String {
         switch self {
         case .chatDeletedElsewhere:
-            String(localized: "This chat was deleted on another device.", bundle: .module)
+            String(localized: "This chat was deleted on another device.", table: "Chat", bundle: .module)
         case .chatDeletedElsewhereWithUnsentText:
             String(
-                localized: "This chat was deleted on another device. Your unsent text is in the message field.",
+                localized: "This chat was deleted on another device. Your unsent text is in the message field.", table: "Chat",
                 bundle: .module
             )
         case .writtenChatDeletedElsewhere:
             String(
-                localized: "A chat you wrote in was deleted on another device. Your unsent text is in this new chat’s message field.",
+                localized: "A chat you wrote in was deleted on another device. Your unsent text is in this new chat’s message field.", table: "Chat",
                 bundle: .module
             )
         }

@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import httpx
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.propose_skill import ProposeSkill
 from maxd.api import create_app
 from maxd.model_choice import ModelChoice
@@ -107,7 +107,7 @@ async def _exercise_skill_replay(tmp_path: Path) -> None:
             store, eligible=lambda run: run.run_id == first_run
         ).registry()
         result = await registry.call(
-            RunContext(first_run, "full_auto", None, chat_id),
+            RunContext(first_run, "full_auto", None, chat_id, ConversationTaint(False)),
             "skill_propose",
             {"slug": "notes", "title": "Notes", "instructions": "Organize short meeting notes."},
         )

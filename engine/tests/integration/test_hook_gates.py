@@ -39,8 +39,8 @@ def _wait_runs(fixture: HookFixture, count: int) -> list[str]:
 
 
 def test_full_auto_schedule_hook_runs_in_ask_risky(tmp_path: Path) -> None:
-    """review-511-r1 finding 1: the payload is untrusted and taint has
-    not landed, so a hook run never gets Full Auto."""
+    """review-511-r1 finding 1: the payload is untrusted, so a hook run
+    never gets Full Auto."""
     with hook_fixture(tmp_path) as fixture:
         with closing(connect(fixture.settings.database_path)) as db, db:
             db.execute(
