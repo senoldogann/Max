@@ -234,11 +234,6 @@ public struct Composer: View {
         DrawerCoveredControl.composer.isCovered(drawerOpen: coveredByDrawer)
     }
 
-    /// Whether the open drawer covers this composer (its covered case).
-    private var isCovered: Bool {
-        DrawerCoveredControl.composer.isCovered(drawerOpen: coveredByDrawer)
-    }
-
     /// Dictation holds the field: recording, or finalizing the last words.
     private var isRecording: Bool {
         dictation == .recording || dictation == .finishing
