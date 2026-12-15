@@ -16,6 +16,7 @@ from maxd.desktop.view.nodes import (
     RefTable,
     ViewLimits,
     ViewNode,
+    redacted_view,
 )
 from maxd.desktop.view.render import (
     Line,
@@ -57,6 +58,7 @@ __all__ = [
     "node_line",
     "prefers_delta",
     "present",
+    "redacted_view",
     "render",
     "render_lines",
     "resolve_ref",

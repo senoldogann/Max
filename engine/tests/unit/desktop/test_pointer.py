@@ -10,7 +10,7 @@ from typing import cast
 import pytest
 
 from maxd.action_identity import ActionIdentity
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.desktop.input import Step
@@ -38,7 +38,7 @@ from maxd.desktop.service import (
 from maxd.desktop.view import AxNode, Frame
 from support.gates import FullAutoGate
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 def test_a_click_step_glides_to_the_centre_and_ripples() -> None:

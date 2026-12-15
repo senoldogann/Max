@@ -318,7 +318,7 @@ def test_artifact_migration_keeps_preexisting_runs_publishable(
         run = RunStore(settings.database_path).create_run(chat.id)
     initialize_database(settings.database_path)
     with closing(connect_existing(settings.database_path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == len(current)
+        assert db.execute("PRAGMA user_version").fetchone()[0] == migrations.known_count()
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
     assert RunStore(settings.database_path).get_run(run.id) == run
     file = _write(settings, run.id, "downloads", "report.txt")

@@ -43,7 +43,10 @@ enum EngineInstallFailure: Error, Sendable {
     case previousFailure
     case rolledBack(URL?)
     case firstInstallFailed(URL?)
-    case rollbackFailed(URL?)
+    /// `resumable` when the rolling-back marker remains for the next try;
+    /// false when the rollback finished and only the health check failed,
+    /// or when no marker recorded it.
+    case rollbackFailed(URL?, resumable: Bool)
     case recoveryBlocked(EngineRollbackError, backup: URL?, engineStopped: Bool)
     case recoveryFilesUnavailable(backup: URL?, engineStopped: Bool)
     /// The bundled engine knows fewer migrations than the database has; nothing was replaced.
@@ -58,7 +61,21 @@ extension EngineInstallFailure {
         switch verdict {
         case .rolledBack: self = .rolledBack(backup)
         case .firstInstallFailed: self = .firstInstallFailed(backup)
-        case .rollbackFailed: self = .rollbackFailed(backup)
+        case .rollbackFailed: self = .rollbackFailed(backup, resumable: false)
+        }
+    }
+}
+
+extension EngineInstallFailure {
+    /// The kind `engineInstallFailureStage` maps to the stage the owner sees.
+    var kind: EngineInstallFailureKind {
+        switch self {
+        case .rolledBack: .restored
+        case .recoveryBlocked, .recoveryFilesUnavailable: .recoveryStopped
+        case .rollbackFailed(_, let resumable): .rollbackFailed(resumable: resumable)
+        case .unavailableBundle, .busy, .timedOut, .prepare, .previousFailure, .firstInstallFailed,
+             .olderThanDatabase, .databaseUnreadable:
+            .failed
         }
     }
 }
