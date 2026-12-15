@@ -70,11 +70,11 @@ final class MemoryChangesTests: XCTestCase {
             MemoryChangesPage.self, from: Data(Self.pageJSON.utf8)
         )
         let forget = page.changes[1]
-        XCTAssertEqual(memoryChangeTitle(for: forget), "Forgot one entry")
+        XCTAssertEqual(memoryChangeTitle(for: forget, locale: Locale(identifier: "en")), "Forgot one entry")
         XCTAssertNil(memoryChangeDetail(for: forget))
 
         let update = try XCTUnwrap(page.changes.first)
-        XCTAssertEqual(memoryChangeTitle(for: update), "Ayşe: sister, lives in Ankara.")
+        XCTAssertEqual(memoryChangeTitle(for: update, locale: Locale(identifier: "en")), "Ayşe: sister, lives in Ankara.")
         XCTAssertEqual(memoryChangeDetail(for: update), "Ayşe: sister, lives in İzmir.")
         let caption = memoryChangeCaption(
             for: update,
@@ -85,7 +85,10 @@ final class MemoryChangesTests: XCTestCase {
         XCTAssertTrue(caption.hasPrefix("Updated · People · "), caption)
 
         let save = try XCTUnwrap(page.changes.last)
-        XCTAssertEqual(memoryChangeTitle(for: save), "You edited memory")
+        XCTAssertEqual(memoryChangeTitle(for: save, locale: Locale(identifier: "en")), "You edited memory")
+        XCTAssertEqual(
+            memoryChangeTitle(for: forget, locale: Locale(identifier: "tr")), "Bir kayıt unutuldu"
+        )
     }
 
     private static let pageJSON = """

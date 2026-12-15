@@ -99,7 +99,7 @@ private struct RecentMemoryChangeRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            MaxTheme.verbatim(memoryChangeTitle(for: change), style: .body)
+            MaxTheme.verbatim(memoryChangeTitle(for: change, locale: .current), style: .body)
             if let detail = memoryChangeDetail(for: change) {
                 MaxTheme.verbatim(detail, style: .caption)
                     .lineLimit(2)
@@ -121,18 +121,18 @@ private struct RecentMemoryChangeRow: View {
 
 /// The row's first line: the text the change left in memory, the text it
 /// removed, or the name of a text-less row. A forget never shows text.
-func memoryChangeTitle(for change: MemoryChange) -> String {
+func memoryChangeTitle(for change: MemoryChange, locale: Locale) -> String {
     if change.isForget {
-        return String(localized: "Forgot one entry", table: "Memory", bundle: .module)
+        return String(localized: LocalizedStringResource("Forgot one entry", table: "Memory", locale: locale, bundle: .module))
     }
     switch change.op {
     case .ownerSave:
-        return String(localized: "You edited memory", table: "Memory", bundle: .module)
+        return String(localized: LocalizedStringResource("You edited memory", table: "Memory", locale: locale, bundle: .module))
     case .tidy:
-        return String(localized: "Memory tidied", table: "Memory", bundle: .module)
+        return String(localized: LocalizedStringResource("Memory tidied", table: "Memory", locale: locale, bundle: .module))
     default:
         return change.afterText ?? change.beforeText
-            ?? String(localized: "Memory changed", table: "Memory", bundle: .module)
+            ?? String(localized: LocalizedStringResource("Memory changed", table: "Memory", locale: locale, bundle: .module))
     }
 }
 
@@ -149,7 +149,7 @@ func memoryChangeDetail(for change: MemoryChange) -> String? {
 func memoryChangeCaption(
     for change: MemoryChange, now: Date, calendar: Calendar, locale: Locale
 ) -> String {
-    var parts = [memoryChangeVerb(for: change)]
+    var parts = [memoryChangeVerb(for: change, locale: locale)]
     if let section = change.section {
         if change.op == .move, let before = change.sectionBefore, before != section {
             parts.append("\(before) → \(section)")
@@ -162,15 +162,15 @@ func memoryChangeCaption(
 }
 
 /// The caption's verb for one change.
-func memoryChangeVerb(for change: MemoryChange) -> String {
+func memoryChangeVerb(for change: MemoryChange, locale: Locale) -> String {
     switch change.op {
-    case .add: return String(localized: "Added", table: "Memory", bundle: .module)
-    case .update: return String(localized: "Updated", table: "Memory", bundle: .module)
-    case .move: return String(localized: "Moved", table: "Memory", bundle: .module)
-    case .remove: return String(localized: "Removed", table: "Memory", bundle: .module)
-    case .merge: return String(localized: "Merged", table: "Memory", bundle: .module)
-    case .ownerSave: return String(localized: "Edited by you", table: "Memory", bundle: .module)
-    case .tidy: return String(localized: "Tidied", table: "Memory", bundle: .module)
-    case .unknown: return String(localized: "Changed", table: "Memory", bundle: .module)
+    case .add: return String(localized: LocalizedStringResource("Added", table: "Memory", locale: locale, bundle: .module))
+    case .update: return String(localized: LocalizedStringResource("Updated", table: "Memory", locale: locale, bundle: .module))
+    case .move: return String(localized: LocalizedStringResource("Moved", table: "Memory", locale: locale, bundle: .module))
+    case .remove: return String(localized: LocalizedStringResource("Removed", table: "Memory", locale: locale, bundle: .module))
+    case .merge: return String(localized: LocalizedStringResource("Merged", table: "Memory", locale: locale, bundle: .module))
+    case .ownerSave: return String(localized: LocalizedStringResource("Edited by you", table: "Memory", locale: locale, bundle: .module))
+    case .tidy: return String(localized: LocalizedStringResource("Tidied", table: "Memory", locale: locale, bundle: .module))
+    case .unknown: return String(localized: LocalizedStringResource("Changed", table: "Memory", locale: locale, bundle: .module))
     }
 }
