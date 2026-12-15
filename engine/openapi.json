@@ -2415,6 +2415,60 @@
         }
       }
     },
+    "/v1/providers/{provider_id}/models": {
+      "get": {
+        "summary": "Provider Models Route",
+        "operationId": "provider_models_route_v1_providers__provider_id__models_get",
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Provider Id"
+            }
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Refresh"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProviderModelOut"
+                  },
+                  "title": "Response Provider Models Route V1 Providers  Provider Id  Models Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-max-requires-capability": "provider_models"
+      }
+    },
     "/v1/policy": {
       "get": {
         "summary": "Get Policy",
@@ -4932,7 +4986,8 @@
               "interrupted",
               "timed_out",
               "too_late",
-              "no_progress"
+              "no_progress",
+              "owner_hold_expired"
             ],
             "title": "Code"
           },
@@ -5893,7 +5948,8 @@
               "interrupted",
               "timed_out",
               "too_late",
-              "no_progress"
+              "no_progress",
+              "owner_hold_expired"
             ],
             "title": "Code"
           },
@@ -6547,6 +6603,37 @@
         ],
         "title": "ProofKeyOut",
         "description": "The enrollment receipt; the key itself is never echoed back."
+      },
+      "ProviderModelOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "efforts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Efforts"
+          },
+          "hint": {
+            "type": "string",
+            "title": "Hint"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "display_name",
+          "efforts",
+          "hint"
+        ],
+        "title": "ProviderModelOut"
       },
       "ProviderName": {
         "type": "string",
