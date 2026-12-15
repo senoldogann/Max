@@ -11,13 +11,14 @@ come back, sorted by price.
 
 import asyncio
 import logging
+import unicodedata
 from datetime import date, datetime, timedelta
-from typing import Annotated, Literal, Self, cast
+from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 
 import httpx
-from mcp import ClientSession, McpError
-from mcp.client.streamable_http import StreamableHTTPError, streamable_http_client
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
 from mcp.types import CallToolResult, TextContent
 from pydantic import (
     BaseModel,
@@ -30,6 +31,8 @@ from pydantic import (
     model_validator,
 )
 
+from maxd.travel.kiwi_http import UnusableAnswer, classify_failure, kiwi_http_client
+
 KIWI_NAME: str = "Kiwi.com"
 KIWI_ENDPOINT: str = "https://mcp.kiwi.com"
 #: The endpoint's host, as a tool step may name it.
@@ -38,12 +41,8 @@ _SEARCH: str = "search-flight"
 _HTTP_TIMEOUT_SECONDS: float = 8.0
 _READ_TIMEOUT_SECONDS: float = 8.0
 _CALL_TIMEOUT_SECONDS: float = 12.0
-_TRANSPORT_ERRORS: tuple[type[Exception], ...] = (
-    httpx.TransportError,
-    StreamableHTTPError,
-    TimeoutError,
-)
-_CONNECTION_ERRORS: tuple[type[Exception], ...] = (*_TRANSPORT_ERRORS, ExceptionGroup)
+#: The pause before the one retry; ``None`` marks the last attempt.
+_RETRY_DELAYS: tuple[float | None, ...] = (0.5, None)
 _LOG = logging.getLogger(__name__)
 
 type Airport = Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
@@ -95,6 +94,17 @@ class Leg(_ProviderAnswer):
     departure: datetime = Field(alias="departureTime")
 
 
+def _unsafe_link_char(char: str) -> bool:
+    """Whitespace, C0 controls, DEL, a backslash or a format character (bidi overrides)."""
+    return (
+        char.isspace()
+        or ord(char) < 32
+        or ord(char) == 127
+        or char == "\\"
+        or unicodedata.category(char) == "Cf"
+    )
+
+
 class Offer(_ProviderAnswer):
     price: float = Field(strict=True, gt=0, le=1e9, allow_inf_nan=False)
     url: str = Field(alias="bookingUrl", max_length=2000)
@@ -105,7 +115,7 @@ class Offer(_ProviderAnswer):
     @field_validator("url")
     @classmethod
     def provider_link(cls, url: str) -> str:
-        if any(char.isspace() or ord(char) < 32 or char == "\\" for char in url):
+        if any(_unsafe_link_char(char) for char in url):
             raise ValueError("invalid whitespace or control character in Kiwi.com offer link")
         parts = urlsplit(url)
         if (
@@ -159,10 +169,6 @@ def _matches(offer: Offer, query: FlightQuery) -> bool:
 
 def parse_search(answer: CallToolResult, query: FlightQuery) -> SearchResult:
     """Keep only the asked airports, dates and bags. Treat schema drift as an error."""
-    context: dict[str, str] = {
-        "provider": KIWI_NAME,
-        "route": f"{query.origin}-{query.destination}",
-    }
     if answer.isError:
         raise FlightSearchError("Kiwi.com reported a flight search error.")
     try:
@@ -181,7 +187,7 @@ def parse_search(answer: CallToolResult, query: FlightQuery) -> SearchResult:
         _LOG.warning(
             "kiwi_flight_search_invalid_response",
             extra={
-                **context,
+                "provider": KIWI_NAME,
                 "fields": [".".join(map(str, issue["loc"])) for issue in error.errors()[:5]],
             },
         )
@@ -198,63 +204,77 @@ def parse_search(answer: CallToolResult, query: FlightQuery) -> SearchResult:
     )
 
 
+class _UnparsedFrames:
+    """The MCP message handler: notes a frame the client could not parse and ends the session.
+
+    The SDK hands such a frame to the handler as an exception, then fails
+    the pending call as a closed connection (or lets it wait out its read
+    timeout). The note turns that into :class:`UnusableAnswer`, naming only
+    the error type, never the provider's text.
+    """
+
+    def __init__(self) -> None:
+        self.seen: str | None = None
+
+    async def __call__(self, message: object) -> None:
+        if isinstance(message, Exception):
+            self.seen = type(message).__name__
+            raise UnusableAnswer(self.seen)
+
+
+def _client() -> httpx.AsyncClient:
+    return kiwi_http_client(_HTTP_TIMEOUT_SECONDS)
+
+
 async def _request(arguments: dict[str, object]) -> CallToolResult:
-    async with (
-        httpx.AsyncClient(
-            timeout=_HTTP_TIMEOUT_SECONDS, follow_redirects=False, trust_env=False
-        ) as http,
-        streamable_http_client(KIWI_ENDPOINT, http_client=http) as (read, write, _),
-        ClientSession(
-            read, write, read_timeout_seconds=timedelta(seconds=_READ_TIMEOUT_SECONDS)
-        ) as session,
-    ):
-        await session.initialize()
-        return await session.call_tool(_SEARCH, arguments)
+    unparsed = _UnparsedFrames()
+    try:
+        async with (
+            _client() as http,
+            streamable_http_client(KIWI_ENDPOINT, http_client=http) as (read, write, _),
+            ClientSession(
+                read,
+                write,
+                read_timeout_seconds=timedelta(seconds=_READ_TIMEOUT_SECONDS),
+                message_handler=unparsed,
+            ) as session,
+        ):
+            await session.initialize()
+            return await session.call_tool(_SEARCH, arguments)
+    except Exception:
+        if unparsed.seen is not None:
+            raise UnusableAnswer(unparsed.seen) from None
+        raise
+
+
+async def _attempts(query: FlightQuery) -> SearchResult:
+    arguments = provider_arguments(query)
+    for delay in _RETRY_DELAYS:
+        try:
+            answer = await _request(arguments)
+        except Exception as error:
+            failure = classify_failure(error)
+            _LOG.warning(failure.event, extra=failure.fields)
+            if failure.retryable and delay is not None:
+                await asyncio.sleep(delay)
+                continue
+            raise FlightSearchError(failure.message) from error
+        return parse_search(answer, query)
+    raise AssertionError("the final flight request either returned or raised")
 
 
 async def search_flights(query: FlightQuery) -> SearchResult:
-    """Call the single read-only search method, retrying one transport failure with backoff."""
-    arguments = provider_arguments(query)
-    for delay in (0.5, 0.0):
-        try:
-            async with asyncio.timeout(_CALL_TIMEOUT_SECONDS):
-                return parse_search(await _request(arguments), query)
-        except _CONNECTION_ERRORS as error:
-            handled: Exception = error
-            if isinstance(error, ExceptionGroup):
-                group = cast(ExceptionGroup[Exception], error)
-                # The MCP client's task group can nest connection failures.
-                # Leave failures with unrelated causes intact rather than
-                # retrying a request whose failure was not purely transport.
-                _, other = group.split(_TRANSPORT_ERRORS)
-                if other is not None:
-                    raise
-                handled = group
-            _LOG.warning(
-                "kiwi_flight_search_failed",
-                extra={
-                    "route": f"{query.origin}-{query.destination}",
-                    "error": type(handled).__name__,
-                },
-            )
-            if delay == 0:
-                raise FlightSearchError("Kiwi.com flight search could not be reached.") from error
-            await asyncio.sleep(delay)
-        except McpError as error:
-            _LOG.warning(
-                "kiwi_flight_search_refused",
-                extra={"route": f"{query.origin}-{query.destination}", "code": error.error.code},
-            )
-            raise FlightSearchError("Kiwi.com refused the flight search.") from error
-        except httpx.HTTPStatusError as error:
-            _LOG.warning(
-                "kiwi_flight_search_http_refused",
-                extra={
-                    "route": f"{query.origin}-{query.destination}",
-                    "status": error.response.status_code,
-                },
-            )
-            raise FlightSearchError(
-                "Kiwi.com refused the HTTP request for flight search."
-            ) from error
-    raise AssertionError("the final flight request either returned or raised")
+    """Call the single read-only search method, retrying one transport failure with backoff.
+
+    One :data:`_CALL_TIMEOUT_SECONDS` budget covers both attempts. Every
+    failure, grouped by the MCP client's task groups or not, ends as a
+    :class:`FlightSearchError`; the log names only types, codes and statuses.
+    """
+    try:
+        async with asyncio.timeout(_CALL_TIMEOUT_SECONDS):
+            return await _attempts(query)
+    except TimeoutError as error:
+        _LOG.warning(
+            "kiwi_flight_search_timed_out", extra={"budget_seconds": _CALL_TIMEOUT_SECONDS}
+        )
+        raise FlightSearchError("Kiwi.com did not answer the flight search in time.") from error

@@ -349,6 +349,9 @@ def _ask_target(tool: str, target: ToolTarget) -> str | None:
             return host_target(target.url)
         case "desktop_look" | "desktop_search":
             return app_target(target.app_bundle_id)
+        case "flight_search":
+            # The card names the fixed endpoint host alone (task 616).
+            return KIWI_HOST
         case "memory_write":
             return {"soul": "SOUL.md", "memory": "MEMORY.md"}.get(target.name or "")
         case _:

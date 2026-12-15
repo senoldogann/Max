@@ -7,8 +7,10 @@ run's :class:`UntrustedContentHook` is awaited before they reach the model
 and the result travels in the ``web_content`` fence; a hook that fails
 withholds the result. The cards join the reply's ``cards`` items, the one
 ``present_items`` uses, so Mac and iPhone draw them with no new item type.
-The route, the dates and the party never enter a card, an approval summary
-or a tool step: the target is the Kiwi.com endpoint alone.
+The route, the dates and the party never enter a tool step, an approval
+card or an approval summary: their target is the Kiwi.com endpoint alone.
+The result cards show the airports and local departure times by design,
+since they are the owner's own answer.
 """
 
 import json

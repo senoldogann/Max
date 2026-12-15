@@ -13,10 +13,12 @@ from typing import Literal
 type ToolEffect = Literal["read_only", "outward"]
 
 #: Calls that change nothing outside the run, so repeating them is safe.
-#: ``present_items`` only puts cards in the reply itself.
+#: ``present_items`` only puts cards in the reply itself, and
+#: ``flight_search`` only reads Kiwi.com's public quotes (task 616).
 READ_ONLY_TOOLS: frozenset[str] = frozenset(
     {
         "web_search",
+        "flight_search",
         "browser_look",
         "browser_find",
         "browser_screenshot",
