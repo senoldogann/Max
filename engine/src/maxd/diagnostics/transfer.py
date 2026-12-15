@@ -9,6 +9,8 @@ from pathlib import Path
 from threading import Lock
 
 from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException
+from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.types import Receive, Scope, Send
 
@@ -62,19 +64,32 @@ class _TransferWork:
             self._finish()
 
 
-async def _chunks(file: FileIO, work: _TransferWork) -> AsyncIterator[bytes]:
-    while chunk := await work.run(lambda: file.read(_CHUNK)):
+async def _chunks(
+    file: FileIO, work: _TransferWork, check: Callable[[], None]
+) -> AsyncIterator[bytes]:
+    def read() -> bytes:
+        try:
+            check()
+        except HTTPException as error:
+            # Headers are already sent; stop this transfer rather than send extra data.
+            raise ClientDisconnect from error
+        return file.read(_CHUNK) or b""
+
+    while chunk := await work.run(read):
         yield chunk
 
 
 class _TransferResponse(Response):
     media_type = "application/zip"
 
-    def __init__(self, directory: Path, slot: Lock, build: Callable[[], bytes]) -> None:
+    def __init__(
+        self, directory: Path, slot: Lock, build: Callable[[], bytes], check: Callable[[], None]
+    ) -> None:
         super().__init__()
         self._directory = directory
         self._slot = slot
         self._build = build
+        self._check = check
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if not self._slot.acquire(blocking=False):
@@ -92,8 +107,9 @@ class _TransferResponse(Response):
 
         try:
             file, length = await work.run(prepare)
+            await work.run(self._check)
             stream = StreamingResponse(
-                _chunks(file, work),
+                _chunks(file, work, self._check),
                 media_type=self.media_type,
                 headers={**_HEADERS, "content-length": str(length)},
             )
@@ -110,4 +126,7 @@ class DiagnosticsTransfers:
         self._slot = Lock()
 
     def response(self, build: Callable[[], bytes]) -> Response:
-        return _TransferResponse(self._data_dir, self._slot, build)
+        return self.checked_response(build, lambda: None)
+
+    def checked_response(self, build: Callable[[], bytes], check: Callable[[], None]) -> Response:
+        return _TransferResponse(self._data_dir, self._slot, build, check)

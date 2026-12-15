@@ -139,6 +139,52 @@
         }
       }
     },
+    "/v1/diagnostics/export": {
+      "post": {
+        "summary": "Export Diagnostics",
+        "operationId": "export_diagnostics_v1_diagnostics_export_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiagnosticExportBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One private diagnostic ZIP.",
+            "content": {
+              "application/zip": {}
+            }
+          },
+          "404": {
+            "description": "No report available to this device."
+          },
+          "409": {
+            "description": "A diagnostic download is already in progress."
+          },
+          "413": {
+            "description": "The archive or a source exceeded its size limit."
+          },
+          "503": {
+            "description": "The engine is closing or diagnostics are unavailable."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/health": {
       "get": {
         "summary": "Health",
@@ -4527,6 +4573,49 @@
           "proof_key"
         ],
         "title": "DeviceOut"
+      },
+      "DiagnosticExportBody": {
+        "properties": {
+          "report_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid4"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Id"
+          },
+          "app_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Version"
+          },
+          "os_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Os Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "DiagnosticExportBody"
       },
       "DoneEvent": {
         "properties": {

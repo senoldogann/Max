@@ -16,6 +16,7 @@ from maxd.api.auth import API_VERSION, require_api_version, require_device_token
 from maxd.api.browser_teach import TEACH_FEATURE, register_browser_teach
 from maxd.api.conversations import register_conversations
 from maxd.api.devices import register_proof_key, register_push_token
+from maxd.api.diagnostic_export import register_diagnostic_export
 from maxd.api.feed import register_feed
 from maxd.api.goals import register_goals, register_local_claude_schedule, register_schedules
 from maxd.api.hooks import delete_hook_secret_quietly, register_hooks
@@ -96,6 +97,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "run_resume",
     "activity_run_steps",
     "run_artifacts",
+    "diagnostics_export",
 )
 
 
@@ -423,6 +425,7 @@ def register_routes(
     register_push_token(protected, parts.token_store)
     register_proof_key(protected, parts.token_store)
     register_reports(protected, settings)
+    register_diagnostic_export(app, tailnet, settings, parts)
     register_privacy(protected, settings, parts)
     register_attachments(protected, attachments)
 

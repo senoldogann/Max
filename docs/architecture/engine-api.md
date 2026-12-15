@@ -261,6 +261,12 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   the failure is logged as `run_end_line_unbuilt` and counted. A failed sink write never fails a run; failed
   writes and unbuilt lines are counted apart (`failed_writes`, `unbuilt_lines`, their sum `failures`) so a
   manifest reader can tell a broken file from a line that was never built.
+  API 3 engines with the `diagnostics_export` feature serve `POST /v1/diagnostics/export`.
+  The ZIP contains typed diagnostics from the last hour, or only the activity correlated with
+  a named report. A paired device may name only its own reports; the Mac's local device can name
+  any report on the local listener. The export excludes raw logs, paths, URLs, notes, screenshots
+  and chat content, and is limited to 16 MiB. Max handles one download at a time and removes its
+  temporary archive after transfer. Nothing is uploaded automatically.
 - **Store:** one SQLite file (conversations, messages, run events, activity, approvals, goals, schedules, devices).
   Migrations keyed by `PRAGMA user_version`. No ORM. A chat or scheduled run records `prompt_version`, the
   opaque `PROMPT_VERSION` id of the template set it was built with, when its provider call starts. The id is a

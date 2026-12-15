@@ -8,6 +8,7 @@ from pathlib import Path
 from threading import Event
 
 import pytest
+from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect
 from starlette.responses import Response
 from starlette.types import Message, Scope
@@ -94,5 +95,27 @@ def test_cancellation_keeps_slot_until_a_preparing_worker_is_cleaned(
         assert not list((tmp_path / BUNDLE_DIRECTORY).iterdir())
         recovered = await _messages(transfers.response(lambda: b"another zip"))
         assert recovered[0]["status"] == 200
+
+    asyncio.run(scenario())
+
+
+def test_revoked_transfer_does_not_send_another_chunk(tmp_path: Path) -> None:
+    transfers = DiagnosticsTransfers(tmp_path)
+
+    async def scenario() -> None:
+        opened = False
+
+        def check() -> None:
+            if opened:
+                raise HTTPException(401)
+
+        async def send(message: Message) -> None:
+            nonlocal opened
+            assert message["type"] == "http.response.start"
+            opened = True
+
+        with pytest.raises(ClientDisconnect):
+            await transfers.checked_response(lambda: b"zip", check)(_SCOPE, _receive, send)
+        assert not list((tmp_path / BUNDLE_DIRECTORY).iterdir())
 
     asyncio.run(scenario())
