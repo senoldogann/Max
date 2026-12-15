@@ -159,7 +159,6 @@ final class DecodeFixturesTests: XCTestCase {
 
         let sourceProfile: String
         let readableCookies: Int
-        let localStorageBytes: Int
         let copied: [Copied]
         let stagingLeft: String?
 
@@ -167,7 +166,6 @@ final class DecodeFixturesTests: XCTestCase {
             case copied
             case sourceProfile = "source_profile"
             case readableCookies = "readable_cookies"
-            case localStorageBytes = "local_storage_bytes"
             case stagingLeft = "staging_left"
         }
     }

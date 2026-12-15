@@ -99,51 +99,51 @@ def test_reimport_replaces_cookies_and_keeps_local_state(tmp_path: Path) -> None
     assert (max_dir / "Local State").read_bytes() == local_state_before
 
 
-def test_import_copies_local_storage_sidecars_and_marks_system(tmp_path: Path) -> None:
+def test_import_copies_cookie_sidecars_and_marks_system(tmp_path: Path) -> None:
     source = make_source(tmp_path)
     profile = source / "Default"
     (profile / "Cookies-wal").write_bytes(b"wal-bytes")
     (profile / "Cookies-shm").write_bytes(b"shm-bytes")
-    storage = profile / "Local Storage" / "leveldb"
-    storage.mkdir(parents=True)
-    (storage / "000003.log").write_bytes(b"storage-bytes")
-    (profile / "Local Storage" / "leveldb" / "CURRENT").write_bytes(b"MANIFEST-000001")
     max_dir = tmp_path / "chrome-profile"
 
     report = import_cookies(source, "Default", max_dir)
 
-    destination = max_dir / "Default"
     assert [copied.name for copied in report.copied] == [
         "Cookies",
         "Cookies-journal",
         "Cookies-wal",
         "Cookies-shm",
     ]
-    assert (destination / "Local Storage" / "leveldb" / "000003.log").read_bytes() == (
-        b"storage-bytes"
-    )
-    assert report.local_storage_bytes == len(b"storage-bytes") + len(b"MANIFEST-000001")
     assert marker_path(max_dir).read_text(encoding="utf-8") == "system\n"
     assert read_keychain_mode(max_dir, None) == "system"
     assert report.staging_left is None
     assert not (max_dir / ".max-import-staging").exists()
 
 
-def test_reimport_clears_local_storage_the_source_no_longer_has(tmp_path: Path) -> None:
+def test_import_never_copies_local_storage(tmp_path: Path) -> None:
+    """Found in the PR #418 security review (item 7): the import also copied
+    the source profile's ``Local Storage`` tree, which often holds a site's
+    sign-in tokens, although docs/vault.md (c) says seeding stays
+    cookies-only. A planted Local Storage file must stay behind.
+    """
     source = make_source(tmp_path)
-    storage = source / "Default" / "Local Storage"
-    storage.mkdir()
-    (storage / "data").write_bytes(b"old-storage")
+    storage = source / "Default" / "Local Storage" / "leveldb"
+    storage.mkdir(parents=True)
+    (storage / "000003.log").write_bytes(b"planted-token")
+    (storage / "CURRENT").write_bytes(b"MANIFEST-000001")
     max_dir = tmp_path / "chrome-profile"
-    import_cookies(source, "Default", max_dir)
-    assert (max_dir / "Default" / "Local Storage" / "data").exists()
 
-    (storage / "data").unlink()
-    storage.rmdir()
     report = import_cookies(source, "Default", max_dir)
 
-    assert report.local_storage_bytes == 0
     assert not (max_dir / "Default" / "Local Storage").exists()
+    assert all("Local Storage" not in copied.name for copied in report.copied)
+    planted = [
+        path
+        for path in max_dir.rglob("*")
+        if path.is_file() and b"planted-token" in path.read_bytes()
+    ]
+    assert planted == []
+    assert (max_dir / "Default" / "Cookies").exists()
 
 
 def test_import_refuses_a_traversing_profile_name(tmp_path: Path) -> None:

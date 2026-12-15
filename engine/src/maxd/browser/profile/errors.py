@@ -60,3 +60,14 @@ class BrowserInUseError(Exception):
     """
 
     code = "browser_in_use"
+
+
+class BrowserLessonOpenError(BrowserInUseError):
+    """A browser lesson's tab is open, so profile work must wait for it.
+
+    Closing Chrome for the import or a sign-in window would close the
+    lesson's tab under the owner (PR #418 review); they answer 409 with
+    this reason instead.
+    """
+
+    code = "browser_lesson_open"

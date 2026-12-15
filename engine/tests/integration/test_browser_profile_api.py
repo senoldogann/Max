@@ -11,6 +11,7 @@ injected; the real ones read the owner's Chrome and branded Chrome.
 import asyncio
 import os
 import sqlite3
+import threading
 from dataclasses import replace
 from pathlib import Path
 from typing import cast
@@ -23,9 +24,12 @@ from fastapi.testclient import TestClient
 from maxd.api import create_app
 from maxd.api.browser_profile import BrowserProfileActions, register_browser_profile
 from maxd.browser.driver import BrowserConfig, ChromeSession
+from maxd.browser.profile import MaxProfileHeldError
+from maxd.browser.profile.holder import profile_holder_pid
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
+from support.waits import HANG_GUARD_SECONDS
 
 
 class _FakeSession:
@@ -33,6 +37,7 @@ class _FakeSession:
 
     def __init__(self) -> None:
         self.closed = 0
+        self.started = 0
         self.is_started = True
         self.active_run_id: str | None = None
 
@@ -42,6 +47,10 @@ class _FakeSession:
     async def close(self) -> None:
         self.closed += 1
         self.is_started = False
+
+    async def start(self) -> None:
+        self.started += 1
+        self.is_started = True
 
     def has_page(self, run_id: str) -> bool:
         return False
@@ -63,7 +72,11 @@ def _source(tmp_path: Path) -> Path:
 
 
 def _client(
-    tmp_path: Path, source: Path, *, active_run: str | None = None
+    tmp_path: Path,
+    source: Path,
+    *,
+    active_run: str | None = None,
+    lesson_open: bool = False,
 ) -> tuple[httpx.Client, _FakeSession, list[tuple[Path, str | None]]]:
     max_dir = tmp_path / "data" / "chrome-profile"
     session = _FakeSession()
@@ -91,6 +104,9 @@ def _client(
         source_user_data_dir=source,
         counter=counter,
         opener=opener,
+        lesson_open=lambda: lesson_open,
+        # The window's Chrome holds the profile as soon as it starts.
+        holder=lambda _: 4242,
     )
     register_browser_profile(router, actions)
     app.include_router(router)
@@ -111,8 +127,10 @@ def test_import_answers_the_readable_count(
     body = response.json()
     assert body["source_profile"] == "Default"
     assert body["readable_cookies"] == 7
-    assert body["local_storage_bytes"] == len(b"storage")
+    assert "local_storage_bytes" not in body
     assert [file["name"] for file in body["copied"]] == ["Cookies"]
+    # Cookies only (docs/vault.md (c)): the source's Local Storage stays behind.
+    assert not (tmp_path / "data" / "chrome-profile" / "Default" / "Local Storage").exists()
     assert "secret" not in response.text
     # No log line, message or structured field carries a cookie value
     # (rebuild of PR #418 on main, check of the import's log output).
@@ -279,3 +297,102 @@ def test_only_the_mac_imports_or_opens_a_sign_in_window(tmp_path: Path) -> None:
     for path in ("/v1/browser/import-chrome", "/v1/browser/sign-in-window"):
         response = client.post(path, json={}, headers=auth)
         assert response.status_code == 403, path
+
+
+def test_profile_work_refuses_while_a_lesson_tab_is_open(tmp_path: Path) -> None:
+    """Found in the PR #418 security review: ``profile_work`` checked run
+    locks and run tabs only, so the import or a sign-in window closed Chrome
+    under an open browser lesson's tab (``tabs.py`` teach page).
+    """
+    client, session, opened = _client(tmp_path, _source(tmp_path), lesson_open=True)
+
+    imported = client.post("/v1/browser/import-chrome", json={})
+    window = client.post("/v1/browser/sign-in-window", json={})
+
+    for response in (imported, window):
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "browser_lesson_open"
+    assert session.closed == 0
+    assert opened == []
+    assert not (tmp_path / "data" / "chrome-profile" / "Default" / "Cookies").exists()
+
+
+def test_no_browser_action_launches_before_the_window_holds_the_profile(
+    tmp_path: Path,
+) -> None:
+    """Found in the PR #418 security review: ``profile_work`` released the
+    lifecycle lock as soon as ``Popen`` returned, before the window's Chrome
+    wrote ``SingletonLock``, so a browser action in that gap launched the
+    runs' Chrome on the same profile. The route now keeps the lock until the
+    holder reports the window's pid, and the action is then refused.
+    """
+    max_dir = tmp_path / "data" / "chrome-profile"
+    session = _FakeSession()
+    browser = BrowserService(
+        BrowserConfig(max_dir, tmp_path / "runs"),
+        cast(ChromeSession, session),
+        HANDOFF_KEEP_SECONDS,
+    )
+    polled = threading.Event()
+
+    def holder(user_data_dir: Path) -> int | None:
+        polled.set()
+        return profile_holder_pid(user_data_dir)
+
+    actions = BrowserProfileActions(
+        browser,
+        max_dir,
+        source_user_data_dir=tmp_path / "chrome",
+        opener=lambda _dir, _url: os.getpid(),
+        holder=holder,
+        window_hold_timeout_seconds=HANG_GUARD_SECONDS,
+        window_hold_poll_seconds=0.01,
+    )
+    app = FastAPI()
+    register_browser_profile(router := APIRouter(), actions)
+    app.include_router(router)
+
+    async def check() -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://local.test") as client:
+            route = asyncio.create_task(client.post("/v1/browser/sign-in-window", json={}))
+            assert await asyncio.to_thread(polled.wait, HANG_GUARD_SECONDS)
+            launch = asyncio.create_task(browser.session())
+            polled.clear()
+            # The route polls again with the launch waiting: the lock is held.
+            assert await asyncio.to_thread(polled.wait, HANG_GUARD_SECONDS)
+            assert not launch.done()
+            assert session.started == 0
+            # The window's Chrome takes the profile.
+            max_dir.mkdir(parents=True, exist_ok=True)
+            (max_dir / "SingletonLock").symlink_to(f"testhost-{os.getpid()}")
+            response = await route
+            assert response.status_code == 200
+            with pytest.raises(MaxProfileHeldError):
+                await launch
+        assert session.started == 0
+
+    asyncio.run(check())
+
+
+def test_a_window_that_never_holds_the_profile_frees_the_browser(tmp_path: Path) -> None:
+    """The wait for the window's lock is bounded (PR #418 review): a window
+    that failed to start never holds the profile, and the browser is freed."""
+    client, _, _ = _client(tmp_path, _source(tmp_path))
+    browser = cast(BrowserService, client.app.state.browser)  # pyright: ignore[reportAttributeAccessIssue,reportUnknownMemberType]
+    actions = cast(BrowserProfileActions, client.app.state.actions)  # pyright: ignore[reportAttributeAccessIssue,reportUnknownMemberType]
+    app = FastAPI()
+
+    def never_held(user_data_dir: Path) -> int | None:
+        return None
+
+    register_browser_profile(
+        router := APIRouter(),
+        replace(actions, holder=never_held, window_hold_timeout_seconds=0.01),
+    )
+    app.include_router(router)
+
+    response = cast(httpx.Client, TestClient(app)).post("/v1/browser/sign-in-window", json={})
+
+    assert response.status_code == 200
+    assert not browser._lifecycle.locked()  # pyright: ignore[reportPrivateUsage]

@@ -742,7 +742,6 @@ def _capture_browser_profile(capture: Capture) -> None:
         {
             "source_profile": "Default",
             "readable_cookies": 7,
-            "local_storage_bytes": 4096,
             "copied": [{"name": "Cookies", "byte_size": 8192}],
             "staging_left": None,
         },

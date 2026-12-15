@@ -1,17 +1,18 @@
 """Adapter that seeds the Max Chrome profile with the owner's sign-ins.
 
 The owner's Chrome profile cannot be driven itself (Chrome locks a profile
-while it runs), so the two things a signed-in site needs — the cookies and
-the local storage — are copied as files into Max's profile while the
-owner's Chrome is quit, and Max's profile is marked as written with the
-system keychain (see ``profile/keychain.py``): the copies stay encrypted
-with the real macOS Keychain key they were written with, and nothing is
-decrypted or read. Cookie contents are never logged; the report carries
+while it runs), so its cookie files are copied into Max's profile while the
+owner's Chrome is quit. Seeding stays cookies-only (docs/vault.md (c)):
+local storage, passwords and card data stay behind. Max's profile is
+marked as written with the system keychain (see ``profile/keychain.py``):
+the copies stay encrypted with the real macOS Keychain key they were
+written with, and nothing is decrypted or read. Cookie contents are never logged; the report carries
 file names and byte sizes only.
 
-Ported from Dot's ``browser/chrome_import.py`` (c72dfdb3e): the copy is
-staged beside the profile and swapped in all or nothing, and the staging
-folder never stays behind unreported.
+Ported from Dot's ``browser/chrome_import.py`` (c72dfdb3e) without its
+local storage copy (PR #418 review, item 7): the copy is staged beside the
+profile and swapped in all or nothing, and the staging folder never stays
+behind unreported.
 """
 
 import contextlib
@@ -35,7 +36,6 @@ from maxd.browser.profile.keychain import marker_path, write_keychain_mode
 from maxd.browser.profile.layout import (
     COOKIE_FILE_NAMES,
     COOKIES_NAME,
-    LOCAL_STORAGE_NAME,
     MaxProfileLayout,
     cookie_files_to_copy,
     layout_for_user_data_dir,
@@ -59,14 +59,13 @@ class ImportReport:
     """What a sign-in import copied, and where it landed.
 
     ``staging_left`` names a staging folder that could not be removed
-    after a made import: a plain local-storage copy to delete by hand.
+    after a made import: what the profile held before, to delete by hand.
     """
 
     source_profile: str
     destination_profile_dir: Path
     copied: tuple[CopiedFile, ...]
     local_state_written: bool
-    local_storage_bytes: int = 0
     staging_left: str | None = None
 
 
@@ -119,27 +118,6 @@ def _copy_atomically(source: Path, destination: Path) -> int:
     return byte_size
 
 
-def _tree_bytes(directory: Path) -> int:
-    return sum(
-        entry.stat().st_size
-        for entry in directory.rglob("*")
-        if entry.is_file() and not entry.is_symlink()
-    )
-
-
-def _stage_local_storage(source: Path, staged: Path) -> int:
-    """Copy the local storage tree into staging; 0 when there is none."""
-    if not source.is_dir():
-        return 0
-    shutil.copytree(source, staged)
-    for entry in [staged, *staged.rglob("*")]:
-        if entry.is_dir() and not entry.is_symlink():
-            entry.chmod(0o700)
-        elif entry.is_file() and not entry.is_symlink():
-            entry.chmod(0o600)
-    return _tree_bytes(staged)
-
-
 def _discard(path: Path) -> None:
     if path.is_dir() and not path.is_symlink():
         shutil.rmtree(path)
@@ -184,10 +162,7 @@ def _swap_in(staging: Path, layout: MaxProfileLayout) -> Path | None:
     """
     aside = staging / _ASIDE_NAME
     aside.mkdir(parents=True, exist_ok=True)
-    steps = [
-        *((staging / name, layout.profile_dir / name) for name in COOKIE_FILE_NAMES),
-        (staging / LOCAL_STORAGE_NAME, layout.profile_dir / LOCAL_STORAGE_NAME),
-    ]
+    steps = [(staging / name, layout.profile_dir / name) for name in COOKIE_FILE_NAMES]
     marker = marker_path(layout.user_data_dir)
     held: list[tuple[Path, Path]] = []
     put_in: list[Path] = []
@@ -255,11 +230,11 @@ def import_cookies(
 ) -> ImportReport:
     """Copy ``source_profile``'s sign-ins into the Max profile.
 
-    Copies the cookie files (with SQLite sidecars) and the ``Local
-    Storage`` tree, and marks Max's profile ``system``. Refuses while
-    Chrome holds the source profile or a Chrome holds Max's, and when
-    there is no ``Cookies`` file. A re-import replaces the previous
-    sign-ins, dropping stale sidecars and local storage.
+    Copies the cookie files (with SQLite sidecars) and nothing else —
+    never ``Local Storage`` (docs/vault.md (c)) — and marks Max's profile
+    ``system``. Refuses while Chrome holds the source profile or a Chrome
+    holds Max's, and when there is no ``Cookies`` file. A re-import
+    replaces the previous cookies, dropping stale sidecars.
     """
     validate_source_profile(source_profile)
     if source_user_data_dir.resolve() == max_user_data_dir.resolve():
@@ -285,9 +260,6 @@ def import_cookies(
             )
             for name in names
         )
-        local_storage_bytes = _stage_local_storage(
-            source_profile_dir / LOCAL_STORAGE_NAME, staging / LOCAL_STORAGE_NAME
-        )
     except BaseException:
         _remove_staging(staging)
         raise
@@ -297,6 +269,5 @@ def import_cookies(
         destination_profile_dir=layout.profile_dir,
         copied=copied,
         local_state_written=local_state_written,
-        local_storage_bytes=local_storage_bytes,
         staging_left=None if left is None else str(left),
     )

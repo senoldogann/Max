@@ -175,7 +175,6 @@ def test_the_browser_profile_fixtures_are_synthesised(tmp_path: Path) -> None:
     assert capture.bodies["browser-import-chrome"] == {
         "source_profile": "Default",
         "readable_cookies": 7,
-        "local_storage_bytes": 4096,
         "copied": [{"name": "Cookies", "byte_size": 8192}],
         "staging_left": None,
     }

@@ -12,7 +12,7 @@ from maxd.browser.driver import BrowserConfig, ChromeSession
 from maxd.browser.driver.extensions import ExtensionLoader
 from maxd.browser.driver.fill_secret import FillSecretResult, fill_secret_field
 from maxd.browser.driver.types import ElementRef
-from maxd.browser.profile.errors import BrowserInUseError
+from maxd.browser.profile.errors import BrowserInUseError, BrowserLessonOpenError
 from maxd.browser.profile.holder import refuse_launch_over_held_profile
 from maxd.browser.view import BrowserView
 from maxd.erase_gate import EraseGate
@@ -165,7 +165,9 @@ class BrowserService:
         )
 
     @contextlib.asynccontextmanager
-    async def profile_work(self) -> AsyncGenerator[None]:
+    async def profile_work(
+        self, lesson_open: Callable[[], bool] = lambda: False
+    ) -> AsyncGenerator[None]:
         """Close the idle runs' session for work on the profile itself.
 
         Importing the owner's sign-ins and opening a sign-in window
@@ -176,6 +178,8 @@ class BrowserService:
         tabs are dropped, and ``session()`` waits on the lifecycle
         lock until the work is done; the next browser action
         relaunches Chrome on the profile as the work left it.
+        While ``lesson_open`` says a browser lesson's tab is open it
+        refuses with :class:`BrowserLessonOpenError` the same way.
         """
         async with self._lifecycle:
             if self._closed:
@@ -187,6 +191,10 @@ class BrowserService:
             if self._run_in_browser():
                 raise BrowserInUseError(
                     "Max is using the browser for a task; stop it or wait, then try again"
+                )
+            if lesson_open():
+                raise BrowserLessonOpenError(
+                    "a browser lesson is open; finish or discard it, then try again"
                 )
             self._forget_tabs()
             await self._session.close()

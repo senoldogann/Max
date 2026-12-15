@@ -466,7 +466,9 @@ def register_routes(
     # copies the owner's Chrome sign-ins or opens a window on the Mac.
     register_browser_profile(
         protected,
-        BrowserProfileActions(parts.browser, settings.chrome_profile_dir),
+        BrowserProfileActions(
+            parts.browser, settings.chrome_profile_dir, lesson_open=parts.teach.tab_open
+        ),
         dependencies=[Depends(require_local_device)],
     )
     register_privacy(protected, settings, parts)

@@ -9,14 +9,12 @@ final class BrowserProfileClientTests: XCTestCase {
     func testImportResultDecodesTheEngineAnswer() throws {
         let json = """
             {"source_profile":"Default","readable_cookies":42,
-             "local_storage_bytes":1024,
              "copied":[{"name":"Cookies","byte_size":2048}],
              "staging_left":null}
             """
         let result = try JSONDecoder().decode(ChromeImportResult.self, from: Data(json.utf8))
         XCTAssertEqual(result.sourceProfile, "Default")
         XCTAssertEqual(result.readableCookies, 42)
-        XCTAssertEqual(result.localStorageBytes, 1024)
         XCTAssertEqual(result.copied, [CopiedBrowserFile(name: "Cookies", byteSize: 2048)])
         XCTAssertNil(result.stagingLeft)
     }

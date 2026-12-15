@@ -4220,10 +4220,6 @@
             "type": "integer",
             "title": "Readable Cookies"
           },
-          "local_storage_bytes": {
-            "type": "integer",
-            "title": "Local Storage Bytes"
-          },
           "copied": {
             "items": {
               "$ref": "#/components/schemas/CopiedFileOut"
@@ -4247,7 +4243,6 @@
         "required": [
           "source_profile",
           "readable_cookies",
-          "local_storage_bytes",
           "copied",
           "staging_left"
         ],

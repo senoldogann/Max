@@ -9,7 +9,9 @@ browser, so no run loses its page under it; the next browser action
 relaunches the session on the profile as the route left it. Cookie
 values never appear in a
 response or a log line: the import answers names, sizes and the count
-of cookies Max's Chrome could read back.
+of cookies Max's Chrome could read back. Both also answer 409 while a
+browser lesson's tab is open, and the sign-in route keeps the browser
+until the window's Chrome holds the profile (PR #418 review).
 """
 
 import asyncio
@@ -31,6 +33,7 @@ from maxd.browser.profile.errors import (
     InvalidSourceProfileError,
     MaxProfileHeldError,
 )
+from maxd.browser.profile.holder import profile_holder_pid
 from maxd.browser.profile.import_cookies import ImportReport, import_cookies
 from maxd.browser.profile.keychain import KeychainMarkerError
 from maxd.browser.profile.login import (
@@ -51,6 +54,11 @@ DEFAULT_SOURCE_PROFILE = "Default"
 #: How long the readable count may take, a Keychain prompt included; past
 #: it the browser's lifecycle lock is freed for the runs again.
 COUNT_TIMEOUT_SECONDS = 120.0
+#: How long the sign-in route keeps the browser's lifecycle lock after
+#: starting the window, waiting for its Chrome to hold the profile, and how
+#: often it looks.
+WINDOW_HOLD_TIMEOUT_SECONDS = 10.0
+WINDOW_HOLD_POLL_SECONDS = 0.05
 
 
 class ImportChromeBody(BaseModel):
@@ -68,6 +76,7 @@ class SignInWindowBody(BaseModel):
 type CookieCounter = Callable[[Path], Awaitable[int]]
 type SignInOpener = Callable[[Path, str | None], int]
 type Importer = Callable[[Path, str, Path], ImportReport]
+type HolderReader = Callable[[Path], int | None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +90,11 @@ class BrowserProfileActions:
     opener: SignInOpener = field(default=open_sign_in_window)
     importer: Importer = field(default=import_cookies)
     count_timeout_seconds: float = COUNT_TIMEOUT_SECONDS
+    #: Whether a browser lesson's tab is open; profile work refuses then.
+    lesson_open: Callable[[], bool] = field(default=lambda: False)
+    holder: HolderReader = field(default=profile_holder_pid)
+    window_hold_timeout_seconds: float = WINDOW_HOLD_TIMEOUT_SECONDS
+    window_hold_poll_seconds: float = WINDOW_HOLD_POLL_SECONDS
 
 
 def _refusal(status_code: int, error: Exception) -> HTTPException:
@@ -109,7 +123,7 @@ async def _import_chrome(actions: BrowserProfileActions, body: ImportChromeBody)
 async def _import_chrome_idle(
     actions: BrowserProfileActions, body: ImportChromeBody
 ) -> ChromeImportOut:
-    async with actions.browser.profile_work():
+    async with actions.browser.profile_work(actions.lesson_open):
         try:
             report = await asyncio.to_thread(
                 actions.importer,
@@ -137,13 +151,11 @@ async def _import_chrome_idle(
         extra={
             "source_profile": report.source_profile,
             "readable_cookies": readable,
-            "local_storage_bytes": report.local_storage_bytes,
         },
     )
     return ChromeImportOut(
         source_profile=report.source_profile,
         readable_cookies=readable,
-        local_storage_bytes=report.local_storage_bytes,
         copied=[CopiedFileOut(name=file.name, byte_size=file.byte_size) for file in report.copied],
         staging_left=report.staging_left,
     )
@@ -157,16 +169,17 @@ async def _open_sign_in_window(
     except InvalidSignInURLError as error:
         raise _refusal(422, error) from error
     try:
-        async with actions.browser.profile_work():
-            await _open_sign_in_window_idle(actions, url)
+        async with actions.browser.profile_work(actions.lesson_open):
+            pid = await _open_sign_in_window_idle(actions, url)
+            await _await_window_hold(actions, pid)
     except (BrowserInUseError, BrowserErasing) as error:
         raise _refusal(409, error) from error
     return SignInWindowOut(opened=True)
 
 
-async def _open_sign_in_window_idle(actions: BrowserProfileActions, url: str | None) -> None:
+async def _open_sign_in_window_idle(actions: BrowserProfileActions, url: str | None) -> int:
     try:
-        await asyncio.to_thread(actions.opener, actions.max_user_data_dir, url)
+        return await asyncio.to_thread(actions.opener, actions.max_user_data_dir, url)
     except InvalidSignInURLError as error:
         raise _refusal(422, error) from error
     except MaxProfileHeldError as error:
@@ -175,6 +188,35 @@ async def _open_sign_in_window_idle(actions: BrowserProfileActions, url: str | N
         raise _refusal(503, error) from error
     except (SignInWindowError, KeychainMarkerError) as error:
         raise _refusal(409, error) from error
+
+
+async def _await_window_hold(actions: BrowserProfileActions, pid: int) -> None:
+    """Keep the lifecycle lock until the window's Chrome holds the profile.
+
+    ``Popen`` returns before Chrome writes ``SingletonLock``; a browser
+    action in that gap would launch the runs' Chrome on the same profile
+    (PR #418 review). Once a pid holds it, ``session()`` refuses to launch
+    over it. Bounded: a window that never takes the lock (it failed to
+    start) frees the browser after ``window_hold_timeout_seconds``.
+    """
+    try:
+        async with asyncio.timeout(actions.window_hold_timeout_seconds):
+            while True:
+                try:
+                    held = await asyncio.to_thread(actions.holder, actions.max_user_data_dir)
+                except CookieImportError:
+                    # Unreadable counts as held: ``session()`` refuses too.
+                    return
+                if held is not None:
+                    if held != pid:
+                        logger.warning("sign_in_window_other_holder", extra={"pid": pid})
+                    return
+                await asyncio.sleep(actions.window_hold_poll_seconds)
+    except TimeoutError:
+        logger.warning(
+            "sign_in_window_hold_timeout",
+            extra={"pid": pid, "timeout_seconds": actions.window_hold_timeout_seconds},
+        )
 
 
 def register_browser_profile(

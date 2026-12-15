@@ -234,7 +234,6 @@ class ChromeImportOut(ResponseModel):
 
     source_profile: str
     readable_cookies: int
-    local_storage_bytes: int
     copied: list[CopiedFileOut]
     staging_left: str | None = None
 
