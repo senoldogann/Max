@@ -199,6 +199,13 @@ func mergingRefetchedMessages(
         )
         return request
     }
+    next.helpRequests = transcript.helpRequests.map { request in
+        var request = request
+        request.afterMessageID = reanchoredCardAnchor(
+            request.afterMessageID, local: transcript.messages, merged: next.messages
+        )
+        return request
+    }
     next.recoverySteps = transcript.recoverySteps.map { step in
         ChatRecoveryStep(
             callID: step.callID, channel: step.channel, failed: step.failed,
