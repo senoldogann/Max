@@ -21,6 +21,22 @@
         }
       }
     },
+    "Scheduled work: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scheduled work: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamanlanmış iş: %@"
+          }
+        }
+      }
+    },
     "%@ will be deleted." : {
       "localizations" : {
         "en" : {
@@ -49,6 +65,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@. %@"
+          }
+        }
+      }
+    },
+    "About" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hakkında"
           }
         }
       }
@@ -2103,38 +2129,6 @@
         }
       }
     },
-    "Dictation" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dictation"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dikte"
-          }
-        }
-      }
-    },
-    "Loading languages" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Loading languages"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diller yükleniyor"
-          }
-        }
-      }
-    },
     "Allow camera access in Settings to scan the code on your Mac." : {
       "localizations" : {
         "en" : {
@@ -2167,28 +2161,34 @@
         }
       }
     },
-    "Scheduled work: %@" : {
+    "Dictation" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scheduled work: %@"
+            "value" : "Dictation"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zamanlanmış iş: %@"
+            "value" : "Dikte"
           }
         }
       }
     },
-    "About" : {
+    "Loading languages" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading languages"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hakkında"
+            "value" : "Diller yükleniyor"
           }
         }
       }
