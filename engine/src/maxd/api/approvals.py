@@ -188,4 +188,6 @@ def register_approvals(router: APIRouter, broker: ApprovalBroker) -> None:
             ) from None
         if decided is None:
             raise HTTPException(409, detail="This approval is no longer pending.")
-        return approval_out_for_client(ApprovalOut.model_validate(decided), supports_full_text(request.headers))
+        return approval_out_for_client(
+            ApprovalOut.model_validate(decided), supports_full_text(request.headers)
+        )
