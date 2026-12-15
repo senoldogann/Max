@@ -6,10 +6,10 @@ for the input, and the batch's focus restore puts Max back.
 """
 
 from pathlib import Path
-from typing import cast
 
 import pytest
 
+from maxd.desktop.background import StepInput
 from maxd.desktop.input import Step
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopError, Snapshot
@@ -42,7 +42,7 @@ class _Desk:
         monkeypatch.setattr("maxd.desktop.mac.guard_control", self._guard)
         monkeypatch.setattr("maxd.desktop.mac.settle", self._settle)
         monkeypatch.setattr("maxd.desktop.mac.app_element", self._app_element)
-        monkeypatch.setattr("maxd.desktop.mac.click", self._click)
+        monkeypatch.setattr(self.driver.paths, "dispatch", self._dispatch)
 
     def _guard(self, *_args: object) -> AxNode:
         return self.node
@@ -53,9 +53,14 @@ class _Desk:
     def _app_element(self, ax: object, pid: int) -> object:
         return object()
 
-    def _click(self, *args: object) -> None:
+    def _dispatch(self, ctx: StepInput) -> str:
+        # Test-change (task 609): dispatch brings the target forward itself
+        # where the path needs it; emulate the pid path's bring-forward.
+        if self.screen.front is self.max:
+            ctx.bring_forward()
         front = self.screen.front
-        self.clicks.append((cast(int, args[2]), front.bundle if front else None))
+        self.clicks.append((ctx.pid, front.bundle if front else None))
+        return "Path: pid (test)"
 
     def snapshot(self, app: str, pid: int) -> Snapshot:
         return Snapshot(app, pid, self.node, False)

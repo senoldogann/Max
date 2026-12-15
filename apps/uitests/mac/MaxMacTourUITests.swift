@@ -110,7 +110,7 @@
         @MainActor
         private func walkChatPages(in app: XCUIApplication) async throws {
             E2EHarness.assertExists(E2EHarness.ID.composer, in: app)
-            E2EHarness.sendMessageAndAwaitReply(in: app)
+            try E2EHarness.sendMessageAndAwaitReply(in: app)
             capture(Page.chat)
 
             E2EHarness.activate(app.buttons["mac-chats-pill"].firstMatch)

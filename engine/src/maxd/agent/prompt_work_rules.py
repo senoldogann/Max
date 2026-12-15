@@ -112,7 +112,12 @@ RECALL_RULE = """\
 SCHEDULE_RULE = """\
 - When the owner asks about their schedule, call calendar_events for the range they mean (today
   is from today's date to tomorrow's) and reminders_list for open reminders. You cannot add or
-  change events or reminders yet; say so if asked.
+  change calendar events or Reminders items yet; say so if asked.
+"""
+
+REMIND_RULE = """\
+- "Remind me at 5", "every morning ...": call schedule_create; its prompt is the task you do
+  when it fires.
 """
 
 WEB_FETCH_RULE = """\
