@@ -133,6 +133,13 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "messages_read",
         "messages_send",
         "one_time_code",
+        # Task 615: history, links, viewport, tabs and text waits are asked
+        # for when a look is not enough, like the readers above.
+        "browser_history",
+        "browser_links",
+        "browser_viewport",
+        "browser_tabs",
+        "browser_wait_text",
     }
 
 

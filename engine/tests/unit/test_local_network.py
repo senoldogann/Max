@@ -3,7 +3,7 @@
 import pytest
 
 from maxd.agent.gate.classifier import GateTarget, RiskCategory, classify
-from maxd.local_network import is_engine_url, is_local_address, is_local_url
+from maxd.local_network import is_engine_url, is_local_address, is_local_url, served_locally
 
 LOCAL_URLS = (
     "http://127.0.0.1/",
@@ -101,3 +101,17 @@ def test_acting_on_a_local_page_is_judged_by_its_control_only() -> None:
     assert classify(click).category is RiskCategory.NONE
     desktop = GateTarget("desktop_look", "look", url="http://192.168.1.1/")
     assert classify(desktop).category is RiskCategory.NONE
+
+
+def test_a_web_page_whose_server_is_unknown_counts_as_local() -> None:
+    """review-523-r1 HIGH: a tab a page opened commits its first document before Max
+    listens, so its server is unknown; it passed as public, though a public name can
+    resolve to a router."""
+    assert served_locally("https://router.example/", None)
+    assert served_locally("http://router.example/", None)
+    assert served_locally("https://shop.example/", "10.0.0.1")
+    assert not served_locally("https://shop.example/", "93.184.216.34")
+    assert served_locally("http://192.168.1.1/", "93.184.216.34")
+    # Not a web page: nothing was served, nothing local to protect.
+    assert not served_locally("about:blank", None)
+    assert not served_locally("data:text/html,hi", None)

@@ -1,10 +1,10 @@
 """APNs payloads for the pushes Max sends; pure, so no key or network."""
 
 import json
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from typing import Literal
 
-from maxd.approvals.types import ApprovalDetail
+from maxd.approvals.types import CATEGORIES_KNOWN_TO_SUPPORTED_APPS, ApprovalDetail
 from maxd.json_types import JsonObject
 
 #: Apple rejects a payload larger than this many bytes.
@@ -14,6 +14,11 @@ TITLE_LIMIT = 64
 
 #: The category the apps register for the Allow and Deny actions.
 APPROVAL_CATEGORY = "APPROVAL"
+#: The category the apps register for Deny only, for an approval that
+#: covers a category the oldest supported app cannot describe (task
+#: 528). An app older than that registration shows no action at all,
+#: which is safe: the owner opens the app.
+APPROVAL_DENY_ONLY_CATEGORY = "APPROVAL_DENY_ONLY"
 #: The category with no actions, for an approval whose card the owner
 #: must open to see what they would allow (review-424-r2).
 APPROVAL_OPEN_CATEGORY = "APPROVAL_OPEN"
@@ -103,19 +108,42 @@ def has_command_row(details: Iterable[ApprovalDetail]) -> bool:
     return any(detail.kind == "command" for detail in details)
 
 
+def approval_push_category(categories: Collection[str], *, actionable: bool = True) -> str:
+    """The push category for an approval covering ``categories``.
+
+    A card with a Command row (not ``actionable``) gets no action at
+    all, whatever its categories (review-424-r2). Otherwise Allow is
+    offered only when every covered category is one every supported
+    app knows; anything else -- a newer category, or one this engine
+    does not know at all -- gets Deny only, so the lock screen never
+    offers Allow for an approval the app cannot describe (task 528).
+    """
+    if not actionable:
+        return APPROVAL_OPEN_CATEGORY
+    if categories and all(
+        category in CATEGORIES_KNOWN_TO_SUPPORTED_APPS for category in categories
+    ):
+        return APPROVAL_CATEGORY
+    return APPROVAL_DENY_ONLY_CATEGORY
+
+
 def approval_payload(
     approval_id: str,
     summary: str,
     run_id: str,
     conversation_id: str | None,
+    categories: Collection[str],
+    *,
     actionable: bool = True,
     body_loc: tuple[str, tuple[str, ...]] | None = None,
 ) -> JsonObject:
-    """A push for this approval: Allow and Deny, unless not actionable.
+    """A push for this approval, its actions per ``approval_push_category``.
 
     ``actionable`` is false when the card has a Command row: the
     category then carries no actions, so the owner opens the full
-    card before deciding (review-424-r2). The payload carries the run
+    card before deciding (review-424-r2). An approval covering a
+    category the oldest supported app does not know offers Deny only
+    (task 528). The payload carries the run
     and its conversation, so the app can open the chat the approval
     belongs to (a scheduled run's home chat, task 566); the
     conversation is omitted only when it is not known.
@@ -131,7 +159,7 @@ def approval_payload(
     payload: JsonObject = {
         "aps": _aps(
             alert,
-            APPROVAL_CATEGORY if actionable else APPROVAL_OPEN_CATEGORY,
+            approval_push_category(categories, actionable=actionable),
             conversation_id,
             level="time-sensitive",
         ),

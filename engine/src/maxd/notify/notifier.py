@@ -99,6 +99,7 @@ class PushNotifier:
                 approval.summary,
                 approval.run_id,
                 approval.conversation_id,
+                approval.categories,
                 actionable=not has_command_row(approval.details),
                 body_loc=_messages_body_loc(approval),
             ),
