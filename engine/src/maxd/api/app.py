@@ -58,6 +58,9 @@ from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import latest_tidy_finish
 from maxd.store.secret_requests import SecretRequestStore
 from maxd.store.skills import SkillStore
+from maxd.vault.helper import VaultHelper
+from maxd.vault.protocol import VAULT_HELPER_TIMEOUT_SECONDS
+from maxd.vault.store import VaultStore
 
 logger = logging.getLogger(__name__)
 
@@ -347,6 +350,10 @@ def _build_surfaces(
             parts.desktop,
             parts.teach,
             parts.attachments,
+            VaultStore(
+                settings.database_path,
+                VaultHelper(timeout=VAULT_HELPER_TIMEOUT_SECONDS),
+            ),
             background_loops(settings, mcp, parts.launcher),
         ),
     )
