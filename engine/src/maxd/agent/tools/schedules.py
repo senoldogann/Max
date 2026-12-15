@@ -13,6 +13,7 @@ store's own validation (cron gap, future one-off, enabled cap) applies.
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
@@ -28,11 +29,10 @@ from pydantic import (
 
 from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.agent.run_context import RunContext
-from maxd.agent.taint import TAINTED_CARD_REFUSAL
+from maxd.agent.tools.card_refusal import tainted_card_refusal
 from maxd.agent.tools.gate import Gate, ScheduleFacts, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.agent.tools.tool_data import first_error, model_spec, wrapped
-from maxd.approvals.card_fit import stored_text_fits_card
 from maxd.schedules.agent_rules import (
     MAX_AGENT_SCHEDULE_PROMPT_CHARS,
     agent_cap_reached,
@@ -109,26 +109,25 @@ def schedule_when(schedule: ScheduleSpec) -> str:
 
 
 def _target(tool: str, schedule: ScheduleSpec) -> ToolTarget:
-    facts = ScheduleFacts(
-        schedule_when(schedule),
-        schedule.approval_mode,
-        schedule.prompt,
-        schedule.goal_id,
-        schedule.needs_desktop,
-    )
+    facts = ScheduleFacts(schedule_when(schedule), schedule.approval_mode, schedule.prompt)
     return ToolTarget("", tool, name=schedule.prompt[:100], schedule=facts)
 
 
-def _stored_fields(spec: ScheduleSpec) -> tuple[str, ...]:
-    """The texts a schedule's card shows, each of which must fit it whole."""
-    when = spec.cron if spec.kind == "cron" else str(spec.run_at)
-    return (
-        spec.prompt,
-        f"{spec.kind}: {when}",
-        spec.timezone,
-        spec.goal_id if spec.goal_id is not None else "no goal",
-        str(spec.needs_desktop).lower(),
+def _create_target(spec: ScheduleSpec) -> ToolTarget:
+    """The create card's target, carrying every field the write saves.
+
+    The whole displayed tuple is validated before authorizing in a tainted
+    chat, so a clean prompt cannot carry a field the card cannot show
+    whole (PR #312 review, task 319).
+    """
+    stored = (
+        ("Prompt", spec.prompt),
+        ("When", schedule_when(spec)),
+        ("Timezone", spec.timezone),
+        ("Goal ID", spec.goal_id if spec.goal_id is not None else "no goal"),
+        ("Needs desktop", str(spec.needs_desktop).lower()),
     )
+    return replace(_target("schedule_create", spec), stored=stored)
 
 
 def _create_error(error: ValidationError, arguments: JsonObject) -> str:
@@ -252,16 +251,10 @@ class ScheduleTools:
         # the store checks again under its write lock.
         if agent_cap_reached(await asyncio.to_thread(self._agent.active_count)):
             return ToolResult(cap_refusal(), True)
-        # A schedule is a standing instruction: written while the
-        # conversation is tainted, the owner must be able to read every
-        # field the card shows (the prompt, when it runs, its zone, its goal
-        # and desktop need) whole (task 319), so a field the card cannot
-        # show whole is refused before any card is made.
-        if run.taint.is_set() and not all(
-            stored_text_fits_card(value) for value in _stored_fields(spec)
-        ):
-            return ToolResult(TAINTED_CARD_REFUSAL, True)
-        if denied := await self._refused(run, "schedule_create", _target("schedule_create", spec)):
+        target = _create_target(spec)
+        if refused := tainted_card_refusal(run, "schedule_create", target.name, target.stored):
+            return refused
+        if denied := await self._refused(run, "schedule_create", target):
             return denied
         # A one-off an owner run creates homes in this chat; a scheduled
         # run's creates get a dedicated chat, as do recurring ones.

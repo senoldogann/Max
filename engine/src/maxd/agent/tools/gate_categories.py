@@ -10,7 +10,7 @@ covers, which of them is most specific, and the calls that always ask.
 from dataclasses import replace
 
 from maxd.agent.gate.classifier import RiskCategory, classify
-from maxd.agent.taint import asks_in_every_mode, asks_when_tainted
+from maxd.agent.taint import asks_until_taint
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.targets import classifier_target
 from maxd.schedules.models import ApprovalMode
@@ -26,48 +26,52 @@ _RISK_CATEGORIES: dict[RiskCategory, CategoryId] = {
     # names it, and a form commit it might be is most often a send.
     RiskCategory.UNKNOWN: "send",
 }
-#: A schedule runs the agent unattended later (task 326), so creating one
-#: has the blast radius of a command (``run_commands``, task 320), and a
-#: delete is a delete.
+#: A schedule runs the agent unattended later (task 326): System settings
+#: stands in for task 320's run_commands, and a delete is a delete.
 _SCHEDULE_CATEGORIES: dict[str, CategoryId] = {
-    "schedule_create": "run_commands",
+    "schedule_create": "system_settings",
     "schedule_delete": "delete",
 }
 
-#: Goal and schedule writes have no category of their own beyond the
-#: schedule's; while the conversation is tainted they carry Memory for
-#: that check, because a goal or a schedule is something Max keeps beyond
-#: this chat and the danger is outside text saving itself (lead decision,
-#: task 319).
+
+#: Goal and schedule writes have no category of their own; while the
+#: conversation is tainted they take Memory for that check, because a
+#: goal or a schedule is something Max keeps beyond this chat and the
+#: danger is outside text saving itself (lead decision, task 319).
 _TAINTED_MEMORY_TOOLS = frozenset({"goal_create", "goal_update_progress", "schedule_create"})
 
 
-def line_category(tool: str, target: ToolTarget) -> CategoryId | None:
+def line_category(tool: str, target: ToolTarget, tainted: bool) -> CategoryId | None:
     """The category the sink's gate line names: the primary one, else the first.
 
     A goal tool has no category at all, so its line carries none rather than
     failing the check it reports on.
     """
-    categories, primary = applicable_categories(tool, target)
+    categories, primary = applicable_categories(tool, target, tainted)
     if primary is not None:
         return primary
     return categories[0] if categories else None
 
 
-def tool_category(tool: str) -> CategoryId | None:
-    """The tool's own category; goal tools have none, risk only.
+def tool_category(tool: str, tainted: bool) -> CategoryId | None:
+    """The tool's own category; goal and schedule tools have none of
+    their own (risk only), except a tainted write, which is Memory, and a
+    schedule write, which is System settings (task 326; in a tainted chat
+    it falls under both, see ``applicable_categories``).
 
     ``web_fetch`` reads a page over plain HTTP, so it is web browsing like the
     browser tools: a Block refuses it and an Ask asks (task 325 review).
     ``watch_video`` reads a video's captions through the same fetch (task 331),
-    and ``web_search`` reads a result page the same way (task 351).
+    ``web_search`` reads a result page the same way (task 351), and
+    ``present_items`` fetches each card's page and picture (task 626).
     ``flight_search`` calls Kiwi.com's public MCP (task 616), so it is web
     browsing too.
     """
-    if tool.startswith("browser_") or tool in {
+    if tool.startswith(("browser_", "safari_")) or tool in {
         "web_fetch",
         "watch_video",
         "web_search",
+        "present_items",
         "flight_search",
     }:
         return "web_browsing"
@@ -78,15 +82,28 @@ def tool_category(tool: str) -> CategoryId | None:
         return "desktop_control"
     if tool.startswith("memory_"):
         return "memory"
+    if tool in _MAIL_TOOLS:
+        # Max reads and drafts in Apple Mail by controlling the app
+        # (task 612), so Mac control governs it: a Block refuses every
+        # Mail call, and every other choice asks (``asks_until_taint``).
+        return "desktop_control"
     if tool in _MESSAGES_TOOLS:
         # Max reads and sends through the Mac's Messages app (task 611), so
         # Mac control governs it: a Block refuses every Messages call
         # (review 528 r1, L4), like the Mail tools.
         return "desktop_control"
+    if tainted and tool in _TAINTED_MEMORY_TOOLS:
+        return "memory"
     return _SCHEDULE_CATEGORIES.get(tool)
 
 
 _MESSAGES_TOOLS = frozenset({"messages_read", "messages_send", "one_time_code"})
+_MAIL_TOOLS = frozenset({"mail_search", "mail_read", "mail_draft"})
+#: Reading the Mail or Messages app through the screen shows the same
+#: strangers' words a ``mail_*`` or ``messages_read`` call gates, so a
+#: desktop look, search or act on either also asks in every mode (task 632,
+#: review-522-r2 finding 2). A Block on Mac control still refuses them.
+_SCREEN_MAIL_BUNDLES = frozenset({"com.apple.mail", "com.apple.mobilesms"})
 
 
 def _kind_category(kind: str, tainted: bool) -> CategoryId | None:
@@ -95,12 +112,10 @@ def _kind_category(kind: str, tainted: bool) -> CategoryId | None:
             return "delete"
         case "send":
             return "send"
-        case "run_commands":
-            return "run_commands"
-        case "always_ask":
+        case "run_commands" | "always_ask":
             return "system_settings"
         case "safe" if tainted:
-            return "run_commands"
+            return "system_settings"
         case _:
             return None
 
@@ -115,9 +130,11 @@ def shell_categories(target: ToolTarget) -> tuple[CategoryId, ...]:
     in a tainted chat every command asks, safe ones included, in every
     mode (lead decision on task 321, matching memory writes). Deletes
     and network senders use their own categories. Everything else is
-    the ``run_commands`` category (task 320); ``osascript`` is the one
-    command kind that always asks (``always_asks``), under System
-    settings.
+    the ``run_commands`` category of task 320, which has not landed:
+    until it does, it interim-maps to ``system_settings`` and always
+    asks (see ``always_asks``), which is stricter than the design,
+    never looser. Landing 320 replaces this mapping with
+    ``run_commands``.
     """
     found = {
         category
@@ -183,32 +200,33 @@ def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
     if tool == "messages_send":
         # An iMessage is a send by what the tool is, not by a control's label.
         return "send"
-    if tool == "web_fetch" and target.tainted:
-        # The called server reads the whole address, path and query, so a
-        # fetch chosen after outside text entered can carry data out: it
-        # is a send beside web browsing, never instead of it, so a Block
-        # on either refuses it (task 358).
-        return "send"
     return _RISK_CATEGORIES.get(classify(classifier_target(tool, target)).category)
 
 
 def applicable_categories(
-    tool: str, target: ToolTarget
+    tool: str, target: ToolTarget, tainted: bool
 ) -> tuple[tuple[CategoryId, ...], CategoryId | None]:
     """Applicable categories in catalog order, and the most specific one.
 
     The most specific is the resolved risk category when there is one,
     else the tool category; it drives the card's summary and the single
-    ``category`` older readers see.
+    ``category`` older readers see. A tainted ``web_fetch`` is a send
+    first, however many other categories it also carries.
     """
-    own = tool_category(tool)
+    own = tool_category(tool, tainted)
     risk = risk_category(tool, target)
     found = {category for category in (own, risk) if category is not None}
-    if target.tainted and tool in _TAINTED_MEMORY_TOOLS:
-        # A tainted write also carries Memory (task 319); with no category
-        # of its own it is the write's own category too.
-        found.add("memory")
-        own = own or "memory"
+    if tool == "web_fetch" and tainted:
+        # The called server reads the whole address, path and query, so a
+        # fetch chosen after outside text entered can carry data out: it is
+        # a send beside web browsing, never instead of it, so a Block on
+        # either refuses it, and it is the primary category (task 358).
+        found.add("send")
+        risk = "send"
+    if tool in _SCHEDULE_CATEGORIES:
+        # A tainted schedule write is Memory first, yet a Block on the
+        # schedule category still refuses it.
+        found.add(_SCHEDULE_CATEGORIES[tool])
     if tool == "shell_run":
         # Every kind in the union applies, not only the primary (r4).
         found |= set(shell_categories(target))
@@ -224,6 +242,14 @@ def never_asks(tool: str) -> bool:
     return tool == "memory_recall"
 
 
+def refuses_instead_of_asking(tool: str) -> bool:
+    """``present_items`` checks the gate per fetched host, but a card
+    picture never prompts (task 626 review): under an Ask the fetch is
+    refused and the card shows without a picture, as under a Block.
+    Only an Allow (or an Inherit that allows) fetches."""
+    return tool == "present_items"
+
+
 def always_asks(tool: str, target: ToolTarget) -> bool:
     """A SOUL.md write asks in every mode, Full Auto included (owner
     decision 2026-12-11). A Block still refuses it; an Allow or the mode
@@ -235,22 +261,32 @@ def always_asks(tool: str, target: ToolTarget) -> bool:
     unknown, is the same case (task 398): the page asking for it may be
     another site harvesting a file from a signed-in one. Both reach the
     gate as ``upload``; only a download going back to its own origin
-    reaches it as ``upload_run_file``."""
+    reaches it as ``upload_run_file``. The Mail and Messages tools ask
+    until taint lands (``asks_until_taint``), and so does a desktop look,
+    search or act aimed at the Mail or Messages app
+    (``_SCREEN_MAIL_BUNDLES``), which shows the same strangers' words."""
     if tool == "memory_write" and target.name == "soul":
         return True
-    if asks_in_every_mode(tool) or asks_when_tainted(tool, target.tainted):
+    if tool == "browser_create_login":
+        # A made login writes the owner's vault and types a password into a
+        # page: it asks in every mode, Full Auto included (task 634).
         return True
-    # Task 326: a schedule runs the agent unattended later, so creating or
-    # deleting one asks in every mode, clean chats included; narrowing that
-    # to tainted chats is a separate owner decision.
+    if asks_until_taint(tool):
+        return True
+    if tool in ("desktop_look", "desktop_search", "desktop_act") and (
+        (target.app_bundle_id or "").casefold() in _SCREEN_MAIL_BUNDLES
+    ):
+        return True
+    # Task 326: no taint yet (task 319), so every chat counts as tainted.
     if tool in ("schedule_create", "schedule_delete"):
         return True
     if tool == "shell_run":
         # osascript always asks, and so does every command in a tainted
         # conversation, safe ones included, Full Auto included (lead
-        # decision on task 321). A plain run_commands command follows its
-        # category: Ask in Ask Risky, the owner's choice otherwise (task 320).
-        if "always_ask" in target.shell_kinds:
+        # decision on task 321). A plain run_commands command also asks
+        # until the category lands (task 320): the interim mapping is
+        # stricter than the design, and landing 320 drops that clause.
+        if target.shell_kinds & {"run_commands", "always_ask"}:
             return True
         return target.tainted and bool(target.shell_kinds) and "refused" not in target.shell_kinds
     # Loading an extension is code that sees every page and every sign-in and is

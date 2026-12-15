@@ -21,12 +21,6 @@ class ScheduleFacts:
     when: str
     approval_mode: str
     prompt: str = field(default="", repr=False)
-    #: The goal the schedule attaches to (``None``: no goal) and whether it
-    #: needs the desktop: the card shows both, so the owner approves every
-    #: field the row will store (PR #312 review). ``needs_desktop`` is
-    #: ``None`` for a card that lists neither.
-    goal_id: str | None = None
-    needs_desktop: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +73,21 @@ class ToolTarget:
     #: each file came from, distinct, in file order. ``None``
     #: is a download whose origin Max does not know (task 398).
     downloaded_from: tuple[str | None, ...] = ()
+    #: Apple Mail approval-card fields (task 612, review-522-r2): the
+    #: validated arguments, shown whole on the card so the owner approves
+    #: exactly what is sent or read, with invisible and bidi characters
+    #: visible. Never typed text: the owner approves these words.
+    mail_to: tuple[str, ...] = ()
+    mail_cc: tuple[str, ...] = ()
+    mail_subject: str | None = None
+    mail_sender: str | None = None
+    mail_body: str | None = None
+    mail_reply_to: str | None = None
+    mail_reply_all: bool = False
+    mail_query: str | None = None
+    mail_mailbox: str | None = None
+    mail_days: int | None = None
+    mail_message_id: str | None = None
 
     @classmethod
     def fill_secret(

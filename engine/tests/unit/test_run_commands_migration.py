@@ -9,11 +9,7 @@ from maxd.approvals.types import categories_of, category_of
 from maxd.store import db, migrations
 from maxd.store.policy import PolicyStore
 
-#: The run_commands migration's 1-based number, found by its column so a
-#: migration that lands before it on main renumbers it without touching this test.
-_RUN_COMMANDS_MIGRATION = 1 + next(
-    index for index, sql in enumerate(migrations.MIGRATIONS) if 'ADD COLUMN "run_commands"' in sql
-)
+_RUN_COMMANDS_ID = "m20261215120100_run_commands_category"
 
 
 def test_a_fresh_store_inherits_and_checks_the_new_column(tmp_path: Path) -> None:
@@ -80,17 +76,21 @@ def test_a_populated_v30_store_keeps_every_row(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "maxd.sqlite3"
-    shipped = migrations.MIGRATIONS
-    monkeypatch.setattr(migrations, "MIGRATIONS", shipped[: _RUN_COMMANDS_MIGRATION - 1])
+    shipped = migrations.KEYED
+    monkeypatch.setattr(
+        migrations,
+        "KEYED",
+        tuple(migration for migration in shipped if migration.id < _RUN_COMMANDS_ID),
+    )
     db.initialize_database(path)
     with sqlite3.connect(path) as connection, connection:
         _populate(connection)
         before = connection.execute("SELECT * FROM approvals ORDER BY id").fetchall()
-    monkeypatch.setattr(migrations, "MIGRATIONS", shipped)
+    monkeypatch.setattr(migrations, "KEYED", shipped)
     db.initialize_database(path)
     with sqlite3.connect(path) as connection:
-        assert int(connection.execute("PRAGMA user_version").fetchone()[0]) == len(
-            migrations.MIGRATIONS
+        assert int(connection.execute("PRAGMA user_version").fetchone()[0]) == (
+            migrations.known_count()
         )
         assert connection.execute("SELECT * FROM approvals ORDER BY id").fetchall() == before
         indexes = {row[1] for row in connection.execute("PRAGMA index_list(approvals)")}

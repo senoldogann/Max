@@ -49,12 +49,7 @@ def test_a_single_long_word_is_cut_at_the_limit() -> None:
 
 def test_an_approval_matches_the_contract_exactly() -> None:
     payload = approval_payload(
-        "approval-1",
-        "Send: Send reply to Ada",
-        "browser_submit_form",
-        "run-1",
-        "conv-1",
-        ("send",),
+        "approval-1", "Send: Send reply to Ada", "browser_submit_form", "run-1", "conv-1", ("send",)
     )
     assert payload == {
         "aps": {
@@ -253,16 +248,11 @@ def test_an_approval_covering_a_newer_category_pushes_deny_only() -> None:
     """Found by the task 507 review (task 528): an app that does not know
     a newer category must not be offered Allow on the lock screen."""
     payload = approval_payload(
-        "approval-1", "Run: ls", "browser_submit_form", "run-1", "conv-1", ("run_commands",)
+        "approval-1", "Run: ls", "settings_change", "run-1", "conv-1", ("run_commands",)
     )
     assert _aps(payload)["category"] == APPROVAL_DENY_ONLY_CATEGORY
     mixed = approval_payload(
-        "approval-1",
-        "Run and send",
-        "browser_submit_form",
-        "run-1",
-        "conv-1",
-        ("send", "run_commands"),
+        "approval-1", "Run and send", "settings_change", "run-1", "conv-1", ("send", "run_commands")
     )
     assert _aps(mixed)["category"] == APPROVAL_DENY_ONLY_CATEGORY
     assert approval_push_category(("send", "payment"), "browser_submit_form") == APPROVAL_CATEGORY

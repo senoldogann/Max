@@ -18,6 +18,7 @@ from pydantic import Field
 from maxd.api.responses import VersionOut
 from maxd.json_types import JsonObject, JsonValue
 from support import api_compat_baseline as _b
+from support import api_compat_exceptions as _x
 from support.api_compat import api_version_of, classify
 
 _FLAG = "GET /v1/version response 200.planted_flag"
@@ -55,7 +56,8 @@ def _failures(head: JsonObject, optional: frozenset[str]) -> list[str]:
     """The gate's failing lines for ``head``, the plant's ``optional``
     entries on top of the checkout's own list: HEAD's real fields that
     MaxKit lists (main's ``details[].kind``, ``failure.can_resume``,
-    the activity ``refusal``) and its guarded routes
+    the activity ``refusal``), its guarded routes and the breaking
+    differences the lead accepted against this tag (task 561)
     must not read as the plant's lines."""
     tag = _b.newest_stable_tag()
     baseline, baseline_api = _b.baseline(tag)
@@ -67,6 +69,7 @@ def _failures(head: JsonObject, optional: frozenset[str]) -> list[str]:
         listed,
         guards=_b.guards(tag, baseline, head),
     )
+    differences = _x.excuse(differences, tag, _x.load(_b.REPO))
     head_api = api_version_of(head)
     bumped = head_api is not None and head_api > baseline_api
     return [

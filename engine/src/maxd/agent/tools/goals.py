@@ -12,13 +12,12 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from maxd.agent.run_context import RunContext
-from maxd.agent.taint import TAINTED_CARD_REFUSAL
+from maxd.agent.tools.card_refusal import tainted_card_refusal
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.agent.tools.schedules import ScheduleTools
 from maxd.agent.tools.tool_data import model_spec as _spec
 from maxd.agent.tools.tool_data import wrapped as _wrapped
-from maxd.approvals.card_fit import stored_text_fits_card
 from maxd.schedules.models import GoalFields, GoalSpec, Line, Progress, ProviderName
 from maxd.store.goals import GoalStore, ScheduleStore
 
@@ -84,17 +83,6 @@ class GoalTools:
             ).registry()
         )
 
-    def _card_refusal(
-        self, run: RunContext, stored: tuple[tuple[str, str], ...]
-    ) -> ToolResult | None:
-        """Refuse a tainted write whose stored text the card cannot show
-        whole, before the gate: no card is created for it (task 319)."""
-        if not run.taint.is_set():
-            return None
-        if all(stored_text_fits_card(value) for _, value in stored):
-            return None
-        return ToolResult(TAINTED_CARD_REFUSAL, True)
-
     async def _authorize(
         self,
         run: RunContext,
@@ -133,7 +121,7 @@ class GoalTools:
             ("Status", args.status),
             ("Progress note", args.progress_note),
         )
-        if refused := self._card_refusal(run, stored):
+        if refused := tainted_card_refusal(run, "goal_create", args.title, stored):
             return refused
         if denied := await self._authorize(run, "goal_create", args.title, stored):
             return denied
@@ -150,7 +138,7 @@ class GoalTools:
                 "Give a goal ID and a one-line progress note of up to 300 characters.", True
             )
         stored = (("Progress note", args.note),)
-        if refused := self._card_refusal(run, stored):
+        if refused := tainted_card_refusal(run, "goal_update_progress", args.goal_id, stored):
             return refused
         if denied := await self._authorize(run, "goal_update_progress", args.goal_id, stored):
             return denied

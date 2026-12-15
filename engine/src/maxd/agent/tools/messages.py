@@ -3,14 +3,12 @@
 Reading needs Full Disk Access and opens ``chat.db`` read-only; a missing
 grant is the typed refusal naming the Settings pane. What a chat says is
 other people's words, so it is fenced like web content and reported to
-the conversation's taint: ``messages_read`` and ``one_time_code`` are
-untrusted sources in :data:`maxd.agent.taint.TOOL_TRUST`, so the registry
-wrapper marks the chat before they run. Sending goes through the approval
-gate as a send and asks in every mode, then through the AppleScript
+the taint seam. Sending goes through the approval gate as a send and asks
+in every mode while the chat is tainted, then through the AppleScript
 adapter. ``one_time_code`` returns only a code, its sender and its age,
 from a text naming the host of the http(s) page the run is on (or a domain
 that host sits under), and nothing without such a page. All three ask in
-every mode (:func:`maxd.agent.taint.asks_in_every_mode`). No message text or
+every mode until conversation taint lands (:mod:`maxd.agent.taint`). No message text or
 code reaches a log, a step, a diagnostics line or the stored tool digest:
 results go to the model only.
 """
@@ -25,6 +23,7 @@ from typing import cast
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.agent.run_context import RunContext
+from maxd.agent.taint import note_untrusted_read
 from maxd.agent.tools.gate import Gate, ToolTarget, refusal_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.desktop.permissions import MESSAGES_BUNDLE_ID
@@ -163,6 +162,7 @@ class MessagesTools:
             return ToolResult(str(error), True)
         except TimeoutError:
             return ToolResult("Reading Messages timed out. Try again.", True)
+        note_untrusted_read(run, "messages_read")
         return ToolResult(fenced(format_threads(threads, zone, self._names)), False)
 
     async def code(self, run: RunContext, arguments: JsonObject) -> ToolResult:
@@ -197,8 +197,11 @@ class MessagesTools:
             return ToolResult(str(error), True)
         except TimeoutError:
             return ToolResult("Reading Messages timed out. Try again.", True)
+        note_untrusted_read(run, "one_time_code")
         found = matching_codes(texts, now, DEFAULT_WINDOW_MINUTES, current)
-        return ToolResult(describe_codes(found, now, host, DEFAULT_WINDOW_MINUTES), False)
+        # No code yet is a wait for the text, not a loop (task 339 review).
+        text = describe_codes(found, now, host, DEFAULT_WINDOW_MINUTES)
+        return ToolResult(text, False, pending=not found)
 
     async def send(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:

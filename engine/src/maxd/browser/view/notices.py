@@ -8,7 +8,10 @@ and the look goes through the gate as System settings. maxd's own pages
 are never read.
 """
 
+from collections.abc import Callable
+
 from maxd.browser.driver import RawSnapshot
+from maxd.browser.driver.page_events import Notice
 from maxd.browser.driver.read import MOVED_TO_LOCAL
 from maxd.browser.snapshot import fence_untrusted
 from maxd.local_network import is_engine_url, served_locally
@@ -38,9 +41,14 @@ def withheld(snapshot: RawSnapshot, gate_saw_local: bool, engine_ports: frozense
     return ""
 
 
-def render_notices(url: str, notices: tuple[str, ...], nonce: str) -> str:
-    """The notices since the last view, fenced, then a newline; ``""`` without any."""
+def render_notices(
+    url: str, notices: tuple[Notice, ...], nonce: str, redact: Callable[[str], str]
+) -> str:
+    """The notices since the last view, fenced, then a newline; ``""`` without any.
+
+    A dialog's message is redacted with ``redact`` before it is cut (task 639)."""
     if not notices:
         return ""
-    body = "\n".join(("# since the last view:", *(f"- {notice}" for notice in notices)))
+    lines = (notice if isinstance(notice, str) else notice.line(redact) for notice in notices)
+    body = "\n".join(("# since the last view:", *(f"- {line}" for line in lines)))
     return fence_untrusted(url, body, nonce) + "\n"

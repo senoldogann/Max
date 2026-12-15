@@ -11,7 +11,7 @@ import pytest
 
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
-from maxd.agent.taint_sources import taints_conversation
+from maxd.agent.taint import taints_conversation
 from maxd.agent.tools import watch_video
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.registry import JsonObject, ToolResult

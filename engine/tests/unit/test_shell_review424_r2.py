@@ -80,7 +80,7 @@ def test_a_command_row_push_has_no_allow_or_deny() -> None:
     opened = approval_payload(
         "a1",
         "summary",
-        "settings_change",
+        "browser_open_site",
         "run-1",
         "chat-1",
         ("system_settings",),
@@ -88,7 +88,7 @@ def test_a_command_row_push_has_no_allow_or_deny() -> None:
     )
     assert opened["aps"]["category"] == "APPROVAL_OPEN"  # type: ignore[index]
     actionable = approval_payload(
-        "a1", "summary", "settings_change", "run-1", "chat-1", ("system_settings",)
+        "a1", "summary", "browser_open_site", "run-1", "chat-1", ("system_settings",)
     )
     assert actionable["aps"]["category"] == "APPROVAL"  # type: ignore[index]
 

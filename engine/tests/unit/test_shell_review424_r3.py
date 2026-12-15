@@ -7,7 +7,6 @@ from typing import cast
 
 import pytest
 
-from maxd.agent.run_context import ConversationTaint
 from maxd.shell import runner as runner_module
 from maxd.shell.classify import ShellKind, classify_shell
 from maxd.shell.output import OutputWindow
@@ -133,7 +132,10 @@ def test_the_notifier_wires_the_command_kind_to_the_open_category() -> None:
             del token
 
     def approval(details: tuple[ApprovalDetail, ...]) -> Approval:
+        # A title key whose push may offer Allow (task 319), so only the
+        # command row decides the category here.
         return Approval(
+            title_key="browser_open_site",
             id="a1",
             run_id="run-1",
             tool="shell_run",
@@ -173,7 +175,7 @@ def test_deleting_a_chat_kills_its_background_jobs(tmp_path: Path) -> None:
     import os
     import stat
 
-    from maxd.agent.run_context import RunContext
+    from maxd.agent.run_context import ConversationTaint, RunContext
     from maxd.agent.tools.shell import ShellTools
     from support.gates import FullAutoGate
 

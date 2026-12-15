@@ -6,22 +6,19 @@ across them. An explicit Ask or Block applies in Full Auto too; Inherit keeps th
 deciding. A SOUL.md write, giving a page a file the run did not download, and a run download going
 to another site (task 398) always ask unless blocked, and so does a memory, goal or schedule write
 in a tainted conversation, which then carries the Memory category for that check (task 319). A
-``web_fetch`` in a tainted conversation asks too, classified as a send beside web browsing, because
-the called server reads the whole address, query included (task 358); the taint that counts
-predates the call, so a clean conversation's first fetch stays passive. An unreadable policy
-fails closed for categorized tools, and ``live`` re-reads the policy so a mid-run Block refuses the
-next step of a multi-step act. Each check and each ``live`` reads the policy and the run state
-in one statement on one connection, off the event loop, so a locked database never blocks the
-loop (task 397).
+``web_fetch`` in a tainted conversation asks as a send beside web browsing (task 358). An
+unreadable policy fails closed for categorized tools, and ``live`` re-reads the policy so a mid-run
+Block refuses the next step of a multi-step act. Each check and each ``live`` reads the policy and
+the run state in one statement on one connection, off the event loop, so a locked database never
+blocks the loop (task 397).
 """
 
 import asyncio
 from collections.abc import Callable
-from dataclasses import replace
 from time import perf_counter
 
 from maxd.agent.run_context import RunContext
-from maxd.agent.taint import asks_when_tainted
+from maxd.agent.taint import asks_when_tainted, effective_taint
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.gate_card import ApprovalCard, build_card
 from maxd.agent.tools.gate_categories import (
@@ -32,6 +29,7 @@ from maxd.agent.tools.gate_categories import (
     desktop_risks,
     line_category,
     never_asks,
+    refuses_instead_of_asking,
     risk_category,
     shell_categories,
 )
@@ -68,24 +66,6 @@ _STEP_REASONS: dict[GateReason, ToolStepReason] = {
 _ENDED = "This run has ended. The action was not taken."
 
 
-def _stamped(run: RunContext, tool: str, target: ToolTarget) -> ToolTarget:
-    """``target`` carrying the taint the gate judges ``tool`` by.
-
-    ``web_fetch`` is judged by the taint from before its own call: the
-    wrapper marks before the handler runs, and that mark must not make a
-    clean conversation's first fetch a send (task 358). Outside a wrapped
-    call there is no snapshot and the latch decides, as it does for every
-    other tool. A tool that already marked its target tainted (the shell,
-    from the same conversation's flag) keeps it, so taint only ever rises
-    and every category rule reads one value.
-    """
-    if tool == "web_fetch":
-        before = run.taint.tainted_before_call()
-        if before is not None:
-            return replace(target, tainted=target.tainted or before)
-    return replace(target, tainted=target.tainted or run.taint.is_set())
-
-
 class ApprovalGate:
     def __init__(self, broker: ApprovalBroker, tokens: RunLiveness, policy: PolicyStore) -> None:
         self.broker = broker
@@ -112,41 +92,35 @@ class ApprovalGate:
     def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
         """Whether ``check`` would ask because of the target's risk category.
 
-        Reads the policy fresh under the run's mode. Full Auto with
-        Inherit never asks, so its batches run whole -- except a tainted
-        ``web_fetch``, which asks as a send in every mode (task 358). A
-        Block or an unreadable policy is not an ask: ``check`` refuses
-        that step.
+        Reads the policy fresh under the run's mode. Full Auto with Inherit never asks, so its
+        batches run whole, except a tainted ``web_fetch`` (task 358). A Block or an unreadable
+        policy is not an ask: ``check`` refuses that step.
         """
-        target = _stamped(run, tool, target)
         # A shell line's union can ask on a non-primary kind (r4):
         # delete=Allow with send=Ask still asks. A desktop gesture with a
         # second control asks on either control's risk (task 610).
+        tainted = effective_taint(run, tool)
         if tool == "shell_run":
             risks = shell_categories(target)
         elif tool == "desktop_act":
             risks = desktop_risks(target)
+        elif tool == "web_fetch" and tainted:
+            risks = ("send",)
         else:
             risk = risk_category(tool, target)
             risks = (risk,) if risk is not None else ()
         if not risks:
             return False
-        categories, _ = applicable_categories(tool, target)
+        categories, _ = applicable_categories(tool, target, tainted)
         try:
             policy = self.policy.read()
         except PolicyCorruptError:
             return False
-        results = {
-            category: gate_result(
-                category, policy.choice_for(category), run.approval_mode, target.tainted
-            )
-            for category in categories
-        }
+        mode = run.approval_mode
+        results = {c: gate_result(c, policy.choice_for(c), mode, tainted) for c in categories}
         if "block" in results.values():
             return False
-        return asks_when_tainted(tool, target.tainted) or any(
-            results.get(risk) == "ask" for risk in risks
-        )
+        return asks_when_tainted(tool, tainted) or any(results.get(risk) == "ask" for risk in risks)
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         """The gate's answer, and one sink line for it.
@@ -157,7 +131,7 @@ class ApprovalGate:
         answer when the card was already decided, ``expired`` when it was
         still open, and reason ``ended`` either way.
         """
-        target = _stamped(run, tool, target)
+        tainted = effective_taint(run, tool)
         try:
             outcome = await self._decide(run, tool, target)
         except asyncio.CancelledError:
@@ -166,6 +140,7 @@ class ApprovalGate:
                 run,
                 tool,
                 target,
+                tainted,
                 GateOutcome(
                     GateDecision(False, _ENDED),
                     asked=answer is not None,
@@ -177,11 +152,29 @@ class ApprovalGate:
             raise
         if not outcome.decision.allowed and outcome.reason is not None:
             note_step_refusal(_STEP_REASONS[outcome.reason])
-        self._write_line(run, tool, target, outcome)
+        self._write_line(run, tool, target, tainted, outcome)
+        return outcome.decision
+
+    async def precheck(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
+        """Refuse a Block, an ended run or a hard deny without opening a card.
+
+        A tool that must read one target detail to build its card (a reply
+        draft looks up the original's recipients) calls this first, so a
+        Block still refuses before Mail runs. The normal ``check`` follows.
+        """
+        outcome = await self._decide(run, tool, target, ask=False)
+        if not outcome.decision.allowed and outcome.reason is not None:
+            note_step_refusal(_STEP_REASONS[outcome.reason])
+            self._write_line(run, tool, target, effective_taint(run, tool), outcome)
         return outcome.decision
 
     def _write_line(
-        self, run: RunContext, tool: str, target: ToolTarget, outcome: GateOutcome
+        self,
+        run: RunContext,
+        tool: str,
+        target: ToolTarget,
+        tainted: bool,
+        outcome: GateOutcome,
     ) -> None:
         """The sink's gate line, from what this check decided."""
         allowed = outcome.decision.allowed
@@ -191,19 +184,20 @@ class ApprovalGate:
                 outcome.request_id,
                 tool,
                 "asked" if outcome.asked else ("allowed" if allowed else "refused"),
-                line_category(tool, target),
+                line_category(tool, target, tainted),
                 outcome.resolution,
                 outcome.reason,
             )
         )
 
-    async def _decide(self, run: RunContext, tool: str, target: ToolTarget) -> GateOutcome:
-        categories, primary = applicable_categories(tool, target)
+    async def _decide(
+        self, run: RunContext, tool: str, target: ToolTarget, *, ask: bool = True
+    ) -> GateOutcome:
+        tainted = effective_taint(run, tool)
+        categories: tuple[CategoryId, ...]
+        primary: CategoryId | None
+        categories, primary = applicable_categories(tool, target, tainted)
         mode = run.approval_mode
-        live, live_refusal = live_check(
-            self.tokens, self._snapshot, run, tool, categories, primary, target, mode
-        )
-        allowed = GateOutcome(GateDecision(True, live=live, live_refusal=live_refusal))
 
         def refused(text: str, reason: RefusalReason, line: GateReason) -> GateOutcome:
             refusal = step_refusal(reason, run, tool, categories, primary, target)
@@ -213,6 +207,17 @@ class ApprovalGate:
             return GateOutcome(GateDecision(False, _ENDED), reason="ended")
         if (denied := hard_deny_text(tool, target)) is not None:
             return refused(denied, "hard_denied", "hard_deny")
+        forced = always_asks(tool, target) or asks_when_tainted(tool, tainted)
+        if primary is None and forced:
+            # A tainted-ask tool with no category of its own still asks
+            # (task 319 round 2): it carries Memory for that check, like
+            # the goal and schedule writes, so it can never skip the card.
+            memory: CategoryId = "memory"
+            categories, primary = (memory,), memory
+        live, live_refusal = live_check(
+            self.tokens, self._snapshot, run, tool, categories, primary, target, mode
+        )
+        allowed = GateOutcome(GateDecision(True, live=live, live_refusal=live_refusal))
         if primary is None:
             return allowed
         # One snapshot, off the loop: the policy and the run state the
@@ -227,15 +232,25 @@ class ApprovalGate:
                 "policy_unreadable",
             )
         results: dict[CategoryId, EffectiveResult] = {
-            category: gate_result(category, state.policy.choice_for(category), mode, target.tainted)
+            category: gate_result(category, state.policy.choice_for(category), mode, tainted)
             for category in categories
         }
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
             return refused(blocked_reason(blocking), "blocked_by_policy", "block")
-        if ("ask" not in results.values() or never_asks(tool)) and not always_asks(tool, target):
+        if "ask" in results.values() and refuses_instead_of_asking(tool):
+            # No card, no step refusal: the caller (a card picture
+            # fetch) simply goes without, and the tool call itself
+            # still succeeds (task 626 review). The outcome carries no
+            # reason, so ``check`` notes no step refusal for it.
+            return GateOutcome(
+                GateDecision(False, "Not fetched: this needs the owner's approval first.")
+            )
+        if not forced and ("ask" not in results.values() or never_asks(tool)):
             if not self.tokens.is_live(run) or not state.running:
                 return GateOutcome(GateDecision(False, _ENDED), reason="ended")
+            return allowed
+        if not ask:
             return allowed
         return await self._ask(run, tool, target, categories, primary, live, live_refusal)
 

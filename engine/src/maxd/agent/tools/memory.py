@@ -3,7 +3,10 @@
 MEMORY.md changes are keyed ops (``memory_edit``; ``memory_append`` is an
 alias adding into Preferences); ``memory_write`` is SOUL.md only. Writes
 go through ``MemoryWriter`` under the one lock, with history in the store.
-Scheduled runs are refused every memory write tool.
+Scheduled runs are refused every memory write tool. A SOUL.md write, and
+any write while the conversation is tainted, must be small enough for the
+approval card to show every line it adds and removes (``memory_card``,
+task 319).
 """
 
 import asyncio
@@ -22,7 +25,12 @@ from pydantic import BaseModel, ValidationError
 from maxd.agent.run_context import RunContext
 from maxd.agent.taint import TAINTED_CARD_REFUSAL
 from maxd.agent.tools.gate import Gate, ToolTarget
-from maxd.agent.tools.memory_card import tainted_write_refusal, untainted_write_refusal
+from maxd.agent.tools.memory_card import (
+    scheduled_result,
+    tainted_write_refusal,
+    unshowable_result,
+    untainted_write_refusal,
+)
 from maxd.agent.tools.memory_edit import (
     MAX_CONTENT_BYTES,
     AppendRequest,
@@ -38,11 +46,6 @@ from maxd.agent.tools.memory_edit import (
     refusal_result,
     success_result,
     visible_keys,
-)
-from maxd.agent.tools.memory_refusals import (
-    SOUL_TOO_LARGE,
-    scheduled_result,
-    soul_too_large_result,
 )
 from maxd.agent.tools.memory_tidy import consolidation_registry
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
@@ -162,16 +165,17 @@ class MemoryTools:
             return changed_result("soul", current)
         change = await asyncio.to_thread(line_change, previous, request.content)
         # Tainted, the owner approves the diff itself, so a change the
-        # card cannot show whole is refused before the gate (task 319).
+        # card cannot show whole is refused before the gate (task 319),
+        # and recorded as unshowable (task 387). Untainted, the SOUL.md
+        # card-fit rule main checks with change_fits_card applies, with
+        # the same size refusal and a specific one for hidden characters.
         refusal = (
             await asyncio.to_thread(tainted_write_refusal, previous, request.content, change)
             if run.taint.is_set()
             else untainted_write_refusal("soul", change)
         )
         if refusal is not None:
-            if refusal == SOUL_TOO_LARGE:
-                return soul_too_large_result()
-            return ToolResult(refusal, True)
+            return unshowable_result("memory_write", refusal)
         target = ToolTarget("", "memory_write", name="soul", text=request.content, change=change)
         decision = await self._gate.check(run, "memory_write", target)
         try:
@@ -247,7 +251,8 @@ class MemoryTools:
         if run.taint.is_set() and (
             refusal := await asyncio.to_thread(tainted_write_refusal, text, dry.text, change)
         ):
-            return ToolResult(refusal, True)
+            # The owner approves the diff itself (task 319).
+            return unshowable_result("memory_edit", refusal)
         target = ToolTarget(
             "",
             "memory_edit",
@@ -298,7 +303,7 @@ class MemoryTools:
         if not request.text.strip() or len(request.text.encode("utf-8")) > MAX_CONTENT_BYTES:
             return ToolResult("Give memory_append one line of text up to 64 KB.", True)
         if run.taint.is_set() and not stored_text_fits_card(request.text):
-            return ToolResult(TAINTED_CARD_REFUSAL, True)
+            return unshowable_result("memory_append", TAINTED_CARD_REFUSAL)
         read_at = ERASE_GENERATION.current()
         try:
             current = self._files.snapshot("memory")

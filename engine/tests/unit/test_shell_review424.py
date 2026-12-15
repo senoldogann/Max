@@ -231,7 +231,15 @@ def test_every_command_is_tainted_until_taint_lands(
     )
     desktop = DesktopService(MacDriver(settings.data_dir), monotonic)
     registry = tool_registry(settings, browser, desktop, gate, memory)
-    result = asyncio.run(registry.call(_RUN, "shell_run", {"command": "echo hello"}))
+    # A stored run: shell output taints its chat (task 319), and the
+    # registry's taint wrapper withholds a call whose mark cannot land.
+    from maxd.store.conversations import ConversationStore
+    from maxd.store.runs import RunStore
+
+    chat = ConversationStore(settings.database_path).create_conversation("review424")
+    stored = RunStore(settings.database_path).create_run(chat.id)
+    run = RunContext(stored.id, "full_auto", None, chat.id, ConversationTaint(False))
+    result = asyncio.run(registry.call(run, "shell_run", {"command": "echo hello"}))
     assert result.is_error
     assert asked and asked[0].shell_kind == "safe"
     assert asked[0].tainted is True

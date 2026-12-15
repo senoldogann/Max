@@ -1,9 +1,9 @@
 """Task 374: a fetched page reaches a Go run only through the registry's handler seam.
 
-Conversation taint (tasks 319 and 358) marks the conversation by wrapping
-the tool registry's handlers (``ToolRegistry.wrapped``), so the Go run must
-call the handlers of the registry it is given, wrapped ones included, and
-must show the model nothing a wrapper withheld.
+Conversation taint (tasks 319 and 358) marks the conversation by wrapping the tool
+registry's handlers (``ToolRegistry.wrapped``), so the Go run must call the handlers of
+the registry it is given, wrapped ones included, and must show the model nothing a
+wrapper withheld.
 """
 
 import json

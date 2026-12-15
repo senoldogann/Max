@@ -18,17 +18,17 @@ final class MaxMacPermissionUITests: XCTestCase {
     @MainActor
     func testTightenSendToBlock() async throws {
         let app = try launchPermissions()
-        PermissionFlow.assertRows(in: app)
+        try PermissionFlow.assertRows(in: app)
 
-        PermissionFlow.openMenu("send", choice: "inherit", in: app)
-        PermissionFlow.choose("block", in: app)
-        PermissionFlow.awaitMenuChoice("send", choice: "block", in: app)
+        try PermissionFlow.openMenu("send", choice: "inherit", in: app)
+        try PermissionFlow.choose("block", in: app)
+        try PermissionFlow.awaitMenuChoice("send", choice: "block", in: app)
         try await PermissionFlow.assertEngine("block", for: "send", revision: 2)
 
-        PermissionFlow.openMenu("send", choice: "block", in: app)
-        PermissionFlow.assertDisabled("allow", in: app)
-        PermissionFlow.assertDisabled("ask", in: app)
-        PermissionFlow.assertFootnote(in: app)
+        try PermissionFlow.openMenu("send", choice: "block", in: app)
+        try PermissionFlow.assertDisabled("allow", in: app)
+        try PermissionFlow.assertDisabled("ask", in: app)
+        try PermissionFlow.assertFootnote(in: app)
     }
 
     // MARK: - Navigation
@@ -45,21 +45,21 @@ final class MaxMacPermissionUITests: XCTestCase {
         )
         let dataDirectory = try E2EHarness.requireDataDirectory()
         let app = E2EHarness.launch(dataDirectory: dataDirectory)
-        XCTAssertTrue(
+        try check(
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear; is maxd running on the MAX_DATA_DIR passed?"
         )
-        // The Settings window remembers its last section, so the test picks
+        // The settings card remembers its last section, so the test picks
         // the Permissions one instead of trusting where it opens. The window
         // opens from the icon at the foot of the rail, as the owner opens it.
-        E2EHarness.openSettings(in: app)
+        try E2EHarness.openSettings(in: app)
         let section = app.descendants(matching: .any)["settings-section-permissions"].firstMatch
-        XCTAssertTrue(
+        try check(
             section.waitForExistence(timeout: 10),
             "Settings has no Permissions section. Accessibility tree:\n\(app.debugDescription)"
         )
         PermissionFlow.activate(section)
-        PermissionFlow.awaitScreen(in: app)
+        try PermissionFlow.awaitScreen(in: app)
         return app
     }
 }

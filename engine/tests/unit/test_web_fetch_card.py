@@ -76,5 +76,5 @@ def test_the_host_row_is_punycode() -> None:
 
 def test_the_send_card_cannot_be_allowed_from_a_notification() -> None:
     # The summary names only the host; the query is on the card, so the
-    # notification offers no Allow, only a tap that opens the card (task 319 round 2).
-    assert approval_push_category(("send",), "web_fetch_send") == APPROVAL_OPEN_CATEGORY
+    # notification offers Open and Deny, never Allow (task 319 round 2).
+    assert approval_push_category(["send"], "web_fetch_send") == APPROVAL_OPEN_CATEGORY

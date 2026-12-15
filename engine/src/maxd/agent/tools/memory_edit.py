@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.agent.prompt import cap_memory_text, section
 from maxd.agent.tools.registry import JsonObject, ToolResult
-from maxd.hidden_text import strip_hidden_characters
+from maxd.hidden_text import strip_hidden_characters, strip_prompt_characters
 from maxd.memory import MEMORY_BUDGET_BYTES
 from maxd.memory.diff import LineChange, LineCounts, line_change
 from maxd.memory.entries import Applied, Entry, Op, Row, line_hash, parse, prompt_copy
@@ -110,11 +110,11 @@ def outside_copy(ops: tuple[Op, ...], snapshot_text: str, copy_keys: frozenset[s
 
 
 def full_text_result(snapshot: MemorySnapshot) -> ToolResult:
-    """The handshake: the full file, fenced, and nothing written."""
+    """The handshake: the full file, fenced, and nothing written. It is
+    stripped like the prompt copy (task 319 round 3)."""
     text = snapshot.data.decode("utf-8")
-    fenced = section(
-        "memory", strip_hidden_characters(prompt_copy(text)).strip(), snapshot.revision
-    )
+    copy = strip_prompt_characters(prompt_copy(text)).strip()
+    fenced = section("memory", copy, snapshot.revision)
     return ToolResult(
         "MEMORY.md is over the 16 KiB prompt budget, so your prompt copy was "
         "cut and the key you named sits outside it. Nothing was written. Its "
@@ -229,7 +229,8 @@ def changed_result(file: MemoryFile, current: MemorySnapshot) -> ToolResult:
     check, or written by hand, does not reach the run raw; the revision
     still names the file on disk."""
     revision = current.revision
-    fenced = section(file, strip_hidden_characters(current.data.decode("utf-8")).strip(), revision)
+    text = strip_hidden_characters(current.data.decode("utf-8")).strip()
+    fenced = section(file, text, revision)
     return ToolResult(
         f"{'SOUL.md' if file == 'soul' else 'MEMORY.md'} changed since you read it, "
         f"so nothing was written. Read it again: its current text is below, "

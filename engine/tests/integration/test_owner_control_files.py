@@ -87,7 +87,7 @@ async def _open_page(browser: BrowserService, tmp_path: Path) -> None:
     page = tmp_path / "upload.html"
     page.write_text(PAGE)
     await browser.session()
-    await browser.view(RUN.run_id).navigate(page.as_uri())
+    await browser.view(RUN.run_id, str).navigate(page.as_uri())
 
 
 def test_upload_is_refused_while_the_owner_holds_the_run(tmp_path: Path) -> None:

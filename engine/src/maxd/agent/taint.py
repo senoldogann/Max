@@ -6,9 +6,24 @@ lives on the conversation, not the run, because every turn replays the
 history. It never clears inside a conversation.
 
 These are pure rules; the store and the tool wrapper apply them.
+
+The Messages tools (task 611) report through :func:`note_untrusted_read`,
+the seam main added before taint landed, and still ask in every mode
+(:func:`asks_until_taint`): main made every Messages call ask while taint
+was unknown, and narrowing that to a tainted-chat rule is a policy change
+for the lead, not part of landing the mark. A Block still refuses them.
+
+The Mail tools (task 612) work the same way: ``mail_search`` and ``mail_read``
+bring other people's mail in and report through :func:`note_untrusted_read`;
+``mail_draft`` only saves a draft. All three ask in every mode until taint
+narrows them, so a page read earlier in the chat cannot have Max search,
+read or draft mail with no card (review-522-r1).
 """
 
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from maxd.agent.run_context import RunContext
 
 type ToolTrust = Literal["trusted", "untrusted", "conditional"]
 
@@ -19,10 +34,9 @@ type ToolTrust = Literal["trusted", "untrusted", "conditional"]
 #: someone classifies it; a test walks the real registry main.py builds
 #: and fails when a registered tool has no entry.
 #:
-#: ``web_search`` is not a Max tool (the provider's CLI runs it, and the
-#: run stream is where Max sees it), but it is classified here too so the
-#: stream path reads the same table. A conditional tool is not marked by
-#: the wrapper; it marks before its result returns, by its own rule (see
+#: The run stream reads the same table, so a tainting call it reports
+#: marks there too. A conditional tool is not marked by the wrapper; it
+#: marks before its result returns, by its own rule (see
 #: ``CONDITIONAL_TAINT``).
 TOOL_TRUST: dict[str, ToolTrust] = {
     # A page, a search result or another app's window: other people's words.
@@ -30,12 +44,22 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "browser_look": "untrusted",
     "browser_find": "untrusted",
     "browser_act": "untrusted",
+    # It fills and submits a sign-up form on the page (task 418): the page's
+    # own text comes back like any browser act.
+    "browser_create_login": "untrusted",
     "browser_check": "untrusted",
     "browser_upload": "untrusted",
     "browser_screenshot": "untrusted",
     "browser_console": "untrusted",
     "browser_extract": "untrusted",
     "browser_network": "untrusted",
+    # Navigation (task 615): titles, links, history entries and page text
+    # come from the pages themselves.
+    "browser_history": "untrusted",
+    "browser_links": "untrusted",
+    "browser_tabs": "untrusted",
+    "browser_viewport": "untrusted",
+    "browser_wait_text": "untrusted",
     # Replay returns the page it acted on; saving names the fields a
     # page asked for. Both carry the page's words, like every browser_*.
     "browser_action_save": "untrusted",
@@ -44,28 +68,46 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "browser_extension_load": "untrusted",
     "browser_extension_list": "untrusted",
     "browser_extension_remove": "untrusted",
-    # History and link rows, tab titles, the viewport's look and a text
-    # wait all carry the page's own words.
-    "browser_history": "untrusted",
-    "browser_links": "untrusted",
-    "browser_tabs": "untrusted",
-    "browser_viewport": "untrusted",
-    "browser_wait_text": "untrusted",
+    # Max's own search (task 351): titles and snippets strangers wrote.
     "web_search": "untrusted",
+    # Kiwi.com's quotes, baggage lines and links (task 616): a travel
+    # site's own words, marked by the tool itself like web_search.
+    "flight_search": "untrusted",
     # The text of any page or PDF on the web, read without a browser.
     "web_fetch": "untrusted",
-    # A video's captions are its owner's words (task 331); Kiwi.com's
-    # quotes are another service's text (task 616).
+    # A video's captions (task 331): the video owner's words.
     "watch_video": "untrusted",
-    "flight_search": "untrusted",
     "desktop_look": "untrusted",
-    "desktop_search": "untrusted",
     # It returns the app's view after its steps, the same text as a look.
     "desktop_act": "untrusted",
+    # Element names from the app's own view, like a look (task 354).
+    "desktop_search": "untrusted",
+    # The owner's own Safari is a page like any other (task 634).
+    "safari_open": "untrusted",
+    "safari_read": "untrusted",
+    "safari_act": "untrusted",
+    # Running apps' names (task 518): whoever made an app chose its name,
+    # and the result is fenced as untrusted desktop text.
+    "desktop_apps": "untrusted",
     # Their results may carry other people's words (an invite's title, a
     # shared reminder), as their own descriptions say.
     "calendar_events": "untrusted",
     "reminders_list": "untrusted",
+    # Other people's messages, and a code someone sent (task 611):
+    # both report through note_untrusted_read as well.
+    "messages_read": "untrusted",
+    "one_time_code": "untrusted",
+    # Other people's mail (task 612): search results and a mail's text.
+    "mail_search": "untrusted",
+    "mail_read": "untrusted",
+    # It only saves a draft for the owner to send; the result is a fixed
+    # confirmation. Like messages_send it asks in every mode.
+    "mail_draft": "trusted",
+    # A command's output can carry any file's text or a fetched page.
+    # Polling returns the same output; a kill returns its last output.
+    "shell_run": "untrusted",
+    "shell_poll": "untrusted",
+    "shell_kill": "untrusted",
     # The owner's own stored rows and write confirmations. A goal or
     # schedule written while tainted was approved by the owner on a card
     # showing its full text, so reading it back does not taint.
@@ -74,6 +116,8 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "goal_update_progress": "trusted",
     "schedule_list": "trusted",
     "schedule_create": "trusted",
+    # A confirmation that the owner's own schedule is gone, approved on
+    # its card (task 326): no outside text.
     "schedule_delete": "trusted",
     "memory_write": "trusted",
     "memory_append": "trusted",
@@ -94,23 +138,15 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # The owner's own card outcome (saved, cancelled, expired); the value
     # never reaches the model, and the card itself is the owner's consent.
     "request_secret": "trusted",
-    # Task 611: another person's words and codes read from Messages come
-    # into the chat; a send's result is a fixed outcome.
-    "messages_read": "untrusted",
-    "one_time_code": "untrusted",
+    # A fixed confirmation naming the recipient the run itself gave
+    # (task 611); no message text comes back. Sending still asks in
+    # every mode (asks_until_taint), because the chat may already
+    # hold someone else's words telling Max to send.
     "messages_send": "trusted",
-    # The result is a picture's path and a fixed outcome line.
+    # A picture the run drew from its own code (task 331): the rendering
+    # page is offline and reads nothing from outside, so the result is
+    # the run's own work.
     "generate_image": "trusted",
-    # The running apps' names with paths withheld (task 323); the owner's
-    # own installed software, not text anyone wrote for the model.
-    "desktop_apps": "trusted",
-    # Task 321: shell output is not a taint source in the design
-    # (docs/architecture/hands.md, Sources): a clean chat runs only
-    # read-only commands without a card, in a sandbox, and every other
-    # command asks first, so the owner decides what the output can carry.
-    "shell_run": "trusted",
-    "shell_poll": "trusted",
-    "shell_kill": "trusted",
 }
 
 #: The conditional tools, each with its rule and the test that pins it.
@@ -165,6 +201,22 @@ def taints_conversation(tool: str) -> bool:
     return TOOL_TRUST.get(tool, "untrusted") == "untrusted"
 
 
+def effective_taint(run: "RunContext", tool: str) -> bool:
+    """The taint the gate judges ``tool`` by.
+
+    ``web_fetch`` is judged by the taint from before its own call: the
+    wrapper marks before the handler runs, and that mark must not make
+    a clean conversation's first fetch a send (task 358). Outside a
+    wrapped call there is no snapshot and the latch decides, as it does
+    for every other tool.
+    """
+    if tool == "web_fetch":
+        before = run.taint.tainted_before_call()
+        if before is not None:
+            return before
+    return run.taint.is_set()
+
+
 def asks_when_tainted(tool: str, tainted: bool) -> bool:
     """Whether ``tool`` must ask the owner because the conversation is tainted.
 
@@ -173,15 +225,39 @@ def asks_when_tainted(tool: str, tainted: bool) -> bool:
     return tainted and tool in _ASK_WHEN_TAINTED
 
 
-#: The Messages calls that ask in every mode, Full Auto included, and that
-#: a Block still refuses (task 611, review 528 r1 M1): a chat can hold
-#: someone else's words telling Max to send, and a read brings other
-#: people's words and codes into it. Narrowing them to a tainted-chat rule
-#: is a separate owner decision; until it is made they stay as strict as
-#: they were before taint existed.
-_ASK_IN_EVERY_MODE: frozenset[str] = frozenset({"messages_read", "messages_send", "one_time_code"})
+#: The tools that bring other people's words into a chat through the
+#: seam main added before taint landed (task 611).
+type TaintSource = Literal["messages_read", "one_time_code", "mail_search", "mail_read"]
+
+#: The Messages calls that ask in every mode (task 611, review 528 r1
+#: M1): on main every chat counted as tainted while taint was unknown.
+#: Taint landing keeps the rule as main shipped it; narrowing the reads
+#: to a tainted-chat rule is the lead's call.
+_ASK_UNTIL_TAINT = frozenset(
+    {"messages_read", "messages_send", "one_time_code", "mail_search", "mail_read", "mail_draft"}
+)
 
 
-def asks_in_every_mode(tool: str) -> bool:
-    """Whether ``tool`` asks in every approval mode whatever the taint."""
-    return tool in _ASK_IN_EVERY_MODE
+def note_untrusted_read(run: "RunContext", source: TaintSource) -> None:
+    """Record that ``source`` put untrusted text into ``run``'s conversation.
+
+    Sets the run's latch, so the gate reads this run as tainted from
+    here on. The registry wrapper (``maxd.agent.tools.taint``) marks
+    and stores the flag before a tainting handler runs, so on that
+    path this only re-sets a latch that is already set; it is the
+    mark for any path that reaches the tool unwrapped.
+    """
+    del source
+    run.taint.mark()
+
+
+def asks_until_taint(tool: str) -> bool:
+    """Whether ``tool`` asks in every mode, tainted chat or not."""
+    return tool in _ASK_UNTIL_TAINT
+
+
+#: Engine-posted item types whose card fields hold a stranger's words: the
+#: Mail sweep's reply notice (task 612). Its message text is fixed words;
+#: only the card shows the reply's sender and subject, and a card never
+#: reaches the model.
+UNTRUSTED_ITEM_TYPES: frozenset[str] = frozenset({"mail_reply"})

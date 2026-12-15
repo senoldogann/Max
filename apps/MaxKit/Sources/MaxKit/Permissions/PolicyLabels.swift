@@ -1,10 +1,10 @@
 import Foundation
 
 /// One word or sentence from the permission-policy catalog, in `locale`.
-private func policyWord(_ key: String.LocalizationValue, locale: Locale) -> String {
+private func policyWord(_ key: String.LocalizationValue, table: String = permissionPolicyTable, locale: Locale) -> String {
     String(
         localized: LocalizedStringResource(
-            key, table: permissionPolicyTable, locale: locale, bundle: .module
+            key, table: table, locale: locale, bundle: .module
         )
     )
 }
@@ -17,7 +17,7 @@ public func policyCategoryTitle(_ id: PolicyCategoryID, locale: Locale) -> Strin
     switch id {
     case .webBrowsing: return policyWord("Web browsing", locale: locale)
     case .desktopControl: return policyWord("Mac control", locale: locale)
-    case .memory: return policyWord("Memory", locale: locale)
+    case .memory: return policyWord("Memory", table: "Shared", locale: locale)
     case .payment: return policyWord("Payments", locale: locale)
     case .send: return policyWord("Sending", locale: locale)
     case .delete: return policyWord("Deleting", locale: locale)
@@ -57,7 +57,7 @@ public func policyCategoryDetail(_ id: PolicyCategoryID, locale: Locale) -> Stri
 public func policyChoiceLabel(_ choice: PolicyChoice, locale: Locale) -> String {
     switch choice {
     case .inherit: return policyWord("Default", locale: locale)
-    case .allow: return policyWord("Allow", locale: locale)
+    case .allow: return policyWord("Allow", table: "Shared", locale: locale)
     case .ask: return policyWord("Ask", locale: locale)
     case .block: return policyWord("Block", locale: locale)
     case .invalid: return policyWord("Block", locale: locale)

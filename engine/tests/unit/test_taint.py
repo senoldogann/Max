@@ -15,6 +15,8 @@ from maxd.agent.taint import CONDITIONAL_TAINT, TOOL_TRUST, asks_when_tainted, t
         "browser_screenshot",
         "web_search",
         "web_fetch",
+        # A video's captions are the video owner's words (task 331).
+        "watch_video",
         "desktop_look",
         # It returns the app's view after its steps, the same text as a look.
         "desktop_act",
@@ -41,6 +43,8 @@ def test_untrusted_sources_taint(tool: str) -> None:
         "schedule_create",
         "present_items",
         "ask_owner",
+        # The run's own drawing, rendered offline (task 331).
+        "generate_image",
     ],
 )
 def test_owner_and_action_tools_do_not_taint(tool: str) -> None:
@@ -56,7 +60,7 @@ def test_memory_recall_is_conditional_not_trusted() -> None:
 
 
 @pytest.mark.parametrize(
-    "tool", ["memory_read", "question_block", "browser", "browser_open", "unlisted_tool"]
+    "tool", ["memory_read", "question_block", "browser", "browser_open", "shell_teleport"]
 )
 def test_an_unknown_tool_counts_as_untrusted(tool: str) -> None:
     # Review of task 319: no denylist to fall through; a tool nobody

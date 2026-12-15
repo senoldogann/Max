@@ -70,7 +70,13 @@ def test_a_message_card_is_open_only_in_notifications() -> None:
     card = _card("Running late")
     assert has_command_row(card.details)
     payload = approval_payload(
-        "a1", "Send", "generic", "r1", None, ("send",), actionable=not has_command_row(card.details)
+        "a1",
+        "Send",
+        "desktop_control_app",
+        "r1",
+        None,
+        ("send",),
+        actionable=not has_command_row(card.details),
     )
     aps = payload["aps"]
     assert isinstance(aps, dict) and aps["category"] == APPROVAL_OPEN_CATEGORY

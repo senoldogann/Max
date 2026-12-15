@@ -84,6 +84,38 @@
     "type": "Schedule (not read)"
   },
   {
+    "field": "GET /v1/version response 200.attachment_limits.video_max_bytes",
+    "type": "AttachmentLimitsOut.videoMaxBytes"
+  },
+  {
+    "field": "GET /v1/version response 200.attachment_limits.video_media_types",
+    "type": "AttachmentLimitsOut.videoMediaTypes"
+  },
+  {
+    "field": "GET /v1/conversations response 200[].tainted",
+    "type": "ConversationOut (not read)"
+  },
+  {
+    "field": "POST /v1/conversations response 201.tainted",
+    "type": "ConversationOut (not read)"
+  },
+  {
+    "field": "GET /v1/conversations/{conversation_id} response 200.tainted",
+    "type": "ConversationOut (not read)"
+  },
+  {
+    "field": "PATCH /v1/conversations/{conversation_id} response 200.tainted",
+    "type": "ConversationOut (not read)"
+  },
+  {
+    "field": "GET /v1/conversations/{conversation_id}/messages response 200[].items[]<cards>.cards[].original_price",
+    "type": "CardOut.originalPrice"
+  },
+  {
+    "field": "GET /v1/version response 200.reply_to",
+    "type": "VersionOut (not read)"
+  },
+  {
     "field": "GET /v1/schedules response 200[].created_by",
     "type": "Schedule.createdBy"
   },

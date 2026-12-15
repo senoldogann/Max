@@ -59,7 +59,7 @@ public struct LiveBrowserCard: View {
                 .background(MaxTheme.ColorToken.link.color.opacity(0.15), in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.text(localized("Browser"), style: .rowTitle)
+                MaxTheme.text(localized("Browser", table: "Shared"), style: .rowTitle)
                 MaxTheme.verbatim(stepText, style: .rowSubtitle)
                     .lineLimit(1)
             }
@@ -70,6 +70,6 @@ public struct LiveBrowserCard: View {
 
     /// The card's title as VoiceOver reads it, resolved once for the label.
     private var browserTitle: String {
-        String(localized: localized("Browser"))
+        String(localized: localized("Browser", table: "Shared"))
     }
 }

@@ -19,11 +19,11 @@ APPROVAL_CATEGORY = "APPROVAL"
 #: 528). An app older than that registration shows no action at all,
 #: which is safe: the owner opens the app.
 APPROVAL_DENY_ONLY_CATEGORY = "APPROVAL_DENY_ONLY"
-#: The category with no actions, for an approval whose card the owner
-#: must open to see what they would allow: a card with a Command row
-#: (review-424-r2), or one whose whole stored text is what the owner
-#: approves (task 319 round 2). An older app that does not know this
-#: category shows the push with no action buttons, which is the safe side.
+#: The category with no Allow, for an approval whose card the owner must
+#: open to see what they would allow: the whole stored text a write
+#: will keep (task 319 round 2) or a shell command (review-424-r2). An
+#: older app that does not know this category shows the push with no
+#: action buttons, which is the safe side.
 APPROVAL_OPEN_CATEGORY = "APPROVAL_OPEN"
 #: The title keys whose notification may offer Allow: the summary
 #: names the whole action. Every other key -- memory, goal and
@@ -72,6 +72,10 @@ SOUL_CHANGED_TITLE_KEY = "Max changed its SOUL.md"
 #: resolve on the phone, like ``FINISHED_BODY_KEY``.
 FAILED_BODY_KEY = "This scheduled run failed."
 DISABLED_BODY_KEY = "It failed 10 times in a row, so Max turned this schedule off."
+#: The body of a chat the progress watchdog stopped (task 339 review). The
+#: run's own reason names the tool it repeated, which stays out of pushes,
+#: so the phone words the stop from its catalog instead.
+NO_PROGRESS_BODY_KEY = "Stopped: Max kept repeating the same step without getting further."
 
 #: The custom key every payload carries, so a client decodes without guessing.
 KIND_APPROVAL = "approval"
@@ -134,14 +138,15 @@ def approval_push_category(
 ) -> str:
     """The push category for an approval covering ``categories``.
 
-    A card with a Command row (not ``actionable``), or whose title key
-    is not one whose summary names the whole action, gets no action at
-    all: the owner opens the card (review-424-r2, task 319). Otherwise
-    Allow is offered only when every covered category is one every
-    supported app knows; anything else -- a newer category, or one this
-    engine does not know at all -- gets Deny only, so the lock screen
-    never offers Allow for an approval the app cannot describe (task
-    528).
+    A card with a Command row (not ``actionable``) opens the card,
+    whatever its categories (review-424-r2), and so does a title key
+    whose summary does not name the whole action: a memory, goal or
+    schedule write, the generic card, or a key this engine does not
+    know (task 319 round 2). Otherwise Allow is offered only when every
+    covered category is one every supported app knows; anything else
+    -- a newer category, or one this engine does not know at all --
+    gets Deny only, so the lock screen never offers Allow for an
+    approval the app cannot describe (task 528).
     """
     if not actionable or title_key not in _ALLOW_TITLE_KEYS:
         return APPROVAL_OPEN_CATEGORY
@@ -165,15 +170,11 @@ def approval_payload(
 ) -> JsonObject:
     """A push for this approval, its actions per ``approval_push_category``.
 
-    ``actionable`` is false when the card has a Command row: the
-    category then carries no actions, so the owner opens the full
-    card before deciding (review-424-r2). The title key decides the
-    category too, and rides along so the app words the same question
-    the card asks. An approval covering a category the oldest supported
-    app does not know offers Deny only (task 528). The payload carries
-    the run and its conversation, so the app can open the chat the
-    approval belongs to (a scheduled run's home chat, task 566); the
-    conversation is omitted only when it is not known.
+    It carries the run and its conversation, so the app can open the
+    chat the approval belongs to (a scheduled run's home chat, task
+    566); the conversation is omitted only when it is not known. The
+    title key rides along so the app words the same question the card
+    asks.
     """
     body = _body(summary)
     alert: JsonObject = {"title-loc-key": APPROVAL_TITLE_KEY, "body": body}
@@ -265,13 +266,19 @@ def chat_finished_payload(run_id: str, conversation_id: str, summary: str | None
     }
 
 
-def chat_failed_payload(run_id: str, conversation_id: str, message: str) -> JsonObject:
+def chat_failed_payload(
+    run_id: str, conversation_id: str, message: str, body_key: str | None = None
+) -> JsonObject:
     """A chat reply failed while no device read it; the body says so.
 
     The body is the run's own diagnostic, as a blocked push carries the
     provider's message, and the category hides it like a finished reply.
+    A ``body_key`` replaces it with a fixed body the phone resolves, for a
+    failure whose diagnostic is not for the owner's screen.
     """
     alert: JsonObject = {"body": _body(message)}
+    if body_key is not None:
+        alert = {"body-loc-key": body_key}
     return {
         "aps": _aps(alert, FINISHED_CATEGORY, conversation_id),
         "kind": KIND_RUN_FINISHED,

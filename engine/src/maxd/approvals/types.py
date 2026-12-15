@@ -33,6 +33,7 @@ APPROVAL_CATEGORIES: tuple[ApprovalCategory, ...] = (
 #: offer Deny only; it moves into the known set when the API version
 #: that introduced it becomes the oldest supported, i.e. when every
 #: supported app knows it.
+#: Run Commands (task 319) is newer than every supported app.
 CATEGORIES_NOT_YET_KNOWN_TO_SUPPORTED_APPS: frozenset[ApprovalCategory] = frozenset(
     {"run_commands"}
 )
@@ -75,7 +76,6 @@ type ApprovalTitleKey = Literal[
     "memory_edit",
     "goal_read",
     "goal_update",
-    "schedule_create",
     "web_fetch_send",
     "generic",
 ]
@@ -247,7 +247,6 @@ def title_key_of(raw: object) -> ApprovalTitleKey:
             | "memory_edit"
             | "goal_read"
             | "goal_update"
-            | "schedule_create"
             | "web_fetch_send"
         ):
             return cast(ApprovalTitleKey, raw)
