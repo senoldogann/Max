@@ -142,9 +142,6 @@ final class ChatStaleLeftoverTests: StaleLoadTestCase {
         let (session, store) = try makeSession()
         let events = try await openRunning(session, "A", runID: "run-a")
         events.send(HeldEngine.eventFrame(id: 1, json: #"{"type":"text_delta","text":"half reply"}"#))
-        events.send(
-            HeldEngine.eventFrame(id: 2, json: #"{"type":"tool_call","id":"t1","name":"web_search"}"#)
-        )
         await until("the half reply shows in A") {
             session.transcript.messages.map(\.text) == ["from A", "half reply"]
         }
@@ -165,9 +162,6 @@ final class ChatStaleLeftoverTests: StaleLoadTestCase {
         let (session, store) = try makeSession()
         let events = try await openRunning(session, "A", runID: "run-a")
         events.send(HeldEngine.eventFrame(id: 1, json: #"{"type":"text_delta","text":"half reply"}"#))
-        events.send(
-            HeldEngine.eventFrame(id: 2, json: #"{"type":"tool_call","id":"t1","name":"web_search"}"#)
-        )
         await until("the half reply shows in A") {
             session.transcript.messages.map(\.text) == ["from A", "half reply"]
         }

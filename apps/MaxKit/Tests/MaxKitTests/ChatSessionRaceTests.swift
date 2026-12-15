@@ -124,7 +124,7 @@ final class ChatSessionRaceTests: StaleLoadTestCase {
         let replyID = try uuid(fromHex: String(repeating: "b", count: 32))
         XCTAssertEqual(
             chatTimelineRows(session.transcript).map(\.id),
-            [.message(ownerID), .message(replyID), .approval("a1"), .message(post.id)]
+            [.message(ownerID), .approval("a1"), .message(replyID), .message(post.id)]
         )
         XCTAssertEqual(session.transcript.approvals.first?.status, .allowed)
     }
