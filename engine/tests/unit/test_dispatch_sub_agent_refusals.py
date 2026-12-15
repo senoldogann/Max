@@ -8,6 +8,7 @@ import asyncio
 from maxd.agent.run_context import RunActivity, RunContext
 from maxd.agent.tools.dispatch import (
     UNTRACED_AGENT_REFUSAL,
+    _agent_refusal,
     dispatch_tool,
 )
 from maxd.agent.tools.refusal_recording import recording_refusals
@@ -54,6 +55,28 @@ def test_the_main_agent_still_creates_schedules_and_goals() -> None:
         result = asyncio.run(dispatch_tool(run, _registry(tool, called), tool, {}, "main-call"))
         assert result == ToolResult("ok", False)
         assert called == [tool]
+
+
+def test_only_the_main_agent_may_generate_images_for_the_reply() -> None:
+    """Found in review 529 r5 (task 638): only Max may attach generated images."""
+    refusal = _agent_refusal((1, 1, "max-worker"), "generate_image")
+    assert refusal is not None
+    assert refusal.is_error and "report" in refusal.text
+
+    called: list[str] = []
+    refused: list[StepRefused] = []
+    run = _run([], refused)
+    run.activity.note_call_agent("worker-call", 1, 1, "max-worker")
+    run.activity.note_call_agent("main-call", 0, 0)
+    registry = _registry("generate_image", called)
+    denied = asyncio.run(dispatch_tool(run, registry, "generate_image", {}, "worker-call"))
+    assert denied == refusal
+    assert called == []
+    assert refused == [StepRefused("generate_image", StepRefusal("hard_denied"))]
+
+    result = asyncio.run(dispatch_tool(run, registry, "generate_image", {}, "main-call"))
+    assert result == ToolResult("ok", False)
+    assert called == ["generate_image"]
 
 
 def test_a_sub_agent_refusal_is_recorded_as_a_refused_step() -> None:
