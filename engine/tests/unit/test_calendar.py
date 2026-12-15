@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.calendar import MAX_RESULT_CHARS, CalendarTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolResult
@@ -34,7 +34,7 @@ from maxd.calendar.logic import (
 )
 from support.gates import FullAutoGate
 
-_RUN = RunContext("current-run", "full_auto", None, "fixture-chat")
+_RUN = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _ZONE = ZoneInfo("Europe/Istanbul")
 
 
