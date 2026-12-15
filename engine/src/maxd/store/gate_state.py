@@ -15,6 +15,7 @@ from typing import cast
 
 from maxd.store.db import connect, initialize_database
 from maxd.store.policy import CATEGORIES, Policy, PolicyCorruptError, policy_from_row
+from maxd.store.site_rules import SITE_RULE_CATEGORY, SiteRule
 
 # Column names are fixed here, never built from request input. The LEFT
 # JOIN keeps one row when the policy row is missing, so the run state
@@ -23,6 +24,9 @@ _SELECT = (
     "SELECT EXISTS(SELECT 1 FROM runs WHERE id = ? AND status = 'running'),"
     " p.revision, "
     + ", ".join(f'p."{category}"' for category in CATEGORIES)
+    # The per-site Web rule for this step (task 246).
+    + ", EXISTS(SELECT 1 FROM permission_site_rules"
+    " WHERE category = ? AND scheme = ? AND host = ?)"
     + " FROM (SELECT 1) AS one LEFT JOIN permission_policy AS p ON p.id = 1"
 )
 
@@ -37,9 +41,11 @@ class GateState:
 
     policy: Policy | None
     running: bool
+    #: A stored per-site rule allows this step's exact scheme and host.
+    site_allowed: bool = False
 
 
-def read_gate_state(database_path: Path, run_id: str) -> GateState:
+def read_gate_state(database_path: Path, run_id: str, rule: SiteRule | None = None) -> GateState:
     """Read the policy and whether ``run_id`` is running, on one connection.
 
     A database that cannot be read at all (locked past the busy
@@ -52,14 +58,22 @@ def read_gate_state(database_path: Path, run_id: str) -> GateState:
         with closing(connect(database_path)) as connection:
             row = cast(
                 "tuple[object, ...] | None",
-                connection.execute(_SELECT, (run_id,)).fetchone(),
+                connection.execute(
+                    _SELECT,
+                    (
+                        run_id,
+                        SITE_RULE_CATEGORY,
+                        rule.scheme if rule else "",
+                        rule.host if rule else "",
+                    ),
+                ).fetchone(),
             )
     except sqlite3.Error:
         return GateState(None, False)
     if row is None:  # The LEFT JOIN always yields one row; fail closed anyway.
         return GateState(None, False)
     try:
-        policy: Policy | None = policy_from_row(row[1:])
+        policy: Policy | None = policy_from_row(row[1:-1])
     except PolicyCorruptError:
         policy = None
-    return GateState(policy, bool(row[0]))
+    return GateState(policy, bool(row[0]), bool(row[-1]))

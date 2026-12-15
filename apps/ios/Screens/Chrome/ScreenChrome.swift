@@ -100,10 +100,13 @@ struct MainScreenChrome: ViewModifier {
                     }
                 }
             }
+            // The identity is hidden on its own under the top chrome's
+            // case, like each circle beside it (task 656).
             ChatTopBarIdentity(
                 chatSession: chatSession, isConnected: isConnected,
                 onOpen: onContext, onEditName: onEditName
             )
+            .accessibilityHidden(isCovered)
         }
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.top, MaxTheme.Spacing.chromeTopPadding)
@@ -204,7 +207,8 @@ struct ChatTopBarIdentity: View {
         TopBarIdentity(
             avatarState: avatarState, statusLine: statusLine, onOpen: onOpen,
             onEditName: onEditName,
-            onCaptionTap: chatSession.map { session in { session.scrollToPendingCard() } }
+            onCaptionTap: chatSession.map { session in { session.scrollToPendingCard() } },
+            onReactionFinished: { state in chatSession?.reactionFinished(state) }
         )
     }
 
@@ -254,7 +258,18 @@ struct TopBarIdentity: View {
     /// Scrolls to the pending card; only the waiting caption calls it,
     /// and only while that caption shows (decision 3317).
     let onCaptionTap: (() -> Void)?
+    /// Called when a one-shot reaction's clip ends; a plain picture drops it.
+    var onReactionFinished: (AvatarState) -> Void = { _ in }
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
+    /// The open drawer covers the identity; the avatar and the waiting
+    /// caption leave the accessibility tree at their own leaves under the
+    /// top chrome's case, not only with the chrome around them (task 656).
+    /// Outside the chrome (the token-rejected screen) this stays false.
+    @Environment(\.maxIsBehindDrawer) private var isBehindDrawer
+
+    private var isCovered: Bool {
+        DrawerCoveredControl.topChrome.isCovered(drawerOpen: isBehindDrawer)
+    }
 
     /// The widest the pill may grow, so it stays between the two circles.
     private static let pillMaxWidth: CGFloat = 240
@@ -262,6 +277,7 @@ struct TopBarIdentity: View {
     var body: some View {
         VStack(spacing: -MaxTheme.Spacing.namePillOverlap) {
             avatar
+                .accessibilityHidden(isCovered)
             pill(status: nil)
                 .hidden()
                 .overlay(alignment: .top) {
@@ -278,13 +294,15 @@ struct TopBarIdentity: View {
     /// the two taps never fight over the pill.
     @ViewBuilder
     private var avatar: some View {
-        // Reactions are dropped until the iOS app has a client that queues them.
+        // A reaction ends its own one-shot state here, so the avatar
+        // returns to what the run is doing once it has played.
         // The size and disc come from Appearance settings.
         let picture = AvatarView(
             state: avatarState,
             size: appearance.tokens.avatarDiameter,
-            background: appearance.tokens.avatarBackground.map { Color(pair: $0) }
-        ) { _ in }
+            background: appearance.tokens.avatarBackground.map { Color(pair: $0) },
+            onReactionFinished: onReactionFinished
+        )
         if let onOpen, let onEditName {
             AvatarMenu(onEditName: onEditName, onOpenProfile: onOpen) {
                 // The picture is the menu's only content, so the label
@@ -347,6 +365,7 @@ struct TopBarIdentity: View {
                 .buttonStyle(MaxPressedOpacityStyle())
                 .accessibilityLabel(Text(status.text))
                 .accessibilityHint(Text("Scrolls to the card"))
+                .accessibilityHidden(isCovered)
                 .accessibilityIdentifier("chrome-waiting-caption")
         } else {
             text
