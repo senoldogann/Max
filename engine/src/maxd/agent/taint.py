@@ -82,6 +82,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "desktop_act": "untrusted",
     # Element names from the app's own view, like a look (task 354).
     "desktop_search": "untrusted",
+    # Only Max's own fixed sentence comes back (task 692): the pointer
+    # moves to a ref from an earlier look, which already marked the chat.
+    "desktop_point": "trusted",
     # The owner's own Safari is a page like any other (task 634).
     "safari_open": "untrusted",
     "safari_read": "untrusted",
@@ -108,6 +111,8 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "shell_run": "untrusted",
     "shell_poll": "untrusted",
     "shell_kill": "untrusted",
+    # Contact names and addresses may come from a shared address book.
+    "contacts_lookup": "untrusted",
     # The owner's own stored rows and write confirmations. A goal or
     # schedule written while tainted was approved by the owner on a card
     # showing its full text, so reading it back does not taint.

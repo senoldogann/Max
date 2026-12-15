@@ -152,8 +152,12 @@ def owner_prompt(
 
 
 def keep_event(event: StreamEvent) -> StreamEvent | None:
-    """Keep tool identity without skill proposal text or supplied replay values."""
-    if isinstance(event, ToolCall) and event.name in {"browser_action_run", "skill_propose"}:
+    """Keep tool identity without skill proposal text, replay values or Contacts queries."""
+    if isinstance(event, ToolCall) and event.name in {
+        "browser_action_run",
+        "skill_propose",
+        "contacts_lookup",
+    }:
         return ToolCall(event.id, event.name, agent=event.agent, depth=event.depth)
     return event
 
@@ -219,16 +223,17 @@ class ToolLedger:
         if not self.keep:
             return
         call = self.calls.pop(event.id, None)
-        if call is not None and call.name == "skill_propose":
+        # Without a matching call we cannot tell whether the result is private.
+        if call is None:
             return
-        self.uses.append(
-            ToolUse(
-                call.name if call is not None else "tool",
-                call.arguments_json if call is not None else None,
-                event.text,
-                event.is_error,
+        if call.name == "skill_propose":
+            return
+        if call.name == "contacts_lookup":
+            self.uses.append(
+                ToolUse(call.name, None, "private details not retained", event.is_error)
             )
-        )
+            return
+        self.uses.append(ToolUse(call.name, call.arguments_json, event.text, event.is_error))
 
     def digest(self) -> str | None:
         return digest_tool_uses(self.uses) if self.keep else None
