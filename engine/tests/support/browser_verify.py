@@ -62,7 +62,7 @@ def png_size(png: bytes) -> tuple[int, int]:
 
 async def open_page(service: BrowserService, run: RunContext, page: Path) -> str:
     await service.session()
-    return await service.view(run.run_id).navigate(page.as_uri())
+    return await service.view(run.run_id, str).navigate(page.as_uri())
 
 
 async def wait_pending(fixture: PolicyFixture) -> Approval:
@@ -152,6 +152,6 @@ def serve_pair() -> tuple[ThreadingHTTPServer, ThreadingHTTPServer, str]:
 
 async def wait_attachment(service: BrowserService, run: RunContext) -> str:
     async with asyncio.timeout(10):
-        while "Attachment" not in (view := await service.view(run.run_id).look()):
+        while "Attachment" not in (view := await service.view(run.run_id, str).look()):
             await asyncio.sleep(0.05)
     return view

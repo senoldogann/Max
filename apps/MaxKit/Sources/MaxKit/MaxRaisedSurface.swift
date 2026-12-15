@@ -3,7 +3,7 @@ import SwiftUI
 extension View {
     /// The raised `surface` look of the chrome circles, the composer, the
     /// drawer's search capsule and the sheet circles: one fill, a hairline
-    /// border and the soft circle shadow from `docs/design.md`.
+    /// border and the soft circle shadow from `docs/design/spacing.md`.
     ///
     /// The shadow is drawn by the shape itself, under the content. A shadow
     /// on the finished view would be cast by everything inside it, so the
