@@ -99,7 +99,7 @@ class GoalPatch(_Model):
 
 
 class GoalOut(GoalSpec):
-    model_config = ConfigDict(title="GoalOut")
+    model_config = ConfigDict(title="GoalOut", json_schema_serialization_defaults_required=True)
 
     previous_status: ReopenGoalStatus | None = None
     id: str
@@ -356,6 +356,8 @@ class ScheduleBlocked(_Model):
 
 
 class ScheduleOut(ScheduleSpec):
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
     id: str
     last_slot: AwareDatetime | None
     created_at: AwareDatetime

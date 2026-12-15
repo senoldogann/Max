@@ -13,6 +13,7 @@ from typing import cast
 from maxd.api import create_app
 from maxd.api.auth import API_VERSION
 from maxd.json_types import JsonObject, JsonValue
+from maxd.response_model import SENT_REQUIRED_KEY, SENT_REQUIRED_VALUE
 from maxd.settings import Settings
 
 EXPECTED_SCHEMAS = (
@@ -33,6 +34,8 @@ EXPECTED_SCHEMAS = (
     "ApprovalRequestedEvent",
     "ApprovalResolvedEvent",
     "ActivityItemOut",
+    "PrivacySummaryOut",
+    "EraseOut",
 )
 
 EXPECTED_EVENT_REFS = {
@@ -77,6 +80,7 @@ def _openapi(tmp_path: Path) -> JsonObject:
     # scripts/generate_openapi.py stamps the API version into info;
     # mirror it so the committed file compares equal (task 365).
     cast(JsonObject, schema["info"])["x-max-api-version"] = API_VERSION
+    cast(JsonObject, schema["info"])[SENT_REQUIRED_KEY] = SENT_REQUIRED_VALUE
     return schema
 
 

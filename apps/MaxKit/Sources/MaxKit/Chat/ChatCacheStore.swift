@@ -82,6 +82,36 @@ public struct ChatCacheStore: Sendable {
     }
 }
 
+extension ChatCacheStore {
+    /// The Mac's privacy-screen `onErased`: after the owner erases Max's
+    /// data, deletes the cached transcripts and every unsent-message journal
+    /// on this Mac too. The iPhone forgets them through its unpairing. The
+    /// removal queues behind the chat's earlier cache writes, so none of
+    /// them brings the transcript back. A nil store (no Caches directory)
+    /// has nothing to delete.
+    @MainActor
+    public static func afterOwnerErase(_ store: ChatCacheStore?) -> () -> Void {
+        { _ = store?.forgetEverything() }
+    }
+
+    /// Queues `removeAll` in cache-file order; a failure is logged, as a
+    /// failed cache write is, because the erase itself already succeeded.
+    @MainActor
+    @discardableResult
+    func forgetEverything() -> Task<Void, Never> {
+        let store = self
+        return enqueueMutation {
+            do {
+                try store.removeAll()
+            } catch {
+                chatCacheLogger.error(
+                    "Couldn't delete the chat cache after an erase: \(ownerFacingErrorText(for: error), privacy: .public)"
+                )
+            }
+        }
+    }
+}
+
 /// Each cache file has one mutation chain per process. Using the path rather
 /// than the session or store's identity also covers a newly constructed store
 /// during Mac connection handover. Reads still see atomic file snapshots.

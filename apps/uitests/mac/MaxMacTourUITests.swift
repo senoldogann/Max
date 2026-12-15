@@ -138,6 +138,8 @@
             captureDestination("ideas", Page.ideas, in: app)
             captureDestination("goals", Page.goals, in: app)
             captureDestination("schedules", Page.schedules, in: app)
+            // The page's one add control, the plus in its title row (task 596).
+            E2EHarness.assertExists("schedules-create", in: app)
 
             captureSettings(in: app)
             captureMenuBar(in: app)
