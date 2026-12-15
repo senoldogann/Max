@@ -101,6 +101,26 @@ final class ResumeTranscriptTests: XCTestCase {
         XCTAssertEqual(next.runOwnerMessageID, ownerID)
     }
 
+    /// Found merging task 579 (watch Max live) with task 346 (resume):
+    /// resuming reset the old run's browser picture but kept its desktop
+    /// one, so the new run opened with the old run's Mac card and watch
+    /// button before it touched the Mac.
+    func testResumingClearsTheOldRunsLivePicture() {
+        let ownerID = UUID()
+        let owner = ChatMessage(
+            id: ownerID, role: .owner, text: "do it", date: Date(), failure: "cut off"
+        )
+        var transcript = ChatTranscript.idle(messages: [owner])
+        transcript.desktopUsedInRun = true
+        transcript.lastLiveKind = .desktop
+
+        let next = resuming(transcript, messageID: ownerID, runID: "run-new", runState: .running)
+
+        XCTAssertFalse(next.desktopUsedInRun)
+        XCTAssertNil(next.lastLiveKind)
+        XCTAssertNil(liveWatchKind(for: next))
+    }
+
     func testAnUnknownMessageLeavesTheTranscriptAlone() {
         let transcript = ChatTranscript.idle(messages: [
             ChatMessage(id: UUID(), role: .owner, text: "do it", date: Date(), failure: nil)
