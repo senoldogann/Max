@@ -7,8 +7,8 @@ import os
 import sqlite3
 import stat
 import tempfile
-from collections.abc import Callable
-from dataclasses import asdict
+from collections.abc import Awaitable, Callable
+from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from threading import Lock
@@ -16,11 +16,14 @@ from typing import cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from maxd.agent.local_time import LocalTimeUnavailable
+from maxd.claude_updates import ClaudeUpdateStatus
 from maxd.erase_gate import EraseGate
 from maxd.erase_generation import ERASE_GENERATION
 from maxd.health_report import read_health_report
 from maxd.private_data import private_directory
 from maxd.settings import Settings
+
+type HealthUpdateProbe = Callable[[], Awaitable[ClaudeUpdateStatus]]
 
 HEALTH_REPORT_DIR = "health"
 #: Erase takes this lock before deleting the store rows and the report.
@@ -65,7 +68,21 @@ def _replace_report(path: Path, payload: str) -> None:
         scratch.unlink(missing_ok=True)
 
 
-def write_due_report(settings: Settings, day: date, now: datetime, epoch: int) -> bool:
+def _existing_report(settings: Settings, day: date) -> bool:
+    root = settings.data_dir / HEALTH_REPORT_DIR
+    if root.is_symlink():
+        raise OSError("the health report directory must not be a symlink")
+    previous = _recorded_day(root / "latest.json")
+    return previous is not None and previous >= day
+
+
+def write_due_report(
+    settings: Settings,
+    day: date,
+    now: datetime,
+    epoch: int,
+    versions: ClaudeUpdateStatus | None = None,
+) -> bool:
     """Save a fresh snapshot or recognize today's record; skip a stale erase epoch."""
     with HEALTH_REPORT_LOCK:
         if ERASE_GENERATION.moved_since(epoch):
@@ -76,17 +93,24 @@ def write_due_report(settings: Settings, day: date, now: datetime, epoch: int) -
         previous = _recorded_day(path)
         if previous is not None and previous >= day:
             return True
-        report = read_health_report(settings.database_path, now)
+        report = replace(read_health_report(settings.database_path, now), claude_code=versions)
         payload = {"local_day": day.isoformat(), **asdict(report)}
         _replace_report(path, json.dumps(payload, indent=2) + "\n")
         return True
 
 
 class NightlyHealth:
-    def __init__(self, settings: Settings, erase_gate: EraseGate, zone: Callable[[], str]) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        erase_gate: EraseGate,
+        zone: Callable[[], str],
+        updates: HealthUpdateProbe | None = None,
+    ) -> None:
         self._settings = settings
         self._erase_gate = erase_gate
         self._zone = zone
+        self._updates = updates
         self._spent_day: date | None = None
         self._erase_epoch = ERASE_GENERATION.current()
         self._retry_at: datetime | None = None
@@ -106,7 +130,15 @@ class NightlyHealth:
                 self._retry_at = None
             if local.hour < _NIGHT_HOUR or (self._spent_day is not None and self._spent_day >= day):
                 return
-            if await asyncio.to_thread(write_due_report, self._settings, day, now, epoch):
+            if await asyncio.to_thread(_existing_report, self._settings, day):
+                self._spent_day = day
+                return
+            if self._erase_gate.up or ERASE_GENERATION.moved_since(epoch):
+                return
+            versions = await self._updates() if self._updates is not None else None
+            if self._erase_gate.up:
+                return
+            if await asyncio.to_thread(write_due_report, self._settings, day, now, epoch, versions):
                 self._spent_day = day
                 self._retry_at = None
         except (OSError, sqlite3.Error, LocalTimeUnavailable, ZoneInfoNotFoundError) as error:

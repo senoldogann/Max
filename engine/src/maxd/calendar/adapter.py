@@ -123,6 +123,42 @@ def authorization(kind: CalendarKind) -> AuthorizationState:
     return authorization_state(store_class.authorizationStatusForEntityType_(_ENTITY[kind]))
 
 
+def request_access(kind: CalendarKind) -> AuthorizationState:
+    """Ask for the grant from setup, then report where it stands.
+
+    Only a never-asked grant prompts: a denied one can only change in
+    System Settings, and a granted one needs nothing. An unanswered
+    prompt reports ``not_asked`` again, never denied.
+    """
+    state = authorization(kind)
+    if state != "not_asked":
+        return state
+    store = _eventkit().EKEventStore.alloc().init()
+    deadline = Deadline.after(monotonic(), _WAIT_SECONDS)
+    _request(store, kind, deadline, monotonic)
+    return authorization(kind)
+
+
+def _request(
+    store: _Store, kind: CalendarKind, deadline: Deadline, clock: Callable[[], float]
+) -> AccessOutcome:
+    """Show the system prompt and wait, within ``deadline``, for the answer."""
+    done = Event()
+    answer: list[bool] = []
+
+    def completion(granted: bool, _error: object | None) -> None:
+        answer.append(granted)
+        done.set()
+
+    if kind == "calendar":
+        store.requestFullAccessToEventsWithCompletion_(completion)
+    else:
+        store.requestFullAccessToRemindersWithCompletion_(completion)
+    if not done.wait(deadline.remaining(clock())):
+        return access_outcome(None)
+    return access_outcome(answer[0] if answer else None)
+
+
 class EventKitCalendar:
     """Reads the owner's Calendar and Reminders through EventKit.
 
@@ -180,28 +216,11 @@ class EventKitCalendar:
         state = authorization(kind)
         store = _eventkit().EKEventStore.alloc().init()
         if state == "not_asked":
-            if error := outcome_error(kind, self._request(store, kind, deadline)):
+            if error := outcome_error(kind, _request(store, kind, deadline, self._clock)):
                 raise CalendarAccessError(error)
         elif state != "granted":
             raise CalendarAccessError(access_error(kind, state))
         return store
-
-    def _request(self, store: _Store, kind: CalendarKind, deadline: Deadline) -> AccessOutcome:
-        """Show the system prompt and wait, within ``deadline``, for the answer."""
-        done = Event()
-        answer: list[bool] = []
-
-        def completion(granted: bool, _error: object | None) -> None:
-            answer.append(granted)
-            done.set()
-
-        if kind == "calendar":
-            store.requestFullAccessToEventsWithCompletion_(completion)
-        else:
-            store.requestFullAccessToRemindersWithCompletion_(completion)
-        if not done.wait(deadline.remaining(self._clock())):
-            return access_outcome(None)
-        return access_outcome(answer[0] if answer else None)
 
 
 def _moment(date: _Date) -> datetime:
