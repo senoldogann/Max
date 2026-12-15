@@ -55,6 +55,9 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "file_edit": "used_mac",
     "file_trash": "used_mac",
     "file_undo": "used_mac",
+    "office_read": "used_mac",
+    "office_create": "used_mac",
+    "office_edit": "used_mac",
     # Cards are part of the answer itself, so a run that shows them replied.
     "present_items": "replied",
 }

@@ -1,0 +1,29 @@
+{
+  "name": "office_create",
+  "description": "Create a Word, Excel or PowerPoint file from one spec; it replaces a file of that name, and file_undo puts the old one back for 24 h. Paths may start with ~; a relative path is in the Max workspace, ~/Max, where Max works freely.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "description": "The file's path; its suffix sets the kind."
+      },
+      "document": {
+        "type": "object",
+        "description": "For .docx: {title?, paragraphs: [{text, heading? 1-6, bullet?}], tables: [{rows: [[text]], header?}]}"
+      },
+      "workbook": {
+        "type": "object",
+        "description": "For .xlsx: {sheets: [{title, rows: [[text or number]]}]}; a text starting with = is a formula"
+      },
+      "presentation": {
+        "type": "object",
+        "description": "For .pptx: {slides: [{title?, bullets: [text], notes?}]}"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  }
+}

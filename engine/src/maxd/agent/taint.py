@@ -67,6 +67,11 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # Return paths and counts only, never a file's text.
     "file_write": "trusted",
     "file_trash": "trusted",
+    # A Word, Excel or PowerPoint file outside the workspace may hold anyone's
+    # words; a create or an edit returns paths and counts only (task 616).
+    "office_read": "conditional",
+    "office_create": "trusted",
+    "office_edit": "trusted",
 }
 
 #: The conditional tools, each with its rule and the test that pins it.
@@ -92,6 +97,10 @@ CONDITIONAL_TAINT: dict[str, tuple[str, str]] = {
     "file_undo": (
         "marks when the file is outside the Max workspace, or a tainted chat wrote it",
         "test_an_edit_or_undo_outside_the_workspace_taints",
+    ),
+    "office_read": (
+        "marks when the file is outside the Max workspace, or a tainted chat wrote it",
+        "test_an_office_read_outside_the_workspace_taints",
     ),
 }
 

@@ -44,8 +44,10 @@ from maxd.files.changes import (
     Preview,
     edit_file,
     preview_edit,
+    preview_transform,
     preview_undo,
     preview_write,
+    transform_file,
     undo_file,
     write_file,
 )
@@ -160,13 +162,18 @@ class FileTools:
         """Taint before text from outside the workspace can enter; False when it cannot."""
         return place.kind == "workspace" or await taint_run(self._taint_store, run, tool)
 
-    async def _look(
+    async def look(
         self, run: RunContext, tool: str, raw: str, work: Callable[[Path], Looked]
     ) -> ToolResult:
+        """A read of one file or folder through the path checks, the gate and the marks.
+
+        The office tools read through here too, so a Word, Excel or PowerPoint
+        file is refused, gated and marked as any other read.
+        """
         place = await self._locate(raw, False)
         if isinstance(place, ToolResult):
             return place
-        action = actions.READ if tool == "file_read" else actions.LIST
+        action = actions.LIST if tool == "file_list" else actions.READ
         if denied := await self._allowed(run, tool, place, action, None):
             return denied
         if not await self._outside_first(run, tool, place):
@@ -190,14 +197,14 @@ class FileTools:
         except ValidationError:
             return ToolResult("Give file_read a path, and an offset of 1 or more.", True)
         offset = request.offset
-        return await self._look(run, "file_read", request.path, lambda p: read_text(p, offset))
+        return await self.look(run, "file_read", request.path, lambda p: read_text(p, offset))
 
     async def list_entries(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             request = FilePathArgs.model_validate(arguments)
         except ValidationError:
             return ToolResult("Give file_list the path of a folder.", True)
-        return await self._look(run, "file_list", request.path, list_folder)
+        return await self.look(run, "file_list", request.path, list_folder)
 
     async def _preview(
         self, place: Place, build: Callable[[], Preview]
@@ -236,6 +243,35 @@ class FileTools:
             "back for 24 hours.",
             False,
         )
+
+    async def change_bytes(
+        self, run: RunContext, tool: str, raw: str, transform: Callable[[bytes | None], bytes]
+    ) -> ToolResult:
+        """A binary change: ``transform`` makes the new bytes from the old (None for no file).
+
+        The path is checked and classified as a write, the card outside the
+        workspace shows the change's sizes, and the old bytes are journaled so
+        ``file_undo`` puts them back. The office tools write through here.
+        """
+        place = await self._locate(raw, True)
+        if isinstance(place, ToolResult):
+            return place
+        preview = await self._preview(place, lambda: preview_transform(place.path, transform))
+        if isinstance(preview, ToolResult):
+            return preview
+        if denied := await self._allowed(run, tool, place, _write_action(place), preview):
+            return denied
+        marks = self._marks(run, place)
+        expected = preview.expected if preview is not None else None
+        done = await self._run(
+            lambda guard: transform_file(
+                place.path, transform, self._journal, guard, marks, expected
+            ),
+            place.path,
+        )
+        if isinstance(done, ToolResult):
+            return done
+        return ToolResult(done, False)
 
     async def _change(
         self,

@@ -14,6 +14,7 @@ loop (:mod:`maxd.files.access`).
 import errno
 import os
 import stat
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,7 +23,7 @@ from maxd.files.held import SharedFile, held_folder, made_folder, name_status, o
 from maxd.files.held import replace_in as replace_held
 from maxd.files.journal import JournalEntry, UndoJournal, digest
 from maxd.files.marks import CallMarks, identity_of
-from maxd.files.review import FileReview, change_review, new_file_review
+from maxd.files.review import FileReview, binary_review, change_review, new_file_review
 from maxd.files.text import MAX_WRITE_BYTES, apply_edit
 
 _MIB = 1024 * 1024
@@ -213,6 +214,49 @@ def undo_file(
         os.close(folder)
     journal.drop(entry)
     return len(data)
+
+
+def transform_file(
+    path: Path,
+    transform: Callable[[bytes | None], bytes],
+    journal: UndoJournal,
+    guard: CallGuard,
+    marks: CallMarks,
+    expected: Expected | None,
+) -> str:
+    """Replace ``path`` with what ``transform`` makes of its bytes (None for no file).
+
+    A binary document is changed as a whole: the old bytes are journaled first,
+    so ``file_undo`` puts them back, and the result says which it did.
+    """
+    folder = made_folder(path.parent)
+    try:
+        held = _current(folder, path.name, path)
+        _matches(held, expected, path)
+        before = None if held is None else held.data
+        data = transform(before)
+        _fits(data)
+        if held is not None:
+            guard.check()
+            journal.record(path, held.data, data, _was_marked(held, marks))
+        replace_held(folder, path.name, data, guard, lambda status: marks.stamp(status, False))
+    finally:
+        os.close(folder)
+    if held is None:
+        return f"Created {path} ({len(data)} bytes)."
+    return f"Replaced {path} ({len(data)} bytes); file_undo puts the old content back for 24 hours."
+
+
+def preview_transform(path: Path, transform: Callable[[bytes | None], bytes]) -> Preview:
+    """The card for a binary change: its sizes, since its text is not shown."""
+    try:
+        held = _existing(path)
+    except FileNotFoundError:
+        held = None
+    before = None if held is None else held.data
+    data = transform(before)
+    _fits(data)
+    return Preview(binary_review(str(path), before, data), _expected(held))
 
 
 def _existing(path: Path) -> _Held | None:

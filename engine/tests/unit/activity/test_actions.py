@@ -43,6 +43,9 @@ EXPECTED_TOOLS = {
     "file_edit",
     "file_trash",
     "file_undo",
+    "office_read",
+    "office_create",
+    "office_edit",
 }
 
 #: A tool is declared through the ``_spec`` helper or ``ToolSpec`` directly.

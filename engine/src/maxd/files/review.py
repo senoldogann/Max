@@ -32,6 +32,16 @@ def new_file_review(text: str) -> FileReview:
     return FileReview("text", text, tuple(text.splitlines()), ())
 
 
+def binary_review(path: str, before: bytes | None, after: bytes) -> FileReview:
+    """A binary document's card: its sizes, since its text is not text to show."""
+    was = "a new file" if before is None else f"{len(before)} bytes before"
+    body = (
+        f"{path}: a binary document, {len(after)} bytes after ({was}). "
+        "Its text is not shown on this card."
+    )
+    return FileReview("text", body, (), ())
+
+
 def _decoded(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
 

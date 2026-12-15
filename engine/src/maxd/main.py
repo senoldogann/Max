@@ -23,6 +23,7 @@ from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
+from maxd.agent.tools.office import OfficeTools
 from maxd.agent.tools.owner_control import controlled_tools
 from maxd.agent.tools.present import PresentItems
 from maxd.agent.tools.recall import RecallTools
@@ -163,6 +164,9 @@ def tool_registry(
 
     Public so the eval harness renders the same tools the daemon serves.
     """
+    file_tools = FileTools.on_this_mac(
+        gate, Path.home(), settings.data_dir, settings.database_path, protected
+    )
     return (
         controlled_tools(browser, desktop, gate, home=Path.home())
         .combined(
@@ -184,11 +188,8 @@ def tool_registry(
         .combined(RecallTools(settings.database_path, gate).registry())
         .combined(CalendarTools.on_this_mac(gate).registry())
         .combined(WebFetchTools.on_this_mac(gate).registry())
-        .combined(
-            FileTools.on_this_mac(
-                gate, Path.home(), settings.data_dir, settings.database_path, protected
-            ).registry()
-        )
+        .combined(file_tools.registry())
+        .combined(OfficeTools(file_tools).registry())
         .combined(PresentItems().registry())
         .wrapped(tainting(ConversationTaintStore(settings.database_path)))
     )

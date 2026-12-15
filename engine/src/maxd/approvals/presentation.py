@@ -269,7 +269,17 @@ def approval_presentation(
             # generic title for the category, Allow included. Their
             # wording is a follow-up (task 319).
             return _goal(category, target, "schedule_create")
-        case "file_read" | "file_list" | "file_write" | "file_edit" | "file_trash" | "file_undo":
+        case (
+            "file_read"
+            | "file_list"
+            | "file_write"
+            | "file_edit"
+            | "file_trash"
+            | "file_undo"
+            | "office_read"
+            | "office_create"
+            | "office_edit"
+        ):
             return _file(category, target)
         case _:
             return _generic(category, target)

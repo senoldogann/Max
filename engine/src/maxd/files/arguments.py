@@ -18,6 +18,13 @@ _TEXT_FIELDS: dict[str, tuple[str, ...]] = {
     "file_edit": ("old", "new"),
 }
 
+#: The argument fields that carry a document's spec, per tool: the owner's text
+#: too, so each is stored as the length of its JSON instead.
+_SPEC_FIELDS: dict[str, tuple[str, ...]] = {
+    "office_create": ("document", "workbook", "presentation"),
+    "office_edit": ("document", "workbook", "presentation"),
+}
+
 
 def stored_arguments(tool: str, arguments_json: str | None) -> str | None:
     """``arguments_json`` as stored: a file text field becomes ``<field>_length``.
@@ -26,7 +33,8 @@ def stored_arguments(tool: str, arguments_json: str | None) -> str | None:
     tool's are dropped whole rather than stored as they came.
     """
     fields = _TEXT_FIELDS.get(tool)
-    if fields is None or arguments_json is None:
+    specs = _SPEC_FIELDS.get(tool)
+    if (fields is None and specs is None) or arguments_json is None:
         return arguments_json
     try:
         parsed = cast(JsonValue, json.loads(arguments_json))
@@ -35,8 +43,12 @@ def stored_arguments(tool: str, arguments_json: str | None) -> str | None:
     if not isinstance(parsed, dict):
         return None
     arguments: JsonObject = dict(parsed)
-    for field in fields:
+    for field in fields or ():
         value = arguments.pop(field, None)
         if isinstance(value, str):
             arguments[f"{field}_length"] = len(value)
+    for field in specs or ():
+        value = arguments.pop(field, None)
+        if isinstance(value, dict):
+            arguments[f"{field}_length"] = len(json.dumps(value, ensure_ascii=False))
     return json.dumps(arguments, ensure_ascii=False)
