@@ -135,3 +135,47 @@ def test_messages_without_an_id_each_count_once() -> None:
     )
     usages = [event for event in _events([*lines, hand_back]) if isinstance(event, Usage)]
     assert [(usage.agent, usage.output_tokens) for usage in usages] == [(1, 15)]
+
+
+def _use(call_id: str, name: str, arguments: dict[str, object]) -> dict[str, object]:
+    return {"type": "tool_use", "id": call_id, "name": name, "input": arguments}
+
+
+def _spelled_worker_calls(spelling: str) -> list[tuple[int, str | None]]:
+    """A start that spells ``max-worker`` as the model wrote it, then the worker's own
+    line, on which the CLI writes the type it actually ran."""
+    start = {"subagent_type": spelling}
+    lines = [
+        json.dumps(
+            {
+                "type": "assistant",
+                "parent_tool_use_id": None,
+                "message": {"id": "m", "content": [_use("a", "Agent", start)]},
+            }
+        ),
+        json.dumps(
+            {
+                "type": "assistant",
+                "parent_tool_use_id": "a",
+                "subagent_type": "max-worker",
+                "message": {"id": "ma", "content": [_use("a-1", "mcp__max__goal_list", {})]},
+            }
+        ),
+    ]
+    calls = [e for e in _events(lines) if isinstance(e, ToolCall)]
+    return [(e.agent, e.agent_type) for e in calls if e.agent]
+
+
+def test_the_cli_spellings_of_max_worker_run_as_max_worker() -> None:
+    """Found in review 529 r3 (N3): the CLI runs the real ``max-worker`` for
+    ``Max_Worker``, ``MaxWorker``, ``maxworker`` and ``max worker``, but Max recorded the
+    requested spelling, saw it conflict with the worker's own line and blanked the type,
+    so every Max tool the worker called was refused."""
+    for spelling in ("Max_Worker", "MaxWorker", "maxworker", "max worker", " MAX-WORKER "):
+        assert _spelled_worker_calls(spelling) == [(1, "max-worker")], spelling
+
+
+def test_another_type_still_fails_closed() -> None:
+    """Only separators and case fold: a different name stays itself and is refused."""
+    for spelling in ("max-worker-2", "researcher", "max-workers"):
+        assert _spelled_worker_calls(spelling) == [(1, "")], spelling

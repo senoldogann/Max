@@ -15,8 +15,10 @@ stream showed for the sub-agent asked for a tool, which is when the report has n
 seen yet.
 """
 
+import re
 from dataclasses import dataclass, field
 
+from maxd.agent.prompt_claude import SUB_AGENT_TYPE
 from maxd.providers.base import Usage
 from maxd.providers.claude_cli.lines import JsonObject, content_blocks, json_object, usage_tokens
 
@@ -54,10 +56,21 @@ def agent_type(value: object) -> str | None:
     """A stream's ``subagent_type``, normalised for Max's comparison, or ``None``.
 
     The CLI matches case-insensitively, so ``Max-Worker`` runs as ``max-worker``; the
-    lower-case form is what Max records and checks. Any other spelling stays itself and
-    therefore fails closed (found in review 529 r2).
+    lower-case form is what Max records and checks. It also runs ``max-worker`` for
+    ``Max_Worker``, ``MaxWorker``, ``maxworker`` and ``max worker`` (review 529 r3, N3), so
+    a spelling that differs from ``max-worker`` only in case, spaces, ``_`` or ``-`` is
+    recorded as ``max-worker``; the worker's own line still names the type the CLI ran, and
+    a conflict blanks it. Any other spelling stays itself and therefore fails closed (found
+    in review 529 r2).
     """
-    return value.strip().lower() if isinstance(value, str) and value.strip() else None
+    if not isinstance(value, str) or not value.strip():
+        return None
+    kind = value.strip().lower()
+    return SUB_AGENT_TYPE if _squashed(kind) == _squashed(SUB_AGENT_TYPE) else kind
+
+
+def _squashed(kind: str) -> str:
+    return re.sub(r"[\s_-]+", "", kind)
 
 
 @dataclass(slots=True)
