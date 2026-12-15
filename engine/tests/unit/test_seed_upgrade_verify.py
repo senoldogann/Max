@@ -35,6 +35,7 @@ Check = sys.modules["upgrade_checks"].Check
 # The scripts are on sys.path after _load, and basedpyright's extraPaths
 # names them, so the helpers below type against the real Manifest.
 from upgrade_manifest import Manifest, Policy  # noqa: E402
+from upgrade_runs import empty_history  # noqa: E402
 
 _ROW = {"id": "00000000-0000-4000-8000-000000000364", "platform": "macos", "status": "open"}
 
@@ -64,6 +65,7 @@ def _manifest() -> Manifest:
         report_body={"id": _ROW["id"]},
         report_row=dict(_ROW),
         report_screenshot_sha256="e" * 64,
+        run_history=empty_history(),
         skips=[],
     )
 
@@ -75,6 +77,7 @@ def _stub_engine(monkeypatch: pytest.MonkeyPatch, survived: list[bool]) -> None:
     monkeypatch.setattr(module, "read_manifest", _answer(_manifest()))
     monkeypatch.setattr(module, "connect_args", _answer(client))
     monkeypatch.setattr(module, "snapshot", _answer(_manifest()))
+    monkeypatch.setattr(module, "snapshot_run_history", _answer(empty_history()))
     monkeypatch.setattr(module, "paired_token_authenticates", _answer(Check("paired", True, "")))
 
     def report_survived(client: object, before: Manifest) -> object:
