@@ -22,10 +22,16 @@ public struct OnboardingStep: Identifiable, Equatable, Sendable {
     /// The System Settings pane the row opens.
     public let pane: PermissionPane
     public let requirement: OnboardingRequirement
+    /// The status words and dot, and whether the row offers the System
+    /// Settings button: the Esc-stop row's unavailable state has neither
+    /// a grant state nor a button (task 695).
+    public let statusPresentation: PermissionStatusPresentation
+    public let showsSettingsButton: Bool
 
     public init(
         id: String, title: String, detail: String, status: PermissionState,
-        pane: PermissionPane, requirement: OnboardingRequirement
+        pane: PermissionPane, requirement: OnboardingRequirement,
+        statusPresentation: PermissionStatusPresentation, showsSettingsButton: Bool
     ) {
         self.id = id
         self.title = title
@@ -33,6 +39,8 @@ public struct OnboardingStep: Identifiable, Equatable, Sendable {
         self.status = status
         self.pane = pane
         self.requirement = requirement
+        self.statusPresentation = statusPresentation
+        self.showsSettingsButton = showsSettingsButton
     }
 }
 
@@ -58,11 +66,14 @@ public func onboardingSteps(
         OnboardingStep(
             id: row.id,
             title: row.title,
-            detail: permissionDetail(for: row.pane),
+            detail: row.detail,
             status: row.status,
             pane: row.pane,
             requirement: row.pane == .automation || row.pane == .fullDiskAccess
-                ? .optional : .required
+                || row.pane == .inputMonitoring
+                ? .optional : .required,
+            statusPresentation: row.statusPresentation,
+            showsSettingsButton: row.showsSettingsButton
         )
     }
 }

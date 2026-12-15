@@ -121,6 +121,7 @@ public enum PermissionPane: String, Hashable, Sendable {
     case screenRecording = "Screen & System Audio Recording"
     case automation = "Automation"
     case fullDiskAccess = "Full Disk Access"
+    case inputMonitoring = "Input Monitoring"
 
     /// The pane as the owner reads it, from the MaxKit catalog.
     /// The raw value stays English: it is the pane's identity.
@@ -131,6 +132,8 @@ public enum PermissionPane: String, Hashable, Sendable {
             return String(localized: "Screen & System Audio Recording", table: "Permissions", bundle: .module)
         case .automation: return String(localized: "Automation", table: "Permissions", bundle: .module)
         case .fullDiskAccess: return String(localized: "Full Disk Access", table: "Permissions", bundle: .module)
+        case .inputMonitoring:
+            return String(localized: "Input Monitoring", table: "Permissions", bundle: .module)
         }
     }
 
@@ -142,6 +145,7 @@ public enum PermissionPane: String, Hashable, Sendable {
         case .screenRecording: target = "Privacy_ScreenCapture"
         case .automation: target = "Privacy_Automation"
         case .fullDiskAccess: target = "Privacy_AllFiles"
+        case .inputMonitoring: target = "Privacy_ListenEvent"
         }
         return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(target)")
     }
@@ -152,6 +156,38 @@ public struct PermissionRow: Identifiable, Equatable, Sendable {
     public let title: String
     public let status: PermissionState
     public let pane: PermissionPane
+    /// The line under the title: what the row lets Max do, or why it
+    /// cannot (the Esc-stop row's unavailable and unknown states).
+    public let detail: String
+    /// The status words and dot the row shows. Stored, not derived from
+    /// `status`, because the Esc-stop row reads "Unavailable" where its
+    /// mapped grant state is only `.unknown`.
+    public let statusPresentation: PermissionStatusPresentation
+    /// Whether the Mac row offers the System Settings button. False once
+    /// granted, and for Esc-stop states no grant can fix.
+    public let showsSettingsButton: Bool
+
+    init(
+        id: String, title: String, status: PermissionState, pane: PermissionPane,
+        detail: String? = nil, statusPresentation: PermissionStatusPresentation? = nil,
+        showsSettingsButton: Bool? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.status = status
+        self.pane = pane
+        self.detail = detail ?? permissionDetail(for: pane)
+        self.statusPresentation = statusPresentation ?? permissionStatusPresentation(for: status)
+        self.showsSettingsButton = showsSettingsButton ?? (status != .granted)
+    }
+
+    /// The same row with another detail line (the phone's Esc-stop hint).
+    func withDetail(_ detail: String) -> PermissionRow {
+        PermissionRow(
+            id: id, title: title, status: status, pane: pane, detail: detail,
+            statusPresentation: statusPresentation, showsSettingsButton: showsSettingsButton
+        )
+    }
 }
 
 /// The grant rows in order: Accessibility, Screen Recording, Full Disk
@@ -174,7 +210,8 @@ public func permissionRows(
             id: "screen-recording", title: String(localized: "Screen Recording", table: "Permissions", bundle: .module),
             status: permissions.screenRecording, pane: .screenRecording
         ),
-    ] + fullDiskAccessRows(permissions) + permissions.automation.map { item in
+    ] + fullDiskAccessRows(permissions) + escStopRows(permissions)
+        + permissions.automation.map { item in
         let name = appNames[item.bundleID] ?? item.bundleID
         return PermissionRow(
             id: "automation:\(item.bundleID)",
@@ -195,6 +232,61 @@ private func fullDiskAccessRows(_ permissions: Permissions) -> [PermissionRow] {
     ]
 }
 
+/// The Esc-to-stop row (task 695), or none from an engine that does not
+/// report `esc_stop`. Readiness maps onto the grant states the row
+/// component already draws; `unavailable` and an unknown value offer no
+/// button, because no grant the owner can give fixes them here. The Mac
+/// button opens Input Monitoring, where the owner allows MaxAgent, the
+/// process the grant must name; nothing prompts without that tap.
+private func escStopRows(_ permissions: Permissions) -> [PermissionRow] {
+    guard let readiness = permissions.escStop else { return [] }
+    let title = String(localized: "Esc to stop", table: "Permissions", bundle: .module)
+    switch readiness {
+    case .ready:
+        return [
+            PermissionRow(id: "esc-stop", title: title, status: .granted, pane: .inputMonitoring)
+        ]
+    case .needsInputMonitoring:
+        return [
+            PermissionRow(
+                id: "esc-stop", title: title, status: .denied, pane: .inputMonitoring,
+                detail: String(
+                    localized: "Press Esc twice to stop Max. Allow MaxAgent in Input Monitoring to turn this on.",
+                    table: "Permissions", bundle: .module
+                )
+            )
+        ]
+    case .unavailable:
+        return [
+            PermissionRow(
+                id: "esc-stop", title: title, status: .unknown(readiness.rawValue),
+                pane: .inputMonitoring,
+                detail: String(
+                    localized: "Esc to stop is unavailable on this Mac.",
+                    table: "Permissions", bundle: .module
+                ),
+                statusPresentation: PermissionStatusPresentation(
+                    text: String(localized: "Unavailable", table: "Permissions", bundle: .module),
+                    dot: nil
+                ),
+                showsSettingsButton: false
+            )
+        ]
+    case .unknown:
+        return [
+            PermissionRow(
+                id: "esc-stop", title: title, status: .unknown(readiness.rawValue),
+                pane: .inputMonitoring,
+                detail: String(
+                    localized: "This Mac reports a state this app does not know yet.",
+                    table: "Permissions", bundle: .module
+                ),
+                showsSettingsButton: false
+            )
+        ]
+    }
+}
+
 /// What one grant lets Max do: the line under the grant's title in
 /// Settings and in the welcome window.
 public func permissionDetail(for pane: PermissionPane) -> String {
@@ -207,6 +299,11 @@ public func permissionDetail(for pane: PermissionPane) -> String {
         return String(localized: "Lets Max script this app.", table: "Permissions", bundle: .module)
     case .fullDiskAccess:
         return String(localized: "Lets Max read your Messages.", table: "Permissions", bundle: .module)
+    case .inputMonitoring:
+        return String(
+            localized: "Press Esc twice to stop Max while it is controlling your Mac.",
+            table: "Permissions", bundle: .module
+        )
     }
 }
 

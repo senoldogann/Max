@@ -225,16 +225,18 @@ struct SetupChecklist: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 12)
-            PermissionStatusLabel(presentation: permissionStatusPresentation(for: step.status))
-            if step.status != .granted, let url = step.pane.settingsURL {
+            PermissionStatusLabel(presentation: step.statusPresentation)
+            if step.showsSettingsButton, let url = step.pane.settingsURL {
                 Button("Open System Settings") {
                     openURL(url)
                 }
                 .controlSize(.small)
                 .accessibilityLabel("Open System Settings for \(step.pane.label)")
+                .accessibilityIdentifier("permission-row-\(step.id)-grant")
             }
         }
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("permission-row-\(step.id)")
     }
 
     /// A row's title, with "Optional" after it when Done does not wait for it.
@@ -326,6 +328,7 @@ func setupGrantIcon(_ pane: PermissionPane) -> MaxIcon {
     case .screenRecording: return .monitor
     case .automation: return .zap
     case .fullDiskAccess: return .chat
+    case .inputMonitoring: return .zap
     }
 }
 
