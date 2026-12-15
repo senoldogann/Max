@@ -1,6 +1,37 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
+// MaxKitCore holds the wire models, decoding and pure state logic: Foundation
+// only, so it builds and tests on Linux. MaxKit keeps the SwiftUI, AppKit,
+// UIKit and Apple-only framework code and re-exports MaxKitCore. Off Apple
+// platforms only MaxKitCore and its tests exist (task 651).
+var targets: [Target] = [
+    .target(name: "MaxKitCore"),
+    .testTarget(
+        name: "MaxKitCoreTests",
+        dependencies: ["MaxKitCore"]
+    )
+]
+var products: [Product] = []
+
+#if canImport(Darwin)
+targets += [
+    .target(
+        name: "MaxKit",
+        dependencies: ["MaxKitCore"],
+        resources: [.process("Resources")]
+    ),
+    .testTarget(
+        name: "MaxKitTests",
+        dependencies: ["MaxKit"],
+        // Read from disk by path: the engine's pytest parses the
+        // same fixture file, so it is not a bundle resource.
+        exclude: ["Fixtures"]
+    )
+]
+products += [.library(name: "MaxKit", targets: ["MaxKit"])]
+#endif
+
 let package = Package(
     name: "MaxKit",
     defaultLocalization: "en",
@@ -8,21 +39,7 @@ let package = Package(
         .iOS("26.0"),
         .macOS("26.0")
     ],
-    products: [
-        .library(name: "MaxKit", targets: ["MaxKit"])
-    ],
-    targets: [
-        .target(
-            name: "MaxKit",
-            resources: [.process("Resources")]
-        ),
-        .testTarget(
-            name: "MaxKitTests",
-            dependencies: ["MaxKit"],
-            // Read from disk by path: the engine's pytest parses the
-            // same fixture file, so it is not a bundle resource.
-            exclude: ["Fixtures"]
-        )
-    ],
+    products: products,
+    targets: targets,
     swiftLanguageModes: [.v6]
 )

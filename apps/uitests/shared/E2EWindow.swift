@@ -43,11 +43,11 @@
         /// (0, 31, 1024, 966) and (0, 31, 1024, 984) on a screen whose
         /// visible frame is (0, 31, 1024, 677), and the composer below it
         /// could not be clicked.
-        static func assertMainWindowOnScreen(in app: XCUIApplication) {
+        static func assertMainWindowOnScreen(in app: XCUIApplication) throws {
             let window = app.windows.matching(NSPredicate(format: "identifier BEGINSWITH 'main'")).firstMatch
-            XCTAssertTrue(window.waitForExistence(timeout: 10), "no main window")
+            try check(window.waitForExistence(timeout: 10), "no main window")
             let visible = visibleScreenFrame()
-            XCTAssertTrue(
+            try check(
                 visible.contains(window.frame),
                 "main window \(window.frame) is not inside the screen's visible frame \(visible)"
             )
