@@ -249,12 +249,13 @@ extension IOSRootView {
         }
         // A drawer still open across this reconnect needs its fresh list.
         await reloadDrawerIfOpen()
-        // M95: decide only after the last await. The root can become
-        // unavailable, or start leaving the pairing, during the reload;
-        // deciding before it ran the queued trigger into a session the
-        // app had just given up on.
-        if case .unavailable = connection { return true }
-        return isLeavingPairing
+        // M95: decide only after the last await, from the state as it
+        // stands now (`reconnectEndedUnavailable` in MaxKit).
+        var isUnavailable = false
+        if case .unavailable = connection { isUnavailable = true }
+        return reconnectEndedUnavailable(
+            isUnavailable: isUnavailable, isLeavingPairing: isLeavingPairing
+        )
     }
 
     /// Back after offline: the new chat takes over the open browser sheet's
@@ -295,13 +296,7 @@ extension IOSRootView {
     private func install(_ sessions: IOSSessions, client: MaxClient, token: String) {
         rejectedPairing = nil
         currentToken = token
-        if sessions.chat !== chatSession {
-            chatSession = sessions.chat
-        }
-        sideChatList = sessions.sideChats
-        goalsSession = sessions.goals
-        feedSession = sessions.feed
-        ideasSession = sessions.ideas
+        self.sessions = sessions
         connection = .connected(client, token)
     }
 
@@ -315,9 +310,10 @@ extension IOSRootView {
     /// of on an object nothing shows any more. The drawer hides the rows
     /// itself while the Mac is out of reach.
     func switchToOffline(session: ChatSession, reason: String) {
-        goalsSession = nil
-        feedSession = nil
-        ideasSession = nil
+        sessions = IOSSessions(
+            chat: session, sideChats: sessions.sideChats,
+            goals: nil, feed: nil, ideas: nil
+        )
         reportCenter.connectionLost()
         connection = .offline(session, reason)
     }
@@ -330,11 +326,7 @@ extension IOSRootView {
         reason: String, transition: ConnectionAttemptTransition?
     ) {
         chatSession?.stopWatching()
-        chatSession = nil
-        sideChatList = nil
-        goalsSession = nil
-        feedSession = nil
-        ideasSession = nil
+        sessions = .none
         reportCenter.connectionLost()
         connection = .unavailable(reason, transition)
     }

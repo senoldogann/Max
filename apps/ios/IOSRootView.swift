@@ -9,7 +9,13 @@ import SwiftUI
 struct IOSRootView: View {
     /// Push registration and notification taps, owned by the app delegate.
     let push: PushRegistrar
-    @State var connection: IOSConnection
+    /// The connection and its sessions, owned by `IOSAppRoot` alone
+    /// (task 433, M94): this view used to copy both into its own state,
+    /// so a reconnect installed the new client and sessions here while
+    /// the app root kept the first ones. Bindings make every install,
+    /// offline move and unavailable move write the one copy.
+    @Binding var connection: IOSConnection
+    @Binding var sessions: IOSSessions
     /// Hands the app back to pairing once this iPhone is no longer paired.
     let onUnpaired: () -> Void
     let onWaitingForPairing: (PairedCredentials) -> Void
@@ -32,11 +38,14 @@ struct IOSRootView: View {
     /// The device token the current session holds, so a reconnect after a
     /// rejection can tell a fresh token from the rejected one.
     @State var currentToken: String?
-    @State var chatSession: ChatSession?
-    @State var sideChatList: SideChatList?
-    @State var goalsSession: GoalsSession?
-    @State var feedSession: FeedSession?
-    @State var ideasSession: IdeasSession?
+    /// The sessions, read from the one `sessions` value above; the
+    /// connection logic replaces that value whole, never one session
+    /// at a time.
+    var chatSession: ChatSession? { sessions.chat }
+    var sideChatList: SideChatList? { sessions.sideChats }
+    var goalsSession: GoalsSession? { sessions.goals }
+    var feedSession: FeedSession? { sessions.feed }
+    var ideasSession: IdeasSession? { sessions.ideas }
     /// The "What should I call you?" question; nil until the first usable connection.
     @State var ownerNotes: OwnerNotesSession?
     /// Internal, not private, because the report logic in
@@ -50,6 +59,9 @@ struct IOSRootView: View {
     /// the one a tapped push names. The sheet reads the segment from the item, so it never
     /// opens on a stale one.
     @State var profileSheetSegment: ProfileSegmentedBar.Segment?
+    /// A profile segment asked for while Settings is up, presented by
+    /// `sheetDismissed()` once Settings is gone (task 433, M98).
+    @State var pendingProfileSegment: ProfileSegmentedBar.Segment?
     /// The file a tapped soul_changed push asked to see. One tap only: it
     /// clears when the sheet closes or another destination opens, so a later
     /// visit to Soul and Memory shows the two cards alone.
@@ -68,26 +80,22 @@ struct IOSRootView: View {
     /// Offers the open chat or the current tab to the Mac.
     @State private var handoff = IOSHandoff()
 
-    /// `sessions` are the ones `connection` runs, built by the caller once
-    /// per connection; this initializer only hands them to state, so a view
-    /// SwiftUI re-creates builds nothing.
+    /// `connection` and `sessions` are the app root's one copy, built
+    /// there once per connection; this view only borrows them, so a
+    /// view SwiftUI re-creates builds nothing and holds no second copy.
     init(
-        connection: IOSConnection,
-        sessions: IOSSessions,
+        connection: Binding<IOSConnection>,
+        sessions: Binding<IOSSessions>,
         onUnpaired: @escaping () -> Void,
         onWaitingForPairing: @escaping (PairedCredentials) -> Void,
         push: PushRegistrar
     ) {
         self.push = push
-        _connection = State(initialValue: connection)
-        _currentToken = State(initialValue: connection.token)
+        _connection = connection
+        _sessions = sessions
+        _currentToken = State(initialValue: connection.wrappedValue.token)
         self.onUnpaired = onUnpaired
         self.onWaitingForPairing = onWaitingForPairing
-        _chatSession = State(initialValue: sessions.chat)
-        _sideChatList = State(initialValue: sessions.sideChats)
-        _goalsSession = State(initialValue: sessions.goals)
-        _feedSession = State(initialValue: sessions.feed)
-        _ideasSession = State(initialValue: sessions.ideas)
     }
 
     var body: some View {
@@ -329,8 +337,9 @@ struct IOSRootView: View {
 
     private func openProfile() {
         profileSoulFile = nil
-        profileSheetSegment = .activity
+        presentProfile(segment: .activity)
     }
+
 
     /// Opens the screen a tapped push asked for: an approval opens the
     /// profile sheet on Approvals, a finished run its chat (and a new Feed
@@ -347,23 +356,20 @@ struct IOSRootView: View {
         profileSoulFile = nil
         switch pushDestinationOnScreen(destination, isUpdateScreenShowing: isUpdateScreenShowing) {
         case .approvals:
-            isSettingsPresented = false
-            profileSheetSegment = .approvals
+            presentProfile(segment: .approvals)
         case .conversation(let id, let runID):
             isSettingsPresented = false
             profileSheetSegment = nil
+            pendingProfileSegment = nil
             openConversation(id, runID: runID)
             reloadFeed()
         case .activity:
-            isSettingsPresented = false
-            profileSheetSegment = .activity
+            presentProfile(segment: .activity)
         case .schedules:
-            isSettingsPresented = false
-            profileSheetSegment = .schedules
+            presentProfile(segment: .schedules)
         case .soulAndMemory(let file):
-            isSettingsPresented = false
             profileSoulFile = file
-            profileSheetSegment = .soulAndMemory
+            presentProfile(segment: .soulAndMemory)
         case .approvalsAfterVersionGate:
             isSettingsPresented = false
             handleUpdateNoticeTap()
@@ -434,8 +440,8 @@ struct IOSRootView: View {
 
 #Preview {
     IOSRootView(
-        connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
-        sessions: .none,
+        connection: .constant(.unavailable("Pair this iPhone with Max on your Mac.", nil)),
+        sessions: .constant(.none),
         onUnpaired: {},
         onWaitingForPairing: { _ in },
         push: PushRegistrar(defaults: .standard)

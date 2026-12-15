@@ -32,6 +32,21 @@ final class ConnectionKeyTests: XCTestCase {
         )
     }
 
+    /// A reconnect that stays connected but lands on another endpoint
+    /// keeps phase and token; without the endpoint in the key the
+    /// profile segments kept their sessions on the first client
+    /// (task 433, N-H-3).
+    func testAnotherEndpointWithTheSameTokenIsAChange() {
+        XCTAssertNotEqual(
+            ConnectionKey(phase: .connected, token: "token", endpoint: "https://mac-a"),
+            ConnectionKey(phase: .connected, token: "token", endpoint: "https://mac-b")
+        )
+        XCTAssertEqual(
+            ConnectionKey(phase: .connected, token: "token", endpoint: "https://mac-a"),
+            ConnectionKey(phase: .connected, token: "token", endpoint: "https://mac-a")
+        )
+    }
+
     func testAClosedConnectionDiffersFromAwayAndFromLive() {
         let closed = ConnectionKey(phase: .closed, token: nil)
         XCTAssertNotEqual(closed, ConnectionKey(phase: .offline, token: nil))
