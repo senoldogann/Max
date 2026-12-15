@@ -140,12 +140,27 @@ public struct CardOut: Codable, Equatable, Sendable {
     public var subtitle: String
     public var price: String
     public var url: String
+    /// The price before a discount, drawn struck through (task 641). Absent
+    /// from an older engine and from a card without a discount.
+    public var originalPrice: String?
+    /// The engine's copy of the card's image, when it has one.
+    public var image: CardImageOut?
 
-    public init(title: String, subtitle: String, price: String, url: String) {
+    public init(
+        title: String, subtitle: String, price: String, url: String,
+        originalPrice: String? = nil, image: CardImageOut? = nil
+    ) {
         self.title = title
         self.subtitle = subtitle
         self.price = price
         self.url = url
+        self.originalPrice = originalPrice
+        self.image = image
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case title, subtitle, price, url, image
+        case originalPrice = "original_price"
     }
 }
 
@@ -220,6 +235,10 @@ public struct MessageOut: Codable, Equatable, Sendable {
     /// An open field: a kind this build does not know decodes as
     /// `.unknown` and the message reads as it does today.
     public var kind: MessageKind?
+    /// What the owner replied to (`docs/rich-replies.md`, "API"), resolved
+    /// by the engine; absent on a message that is not a reply and from an
+    /// engine without replies.
+    public var replyTo: ReplyToOut?
 
     public init(
         id: String,
@@ -251,6 +270,7 @@ public struct MessageOut: Codable, Equatable, Sendable {
         case items
         case skillProposal = "skill_proposal"
         case kind
+        case replyTo = "reply_to"
     }
 }
 

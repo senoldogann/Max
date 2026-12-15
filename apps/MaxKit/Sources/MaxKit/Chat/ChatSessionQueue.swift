@@ -89,12 +89,10 @@ extension ChatSession {
         let retry = retryPost.flatMap {
             $0.conversationID == conversationID && (replaceReviewed || $0.slash == nil) ? $0 : nil
         }
-        let post = PendingChatSend(
-            id: retry?.repeats(conversationID: conversationID, text: text, slash: slash) == true
-                ? (retry?.id ?? UUID()) : UUID(),
-            conversationID: conversationID, text: text,
-            date: retry?.date ?? orderedJournalDate(now: .now, after: posts.map(\.date).max()),
-            spokenLanguage: spoken ? language : nil, dictated: draftIsDictated, slash: slash
+        let target = sendingReplyTarget(conversationID: conversationID, slash: slash)
+        let post = pendingPost(
+            conversationID: conversationID, text: text, slash: slash, target: target,
+            retry: retry, spokenLanguage: spoken ? language : nil
         )
         do {
             try pendingStore?.save(post)
@@ -111,9 +109,39 @@ extension ChatSession {
             retryPost = nil
         }
         restoreDraft("", dictated: false)
-        transcript = queuingOwnerMessage(id: post.id, text: text, at: post.date, in: transcript)
+        if target != nil, replyTarget == target { replyTarget = nil }
+        transcript = queuingOwnerMessage(
+            id: post.id, text: text, at: post.date, in: transcript, quote: target?.quote
+        )
         posts.append(post)
         flushPendingPosts()
+    }
+
+    /// The chip's card when this send carries it: a skill run replies to
+    /// nothing, and a target from another chat never rides along.
+    private func sendingReplyTarget(conversationID: String, slash: PendingSlashSend?) -> ChatReplyTarget? {
+        guard slash == nil, replyToField(target: replyTarget, conversationID: conversationID) != nil
+        else { return nil }
+        return replyTarget
+    }
+
+    /// The journal entry for a send. A resend of the reviewed entry with the
+    /// same text, skill and target keeps its id, so the engine's idempotent
+    /// route answers with the original run.
+    private func pendingPost(
+        conversationID: String, text: String, slash: PendingSlashSend?, target: ChatReplyTarget?,
+        retry: PendingChatSend?, spokenLanguage: String?
+    ) -> PendingChatSend {
+        let repeats = retry?.repeats(
+            conversationID: conversationID, text: text, slash: slash, replyTo: target?.reply
+        ) == true
+        return PendingChatSend(
+            id: repeats ? (retry?.id ?? UUID()) : UUID(),
+            conversationID: conversationID, text: text,
+            date: retry?.date ?? orderedJournalDate(now: .now, after: posts.map(\.date).max()),
+            spokenLanguage: spokenLanguage, dictated: draftIsDictated, slash: slash,
+            replyTarget: target
+        )
     }
 
     func restorePendingBubbles() {
@@ -123,7 +151,10 @@ extension ChatSession {
                 continue
             }
             if !transcript.messages.contains(where: { $0.id == post.id }) {
-                transcript = queuingOwnerMessage(id: post.id, text: post.text, at: post.date, in: transcript)
+                transcript = queuingOwnerMessage(
+                    id: post.id, text: post.text, at: post.date, in: transcript,
+                    quote: post.replyTarget?.quote
+                )
             }
             if post.phase == .review || (post.slash != nil ? engineHasSkills == false
                 : post.phase == .postedWithID && engineHasQueue == false) {
@@ -150,6 +181,8 @@ extension ChatSession {
               let post = posts.first(where: { $0.id == id && $0.conversationID == conversationID })
         else { return }
         restoreDraft(post.text, dictated: post.dictated)
+        // The same target goes back on the chip, so a resend keeps its id.
+        if let target = post.replyTarget { replyTarget = target }
         retryPost = post
         if let issue = post.skillIssue { skillIssue = issue }
         if post.slash != nil { invalidateSkillCatalog() }
@@ -265,10 +298,14 @@ extension ChatSession {
             try await client.sendLiteralSkillText(conversationID: post.conversationID, messageID: post.id, text: post.text)
         case .queued:
             try await client.sendQueuedMessage(
-                conversationID: post.conversationID, text: post.text, messageID: post.id
+                conversationID: post.conversationID, text: post.text, messageID: post.id,
+                replyTo: replyToField(target: post.replyTarget, conversationID: post.conversationID)
             )
         case .legacy:
-            try await client.sendMessage(conversationID: post.conversationID, text: post.text)
+            try await client.sendMessage(
+                conversationID: post.conversationID, text: post.text,
+                replyTo: replyToField(target: post.replyTarget, conversationID: post.conversationID)
+            )
         }
     }
 

@@ -110,6 +110,16 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     /// A run that ended badly, in the activity feed.
     case alert = "circle-alert"
 
+    // Result cards, the product detail and the in-app browser (task 642)
+    case arrowLeft = "arrow-left"
+    case arrowRight = "arrow-right"
+    /// Opening a card's page in the in-app browser.
+    case externalLink = "external-link"
+    case reply = "reply"
+    /// "Buy with Max".
+    case shoppingBag = "shopping-bag"
+    case copy = "copy"
+
     /// The Lucide icon name, as published by the Lucide project.
     public var lucideName: String {
         rawValue.hasSuffix("-filled")

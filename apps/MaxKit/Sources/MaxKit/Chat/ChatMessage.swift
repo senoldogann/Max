@@ -55,6 +55,9 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// transcript holds one. Empty for a plain text message and for an
     /// unknown items envelope.
     public internal(set) var questions: [AskQuestion] = []
+    /// The quote an owner reply draws above its text; nil when it replies
+    /// to nothing.
+    public internal(set) var replyQuote: ChatReplyQuote?
 
     public init(id: UUID, role: Role, text: String, date: Date, failure: String?) {
         self.id = id

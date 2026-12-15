@@ -71,6 +71,8 @@ public struct ChatScreen: View {
     public var body: some View {
         transcript
             .background(MaxTheme.ColorToken.background.color)
+            // Cards open their detail, links the in-app browser (task 642).
+            .chatProductCards(session: session)
             // The notice travels with the alert, so its sentence stays on
             // screen while the alert closes.
             .alert(
