@@ -27,7 +27,7 @@ QUOTE_CHARS = 2000
 _CUT_MARK = "\n[…]"
 _FENCE = "quoted_message"
 
-ReplyAuthor = Literal["owner", "max", "schedule"]
+ReplyAuthor = Literal["owner", "max", "schedule", "idea"]
 QuotedKind = Literal["card", "question", "page"]
 
 
@@ -67,19 +67,24 @@ _SENDERS: dict[ReplyAuthor, str] = {
     "owner": "the owner",
     "max": "you (Max)",
     "schedule": "a scheduled or hook run",
+    "idea": "an accepted idea's prompt",
 }
 
 
-def author_of(role: str, kind: str | None) -> ReplyAuthor:
+def author_of(role: str, kind: str | None, origin: str | None) -> ReplyAuthor:
     """Who wrote a message, as a reply's quote names it.
 
     A scheduled or hook run stores its prompt as a ``user`` turn of kind
     ``scheduled_event``; a hook's turn carries the caller's untrusted
-    payload, so it is never the owner's. Any other ``user`` message is the
-    owner's, and every other message is Max's.
+    payload, so it is never the owner's. An accepted idea's chat opens with
+    a ``user`` turn of origin ``idea``: Max wrote that prompt, the owner
+    only accepted it (found by the recheck of PR #569). Any other ``user``
+    message is the owner's, and every other message is Max's.
     """
     if kind == "scheduled_event":
         return "schedule"
+    if origin == "idea":
+        return "idea"
     return "owner" if role == "user" else "max"
 
 

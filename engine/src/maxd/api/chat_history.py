@@ -17,12 +17,12 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from maxd.agent.history import HistoryTurn, build_history
-from maxd.api.reply_prompt import new_nonce, prompt_text
 from maxd.attachments.records import AttachmentRecord, PromptAttachment
 from maxd.providers.base import ChatMessage
 from maxd.store import ConversationStore, Message
 from maxd.store.attachments import AttachmentStore
 from maxd.store.history import read_history_summary, store_history_summary
+from maxd.store.reply_quotes import new_nonce, prompt_text
 from maxd.store.run_resume import resume_origins, resume_root
 
 log = logging.getLogger(__name__)

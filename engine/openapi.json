@@ -6244,7 +6244,8 @@
                 "enum": [
                   "owner",
                   "max",
-                  "schedule"
+                  "schedule",
+                  "idea"
                 ]
               },
               {

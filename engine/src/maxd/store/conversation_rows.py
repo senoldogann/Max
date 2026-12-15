@@ -85,6 +85,8 @@ class Message:
     steered_into: str | None = None
     #: What this owner message replies to (task 641), when it is a reply.
     reply_to: ReplyTarget | None = None
+    #: ``idea`` on an accepted idea's prompt (task 641), null otherwise.
+    origin: str | None = None
 
 
 type ConversationRow = tuple[
@@ -114,13 +116,23 @@ type MessageRow = tuple[
     str | None,
     str | None,
     str | None,
+    str | None,
 ]
 
 
 def row_to_message(row: MessageRow) -> Message:
     reply_to = ReplyTarget(row[14], row[15], row[16]) if row[14] is not None else None
     return Message(
-        *row[:6], row[6], bool(row[7]), row[9], row[10], row[11], row[12], row[13], reply_to
+        *row[:6],
+        row[6],
+        bool(row[7]),
+        row[9],
+        row[10],
+        row[11],
+        row[12],
+        row[13],
+        reply_to,
+        row[17],
     )
 
 

@@ -12,6 +12,7 @@ from maxd.api.message_bodies import CreateMessageBody
 from maxd.reply_to import (
     QUOTE_CHARS,
     ReplyTarget,
+    author_of,
     excerpt,
     quote_block,
     quoted_item,
@@ -180,3 +181,15 @@ def test_option_id_takes_only_1_to_99_without_a_leading_zero() -> None:
     for bad in ("0", "01", "00", "100", "1\n"):
         with pytest.raises(ValidationError):
             body(bad)
+
+
+def test_only_owner_typed_text_is_quoted_as_the_owners() -> None:
+    """Found by the recheck of PR #569: every ``user`` row without a kind
+    read as the owner's, an accepted idea's prompt included."""
+    assert author_of("user", None, None) == "owner"
+    assert author_of("user", None, "idea") == "idea"
+    assert author_of("user", "scheduled_event", None) == "schedule"
+    assert author_of("assistant", None, None) == "max"
+    block = quote_block("idea", "Plan my week.", None, "n1")
+    assert block.startswith("[The owner is replying to this earlier message from an accepted idea")
+    assert 'author="idea"' in block

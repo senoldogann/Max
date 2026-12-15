@@ -293,7 +293,7 @@ CREATE TABLE messages (
         text TEXT NOT NULL,
         created_at TEXT NOT NULL
     , run_id TEXT REFERENCES runs(id), search_text TEXT, search_text_tr TEXT, items_json TEXT, items_schema INTEGER, kind TEXT
-        CHECK (kind IS NULL OR kind = 'scheduled_event'), tool_digest TEXT, reply_to_message_id TEXT, reply_to_item_id TEXT, reply_to_option_id TEXT);
+        CHECK (kind IS NULL OR kind = 'scheduled_event'), tool_digest TEXT, reply_to_message_id TEXT, reply_to_item_id TEXT, reply_to_option_id TEXT, origin TEXT CHECK (origin IS NULL OR origin = 'idea'));
 
 -- table permission_policy on permission_policy
 CREATE TABLE permission_policy (

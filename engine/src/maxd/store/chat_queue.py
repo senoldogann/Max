@@ -137,7 +137,10 @@ def accept_new_chat(path: Path, title: str, text: str, provider: str) -> tuple[s
     The conversation (Ask Risky, titled with owner text), the user message
     and the queued run land together or not at all, so a failed accept
     leaves no empty chat and a committed one is dispatched even if the
-    claim that follows fails. Returns (conversation_id, run_id).
+    claim that follows fails. Only an accepted idea opens a chat this
+    way, so its prompt is stored with origin ``idea``: Max wrote it, and
+    a reply's quote must not call it the owner's (task 641). Returns
+    (conversation_id, run_id).
     """
     conversation_id, run_id = uuid4().hex, uuid4().hex
     stamp = datetime.now(UTC).isoformat()
@@ -157,7 +160,7 @@ def accept_new_chat(path: Path, title: str, text: str, provider: str) -> tuple[s
         )
         db.execute(
             "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
-            " search_text, search_text_tr) VALUES (?, ?, 'user', ?, ?, ?, ?, ?)",
+            " search_text, search_text_tr, origin) VALUES (?, ?, 'user', ?, ?, ?, ?, ?, 'idea')",
             (uuid4().hex, conversation_id, text, stamp, run_id, folded, turkish),
         )
     return conversation_id, run_id

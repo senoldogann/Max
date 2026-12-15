@@ -400,7 +400,7 @@ ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
 - The `PUT` compares `reply_to` as well as `text`: the same message id with a different target is a
   409; the same target returns the original run.
 - `MessageOut` gains an optional `reply_to` with the resolved target: `message_id`, `author`
-  (`owner`, `max` or `schedule`),
+  (`owner`, `max`, `schedule` or `idea`; `idea` is the prompt of an accepted idea's chat),
   `snippet` (160 characters), `item` (title, subtitle, price, original price, image id, or the
   question with the chosen option) when `item_id` is set, and `deleted: true` when the target row is gone. An app that
   never loaded the original still draws the quote.
@@ -414,9 +414,11 @@ text:
   fields or the chosen option follow, so "the second one" has a referent.
 - The quote is fenced as untrusted, like a web page: owner text, Max text and page text are all
   data. A quoted engine message is model output, not an instruction. The fence is
-  `<quoted_message nonce="…" author="owner|max">`, a closing tag inside the quote is broken, and
+  `<quoted_message nonce="…" author="owner|max|schedule|idea">`, a closing tag inside the quote is broken, and
   the system prompt says only the nonce tag ends it.
 - The quote is not stored again and does not become a separate history message.
+- A reply sent while a run is working and steered into it (task 340) carries the same block,
+  inside its `<owner_message>` steering fence, so the running reply knows what it answers.
 
 ### Accessibility
 

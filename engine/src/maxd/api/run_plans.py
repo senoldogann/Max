@@ -16,7 +16,6 @@ from maxd.agent.prompt import TOOL_FREE_BASE_PROMPT, base_system_prompt, chat_wo
 from maxd.agent.prompt_version import PROMPT_VERSION
 from maxd.api.chat_history import current_chat_attachments
 from maxd.api.go_run import GoTools, PublicGoPrompt
-from maxd.api.reply_prompt import current_prompt_text
 from maxd.api.run_execute import RunPlan, RunToolAccess, StartFailure, keep_event, owner_prompt
 from maxd.model_choice import ModelChoice, resolve_choice
 from maxd.providers.base import ChatMessage, ProviderPrompt
@@ -25,6 +24,7 @@ from maxd.settings import Settings
 from maxd.store import Message, Run
 from maxd.store.chat_queue import current_chat_text
 from maxd.store.history import read_history_summary, store_history_summary
+from maxd.store.reply_quotes import current_prompt_text
 from maxd.store.run_resume import resume_note_for
 from maxd.store.skills import Skill
 

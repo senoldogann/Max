@@ -75,7 +75,7 @@ def reply_out(message: Message, by_id: Mapping[str, Message]) -> ReplyToOut | No
     item = quoted_item(decode_items(original.items_json, original.items_schema), target)
     return ReplyToOut(
         message_id=original.id,
-        author=author_of(original.role, original.kind),
+        author=author_of(original.role, original.kind, original.origin),
         snippet=snippet(original.text),
         item=_item_out(item) if item is not None else None,
     )
