@@ -113,7 +113,7 @@ The chat is the home screen and the one the reference leads with.
 - **Result cards.** A reply's result cards draw as the shared sideways row
   (`docs/design/result-cards.md`): three cards in the 720 pt column with the next peeking, a
   196 pt card growing with Dynamic Type, and a chrome circle arrow at each side of
-  the row while the pointer is over it. The arrows are buttons in the key loop and
+  the row while the pointer is over it, in the row's side margins and never over card text. The arrows are buttons in the key loop and
   the focused row answers the left and right arrow keys; the trackpad scrolls the
   row with no snapping, since a Mac window shows several cards at once. One card
   keeps the shared full-width row.

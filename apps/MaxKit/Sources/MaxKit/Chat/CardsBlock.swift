@@ -2,8 +2,8 @@ import SwiftUI
 
 /// The result cards under a reply (`docs/design/result-cards.md`, "Result cards").
 ///
-/// One card keeps the full-width row v1 drew: a letter tile, the title, the
-/// site, the price and a chevron. Two or more cards draw side by side in one
+/// One card keeps the full-width row: the title, the site, the price and a
+/// chevron, with no letter tile (task 683). Two or more cards draw side by side in one
 /// horizontal row, so a product list is scanned in place instead of stacking
 /// to the end of the screen; the next card peeks at the edge. The iPhone
 /// snaps to a card; the Mac shows arrows on hover and scrolls with the
@@ -39,6 +39,16 @@ public struct CardsBlock: View {
 
     private var look: CardRowLook {
         CardRowLook(cardCount: list.cards.count)
+    }
+
+    /// Whether any card in the row carries an image (task 683): it decides
+    /// whether a card without one keeps an empty top or goes compact.
+    private var rowHasImage: Bool {
+        list.cards.contains { !($0.imageID ?? "").isEmpty }
+    }
+
+    private func pictureLook(_ card: RichCard) -> CardPictureLook {
+        CardPictureLook(hasImage: !(card.imageID ?? "").isEmpty, rowHasImage: rowHasImage)
     }
 
     /// The scaled width, capped to the row: at accessibility sizes the phone
@@ -80,7 +90,6 @@ public struct CardsBlock: View {
 
     private func row(_ card: RichCard) -> some View {
         HStack(spacing: 12) {
-            tile(card)
             VStack(alignment: .leading, spacing: 2) {
                 Text(card.title)
                     .font(MaxTheme.TextStyle.rowTitle.font)
@@ -113,32 +122,6 @@ public struct CardsBlock: View {
         .contentShape(cardShape)
     }
 
-    /// The v1 letter tile: the site's initial until the card carries an image
-    /// (the engine writes no media id yet, `docs/rich-replies.md`).
-    private func tile(_ card: RichCard) -> some View {
-        RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-            .fill(MaxTheme.ColorToken.assistantBubble.color)
-            .overlay(
-                Text(card.initial)
-                    .font(MaxTheme.TextStyle.rowTitle.font)
-                    .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
-            )
-            .frame(width: tileSize, height: tileSize)
-            .overlay(
-                RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-                    .stroke(MaxTheme.ColorToken.controlStroke.color, lineWidth: 1)
-            )
-            .accessibilityHidden(true)
-    }
-
-    private var tileSize: CGFloat {
-        #if os(macOS)
-            72
-        #else
-            64
-        #endif
-    }
-
     // MARK: - Two or more: the sideways row
 
     private var slider: some View {
@@ -157,6 +140,11 @@ public struct CardsBlock: View {
                 }
             }
             .scrollTargetLayout()
+            #if os(macOS)
+                // The arrows sit in these margins, never over card text
+                // (task 683): one chrome circle plus a breath each side.
+                .padding(.horizontal, MaxTheme.Spacing.chromeButtonSize + 8)
+            #endif
         }
         .scrollIndicators(.hidden)
         .scrollPosition(id: $position, anchor: .leading)
@@ -198,11 +186,24 @@ public struct CardsBlock: View {
         .cardRowContainer(label: containerLabel)
     }
 
-    /// One card of the sideways row: the picture on top, then the title at
-    /// most two lines, the price and the site name.
+    /// One card of the sideways row: the picture on top when the card or
+    /// the row has one, then the title at most two lines, the price in
+    /// headline and the site name in caption. A row with no image at all
+    /// is compact text cards (task 683).
     private func face(_ card: RichCard) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            picture(card)
+            switch pictureLook(card) {
+            case .picture:
+                picture(card)
+            case .emptyTop:
+                // Same height as a picture, nothing in it: the engine
+                // sends no favicon for cards yet (task 683).
+                Color.clear
+                    .frame(height: cardWidth * CardRowMetrics.pictureRatio)
+                    .accessibilityHidden(true)
+            case .none:
+                EmptyView()
+            }
             VStack(alignment: .leading, spacing: 3) {
                 Text(card.title)
                     .font(MaxTheme.TextStyle.rowTitle.font)
@@ -232,9 +233,10 @@ public struct CardsBlock: View {
         .contentShape(cardShape)
     }
 
-    /// The picture area. The engine keeps a card's image as a media id, and
-    /// no card carries one yet (`docs/rich-replies.md`); until then the site's
-    /// initial on `surfaceMuted` is the picture, not a hole in the card.
+    /// The picture area of a card that carries an image id. The engine
+    /// keeps a card's image as a media id and the app does not read it yet
+    /// (`docs/rich-replies.md`); until then the site's initial on
+    /// `surfaceMuted` stands where that card's picture will.
     private func picture(_ card: RichCard) -> some View {
         ZStack {
             Rectangle()
