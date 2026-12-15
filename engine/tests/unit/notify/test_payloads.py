@@ -23,6 +23,7 @@ from maxd.notify.payloads import (
     finished_payload,
     payload_size,
     soul_changed_payload,
+    with_badge,
 )
 
 
@@ -205,3 +206,16 @@ def test_every_category_is_placed_in_or_out_of_the_known_set() -> None:
     not_yet = CATEGORIES_NOT_YET_KNOWN_TO_SUPPORTED_APPS
     assert not known & not_yet
     assert known | not_yet == set(APPROVAL_CATEGORIES)
+
+
+def test_with_badge_sets_the_badge_on_a_copy_of_the_payload() -> None:
+    """Task 334: the badge rides in aps and leaves the built payload alone."""
+    payload = soul_changed_payload("run-1", "conv-1")
+    badged = with_badge(payload, 3)
+    assert _aps(badged)["badge"] == 3
+    assert "badge" not in _aps(payload)
+    assert _alert(badged) == _alert(payload)
+    assert badged["kind"] == payload["kind"] and badged["run_id"] == payload["run_id"]
+    assert payload_size(badged) <= MAX_PAYLOAD_BYTES
+    zero = with_badge(payload, 0)
+    assert _aps(zero)["badge"] == 0
