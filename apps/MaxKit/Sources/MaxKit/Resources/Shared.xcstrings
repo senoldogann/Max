@@ -675,6 +675,22 @@
         }
       }
     },
+    "Soul and Memory" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soul and Memory"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruh ve Hafıza"
+          }
+        }
+      }
+    },
     "Teal" : {
       "localizations" : {
         "en" : {
