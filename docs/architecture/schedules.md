@@ -75,6 +75,12 @@
   matches again the skipped slot runs at the next tick, so a one-off runs late rather than never, up to the 7-day limit above. An `ask_risky` schedule keeps that
   mode, and so does its dedicated chat, so a follow-up there waits for the owner's decision on each
   risky action instead of running it as `full_auto`.
+- **Run now and run history (task 541):** `POST /v1/schedules/{id}/run` runs one schedule once now through the
+  ordinary scheduled path, in its home chat and at its own approval mode, sharing the scheduled queue. It claims no
+  slot, so the schedule's next slot still fires. It is refused while the scheduler hold is on, while the schedule is
+  off or blocked on the provider; it answers the run id when started, or `queued` when it waits its turn.
+  `GET /v1/schedules/{id}/runs?limit=N` lists that schedule's runs newest first, at most 100. Both routes sit
+  behind the `schedule_run_now` version feature.
 - **Agent schedules (task 326):** the agent's `schedule_list`, `schedule_create` and `schedule_delete`
   sit on the same store and validation as the routes (cron gap, future one-off, the enabled cap,
   home chat). Create and delete ask on a card in every mode, even Full Auto: a schedule runs the agent

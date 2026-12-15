@@ -32,7 +32,7 @@ from maxd.api.run_stop_all import StopAll
 from maxd.api.run_stop_all import StopAllIncomplete as StopAllIncomplete
 from maxd.api.run_tabs import RunTabCloser, RunTabs
 from maxd.api.run_watchdogs import RunWatchdogs, StopOutcome
-from maxd.api.scheduled_queue import HookCall, ScheduledQueue
+from maxd.api.scheduled_queue import HookCall, RunNowCall, ScheduledQueue
 from maxd.api.scheduled_retry import ScheduledRetry
 from maxd.api.text_job import TextJob
 from maxd.approvals.broker import ApprovalBroker
@@ -400,6 +400,11 @@ class RunLauncher:
         """Queue an admitted hook call (see ``ScheduledRuns.hook``); refused while closing."""
         self.refuse_when_closing()
         return self._schedules.hook(schedule_id, payload)
+
+    def run_now(self, schedule_id: str) -> RunNowCall:
+        """Queue an owner Run now (see ``ScheduledRuns.run_now``); refused while closing."""
+        self.refuse_when_closing()
+        return self._schedules.run_now(schedule_id)
 
     def begin_closing(self) -> None:
         """Refuse new work from now on (no message, tidy, text job, slot or

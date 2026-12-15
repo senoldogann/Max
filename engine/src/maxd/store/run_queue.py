@@ -28,6 +28,9 @@ class MessageRun:
     #: Set instead of ``due`` for a signed hook call: the schedule it
     #: starts now, without claiming any slot of it.
     hook_schedule: ScheduleOut | None = None
+    #: Set instead of ``due`` for an owner Run now: the schedule it
+    #: runs once in its home chat, without claiming any slot of it.
+    run_now: ScheduleOut | None = None
     #: Feed Generate (task 659): fresh engine conversation, run marked
     #: ``feed``, no schedule behind it.
     feed: bool = False
@@ -52,7 +55,8 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
     stamp = datetime.now(UTC).isoformat()
     due = message.due
     hook = message.hook_schedule
-    schedule_id = due.schedule.id if due else hook.id if hook else None
+    manual = message.run_now
+    schedule_id = due.schedule.id if due else hook.id if hook else manual.id if manual else None
     with closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         if due is not None:
@@ -60,6 +64,9 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
             mode = message.approval_mode
         elif hook is not None:
             conversation_id = _open_hook_conversation(db, hook, message.approval_mode, stamp)
+            mode = message.approval_mode
+        elif manual is not None:
+            conversation_id = _open_run_now_conversation(db, manual, stamp)
             mode = message.approval_mode
         elif message.feed:
             conversation_id = _insert_conversation(db, stamp, message.approval_mode, engine=True)
@@ -140,6 +147,31 @@ def _open_hook_conversation(
     return conversation_id
 
 
+def _open_run_now_conversation(
+    db: sqlite3.Connection, schedule: ScheduleOut, stamp: str
+) -> str | None:
+    """The home chat for a Run now; None when the schedule moved on.
+
+    Like a hook call it claims no slot: ``last_slot`` stays as it was,
+    so the schedule's own next slot still fires. The fields that shape
+    the run must still match the snapshot the launcher read, and the
+    schedule must still be on.
+    """
+    db.row_factory = sqlite3.Row
+    current = schedule_from_row(
+        db.execute("SELECT * FROM schedules WHERE id=?", (schedule.id,)).fetchone()
+    )
+    if current is None or not current.enabled:
+        return None
+    shaped = (current.prompt, current.provider, current.approval_mode)
+    shaped += (current.needs_desktop, current.timezone)
+    snapshot = (schedule.prompt, schedule.provider, schedule.approval_mode)
+    snapshot += (schedule.needs_desktop, schedule.timezone)
+    if shaped != snapshot:
+        return None
+    return resolve_home(db, current, stamp)
+
+
 def mark_hook_conversation_tainted(
     db: sqlite3.Connection, conversation_id: str, schedule_id: str
 ) -> None:
@@ -176,9 +208,9 @@ def _insert_message_and_run(
     run = Run(
         uuid4().hex,
         conversation_id,
-        # Only a due slot queues in its home chat; a hook run spawns
-        # at once in its own fresh chat, so it starts running.
-        "queued" if message.due is not None else "running",
+        # A due slot and a Run now queue in their home chat; a hook run
+        # spawns at once in its own fresh chat, so it starts running.
+        "queued" if message.due is not None or message.run_now is not None else "running",
         stamp,
         None,
         mode,
