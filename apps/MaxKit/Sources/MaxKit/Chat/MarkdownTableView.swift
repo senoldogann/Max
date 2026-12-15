@@ -36,7 +36,7 @@ struct MarkdownTableView: View {
             shape.strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: hairline)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(localized("Table")))
+        .accessibilityLabel(Text(localized("Table", table: "Chat")))
     }
 
     private var hairline: CGFloat {
@@ -77,8 +77,8 @@ struct MarkdownTableView: View {
 
     private func cellPosition(_ cell: MarkdownTableCellItem) -> LocalizedStringResource {
         cell.row == 0
-            ? localized("Column \(cell.column)")
-            : localized("Row \(cell.row), column \(cell.column)")
+            ? localized("Column \(cell.column)", table: "Chat")
+            : localized("Row \(cell.row), column \(cell.column)", table: "Chat")
     }
 
     private func textAlignment(_ alignment: MarkdownColumnAlignment) -> TextAlignment {

@@ -74,6 +74,7 @@ include = [
     "scripts/upgrade_ideas.py",
     "scripts/upgrade_json.py",
     "scripts/upgrade_manifest.py",
+    "scripts/upgrade_runs.py",
     "scripts/probe_checks.py",
     "scripts/probe_scratch.py",
     "scripts/run_probe_pairs.py",

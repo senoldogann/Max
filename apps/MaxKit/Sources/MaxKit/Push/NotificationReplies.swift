@@ -6,11 +6,13 @@ import UserNotifications
 /// answer through `NotificationReplySender`.
 public let notificationReplyActionID = "RUN_REPLY"
 
-/// The localization keys of the reply action, in MaxKit's catalog: the
-/// action is built here with `bundle: .module`, so both apps read these
-/// keys from the one catalog that has them. Listed so a test fails when
-/// one goes missing from that catalog.
-let notificationReplyActionKeys = ["Reply", "Send", "Answer Max"]
+/// The localization keys of the reply action and the MaxKit tables they
+/// live in: the action is built here with `bundle: .module`, so both apps
+/// read these keys from MaxKit's catalogs. Listed so a test fails when one
+/// goes missing from its table.
+let notificationReplyActionKeys: [(key: String, table: String)] = [
+    ("Reply", "Push"), ("Send", "Shared"), ("Answer Max", "Push"),
+]
 
 /// The text input on a finished-run notification (task 461), the same on
 /// the iPhone and the Mac. A reply is a full owner message to an agent
@@ -21,10 +23,10 @@ let notificationReplyActionKeys = ["Reply", "Send", "Answer Max"]
 public func notificationReplyAction() -> UNTextInputNotificationAction {
     UNTextInputNotificationAction(
         identifier: notificationReplyActionID,
-        title: String(localized: "Reply", bundle: .module),
+        title: String(localized: "Reply", table: "Push", bundle: .module),
         options: notificationReplyActionOptions,
-        textInputButtonTitle: String(localized: "Send", bundle: .module),
-        textInputPlaceholder: String(localized: "Answer Max", bundle: .module)
+        textInputButtonTitle: String(localized: "Send", table: "Shared", bundle: .module),
+        textInputPlaceholder: String(localized: "Answer Max", table: "Push", bundle: .module)
     )
 }
 

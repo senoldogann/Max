@@ -26,7 +26,8 @@ from maxd.agent.tools.dispatch import dispatch_tool
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.agent.tools.schedule_actions import ScheduledActions
 from maxd.browser.service import BrowserService
-from maxd.store.chat_steering import claim_steered_messages
+from maxd.store.chat_steering import SteeredMessage, claim_steered_messages
+from maxd.store.reply_quotes import steered_prompt_texts
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +66,22 @@ CORE_TOOLS = frozenset(
         "web_search",
     }
 )
+
+
+async def _steered_texts(database: Path, steered: list[SteeredMessage]) -> list[str]:
+    """The steered messages' words, a reply's with its quote (task 641).
+
+    Found by the recheck of PR #569. The messages are already claimed, so
+    a read that fails still delivers their raw words, logged.
+    """
+    ids = [message.message_id for message in steered]
+    try:
+        return await asyncio.to_thread(
+            steered_prompt_texts, database, steered[0].conversation_id, ids
+        )
+    except Exception:
+        logger.exception("owner_steering_quote_failed", extra={"run_id": steered[0].run_id})
+        return [message.text for message in steered]
 
 
 def _provider_call_id(ctx: ServerRequestContext[Any, Any]) -> str | None:
@@ -195,18 +212,17 @@ class LocalMcp:
         logged and skipped: the tool result stands, the messages stay
         queued, and their runs start next as they did before steering.
         """
-        if self.steering_database is None or run.schedule_id is not None:
+        database = self.steering_database
+        if database is None or run.schedule_id is not None:
             return None
         try:
-            steered = await asyncio.to_thread(
-                claim_steered_messages, self.steering_database, run.run_id
-            )
+            steered = await asyncio.to_thread(claim_steered_messages, database, run.run_id)
         except Exception:
             logger.exception("owner_steering_claim_failed", extra={"run_id": run.run_id})
             return None
         if not steered:
             return None
-        return owner_steering_block([message.text for message in steered])
+        return owner_steering_block(await _steered_texts(database, steered))
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         source = scope.get("client")
