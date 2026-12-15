@@ -99,6 +99,15 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   engine's acknowledgement. An entry whose post is cut off by a dropped connection stays `postedWithID` on an engine
   with the chat queue and repeats the same PUT on the next connection, so it never needs review and never becomes
   two messages. Without the queue (an old engine) the ambiguous entry still goes to review, as before.
+- **Answering a finished run from its notification (task 461):** the finished-run notification carries a text input
+  (`RUN_REPLY`) on the iPhone and on the Mac's local banner. The answer goes to the chat the notification names, never
+  another, through the same idempotent `PUT /v1/conversations/{id}/messages/{message_id}` the offline composer uses,
+  with a message id minted when the owner types. The entry is written to `NotificationReplyQueue` (JSON in
+  `UserDefaults`, on both apps) *before* the send, so a process killed mid-send keeps the words; it leaves the queue
+  when maxd delivers or refuses it, when it expires (a week) or when the cap pushes it out. A failure that does not say
+  maxd refused it — no client yet, a lost connection, a 5xx while maxd restarts, a 426 — keeps the entry for the next
+  usable connection, and the retry is the same message id, so it can never become two messages. A cold start works
+  because the client is built from the stored pairing, with no UI needed.
 - **Latest chat wins:** every chat selection (an open, the cold start, a new chat, the reopen after a delete) starts
   a new generation in the chat session. A load that ends after a newer selection, including the reload after a
   reconnect, is logged and dropped: it never replaces the open chat on screen or in the disk cache, never shows its

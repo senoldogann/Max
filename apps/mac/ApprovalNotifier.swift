@@ -54,9 +54,14 @@ final class ApprovalNotifier: NSObject {
     /// rules as the iPhone's (tasks 505 and 509): kept in UserDefaults,
     /// sent once a poll connects, expired and capped the same way.
     private let decisionQueue = ApprovalDecisionQueue(defaults: .standard)
+    /// Answers typed on a finished run's notification that could not be sent
+    /// yet (task 461), kept the same way as the iPhone's.
+    private let replyQueue = NotificationReplyQueue(defaults: .standard)
     /// Guards the queued-decision flush against a second one starting while
     /// the first is awaiting maxd, which would send a decision twice.
     private var isFlushingQueuedDecisions = false
+    /// The same guard for the queued replies.
+    private var isFlushingQueuedReplies = false
     private let logger = Logger(subsystem: "dev.senoldogan.max", category: "ApprovalNotifier")
     /// The remembered ids, as UserDefaults keys. Both sets are saved
     /// together after every poll and every notification decision.
@@ -108,7 +113,19 @@ final class ApprovalNotifier: NSObject {
             intentIdentifiers: [],
             options: []
         )
-        center.setNotificationCategories([category, openCategory, failed])
+        // A finished run's banner carries the reply text input (task 461),
+        // so the owner answers it from the banner; the answer goes to the
+        // run's chat through the idempotent message PUT.
+        let reply = UNTextInputNotificationAction(
+            identifier: notificationReplyActionID, title: String(localized: "Reply"),
+            options: [], textInputButtonTitle: String(localized: "Send"),
+            textInputPlaceholder: String(localized: "Answer Max")
+        )
+        let runCategory = UNNotificationCategory(
+            identifier: RunNotifier.categoryID, actions: [reply], intentIdentifiers: [],
+            options: []
+        )
+        center.setNotificationCategories([category, openCategory, failed, runCategory])
     }
 
     /// True once per notification click that no root view has handled yet.
@@ -148,6 +165,7 @@ final class ApprovalNotifier: NSObject {
         // approval this poll already remembered.
         defer { saveRememberedIDs() }
         await flushQueuedDecisions()
+        await flushQueuedReplies()
         takeDownDecidedNotifications(pending: pending)
         let fresh = newPendingApprovals(seenIDs: seenIDs, pending: pending)
         seenIDs.formUnion(fresh.map(\.id))
@@ -237,6 +255,50 @@ final class ApprovalNotifier: NSObject {
         }
         for expiredID in expiredIDs {
             removeFailureNotice(approvalID: expiredID)
+        }
+    }
+
+    /// Sends an answer typed on a finished run's notification to that run's
+    /// chat (task 461), or queues it until a poll connects when maxd's token
+    /// cannot be read yet. The entry is queued before the send, so a crash
+    /// mid-send does not lose the answer; it carries its own message id, so
+    /// the retry is the same message and never a second one, and a refusal
+    /// is final and takes it out again.
+    private func reply(conversationID: String, text: String) async {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let entry = QueuedNotificationReply(conversationID: conversationID, text: trimmed)
+        replyQueue.enqueue(entry)
+        guard let client = connectedClient() else { return }
+        do {
+            try await sendNotificationReply(entry, with: client)
+            replyQueue.remove(messageID: entry.messageID)
+        } catch {
+            logger.warning(
+                "replying to chat \(conversationID, privacy: .public) from a notification failed: \(error.localizedDescription, privacy: .public)"
+            )
+            if notificationReplySendOutcome(for: error) == .refused {
+                replyQueue.remove(messageID: entry.messageID)
+            }
+        }
+    }
+
+    /// Sends the replies typed on notifications that could not reach maxd,
+    /// oldest first, each once, on the next poll that connects.
+    private func flushQueuedReplies() async {
+        guard !isFlushingQueuedReplies, let client = connectedClient() else { return }
+        isFlushingQueuedReplies = true
+        defer { isFlushingQueuedReplies = false }
+        await replyQueue.flush { reply in
+            do {
+                try await sendNotificationReply(reply, with: client)
+                return .delivered
+            } catch {
+                logger.warning(
+                    "flushing a queued reply to chat \(reply.conversationID, privacy: .public) failed: \(error.localizedDescription, privacy: .public)"
+                )
+                return notificationReplySendOutcome(for: error)
+            }
         }
     }
 
@@ -386,11 +448,15 @@ extension ApprovalNotifier: UNUserNotificationCenterDelegate {
         let actionID = response.actionIdentifier
         let content = response.notification.request.content
         if content.categoryIdentifier == RunNotifier.categoryID {
-            // A scheduled run finished: open its home chat at that run.
+            // A scheduled run finished: the reply action answers it in its
+            // chat (task 461); any other click opens that chat at the run.
             let conversationID = content.userInfo[RunNotifier.conversationIDKey] as? String
             let runID = content.userInfo[RunNotifier.runIDKey] as? String
+            let replyText = (response as? UNTextInputNotificationResponse)?.userText
             Task { @MainActor in
-                if let conversationID, !conversationID.isEmpty {
+                if actionID == notificationReplyActionID, let conversationID, !conversationID.isEmpty {
+                    await self.reply(conversationID: conversationID, text: replyText ?? "")
+                } else if let conversationID, !conversationID.isEmpty {
                     self.openRun(conversationID: conversationID, runID: runID)
                 } else {
                     NSApp.activate()

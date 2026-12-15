@@ -73,23 +73,79 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
             }
         }
         let kind = pushKind(userInfo: payload)
+        let replyText = (response as? UNTextInputNotificationResponse)?.userText
         let completion = ResponseCompletion(handler: completionHandler)
         Task { @MainActor in
-            await self.respond(actionID: actionID, kind: kind)
+            await self.respond(actionID: actionID, kind: kind, replyText: replyText)
             completion.handler()
         }
     }
 
-    private func respond(actionID: String, kind: PushKind?) async {
+    private func respond(actionID: String, kind: PushKind?, replyText: String?) async {
         switch (actionID, kind) {
         case (Self.allowActionID, .approval(let id, let summary)):
             await decide(id: id, allow: true, summary: summary)
         case (Self.denyActionID, .approval(let id, let summary)):
             await decide(id: id, allow: false, summary: summary)
+        // A `where` clause, not a bare identifier in the tuple: a bare
+        // name there would bind every action id and swallow the plain tap.
+        case (let action, let kind) where action == notificationReplyActionID:
+            // Only a finished run names a chat to answer; the category is
+            // the rule, and this keeps the two in step.
+            guard canReplyFromNotification(kind: kind),
+                case .runFinished(let conversationID, _) = kind
+            else { break }
+            await reply(to: conversationID, text: replyText ?? "")
         case (UNNotificationDefaultActionIdentifier, .some(let kind)):
             open(pushDestination(for: kind))
         default:
             break
+        }
+    }
+
+    /// Sends an answer typed on a finished-run notification to the chat the
+    /// run wrote to (task 461), through the live connection or one made from
+    /// the stored pairing, so a cold launch from the lock screen works. The
+    /// entry is queued before the send: iOS gives a background action only
+    /// seconds, and a process killed mid-send must not lose the answer. The
+    /// entry carries its own message id, so the retry is the same message
+    /// and never a second one; a refusal (a chat that is gone, a reply in
+    /// flight) is final and takes the entry out again.
+    private func reply(to conversationID: String, text: String) async {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let entry = QueuedNotificationReply(conversationID: conversationID, text: trimmed)
+        replyQueue.enqueue(entry)
+        do {
+            let client = try decisionClient()
+            try await sendNotificationReply(entry, with: client)
+            replyQueue.remove(messageID: entry.messageID)
+        } catch {
+            logger.warning(
+                "replying to chat \(conversationID, privacy: .public) from a notification failed: \(error.localizedDescription, privacy: .public)"
+            )
+            if notificationReplySendOutcome(for: error) == .refused {
+                replyQueue.remove(messageID: entry.messageID)
+            }
+        }
+    }
+
+    /// Sends the replies typed on notifications that could not reach maxd,
+    /// oldest first, each once, on the next usable connection.
+    func flushQueuedReplies(client: MaxClient) async {
+        guard !isFlushingQueuedReplies else { return }
+        isFlushingQueuedReplies = true
+        defer { isFlushingQueuedReplies = false }
+        await replyQueue.flush { reply in
+            do {
+                try await sendNotificationReply(reply, with: client)
+                return .delivered
+            } catch {
+                logger.warning(
+                    "flushing a queued reply to chat \(reply.conversationID, privacy: .public) failed: \(error.localizedDescription, privacy: .public)"
+                )
+                return notificationReplySendOutcome(for: error)
+            }
         }
     }
 
