@@ -54,6 +54,7 @@ extension ApprovalNotifier: UNUserNotificationCenterDelegate {
             return
         }
         guard content.categoryIdentifier == Self.categoryID
+            || content.categoryIdentifier == Self.denyOnlyCategoryID
             || content.categoryIdentifier == Self.openCategoryID
         else {
             // Another notifier's banner, such as a device asking to pair:
