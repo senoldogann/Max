@@ -81,14 +81,14 @@ class PushNotifier:
         schedules: ScheduleStore,
         approval_seconds: float,
         watchers: RunWatchers,
-        preferences: PushPreferenceStore | None = None,
+        preferences: PushPreferenceStore,
     ) -> None:
         self._sender = sender
         self._devices = devices
         self._schedules = schedules
         self._approval_seconds = approval_seconds
         self._watchers = watchers
-        #: The owner's switches, read at send time (task 334); None keeps all on.
+        #: The owner's switches, read at send time (task 334).
         self._preferences = preferences
         self._blocked: str | None = None
         self._desktop_blocked: str | None = None
@@ -306,11 +306,7 @@ class PushNotifier:
         # Building and reading the store happens here, so a store error stays
         # inside this task and never becomes an unretrieved task exception.
         try:
-            if (
-                kind is not None
-                and self._preferences is not None
-                and not self._preferences.enabled(kind)
-            ):
+            if kind is not None and not self._preferences.enabled(kind):
                 logger.info("push_suppressed", extra={"kind": kind})
                 return
             payload = build()
