@@ -276,6 +276,8 @@ class RunLauncher:
         # The task body has not run yet, so the assertion is requested
         # before the run does any work.
         self._keep_awake.run_started()
+        if (notify := self._broker.notify) is not None:
+            notify.live_activity_spawned(run, kind, owner_visible)
         return task
 
     def _start(

@@ -227,6 +227,18 @@ class RunStore:
             )
         return [_row_to_event(row) for row in rows]
 
+    def event_types(self, run_id: str) -> list[str]:
+        """The run's event types in id order; type only, never event text."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            rows = cast(
+                "list[tuple[str]]",
+                connection.execute(
+                    "SELECT type FROM run_events WHERE run_id = ? ORDER BY id ASC", (run_id,)
+                ).fetchall(),
+            )
+        return [row[0] for row in rows]
+
     def stream_batch(self, run_id: str, after_id: int) -> tuple[str | None, bool, list[RunEvent]]:
         """Read the claim and events from one snapshot of an initialized store."""
         with closing(connect(self.database_path)) as db, db:
