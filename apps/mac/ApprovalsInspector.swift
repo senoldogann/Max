@@ -255,6 +255,10 @@ struct ApprovalsInspector: View {
                     approvalListTitle(for: approval, locale: .current), style: .body
                 )
                     .fixedSize(horizontal: false, vertical: true)
+                if let target = approvalTargetText(for: approval) {
+                    MaxTheme.verbatim(target, style: .caption)
+                        .lineLimit(1)
+                }
                 MaxTheme.verbatim(
                     approvalSourceText(for: approval, locale: .current), style: .caption
                 )

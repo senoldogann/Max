@@ -6,10 +6,10 @@ import logging
 from datetime import date
 from typing import cast
 
-import httpx
+import httpx2
 import pytest
-from mcp import McpError
-from mcp.types import CallToolResult, ErrorData, TextContent
+from mcp import MCPError
+from mcp.types import CallToolResult, TextContent
 from pydantic import ValidationError
 
 from maxd.travel import kiwi
@@ -58,8 +58,8 @@ def _payload(*offers: dict[str, object], currency: str = "EUR") -> dict[str, obj
 def _answer(offer_payload: object, *, is_error: bool = False) -> CallToolResult:
     return CallToolResult(
         content=[TextContent(type="text", text=json.dumps(offer_payload))],
-        structuredContent=cast("dict[str, object]", offer_payload),
-        isError=is_error,
+        structured_content=cast("dict[str, object]", offer_payload),
+        is_error=is_error,
     )
 
 
@@ -194,7 +194,7 @@ def test_schema_drift_names_no_provider_words() -> None:
 
 
 def test_no_data_at_all_is_an_error() -> None:
-    empty = CallToolResult(content=[], structuredContent=None, isError=False)
+    empty = CallToolResult(content=[], structured_content=None, is_error=False)
     with pytest.raises(FlightSearchError, match="no flight-search data"):
         parse_search(empty, _QUERY)
 
@@ -203,8 +203,8 @@ def test_plain_text_content_is_read_when_no_structured_content_is_given() -> Non
     payload = _payload(_offer(100.0))
     answer = CallToolResult(
         content=[TextContent(type="text", text=json.dumps(payload))],
-        structuredContent=None,
-        isError=False,
+        structured_content=None,
+        is_error=False,
     )
     assert parse_search(answer, _QUERY).offers[0].price == 100.0
 
@@ -242,7 +242,7 @@ def test_search_flights_retries_one_transport_failure(monkeypatch: pytest.Monkey
     async def fake(arguments: dict[str, object]) -> CallToolResult:
         calls.append(arguments)
         if len(calls) == 1:
-            raise httpx.ConnectError("down")
+            raise httpx2.ConnectError("down")
         return good
 
     monkeypatch.setattr(kiwi, "_request", fake)
@@ -258,7 +258,7 @@ def test_search_flights_gives_up_after_two_transport_failures(
 
     async def fake(arguments: dict[str, object]) -> CallToolResult:
         calls.append(arguments)
-        raise httpx.ConnectError("down")
+        raise httpx2.ConnectError("down")
 
     monkeypatch.setattr(kiwi, "_request", fake)
     with pytest.raises(FlightSearchError, match="could not be reached"):
@@ -271,7 +271,7 @@ def test_an_mcp_refusal_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
 
     async def fake(arguments: dict[str, object]) -> CallToolResult:
         calls.append(arguments)
-        raise McpError(ErrorData(code=-32000, message="refused"))
+        raise MCPError(-32000, "refused")
 
     monkeypatch.setattr(kiwi, "_request", fake)
     with pytest.raises(FlightSearchError, match="refused the flight search"):
@@ -283,11 +283,11 @@ def test_an_http_error_is_reported_without_the_route(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """The log half was found in review-563: the warning line carried the route."""
-    request = httpx.Request("POST", KIWI_ENDPOINT)
-    response = httpx.Response(503, request=request)
+    request = httpx2.Request("POST", KIWI_ENDPOINT)
+    response = httpx2.Response(503, request=request)
 
     async def fake(arguments: dict[str, object]) -> CallToolResult:
-        raise httpx.HTTPStatusError("refused", request=request, response=response)
+        raise httpx2.HTTPStatusError("refused", request=request, response=response)
 
     monkeypatch.setattr(kiwi, "_request", fake)
     with (

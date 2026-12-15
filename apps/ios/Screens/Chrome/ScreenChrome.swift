@@ -100,10 +100,13 @@ struct MainScreenChrome: ViewModifier {
                     }
                 }
             }
+            // The identity is hidden on its own under the top chrome's
+            // case, like each circle beside it (task 656).
             ChatTopBarIdentity(
                 chatSession: chatSession, isConnected: isConnected,
                 onOpen: onContext, onEditName: onEditName
             )
+            .accessibilityHidden(isCovered)
         }
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.top, MaxTheme.Spacing.chromeTopPadding)
@@ -258,6 +261,15 @@ struct TopBarIdentity: View {
     /// Called when a one-shot reaction's clip ends; a plain picture drops it.
     var onReactionFinished: (AvatarState) -> Void = { _ in }
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
+    /// The open drawer covers the identity; the avatar and the waiting
+    /// caption leave the accessibility tree at their own leaves under the
+    /// top chrome's case, not only with the chrome around them (task 656).
+    /// Outside the chrome (the token-rejected screen) this stays false.
+    @Environment(\.maxIsBehindDrawer) private var isBehindDrawer
+
+    private var isCovered: Bool {
+        DrawerCoveredControl.topChrome.isCovered(drawerOpen: isBehindDrawer)
+    }
 
     /// The widest the pill may grow, so it stays between the two circles.
     private static let pillMaxWidth: CGFloat = 240
@@ -265,6 +277,7 @@ struct TopBarIdentity: View {
     var body: some View {
         VStack(spacing: -MaxTheme.Spacing.namePillOverlap) {
             avatar
+                .accessibilityHidden(isCovered)
             pill(status: nil)
                 .hidden()
                 .overlay(alignment: .top) {
@@ -352,6 +365,7 @@ struct TopBarIdentity: View {
                 .buttonStyle(MaxPressedOpacityStyle())
                 .accessibilityLabel(Text(status.text))
                 .accessibilityHint(Text("Scrolls to the card"))
+                .accessibilityHidden(isCovered)
                 .accessibilityIdentifier("chrome-waiting-caption")
         } else {
             text
