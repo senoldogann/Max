@@ -1,1 +1,1 @@
-+3400 task 322: file_read, file_list, file_write, file_edit, file_trash and file_undo joined the surface; the merged run sends 74,744, and the six descriptions carry the workspace, refused-place, approval and undo rules the gate relies on, so cutting them would drop reviewed text.
++3450 task 322: file_read, file_list, file_write, file_edit, file_trash and file_undo joined the surface; the merged run sends 74,855, and the six descriptions carry the workspace, refused-place, approval and undo rules the gate relies on, so cutting them would drop reviewed text.
