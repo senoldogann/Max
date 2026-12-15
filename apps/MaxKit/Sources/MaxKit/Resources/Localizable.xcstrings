@@ -6325,6 +6325,23 @@
         }
       }
     },
+    "Run completed" : {
+      "comment" : "A finished run's state in Activity; not the goals list's Completed section.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completed"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tamamlandı"
+          }
+        }
+      }
+    },
     "Completed" : {
       "localizations" : {
         "en" : {

@@ -104,11 +104,11 @@ public func runStatusText(for item: ActivityItem, locale: Locale) -> String {
         String(localized: LocalizedStringResource(key, locale: locale, bundle: .module))
     }
     switch item.state {
-    case .finished: return word("Completed")
+    case .finished: return word("Run completed")
     case .failed: return word("Failed")
     case .interrupted: return word("Stopped")
     case .running: return word("Running")
     case .waiting: return word("Waiting for approval")
-    case .unknown: return word("Completed")
+    case .unknown: return word("Run completed")
     }
 }
