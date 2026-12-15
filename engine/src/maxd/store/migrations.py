@@ -585,12 +585,25 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE runs ADD COLUMN activity_outcome TEXT;
     ALTER TABLE runs ADD COLUMN activity_narrative TEXT;
     """,
+    # Task 452: IDs for completed browser downloads and Max-produced outputs.
+    # Placed after main's entries at the merge. Additive only.
+    """
+    CREATE TABLE run_artifacts (
+        id TEXT PRIMARY KEY NOT NULL,
+        run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('downloads', 'outputs')),
+        name TEXT NOT NULL,
+        identity TEXT NOT NULL
+    );
+    CREATE INDEX run_artifacts_run_id ON run_artifacts(run_id);
+    """,
     # Task 641: replying to a message or to one result card. The target is
     # the message id, the item entry's id (the tool call that drew it) and,
     # on a question, the chosen option or, on a card list, the card's
     # 1-based place in that entry. No foreign key: a deleted target leaves
     # the reply's columns and the API answers ``deleted: true``. Nullable,
-    # so every existing row reads as no reply. Additive only.
+    # so every existing row reads as no reply. Placed after task 452's
+    # entry at the merge with main. Additive only.
     """
     ALTER TABLE messages ADD COLUMN reply_to_message_id TEXT;
     ALTER TABLE messages ADD COLUMN reply_to_item_id TEXT;

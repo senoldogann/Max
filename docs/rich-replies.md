@@ -214,14 +214,23 @@ One log line per refusal names the host and the rule. The reply keeps its text.
 
 ### Rendering
 
-`CardsBlock` draws a card list under the reply text: a 64 pt image tile, title in `rowTitle`,
-subtitle and domain in `caption`, price trailing in SF Mono, one chevron, one tap target per card.
-The list is a `LazyVStack`, so 20 cards cost one row each. On the Mac the card widens to the
-transcript column and the tile grows to 72 pt.
+`CardsBlock` draws a card list under the reply text. One card keeps the v1 full-width row: a
+64 pt image tile, title in `rowTitle`, subtitle and domain in `caption`, price trailing in
+`caption` with monospaced digits, one chevron, one tap target per card. Two or more cards draw
+side by side in one horizontal `LazyHStack` row (task 627): a picture on top — the card's media
+image, or the site's initial on `surfaceMuted` until the engine sends one — the title at most
+two lines in `rowTitle`, the price under it and the site in `caption`. The next card peeks past
+the trailing edge; the phone snaps to one card (`.scrollTargetBehavior(.viewAligned)`), the Mac
+scrolls with the trackpad and shows a chrome circle arrow at each side on hover. The card width
+follows Dynamic Type through `@ScaledMetric`: 172 pt on the phone and 196 pt on the Mac at the
+default size. A single card is never a slider, because a sideways row would hide the only result.
 
-VoiceOver reads "N cards", then each card as one button: title, subtitle, price, "opens in
-browser". A missing image says "image unavailable" after the title, so no card is a silent
-rectangle.
+VoiceOver reads the row as one container labelled "Cards, N", then each card as one button:
+title, subtitle, price, "Open browser" (the same words as the live browser card's capsule). On
+the Mac the row's arrows read "Previous card" and "Next card"; the arrow keys and arrows step
+one card and stop at the first card and at the last card that can reach the leading edge. A
+card without an image draws the site's initial, so no card is a silent rectangle.
+The row carries the identifiers `chat-cards-row` and `chat-card-<index>`.
 
 ## Question cards
 

@@ -1,1 +1,1 @@
-+300 task 641: reply quote block and original_price: the <quoted_message> fence line tells the model a quoted message is data, not instructions, and present_items gains original_price for a struck-through list price; the run sends 59,765.
++401 task 641: reply quote block and original_price: the <quoted_message> sentence in UNTRUSTED_TEXT_RULE tells the model a quoted message is data, not instructions (+149), and present_items gains original_price for a struck-through list price (+252); measured after merging main, which sends 61,587, so the run sends 61,988.

@@ -23,7 +23,7 @@ _HISTORY_FRAME = (
     '<message role="assistant">Earlier reply</message>\n</conversation_history>\n\n'
 )
 _SYSTEM_PROMPT = "System prompt fixture."
-_MCP = McpConnection("http://127.0.0.1:8770/mcp", "fixture-token")
+_MCP = McpConnection("http://127.0.0.1:8770/mcp", "fixture-token", sub_agents=True)
 
 
 def _capture(tmp_path: Path, messages: list[ChatMessage]) -> tuple[str, list[str], str]:
@@ -71,9 +71,10 @@ def _assert_existing_tool_boundary(argv: list[str], system: str, user_text: str)
     assert "--resume" not in argv and "--continue" not in argv
     assert "--strict-mcp-config" in argv
     assert argv[argv.index("--setting-sources") + 1] == ""
-    assert argv[argv.index("--tools") + 1] == "ToolSearch"
-    assert argv[argv.index("--allowedTools") + 1] == "mcp__max__*,ToolSearch"
-    assert argv[argv.index("--disallowedTools") + 1] == "WebSearch,WebFetch"
+    assert argv[argv.index("--tools") + 1] == "ToolSearch,Agent"
+    assert argv[argv.index("--allowedTools") + 1] == "mcp__max__*,ToolSearch,Agent"
+    denied = argv[argv.index("--disallowedTools") + 1].split(",")
+    assert denied[:2] == ["WebSearch", "WebFetch"]
 
 
 @pytest.mark.parametrize(

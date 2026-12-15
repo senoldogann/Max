@@ -161,9 +161,11 @@ struct DrawerSideChatRow: View {
                 HStack(spacing: 8) {
                     MaxTheme.verbatim(chat.title, style: .body)
                         .lineLimit(1)
-                    if chat.isScheduleHome {
-                        ScheduleChatBadge()
-                    }
+                    Spacer(minLength: 0)
+                    // The schedule glyph in its fixed slot (task 596): the
+                    // chip's words are gone, so every title is cut at the
+                    // same place and the rows line up.
+                    ScheduleChatIcon(isScheduled: chat.isScheduleHome)
                 }
                 if let preview = chat.preview {
                     MaxTheme.verbatim(preview, style: .rowSubtitle, color: .textSecondary)

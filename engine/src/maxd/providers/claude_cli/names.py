@@ -16,6 +16,13 @@ MCP_WAIT_MS = 720_000
 #: parser drops its calls instead of emitting them as run events.
 TOOL_SEARCH_TOOL = "ToolSearch"
 
+#: The CLI's sub-agent tool (task 547), ``Task`` before the CLI renamed it. A chat,
+#: scheduled, hook or resume run with Max's tools may start sub-agents; they run inside the same CLI
+#: process, inherit ``--tools`` and ``--allowedTools`` (so they reach only Max's MCP tools
+#: and ``ToolSearch``), call Max through the same MCP server and run token, and die with
+#: the process when the run stops. The memory tidy run and a tool-free text job never get it.
+SUBAGENT_TOOL = "Agent"
+
 #: The CLI's own web tools, denied outright (review-525-r1). ``--tools`` already
 #: leaves them out; the deny list keeps them out should a later CLI stop treating
 #: ``--tools`` as exhaustive, since a search must go through Max's ``web_search``.

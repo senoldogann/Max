@@ -15,6 +15,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
+from maxd.response_model import ResponseModel
+
 #: The version of the envelope shape. It changes only when a field meaning
 #: changes; a new item type or an optional field does not bump it.
 ITEMS_SCHEMA = 1
@@ -57,7 +59,7 @@ class CardImage(BaseModel):
     id: str
 
 
-class Card(BaseModel):
+class Card(ResponseModel):
     """One result card. A tap opens its detail sheet; links open inside the app."""
 
     model_config = ConfigDict(extra="forbid")
@@ -72,7 +74,7 @@ class Card(BaseModel):
     image: CardImage | None = None
 
 
-class CardsItem(BaseModel):
+class CardsItem(ResponseModel):
     """One entry of the stored array: a list of result cards."""
 
     model_config = ConfigDict(extra="forbid")
@@ -83,7 +85,7 @@ class CardsItem(BaseModel):
     cards: list[Card] = Field(min_length=1, max_length=MAX_CARDS)
 
 
-class QuestionOption(BaseModel):
+class QuestionOption(ResponseModel):
     """One answer of a question. ``id`` is the number the owner taps."""
 
     model_config = ConfigDict(extra="forbid")
@@ -93,7 +95,7 @@ class QuestionOption(BaseModel):
     description: str = Field(default="", max_length=MAX_OPTION_DESCRIPTION)
 
 
-class QuestionItem(BaseModel):
+class QuestionItem(ResponseModel):
     """One entry of the stored array: a question with 2 to 4 answers."""
 
     model_config = ConfigDict(extra="forbid")
@@ -105,7 +107,7 @@ class QuestionItem(BaseModel):
     options: list[QuestionOption] = Field(min_length=2, max_length=MAX_OPTIONS)
 
 
-class PageItem(BaseModel):
+class PageItem(ResponseModel):
     """One entry of the stored array: a workspace page shown whole (task 559).
 
     ``html`` is the page with the files it names written in and its sandbox

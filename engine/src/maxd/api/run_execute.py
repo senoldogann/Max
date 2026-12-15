@@ -224,7 +224,9 @@ async def execute_run(
         conversation_id=record.conversation_id,
         schedule_goal=plan.due.schedule.prompt if plan.due is not None else None,
     )
-    run.activity.step_sink = step_sink(settings.database_path, record.id)
+    run.activity.step_sink = run.activity.refusal_sink = step_sink(
+        settings.database_path, record.id
+    )
     scheduled = plan.access.scheduled_actions if isinstance(plan.access, RunToolAccess) else None
     outcome, attempt = await _run_outcome(
         settings, provider, broker, secret_broker, record, run, plan, failure

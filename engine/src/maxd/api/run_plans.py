@@ -65,7 +65,11 @@ class RunPlans:
         frame: Literal["chat", "scheduled", "hook"] | None = None,
     ) -> RunPlan:
         """A chat or scheduled run; without tool access it gets the tool-free prompt."""
-        base = TOOL_FREE_BASE_PROMPT if self._access is None else base_system_prompt()
+        base = (
+            TOOL_FREE_BASE_PROMPT
+            if self._access is None
+            else base_system_prompt(self._settings.provider)
+        )
         prompt = partial(
             owner_prompt,
             self._settings.data_dir,

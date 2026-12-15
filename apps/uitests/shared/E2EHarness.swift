@@ -29,6 +29,12 @@ enum E2EHarness {
         /// The "Waiting to send" caption under a message written offline
         /// that maxd has not seen yet (MaxKit `ChatScreen`).
         static let waitingToSend = "chat-message-waiting-to-send"
+        /// A loaded picture in a bubble (MaxKit `ChatPictureView`),
+        /// and the large viewer a tap on it opens
+        /// (MaxKit `ChatPictureViewer`) with its close circle.
+        static let messagePicture = "chat-message-picture"
+        static let pictureViewer = "chat-picture-viewer"
+        static let pictureClose = "chat-picture-close"
         /// Approval card in the chat (MaxKit `ApprovalCard`).
         static let approvalCardTitle = "approval-card-title"
         static let approvalCardAllow = "approval-card-allow"
