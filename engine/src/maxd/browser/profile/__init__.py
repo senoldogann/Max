@@ -4,12 +4,14 @@ from maxd.browser.profile.errors import (
     ChromeRunningError,
     CookieImportError,
     CookiesNotFoundError,
+    CookiesTooLargeError,
     ImportStagingLeftError,
     InvalidSourceProfileError,
     MaxProfileHeldError,
 )
 from maxd.browser.profile.holder import profile_holder_pid
 from maxd.browser.profile.import_cookies import (
+    MAX_COOKIE_FILE_BYTES,
     CopiedFile,
     ImportReport,
     ensure_max_profile,
@@ -49,10 +51,12 @@ from maxd.browser.profile.preferences import keep_session_cookies, with_crashed_
 from maxd.browser.profile.readable import count_context_cookies, readable_cookie_count
 
 __all__ = [
+    "MAX_COOKIE_FILE_BYTES",
     "ChromeNotInstalledError",
     "ChromeRunningError",
     "CookieImportError",
     "CookiesNotFoundError",
+    "CookiesTooLargeError",
     "CopiedFile",
     "ImportReport",
     "ImportStagingLeftError",

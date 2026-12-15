@@ -28,6 +28,17 @@ class CookiesNotFoundError(CookieImportError):
     code: ClassVar[str] = "cookies_not_found"
 
 
+class CookiesTooLargeError(CookieImportError):
+    """A source cookie file is over the import's size cap, so it is not copied.
+
+    A real Chrome cookie store is a few megabytes; anything far past
+    that is corrupt or planted, and copying it would fill Max's
+    profile and the disk unchecked (PR #418 review).
+    """
+
+    code: ClassVar[str] = "cookies_too_large"
+
+
 class InvalidSourceProfileError(CookieImportError):
     """The named source profile is not a plain profile directory name."""
 

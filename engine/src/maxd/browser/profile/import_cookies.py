@@ -25,6 +25,7 @@ from pathlib import Path
 from maxd.browser.profile.errors import (
     CookieImportError,
     CookiesNotFoundError,
+    CookiesTooLargeError,
     ImportStagingLeftError,
     InvalidSourceProfileError,
 )
@@ -44,6 +45,13 @@ from maxd.browser.profile.layout import (
 from maxd.browser.profile.preferences import keep_session_cookies
 
 _STAGING_NAME, _ASIDE_NAME, _REPLACED_NAME = ".max-import-staging", "previous", "replaced"
+
+#: The most one copied cookie file may weigh. A real Chrome cookie store
+#: and its SQLite sidecars are a few megabytes, so 64 MiB leaves generous
+#: headroom for a heavy profile while refusing a corrupt or planted file
+#: before it can fill Max's profile and the disk (PR #418 review).
+MAX_COOKIE_FILE_BYTES = 64 * 1024 * 1024
+_COPY_CHUNK_BYTES = 64 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,15 +105,45 @@ def ensure_max_profile(max_user_data_dir: Path) -> tuple[MaxProfileLayout, bool]
     return layout, True
 
 
+def _refuse_oversized(source_profile_dir: Path, names: tuple[str, ...]) -> None:
+    """Refuse before copying when a cookie file is over the size cap.
+
+    Checked for every file up front, so an oversized sidecar refuses
+    the import before the good files are staged either.
+    """
+    for name in names:
+        byte_size = (source_profile_dir / name).stat().st_size
+        if byte_size > MAX_COOKIE_FILE_BYTES:
+            raise CookiesTooLargeError(
+                f"Chrome's {name} file is {byte_size} bytes, over the "
+                f"{MAX_COOKIE_FILE_BYTES} byte limit for importing sign-ins; "
+                "it was not copied"
+            )
+
+
 def _copy_atomically(source: Path, destination: Path) -> int:
-    """Copy one file via a temp file in the destination dir plus rename."""
+    """Copy one file via a temp file in the destination dir plus rename.
+
+    The copy counts as it goes and stops at the size cap: a file that
+    grows after the up-front check, or a link to a device that never
+    ends, must not fill the disk either.
+    """
     handle, temp_name = tempfile.mkstemp(
         dir=destination.parent, prefix=f".{destination.name}.", suffix=".tmp"
     )
     temp_path = Path(temp_name)
     try:
         with os.fdopen(handle, "wb") as temp_file, source.open("rb") as source_file:
-            shutil.copyfileobj(source_file, temp_file)
+            copied = 0
+            while chunk := source_file.read(_COPY_CHUNK_BYTES):
+                copied += len(chunk)
+                if copied > MAX_COOKIE_FILE_BYTES:
+                    raise CookiesTooLargeError(
+                        f"Chrome's {source.name} file grew past the "
+                        f"{MAX_COOKIE_FILE_BYTES} byte limit for importing "
+                        "sign-ins while it was copied; it was not copied"
+                    )
+                temp_file.write(chunk)
             temp_file.flush()
             os.fsync(temp_file.fileno())
         temp_path.chmod(0o600)
@@ -233,8 +271,9 @@ def import_cookies(
     Copies the cookie files (with SQLite sidecars) and nothing else —
     never ``Local Storage`` (docs/vault.md (c)) — and marks Max's profile
     ``system``. Refuses while Chrome holds the source profile or a Chrome
-    holds Max's, and when there is no ``Cookies`` file. A re-import
-    replaces the previous cookies, dropping stale sidecars.
+    holds Max's, when there is no ``Cookies`` file, and before copying
+    anything when a cookie file is over ``MAX_COOKIE_FILE_BYTES``. A
+    re-import replaces the previous cookies, dropping stale sidecars.
     """
     validate_source_profile(source_profile)
     if source_user_data_dir.resolve() == max_user_data_dir.resolve():
@@ -250,6 +289,7 @@ def import_cookies(
     names = cookie_files_to_copy(available)
     if COOKIES_NAME not in names:
         raise CookiesNotFoundError(f"no Cookies file in source profile {source_profile!r}")
+    _refuse_oversized(source_profile_dir, names)
     layout, local_state_written = ensure_max_profile(max_user_data_dir)
     staging = _prepare_staging(max_user_data_dir)
     try:

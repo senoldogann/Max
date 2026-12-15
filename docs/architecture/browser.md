@@ -11,7 +11,8 @@
   Settings › Browser (behind the `chrome_sign_in_import` version feature): the route, which needs the Mac's own token, closes the runs'
   idle session, copies only the cookie files (with their SQLite sidecars) from the owner's Chrome profile while that
   Chrome is quit — never `Local Storage`, passwords or card data: seeding stays cookies-only (`docs/vault.md` (c)) —
-  (refusing while either Chrome holds its profile), marks Max's profile `system`, and ends by counting the cookies
+  (refusing while either Chrome holds its profile, and before copying anything when a cookie file is over the
+  64 MiB per-file cap in `browser/profile/import_cookies.py`), marks Max's profile `system`, and ends by counting the cookies
   Max's Chrome can read back, which is the count Settings shows; cookie values are never read or logged. The import
   starts only after the owner confirms a dialog that says to click "Allow", never "Always Allow", on the Keychain
   prompt and warns that Max's browser will then be signed in as the owner on those sites. While a run is using the

@@ -9,8 +9,10 @@ from pathlib import Path
 import pytest
 
 from maxd.browser.profile import (
+    MAX_COOKIE_FILE_BYTES,
     ChromeRunningError,
     CookiesNotFoundError,
+    CookiesTooLargeError,
     InvalidSourceProfileError,
     MaxProfileHeldError,
     import_cookies,
@@ -172,3 +174,23 @@ def test_import_without_cookies_raises(tmp_path: Path) -> None:
 
     with pytest.raises(CookiesNotFoundError):
         import_cookies(source, "Default", tmp_path / "chrome-profile")
+
+
+@pytest.mark.parametrize("oversized", ["Cookies", "Cookies-wal"])
+def test_import_refuses_an_oversized_cookie_file(tmp_path: Path, oversized: str) -> None:
+    """Found in the PR #418 security review: the import copied whatever
+    size the source profile's cookie files were, so a planted or corrupt
+    oversized file filled Max's profile (and the disk) unchecked. The
+    refusal must come before anything is copied or created.
+    """
+    source = make_source(tmp_path)
+    with (source / "Default" / oversized).open("wb") as planted:
+        planted.truncate(MAX_COOKIE_FILE_BYTES + 1)
+    max_dir = tmp_path / "chrome-profile"
+
+    with pytest.raises(CookiesTooLargeError) as refusal:
+        import_cookies(source, "Default", max_dir)
+
+    assert refusal.value.code == "cookies_too_large"
+    assert oversized in str(refusal.value)
+    assert not max_dir.exists()
