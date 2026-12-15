@@ -51,7 +51,7 @@ async def _watched(
 ) -> tuple[ToolResult, ToolResult]:
     """The tool's own result and what the watchdog made of it."""
     result = await registry.call(run, name, arguments)
-    return result, observed_result(run, name, arguments, result)
+    return result, observed_result(run, name, arguments, result, False)
 
 
 def _kinds(steps: list[tuple[ObservedCall, ObservedResult]]) -> list[str]:
@@ -66,7 +66,9 @@ def _kinds(steps: list[tuple[ObservedCall, ObservedResult]]) -> list[str]:
 # --- the pure rule ------------------------------------------------------------
 
 _POLL = ObservedCall("shell_poll", {"job_id": "j1"})
-_WAITING = ObservedResult("[running as job j1; read it with shell_poll]", False, pending=True)
+_WAITING = ObservedResult(
+    "[running as job j1; read it with shell_poll]", False, 0.0, False, pending=True
+)
 
 
 def test_identical_pending_results_never_escalate() -> None:
@@ -77,7 +79,7 @@ def test_identical_pending_results_never_escalate() -> None:
 
 def test_identical_results_that_are_not_pending_still_stop() -> None:
     """Task 339 review: the real loop detection stays."""
-    done = ObservedResult("[exit 0 in 0.1s]", False)
+    done = ObservedResult("[exit 0 in 0.1s]", False, 0.0, False)
     assert _kinds([(_POLL, done)] * 5) == ["ok", "ok", "nudge", "ask", "stop"]
 
 
@@ -85,13 +87,13 @@ def test_a_pending_result_is_never_part_of_a_cycle() -> None:
     """Task 339 review: waiting between two checks, poll and look, is not a
     cycle either, even when both answers stay the same."""
     look = ObservedCall("memory_recall", {"query": "build"})
-    nothing = ObservedResult("Nothing found.", False)
+    nothing = ObservedResult("Nothing found.", False, 0.0, False)
     assert _kinds([(_POLL, _WAITING), (look, nothing)] * 4) == ["ok"] * 8
 
 
 def test_pending_results_between_repeats_break_the_streak() -> None:
     """Task 339 review: a repeat counts only consecutive non-pending results."""
-    done = ObservedResult("[exit 0 in 0.1s]", False)
+    done = ObservedResult("[exit 0 in 0.1s]", False, 0.0, False)
     steps = [(_POLL, done)] * 2 + [(_POLL, _WAITING)] + [(_POLL, done)] * 2
     assert _kinds(steps) == ["ok"] * 5
 

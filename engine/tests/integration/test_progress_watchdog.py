@@ -141,7 +141,7 @@ class _RepeatingProvider:
         registry = self.tool.registry()
         for _ in range(5):
             result = await registry.call(run, "fixture_click", {"ref": "e1"})
-            self.results.append(observed_result(run, "fixture_click", {"ref": "e1"}, result))
+            self.results.append(observed_result(run, "fixture_click", {"ref": "e1"}, result, False))
         yield TextDelta("done anyway")
         yield Done()
 

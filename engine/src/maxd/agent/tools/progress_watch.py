@@ -6,8 +6,13 @@ the model reads carries it. A stop marks the run: the result becomes an
 error carrying the reason, later tool calls are refused without running,
 and the run's stream ends with the reason as its terminal error (see
 ``run_stream``). The apps show their own ``no_progress`` line in its place.
+
+The judging moment and whether the owner holds the run's live view are
+stamped here (task 381): the watchdog itself stays pure, and a surface
+call judged while the owner holds is parked rather than counted.
 """
 
+import time
 from dataclasses import replace
 from typing import cast
 
@@ -24,12 +29,12 @@ def stop_refusal(run: RunContext) -> ToolResult | None:
 
 
 def observed_result(
-    run: RunContext, name: str, arguments: JsonObject, result: ToolResult
+    run: RunContext, name: str, arguments: JsonObject, result: ToolResult, owner_holds: bool
 ) -> ToolResult:
     """``result`` judged by the watchdog, with any verdict text appended."""
     verdict = run.activity.observe(
         ObservedCall(name, cast(WatchdogArguments, arguments)),
-        ObservedResult(result.text, result.is_error, result.pending),
+        ObservedResult(result.text, result.is_error, time.monotonic(), owner_holds, result.pending),
     )
     if verdict.kind == "ok":
         return result
