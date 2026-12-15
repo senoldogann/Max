@@ -56,6 +56,10 @@
     "type": "ActivityItem.narrative"
   },
   {
+    "field": "GET /v1/permissions response 200.full_disk_access",
+    "type": "Permissions.fullDiskAccess"
+  },
+  {
     "field": "GET /v1/schedules response 200[].hook_enabled",
     "type": "Schedule (not read)"
   },

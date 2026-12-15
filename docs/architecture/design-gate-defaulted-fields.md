@@ -276,6 +276,10 @@ nothing else was loosened.
 - **`outcome` and `narrative`** (task 539), on `ActivityItemOut` (`GET /v1/activity`), both optional
   strings added after `stable-20261214`. MaxKit's `ActivityItem` reads both with `decodeIfPresent` and
   gets nil from an older engine; the activity check decodes a row without them and finds both nil.
+- **`full_disk_access`** (task 611), on `GET /v1/permissions`, added after `stable-20261214` with a
+  default on the `Permissions` dataclass, which the guard named; the default is gone, since the engine
+  always sends it. MaxKit's `Permissions.fullDiskAccess` is optional and reads nil from an older engine;
+  one check decodes the report without it.
 - **`title_args.entry` and `title_args.username`** (#516), on the same three approval answers as
   `details[].kind`. MaxKit's `ApprovalTitleArgs` has no property for either and its decoder reads only
   the keys it knows, so one check decodes title arguments without them and compares the value.

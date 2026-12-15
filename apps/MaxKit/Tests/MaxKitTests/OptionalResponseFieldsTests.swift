@@ -104,6 +104,17 @@ final class OptionalResponseFieldsTests: XCTestCase {
                     && rows.first?.canResume == false && rows.first?.refusal == nil
                     && rows.first?.outcome == nil && rows.first?.narrative == nil
             }
+        case "GET /v1/permissions response 200.full_disk_access":
+            // Permissions decodes full_disk_access as nil from an engine
+            // that predates it, and shows no Full Disk Access row then.
+            return {
+                let json =
+                    #"{"accessibility":"granted","screen_recording":"denied","automation":[],"#
+                    + #""calendar":"not_asked","reminders":"not_asked"}"#
+                let row = try JSONDecoder().decode(Permissions.self, from: Data(json.utf8))
+                return row.accessibility == .granted && row.automation.isEmpty
+                    && row.fullDiskAccess == nil
+            }
         case "GET /v1/schedules response 200[].hook_enabled",
             "GET /v1/schedules/{schedule_id} response 200.hook_enabled",
             "PATCH /v1/schedules/{schedule_id} response 200.hook_enabled",

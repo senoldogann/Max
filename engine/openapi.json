@@ -5509,8 +5509,7 @@
             "$ref": "#/components/schemas/EventGrant"
           },
           "full_disk_access": {
-            "$ref": "#/components/schemas/Grant",
-            "default": "denied"
+            "$ref": "#/components/schemas/Grant"
           }
         },
         "type": "object",
@@ -5519,7 +5518,8 @@
           "screen_recording",
           "automation",
           "calendar",
-          "reminders"
+          "reminders",
+          "full_disk_access"
         ],
         "title": "Permissions"
       },
