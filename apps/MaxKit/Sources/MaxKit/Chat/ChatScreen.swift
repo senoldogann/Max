@@ -24,7 +24,8 @@ public struct ChatScreen: View {
     // Internal, not private: the composer area in
     // `ChatScreen+Composer.swift` reads the locale too.
     @Environment(\.locale) var locale
-    /// The open drawer hides the composer; it keeps its place so the transcript never moves.
+    /// The open drawer hides the composer and the jump-to-end circle; they keep
+    /// their place so the transcript never moves.
     @Environment(\.maxIsBehindDrawer) var isBehindDrawer
     /// The inspector's Live segment shows the stream instead of the
     /// card while it is open (decision 3319).
@@ -154,10 +155,20 @@ public struct ChatScreen: View {
                         ChatJumpToEndButton { jumpToEnd(proxy) }
                             .padding(.bottom, 8)
                             .transition(.opacity)
+                            // Hidden on its own, not only with the screen behind
+                            // the drawer: a circle that was just used stayed in
+                            // the tree under a hidden container (task 483).
+                            .accessibilityHidden(
+                                DrawerCoveredControl.jumpToEnd.isCovered(
+                                    drawerOpen: isBehindDrawer
+                                )
+                            )
                     }
                 }
                 // Only the circle fades; the transcript itself never animates.
                 .animation(.easeOut(duration: 0.2), value: showsJumpToEnd)
+                .opacity(isBehindDrawer ? 0 : 1)
+                .allowsHitTesting(!isBehindDrawer)
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(sizeChangeAnchor.unitPoint, for: .sizeChanges)
