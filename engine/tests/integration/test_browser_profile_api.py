@@ -261,3 +261,21 @@ def test_a_count_that_never_answers_frees_the_browser(tmp_path: Path) -> None:
     assert response.status_code == 500
     assert response.json()["detail"]["code"] == "readable_count_failed"
     assert not browser._lifecycle.locked()  # pyright: ignore[reportPrivateUsage]
+
+
+def test_only_the_mac_imports_or_opens_a_sign_in_window(tmp_path: Path) -> None:
+    """Found in the PR #418 security review: browser lessons need the Mac's
+    own token (``require_local_device``), but the import and the sign-in
+    window answered any paired phone, so a phone's token alone could copy
+    the owner's Chrome sign-ins into the profile runs drive, or open a
+    window on the Mac.
+    """
+    settings = Settings(data_dir=tmp_path)
+    app = create_app(settings, None)
+    phone = DeviceTokenStore(settings.database_path).create_device_token("phone")
+    client = cast(httpx.Client, TestClient(app))
+    auth = {"X-Max-API": "3", "Authorization": f"Bearer {phone}"}
+
+    for path in ("/v1/browser/import-chrome", "/v1/browser/sign-in-window"):
+        response = client.post(path, json={}, headers=auth)
+        assert response.status_code == 403, path

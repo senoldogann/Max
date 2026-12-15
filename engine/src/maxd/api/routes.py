@@ -12,7 +12,12 @@ from maxd.agent.local_time import system_zone
 from maxd.api.activity import register_activity
 from maxd.api.approvals import register_approvals
 from maxd.api.attachments import register_attachments
-from maxd.api.auth import API_VERSION, require_api_version, require_device_token
+from maxd.api.auth import (
+    API_VERSION,
+    require_api_version,
+    require_device_token,
+    require_local_device,
+)
 from maxd.api.browser_profile import BrowserProfileActions, register_browser_profile
 from maxd.api.browser_teach import TEACH_FEATURE, register_browser_teach
 from maxd.api.conversations import register_conversations
@@ -457,9 +462,13 @@ def register_routes(
     register_push_token(protected, parts.token_store)
     register_proof_key(protected, parts.token_store)
     register_reports(protected, settings)
+    # The Mac's own token only, as browser lessons: a paired phone never
+    # copies the owner's Chrome sign-ins or opens a window on the Mac.
+    mac_only = APIRouter(dependencies=[Depends(require_local_device)])
     register_browser_profile(
-        protected, BrowserProfileActions(parts.browser, settings.chrome_profile_dir)
+        mac_only, BrowserProfileActions(parts.browser, settings.chrome_profile_dir)
     )
+    protected.include_router(mac_only)
     register_privacy(protected, settings, parts)
     register_attachments(protected, attachments)
 

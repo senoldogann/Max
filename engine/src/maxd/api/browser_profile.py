@@ -1,7 +1,8 @@
 """Owner-started browser profile routes: import sign-ins, sign-in window.
 
-Both routes sit on the protected router (device token), so only the
-owner's own app can start them; no run or tool reaches them. Each
+Both routes sit on the protected router behind the Mac's own token
+(``require_local_device``, in ``routes.py``), so only the owner's Mac
+app can start them; no paired phone, run or tool reaches them. Each
 closes the runs' idle browser session first — Chrome holds Max's
 profile while it runs — and answers 409 while a run is using the
 browser, so no run loses its page under it; the next browser action

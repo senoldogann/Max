@@ -8,7 +8,7 @@
   it was written with in a marker (`browser/profile/keychain.py`); a profile without one infers it from the channel
   (branded Chrome is the system key, the bundled Chromium the mock one), and every launch reads the marker, so a
   profile is always read with the key it was written with. The owner can import their Chrome sign-ins from Mac
-  Settings › Browser (behind the `chrome_sign_in_import` version feature): the device-token route closes the runs'
+  Settings › Browser (behind the `chrome_sign_in_import` version feature): the route, which needs the Mac's own token, closes the runs'
   idle session, copies the cookie files and local storage from the owner's Chrome profile while that Chrome is quit
   (refusing while either Chrome holds its profile), marks Max's profile `system`, and ends by counting the cookies
   Max's Chrome can read back, which is the count Settings shows; cookie values are never read or logged. While a run
