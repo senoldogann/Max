@@ -1,4 +1,4 @@
--- user_version 49
+-- user_version 52
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -27,6 +27,9 @@ CREATE INDEX attachments_message ON attachments(message_id);
 -- index attachments_unclaimed_created on attachments
 CREATE INDEX attachments_unclaimed_created
     ON attachments(created_at) WHERE message_id IS NULL;
+
+-- index chrome_history_last_visited on chrome_history
+CREATE INDEX chrome_history_last_visited ON chrome_history (last_visited_at DESC);
 
 -- index conversations_kind_title_kind on conversations
 CREATE INDEX conversations_kind_title_kind
@@ -149,6 +152,9 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- index sqlite_autoindex_memory_reflection_failures_1 on memory_reflection_failures
 -- (implicit);
 
+-- index sqlite_autoindex_memory_review_days_1 on memory_review_days
+-- (implicit);
+
 -- index sqlite_autoindex_messages_1 on messages
 -- (implicit);
 
@@ -266,6 +272,24 @@ CREATE TABLE "attachments" (
     CHECK ((kind = 'pdf') = (page_count IS NOT NULL))
 );
 
+-- table chrome_history on chrome_history
+CREATE TABLE chrome_history (
+    id INTEGER PRIMARY KEY,
+    url TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    last_visited_at TEXT NOT NULL,
+    visit_count INTEGER NOT NULL,
+    imported_at TEXT NOT NULL,
+    source_profile TEXT NOT NULL
+);
+
+-- table chrome_history_consent on chrome_history_consent
+CREATE TABLE chrome_history_consent (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+    updated_at TEXT NOT NULL
+);
+
 -- table conversations on conversations
 CREATE TABLE conversations (
         id TEXT PRIMARY KEY,
@@ -381,6 +405,20 @@ CREATE TABLE memory_reflection_failures (
     examined_through_message_id TEXT,
     failures INTEGER NOT NULL DEFAULT 0 CHECK (failures >= 0),
     last_failed_at TEXT NOT NULL
+);
+
+-- table memory_review_days on memory_review_days
+CREATE TABLE memory_review_days (
+    day TEXT PRIMARY KEY NOT NULL,
+    passes INTEGER NOT NULL DEFAULT 0 CHECK (passes >= 0),
+    updated_at TEXT NOT NULL
+);
+
+-- table memory_review_state on memory_review_state
+CREATE TABLE memory_review_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    last_finished_at TEXT,
+    loose_fingerprint TEXT
 );
 
 -- table memory_tombstones on memory_tombstones

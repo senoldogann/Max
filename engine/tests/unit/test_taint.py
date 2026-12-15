@@ -32,6 +32,7 @@ def test_every_registered_shell_tool_is_explicitly_untrusted() -> None:
         "browser_upload",
         "calendar_events",
         "reminders_list",
+        "contacts_lookup",
     ],
 )
 def test_untrusted_sources_taint(tool: str) -> None:

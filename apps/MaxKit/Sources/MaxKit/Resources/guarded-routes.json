@@ -70,5 +70,17 @@
   {
     "route": "PUT /v1/conversations/{conversation_id}/located-messages/{message_id}",
     "capability": "turn_location"
+  },
+  {
+    "route": "GET /v1/privacy/chrome-history",
+    "capability": "chrome_history"
+  },
+  {
+    "route": "PUT /v1/privacy/chrome-history/consent",
+    "capability": "chrome_history"
+  },
+  {
+    "route": "POST /v1/privacy/chrome-history/import",
+    "capability": "chrome_history"
   }
 ]

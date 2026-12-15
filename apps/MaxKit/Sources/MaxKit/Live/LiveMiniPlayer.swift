@@ -28,9 +28,9 @@ public struct LiveMiniPlayer: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-    /// The open drawer covers the player; its leaf buttons leave the
-    /// accessibility tree one by one, not only with the overlay around
-    /// them (task 656).
+    /// The open drawer covers the player; its root element and its leaf
+    /// buttons leave the accessibility tree one by one, not only with the
+    /// overlay around them (task 656).
     @Environment(\.maxIsBehindDrawer) private var isBehindDrawer
     /// Folded to the pill, remembered per device like the position.
     @AppStorage("liveMiniFolded") private var folded = false
@@ -153,6 +153,9 @@ public struct LiveMiniPlayer: View {
             MaxTheme.verbatim(caption, style: .caption)
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .accessibilityHidden(
+                    DrawerCoveredControl.liveMiniPlayer.isCovered(drawerOpen: isBehindDrawer)
+                )
                 .padding(.horizontal, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: captionHeight)
@@ -178,6 +181,9 @@ public struct LiveMiniPlayer: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("\(liveTitle), \(caption)"))
         .accessibilityAction(named: Text(localized("Open full screen", table: "Live"))) { onOpen() }
+        .accessibilityHidden(
+            DrawerCoveredControl.liveMiniPlayer.isCovered(drawerOpen: isBehindDrawer)
+        )
         .accessibilityIdentifier("live-mini-player")
     }
 

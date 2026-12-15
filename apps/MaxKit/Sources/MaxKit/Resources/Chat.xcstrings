@@ -813,6 +813,22 @@
         }
       }
     },
+    "Go to original" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go to original"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Asıl mesaja git"
+          }
+        }
+      }
+    },
     "Information needed" : {
       "localizations" : {
         "en" : {

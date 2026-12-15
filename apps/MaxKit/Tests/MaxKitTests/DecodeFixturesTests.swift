@@ -211,6 +211,38 @@ final class DecodeFixturesTests: XCTestCase {
         }
     }
 
+    private struct ChromeHistoryStatusMirror: Decodable {
+        let consent: Bool
+        let importedCount: Int
+        let importedAt: String?
+
+        enum CodingKeys: String, CodingKey {
+            case consent
+            case importedCount = "imported_count"
+            case importedAt = "imported_at"
+        }
+    }
+
+    private struct ChromeHistoryImportMirror: Decodable {
+        let imported: Int
+        let skippedNonWeb: Int
+        let skippedTooOld: Int
+        let skippedOverCap: Int
+        let earliestVisitedAt: String?
+        let latestVisitedAt: String?
+        let importedAt: String
+
+        enum CodingKeys: String, CodingKey {
+            case imported
+            case skippedNonWeb = "skipped_non_web"
+            case skippedTooOld = "skipped_too_old"
+            case skippedOverCap = "skipped_over_cap"
+            case earliestVisitedAt = "earliest_visited_at"
+            case latestVisitedAt = "latest_visited_at"
+            case importedAt = "imported_at"
+        }
+    }
+
     // The run-steps route (task 539) arrived after the baseline tag;
     // its steps decode as MaxKit's own ToolStep, which the tag has.
     private struct RunStepsMirror: Decodable {
@@ -419,6 +451,10 @@ final class DecodeFixturesTests: XCTestCase {
             _ = try decoder.decode(TurnLocationSettingMirror.self, from: data)
         case "PrivacySummary": _ = try decoder.decode(PrivacySummaryMirror.self, from: data)
         case "EraseReport": _ = try decoder.decode(EraseReportMirror.self, from: data)
+        case "ChromeHistoryStatus":
+            _ = try decoder.decode(ChromeHistoryStatusMirror.self, from: data)
+        case "ChromeHistoryImport":
+            _ = try decoder.decode(ChromeHistoryImportMirror.self, from: data)
         case "RunSteps": _ = try decoder.decode(RunStepsMirror.self, from: data)
         case "[LibraryItem]": _ = try decoder.decode([LibraryItemMirror].self, from: data)
         case "BrowserTeachState": _ = try decoder.decode(BrowserTeachStateMirror.self, from: data)

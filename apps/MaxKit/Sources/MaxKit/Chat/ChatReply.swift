@@ -17,11 +17,15 @@ public struct ChatReplyQuote: Codable, Hashable, Sendable {
     public var initial: String
     /// The original was deleted; the quote says so instead of its text.
     public var deleted: Bool
+    /// The original's id, so tapping the quote scrolls to it; nil when
+    /// the engine id does not parse, and in a journal written before
+    /// task 275, which decodes with no target.
+    public var targetID: UUID?
 
     public init(
         isOwnerAuthor: Bool, snippet: String, itemTitle: String? = nil,
         itemPrice: String? = nil, imageID: String? = nil, initial: String = "?",
-        deleted: Bool = false
+        deleted: Bool = false, targetID: UUID? = nil
     ) {
         self.isOwnerAuthor = isOwnerAuthor
         self.snippet = snippet
@@ -30,6 +34,7 @@ public struct ChatReplyQuote: Codable, Hashable, Sendable {
         self.imageID = imageID
         self.initial = initial
         self.deleted = deleted
+        self.targetID = targetID
     }
 }
 
@@ -61,7 +66,8 @@ func cardReplyTarget(for card: RichCard, in list: CardList, conversationID: Stri
         quote: ChatReplyQuote(
             isOwnerAuthor: false, snippet: "", itemTitle: card.title,
             itemPrice: card.price.isEmpty ? nil : card.price,
-            imageID: card.imageID, initial: card.initial
+            imageID: card.imageID, initial: card.initial,
+            targetID: try? uuid(fromHex: list.messageID)
         )
     )
 }
@@ -89,7 +95,8 @@ func messageReplyTarget(for message: ChatMessage, conversationID: String) -> Cha
         reply: ReplyToIn(messageID: engineMessageID(message.id), itemID: nil),
         quote: ChatReplyQuote(
             isOwnerAuthor: message.role.isOwner, snippet: snippet,
-            initial: snippet.first.map { String($0).uppercased() } ?? "?"
+            initial: snippet.first.map { String($0).uppercased() } ?? "?",
+            targetID: message.id
         )
     )
 }
@@ -112,7 +119,8 @@ func chatReplyQuote(from out: ReplyToOut) -> ChatReplyQuote {
         itemPrice: item?.price.flatMap { $0.isEmpty ? nil : $0 },
         imageID: item?.image?.id,
         initial: source.first.map { String($0).uppercased() } ?? "?",
-        deleted: out.deleted == true
+        deleted: out.deleted == true,
+        targetID: try? uuid(fromHex: out.messageID)
     )
 }
 
