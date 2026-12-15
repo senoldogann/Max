@@ -10,6 +10,7 @@ from pathlib import Path
 from maxd.agent.local_time import system_zone
 from maxd.agent.tools.ask import AskOwner
 from maxd.agent.tools.calendar import CalendarTools
+from maxd.agent.tools.flight_search import FlightSearchTools
 from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.generate_image import GenerateImage
 from maxd.agent.tools.goals import GoalTools
@@ -104,6 +105,7 @@ def tool_registry(
         .combined(CalendarTools.on_this_mac(gate).registry())
         .combined(MessagesTools.on_this_mac(gate, BrowserPageHost(browser)).registry())
         .combined(WebSearchTools.on_this_mac(gate).registry())
+        .combined(FlightSearchTools.on_this_mac(gate).registry())
         .combined((shell_tools or shell_tools_on_this_mac(settings, gate)).registry())
         .combined(WebFetchTools.on_this_mac(gate).registry())
         .combined(WatchVideoTools.on_this_mac(gate).registry())
