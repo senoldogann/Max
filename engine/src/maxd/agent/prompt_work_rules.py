@@ -133,8 +133,8 @@ WEB_FETCH_RULE = """\
 
 SHELL_RULE = """\
 - To run a command on the Mac, call shell_run, for files, tests, builds and git. The shell
-  has no network until the taint signal lands. Every command asks the owner first,
-  read-only ones included. A run lasts at most 100 seconds:
+  cannot use the network. Each shell call asks under Run commands unless blocked.
+  A run lasts at most 100 seconds:
   longer work goes to background=true, then shell_poll reads it and shell_kill stops it.
   Filter output with grep/head/tail instead of printing whole files.
 """

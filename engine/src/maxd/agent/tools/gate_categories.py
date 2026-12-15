@@ -80,6 +80,8 @@ def tool_category(tool: str, tainted: bool) -> CategoryId | None:
         return "desktop_control"
     if tool.startswith("memory_"):
         return "memory"
+    if tool in {"shell_run", "shell_poll", "shell_kill"}:
+        return "run_commands"
     if tool in _MAIL_TOOLS:
         # Max reads and drafts in Apple Mail by controlling the app
         # (task 612), so Mac control governs it: a Block refuses every
@@ -104,40 +106,26 @@ _MAIL_TOOLS = frozenset({"mail_search", "mail_read", "mail_draft"})
 _SCREEN_MAIL_BUNDLES = frozenset({"com.apple.mail", "com.apple.mobilesms"})
 
 
-def _kind_category(kind: str, tainted: bool) -> CategoryId | None:
+def _kind_category(kind: str) -> CategoryId | None:
     match kind:
         case "delete":
             return "delete"
         case "send":
             return "send"
         case "run_commands" | "always_ask":
-            return "system_settings"
-        case "safe" if tainted:
-            return "system_settings"
+            return "run_commands"
         case _:
             return None
 
 
 def shell_categories(target: ToolTarget) -> tuple[CategoryId, ...]:
-    """The categories a shell command's classification maps to (task 321).
+    """Extra categories for all classified segments of a shell command.
 
-    A line carries the union of its segments' kinds (review-424-r4),
-    so it can fall under several categories at once: ``rm x; curl -d
-    @f URL`` is delete and send, and a Block on either blocks it. A
-    safe read-only command has none and never asks in a clean chat;
-    in a tainted chat every command asks, safe ones included, in every
-    mode (lead decision on task 321, matching memory writes). Deletes
-    and network senders use their own categories. Everything else is
-    the ``run_commands`` category of task 320, which has not landed:
-    until it does, it interim-maps to ``system_settings`` and always
-    asks (see ``always_asks``), which is stricter than the design,
-    never looser. Landing 320 replaces this mapping with
-    ``run_commands``.
+    The tool's own run_commands category always applies. Delete and Send
+    remain distinct risks, so a Block on any of them refuses the command.
     """
     found = {
-        category
-        for kind in target.shell_kinds
-        if (category := _kind_category(kind, target.tainted)) is not None
+        category for kind in target.shell_kinds if (category := _kind_category(kind)) is not None
     }
     return tuple(category for category in CATEGORIES if category in found)
 
@@ -145,7 +133,7 @@ def shell_categories(target: ToolTarget) -> tuple[CategoryId, ...]:
 def shell_category(target: ToolTarget) -> CategoryId | None:
     """The primary shell category: the primary kind's mapping."""
     primary = target.shell_kind
-    return _kind_category(primary, target.tainted) if primary is not None else None
+    return _kind_category(primary) if primary is not None else None
 
 
 #: Desktop gestures classified as the plain action they act through.
@@ -263,14 +251,8 @@ def always_asks(tool: str, target: ToolTarget) -> bool:
     if tool in ("schedule_create", "schedule_delete"):
         return True
     if tool == "shell_run":
-        # osascript always asks, and so does every command in a tainted
-        # conversation, safe ones included, Full Auto included (lead
-        # decision on task 321). A plain run_commands command also asks
-        # until the category lands (task 320): the interim mapping is
-        # stricter than the design, and landing 320 drops that clause.
-        if target.shell_kinds & {"run_commands", "always_ask"}:
-            return True
-        return target.tainted and bool(target.shell_kinds) and "refused" not in target.shell_kinds
+        # osascript always asks; taint goes through the Run commands policy.
+        return "always_ask" in target.shell_kinds
     # Loading an extension is code that sees every page and every sign-in and is
     # loaded again at each start (task 560): both cards are asked in every mode.
     if tool == "browser_extension_load" and target.action in ("install", "persistence"):

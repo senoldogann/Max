@@ -2,9 +2,8 @@
 
 Everything on this page is **planned** (tasks 316 and 322), except app opening (task 323), the shell tools (task
 321, engine-side), conversation taint for its current sources and memory writes (task 319) and the `run_commands`
-category (task 320), which have landed. The shell does not read the stored taint yet: `main.py` still passes it an
-always-tainted signal, and its commands still map to `system_settings` instead of `run_commands`; wiring both is
-a follow-up.
+category (task 320), which have landed. The shell uses the shared conversation taint and Run commands
+policy (task 687).
 
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
@@ -141,21 +140,23 @@ notification an older app posted opens the app instead of allowing from the summ
 
 ## The `run_commands` permission category (task 320)
 
-The policy table gains a `run_commands` category, with the default "inherit". **Built** (the task 320 migration); no tool
-resolves to it until the shell lands. Under taint it asks in every mode, Full Auto and an explicit Allow included
-(`maxd.store.policy.gate_result`); Block still refuses.
+The policy table has a `run_commands` category, with the default "inherit". All three shell tools use it.
+Under taint it asks in every mode, Full Auto and an explicit Allow included
+(`maxd.store.policy.gate_result`); Block still refuses before any approval opens.
 
-- In ask_risky it asks (`_ASK_RISKY_ASKS`).
-- Reads resolve to no category, so they never ask.
-- The approvals category CHECK is rebuilt.
-- The Swift `ApprovalCategory` gains the case. The API version stays 3: the stable app does not mis-act on the new category or title-key fields, so nothing old breaks; the open-response rows count from the next stable tag that carries them, and this PR lands after that tag.
-- Deletes still use `delete`, and network sends use `send`.
-- The agent's `schedule_create` moves here from its stand-in, System settings (task 326), and its
-  always-ask narrows to tainted chats once task 319 lands.
+- In an untainted context, Inherit asks in Ask Risky and permits in Full Auto.
+- Recognized deletes and sends also carry `delete` and `send` respectively.
+- Blocking Run commands covers the whole shell, including inspecting or stopping jobs through the tool.
+  It does not remove the owner's stop and cleanup controls.
+- The API version stays 3.
+- Moving `schedule_create` from System settings is separate work.
 
 ## `shell_run`, `shell_poll`, `shell_kill` (task 321, landed engine-side)
 
-Until task 320 lands the `run_commands` category, a command outside the allowlist interim-maps to `system_settings` in the gate and always asks, which is stricter than the design below, never looser; landing 320 replaces that mapping. Until task 319 lands taint's real signal, every run counts as tainted (review-424): every command asks in every mode, safe ones and Full Auto included, and the sandbox denies the network; the profile builder and the gate already take the flag, so landing 319 only changes what `main` passes. The spawn helper is `MaxShellHelper`, embedded at `Contents/Helpers/` in Max.app; MaxAgent points maxd at it with `MAX_SHELL_HELPER_PATH`, and without it the shell is unavailable.
+The registry classifies all three shell tools as untrusted and persists the conversation taint before
+dispatch. The same latch drives the approval gate and sandbox: the served shell asks in every mode unless
+blocked and has no network access. The spawn helper is `MaxShellHelper`, embedded at `Contents/Helpers/`
+in Max.app; MaxAgent points maxd at it with `MAX_SHELL_HELPER_PATH`, and without it the shell is unavailable.
 
 **Spawn.** Commands run in `/bin/zsh -c` under `sandbox-exec`, started by a small C helper that calls
 `responsibility_spawnattrs_setdisclaim`. Children therefore never inherit MaxAgent's Accessibility, Screen Recording,
@@ -190,7 +191,7 @@ data and masked against known secrets.
 
 **Classification.**
 - Only a single simple command, with no `$ \ ; | & < >`, newline or glob, from a trimmed allowlist with per-command
-  flag denylists, is `safe` (it runs without asking only in a clean chat, once taint lands). A long flag is denied
+  flag denylists, is `safe` (it still uses Run commands, but uses the restricted startup and PATH above). A long flag is denied
   by any prefix of a denied one, as `getopt_long` resolves abbreviations (`sort --out=v`, `file --comp m`); a
   command whose extra positional writes (`uniq`, `xxd`, `base64`) is safe with at most one, and `uniq`/`xxd` stop
   reading options at their first positional, so every later word — a dash word included — is the output file
@@ -204,7 +205,7 @@ data and masked against known secrets.
 - `osascript` always asks. `sudo` is refused by a raw word sweep over the whole line, so quoting cannot hide it and a line merely mentioning it is refused too; the owner runs it. An embedded line (`sh -c`, `env -S`, `script -c`, `eval`, `find -exec`, a git `!` alias with its trailing arguments, and every `$(...)` or backtick substitution, double-quoted ones included) is classified as a full line and unioned in; `safe` is whole-line only, so an aliased or nested `ls` still asks.
 
 Dot's 5,230-line parser is not ported. The boundary is taint plus the sandbox, and the classification only labels
-the approval card. A Delete or Send Block covers only the recognised patterns, and blocking System settings
+the approval card. A Delete or Send Block covers only the recognised patterns, and blocking Run commands
 blocks the whole shell.
 
 ## File tools (task 322)
