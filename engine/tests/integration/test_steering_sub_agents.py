@@ -49,8 +49,12 @@ def _queued(path: Path, run_id: str) -> bool:
     return run.status == "queued" and run.steered_into is None
 
 
-async def _call(mcp: LocalMcp, token: str, call_id: str) -> tuple[list[str], bool]:
-    """One ``echo`` call made as the CLI makes it; its text blocks and error flag."""
+async def _call(mcp: LocalMcp, token: str, call_id: str | None) -> tuple[list[str], bool]:
+    """One ``echo`` call made as the CLI makes it; its text blocks and error flag.
+    ``None`` sends no ``_meta``, as a CLI that stopped sending the id would."""
+    params: dict[str, object] = {"name": "echo", "arguments": {}}
+    if call_id is not None:
+        params["_meta"] = {PROVIDER_CALL_ID_META: call_id}
     transport = httpx.ASGITransport(app=mcp)
     async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
         answer = await client.post(
@@ -59,11 +63,7 @@ async def _call(mcp: LocalMcp, token: str, call_id: str) -> tuple[list[str], boo
                 "jsonrpc": "2.0",
                 "id": 1,
                 "method": "tools/call",
-                "params": {
-                    "name": "echo",
-                    "arguments": {},
-                    "_meta": {PROVIDER_CALL_ID_META: call_id},
-                },
+                "params": params,
             },
             headers={
                 "Authorization": f"Bearer {token}",
@@ -130,3 +130,25 @@ def test_a_refused_sub_agent_or_untraced_call_does_not_claim_owner_steering(
     """Found in review 529 r3 (N2): a call dispatch had just refused, a foreign
     sub-agent's or one the stream never named, still claimed the owner's messages."""
     asyncio.run(_refused_calls(tmp_path))
+
+
+async def _id_less_call(tmp_path: Path) -> None:
+    path = tmp_path / "max.db"
+    run, steered = _busy_run(path)
+    run.activity.sub_agents = True
+    tokens = RunTokens()
+    token = tokens.mint(run)
+    mcp = _server(tmp_path, tokens)
+    async with mcp.sessions.run(), asyncio.timeout(HANG_GUARD_SECONDS):
+        assert await _call(mcp, token, None) == ([UNTRACED_AGENT_REFUSAL], True)
+    assert _queued(path, steered)
+
+
+def test_an_id_less_call_in_a_sub_agent_run_is_refused_and_leaves_steering(
+    tmp_path: Path,
+) -> None:
+    """Found in review 529 r4 (M1): an MCP call with no ``claudecode/toolUseId`` counted
+    as the main agent's, so if the CLI stopped sending the id a worker's call would run
+    with the main agent's power and claim the owner's steering. In a run that may start
+    sub-agents it is refused and the owner's message stays queued."""
+    asyncio.run(_id_less_call(tmp_path))

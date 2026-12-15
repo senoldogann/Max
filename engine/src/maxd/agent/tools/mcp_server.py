@@ -65,7 +65,9 @@ def _provider_call_id(server: Server) -> str | None:
 
     Claude Code sends ``claudecode/toolUseId``: the ``tool_use`` id the
     stream shows, which is how a sub-agent's call is told from the main
-    agent's. A client that sends none leaves the call on the main agent.
+    agent's. A call without one is the main agent's only in a run that
+    starts no sub-agents; dispatch refuses it in one that does (review 529
+    r4, M1).
     """
     meta = server.request_context.meta
     extra = meta.model_extra if meta is not None else None
