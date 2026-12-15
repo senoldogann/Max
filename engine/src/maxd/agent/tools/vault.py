@@ -200,7 +200,7 @@ class VaultTools:
             args = _FillSecret.model_validate(arguments)
         except ValidationError:
             return ToolResult("Give fill_secret a saved login ref and a field ref.", True)
-        view = self._browser.view(run.run_id)
+        view = self._browser.view(run.run_id, run.activity.redact)
         issued = view.issued_ref(args.field)
         if issued is None:
             return ToolResult("Look again and use an element from the latest browser view.", True)

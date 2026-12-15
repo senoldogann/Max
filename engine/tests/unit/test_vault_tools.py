@@ -88,7 +88,7 @@ class _FakeService:
             self._locks[run_id] = lock
         return lock
 
-    def view(self, run_id: str) -> _FakeView:
+    def view(self, run_id: str, redact: object) -> _FakeView:
         return self._view
 
     async def session(self) -> _FakeSession | None:
