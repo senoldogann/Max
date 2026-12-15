@@ -55,7 +55,7 @@ def _gate(
         _g.capabilities(head, _b.baseline_features(tag, baseline) | extra_features),
         _g.capabilities(baseline, _b.baseline_features(tag, baseline)),
     )
-    differences = classify(baseline, head, frozenset(), guards)
+    differences = classify(baseline, head, frozenset(), guards=guards)
     return failures(differences, baseline_api, api_version_of(head))
 
 
@@ -107,7 +107,9 @@ def test_the_old_app_pair_is_compatible_whatever_the_list_says() -> None:
     baseline, _api, head = _planted()
     for entries in ({}, {_ROUTE: "planted_nowhere"}):
         guards = _g.Guards(entries)
-        added = [d for d in classify(baseline, head, frozenset(), guards) if _ROUTE in d.detail]
+        added = [
+            d for d in classify(baseline, head, frozenset(), guards=guards) if _ROUTE in d.detail
+        ]
         assert [d.verdict for d in added if d.pair == OLD_APP] == ["compatible"], added
 
 
@@ -124,7 +126,12 @@ def test_an_added_route_no_app_calls_passes() -> None:
         frozenset({_ROUTE}),
     )
     assert (
-        failures(classify(baseline, head, frozenset(), not_called), baseline_api, baseline_api)
+        failures(
+            classify(baseline, head, frozenset(), guards=not_called), baseline_api, baseline_api
+        )
         == []
     )
-    assert failures(classify(baseline, head, frozenset(), called), baseline_api, baseline_api) != []
+    assert (
+        failures(classify(baseline, head, frozenset(), guards=called), baseline_api, baseline_api)
+        != []
+    )
