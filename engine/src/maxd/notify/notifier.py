@@ -88,6 +88,7 @@ class PushNotifier:
                 approval.summary,
                 approval.run_id,
                 approval.conversation_id,
+                approval.categories,
                 actionable=not has_command_row(approval.details),
             ),
             PushOptions(expires, approval.id),
