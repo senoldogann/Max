@@ -279,7 +279,7 @@ final class ScheduleTests: XCTestCase {
         let error = MaxClientError.http(statusCode: 422, body: body)
         XCTAssertEqual(
             scheduleErrorMessage(for: error),
-            String(localized: "Max couldn’t save this schedule. Check it and try again.", bundle: .module)
+            String(localized: "Max couldn’t save this schedule. Check it and try again.", table: "Schedules", bundle: .module)
         )
     }
 

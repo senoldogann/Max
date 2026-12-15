@@ -32,74 +32,79 @@ ActivityActionKind = Literal[
 #: Every tool the engine registers, mapped to the words the owner reads.
 #: ``web_search`` is Max's own search tool (task 351), not the Claude CLI's; a
 #: search reads "Searched the web" in a row, like browsing, so it needs no new kind.
+#: Sorted by tool name (a test keeps it so): a new tool adds its one line where it sorts.
 TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
-    "web_search": "browsed_web",
-    # Kiwi.com's flight search reads the web like a search (task 616).
-    "flight_search": "browsed_web",
-    "browser_navigate": "browsed_web",
-    "browser_look": "browsed_web",
-    "browser_find": "browsed_web",
+    # A question is part of the answer itself, like a card.
+    "ask_owner": "replied",
     "browser_act": "browsed_web",
-    "browser_action_save": "browsed_web",
     "browser_action_run": "browsed_web",
+    "browser_action_save": "browsed_web",
     "browser_check": "browsed_web",
-    "browser_screenshot": "browsed_web",
-    "browser_upload": "browsed_web",
-    "vault_list": "browsed_web",
-    "fill_secret": "browsed_web",
-    "browser_extension_load": "browsed_web",
-    "browser_extension_list": "browsed_web",
-    "browser_extension_remove": "browsed_web",
     "browser_console": "browsed_web",
-    "browser_network": "browsed_web",
+    "browser_create_login": "browsed_web",
+    "browser_extension_list": "browsed_web",
+    "browser_extension_load": "browsed_web",
+    "browser_extension_remove": "browsed_web",
     "browser_extract": "browsed_web",
+    "browser_find": "browsed_web",
     "browser_history": "browsed_web",
     "browser_links": "browsed_web",
-    "browser_viewport": "browsed_web",
+    "browser_look": "browsed_web",
+    "browser_navigate": "browsed_web",
+    "browser_network": "browsed_web",
+    "browser_screenshot": "browsed_web",
     "browser_tabs": "browsed_web",
+    "browser_upload": "browsed_web",
+    "browser_viewport": "browsed_web",
     "browser_wait_text": "browsed_web",
-    "browser_create_login": "browsed_web",
-    # The owner's own Safari reads and acts like a browser (task 634).
-    "safari_open": "browsed_web",
-    "safari_read": "browsed_web",
-    "safari_act": "browsed_web",
-    "web_fetch": "browsed_web",
-    # Reading a video's captions is reading the web, like web_fetch.
-    "watch_video": "browsed_web",
-    "desktop_look": "used_mac",
-    "desktop_apps": "used_mac",
-    "desktop_search": "used_mac",
+    "calendar_events": "used_mac",
     "desktop_act": "used_mac",
-    "goal_list": "read_goals",
+    "desktop_apps": "used_mac",
+    "desktop_look": "used_mac",
+    "desktop_search": "used_mac",
+    "fill_secret": "browsed_web",
+    # Kiwi.com's flight search reads the web like a search (task 616).
+    "flight_search": "browsed_web",
+    # A drawn picture is attached to the reply itself, like a card.
+    "generate_image": "replied",
     "goal_create": "updated_goals",
+    "goal_list": "read_goals",
     "goal_update_progress": "updated_goals",
-    "schedule_list": "read_goals",
-    "schedule_create": "updated_goals",
-    "schedule_delete": "updated_goals",
-    "memory_recall": "read_memory",
-    "memory_write": "updated_memory",
+    "mail_draft": "used_mac",
+    "mail_read": "used_mac",
+    "mail_search": "used_mac",
     "memory_append": "updated_memory",
     "memory_edit": "updated_memory",
-    "calendar_events": "used_mac",
-    "reminders_list": "used_mac",
+    "memory_recall": "read_memory",
+    "memory_write": "updated_memory",
     # Messages are the Mac's own app, read and sent through it (task 611).
     "messages_read": "used_mac",
     "messages_send": "used_mac",
     "one_time_code": "used_mac",
-    # Shell work reads as using the Mac until the apps grow a dedicated
-    # kind with its own catalog words (task 321).
-    "shell_run": "used_mac",
-    "shell_poll": "used_mac",
-    "shell_kill": "used_mac",
     # Cards and a question are part of the answer itself, so a run that
     # shows them replied.
     "present_items": "replied",
     "present_page": "replied",
-    "ask_owner": "replied",
+    "reminders_list": "used_mac",
     # The secret card is part of the answer itself, like the question.
     "request_secret": "replied",
-    # A drawn picture is attached to the reply itself, like a card.
-    "generate_image": "replied",
+    # The owner's own Safari reads and acts like a browser (task 634).
+    "safari_act": "browsed_web",
+    "safari_open": "browsed_web",
+    "safari_read": "browsed_web",
+    "schedule_create": "updated_goals",
+    "schedule_delete": "updated_goals",
+    "schedule_list": "read_goals",
+    # Shell work reads as using the Mac until the apps grow a dedicated
+    # kind with its own catalog words (task 321).
+    "shell_kill": "used_mac",
+    "shell_poll": "used_mac",
+    "shell_run": "used_mac",
+    "vault_list": "browsed_web",
+    # Reading a video's captions is reading the web, like web_fetch.
+    "watch_video": "browsed_web",
+    "web_fetch": "browsed_web",
+    "web_search": "browsed_web",
 }
 
 

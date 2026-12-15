@@ -2,7 +2,7 @@ import Foundation
 import MaxKit
 import SwiftUI
 
-/// The four icon-only tabs from `docs/design.md`, with the drawer, the profile and settings.
+/// The four icon-only tabs from `docs/design/spacing.md`, with the drawer, the profile and settings.
 ///
 /// Chat, Feed, Ideas and Goals run on the connection's client; without a
 /// connection they show why.
@@ -260,7 +260,8 @@ struct IOSRootView: View {
                     contextLabel: String(localized: "Open the profile"),
                     sharesChat: destination == .chat,
                     onMenu: openDrawer,
-                    onContext: profileOpener
+                    onContext: profileOpener,
+                    onEditName: nameEditorOpener
                 )
         }
     }
@@ -331,6 +332,17 @@ struct IOSRootView: View {
     private func openProfile() {
         profileSoulFile = nil
         profileSheetSegment = .activity
+    }
+
+    /// What the avatar menu's "Soul and Memory" does: open the profile on
+    /// Soul and Memory, where who Max is is edited, or nothing while
+    /// there is no live connection for it to show.
+    private var nameEditorOpener: (() -> Void)? {
+        guard connection.isConnected else { return nil }
+        return {
+            profileSoulFile = nil
+            profileSheetSegment = .soulAndMemory
+        }
     }
 
     /// Opens the screen a tapped push asked for: an approval opens the

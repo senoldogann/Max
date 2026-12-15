@@ -34,9 +34,12 @@ extension ChatSession {
         isComposerFocusRequested = true
     }
 
-    /// Whether a message's text may be moved into the composer now.
+    /// Whether a message's text may be moved into the composer now:
+    /// an empty draft and no attachment chips, since an edit
+    /// carries no new files and the chips are never thrown away.
     var canMoveToComposer: Bool {
         draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && pendingAttachments.isEmpty
     }
 
     /// Gives the composer back without changing the message.
