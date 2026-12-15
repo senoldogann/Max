@@ -39,24 +39,23 @@ actor EngineInstaller {
         let lock = try openLock(".engine-install.lock")
         defer { close(lock) }
         guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw EngineInstallFailure.busy }
-        // Before any install decision: the tree in place may already be the previous one.
-        if try readResumePlan().finishRollback {
+        // One phase from the durable files, before any install decision:
+        // the tree in place may already be the previous one.
+        let phase = try readPhase(bundled: build, retry: retry)
+        switch phase {
+        case .rollingBack:
             return try await finishRollback(report: report, register: register)
-        }
-
-        let decision = engineInstallDecision(
-            installed: layout.build, bundled: build, pending: layout.isPending, hasExecutable: layout.hasExecutable
-        )
-        if decision == .current {
+        case .current:
             _ = await register()
             return .ready
-        }
-        if !layout.isPending && !retry && layout.failedBuild == build {
+        case .previouslyFailed:
             throw EngineInstallFailure.previousFailure
+        case .verifying, .schemaRefused, .installNeeded:
+            break
         }
         let log = try openEngineInstallLog(near: logURL)
         defer { try? log.close() }
-        if layout.isPending {
+        if case .verifying = phase {
             guard await register() == .enabled else { return .awaitingApproval }
             await report(.starting)
             try await verifyOrRollBack(gate: nil, log: log)
@@ -66,7 +65,13 @@ actor EngineInstaller {
             }
         }
         // A bundle refused before is re-checked against the database without preparing it again.
-        if let refusal = layout.schemaRefusal, refusal.build == build {
+        var refusal: EngineSchemaRefusal?
+        if case .schemaRefused(let recorded) = phase {
+            refusal = recorded
+        } else if case .verifying = phase, layout.schemaRefusal?.build == build {
+            refusal = layout.schemaRefusal
+        }
+        if let refusal {
             _ = try guardSchema(build: build, engine: refusal.schema, log: log)
         }
 
@@ -261,9 +266,11 @@ actor EngineInstaller {
         }
     }
 
-    /// A marker left by a killed installer belongs to the pending tree `install` verifies next, records a
-    /// rollback to finish, or is stale. An unreadable one is kept and fails every attempt, Try again included.
-    private func readResumePlan() throws -> EngineResumePlan {
+    /// The phase the durable files describe. A marker left by a killed installer belongs to the
+    /// pending tree `install` verifies next, records a rollback to finish, or is stale. An
+    /// unreadable one is kept and fails every attempt, Try again included — as a blocked
+    /// recovery, so the owner is offered the folder it sits in.
+    private func readPhase(bundled: String, retry: Bool) throws -> EngineInstallPhase {
         let marker: EngineInstallMarker?
         do {
             marker = try layout.readInstallMarker()
@@ -276,8 +283,13 @@ actor EngineInstaller {
         }
         // A stale marker is inert; the next leased install overwrites it.
         // Never change a marker while deciding whether the daemon is busy.
-        return engineResumePlan(
-            marker: marker, installedBuild: layout.build, treePending: layout.isPending, failedBuild: layout.failedBuild
+        return engineInstallPhase(
+            EngineInstallSnapshot(
+                marker: marker, installedBuild: layout.build, treePending: layout.isPending,
+                hasExecutable: layout.hasExecutable, failedBuild: layout.failedBuild,
+                schemaRefusal: layout.schemaRefusal
+            ),
+            bundledBuild: bundled, retry: retry
         )
     }
 

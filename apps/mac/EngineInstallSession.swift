@@ -8,7 +8,6 @@ import SwiftUI
 final class EngineInstallSession {
     private(set) var stage: EngineInstallStage = .idle
     private(set) var connectionGeneration = 0
-    private(set) var recoveryIsBlocked = false
 
     private let worker = EngineInstaller(
         home: FileManager.default.homeDirectoryForCurrentUser,
@@ -32,7 +31,6 @@ final class EngineInstallSession {
 
     private func launch(agent: AgentRegistration, retry: Bool) {
         guard currentTask == nil else { return }
-        recoveryIsBlocked = false
         currentTask = Task {
             defer { currentTask = nil }
             do {
@@ -44,13 +42,19 @@ final class EngineInstallSession {
                 receive(result)
             } catch EngineInstallFailure.rolledBack(let backup) {
                 receive(.restored(message(for: EngineInstallFailure.rolledBack(backup))))
-            } catch {
-                switch error as? EngineInstallFailure {
-                case .recoveryBlocked, .recoveryFilesUnavailable:
-                    recoveryIsBlocked = true
+            } catch let failure as EngineInstallFailure {
+                // A rollback that stopped part-way — blocked on its files or
+                // failed outright — keeps its recovery files, so the stage
+                // itself carries the way out: the folder, then a retry
+                // after repair. It is never a plain failure with only a
+                // generic message and a retry that re-runs into the block.
+                switch failure {
+                case .recoveryBlocked, .recoveryFilesUnavailable, .rollbackFailed:
+                    receive(.recoveryBlocked(message(for: failure)))
                 default:
-                    break
+                    receive(.failed(message(for: failure)))
                 }
+            } catch {
                 receive(.failed(message(for: error)))
             }
         }
@@ -86,7 +90,7 @@ final class EngineInstallSession {
         case .databaseUnreadable:
             String(localized: "Max could not read its database, so it kept the engine that was running. Open the logs before trying again.")
         case .rollbackFailed(let backup):
-            withBackup(String(localized: "Max could not restart the engine safely. Open the logs before trying again."), backup)
+            withBackup(String(localized: "Max could not finish restoring the previous engine. Your recovery files were kept."), backup)
         case .recoveryBlocked(let reason, let backup, let engineStopped):
             withBackup(recoveryMessage(reason, engineStopped: engineStopped), backup)
         case .recoveryFilesUnavailable(let backup, let engineStopped):
@@ -117,6 +121,10 @@ final class EngineInstallSession {
             String(localized: "Max could not identify which database belongs to the previous engine.")
         case .invalidMarker:
             String(localized: "Max could not read its recovery record. Your recovery files were kept.")
+        case .treeNotMoved:
+            String(localized: "Max could not move its engine files to finish recovery. Your recovery files were kept.")
+        case .treesConflict:
+            String(localized: "Max found two copies of its previous engine and stopped recovery to protect your data. Your recovery files were kept.")
         default:
             String(localized: "Max could not finish engine recovery. Check the engine logs before trying again.")
         }
@@ -150,12 +158,12 @@ struct EngineInstallStatusView: View {
             ProgressView("Starting the Max engine…")
         case .awaitingApproval:
             MaxTheme.text("Allow Max to run in the background to finish setup.", style: .caption)
-        case .restored(let reason), .failed(let reason):
+        case .restored(let reason), .failed(let reason), .recoveryBlocked(let reason):
             VStack(alignment: .leading, spacing: 6) {
                 MaxTheme.verbatim(reason, style: .caption, color: .destructive)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    if session.recoveryIsBlocked {
+                    if session.stage.isRecoveryBlocked {
                         if let folder = session.recoveryFolder {
                             Button("Open Recovery Folder") { openURL(folder) }
                                 .accessibilityIdentifier("engine-open-recovery-folder")

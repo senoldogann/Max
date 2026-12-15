@@ -8,6 +8,18 @@ public enum EngineInstallStage: Equatable, Sendable {
     case development
     case restored(String)
     case failed(String)
+    /// Recovery stopped part-way and the files it needs are kept: the owner
+    /// is offered the recovery folder and a retry after repair, not a plain
+    /// retry. Carried by the stage itself, so no second flag can disagree
+    /// with it about whether recovery is blocked.
+    case recoveryBlocked(String)
+
+    /// True when the owner is offered the recovery folder and a retry
+    /// after repair instead of a plain retry.
+    public var isRecoveryBlocked: Bool {
+        if case .recoveryBlocked = self { return true }
+        return false
+    }
 }
 
 /// A window should recheck the engine after its identity can have changed.
@@ -25,7 +37,7 @@ public func shouldReconnectAfterEngineInstall(
     switch next {
     case .ready, .development, .restored:
         return true
-    case .idle, .preparing, .starting, .awaitingApproval, .failed:
+    case .idle, .preparing, .starting, .awaitingApproval, .failed, .recoveryBlocked:
         return false
     }
 }
