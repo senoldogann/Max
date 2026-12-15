@@ -188,6 +188,16 @@ public final class ChatSession {
     /// engine that has no features list: a scheduled event then reads
     /// as it does today, the owner's bubble.
     var engineHasScheduleHomeChat: Bool?
+    /// Whether the engine lists `attachments` in its version
+    /// features (task 623). Nil before a version check, and on an
+    /// engine that has no features list; either way a picture's
+    /// bytes are not requested and its placeholder stands.
+    var engineHasAttachments: Bool?
+    /// Picture bytes already fetched, by attachment id, so scrolling
+    /// a picture out of the lazy transcript and back does not fetch
+    /// it again. Bounded in `pictureData(id:)`.
+    @ObservationIgnored var pictureCache: [String: Data] = [:]
+    @ObservationIgnored var pictureCacheOrder: [String] = []
     /// The message a feed row or a finished run's push asked the chat
     /// to scroll to, resolved when its conversation opened; nil when
     /// the open named no run or the transcript holds no such turn.

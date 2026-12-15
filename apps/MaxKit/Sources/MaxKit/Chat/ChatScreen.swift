@@ -275,6 +275,12 @@ public struct ChatScreen: View {
             popsIn: popsIn(message),
             partBudget: replyPartBudget,
             numberedQuestionID: numberedQuestionID(for: message),
+            // Behind the `attachments` version feature: before the
+            // check answers, and on an engine without it, a picture
+            // is its placeholder and no bytes are requested.
+            pictureLoader: session.engineHasAttachments == true
+                ? { id in try await session.pictureData(id: id) }
+                : nil,
             onChooseQuestion: { question, option in answer(question, option) },
             onPopped: {
                 // Mark it after the pop, so the mark cannot cut it short.

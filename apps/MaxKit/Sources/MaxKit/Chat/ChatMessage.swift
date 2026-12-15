@@ -49,6 +49,10 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// transcript holds one. Empty for a plain text message and for an
     /// unknown items envelope.
     public internal(set) var questions: [AskQuestion] = []
+    /// The pictures this message carries, in display order: a reply's
+    /// drawn pictures, or images the owner sent. Empty for a plain
+    /// text message and for files that are not images (task 623).
+    public internal(set) var pictures: [ChatPicture] = []
 
     public init(id: UUID, role: Role, text: String, date: Date, failure: String?) {
         self.id = id

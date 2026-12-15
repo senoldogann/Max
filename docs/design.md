@@ -202,7 +202,12 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   the menu and VoiceOver act on the whole message. A scheduled run's turn in its home chat is neither: it is one quiet
   centered `caption` line with the `clock-3` glyph, the schedule's prompt first line and when the run fired
   ("Sabah özeti · 08:30", the day named before today), never the owner's bubble, and it offers no edit or
-  ask-again. The reply under it is the run's answer. A feed row and a finished run's notification open the
+  ask-again. The reply under it is the run's answer. A picture a message carries — one Max drew for its
+  reply, or an image the owner sent — sits in the bubble under its text (a reply with no text is its
+  picture alone), at most 280 pt wide on the iPhone and 360 pt in the Mac column, 14 pt corners and a
+  hairline edge; its placeholder keeps the picture's shape while the bytes load, and a picture that
+  cannot load says so with a retry. A tap opens it large on black with close and share circles; sharing
+  is how it saves. A feed row and a finished run's notification open the
   home chat scrolled to that run's line. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
   for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply. A
   failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
