@@ -33,7 +33,9 @@
   answers, and before each step's input. After a hand-back, `browser_act`, `browser_upload` (the pending chooser
   may be one the owner opened) and `desktop_act` on a view of that surface taken before it (even one taken
   while the owner held control) are refused with `error [view_before_release]` until the run looks again; a
-  `browser_screenshot` counts as a look. The state is per run, in
+  `browser_screenshot` counts as a look. A take-over naming a run that is not live is refused: the answer
+  names the agent and nothing is stored, so a finished or made-up run id leaves no entry behind. The
+  state is per run, in
   memory, and dropped when the run ends; it does not stop another run from using the desktop.
   Behind the `live_remote_input` feature on `GET /v1/version`, a take-over may carry `"finish_step":true`
   ("finish this step yourself"): the owner finishes the current step in the live view, and handing back lets
