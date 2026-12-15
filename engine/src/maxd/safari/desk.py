@@ -213,6 +213,13 @@ class SafariDesk:
         taken as the run's only while the window's other tabs stand as
         they did, so an index that shifted onto a tab of the owner's is
         refused (task 634 review); a step never takes a tab on.
+
+        A takeover holds only for the address it was checked on: a tab
+        that moved meanwhile is checked again from the start, and the
+        call that takes it on checks the other tabs once more. A tab
+        that lost its marker and is taken on again is never loaded over
+        by ``open``, which opens a new one instead, since a twin of the
+        owner's on the same address looks the same (recheck-634-r2).
         """
         pin = await self.front(run_id)
         expected = pin.url
@@ -227,23 +234,15 @@ class SafariDesk:
             )
             if answer.gone:
                 self._runs.pop(run_id, None)
-                raise SafariError(
-                    "The Safari tab this run worked in is closed: safari_read reads "
-                    "the front tab again.",
-                    "tab_closed",
-                )
-            if answer.moved and strict:
-                raise SafariError(
-                    "The Safari tab shows another page than the one you last read: "
-                    "safari_read it again before acting.",
-                    "page_moved",
-                )
+            _refuse_gone_or_moved(answer, strict)
             if answer.moved:
-                expected = answer.url
+                expected, adopt = answer.url, False
                 continue
             if not answer.out:
                 raise SafariError(JAVASCRIPT_SETTING, "javascript_off")
             layout = _layout(pin.tab, answer.tabs)
+            if adopt and layout != pin.layout:
+                raise SafariError(TAB_LOST, "tab_lost")
             if _foreign(answer.out):
                 if strict:
                     raise SafariError(
@@ -255,7 +254,7 @@ class SafariDesk:
                     raise SafariError(TAB_LOST, "tab_lost")
                 adopt = True
                 continue
-            kept = pin.model_copy(update={"url": answer.url, "layout": layout})
+            kept = _reached(pin, answer.url, layout, adopt)
             self._keep(run_id, _Run(pin=kept, read=self.last_read(run_id)))
             return answer.out, answer.url
         raise SafariError("The Safari tab kept going to other pages: read it again.", "page_moved")
@@ -327,6 +326,28 @@ class SafariDesk:
             if place.ready == "complete":
                 return
             await asyncio.sleep(POLL_S)
+
+
+def _reached(pin: TabPin, url: str, layout: str, adopt: bool) -> TabPin:
+    """The pin once the page script ran in its tab; a marked tab taken on again
+    is no longer loaded over (recheck-634-r2)."""
+    opened = pin.opened and not (adopt and pin.marked)
+    return pin.model_copy(update={"url": url, "layout": layout, "opened": opened, "marked": True})
+
+
+def _refuse_gone_or_moved(answer: _Answer, strict: bool) -> None:
+    """Refuse a closed tab, and in a step one that shows another page."""
+    if answer.gone:
+        raise SafariError(
+            "The Safari tab this run worked in is closed: safari_read reads the front tab again.",
+            "tab_closed",
+        )
+    if answer.moved and strict:
+        raise SafariError(
+            "The Safari tab shows another page than the one you last read: "
+            "safari_read it again before acting.",
+            "page_moved",
+        )
 
 
 def _no_page() -> NoReturn:

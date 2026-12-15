@@ -13,9 +13,11 @@ entry leaves no orphan item; creating then puts the Keychain item
 first and the row second, and when the row insert still fails (a
 duplicate login) the item just put is deleted again. Deleting
 removes the item first, then the row, so a crash between the two
-leaves an orphan item the list-based sweep can find, never a row
-without its item. A row whose item is missing fails closed with
-``VaultEntryMissingError``: the row stays, and it is never refilled.
+leaves an orphan item, never a row without its item. No sweep removes
+such an orphan yet: the helper's ``list`` would find it, but nothing
+calls it, so an orphan stays in the Keychain, unread and unused. A
+row whose item is missing fails closed with ``VaultEntryMissingError``:
+the row stays, and it is never refilled.
 
 The store follows the other stores (``GoalStore``, ``PolicyStore``):
 a frozen dataclass holding ``database_path``, with each method
@@ -128,7 +130,9 @@ class VaultStore:
 
         A rejected entry never reaches the helper, so it leaves no
         orphan item. :meth:`commit` adds the row; :meth:`discard`
-        takes the item back when the entry is not kept (task 634).
+        takes the item back when the entry is not kept (task 634). A
+        caller cancelled while the item is put takes it back too, since
+        the item may be in the Keychain by then (recheck-634-r2).
         """
         entry = build_entry(
             kind=kind,
@@ -140,8 +144,18 @@ class VaultStore:
             source=source,
             now=now,
         )
-        await self.helper.put(entry.keychain_account, blob)
+        try:
+            await self.helper.put(entry.keychain_account, blob)
+        except asyncio.CancelledError:
+            await asyncio.shield(self._forget_item(entry.keychain_account))
+            raise
         return entry
+
+    async def _forget_item(self, account: str) -> None:
+        try:
+            await self.helper.delete(account)
+        except VaultError as error:
+            _LOG.warning("vault_staged_item_left", extra={"error": type(error).__name__})
 
     async def commit(self, entry: VaultEntry, replacing: VaultEntry | None = None) -> None:
         """Add a staged entry's row, taking ``replacing``'s row out in one transaction.
@@ -150,7 +164,8 @@ class VaultStore:
         unique login index never sees both (task 634). When the row
         still fails (a duplicate login), the staged item is deleted
         again before the typed error surfaces. The replaced item goes
-        last; a failure there leaves an orphan the sweep finds.
+        last; a failure there leaves an orphan item in the Keychain, which
+        no sweep removes yet.
         """
         try:
             await asyncio.to_thread(self._swap, entry, replacing)

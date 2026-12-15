@@ -111,6 +111,12 @@ class TabPin(_PageModel):
     #: Whether Max opened the tab for this run and may load another page
     #: in it; the owner's own tab, where a read started, is never loaded over.
     opened: bool = False
+    #: Whether the tab has carried ``token`` since it was opened. A tab
+    #: Max just opened is marked by its first takeover and stays
+    #: ``opened``; a marked tab that is taken over again loses
+    #: ``opened``, since a twin of the owner's on the same address could
+    #: stand in its place (recheck-634-r2).
+    marked: bool = False
 
 
 def clipped(text: str, limit: int) -> str:

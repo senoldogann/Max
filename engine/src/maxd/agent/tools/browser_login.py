@@ -188,21 +188,57 @@ class BrowserLoginTools:
         entry = await self._stage(host, username, secret)
         if isinstance(entry, ToolResult):
             return entry
-        filled: list[tuple[str, ElementRef]] = []
-        for field, issued in fields:
-            refusal = await self._fill(run, field, issued, host, secret, url, live)
-            if refusal is not None:
-                await self._undo(run, entry, filled, host, url)
-                return ToolResult(LOGIN_REFUSALS[refusal], True)
-            filled.append((field, issued))
-        # The old login (``replace``) goes only now, with the new row in
-        # the same transaction: a fill that failed above kept it.
-        if refusal := await self._commit(entry, existing):
-            await self._undo(run, entry, filled, host, url)
+        refusal = await self._fill_and_keep(run, entry, fields, existing, secret, url, live)
+        if refusal is not None:
             return ToolResult(LOGIN_REFUSALS[refusal], True)
         await self._record(run, entry, host, len(secret))
         body = {"created": True, "host": host, "username": username, "fields_filled": len(fields)}
         return ToolResult(json.dumps(body, ensure_ascii=False), False)
+
+    async def _fill_and_keep(
+        self,
+        run: RunContext,
+        entry: VaultEntry,
+        fields: list[tuple[str, ElementRef]],
+        existing: VaultEntry | None,
+        secret: str,
+        url: str,
+        live: Callable[[], bool],
+    ) -> str | None:
+        """Fill every field, then keep the login; a refusal code, or ``None``.
+
+        A refusal, or a run Stop that cancels the call midway, empties
+        the fields and takes the staged password back before it ends,
+        so neither the page nor the Keychain is left holding a password
+        no vault row keeps (recheck-634-r2). The commit itself is
+        carried to its end, since its row is written in a thread a Stop
+        cannot halt.
+        """
+        host = cast(str, urlsplit(url).hostname)
+        filled: list[tuple[str, ElementRef]] = []
+        touched: list[tuple[str, ElementRef]] = []
+        try:
+            for field, issued in fields:
+                touched.append((field, issued))
+                if refusal := await self._fill(run, field, issued, host, secret, url, live):
+                    await self._undo(run, entry, filled, host, url)
+                    return refusal
+                filled.append((field, issued))
+        except asyncio.CancelledError:
+            await asyncio.shield(self._undo(run, entry, touched, host, url))
+            raise
+        # The old login (``replace``) goes only now, with the new row in
+        # the same transaction: a fill that failed above kept it.
+        commit = asyncio.ensure_future(self._commit(entry, existing))
+        try:
+            refusal = await asyncio.shield(commit)
+        except asyncio.CancelledError:
+            if await commit is not None:
+                await asyncio.shield(self._undo(run, entry, filled, host, url))
+            raise
+        if refusal is not None:
+            await self._undo(run, entry, filled, host, url)
+        return refusal
 
     async def _existing(self, host: str, username: str) -> VaultEntry | None:
         """The login this site and username already have, if one does."""

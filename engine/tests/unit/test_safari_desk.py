@@ -276,3 +276,71 @@ async def test_the_run_tab_that_went_to_another_site_is_kept() -> None:
     safari.tabs[1] = Tab("https://login.other.example/")
     page = await desk.read("run-1", 250, 6000, _allowed)
     assert page.url == "https://login.other.example/"
+
+
+@dataclass
+class RacingSafari(FakeSafari):
+    """Runs ``hook`` once, right after the first answer that says the tab is foreign."""
+
+    hook: Callable[[FakeSafari], object] | None = None
+
+    def js(self, argv: tuple[str, ...]) -> str:
+        said = super().js(argv)
+        out = json.loads(said).get("out")
+        if self.hook is not None and out and json.loads(out).get("foreign"):
+            hook, self.hook = self.hook, None
+            hook(self)
+        return said
+
+
+@_async
+async def test_a_takeover_that_meets_a_move_never_lands_on_the_owner_tab() -> None:
+    """Found in recheck-634-r2 (probe test_adopt_survives_a_move_onto_the_owner_tab):
+    the takeover was decided on one answer, and when the owner closed a tab to the
+    left before the next call, the desk followed the address now at the index and
+    took the owner's mail tab over without checking the other tabs again."""
+    safari = RacingSafari()
+    safari.tabs.append(Tab("https://mail.example/inbox"))
+    desk = SafariDesk(safari)
+    await desk.read("run-1", 250, 6000, _allowed)
+    safari.tabs[1] = Tab("https://login.other.example/")  # cross-site: the marker is gone
+    safari.hook = lambda s: s.tabs.pop(0)  # the owner closes tab 1 meanwhile
+    with pytest.raises(SafariError) as lost:
+        await desk.read("run-1", 250, 6000, _allowed)
+    assert lost.value.code == "tab_lost"
+    assert [tab.mark for tab in safari.tabs] == [None, None]
+
+
+@_async
+async def test_the_takeover_call_checks_the_other_tabs_again() -> None:
+    """Found in recheck-634-r2 (finding 1): the window's other tabs were compared
+    only on the foreign answer, never on the call that takes the tab over, so a
+    change between the two went unseen."""
+    safari = RacingSafari()
+    desk = SafariDesk(safari)
+    await desk.read("run-1", 250, 6000, _allowed)
+    safari.tabs[1] = Tab("https://login.other.example/")
+    safari.hook = lambda s: s.tabs.append(Tab("https://owner.example/new"))
+    with pytest.raises(SafariError) as lost:
+        await desk.read("run-1", 250, 6000, _allowed)
+    assert lost.value.code == "tab_lost"
+
+
+@_async
+async def test_a_tab_taken_over_is_never_loaded_over() -> None:
+    """Found in recheck-634-r2 (probe
+    test_twin_tabs_swapped_adopts_the_owner_tab_and_open_loads_over_it): the owner
+    swapped the run's tab with their own tab on the same address; the layout was
+    unchanged, so the owner's tab was taken over, and safari_open then loaded over
+    it. A tab taken over is never loaded over: open makes a new tab."""
+    safari = FakeSafari()
+    safari.tabs.append(Tab("https://b.example/"))  # the owner's own b.example tab
+    desk = SafariDesk(safari)
+    pin = await desk.open("run-1", "https://b.example/", _allowed)
+    assert pin.tab == 4
+    safari.tabs[2], safari.tabs[3] = safari.tabs[3], safari.tabs[2]  # the owner swaps them
+    owner = safari.tabs[3]
+    await desk.read("run-1", 250, 6000, _allowed)
+    again = await desk.open("run-1", "https://c.example/", _allowed)
+    assert owner.url == "https://b.example/"
+    assert again.tab == len(safari.tabs) == 5 and safari.tabs[-1].url == "https://c.example/"
