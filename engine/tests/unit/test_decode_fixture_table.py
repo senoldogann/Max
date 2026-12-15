@@ -212,7 +212,10 @@ def test_every_response_enum_value_has_a_fixture_slot() -> None:
 
 
 def test_error_fixtures_cover_the_pairs_the_app_words() -> None:
-    source = (REPO / "apps/MaxKit/Sources/MaxKit/API/RunErrors.swift").read_text()
+    # The codes are in MaxKitCore, the copy that words each pair in MaxKit (task 651).
+    source = (REPO / "apps/MaxKit/Sources/MaxKitCore/API/RunErrors.swift").read_text() + (
+        REPO / "apps/MaxKit/Sources/MaxKit/API/RunErrorText.swift"
+    ).read_text()
     codes = set(re.findall(r'static let \w+ = Self\(rawValue: "([^"]+)"\)', source))
     codes.discard("cached_caption")
     assert codes == set(RUN_ERROR_CODES), (
