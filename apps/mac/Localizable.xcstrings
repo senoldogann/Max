@@ -617,6 +617,22 @@
         }
       }
     },
+    "Create a schedule" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create a schedule"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamanlama oluştur"
+          }
+        }
+      }
+    },
     "Creating a pairing code" : {
       "localizations" : {
         "en" : {
@@ -2249,38 +2265,6 @@
         }
       }
     },
-    "Create a schedule" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create a schedule"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zamanlama oluştur"
-          }
-        }
-      }
-    },
-    "Page actions" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Page actions"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sayfa eylemleri"
-          }
-        }
-      }
-    },
     "OpenCode Go" : {
       "localizations" : {
         "en" : {
@@ -2361,6 +2345,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ için seçenekler"
+          }
+        }
+      }
+    },
+    "Page actions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Page actions"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sayfa eylemleri"
           }
         }
       }
