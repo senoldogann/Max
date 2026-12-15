@@ -17,6 +17,7 @@ from maxd.notify.payloads import (
     payload_size,
     secret_payload,
     soul_changed_payload,
+    with_badge,
 )
 from maxd.notify.sender import ApnsConfig, ApnsSender, Delivery, PushOptions, PushSender
 from maxd.notify.token import (
@@ -55,4 +56,5 @@ __all__ = [
     "read_key",
     "secret_payload",
     "soul_changed_payload",
+    "with_badge",
 ]
