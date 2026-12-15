@@ -479,3 +479,17 @@ def test_reply_to_addition_remains_breaking_without_advertised_capability() -> N
         assert any(
             method + " /v1/conversations" in issue and "reply_to" in issue for issue in failures
         )
+
+
+def test_always_allow_site_addition_remains_breaking_without_advertised_capability() -> None:
+    """Task 246: the decision body refuses unknown fields, so an app may send
+    ``always_allow_site`` only when the version answer advertises it."""
+    planted, baseline_api, _ = _planted()
+    parsed: JsonValue = json.loads((_b.REPO / "engine" / "openapi.json").read_text())
+    head = _obj(parsed)
+    _ = _properties(_component(head, "VersionOut")).pop("always_allow_site")
+    failures = _gate_failures(planted, baseline_api, head, frozenset())
+    assert any(
+        "/v1/approvals/{approval_id}/decision" in issue and "always_allow_site" in issue
+        for issue in failures
+    )

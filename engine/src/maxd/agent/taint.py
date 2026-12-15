@@ -127,6 +127,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # A page from Max's own workspace, like present_items: the result
     # names the page and its beside-files, nothing from outside.
     "present_page": "trusted",
+    # Task 619: returns only names and descriptions of Max's own registered
+    # tools, matched against the owner's need; no outside text reaches it.
+    "find_help": "trusted",
     # The owner's own saved-login metadata, and a fill whose result is a
     # fixed outcome code: no page text and no secret value reaches the
     # model through either.
@@ -138,6 +141,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # The owner's own card outcome (saved, cancelled, expired); the value
     # never reaches the model, and the card itself is the owner's consent.
     "request_secret": "trusted",
+    # The owner finishing a login, CAPTCHA or payment step (task 249); the
+    # result is a fixed sentence, and no page text reaches the model.
+    "request_owner_help": "trusted",
     # A fixed confirmation naming the recipient the run itself gave
     # (task 611); no message text comes back. Sending still asks in
     # every mode (asks_until_taint), because the chat may already

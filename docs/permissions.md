@@ -1,8 +1,8 @@
 # Permissions: engine policy
 
 **Status: engine policy and device proof built.** The engine stores the policy
-(a revision and the eight category choices), serves the read/tighten API below, and
-enforces the stored policy in the approval gate: explicit Ask and Block apply in every
+(a revision, the eight category choices and the per-site Web rules), serves the
+read/tighten API below, and enforces the stored policy in the approval gate: explicit Ask and Block apply in every
 mode, Block beats Ask beats Allow across the applicable categories, an unreadable policy
 fails closed for categorized tools, a mid-run change to Block expires pending cards in
 that category, Memory Block/Ask reaches the background memory passes, and `desktop_act`
@@ -15,8 +15,8 @@ nothing, while tightening needs no proof.
 ## What the owner controls
 
 Existing chats and schedules keep their stored approval mode. New chats still default to
-Full Auto and new schedules to Ask Risky. V1 does not add goal modes, exact-origin site
-rules, form-submit rules, “Always allow this site,” or a policy audit log.
+Full Auto and new schedules to Ask Risky. V1 does not add goal modes, form-submit rules,
+or a policy audit log. “Always allow this site” is the one site rule (below).
 
 Mac and iPhone show the same eight enforced rows. These IDs are the wire catalog, not
 labels. Areas without a policy ID (files, messages, connectors) are not shown until they
@@ -138,6 +138,28 @@ without dispatch. Show the result as a localized event or Activity row:
 “Blocked by permissions: Mac control” /
 “İzinler tarafından engellendi: Mac kontrolü.” Keep raw tool errors out of that
 user-facing path. Work already dispatched cannot be undone.
+
+“Always allow this site” (task 246) is offered only for Web, never payments or SOUL:
+the card's categories must be `web_browsing` alone, so a payment, send, delete,
+system-settings or SOUL.md step on an allowed site still asks or blocks under its own
+category, and a Web Block still refuses. Choosing it with Allow stores a per-site rule
+in the permission policy (exact scheme and punycoded host; no wildcard, subdomain or
+suffix match, no non-default port, IP literal, `localhost` or local-network name —
+including `.lan`, `.home`, `.corp` and `.onion`, and a public name the page was
+served from a local address for; only allowlisted Web tools are ever offered one,
+never fills, uploads or extension loads). Hosts are UTS #46 non-transitional
+IDNA, so `faß.de` and `fass.de` are different sites. It answers later Web Asks for
+that scheme and host only. Storing or removing a rule bumps the policy revision in the
+same transaction; removing is tightening, no proof needed. Creating a rule is a
+loosening, exactly like loosening a category: it always needs a device proof, the
+signed content binds the exact rule (`pending` to
+`allowed+site_rule:{scheme}://{host}`), a plain-Allow signature never creates one,
+and a keyless device cannot create one at all — there is no bearer path, the local
+device included. Until the apps ship the card option together with the Permissions
+list/remove surface, creation is feature-gated off in the engine
+(`always_allow_site` on `GET /v1/version` names the offer; the card's optional
+`always_allow_site` field carries the exact `scheme://host`), so no rule the owner
+cannot see or remove can be created. An erase deletes the rules with the approvals.
 
 Keep existing desktop batching when the effective result is Allow. When Mac control is
 Ask, separate the steps at protected points so a changed target cannot inherit an old

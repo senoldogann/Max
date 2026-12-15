@@ -22,6 +22,7 @@ from maxd.notify.payloads import (
     failed_payload,
     finished_payload,
     has_command_row,
+    help_payload,
     secret_payload,
     soul_changed_payload,
 )
@@ -118,6 +119,17 @@ class PushNotifier:
         self._start(
             lambda: secret_payload(request.id, request.site, request.conversation_id),
             PushOptions(expires, request.id),
+        )
+
+    async def help_needed(
+        self, request_id: str, kind: str, run_id: str, conversation_id: str
+    ) -> None:
+        """Tell every device the run waits for the owner's hands, until
+        the wait's push window passes; the kind only, never page text."""
+        expires = int(time.time() + self._approval_seconds)
+        self._start(
+            lambda: help_payload(request_id, kind, run_id, conversation_id),
+            PushOptions(expires, request_id),
         )
 
     async def desktop_blocked(self, record: Run, message: str, owner_visible: bool) -> None:

@@ -80,6 +80,7 @@ NO_PROGRESS_BODY_KEY = "Stopped: Max kept repeating the same step without gettin
 #: The custom key every payload carries, so a client decodes without guessing.
 KIND_APPROVAL = "approval"
 KIND_SECRET_REQUEST = "secret_request"
+KIND_OWNER_HELP = "owner_help"
 KIND_RUN_FINISHED = "run_finished"
 KIND_RUN_BLOCKED = "run_blocked"
 KIND_SOUL_CHANGED = "soul_changed"
@@ -217,6 +218,29 @@ def secret_payload(request_id: str, site: str, conversation_id: str | None = Non
     if conversation_id is not None:
         payload["conversation_id"] = conversation_id
     return payload
+
+
+#: The help push's body key, already in both apps' catalogs; the
+#: per-kind wording is the client slice's copy (task 249).
+HELP_BODY_KEY = "Waiting for you"
+
+
+def help_payload(request_id: str, kind: str, run_id: str, conversation_id: str) -> JsonObject:
+    """A time-sensitive push that the run waits in the live view.
+
+    Reuses the ``APPROVAL_OPEN`` category (no lock-screen action; a tap
+    opens Max, and the client opens the live view for this kind). The
+    typed kind and ids ride along; no page text ever does.
+    """
+    alert: JsonObject = {"title-loc-key": APPROVAL_TITLE_KEY, "body-loc-key": HELP_BODY_KEY}
+    return {
+        "aps": _aps(alert, APPROVAL_OPEN_CATEGORY, conversation_id, level="time-sensitive"),
+        "kind": KIND_OWNER_HELP,
+        "request_id": request_id,
+        "help_kind": kind,
+        "run_id": run_id,
+        "conversation_id": conversation_id,
+    }
 
 
 def finished_payload(

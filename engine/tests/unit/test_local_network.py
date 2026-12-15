@@ -115,3 +115,32 @@ def test_a_web_page_whose_server_is_unknown_counts_as_local() -> None:
     # Not a web page: nothing was served, nothing local to protect.
     assert not served_locally("about:blank", None)
     assert not served_locally("data:text/html,hi", None)
+
+
+NEW_PRIVATE_SUFFIX_URLS = (
+    "http://nas.home/",
+    "https://wiki.corp/",
+    "http://files.intranet/",
+    "http://abc2def.onion/",
+    "http://deep.sub.nas.home:8080/",
+)
+
+
+@pytest.mark.parametrize("url", NEW_PRIVATE_SUFFIX_URLS)
+def test_home_corp_intranet_and_onion_names_are_local(url: str) -> None:
+    """Security review of PR #647: a dropped suffix would rule these as public Web."""
+    assert is_local_url(url)
+
+
+@pytest.mark.parametrize("url", NEW_PRIVATE_SUFFIX_URLS)
+def test_visiting_a_home_corp_intranet_or_onion_name_is_system_settings(url: str) -> None:
+    verdict = classify(GateTarget("browser_navigate", "navigate", url=url))
+    assert verdict.risky
+    assert verdict.category is RiskCategory.SYSTEM_SETTINGS
+
+
+@pytest.mark.parametrize(
+    "url", ["https://home.example.com/", "https://corp.com/", "https://onion.net/"]
+)
+def test_names_that_only_contain_those_words_stay_public(url: str) -> None:
+    assert not is_local_url(url)
