@@ -73,6 +73,28 @@ policy choice or approval overrides this restriction. Max merely being in front 
 a reason to refuse: the target app is brought forward for the input and Max is put
 back in front after the batch.
 
+### Source of memory evidence
+
+An actual owner message can support a verbatim memory quote. Scheduled turns, signed-hook payloads
+and generated idea prompts are not owner-authored even when their stored role is `user`. A follow-up
+the owner types remains eligible. Hook chats are marked untrusted at creation; the upgrade also
+marks older chats whose stored schedule turn carries the hook marker. Older rows lack a separate
+hook type, so the upgrade uses the stored run link (or matching timestamp) as well as that marker.
+A schedule prompt reproducing the exact marker can be marked conservatively.
+
+**Proposed follow-ups (not enabled here).** Attaching a file authorizes Max to read it, not to treat
+the file or its name as an instruction from the owner. Mark a chat when a filename or content becomes
+model input, including a retained attachment from an old chat. Uploading or removing an unsent chip
+alone does not mark the chat.
+
+When accepted assistant changes to MEMORY.md are committed in an untrusted chat, preserve one
+document-wide provenance marker before replacing the file. A later tool-capable run should read the
+exact memory snapshot and its marker together; if it uses that memory, mark the receiving chat
+before the model or any tool acts. Editing or tidying should not silently clear the marker. Unknown
+provenance on a legacy document is not a trusted copy. This simple rule puts more actions behind
+approval even when only one note reflects outside content; per-entry provenance and a reviewed
+reset can be separate work.
+
 ## Editing permissions
 
 Use device-authenticated `GET /v1/policy` (no-store, strong ETag) and
