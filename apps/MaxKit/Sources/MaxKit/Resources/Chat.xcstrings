@@ -509,22 +509,6 @@
         }
       }
     },
-    "Close full screen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Close full screen"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tam ekranı kapat"
-          }
-        }
-      }
-    },
     "Code" : {
       "localizations" : {
         "en" : {

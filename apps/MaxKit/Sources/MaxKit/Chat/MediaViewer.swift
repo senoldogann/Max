@@ -174,10 +174,10 @@ struct MediaViewer: View {
                 .contentShape(Circle())
         }
         .buttonStyle(MaxPressedOpacityStyle())
-        .accessibilityLabel(Text(localized("Close full screen", table: "Chat")))
+        .accessibilityLabel(Text(localized("Close full screen", table: "Shared")))
         .accessibilityIdentifier("chat-media-close")
         #if os(macOS)
-            .help(Text(localized("Close full screen", table: "Chat")))
+            .help(Text(localized("Close full screen", table: "Shared")))
         #endif
     }
 
