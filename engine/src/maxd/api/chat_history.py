@@ -23,6 +23,7 @@ from maxd.store import ConversationStore, Message
 from maxd.store.attachments import AttachmentStore
 from maxd.store.history import read_history_summary, store_history_summary
 from maxd.store.run_resume import resume_origins, resume_root
+from maxd.turn_location import decode_location
 
 log = logging.getLogger(__name__)
 
@@ -112,6 +113,7 @@ def chat_history(
                 or turn.steered_into in (run_id, answered)
                 else stub_attachments(by_message.get(turn.id, ()))
             ),
+            decode_location(turn.location_json),
         )
         for turn in turns
     ]

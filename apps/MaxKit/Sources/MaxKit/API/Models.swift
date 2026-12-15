@@ -201,6 +201,30 @@ public struct SkillProposalReferenceOut: Codable, Equatable, Sendable {
     }
 }
 
+/// The phone's approximate location on one owner turn (task 460),
+/// rounded to two decimals before it is sent or stored.
+public struct TurnLocation: Codable, Equatable, Hashable, Sendable {
+    public var latitude: Double
+    public var longitude: Double
+    public var accuracyM: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case latitude, longitude
+        case accuracyM = "accuracy_m"
+    }
+
+    public init(latitude: Double, longitude: Double, accuracyM: Double? = nil) {
+        self.latitude = (latitude * 100).rounded() / 100
+        self.longitude = (longitude * 100).rounded() / 100
+        self.accuracyM = accuracyM.map { $0.rounded() }
+    }
+
+    /// The chip's words: the rounded coordinates, nothing more precise.
+    public var chipText: String {
+        String(format: "%.2f, %.2f", locale: Locale(identifier: "en_US_POSIX"), latitude, longitude)
+    }
+}
+
 public struct MessageOut: Codable, Equatable, Sendable {
     public var id: String
     public var conversationID: String
@@ -227,6 +251,9 @@ public struct MessageOut: Codable, Equatable, Sendable {
     /// An open field: a kind this build does not know decodes as
     /// `.unknown` and the message reads as it does today.
     public var kind: MessageKind?
+    /// The approximate location this turn carried (task 460), absent on
+    /// every message sent without one and from an older engine.
+    public var location: TurnLocation?
 
     public init(
         id: String,
@@ -259,6 +286,7 @@ public struct MessageOut: Codable, Equatable, Sendable {
         case skillProposal = "skill_proposal"
         case attachments
         case kind
+        case location
     }
 }
 
@@ -408,6 +436,11 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     case browserTeach = "browser_teach"
     /// The run sheet's steps: `GET /v1/runs/{id}/steps` (task 539).
     case activityRunSteps = "activity_run_steps"
+    /// The location opt-in and the location a message may carry:
+    /// `GET` and `PUT /v1/turn-location`, and the `location` field on a
+    /// sent message (task 460). An engine before it refuses that field,
+    /// so the phone attaches nothing until this name is listed.
+    case turnLocation = "turn_location"
 }
 
 /// The engine health check.

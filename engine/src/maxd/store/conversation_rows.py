@@ -82,6 +82,9 @@ class Message:
     kind: str | None = None
     #: The running run this owner message steered (task 340), when it did.
     steered_into: str | None = None
+    #: The phone's approximate location on this turn as JSON (task 460),
+    #: rounded before storage; null on a message sent without one.
+    location_json: str | None = None
 
 
 type ConversationRow = tuple[
@@ -108,11 +111,14 @@ type MessageRow = tuple[
     str | None,
     str | None,
     str | None,
+    str | None,
 ]
 
 
 def row_to_message(row: MessageRow) -> Message:
-    return Message(*row[:6], row[6], bool(row[7]), row[9], row[10], row[11], row[12], row[13])
+    return Message(
+        *row[:6], row[6], bool(row[7]), row[9], row[10], row[11], row[12], row[13], row[14]
+    )
 
 
 # Per-conversation correlated lookups over the

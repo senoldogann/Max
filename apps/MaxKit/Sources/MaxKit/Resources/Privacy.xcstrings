@@ -17,6 +17,22 @@
         }
       }
     },
+    "Attach my location to messages" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attach my location to messages"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konumumu mesajlara ekle"
+          }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "en" : {
@@ -209,6 +225,22 @@
         }
       }
     },
+    "Location" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Location"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konum"
+          }
+        }
+      }
+    },
     "Max erased your data." : {
       "localizations" : {
         "en" : {
@@ -365,6 +397,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max neleri saklıyor"
+          }
+        }
+      }
+    },
+    "When this is on, each message sent from your iPhone carries its approximate location, rounded to about a kilometre. Max treats it as data, not an instruction. Messages sent from the Mac carry none." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When this is on, each message sent from your iPhone carries its approximate location, rounded to about a kilometre. Max treats it as data, not an instruction. Messages sent from the Mac carry none."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu açıkken iPhone’undan gönderilen her mesaj, yaklaşık bir kilometreye yuvarlanmış yaklaşık konumunu taşır. Max bunu bir talimat değil, veri olarak görür. Mac’ten gönderilen mesajlar konum taşımaz."
           }
         }
       }

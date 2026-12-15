@@ -64,6 +64,7 @@ targets:
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Max listens only after you tap the mic button."
         INFOPLIST_KEY_NSCameraUsageDescription: "Max scans the pairing code on your Mac."
         INFOPLIST_KEY_NSFaceIDUsageDescription: "Max uses Face ID to confirm loosening a permission or erasing your data."
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Max attaches your approximate location to messages you send, only when you turn it on in Settings → Privacy."
     dependencies:
       - package: MaxKit
         product: MaxKit

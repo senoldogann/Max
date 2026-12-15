@@ -21,6 +21,7 @@ from maxd.run_error_detail import error_detail
 from maxd.store import ConversationStore, RunStore
 from maxd.store.conversations import Conversation, Message
 from maxd.store.run_resume import resumable_context_ids, resume_origins, resume_root
+from maxd.turn_location import decode_location
 
 USER_ROLE = "user"
 ASSISTANT_ROLE = "assistant"
@@ -201,6 +202,7 @@ def message_responses(
                 for record in attachments.get(message.id, ())
             ],
             kind="scheduled_event" if message.kind == "scheduled_event" else None,
+            location=decode_location(message.location_json),
         )
         for position, message in enumerate(messages, start=1)
         for items in [decode_items(message.items_json, message.items_schema)]

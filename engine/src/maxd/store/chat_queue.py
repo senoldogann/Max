@@ -22,6 +22,7 @@ from maxd.store.run_reply import ReplyItems, insert_reply, insert_terminal_event
 from maxd.store.run_wake import notify_run_changed
 from maxd.store.runs import Run, RunRow, run_from_row
 from maxd.store.skills import SkillError, active_revision, invocation_pin, pin_invocation
+from maxd.turn_location import TurnLocation
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +116,11 @@ def _claimed_attachment_ids(db: sqlite3.Connection, message_id: str) -> set[str]
     }
 
 
+def _location_json(location: TurnLocation | None) -> str | None:
+    """The stored location: rounded first, so a precise fix never lands."""
+    return location.rounded().model_dump_json() if location is not None else None
+
+
 def admit_chat_message(
     path: Path,
     conversation_id: str,
@@ -124,20 +130,24 @@ def admit_chat_message(
     attachment_ids: tuple[str, ...] = (),
     *,
     skill: SkillInvocation | None = None,
+    location: TurnLocation | None = None,
 ) -> ChatAdmission | None:
     run_id = uuid4().hex
     with closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         if message_id is not None:
             row = cast(
-                "tuple[str, str, str, str | None] | None",
+                "tuple[str, str, str, str | None, str | None] | None",
                 db.execute(
-                    "SELECT conversation_id, text, role, run_id FROM messages WHERE id = ?",
+                    "SELECT conversation_id, text, role, run_id, location_json"
+                    " FROM messages WHERE id = ?",
                     (message_id,),
                 ).fetchone(),
             )
             if row is not None:
-                existing = _same_queue_request(db, row, conversation_id, text, skill)
+                if row[4] != _location_json(location):
+                    raise MessageIDConflict
+                existing = _same_queue_request(db, row[:4], conversation_id, text, skill)
                 if _claimed_attachment_ids(db, message_id) != set(attachment_ids):
                     raise MessageIDConflict
                 return ChatAdmission(existing, False)
@@ -161,8 +171,18 @@ def admit_chat_message(
         folded, turkish = search_keys(text)
         db.execute(
             "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
-            " search_text, search_text_tr) VALUES (?, ?, 'user', ?, ?, ?, ?, ?)",
-            (stored_message_id, conversation_id, text, stamp, run_id, folded, turkish),
+            " search_text, search_text_tr, location_json)"
+            " VALUES (?, ?, 'user', ?, ?, ?, ?, ?, ?)",
+            (
+                stored_message_id,
+                conversation_id,
+                text,
+                stamp,
+                run_id,
+                folded,
+                turkish,
+                _location_json(location),
+            ),
         )
         claim_rows(db, stored_message_id, attachment_ids)
     return ChatAdmission(run_id, True)

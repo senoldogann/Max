@@ -48,6 +48,7 @@ from maxd.store.chat_queue import claim_next_chat_message as claim_next_chat_mes
 from maxd.store.chat_queue import finish_chat_message as finish_chat_message
 from maxd.store.chat_queue import waiting_chats as waiting_chats
 from maxd.store.run_queue import MessageRun, enqueue
+from maxd.turn_location import TurnLocation
 
 logger = logging.getLogger(__name__)
 
@@ -331,10 +332,11 @@ class RunLauncher:
         *,
         skill: SkillInvocation | None = None,
         literal: bool = False,
+        location: TurnLocation | None = None,
     ) -> str | None:
         self.refuse_when_closing()
         return self._chats.interactive(
-            conversation_id, text, message_id, attachment_ids, skill, literal
+            conversation_id, text, message_id, attachment_ids, skill, literal, location
         )
 
     def revise(self, conversation_id: str, message_id: str, text: str | None) -> str | None:

@@ -610,4 +610,17 @@ MIGRATIONS: tuple[str, ...] = (
         REFERENCES conversations(id) ON DELETE SET NULL;
     CREATE INDEX schedules_created_by ON schedules(created_by);
     """,
+    # Task 460: the phone's approximate location on an owner turn, and the
+    # opt-in that lets it attach one. The location is JSON on the message
+    # it rode in on, rounded before storage; null on every message sent
+    # without one. The setting is one singleton row like scheduler_state:
+    # no row reads as off, and the first PUT creates it. Additive only.
+    """
+    ALTER TABLE messages ADD COLUMN location_json TEXT;
+    CREATE TABLE turn_location_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+        updated_at TEXT NOT NULL
+    );
+    """,
 )

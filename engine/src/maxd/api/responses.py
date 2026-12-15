@@ -26,6 +26,7 @@ from maxd.schedules.models import ApprovalMode
 from maxd.secret_requests.types import SecretKind, SecretResolution
 from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
 from maxd.tool_steps import ToolStepKind, ToolStepOutcome, ToolStepReason
+from maxd.turn_location import TurnLocation
 
 
 class ConversationOut(BaseModel):
@@ -131,6 +132,10 @@ class MessageOut(ResponseModel):
     skill_proposal: SkillProposalCard | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    #: The phone's approximate location this turn carried (task 460),
+    #: omitted on every message sent without one, so an old app reads
+    #: the same bytes. Behind the `turn_location` version feature.
+    location: TurnLocation | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CreatedRun(BaseModel):

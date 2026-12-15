@@ -1,6 +1,22 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "NSLocationWhenInUseUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Max attaches your approximate location to messages you send, only when you turn it on in Settings \u2192 Privacy."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Max, yalnızca Ayarlar → Gizlilik bölümünde açtığında, gönderdiğin mesajlara yaklaşık konumunu ekler."
+          }
+        }
+      }
+    },
     "NSMicrophoneUsageDescription": {
       "localizations": {
         "en": {

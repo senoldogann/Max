@@ -32,6 +32,10 @@ struct PendingChatSend: Codable, Equatable, Sendable {
 
     var slash: PendingSlashSend?
     var skillIssue: SkillDraftIssue?
+    /// The approximate location captured when the owner sent this
+    /// (task 460), so a queued send attaches where it was written, not
+    /// where the queue drains. A journal written before it decodes nil.
+    var location: TurnLocation?
 
     func repeats(conversationID: String, text: String, slash: PendingSlashSend?) -> Bool {
         guard self.conversationID == conversationID, self.slash == slash else { return false }

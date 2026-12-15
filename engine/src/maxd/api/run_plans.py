@@ -26,6 +26,7 @@ from maxd.store.chat_queue import current_chat_text
 from maxd.store.history import read_history_summary, store_history_summary
 from maxd.store.run_resume import resume_note_for
 from maxd.store.skills import Skill
+from maxd.turn_location import decode_location
 
 
 def _with_resume_note(plan: RunPlan, note: str) -> RunPlan:
@@ -95,7 +96,13 @@ class RunPlans:
         """
         path = self._settings.database_path
         turns = [
-            HistoryTurn(message.id, message.role, message.text, message.tool_digest)
+            HistoryTurn(
+                message.id,
+                message.role,
+                message.text,
+                message.tool_digest,
+                location=decode_location(message.location_json),
+            )
             for message in messages
         ]
         summary, through = read_history_summary(path, conversation_id)

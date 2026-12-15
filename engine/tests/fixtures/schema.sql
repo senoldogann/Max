@@ -1,4 +1,4 @@
--- user_version 36
+-- user_version 37
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -296,7 +296,7 @@ CREATE TABLE messages (
         text TEXT NOT NULL,
         created_at TEXT NOT NULL
     , run_id TEXT REFERENCES runs(id), search_text TEXT, search_text_tr TEXT, items_json TEXT, items_schema INTEGER, kind TEXT
-        CHECK (kind IS NULL OR kind = 'scheduled_event'), tool_digest TEXT);
+        CHECK (kind IS NULL OR kind = 'scheduled_event'), tool_digest TEXT, location_json TEXT);
 
 -- table permission_policy on permission_policy
 CREATE TABLE permission_policy (
@@ -494,6 +494,13 @@ CREATE TABLE skill_revisions (
 
 -- table sqlite_sequence on sqlite_sequence
 CREATE TABLE sqlite_sequence(name,seq);
+
+-- table turn_location_state on turn_location_state
+CREATE TABLE turn_location_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+        updated_at TEXT NOT NULL
+    );
 
 -- table vault_entries on vault_entries
 CREATE TABLE vault_entries (

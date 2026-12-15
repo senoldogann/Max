@@ -63,6 +63,7 @@ extension ChatSession {
         let selection = selectionGeneration
         guard editingMessageID == nil, !text.isEmpty, canCompose, !isDiscarded,
               slash == nil || !isReadOnly else { return }
+        let location = await turnLocationForSend(slash: slash)
         let conversationID: String
         do {
             guard let ensured = try await ensureConversationID(), !isDiscarded else { return }
@@ -94,7 +95,8 @@ extension ChatSession {
                 ? (retry?.id ?? UUID()) : UUID(),
             conversationID: conversationID, text: text,
             date: retry?.date ?? orderedJournalDate(now: .now, after: posts.map(\.date).max()),
-            spokenLanguage: spoken ? language : nil, dictated: draftIsDictated, slash: slash
+            spokenLanguage: spoken ? language : nil, dictated: draftIsDictated, slash: slash,
+            location: location
         )
         do {
             try pendingStore?.save(post)
@@ -111,7 +113,9 @@ extension ChatSession {
             retryPost = nil
         }
         restoreDraft("", dictated: false)
-        transcript = queuingOwnerMessage(id: post.id, text: text, at: post.date, in: transcript)
+        transcript = queuingOwnerMessage(
+            id: post.id, text: text, at: post.date, location: post.location, in: transcript
+        )
         posts.append(post)
         flushPendingPosts()
     }
@@ -123,7 +127,10 @@ extension ChatSession {
                 continue
             }
             if !transcript.messages.contains(where: { $0.id == post.id }) {
-                transcript = queuingOwnerMessage(id: post.id, text: post.text, at: post.date, in: transcript)
+                transcript = queuingOwnerMessage(
+                    id: post.id, text: post.text, at: post.date, location: post.location,
+                    in: transcript
+                )
             }
             if post.phase == .review || (post.slash != nil ? engineHasSkills == false
                 : post.phase == .postedWithID && engineHasQueue == false) {
@@ -264,9 +271,20 @@ extension ChatSession {
         case .literal:
             try await client.sendLiteralSkillText(conversationID: post.conversationID, messageID: post.id, text: post.text)
         case .queued:
-            try await client.sendQueuedMessage(
-                conversationID: post.conversationID, text: post.text, messageID: post.id
-            )
+            // A located send takes its own guarded route (task 460).
+            // An engine that no longer lists the feature gets the plain
+            // send: the message is never stranded for its location.
+            if let location = post.location, let engine = engineInfo,
+               engine.supports(.turnLocation) {
+                try await client.sendLocatedMessage(
+                    conversationID: post.conversationID, text: post.text, messageID: post.id,
+                    location: location, engine: engine
+                )
+            } else {
+                try await client.sendQueuedMessage(
+                    conversationID: post.conversationID, text: post.text, messageID: post.id
+                )
+            }
         case .legacy:
             try await client.sendMessage(conversationID: post.conversationID, text: post.text)
         }

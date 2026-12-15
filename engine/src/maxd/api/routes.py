@@ -66,6 +66,12 @@ from maxd.store.message_revise import ChatBusy, MessageNotFound, NotRevisable
 from maxd.store.policy import PolicyStore
 from maxd.store.run_resume import provider_supports_resume
 from maxd.store.skills import SkillStore
+from maxd.turn_location import (
+    TurnLocation,
+    TurnLocationSetting,
+    read_turn_location_setting,
+    write_turn_location_setting,
+)
 
 # One message is at most this many characters; over it the route answers 422.
 MAX_MESSAGE_TEXT_LENGTH = 100_000
@@ -96,6 +102,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "run_resume",
     "activity_run_steps",
     "run_artifacts",
+    "turn_location",
 )
 
 
@@ -110,6 +117,22 @@ class MessageText(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: str = Field(min_length=1, max_length=MAX_MESSAGE_TEXT_LENGTH)
+
+
+class LocatedMessageBody(BaseModel):
+    """Body of PUT .../located-messages/{id} (task 460).
+
+    Its own route, like the literal one: a field added to the message
+    bodies would be a breaking change for a new app on an old engine,
+    which refuses unknown fields. The route is guarded by the
+    `turn_location` feature, so the phone sends here only when the
+    engine lists it.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=MAX_MESSAGE_TEXT_LENGTH)
+    location: TurnLocation
 
 
 class CreateMessageBody(BaseModel):
@@ -144,6 +167,7 @@ class MessageInput:
     text: str
     message_id: UUID4 | None
     attachment_ids: tuple[str, ...]
+    location: TurnLocation | None = None
 
 
 def _admitted_line(
@@ -183,6 +207,16 @@ def _admit_message(
 ) -> CreatedRun:
     message_hex = message.message_id.hex if message.message_id else None
     database_path = launcher.settings.database_path
+    # The engine holds the opt-in, so it also enforces it: a location
+    # that arrives while it is off is dropped, never stored. A retry of
+    # a stored message keeps its location, so the replay still matches.
+    location = message.location
+    if (
+        location is not None
+        and not read_turn_location_setting(database_path).enabled
+        and not message_id_taken(database_path, message_hex)
+    ):
+        location = None
     # A retry of a stored message finds its files already claimed by it: the
     # claim transaction decides replay or conflict, so the pre-check is skipped.
     if not message_id_taken(database_path, message_hex):
@@ -203,6 +237,7 @@ def _admit_message(
             message_hex,
             message.attachment_ids,
             literal=literal,
+            location=location,
         )
     except EngineClosing as error:
         raise not_started(error) from None
@@ -310,6 +345,41 @@ def _register_literal_message_route(
         )
 
 
+def _register_located_message_route(
+    protected: APIRouter, launcher: RunLauncher, attachments: AttachmentStore
+) -> None:
+    @protected.put(
+        "/v1/conversations/{conversation_id}/located-messages/{message_id}", status_code=201
+    )
+    async def put_located_message(
+        conversation_id: str, message_id: UUID4, body: LocatedMessageBody, request: Request
+    ) -> CreatedRun:
+        # Distinct route: an engine without the location field refuses
+        # instead of answering as if no location was attached.
+        return _admit_message(
+            launcher,
+            attachments,
+            MessageInput(conversation_id, body.text, message_id, (), body.location),
+            request_id_of(request.headers.get("x-max-request-id")),
+        )
+
+
+def _register_turn_location_route(protected: APIRouter, settings: Settings) -> None:
+    """The location opt-in (task 460), behind the `turn_location` feature.
+
+    Either app reads and writes it, so the Mac controls what the iPhone
+    attaches; the engine stores it, and no row yet reads as off.
+    """
+
+    @protected.get("/v1/turn-location")
+    def get_turn_location() -> TurnLocationSetting:
+        return read_turn_location_setting(settings.database_path)
+
+    @protected.put("/v1/turn-location")
+    def set_turn_location(body: TurnLocationSetting) -> TurnLocationSetting:
+        return write_turn_location_setting(settings.database_path, body.enabled)
+
+
 def _register_run_stop_routes(
     protected: APIRouter, launcher: RunLauncher, run_store: RunStore
 ) -> None:
@@ -404,6 +474,8 @@ def register_routes(
         erase_gate=parts.launcher.erase_gate,
     )
     _register_message_route(protected, parts.launcher, attachments)
+    _register_turn_location_route(protected, settings)
+    _register_located_message_route(protected, parts.launcher, attachments)
     if skills is not None:
         register_skills(protected, parts.launcher)
         _register_literal_message_route(protected, parts.launcher, attachments)

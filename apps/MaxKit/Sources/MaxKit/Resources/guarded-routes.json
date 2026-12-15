@@ -46,5 +46,17 @@
   {
     "route": "GET /v1/runs/{run_id}/steps",
     "capability": "activity_run_steps"
+  },
+  {
+    "route": "GET /v1/turn-location",
+    "capability": "turn_location"
+  },
+  {
+    "route": "PUT /v1/turn-location",
+    "capability": "turn_location"
+  },
+  {
+    "route": "PUT /v1/conversations/{conversation_id}/located-messages/{message_id}",
+    "capability": "turn_location"
   }
 ]
