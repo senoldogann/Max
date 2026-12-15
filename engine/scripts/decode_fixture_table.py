@@ -220,6 +220,9 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/runs/{run_id}/artifacts/{artifact_id}"): (
         "no MaxKit call site downloads a run artifact yet"
     ),
+    ("GET", "/v1/providers/{provider_id}/models"): (
+        "the apps slice adds the MaxKit client behind the provider_models capability"
+    ),
     ("GET", "/v1/needs-you"): (
         "the Needs you screen lands in a later task; no MaxKit call site lists it"
     ),
@@ -284,6 +287,7 @@ _ERROR_CODES = (
     "timed_out",
     "too_late",
     "no_progress",
+    "owner_hold_expired",
 )
 _PROVIDERS = ("claude-subscription", "claude-api", "opencode-go")
 _RUN_STATES = ("queued", "running", "done", "error")

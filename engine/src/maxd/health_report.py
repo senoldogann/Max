@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import cast
 
 from maxd.claude_updates import ClaudeUpdateStatus, check_claude_updates
+from maxd.health_repair import repair_proposals
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +57,14 @@ def read_health_report(database: Path, as_of: datetime) -> HealthReport:
     return HealthReport(now.isoformat(), Outcomes(*row[:2]), Outcomes(*row[2:4]), *row[4:])
 
 
+def report_values(report: HealthReport) -> dict[str, object]:
+    """Render the same facts and diagnosis-only proposals for both report surfaces."""
+    return {
+        **asdict(report),
+        "repair_proposals": [asdict(item) for item in repair_proposals(report.claude_code)],
+    }
+
+
 def _now() -> datetime:
     return datetime.now(UTC)
 
@@ -71,5 +80,5 @@ def print_health_report(database: Path) -> int:
         )
         return 1
     status = asyncio.run(check_claude_updates())
-    print(json.dumps(asdict(replace(report, claude_code=status)), indent=2))
+    print(json.dumps(report_values(replace(report, claude_code=status)), indent=2))
     return 0

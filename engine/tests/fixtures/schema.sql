@@ -1,4 +1,4 @@
--- user_version 47
+-- user_version 49
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -164,6 +164,9 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- index sqlite_autoindex_problem_reports_1 on problem_reports
 -- (implicit);
 
+-- index sqlite_autoindex_push_preferences_1 on push_preferences
+-- (implicit);
+
 -- index sqlite_autoindex_run_artifacts_1 on run_artifacts
 -- (implicit);
 
@@ -204,6 +207,9 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- (implicit);
 
 -- index sqlite_autoindex_vault_entries_2 on vault_entries
+-- (implicit);
+
+-- index sqlite_autoindex_vault_pending_ops_1 on vault_pending_ops
 -- (implicit);
 
 -- index vault_entries_host_kind on vault_entries
@@ -482,6 +488,14 @@ CREATE TABLE problem_reports (
         CHECK (status = 'open' OR has_screenshot = 0)
     );
 
+-- table push_preferences on push_preferences
+CREATE TABLE push_preferences (
+    kind TEXT PRIMARY KEY NOT NULL
+        CHECK (kind IN ('approval', 'finished', 'blocked', 'question')),
+    enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+    updated_at TEXT NOT NULL
+);
+
 -- table run_artifacts on run_artifacts
 CREATE TABLE run_artifacts (
         id TEXT PRIMARY KEY NOT NULL,
@@ -688,6 +702,13 @@ CREATE TABLE vault_entries (
             OR (length(card_last4) = 4 AND card_last4 NOT GLOB '*[^0-9]*')
         )
     );
+
+-- table vault_pending_ops on vault_pending_ops
+CREATE TABLE vault_pending_ops (
+    account TEXT PRIMARY KEY NOT NULL,
+    op TEXT NOT NULL CHECK (op IN ('put', 'delete')),
+    created_at TEXT NOT NULL
+);
 
 -- trigger skill_release_retired_body on runs
 CREATE TRIGGER skill_release_retired_body
