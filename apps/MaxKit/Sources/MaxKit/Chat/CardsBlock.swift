@@ -28,6 +28,8 @@ public struct CardsBlock: View {
         /// scroll the content has no room for.
         @State private var atStart = true
         @State private var atEnd = false
+        /// How far the row scrolls; infinite until it has been measured.
+        @State private var maxOffset: CGFloat = .infinity
     #endif
 
     public init(_ list: CardList) {
@@ -168,6 +170,7 @@ public struct CardsBlock: View {
             .onScrollGeometryChange(for: CardRowScroll.self, of: CardRowScroll.init) { _, edge in
                 atStart = edge.atStart
                 atEnd = edge.atEnd
+                maxOffset = edge.maxOffset
             }
             .overlay(alignment: .leading) {
                 arrow(.back, label: previousLabel, enabled: canStepBack, step: -1)
@@ -252,7 +255,8 @@ public struct CardsBlock: View {
     // MARK: - The Mac's arrows
 
     #if os(macOS)
-        /// The card at the row's leading edge, for a one-card step.
+        /// The card at the row's leading edge, for a one-card step. It can
+        /// lie past the last reachable card; `CardRowStep` clamps it.
         private var leadingIndex: Int {
             guard let position,
                 let index = list.cards.firstIndex(where: { $0.id == position })
@@ -264,10 +268,20 @@ public struct CardsBlock: View {
 
         private var canStepForward: Bool { !atEnd }
 
-        /// Moves the row one card, with no motion under Reduce Motion.
+        private var stepper: CardRowStep {
+            CardRowStep(
+                cardCount: list.cards.count,
+                maxOffset: maxOffset,
+                pitch: cardWidth + CardRowMetrics.spacing
+            )
+        }
+
+        /// Moves the row one card, with no motion under Reduce Motion. The
+        /// index stops at both ends, so the stored position always names a
+        /// card the row can show at its leading edge.
         private func scroll(by step: Int) {
             guard !list.cards.isEmpty else { return }
-            let target = min(max(leadingIndex + step, 0), list.cards.count - 1)
+            let target = stepper.target(from: leadingIndex, step: step)
             let id = list.cards[target].id
             guard id != position else { return }
             if reduceMotion {
@@ -317,20 +331,6 @@ public struct CardsBlock: View {
     }
 }
 
-/// The sideways row's measurements. The card width is the `@ScaledMetric`
-/// base, so the row follows Dynamic Type; the rest is fixed on purpose.
-enum CardRowMetrics {
-    #if os(macOS)
-        static let width: CGFloat = 196
-    #else
-        static let width: CGFloat = 172
-    #endif
-    static let spacing: CGFloat = 12
-    static let textInset: CGFloat = 12
-    /// Picture height against the card width.
-    static let pictureRatio: CGFloat = 0.66
-}
-
 /// The row is one container in VoiceOver that says how many cards follow,
 /// and one identifier a UI test finds it by.
 private extension View {
@@ -347,9 +347,10 @@ private extension View {
     private struct CardRowScroll: Equatable {
         let atStart: Bool
         let atEnd: Bool
+        let maxOffset: CGFloat
 
         init(_ geometry: ScrollGeometry) {
-            let maxOffset = max(0, geometry.contentSize.width - geometry.containerSize.width)
+            maxOffset = max(0, geometry.contentSize.width - geometry.containerSize.width)
             atStart = geometry.contentOffset.x <= 1
             atEnd = geometry.contentOffset.x >= maxOffset - 1
         }

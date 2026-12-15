@@ -223,8 +223,11 @@ scrolls with the trackpad and shows a chrome circle arrow at each side on hover.
 follows Dynamic Type through `@ScaledMetric`: 172 pt on the phone and 196 pt on the Mac at the
 default size. A single card is never a slider, because a sideways row would hide the only result.
 
-VoiceOver reads "N cards", then each card as one button: title, subtitle, price, "opens in
-browser". A card without an image draws the site's initial, so no card is a silent rectangle.
+VoiceOver reads the row as one container labelled "Cards, N", then each card as one button:
+title, subtitle, price, "Open browser" (the same words as the live browser card's capsule). On
+the Mac the row's arrows read "Previous card" and "Next card"; the arrow keys and arrows step
+one card and stop at the first card and at the last card that can reach the leading edge. A
+card without an image draws the site's initial, so no card is a silent rectangle.
 The row carries the identifiers `chat-cards-row` and `chat-card-<index>`.
 
 ## Question cards
