@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
+from pathlib import Path
 from typing import Annotated, Self
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -117,11 +118,14 @@ def register_conversations(
     resume_supported: bool = True,
     *,
     pending_skills: Callable[[str], Mapping[str, str]] | None = None,
+    media_root: Path | None = None,
 ) -> None:
     """Register conversation and message-listing routes.
 
     ``resume_supported`` is false under a provider that cannot resume a
     cut-off run, so no failure offers a resume (task 333).
+    ``media_root`` is where stored card pictures live, so deleting a
+    chat deletes the pictures only its cards referenced (task 626).
     """
 
     @protected.post("/v1/conversations", status_code=201)
@@ -181,6 +185,7 @@ def register_conversations(
             conversations.database_path,
             attachments.root,
             conversation_id,
+            media_root,
         )
         if result == "missing":
             raise HTTPException(status_code=404, detail="conversation not found")

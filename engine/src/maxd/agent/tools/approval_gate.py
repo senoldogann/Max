@@ -24,6 +24,7 @@ from maxd.agent.tools.gate_categories import (
     blocking_category,
     line_category,
     never_asks,
+    refuses_instead_of_asking,
     risk_category,
     shell_categories,
 )
@@ -232,6 +233,11 @@ class ApprovalGate:
         if blocking is not None:
             _REASON.set("block")
             return refused(blocked_reason(blocking), "blocked_by_policy")
+        if "ask" in results.values() and refuses_instead_of_asking(tool):
+            # No card, no step refusal: the caller (a card picture
+            # fetch) simply goes without, and the tool call itself
+            # still succeeds (task 626 review).
+            return GateDecision(False, "Not fetched: this needs the owner's approval first.")
         if ("ask" not in results.values() or never_asks(tool)) and not always_asks(tool, target):
             if not self.tokens.is_live(run) or not state.running:
                 return GateDecision(False, _ENDED)

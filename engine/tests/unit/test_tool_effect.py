@@ -22,6 +22,10 @@ from maxd.agent.tool_effect import tool_effect
         "memory_recall",
         "calendar_events",
         "reminders_list",
+        # Task 626 review: the picture fetch is gate-checked and
+        # https-only, so present_items does not stop a scheduled
+        # run's one automatic retry (task 491).
+        "present_items",
     ],
 )
 def test_read_only_tools(name: str) -> None:
@@ -32,8 +36,6 @@ def test_read_only_tools(name: str) -> None:
     "name",
     [
         "browser_navigate",
-        # Fetches each card's page and picture since task 626.
-        "present_items",
         "browser_act",
         "browser_upload",
         "desktop_act",

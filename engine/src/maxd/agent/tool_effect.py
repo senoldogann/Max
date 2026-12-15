@@ -25,6 +25,13 @@ READ_ONLY_TOOLS: frozenset[str] = frozenset(
         "memory_recall",
         "calendar_events",
         "reminders_list",
+        # ``present_items`` only puts cards on the reply; its picture
+        # fetch is gate-checked per host and https-only (task 626
+        # review), so a cut-off scheduled run keeps its one automatic
+        # retry (task 491). Under Allow that plain GET may still
+        # commit a one-time link (unsubscribe/confirm) with no resume
+        # note warning of it — a conscious trade-off.
+        "present_items",
     }
 )
 
@@ -37,9 +44,6 @@ OUTWARD_TOOLS: frozenset[str] = frozenset(
     {
         "browser_navigate",
         "web_fetch",
-        # ``present_items`` fetches each card's page and picture over
-        # plain HTTP (task 626), so it is outward like ``web_fetch``.
-        "present_items",
         "browser_check",
         "browser_act",
         "browser_upload",

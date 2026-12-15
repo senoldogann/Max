@@ -9,7 +9,11 @@ reply or the log.
 
 Both the page and the picture go through :class:`maxd.net.fetch.WebFetcher`,
 the same guard ``web_fetch`` uses: public addresses only, every redirect
-re-checked, the HTML read capped at :data:`MAX_PAGE_BYTES`.
+re-checked, the HTML read capped at :data:`MAX_PAGE_BYTES`. The caller
+authorizes every address before it is fetched (task 626 review): the
+permission gate and the https-only rule live there, so a refused host —
+the page, a candidate picture, or a redirect target — is never fetched
+and the card simply shows without a picture.
 """
 
 import asyncio
@@ -17,7 +21,7 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 
 from maxd.media.head import images_from_html
-from maxd.net.fetch import Fetched, FetchLimits, WebFetcher
+from maxd.net.fetch import FetchAuthorizer, Fetched, FetchLimits, WebFetcher
 from maxd.rich_items import CardImage
 from maxd.settings import Settings
 from maxd.store.media import MediaStore
@@ -90,25 +94,32 @@ class CardPictures:
             WebFetcher(frozenset(), _limits(PICTURE_BUDGET_SECONDS, MAX_PICTURE_BYTES)),
         )
 
-    async def for_cards(self, cards: Sequence[CardSource]) -> list[CardImage | None]:
-        """One entry per card, in order: its stored picture or ``None``."""
-        return list(await asyncio.gather(*(self._one(page, picture) for page, picture in cards)))
+    async def for_cards(
+        self, cards: Sequence[CardSource], authorize: FetchAuthorizer
+    ) -> list[CardImage | None]:
+        """One entry per card, in order: its stored picture or ``None``.
 
-    async def _one(self, page_url: str, image_url: str | None) -> CardImage | None:
+        ``authorize`` is asked about every address before it is
+        fetched; a refused address is skipped like a failed one.
+        """
+        return list(
+            await asyncio.gather(*(self._one(page, picture, authorize) for page, picture in cards))
+        )
+
+    async def _one(
+        self, page_url: str, image_url: str | None, authorize: FetchAuthorizer
+    ) -> CardImage | None:
         """One card's picture, or ``None`` on any failure or when the budget runs out."""
         try:
             async with asyncio.timeout(self._budget_seconds):
-                # The model's address first; when it cannot be had, the
-                # page's own candidates still get their chance.
-                candidates = [image_url] if image_url else []
-                for address in candidates:
-                    stored = await self._try_stored(address)
-                    if stored is not None:
-                        return stored
-                for address in await self._page_images(page_url):
-                    if address in candidates:
-                        continue
-                    stored = await self._try_stored(address)
+                # The card's own link is fetched only to find its
+                # picture, and only when the model named none (task
+                # 626 review): with an ``image_url`` the page itself
+                # is never read, whatever the picture fetch answers.
+                if image_url:
+                    return await self._try_stored(image_url, authorize)
+                for address in await self._page_images(page_url, authorize):
+                    stored = await self._try_stored(address, authorize)
                     if stored is not None:
                         return stored
                 return None
@@ -117,13 +128,13 @@ class CardPictures:
             # a full disk leaves the card as it was and never fails the reply.
             return None
 
-    async def _page_images(self, page_url: str) -> list[str]:
+    async def _page_images(self, page_url: str, authorize: FetchAuthorizer) -> list[str]:
         """The picture addresses the page names, best first.
 
         A page over the byte cap still answers: the cap bounds the
         read, and the head the parser needs is at its start.
         """
-        fetched: Fetched = await self._pages.get(page_url)
+        fetched: Fetched = await self._pages.get(page_url, authorize)
         if fetched.status != 200:
             return []
         if document_kind(fetched.media_type, fetched.body[:4096]) != "html":
@@ -131,7 +142,7 @@ class CardPictures:
         html = decode_body(fetched.body, fetched.charset)
         return await asyncio.to_thread(images_from_html, html, fetched.url)
 
-    async def _try_stored(self, address: str) -> CardImage | None:
+    async def _try_stored(self, address: str, authorize: FetchAuthorizer) -> CardImage | None:
         """One candidate's stored picture, or ``None`` when it cannot be had.
 
         A refused or unreachable candidate (a private host, a DNS
@@ -139,24 +150,31 @@ class CardPictures:
         its chance. The budget's own timeout is not caught here.
         """
         try:
-            return await self._stored(address)
+            # Asked before the cache too: a host the gate now refuses
+            # does not show its earlier picture either.
+            if not await authorize(address):
+                return None
+            return await self._stored(address, authorize)
         except TimeoutError:
             raise
         except Exception:
             return None
 
-    async def _stored(self, address: str) -> CardImage | None:
+    async def _stored(self, address: str, authorize: FetchAuthorizer) -> CardImage | None:
         """The picture at ``address``, stored or already in the cache."""
         key = await asyncio.to_thread(self._store.id_for, address)
         if key is not None:
             return CardImage(kind="media", id=key)
-        fetched: Fetched = await self._pictures.get(address)
+        fetched: Fetched = await self._pictures.get(address, authorize)
         if fetched.status != 200 or fetched.truncated:
             return None
         media_type = _image_media_type(fetched.body)
         # Image content types only, and the declared type must be the
-        # type the bytes declare: neither alone is trusted.
-        if media_type is None or fetched.media_type != media_type:
+        # type the bytes declare: neither alone is trusted. Some
+        # hosts declare the nonstandard ``image/jpg`` for a JPEG; it
+        # counts as ``image/jpeg`` and still has to match the bytes.
+        declared = "image/jpeg" if fetched.media_type == "image/jpg" else fetched.media_type
+        if media_type is None or declared != media_type:
             return None
         stored = await asyncio.to_thread(
             self._store.save, address, fetched.body, media_type, self._now()
