@@ -191,7 +191,6 @@ class BrowserLoginTools:
         refusal = await self._fill_and_keep(run, entry, fields, existing, secret, url, live)
         if refusal is not None:
             return ToolResult(LOGIN_REFUSALS[refusal], True)
-        await self._record(run, entry, host, len(secret))
         body = {"created": True, "host": host, "username": username, "fields_filled": len(fields)}
         return ToolResult(json.dumps(body, ensure_ascii=False), False)
 
@@ -212,32 +211,35 @@ class BrowserLoginTools:
         so neither the page nor the Keychain is left holding a password
         no vault row keeps (recheck-634-r2). The commit itself is
         carried to its end, since its row is written in a thread a Stop
-        cannot halt.
+        cannot halt, and every clean-up and the trail event after it are
+        shielded, so another Stop cannot cut them short (recheck-634-r3).
         """
         host = cast(str, urlsplit(url).hostname)
         filled: list[tuple[str, ElementRef]] = []
         touched: list[tuple[str, ElementRef]] = []
+        refusal: str | None = None
         try:
             for field, issued in fields:
                 touched.append((field, issued))
                 if refusal := await self._fill(run, field, issued, host, secret, url, live):
-                    await self._undo(run, entry, filled, host, url)
-                    return refusal
+                    break
                 filled.append((field, issued))
         except asyncio.CancelledError:
             await asyncio.shield(self._undo(run, entry, touched, host, url))
             raise
-        # The old login (``replace``) goes only now, with the new row in
-        # the same transaction: a fill that failed above kept it.
-        commit = asyncio.ensure_future(self._commit(entry, existing))
-        try:
-            refusal = await asyncio.shield(commit)
-        except asyncio.CancelledError:
-            if await commit is not None:
-                await asyncio.shield(self._undo(run, entry, filled, host, url))
-            raise
+        if refusal is None:
+            # The old login (``replace``) goes only now, with the new row in
+            # the same transaction: a fill that failed above kept it.
+            commit = asyncio.ensure_future(self._commit(entry, existing))
+            refusal, stopped = await _carried(commit)
+        else:
+            stopped = False
         if refusal is not None:
-            await self._undo(run, entry, filled, host, url)
+            await asyncio.shield(self._undo(run, entry, filled, host, url))
+        else:
+            await asyncio.shield(self._record(run, entry, host, len(secret)))
+        if stopped:
+            raise asyncio.CancelledError
         return refusal
 
     async def _existing(self, host: str, username: str) -> VaultEntry | None:
@@ -347,6 +349,19 @@ class BrowserLoginTools:
                 "create_login_event_failed",
                 extra={"run_id": run.run_id, "error": type(error).__name__},
             )
+
+
+async def _carried[T](task: "asyncio.Future[T]") -> tuple[T, bool]:
+    """``task``'s result once it ends, whatever Stops land meanwhile, and
+    whether one did; the caller raises it again after its clean-up."""
+    stopped = False
+    while True:
+        try:
+            return await asyncio.shield(task), stopped
+        except asyncio.CancelledError:
+            if task.cancelled():
+                raise
+            stopped = True
 
 
 def _page_problem(url: str) -> str | None:
