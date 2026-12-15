@@ -28,7 +28,7 @@ class ReplyToBody(BaseModel):
 
     message_id: str = Field(min_length=1, max_length=64)
     item_id: str | None = Field(default=None, min_length=1, max_length=128)
-    option_id: str | None = Field(default=None, pattern=r"^[0-9]{1,2}$")
+    option_id: str | None = Field(default=None, pattern=r"^[1-9][0-9]?$")
 
     @field_validator("message_id")
     @classmethod

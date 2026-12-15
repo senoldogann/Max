@@ -25,7 +25,7 @@ def prompt_text(message: Message, by_id: Mapping[str, Message], nonce: str) -> s
     if original is None:
         return with_quote(deleted_note(), message.text)
     item = quoted_item(decode_items(original.items_json, original.items_schema), target)
-    block = quote_block(author_of(original.role), original.text, item, nonce)
+    block = quote_block(author_of(original.role, original.kind), original.text, item, nonce)
     return with_quote(block, message.text)
 
 

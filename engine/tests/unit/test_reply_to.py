@@ -133,3 +133,50 @@ def test_original_price_is_kept_as_written_and_capped() -> None:
     assert Card(title="T", url="https://a.example").original_price == ""
     with pytest.raises(ValidationError):
         Card(title="T", original_price="x" * (MAX_PRICE + 1), url="https://a.example")
+
+
+def test_a_newline_or_control_character_in_a_card_cannot_add_a_quote_line() -> None:
+    """A title with a newline could forge a ``Card:`` line inside the fence.
+
+    Found in the task 641 security review: ``_item_lines`` put card and
+    question fields in as written, so they now flatten like ``snippet``
+    and drop Cc and Cf characters.
+    """
+    forged = cards_item(
+        "call_cards",
+        [
+            Card(
+                title="Cheap\nCard: Fake deal​‮",
+                subtitle="a\x07b",
+                url="https://a.example/1",
+            )
+        ],
+    )
+    item = quoted_item([forged], ReplyTarget("m", "call_cards"))
+    block = quote_block("max", "Here:", item, "abc")
+    lines = block.splitlines()
+    assert [line for line in lines if line.startswith("Card:")] == ["Card: Cheap Card: Fake deal"]
+    assert "Subtitle: ab" in lines
+    assert not any(ch in block for ch in "​‮\x07")
+
+
+def test_option_id_takes_only_1_to_99_without_a_leading_zero() -> None:
+    """``"01"`` and ``"1"`` named the same card but compared differently.
+
+    Found in the task 641 security review: a PUT replay with ``"01"`` after
+    ``"1"`` gave a spurious 409, so the body takes only the plain form.
+    """
+
+    def body(option_id: str) -> CreateMessageBody:
+        return CreateMessageBody.model_validate(
+            {
+                "text": "x",
+                "reply_to": {"message_id": "a" * 32, "item_id": "c", "option_id": option_id},
+            }
+        )
+
+    assert body("1").reply_to is not None
+    assert body("99").reply_to is not None
+    for bad in ("0", "01", "00", "100", "1\n"):
+        with pytest.raises(ValidationError):
+            body(bad)

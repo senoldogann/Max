@@ -13,6 +13,7 @@ so the block fences them with a nonce and breaks any closing tag inside.
 """
 
 import re
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -26,7 +27,7 @@ QUOTE_CHARS = 2000
 _CUT_MARK = "\n[…]"
 _FENCE = "quoted_message"
 
-ReplyAuthor = Literal["owner", "max"]
+ReplyAuthor = Literal["owner", "max", "schedule"]
 QuotedKind = Literal["card", "question", "page"]
 
 
@@ -61,8 +62,24 @@ class QuotedItem:
     option: QuotedOption | None = None
 
 
-def author_of(role: str) -> ReplyAuthor:
-    """The owner wrote a ``user`` message; every other message is Max's."""
+#: What the quote header calls each author.
+_SENDERS: dict[ReplyAuthor, str] = {
+    "owner": "the owner",
+    "max": "you (Max)",
+    "schedule": "a scheduled or hook run",
+}
+
+
+def author_of(role: str, kind: str | None) -> ReplyAuthor:
+    """Who wrote a message, as a reply's quote names it.
+
+    A scheduled or hook run stores its prompt as a ``user`` turn of kind
+    ``scheduled_event``; a hook's turn carries the caller's untrusted
+    payload, so it is never the owner's. Any other ``user`` message is the
+    owner's, and every other message is Max's.
+    """
+    if kind == "scheduled_event":
+        return "schedule"
     return "owner" if role == "user" else "max"
 
 
@@ -140,9 +157,18 @@ def target_problem(
     return None
 
 
+def _one_line(text: str) -> str:
+    """``text`` on one line: whitespace runs become one space, Cc and Cf characters go."""
+    kept = "".join(
+        char if char.isspace() or unicodedata.category(char) not in ("Cc", "Cf") else ""
+        for char in text
+    )
+    return " ".join(kept.split())
+
+
 def snippet(text: str, limit: int = SNIPPET_CHARS) -> str:
     """The target's text on one line, cut to ``limit`` characters."""
-    flat = " ".join(text.split())
+    flat = _one_line(text)
     if len(flat) <= limit:
         return flat
     return flat[: limit - 1].rstrip() + "…"
@@ -174,7 +200,8 @@ def _item_lines(item: QuotedItem) -> list[str]:
         fields = [("Question", item.question), ("Chosen option", chosen)]
     else:
         fields = [("Page", item.title)]
-    return [f"{label}: {value}" for label, value in fields if value]
+    flat = [(label, _one_line(value)) for label, value in fields if value]
+    return [f"{label}: {value}" for label, value in flat if value]
 
 
 def _unclosing(text: str) -> str:
@@ -184,7 +211,7 @@ def _unclosing(text: str) -> str:
 
 def quote_block(author: ReplyAuthor, text: str, item: QuotedItem | None, nonce: str) -> str:
     """The block a reply's prompt carries before the owner's own words."""
-    sender = "you (Max)" if author == "max" else "the owner"
+    sender = _SENDERS[author]
     lines = [excerpt(text), *(_item_lines(item) if item is not None else [])]
     body = _unclosing("\n".join(line for line in lines if line))
     return (

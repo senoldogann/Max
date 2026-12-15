@@ -390,7 +390,8 @@ ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
   already writes the message and its queued run.
 - The `PUT` compares `reply_to` as well as `text`: the same message id with a different target is a
   409; the same target returns the original run.
-- `MessageOut` gains an optional `reply_to` with the resolved target: `message_id`, `author`,
+- `MessageOut` gains an optional `reply_to` with the resolved target: `message_id`, `author`
+  (`owner`, `max` or `schedule`),
   `snippet` (160 characters), `item` (title, subtitle, price, original price, image id, or the
   question with the chosen option) when `item_id` is set, and `deleted: true` when the target row is gone. An app that
   never loaded the original still draws the quote.
