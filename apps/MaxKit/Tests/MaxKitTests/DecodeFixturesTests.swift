@@ -9,11 +9,9 @@ import XCTest
 /// manifest with the type MaxClient decodes each route as. The same
 /// file runs in three pairings: this build against its own engine,
 /// the baseline tag's MaxKit against this engine's fixtures (the
-/// file is copied into a worktree at the tag, so it uses only
-/// MaxKit's public API), and this build against the baseline
-/// engine's fixtures. A value this build reads as a closed enum and
-/// does not know fails the decode, which is the point: the pairing
-/// would break on the owner's devices the same way.
+/// harness is copied to the tag with the baseline-app marker),
+/// and this build against the baseline engine's fixtures. A closed
+/// enum fails on unknown values, as it would on the owner's devices.
 ///
 /// The capture job sets `MAX_DECODE_FIXTURES_DIR` and
 /// `MAX_DECODE_FIXTURES_REQUIRED=1`. Without them the test skips, so
@@ -207,6 +205,38 @@ final class DecodeFixturesTests: XCTestCase {
         }
     }
 
+    private struct ChromeHistoryStatusMirror: Decodable {
+        let consent: Bool
+        let importedCount: Int
+        let importedAt: String?
+
+        enum CodingKeys: String, CodingKey {
+            case consent
+            case importedCount = "imported_count"
+            case importedAt = "imported_at"
+        }
+    }
+
+    private struct ChromeHistoryImportMirror: Decodable {
+        let imported: Int
+        let skippedNonWeb: Int
+        let skippedTooOld: Int
+        let skippedOverCap: Int
+        let earliestVisitedAt: String?
+        let latestVisitedAt: String?
+        let importedAt: String
+
+        enum CodingKeys: String, CodingKey {
+            case imported
+            case skippedNonWeb = "skipped_non_web"
+            case skippedTooOld = "skipped_too_old"
+            case skippedOverCap = "skipped_over_cap"
+            case earliestVisitedAt = "earliest_visited_at"
+            case latestVisitedAt = "latest_visited_at"
+            case importedAt = "imported_at"
+        }
+    }
+
     // The run-steps route (task 539) arrived after the baseline tag;
     // its steps decode as MaxKit's own ToolStep, which the tag has.
     private struct RunStepsMirror: Decodable {
@@ -224,8 +254,30 @@ final class DecodeFixturesTests: XCTestCase {
         }
     }
 
+    // The library route (task 572) arrived after the baseline tag, so its
+    // items decode as a mirror of the wire shape instead of MaxKit's
+    // LibraryEntry. MaxKit's own tests pin the real decoder.
+    private struct LibraryItemMirror: Decodable {
+        let id: String
+        let kind: String
+        let source: String
+        let name: String
+        let contentType: String
+        let size: Int
+        let createdAt: String
+        let conversationID: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, kind, source, name, size
+            case contentType = "content_type"
+            case createdAt = "created_at"
+            case conversationID = "conversation_id"
+        }
+    }
+
     func testEveryCapturedFixtureDecodes() throws {
         let environment = ProcessInfo.processInfo.environment
+        let app: DecodeFixtureApp = environment["MAX_DECODE_FIXTURES_BASELINE_APP"] == "1" ? .baseline : .current
         guard let directory = environment["MAX_DECODE_FIXTURES_DIR"] else {
             if environment["MAX_DECODE_FIXTURES_REQUIRED"] == "1" {
                 XCTFail("MAX_DECODE_FIXTURES_REQUIRED is set but no fixtures directory is")
@@ -253,7 +305,7 @@ final class DecodeFixturesTests: XCTestCase {
         for entry in manifest.entries {
             let data = try Data(contentsOf: root.appendingPathComponent(entry.file))
             do {
-                try check(entry, data)
+                try check(entry, data, app: app)
             } catch {
                 XCTFail(
                     "\(entry.name) (\(entry.route), \(entry.source)) does not decode "
@@ -279,7 +331,11 @@ final class DecodeFixturesTests: XCTestCase {
         XCTAssertEqual(ownerFacingFailure(forStatus: 426), .updateNeeded)
     }
 
-    private func check(_ entry: Manifest.Entry, _ data: Data) throws {
+    func testAnUnknownErrorKeepsEngineTextVerbatim() {
+        assertUnknownRunErrorFallback()
+    }
+
+    private func check(_ entry: Manifest.Entry, _ data: Data, app: DecodeFixtureApp) throws {
         switch entry.kind {
         case "json":
             try decode(entry.swiftType, data)
@@ -297,12 +353,7 @@ final class DecodeFixturesTests: XCTestCase {
             _ = try JSONDecoder().decode(RunEvent.self, from: data)
         case "run_error":
             let failure = try JSONDecoder().decode(MessageFailureOut.self, from: data)
-            let text = runErrorText(for: failure, locale: Locale(identifier: "en"))
-            XCTAssertFalse(text.isEmpty, "\(entry.name) formats as empty text")
-            XCTAssertNotEqual(
-                text, failure.message,
-                "\(entry.name) falls back to the engine text; the app words this pair itself"
-            )
+            assertRunErrorCopy(failure, fixture: entry.name, app: app)
         case "run_error_decode_only":
             _ = try JSONDecoder().decode(MessageFailureOut.self, from: data)
         case "http_error":
@@ -392,7 +443,12 @@ final class DecodeFixturesTests: XCTestCase {
         case "SchedulerHold": _ = try decoder.decode(SchedulerHoldMirror.self, from: data)
         case "PrivacySummary": _ = try decoder.decode(PrivacySummaryMirror.self, from: data)
         case "EraseReport": _ = try decoder.decode(EraseReportMirror.self, from: data)
+        case "ChromeHistoryStatus":
+            _ = try decoder.decode(ChromeHistoryStatusMirror.self, from: data)
+        case "ChromeHistoryImport":
+            _ = try decoder.decode(ChromeHistoryImportMirror.self, from: data)
         case "RunSteps": _ = try decoder.decode(RunStepsMirror.self, from: data)
+        case "[LibraryItem]": _ = try decoder.decode([LibraryItemMirror].self, from: data)
         case "BrowserTeachState": _ = try decoder.decode(BrowserTeachStateMirror.self, from: data)
         default: XCTFail("no decode case for \(swiftType); add one beside the route table row")
         }

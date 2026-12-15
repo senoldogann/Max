@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from maxd.agent.progress import HistoryEntry, ObservedCall, ObservedResult, history_entry, observe
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.messages import MessagesTools
 from maxd.agent.tools.progress_watch import observed_result
@@ -43,7 +43,7 @@ os.execvp(args[0], args)
 
 
 def _run_context(name: str) -> RunContext:
-    return RunContext(name, "full_auto", None, "fixture-chat")
+    return RunContext(name, "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 async def _watched(

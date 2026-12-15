@@ -35,10 +35,14 @@ class RecallHit:
     title: str
     last_activity: str
     snippets: tuple[str, ...]
+    #: Whether untrusted text entered that conversation (task 319): an
+    #: excerpt of it taints the conversation the excerpt enters.
+    tainted: bool
 
 
 @dataclass
 class _Conversation:
+    tainted: bool
     title: str | None
     first_user_text: str | None
     last_activity: str
@@ -104,7 +108,7 @@ def _snippet(text: str, terms: list[_Term]) -> str | None:
 
 def _rows(
     connection: sqlite3.Connection, terms: list[_Term], current_run_id: str
-) -> list[tuple[str, str | None, str | None, str, str]]:
+) -> list[tuple[str, int, str | None, str | None, str, str]]:
     """Matching messages of eligible chats, newest activity first.
 
     One row per matching message: conversation id, stored title,
@@ -128,10 +132,10 @@ def _rows(
     for term in terms:
         parameters += list(term)
     return cast(
-        "list[tuple[str, str | None, str | None, str, str]]",
+        "list[tuple[str, int, str | None, str | None, str, str]]",
         connection.execute(
             f"""
-            SELECT c.id, c.title,
+            SELECT c.id, c.tainted, c.title,
                    (SELECT m2.text FROM messages m2
                      WHERE m2.conversation_id = c.id AND m2.role = 'user'
                      ORDER BY m2.created_at, m2.id LIMIT 1),
@@ -161,10 +165,10 @@ def recall(database_path: Path, query: str, current_run_id: str) -> list[RecallH
     with closing(connect(database_path)) as connection:
         rows = _rows(connection, terms, current_run_id)
     conversations: dict[str, _Conversation] = {}
-    for conversation_id, title, first_user, last_at, text in rows:
+    for conversation_id, tainted, title, first_user, last_at, text in rows:
         found = conversations.get(conversation_id)
         if found is None:
-            found = _Conversation(title, first_user, last_at, set(), [])
+            found = _Conversation(tainted == 1, title, first_user, last_at, set(), [])
             conversations[conversation_id] = found
             if title:
                 folded, turkish = search_keys(title)
@@ -201,6 +205,7 @@ def recall(database_path: Path, query: str, current_run_id: str) -> list[RecallH
                 display_title(found.title, found.first_user_text) or "Untitled chat",
                 found.last_activity[:10],
                 snippets,
+                found.tainted,
             )
         )
         if len(hits) == MAX_CONVERSATIONS:

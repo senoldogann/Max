@@ -69,6 +69,7 @@ struct PairingScreen: View {
         .padding(MaxTheme.Spacing.screenMargin)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MaxTheme.ColorToken.background.color)
+        .accessibilityIdentifier("pairing-screen")
         .sheet(isPresented: $isScannerPresented) {
             PairingScannerView(
                 onPayload: { payload in

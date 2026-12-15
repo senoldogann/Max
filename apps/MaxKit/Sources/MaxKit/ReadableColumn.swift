@@ -8,15 +8,16 @@ public enum MaxReadableColumn {
 }
 
 extension View {
-    /// On macOS, centers the content in a column at most
-    /// `MaxReadableColumn.width` wide; on iOS the screen is already that
-    /// narrow, so nothing changes.
+    /// On macOS, centers the content in a column at most `width` wide
+    /// (the chat measure by default; the content pages pass
+    /// `MaxTheme.Spacing.pageColumnWidth`); on iOS the screen is already
+    /// that narrow, so nothing changes.
     ///
     /// Apply it to the content inside a scroll view, not to the scroll view,
     /// so the whole window still scrolls and the scroller stays at its edge.
-    public func readableColumn() -> some View {
+    public func readableColumn(width: CGFloat = MaxReadableColumn.width) -> some View {
         #if os(macOS)
-            frame(maxWidth: MaxReadableColumn.width).frame(maxWidth: .infinity)
+            frame(maxWidth: width).frame(maxWidth: .infinity)
         #else
             self
         #endif

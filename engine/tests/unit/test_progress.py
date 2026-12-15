@@ -379,3 +379,10 @@ def test_a_goal_tool_still_counts_while_the_owner_holds() -> None:
     watchdog off for unrelated loops."""
     steps = [(_NOTED, _held(_PROGRESS_TEXT, False, float(index))) for index in range(5)]
     assert _kinds(steps) == ["ok", "ok", "nudge", "ask", "stop"]
+
+
+def test_repeated_surface_calls_while_the_owner_holds_the_view_stay_ok() -> None:
+    """Found in the task 381 review: ``_held`` results are parked, so the
+    owner steering the live view never reads as the agent repeating itself."""
+    steps = [(_A, _held("no such element", True, float(second))) for second in range(6)]
+    assert _kinds(steps) == ["ok"] * 6
