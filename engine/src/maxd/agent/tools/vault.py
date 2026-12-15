@@ -32,6 +32,7 @@ from maxd.browser.driver.types import ElementRef
 from maxd.browser.failures import log_browser_failure
 from maxd.browser.service import BrowserErasing, BrowserService
 from maxd.erase_generation import ERASE_GENERATION
+from maxd.net.addresses import browser_host
 from maxd.providers.base import VaultFill
 from maxd.store.runs import RunStore
 from maxd.vault.errors import (
@@ -170,8 +171,9 @@ class VaultTools:
             return ToolResult(FILL_REFUSALS["erased"], True)
         except BrowserDriverError:
             return ToolResult("Open a page first.", True)
-        host = urlsplit(url).hostname
-        if not host:
+        try:
+            host = browser_host(urlsplit(url).hostname or "")
+        except (UnicodeError, ValueError):
             return ToolResult("No saved logins for this site.", False)
         try:
             entries = await self._store.list_entries(read_at=read_at)
@@ -181,7 +183,13 @@ class VaultTools:
         for entry in entries:
             # Hostless address/personal_info list anywhere; cards wait (376).
             if entry.kind == "password":
-                if entry.host != host:
+                if entry.host is None:
+                    continue
+                try:
+                    entry_host = browser_host(entry.host)
+                except (UnicodeError, ValueError):
+                    continue
+                if entry_host != host:
                     continue
             elif entry.kind not in ("address", "personal_info"):
                 continue

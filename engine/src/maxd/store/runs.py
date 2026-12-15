@@ -11,7 +11,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 from maxd.json_types import JsonObject
 from maxd.providers.base import Done, Error
@@ -29,12 +29,28 @@ def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+#: What a run is, persisted in ``runs.kind``; the launcher's watchdog
+#: kinds (``api.run_limits``) are these same values. Activity and the
+#: other owner-facing filters key on this, never on a NULL
+#: conversation. ``memory_review`` is admitted ahead of its pass,
+#: which shares the reflection pass's single-flight slot.
+type RunKind = Literal[
+    "chat", "scheduled", "tidy", "text_job", "memory_reflection", "memory_review"
+]
+
+#: Background memory passes: no conversation, no Activity row, never
+#: owner-recovered.
+MEMORY_BACKGROUND_KINDS: frozenset[str] = frozenset({"memory_reflection", "memory_review"})
+
+
 @dataclass(frozen=True, slots=True)
 class Run:
     """A run row."""
 
     id: str
-    conversation_id: str
+    #: ``None`` only for a memory reflection run, which has no
+    #: conversation; every owner-facing run names its chat.
+    conversation_id: str | None
     status: str
     created_at: str
     finished_at: str | None
@@ -49,6 +65,19 @@ class Run:
     activity_title: str | None = None
     activity_outcome: str | None = None
     activity_narrative: str | None = None
+    #: The persisted discriminator; see ``RunKind``.
+    kind: RunKind = "chat"
+
+    def require_conversation_id(self) -> str:
+        """The conversation id of a run that must have one.
+
+        Only a memory reflection run has none; a caller on a chat,
+        scheduled or private path reaching this has a bug, and saying
+        so beats threading ``None`` into a chat it does not belong to.
+        """
+        if self.conversation_id is None:
+            raise ValueError(f"run {self.id} has no conversation")
+        return self.conversation_id
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,7 +92,16 @@ class RunEvent:
 
 
 type RunRow = tuple[
-    str, str, str, str, str | None, ApprovalMode, str | None, str | None, str | None
+    str,
+    str | None,
+    str,
+    str,
+    str | None,
+    ApprovalMode,
+    str | None,
+    str | None,
+    str | None,
+    RunKind,
 ]
 
 
@@ -78,6 +116,7 @@ def run_from_row(row: RunRow) -> Run:
         provider,
         schedule_id,
         steered_into,
+        kind,
     ) = row
     return Run(
         id=run_id,
@@ -89,6 +128,7 @@ def run_from_row(row: RunRow) -> Run:
         provider=provider,
         schedule_id=schedule_id,
         steered_into=steered_into,
+        kind=kind,
     )
 
 
@@ -114,7 +154,7 @@ class RunStore:
         """Create the store and apply migrations if needed."""
         initialize_database(self.database_path)
 
-    def create_run(self, conversation_id: str) -> Run:
+    def create_run(self, conversation_id: str | None, kind: RunKind = "chat") -> Run:
         """Create a run in ``running`` status and return it."""
         self.initialize()
         run = Run(
@@ -123,11 +163,13 @@ class RunStore:
             status="running",
             created_at=_utc_now(),
             finished_at=None,
+            kind=kind,
         )
         with closing(connect(self.database_path)) as connection, connection:
             connection.execute(
-                "INSERT INTO runs (id, conversation_id, status, created_at) VALUES (?, ?, ?, ?)",
-                (run.id, run.conversation_id, run.status, run.created_at),
+                "INSERT INTO runs (id, conversation_id, status, created_at, kind)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (run.id, run.conversation_id, run.status, run.created_at, run.kind),
             )
         return run
 
@@ -139,7 +181,8 @@ class RunStore:
                 "RunRow | None",
                 connection.execute(
                     "SELECT id, conversation_id, status, created_at, finished_at"
-                    " , approval_mode, provider, schedule_id, steered_into FROM runs WHERE id = ?",
+                    " , approval_mode, provider, schedule_id, steered_into, kind"
+                    " FROM runs WHERE id = ?",
                     (run_id,),
                 ).fetchone(),
             )
@@ -153,7 +196,7 @@ class RunStore:
                 "list[RunRow]",
                 connection.execute(
                     "SELECT id, conversation_id, status, created_at, finished_at"
-                    " , approval_mode, provider, schedule_id, steered_into"
+                    " , approval_mode, provider, schedule_id, steered_into, kind"
                     " FROM runs WHERE conversation_id = ? ORDER BY created_at ASC, id ASC",
                     (conversation_id,),
                 ).fetchall(),
@@ -257,7 +300,7 @@ class RunStore:
                 "list[RunRow]",
                 connection.execute(
                     "SELECT id, conversation_id, status, created_at, finished_at"
-                    " , approval_mode, provider, schedule_id, steered_into"
+                    " , approval_mode, provider, schedule_id, steered_into, kind"
                     " FROM runs WHERE status IN ('queued', 'running') ORDER BY created_at ASC",
                 ).fetchall(),
             )

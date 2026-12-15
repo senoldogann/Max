@@ -90,6 +90,11 @@ class ToolTarget:
     mail_mailbox: str | None = None
     mail_days: int | None = None
     mail_message_id: str | None = None
+    #: A tainted desktop card may show only the already-redacted, reviewable text.
+    reviewed_text: str | None = field(default=None, repr=False)
+    text_was_redacted: bool = False
+    menu_path: tuple[str, ...] = field(default=(), repr=False)
+    reviewed_menu: str | None = field(default=None, repr=False)
 
     @classmethod
     def fill_secret(
