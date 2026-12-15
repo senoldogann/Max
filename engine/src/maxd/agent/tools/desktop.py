@@ -250,7 +250,7 @@ class DesktopTools:
         targets: list[Target],
         steps: list[Step],
         decisions: list[GateDecision],
-        gate_ms: list[int] | None = None,
+        gate_ms: list[int],
     ) -> ToolResult:
         """Run the approved steps, restore focus once and read the app, in one lock hold."""
         applied = 0
@@ -259,7 +259,6 @@ class DesktopTools:
         path_notes: list[str] = []
         restored = False
         timings: list[StepTiming] = []
-        gates = gate_ms or [0] * len(steps)
         async with self._desktop.actions:
             try:
                 try:
@@ -268,7 +267,7 @@ class DesktopTools:
                         zip(targets, steps, decisions, strict=True)
                     ):
                         applied += 1
-                        clock = start_step(index, gates[index])
+                        clock = start_step(index, gate_ms[index])
                         started = perf_counter()
                         try:
                             await self._show_pointer(target, step)

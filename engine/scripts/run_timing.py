@@ -62,8 +62,7 @@ def render_table(rows: list[dict[str, object]]) -> str:
     return NL.join(lines)
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = sys.argv[1:] if argv is None else argv
+def main(args: list[str]) -> int:
     if len(args) != 2:
         print("usage: run_timing.py DATABASE RUN_ID", file=sys.stderr)
         return 2
@@ -73,4 +72,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))
