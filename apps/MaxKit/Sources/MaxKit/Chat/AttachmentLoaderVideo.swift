@@ -1,0 +1,289 @@
+import Foundation
+import ImageIO
+
+/// The video half of `AttachmentLoader` (task 574 patch B review),
+/// split for the file-size rule: a session file cache so a clip
+/// downloads once, cancellable coalesced downloads, and posters
+/// drawn only from a clip already on disk.
+
+/// One downloaded clip the session keeps: its file in the loader's
+/// cache directory and the size eviction counts.
+struct CachedVideoFile: Equatable, Sendable {
+    var url: URL
+    var byteSize: Int
+}
+
+/// One in-flight video download and the callers waiting on it.
+/// Main-actor isolated like the loader that owns it; a waiter
+/// resumes `true` once the clip is in the cache (with a use
+/// reserved for it) and `false` on failure or its own cancellation.
+@MainActor
+final class VideoDownload {
+    let staging: URL
+    var task: Task<Void, Never>?
+    var waiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
+
+    init(staging: URL) { self.staging = staging }
+}
+
+/// The cache entry to evict next — the oldest not in use — or nil
+/// when the cache is within both bounds or everything in it is in
+/// use (it then shrinks as uses end, never under a reader).
+func videoCacheVictim(
+    order: [String], uses: [String: Int], fileCount: Int, byteCount: Int,
+    maxFiles: Int, maxBytes: Int
+) -> String? {
+    guard fileCount > maxFiles || byteCount > maxBytes else { return nil }
+    return order.first { (uses[$0] ?? 0) == 0 }
+}
+
+extension AttachmentLoader {
+
+    /// One video attachment's file in the session cache, or nil
+    /// while it loads, when it cannot be had, or when the engine
+    /// does not list `attachments`. The loader owns the file: the
+    /// caller plays it where it is and must not delete it (a share
+    /// or save makes its own copy first). The clip downloads once
+    /// into the cache (at most two files, about 500 MiB, oldest
+    /// not in use evicted; each hand-out makes its clip newest, so
+    /// a playing clip is the last to go); later asks return the
+    /// cached path without downloading again. Concurrent asks
+    /// share one download. Cancelling the calling task stops its
+    /// wait at once, and cancels the download itself when no
+    /// waiter remains. `forceRefresh` bypasses the failure
+    /// memory, for a tap or Try again after a failed load; a
+    /// cached clip is served either way.
+    func videoFile(
+        id: String, name: String, forceRefresh: Bool = false
+    ) async -> URL? {
+        pruneExpiredFailures()
+        guard !Task.isCancelled else { return nil }
+        if forceRefresh { videoFailedAt[id] = nil }
+        if let cached = cachedVideoEntry(id) {
+            touchVideoCache(id)
+            return cached.url
+        }
+        if !forceRefresh, recentlyFailed(videoFailedAt[id]) { return nil }
+        guard isAvailable, let download = startVideoDownload(id: id, name: name)
+        else { return nil }
+        let waiterID = UUID()
+        let cached: Bool = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                download.waiters[waiterID] = continuation
+            }
+        } onCancel: {
+            // `self` is main-actor isolated and so Sendable: hand it to
+            // the main-actor task as is. A `[weak self]` capture here
+            // made Swift 6 reject sending it out of the nonisolated
+            // handler; the strong reference lives only until this task
+            // has run.
+            Task { @MainActor in
+                self.cancelVideoWaiter(id: id, download: download, waiterID: waiterID)
+            }
+        }
+        guard cached else { return nil }
+        // The finished download reserved one cache use for this
+        // waiter, so pruning could not evict the clip before it
+        // was handed out; the hand-out itself is the touch that
+        // keeps a playing clip newest.
+        let entry = cachedVideoEntry(id)
+        // No prune on this release: the clip is about to be played,
+        // and the next download or poster prunes instead.
+        releaseVideoCacheUse(id, prune: false)
+        guard !Task.isCancelled, let entry else { return nil }
+        touchVideoCache(id)
+        return entry.url
+    }
+
+    /// One video attachment's poster frame, drawn only from a clip
+    /// already downloaded into the session cache: nil when the clip
+    /// is not on disk, and never a download to find out — a bubble
+    /// scrolling by must not fetch a whole clip for its poster.
+    /// The drawn poster caches like a thumbnail.
+    func cachedVideoPoster(id: String) async -> CGImage? {
+        pruneExpiredFailures()
+        let key = "\(id)@poster"
+        if let poster = thumbnails[key] {
+            touchThumbnail(key)
+            return poster
+        }
+        if let task = posterTasks[key] { return await task.value }
+        if recentlyFailed(thumbnailFailedAt[key]) { return nil }
+        guard let cached = cachedVideoEntry(id) else { return nil }
+        // Hold the file against eviction while the frame draws.
+        videoCacheUses[id, default: 0] += 1
+        touchVideoCache(id)
+        let task = Task<CGImage?, Never> {
+            await videoPosterImage(url: cached.url, maxPixelSize: 512)
+        }
+        posterTasks[key] = task
+        let poster = await task.value
+        posterTasks[key] = nil
+        releaseVideoCacheUse(id)
+        if let poster {
+            storeThumbnail(poster, key: key)
+            thumbnailFailedAt[key] = nil
+        } else {
+            thumbnailFailedAt[key] = .now
+        }
+        return Task.isCancelled ? nil : poster
+    }
+
+    /// The poster for a video bubble, kept under its old name for
+    /// the views: as `cachedVideoPoster(id:)`, so it returns nil
+    /// rather than downloading a full clip just for a poster. The
+    /// clip itself loads through `videoFile(id:name:forceRefresh:)`
+    /// on the owner's tap, after which the poster can draw.
+    func videoPoster(id: String, name: String) async -> CGImage? {
+        await cachedVideoPoster(id: id)
+    }
+
+    /// The download for `id`, joining the one in flight or starting
+    /// it into the cache directory under the published size cap
+    /// when the engine has named one. Nil when the cache directory
+    /// cannot be made; that failure is remembered like any other.
+    private func startVideoDownload(id: String, name: String) -> VideoDownload? {
+        if let existing = videoDownloads[id] { return existing }
+        do {
+            try FileManager.default.createDirectory(
+                at: videoCacheDirectory, withIntermediateDirectories: true
+            )
+        } catch {
+            videoFailedAt[id] = .now
+            return nil
+        }
+        let staging = videoCacheDirectory.appendingPathComponent(
+            "\(UUID().uuidString).\(videoFileExtension(name: name))"
+        )
+        let download = VideoDownload(staging: staging)
+        videoDownloads[id] = download
+        let client = self.client
+        let maxBytes = publishedVideoMaxBytes
+        // Strong `self`: the loader lives until the download
+        // settles, so its waiters always resume; finishing (or the
+        // last waiter's cancellation) breaks the cycle.
+        download.task = Task {
+            var succeeded = false
+            do {
+                try await client.downloadAttachment(
+                    id: id, to: staging, maxBytes: maxBytes
+                )
+                succeeded = true
+            } catch {
+                succeeded = false
+            }
+            self.finishVideoDownload(id: id, download: download, succeeded: succeeded)
+        }
+        return download
+    }
+
+    /// The published `video_max_bytes` as a download cap, when the
+    /// engine named a positive one; nil leaves the client's own
+    /// ceiling. A zero is an engine with no video to send, not a
+    /// cap on reading a clip already stored.
+    private var publishedVideoMaxBytes: Int? {
+        guard let published = engine?.attachmentLimits?.videoMaxBytes,
+            published > 0
+        else { return nil }
+        return published
+    }
+
+    /// A download settled: into the cache with a use reserved for
+    /// each waiter, or remembered as failed. A download nobody
+    /// waits on any more (the last waiter cancelled it) only
+    /// cleans its staging file up and records nothing.
+    private func finishVideoDownload(
+        id: String, download: VideoDownload, succeeded: Bool
+    ) {
+        guard videoDownloads[id] === download else {
+            try? FileManager.default.removeItem(at: download.staging)
+            return
+        }
+        videoDownloads[id] = nil
+        let waiters = Array(download.waiters.values)
+        download.waiters = [:]
+        let size = (try? download.staging.resourceValues(forKeys: [.fileSizeKey]))?
+            .fileSize
+        guard succeeded, let size, size > 0 else {
+            try? FileManager.default.removeItem(at: download.staging)
+            videoFailedAt[id] = .now
+            for waiter in waiters { waiter.resume(returning: false) }
+            return
+        }
+        registerCachedVideo(id: id, url: download.staging, byteSize: size)
+        videoFailedAt[id] = nil
+        thumbnailFailedAt["\(id)@poster"] = nil
+        videoCacheUses[id, default: 0] += waiters.count
+        pruneVideoCache()
+        for waiter in waiters { waiter.resume(returning: true) }
+    }
+
+    /// One waiter stopped waiting: it resumes at once, and when it
+    /// was the last, the download is cancelled with it. A waiter
+    /// the finish already resumed is not here to cancel.
+    private func cancelVideoWaiter(
+        id: String, download: VideoDownload, waiterID: UUID
+    ) {
+        guard videoDownloads[id] === download,
+            let waiter = download.waiters.removeValue(forKey: waiterID)
+        else { return }
+        waiter.resume(returning: false)
+        if download.waiters.isEmpty {
+            videoDownloads[id] = nil
+            download.task?.cancel()
+        }
+    }
+
+    /// The cached clip for `id`, dropping the entry when its file
+    /// is gone (the system purged the cache directory) so the next
+    /// ask downloads it again instead of copying nothing.
+    private func cachedVideoEntry(_ id: String) -> CachedVideoFile? {
+        guard let cached = videoCache[id] else { return nil }
+        guard FileManager.default.fileExists(atPath: cached.url.path) else {
+            removeCachedVideo(id)
+            return nil
+        }
+        return cached
+    }
+
+    private func registerCachedVideo(id: String, url: URL, byteSize: Int) {
+        if videoCache[id] != nil { removeCachedVideo(id) }
+        videoCache[id] = CachedVideoFile(url: url, byteSize: byteSize)
+        videoCacheOrder.append(id)
+        videoCacheByteCount += byteSize
+    }
+
+    private func removeCachedVideo(_ id: String) {
+        videoCacheOrder.removeAll { $0 == id }
+        guard let cached = videoCache.removeValue(forKey: id) else { return }
+        videoCacheByteCount -= cached.byteSize
+        try? FileManager.default.removeItem(at: cached.url)
+    }
+
+    /// Evicts oldest-not-in-use until the cache is within its file
+    /// and byte bounds; a cache whose files are all in use stays
+    /// over until a use ends and prunes again.
+    private func pruneVideoCache() {
+        while let victim = videoCacheVictim(
+            order: videoCacheOrder, uses: videoCacheUses,
+            fileCount: videoCache.count, byteCount: videoCacheByteCount,
+            maxFiles: Self.maxCachedVideoFiles, maxBytes: Self.maxCachedVideoBytes
+        ) {
+            removeCachedVideo(victim)
+        }
+    }
+
+    private func releaseVideoCacheUse(_ id: String, prune: Bool = true) {
+        let uses = (videoCacheUses[id] ?? 1) - 1
+        if uses <= 0 { videoCacheUses[id] = nil } else { videoCacheUses[id] = uses }
+        if prune { pruneVideoCache() }
+    }
+
+    /// Moves a cached id to newest, so eviction takes the clip
+    /// nobody has played for longest.
+    private func touchVideoCache(_ id: String) {
+        guard videoCache[id] != nil else { return }
+        videoCacheOrder.removeAll { $0 == id }
+        videoCacheOrder.append(id)
+    }
+}

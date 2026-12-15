@@ -11,8 +11,8 @@ public enum ChatMappingError: Error, Equatable {
 extension ChatMappingError: LocalizedError {
     public var errorDescription: String? {
         switch self {
-        case .invalidID(let id): return String(localized: "Invalid message id: \(id).", bundle: .module)
-        case .invalidDate(let text): return String(localized: "Invalid message date: \(text).", bundle: .module)
+        case .invalidID(let id): return String(localized: "Invalid message id: \(id).", table: "Chat", bundle: .module)
+        case .invalidDate(let text): return String(localized: "Invalid message date: \(text).", table: "Chat", bundle: .module)
         }
     }
 }
@@ -77,6 +77,7 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
     mapped.rawRole = rawRole
     mapped.cardLists = cards
     mapped.questions = questions
+    mapped.attachments = message.attachments.map(ChatAttachment.init)
     mapped.mailCards = mail
     if role.isOwner { mapped.replyQuote = message.replyTo.map(chatReplyQuote(from:)) }
     mapped.pictures = chatPictures(from: message)

@@ -11,7 +11,7 @@ in-memory board that the live route and the tool guards share.
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
@@ -131,6 +131,9 @@ class OwnerControl:
     def get(self, run_id: str) -> RunControl:
         return self._runs.get(run_id, AGENT_CONTROL)
 
+    def __contains__(self, run_id: str) -> bool:
+        return run_id in self._runs
+
     def _set(self, run_id: str, control: RunControl) -> RunControl:
         if control == AGENT_CONTROL:
             self._runs.pop(run_id, None)
@@ -144,6 +147,36 @@ class OwnerControl:
             "owner_took_control",
             extra={"run_id": run_id, "connection": owner, "finish_step": finish_step},
         )
+        return control
+
+    def take_over_if_live(
+        self,
+        run_id: str,
+        owner: str,
+        finish_step: bool,
+        is_live: Callable[[str], bool],
+    ) -> RunControl:
+        """Take over only a run that is still live; refuse any other.
+
+        A finished run, or a made-up id, has nothing to take over, and
+        storing it would leave a board entry no run end ever forgets.
+        The refusal stores nothing, drops any entry the dead run still
+        had, and answers ``AGENT_CONTROL``: the agent holds the run.
+        Liveness is read again after the take, so a run that ended
+        while the take was in flight is forgotten the same way instead
+        of stranding its entry.
+        """
+        if not is_live(run_id):
+            self.forget(run_id)
+            logger.info(
+                "owner_take_over_refused",
+                extra={"run_id": run_id, "connection": owner},
+            )
+            return AGENT_CONTROL
+        control = self.take_over(run_id, owner, finish_step)
+        if not is_live(run_id):
+            self.forget(run_id)
+            return AGENT_CONTROL
         return control
 
     def record_input(

@@ -24,6 +24,7 @@ extension IOSRootView {
                 avatarState: .sleeping,
                 statusLine: .notConnected,
                 onOpen: nil,
+                onEditName: nil,
                 onCaptionTap: nil
             )
             .padding(.top, MaxTheme.Spacing.chromeTopPadding)

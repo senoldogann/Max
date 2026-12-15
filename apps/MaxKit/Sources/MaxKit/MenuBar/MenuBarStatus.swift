@@ -26,12 +26,12 @@ public enum MenuBarStatus: Equatable, Sendable {
     public var title: String {
         switch self {
         case .unknown: return "Max"
-        case .idle: return String(localized: "Max is idle", bundle: .module)
+        case .idle: return String(localized: "Max is idle", table: "MenuBar", bundle: .module)
         case .working(let count):
-            return String(localized: "Max is working · \(count) tasks", bundle: .module)
+            return String(localized: "Max is working · \(count) tasks", table: "MenuBar", bundle: .module)
         case .needsYou(let count):
-            return String(localized: "Max needs you · \(count) approvals", bundle: .module)
-        case .notRunning: return String(localized: "Max is not running", bundle: .module)
+            return String(localized: "Max needs you · \(count) approvals", table: "MenuBar", bundle: .module)
+        case .notRunning: return String(localized: "Max is not running", table: "MenuBar", bundle: .module)
         }
     }
 
@@ -129,5 +129,5 @@ public func menuBarRunPhase(activeRuns: [ActiveRun], needsYou: Int) -> MenuBarRu
 
 /// The question the inline confirmation asks before it stops every run.
 public func stopEverythingQuestion(count: Int) -> String {
-    String(localized: "Stop \(count) tasks?", bundle: .module)
+    String(localized: "Stop \(count) tasks?", table: "MenuBar", bundle: .module)
 }

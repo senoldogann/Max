@@ -15,7 +15,9 @@ import os
 /// which sends the hex token to maxd; it goes again whenever iOS hands over
 /// a new one. The APPROVAL category's Allow and Deny actions, and the
 /// APPROVAL_DENY_ONLY category's Deny action, decide the approval in the
-/// background (`PushRegistrar+Responses.swift`); tapping
+/// background (`PushRegistrar+Responses.swift`); the APPROVAL_OPEN
+/// category offers Open and Deny only, for an approval whose card shows
+/// the whole stored text the owner approves (task 319 round 2); tapping
 /// the body asks the root view to open the matching screen.
 @MainActor
 @Observable
@@ -66,15 +68,17 @@ final class PushRegistrar: NSObject {
     static let categoryID = "APPROVAL"
     /// The category maxd puts in `aps.category` instead when the approval
     /// covers a category the oldest supported app cannot describe
-    /// (docs/architecture/agent.md): Deny only, so the lock screen never
+    /// (docs/architecture/agent/notifications.md): Deny only, so the lock screen never
     /// offers Allow for it. Its Deny is the same action as APPROVAL's.
     static let denyOnlyCategoryID = "APPROVAL_DENY_ONLY"
-    /// The category maxd puts in `aps.category` for an approval whose
-    /// card has a Command row: no actions, so a tap opens the full
-    /// card instead of offering Allow for a command the push cannot
-    /// show whole (review-424-r2).
+    /// Open and Deny only, no Allow: for a card whose whole stored text
+    /// the owner approves (task 319 round 2) or whose Command row the
+    /// push cannot show whole (review-424-r2), a tap opens the full card.
+    /// An older build that never registered this category shows such a
+    /// push with no action buttons, which is the safe side.
     static let openCategoryID = "APPROVAL_OPEN"
     static let allowActionID = "APPROVAL_ALLOW"
+    static let openActionID = "APPROVAL_OPEN_ACTION"
     static let denyActionID = "APPROVAL_DENY"
     /// The category of the local notification saying an Allow or Deny from
     /// a notification did not reach maxd.
@@ -135,18 +139,23 @@ final class PushRegistrar: NSObject {
             hiddenPreviewsBodyPlaceholder: String(localized: "An approval request", table: table),
             options: [.hiddenPreviewsShowTitle]
         )
-        let approvalOpen = UNNotificationCategory(
-            identifier: openCategoryID,
-            actions: [],
-            intentIdentifiers: [],
-            hiddenPreviewsBodyPlaceholder: String(localized: "An approval request", table: table),
-            options: [.hiddenPreviewsShowTitle]
-        )
         let failed = UNNotificationCategory(
             identifier: failedCategoryID,
             actions: [],
             intentIdentifiers: [],
             hiddenPreviewsBodyPlaceholder: String(localized: "An answer that didn’t reach your Mac", table: table),
+            options: [.hiddenPreviewsShowTitle]
+        )
+        let open = UNNotificationAction(
+            identifier: openActionID,
+            title: String(localized: "Open"),
+            options: [.foreground]
+        )
+        let openCategory = UNNotificationCategory(
+            identifier: openCategoryID,
+            actions: [open, deny],
+            intentIdentifiers: [],
+            hiddenPreviewsBodyPlaceholder: String(localized: "An approval request", table: table),
             options: [.hiddenPreviewsShowTitle]
         )
         let finishedCategory = UNNotificationCategory(
@@ -168,7 +177,7 @@ final class PushRegistrar: NSObject {
             ),
             options: []
         )
-        return [approval, denyOnly, approvalOpen, failed, finishedCategory, blockedCategory]
+        return [approval, denyOnly, openCategory, failed, finishedCategory, blockedCategory]
     }
 
     /// The usable connection to decide approvals and store the token
