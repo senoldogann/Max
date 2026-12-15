@@ -72,7 +72,7 @@ def _a_waiting_approval(settings: Settings) -> str:
 
 def _push(settings: Settings, notifier: PushNotifier, sender: RecordingSender) -> JsonObject:
     async def scenario() -> JsonObject:
-        notifier.soul_changed("run-1", "conv-1")
+        notifier.standing_changed("soul", "run-1", "conv-1")
         await notifier.wait_idle()
         assert len(sender.sent) == 1
         return sender.sent[0][3]
@@ -108,7 +108,7 @@ def test_an_approval_push_carries_the_badge_and_it_drops_after_the_decision(tmp_
         assert len(sender.sent) == 1
         approval_badge = _badge(sender.sent[0][3])
         ApprovalStore(settings.database_path).expire(approval_id)
-        notifier.soul_changed("run-2", "conv-2")
+        notifier.standing_changed("soul", "run-2", "conv-2")
         await notifier.wait_idle()
         assert len(sender.sent) == 2
         return approval_badge, _badge(sender.sent[1][3])

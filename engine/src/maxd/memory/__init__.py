@@ -9,9 +9,7 @@ from maxd.memory.files import (
     MemoryFiles,
     append_bullet_line,
     default_memory_text,
-    identity_name,
     normalize_trailing_newline,
-    with_identity_name,
 )
 
 __all__ = [
@@ -23,7 +21,5 @@ __all__ = [
     "MemoryFiles",
     "append_bullet_line",
     "default_memory_text",
-    "identity_name",
     "normalize_trailing_newline",
-    "with_identity_name",
 ]

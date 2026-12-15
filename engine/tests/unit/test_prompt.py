@@ -35,7 +35,7 @@ _FULLWIDTH_MEMORY = "".join(chr(ord(c) - 0x61 + 0xFF41) for c in "memory")
 
 def _contents(soul: str, memory: str, identity: str = "") -> MemoryContents:
     return MemoryContents(
-        soul, memory, "00000000000000aa", "00000000000000bb", identity, "00000000000000cc"
+        identity, soul, memory, "00000000000000cc", "00000000000000aa", "00000000000000bb"
     )
 
 

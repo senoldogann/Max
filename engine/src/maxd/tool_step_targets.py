@@ -35,12 +35,14 @@ if TYPE_CHECKING:
 
 _LOG = logging.getLogger(__name__)
 
+#: The file a ``memory_write`` step or card names, by its ``file`` argument.
+_MEMORY_WRITE_NAMES = {"identity": "IDENTITY.md", "soul": "SOUL.md", "memory": "MEMORY.md"}
+
 #: Every registered tool's step kind; ``None`` records no step. The tidy
 #: registry serves ``memory_write`` alone, under the same name and kind.
 #: ``memory_write`` is refined by its ``file`` argument in ``step_kind``:
-#: a SOUL.md write is a ``soul_write`` and an IDENTITY.md write an
-#: ``identity_write``, not a memory write. Sorted by tool
-#: name (a test keeps it so): a new tool adds its one line where it sorts.
+#: SOUL.md and IDENTITY.md writes are ``soul_write``/``identity_write``.
+#: Sorted by tool name (a test keeps it so): one line per new tool.
 TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # A question is part of the answer itself, like a card: no step.
     "ask_owner": None,
@@ -155,15 +157,10 @@ def step_kind(tool: str, arguments: Mapping[str, object]) -> ToolStepKind | None
     """
     kind = TOOL_STEP_TOOLS[tool]
     if tool == "memory_write":
-        # SOUL.md and IDENTITY.md are Max's standing self, not a memory
-        # write; each has the kind main reserves for it (review-423).
-        match arguments.get("file"):
-            case "soul":
-                return "soul_write"
-            case "identity":
-                return "identity_write"
-            case _:
-                return kind
+        # Max's standing self, not a memory write (review-423).
+        file = arguments.get("file")
+        if file in ("soul", "identity"):
+            return cast(ToolStepKind, f"{file}_write")
     if tool == "browser_tabs":
         match arguments.get("action"):
             case "open":
@@ -280,11 +277,7 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
             return None
         case "memory_write":
             file = arguments.get("file")
-            return (
-                {"identity": "IDENTITY.md", "soul": "SOUL.md", "memory": "MEMORY.md"}.get(file)
-                if isinstance(file, str)
-                else None
-            )
+            return _MEMORY_WRITE_NAMES.get(file) if isinstance(file, str) else None
         case "memory_append" | "memory_edit":
             return "MEMORY.md"
         case "mail_search" | "mail_read" | "mail_draft":
@@ -367,9 +360,7 @@ def _ask_target(tool: str, target: ToolTarget) -> str | None:
             # The card names the fixed endpoint host alone (task 616).
             return KIWI_HOST
         case "memory_write":
-            return {"identity": "IDENTITY.md", "soul": "SOUL.md", "memory": "MEMORY.md"}.get(
-                target.name or ""
-            )
+            return _MEMORY_WRITE_NAMES.get(target.name or "")
         case _:
             return None
 

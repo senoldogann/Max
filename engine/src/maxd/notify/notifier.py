@@ -5,6 +5,7 @@ import logging
 import time
 from collections import deque
 from collections.abc import Callable
+from typing import Literal
 
 from maxd.activity import prompt_excerpt
 from maxd.approvals.types import Approval
@@ -24,7 +25,7 @@ from maxd.notify.payloads import (
     has_command_row,
     help_payload,
     secret_payload,
-    soul_changed_payload,
+    standing_changed_payload,
     with_badge,
 )
 from maxd.notify.sender import PushOptions, PushSender
@@ -46,8 +47,8 @@ SILENT_CHAT_CODES: frozenset[str] = frozenset({"interrupted", *BLOCKED_CODES})
 FINISHED_SUMMARY_LIMIT = 160
 #: A push that needs neither an expiry nor a collapse id.
 PLAIN = PushOptions(None, None)
-#: How many recent runs remember that they already pushed a SOUL.md change.
-SOUL_RUNS_REMEMBERED = 64
+#: How many recent (run, file) pairs remember their standing-file push.
+STANDING_RUNS_REMEMBERED = 64
 
 
 async def drain(tasks: set[asyncio.Task[None]]) -> None:
@@ -91,7 +92,7 @@ class PushNotifier:
         self._blocked: str | None = None
         self._desktop_blocked: str | None = None
         self._tasks: set[asyncio.Task[None]] = set()
-        self._soul_runs: deque[str] = deque(maxlen=SOUL_RUNS_REMEMBERED)
+        self._standing_runs: deque[tuple[str, str]] = deque(maxlen=STANDING_RUNS_REMEMBERED)
 
     async def approval_needed(self, approval: Approval) -> None:
         """Tell every device that this approval waits, until the approval expires."""
@@ -214,13 +215,15 @@ class PushNotifier:
         summary = cut_on_word(reply, FINISHED_SUMMARY_LIMIT) or None
         self._start(lambda: finished_payload(record.id, conversation_id, title, summary), PLAIN)
 
-    def soul_changed(self, run_id: str, conversation_id: str) -> None:
-        """Tell the owner once per run that it changed SOUL.md; later writes in
-        the same run send nothing."""
-        if run_id in self._soul_runs:
+    def standing_changed(
+        self, file: Literal["identity", "soul"], run_id: str, conversation_id: str
+    ) -> None:
+        """Tell the owner once per run and file that it changed IDENTITY.md
+        or SOUL.md; later writes to that file in the same run send nothing."""
+        if (run_id, file) in self._standing_runs:
             return
-        self._soul_runs.append(run_id)
-        self._start(lambda: soul_changed_payload(run_id, conversation_id), PLAIN)
+        self._standing_runs.append((run_id, file))
+        self._start(lambda: standing_changed_payload(file, run_id, conversation_id), PLAIN)
 
     async def wait_idle(self) -> None:
         """Wait for the pushes still in flight; tests and close use this."""

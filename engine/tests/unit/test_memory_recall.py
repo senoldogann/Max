@@ -151,7 +151,9 @@ def test_prompt_cap_keeps_head_tail_and_marker() -> None:
 
 
 def test_under_budget_prompt_is_unchanged() -> None:
-    contents = MemoryContents("soul", "Likes tea.\n", "00000000000000aa", "00000000000000bb")
+    contents = MemoryContents(
+        "", "soul", "Likes tea.\n", "00000000000000cc", "00000000000000aa", "00000000000000bb"
+    )
     prompt = build_system_prompt("Base.\n", contents, "<context>\nNow\n</context>")
     assert '<memory revision="00000000000000bb">\nLikes tea.\n</memory' in prompt
     assert cap_memory_text("Likes tea.\n") == "Likes tea."
@@ -163,7 +165,7 @@ def test_identity_prompt_copy_is_capped_at_the_write_limit() -> None:
     prompt. The prompt copy is now capped like MEMORY.md's."""
     lines = [f"Vibe {index}: {'z' * 40}" for index in range(400)]
     text = "Name: Max\n" + "\n".join(lines)
-    contents = MemoryContents("soul", "memory", "00000000000000aa", "00000000000000bb", text, "cc")
+    contents = MemoryContents(text, "soul", "memory", "cc", "00000000000000aa", "00000000000000bb")
     prompt = build_system_prompt("Base.\n", contents, "<context>\nNow\n</context>")
     body = prompt.split('<identity revision="cc">\n', 1)[1].split("\n</identity", 1)[0]
     assert len(body.encode("utf-8")) <= IDENTITY_MAX_BYTES

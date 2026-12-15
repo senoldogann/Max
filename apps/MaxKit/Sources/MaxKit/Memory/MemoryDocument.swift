@@ -154,8 +154,7 @@ private func memoryDocumentDate(updatedAt: String) -> Date? {
 }
 
 /// The filled Name line of IDENTITY.md, or nil while it is a
-/// placeholder: the one source for the name the profile shows,
-/// mirroring the engine's `identity_name`.
+/// placeholder: the one source for the name the profile shows.
 public func identityName(content: String) -> String? {
     for line in content.components(separatedBy: .newlines) {
         guard let value = identityNameValue(line: line) else { continue }
@@ -170,7 +169,7 @@ public func identityName(content: String) -> String? {
 
 /// `content` with its Name line set to `name`, added when missing.
 /// Only that line changes, so a rename in the profile and the file
-/// stay one source; mirrors the engine's `with_identity_name`.
+/// stay one source.
 public func withIdentityName(content: String, name: String) -> String {
     var lines = content.components(separatedBy: "\n")
     for index in lines.indices {

@@ -1035,6 +1035,22 @@
         }
       }
     },
+    "Max changed its IDENTITY.md" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max changed its IDENTITY.md"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max IDENTITY.md’yi değiştirdi"
+          }
+        }
+      }
+    },
     "Max changed its SOUL.md" : {
       "localizations" : {
         "en" : {

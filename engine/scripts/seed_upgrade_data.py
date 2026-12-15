@@ -235,7 +235,9 @@ def verify(args: argparse.Namespace) -> int:
     before = read_manifest(string_option(args, "manifest"))
     client = connect_args(args)
     data_dir = Path(string_option(args, "data_dir"))
-    now = replace(snapshot(client), run_history=snapshot_run_history(client, data_dir))
+    now = with_identity(
+        client, replace(snapshot(client), run_history=snapshot_run_history(client, data_dir))
+    )
     checks = manifest_checks(before, now)
     checks.append(verify_identity(client, before, now))
     # The stored report row and screenshot are compared before the

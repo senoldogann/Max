@@ -10,7 +10,6 @@ reads a half-written identity, soul or memory file.
 import fcntl
 import logging
 import os
-import re
 import shutil
 import tempfile
 import threading
@@ -98,44 +97,6 @@ def append_bullet_line(existing: str, text: str) -> str:
     return f"{existing}{separator}{bullet}"
 
 
-#: The Name line of IDENTITY.md, with or without its list marker.
-_NAME_LINE = re.compile(r"^(?P<prefix>\s*(?:[-*]\s*)?\*\*Name:\*\*)\s*(?P<value>.*?)\s*$")
-
-
-def identity_name(content: str) -> str | None:
-    """The filled Name of IDENTITY.md, or None while it is a placeholder.
-
-    The template seeds the name the apps used to hardcode, so a fresh
-    or upgraded install reads that name from the file; an owner edit
-    that blanks the line or leaves the template's placeholder reads
-    as no name, and callers fall back instead of showing raw markup.
-    """
-    for line in content.splitlines():
-        match = _NAME_LINE.match(line)
-        if match is None:
-            continue
-        value = match.group("value").strip("*_` ")
-        if value and not (value.startswith("(") and value.endswith(")")):
-            return value
-        return None
-    return None
-
-
-def with_identity_name(content: str, name: str) -> str:
-    """``content`` with its Name line set to ``name``, added when missing.
-
-    Only that line changes; the rest of the owner's file is kept as
-    written, so the profile's rename and the file stay one source.
-    """
-    lines = content.splitlines()
-    for index, line in enumerate(lines):
-        match = _NAME_LINE.match(line)
-        if match is not None:
-            lines[index] = f"{match.group('prefix')} {name.strip()}"
-            return "\n".join(lines) + "\n"
-    return normalize_trailing_newline(content) + f"- **Name:** {name.strip()}\n"
-
-
 def _keep_nothing(_replaced: bytes) -> None:
     """A replace that keeps no copy of what it replaced."""
 
@@ -145,12 +106,12 @@ class MemoryContents:
     """The current text of the owner's IDENTITY.md, SOUL.md and MEMORY.md,
     with the revision of each, so a later agent write can prove what it read."""
 
+    identity: str
     soul: str
     memory: str
+    identity_revision: str
     soul_revision: str
     memory_revision: str
-    identity: str = ""
-    identity_revision: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,12 +173,12 @@ class MemoryFiles:
         soul_bytes = (self._data_dir / "SOUL.md").read_bytes()
         memory_bytes = self._read_warning_over("MEMORY.md", MEMORY_BUDGET_BYTES)
         return MemoryContents(
+            identity=identity_bytes.decode("utf-8"),
             soul=soul_bytes.decode("utf-8"),
             memory=memory_bytes.decode("utf-8"),
+            identity_revision=revision_of(identity_bytes),
             soul_revision=revision_of(soul_bytes),
             memory_revision=revision_of(memory_bytes),
-            identity=identity_bytes.decode("utf-8"),
-            identity_revision=revision_of(identity_bytes),
         )
 
     def _read_warning_over(self, name: str, budget: int) -> bytes:

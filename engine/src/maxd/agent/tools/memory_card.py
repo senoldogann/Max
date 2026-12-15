@@ -13,7 +13,7 @@ way its card would have been: a card-fit refusal is ``unshowable``, a
 scheduled run's write is ``hard_denied``.
 """
 
-from maxd.agent.tools.memory_edit import SCHEDULED_REFUSAL
+from maxd.agent.tools.memory_edit import SCHEDULED_REFUSAL, parse_write
 from maxd.agent.tools.registry import JsonObject, ToolResult
 from maxd.approvals.card_fit import (
     CardMisfit,
@@ -101,10 +101,15 @@ def scheduled_result(tool: str, arguments: JsonObject | None) -> ToolResult:
     """A scheduled run's memory write: the engine hard-refuses every one.
 
     The step records under the file its card would have named: the one a
-    ``memory_write`` asked for, else SOUL.md; MEMORY.md for the other tools.
+    ``memory_write`` asked for; MEMORY.md for the other tools. A write
+    naming no known file gets the usage refusal instead, never a step
+    recorded under SOUL.md for a file it did not ask for (review-423).
     """
     if tool == "memory_write":
-        file = WRITE_NAMES.get(str((arguments or {}).get("file")), "SOUL.md")
+        request = parse_write(arguments or {})
+        if isinstance(request, ToolResult):
+            return request
+        file = WRITE_NAMES[request.file]
     else:
         file = "MEMORY.md"
     return _refused(tool, file, SCHEDULED_REFUSAL, "hard_denied")

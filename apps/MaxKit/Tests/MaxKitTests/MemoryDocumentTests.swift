@@ -36,6 +36,8 @@ final class MemoryDocumentTests: XCTestCase {
         XCTAssertEqual(identity.file, .identity)
         XCTAssertNil(identity.budgetBytes)
         XCTAssertEqual(identityName(content: identity.content), "Pax")
+        XCTAssertEqual(identityName(content: "**Name:** Pax\n"), "Pax")
+        XCTAssertNil(identityName(content: "- **Name:**\n"))
         XCTAssertNil(identityName(content: "- **Name:** _(pick one)_\n"))
         XCTAssertNil(identityName(content: "# IDENTITY.md\n"))
         XCTAssertEqual(

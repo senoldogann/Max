@@ -222,7 +222,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             help_broker,
         )
         if notifier is not None:
-            memory_tools.on_soul_change(notifier.soul_changed)
+            memory_tools.on_standing_change(notifier.standing_changed)
         try:
             await _serve(settings, app)
         finally:

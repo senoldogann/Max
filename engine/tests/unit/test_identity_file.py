@@ -10,7 +10,6 @@ from pathlib import Path
 
 from maxd.agent.prompt import build_system_prompt
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles, default_memory_text
-from maxd.memory.files import identity_name, with_identity_name
 
 
 def test_identity_template_is_seeded_once_and_never_overwritten(tmp_path: Path) -> None:
@@ -26,28 +25,13 @@ def test_identity_template_is_seeded_once_and_never_overwritten(tmp_path: Path) 
 
     (tmp_path / "IDENTITY.md").write_text("# IDENTITY.md\n\n- **Name:** Pax\n", encoding="utf-8")
     files.ensure_seeded()
-    assert identity_name(files.read().identity) == "Pax"
+    assert files.read().identity == "# IDENTITY.md\n\n- **Name:** Pax\n"
 
 
 def test_the_seeded_name_is_the_name_the_apps_used_to_hardcode(tmp_path: Path) -> None:
     files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
     files.ensure_seeded()
-    assert identity_name(files.read().identity) == "Max"
-
-
-def test_identity_name_reads_only_a_filled_name_line() -> None:
-    assert identity_name("- **Name:** Pax\n") == "Pax"
-    assert identity_name("**Name:** Pax\n") == "Pax"
-    assert identity_name("- **Name:** _(pick one)_\n") is None
-    assert identity_name("- **Name:**\n") is None
-    assert identity_name("# IDENTITY.md\n") is None
-
-
-def test_with_identity_name_replaces_or_adds_the_name_line() -> None:
-    renamed = with_identity_name("# IDENTITY.md\n\n- **Name:** Max\n- **Vibe:** calm\n", "Pax")
-    assert renamed == "# IDENTITY.md\n\n- **Name:** Pax\n- **Vibe:** calm\n"
-    added = with_identity_name("# IDENTITY.md\n", "Pax")
-    assert identity_name(added) == "Pax"
+    assert "- **Name:** Max\n" in files.read().identity
 
 
 def test_the_prompt_carries_identity_in_its_own_fence(tmp_path: Path) -> None:
