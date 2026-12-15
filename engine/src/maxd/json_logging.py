@@ -18,6 +18,8 @@ ROTATION_WHEN = "midnight"
 ROTATION_BACKUP_COUNT = 14
 LOG_DIR_MODE = 0o700
 LOG_FILE_MODE = 0o600
+#: The MCP SDK's HTTP client logger, kept to critical lines only.
+MCP_CLIENT_LOGGER = "mcp.client.streamable_http"
 _REDACTED = "[redacted]"
 _SECRET_MARKERS = ("token", "authorization", "key", "secret", "password")
 
@@ -115,3 +117,7 @@ def configure_logging(level: int, log_dir: Path) -> None:
     # The MCP SDK logs every session close and request type at info, several
     # lines per tool call. Its warnings and errors still come through.
     logging.getLogger("mcp").setLevel(max(level, logging.WARNING))
+    # The one MCP client maxd runs is Kiwi.com's flight search (task 616).
+    # On an answer it cannot parse, the SDK's client logs the provider's raw
+    # text; maxd's own Kiwi.com lines log the failure by type instead.
+    logging.getLogger(MCP_CLIENT_LOGGER).setLevel(logging.CRITICAL)

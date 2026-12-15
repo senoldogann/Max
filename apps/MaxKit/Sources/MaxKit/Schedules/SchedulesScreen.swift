@@ -5,7 +5,7 @@ import SwiftUI
 /// editor, and the plus at the top right opens the same editor empty. It is
 /// the only way to add one (task 596): the list no longer ends with a create
 /// row, and the empty state no longer carries its own button. With no
-/// schedules the screen says what schedules are for. See `docs/design.md`,
+/// schedules the screen says what schedules are for. See `docs/design/profile.md`,
 /// "Screens and components → Profile sheet".
 public struct SchedulesScreen: View {
     /// Whether the screen names itself. A host that already names it
@@ -29,8 +29,17 @@ public struct SchedulesScreen: View {
     /// for its home chat (task 567). Nil where the host has no chat to
     /// open, and the editor then offers none.
     private let onOpenConversation: ((String) -> Void)?
+    /// Set by a host that draws the add control in its own bar (the iPhone
+    /// profile sheet, level with its close circle): true opens the empty
+    /// editor once and is set back to false. Nil where the screen draws
+    /// its own plus.
+    private let createRequest: Binding<Bool>?
     @State private var editor: ScheduleEditorTarget?
     @State private var deletingSchedule: Schedule?
+
+    /// The add control's VoiceOver label, for a host that draws the plus in
+    /// its own bar, so both places read the same words.
+    public static var createLabel: String { String(localized: "Create a schedule", table: "Shared", bundle: .module) }
 
     public init(
         session: SchedulesSession, onOpenConversation: ((String) -> Void)? = nil
@@ -39,18 +48,22 @@ public struct SchedulesScreen: View {
         self.title = .shown
         self.createPresented = nil
         self.onOpenConversation = onOpenConversation
+        self.createRequest = nil
     }
 
-    /// The screen without its large "Schedules" title, for a host that
-    /// already names the segment; it starts right under the host's own bar.
+    /// The screen without its large "Schedules" title and without its own
+    /// plus, for a host that already names the segment and draws the add
+    /// control in its own bar; it starts right under that bar.
     public init(
         embeddedSession session: SchedulesSession,
+        createRequest: Binding<Bool>,
         onOpenConversation: ((String) -> Void)? = nil
     ) {
         self.session = session
         self.title = .embedded
         self.createPresented = nil
         self.onOpenConversation = onOpenConversation
+        self.createRequest = createRequest
     }
 
     /// The screen inside the Mac page frame: no title or header of its
@@ -65,12 +78,13 @@ public struct SchedulesScreen: View {
         self.title = .framed
         self.createPresented = createPresented
         self.onOpenConversation = onOpenConversation
+        self.createRequest = nil
     }
 
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if title != .framed {
+                if title == .shown {
                     header
                 }
                 if let failure = session.failure, !session.schedules.isEmpty {
@@ -118,6 +132,12 @@ public struct SchedulesScreen: View {
                 editor = .new
             }
         }
+        // An embedding host's plus asks the same way and is reset at once.
+        .onChange(of: createRequest?.wrappedValue ?? false) { _, requested in
+            guard requested else { return }
+            editor = .new
+            createRequest?.wrappedValue = false
+        }
         .sheet(item: $editor, onDismiss: editorDismissed) { target in
             ScheduleEditorSheet(
                 session: session, schedule: target.schedule,
@@ -130,7 +150,7 @@ public struct SchedulesScreen: View {
             )
         }
         .confirmationDialog(
-            Text(localized("Delete this schedule?")),
+            Text(localized("Delete this schedule?", table: "Schedules")),
             isPresented: deleteConfirmationPresented,
             titleVisibility: .visible,
             presenting: deletingSchedule
@@ -138,12 +158,12 @@ public struct SchedulesScreen: View {
             Button(role: .destructive) {
                 Task { _ = await session.delete(schedule) }
             } label: {
-                Text("Delete", bundle: .module)
+                Text("Delete", tableName: "Shared", bundle: .module)
             }
             .accessibilityIdentifier("schedule-delete-confirm")
-            Button(role: .cancel) {} label: { Text("Cancel", bundle: .module) }
+            Button(role: .cancel) {} label: { Text("Cancel", tableName: "Shared", bundle: .module) }
         } message: { schedule in
-            Text(localized("“\(activityPromptTitle(schedule.prompt))” will be deleted."))
+            Text(localized("“\(activityPromptTitle(schedule.prompt))” will be deleted.", table: "Shared"))
         }
     }
 
@@ -171,10 +191,10 @@ public struct SchedulesScreen: View {
             ProgressView()
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.top, MaxTheme.Spacing.sectionGap)
-                .accessibilityLabel(Text(localized("Loading schedules")))
+                .accessibilityLabel(Text(localized("Loading schedules", table: "Schedules")))
         } else if let failure = session.failure, session.schedules.isEmpty {
             MaxStateView(
-                icon: .alert, title: localized("Couldn’t load schedules"), failure: failure,
+                icon: .alert, title: localized("Couldn’t load schedules", table: "Schedules"), failure: failure,
                 action: retry
             )
         } else if session.schedules.isEmpty {
@@ -184,16 +204,14 @@ public struct SchedulesScreen: View {
         }
     }
 
-    /// The screen's top line: its title where the host does not name the
-    /// screen, and the one way to add a schedule, a plus at the trailing
-    /// end. The iPhone profile segment and the Mac schedules page draw the
-    /// same line, so both have the add control in the same place.
+    /// The screen's top line where it names itself (the Mac schedules page):
+    /// the title and the one way to add a schedule, a plus at the trailing
+    /// end. Embedded in the iPhone profile sheet, the sheet draws that plus
+    /// in its own top bar, level with the close circle (owner, 2026-12-15).
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
-            if title == .shown {
-                MaxTheme.text(localized("Schedules"), style: .screenTitle)
-                    .accessibilityAddTraits(.isHeader)
-            }
+            MaxTheme.text(localized("Schedules", table: "Shared"), style: .screenTitle)
+                .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             Button {
                 editor = .new
@@ -209,7 +227,7 @@ public struct SchedulesScreen: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text(localized("Create a schedule")))
+            .accessibilityLabel(Text(localized("Create a schedule", table: "Shared")))
             .accessibilityIdentifier("schedules-create")
         }
         .padding(.bottom, MaxTheme.Spacing.sectionGap)
@@ -229,22 +247,22 @@ public struct SchedulesScreen: View {
                 .frame(width: MaxTheme.Spacing.rowIconColumn)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                MaxTheme.text(localized("Pause all schedules"), style: .rowTitle)
+                MaxTheme.text(localized("Pause all schedules", table: "Schedules"), style: .rowTitle)
                 if session.holdPaused == true {
                     MaxTheme.text(
-                        localized("No schedule will start. Tasks already running keep going."),
+                        localized("No schedule will start. Tasks already running keep going.", table: "Schedules"),
                         style: .caption
                     )
                     .fixedSize(horizontal: false, vertical: true)
                 }
                 if let failure = session.holdFailure {
-                    MaxTheme.verbatim(failure, style: .caption, color: .destructive)
+                    MaxTheme.verbatim(failure, style: .caption, color: .destructiveText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Toggle(isOn: holdBinding) {
-                Text(localized("Pause all schedules"))
+                Text(localized("Pause all schedules", table: "Schedules"))
             }
             .toggleStyle(.maxSwitch)
             .labelsHidden()
@@ -287,7 +305,7 @@ public struct SchedulesScreen: View {
     }
 
     private var retry: MaxStateAction {
-        MaxStateAction(title: localized("Try again"), isRunning: session.isLoading) {
+        MaxStateAction(title: localized("Try again", table: "Shared"), isRunning: session.isLoading) {
             Task { await session.load() }
         }
     }
@@ -328,7 +346,7 @@ private struct SchedulesEmptyState: View {
                 .frame(width: 64, height: 64)
                 .background(MaxTheme.ColorToken.surfaceMuted.color, in: Circle())
                 .accessibilityHidden(true)
-            MaxTheme.text(localized("Max can do things for you on a schedule."), style: .rowTitle)
+            MaxTheme.text(localized("Max can do things for you on a schedule.", table: "Schedules"), style: .rowTitle)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 16)

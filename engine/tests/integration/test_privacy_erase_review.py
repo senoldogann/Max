@@ -44,9 +44,13 @@ class _FakeShell:
 
     def __init__(self) -> None:
         self.killed: list[str] = []
+        self.killed_all = 0
 
     async def kill_chat_jobs(self, conversation_id: str) -> None:
         self.killed.append(conversation_id)
+
+    async def kill_all_jobs(self) -> None:
+        self.killed_all += 1
 
 
 def _app(
@@ -198,6 +202,7 @@ def test_the_erase_removes_the_mac_app_files_in_the_data_dir(tmp_path: Path) -> 
         "PendingChat/scope-1/0F1E2D3C.json": '{"text": "owner"}',
         "ReportOutbox/1b2c3d4e.json": '{"description": "owner"}',
         "ReportOutbox/1b2c3d4e.jpg": "owner",
+        ".diagnostic-downloads/00000000000000000000000000000001.zip": "owner",
         ".max-db-backup-0A1B2C3D/maxd-1.0.sqlite3": "owner",
         ".max-db-restore-0A1B2C3D/maxd.sqlite3": "owner",
     }
@@ -211,6 +216,7 @@ def test_the_erase_removes_the_mac_app_files_in_the_data_dir(tmp_path: Path) -> 
     for name in (
         "PendingChat",
         "ReportOutbox",
+        ".diagnostic-downloads",
         ".max-db-backup-0A1B2C3D",
         ".max-db-restore-0A1B2C3D",
     ):

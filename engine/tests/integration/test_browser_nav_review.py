@@ -98,7 +98,7 @@ def test_a_page_cannot_open_more_tabs_than_the_run_limit(tmp_path: Path) -> None
                 while "Max closed it" not in opened + closed:
                     assert loop.time() < deadline, "no popup was closed"
                     await asyncio.sleep(POLL_S)
-                    closed += "\n".join(session.notices(RUN.run_id))
+                    closed += "\n".join(map(str, session.notices(RUN.run_id)))
                 await _until_settled(page)
                 listed = await tools.call("browser_tabs", {})
                 assert f"# {MAX_RUN_TABS} tabs of this run" in listed

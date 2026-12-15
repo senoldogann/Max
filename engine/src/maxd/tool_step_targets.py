@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, cast
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from maxd.net.addresses import browser_host
 from maxd.tool_steps import (
     ToolStepCounts,
     ToolStepEvent,
@@ -25,6 +26,7 @@ from maxd.tool_steps import (
     ToolStepReason,
     approval_step,
 )
+from maxd.travel.kiwi import KIWI_HOST
 
 if TYPE_CHECKING:
     from maxd.agent.run_context import RunContext
@@ -36,87 +38,110 @@ _LOG = logging.getLogger(__name__)
 #: Every registered tool's step kind; ``None`` records no step. The tidy
 #: registry serves ``memory_write`` alone, under the same name and kind.
 #: ``memory_write`` is refined by its ``file`` argument in ``step_kind``:
-#: a SOUL.md write is a ``soul_write``, not a memory write.
+#: a SOUL.md write is a ``soul_write``, not a memory write. Sorted by tool
+#: name (a test keeps it so): a new tool adds its one line where it sorts.
 TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
-    "web_search": "web_search",
-    # The CLI's sub-agent start (task 547), named by its parser; its step comes
-    # from the stream (``stream_step``), since it never reaches the MCP server.
-    "subagent": "subagent_start",
-    "browser_navigate": "page_open",
-    "browser_look": "page_read",
-    "browser_find": "page_search",
+    # A question is part of the answer itself, like a card: no step.
+    "ask_owner": None,
     "browser_act": "page_act",
+    # A saved recipe is Max's own record of a sequence, like memory; a
+    # replay drives the page as browser_act does, step by step.
+    "browser_action_run": "page_act",
+    "browser_action_save": "memory_write",
     "browser_check": "page_act",
-    "browser_screenshot": "page_read",
-    "browser_upload": "page_act",
     "browser_console": "page_read",
-    "browser_network": "page_read",
-    "browser_extract": "page_read",
-    # Going back or forward opens the page there; a tab's kind follows its
-    # action in ``step_kind`` (list reads, open opens, switch and close act).
-    "browser_history": "page_open",
-    "browser_links": "page_read",
-    "browser_viewport": "page_act",
-    "browser_tabs": "page_read",
-    "browser_wait_text": "page_read",
+    # A made login types a password into a sign-up form; the password and
+    # the refs never name a step's target (task 634).
+    "browser_create_login": "page_act",
     # An extension list reads the browser's loaded code; loading and
     # removing change it. The folder path and the extension id are
     # never a step's target.
     "browser_extension_list": "page_read",
     "browser_extension_load": "page_act",
     "browser_extension_remove": "page_act",
-    # A saved recipe is Max's own record of a sequence, like memory; a
-    # replay drives the page as browser_act does, step by step.
-    "browser_action_save": "memory_write",
-    "browser_action_run": "page_act",
-    # A shell command is a command_run step with no target: the command
-    # line is the owner's content, never a step's target. A poll reads
-    # the same job's output, so it records no step of its own.
-    "shell_run": "command_run",
-    "shell_poll": None,
-    "shell_kill": "command_run",
+    "browser_extract": "page_read",
+    "browser_find": "page_search",
+    # Going back or forward opens the page there; a tab's kind follows its
+    # action in ``step_kind`` (list reads, open opens, switch and close act).
+    "browser_history": "page_open",
+    "browser_links": "page_read",
+    "browser_look": "page_read",
+    "browser_navigate": "page_open",
+    "browser_network": "page_read",
+    "browser_screenshot": "page_read",
+    "browser_tabs": "page_read",
+    "browser_upload": "page_act",
+    "browser_viewport": "page_act",
+    "browser_wait_text": "page_read",
+    "calendar_events": "calendar_read",
+    "desktop_act": "app_act",
+    "desktop_apps": "app_read",
+    "desktop_look": "app_read",
+    "desktop_search": "app_read",
     # A vault fill types into a field on the page as browser_act does; its
     # target stays None, so neither the entry nor the field names a step.
     "fill_secret": "page_act",
-    "web_fetch": "web_fetch",
-    # Captions are a public web read through the same fetch; the step
-    # names the video's site, never the video.
-    "watch_video": "web_fetch",
-    "desktop_look": "app_read",
-    "desktop_apps": "app_read",
-    "desktop_search": "app_read",
-    "desktop_act": "app_act",
-    "calendar_events": "calendar_read",
-    # Reminders have no read kind of their own; the list reads the same
-    # Mac store the calendar does, so it shares the kind.
-    "reminders_list": "calendar_read",
+    "find_help": None,
+    # Kiwi.com's flight search is a public web read; the step names the
+    # endpoint's host, never the route, the dates or the party (task 616).
+    "flight_search": "web_search",
+    # A drawn picture is part of the answer, like a card: no step.
+    "generate_image": None,
+    "goal_create": "goal_write",
+    "goal_list": "goal_read",
+    "goal_update_progress": "goal_write",
+    # Mail is an app Max reads and drafts in (task 612); the step names
+    # the app, never a query, an address or a subject.
+    "mail_draft": "app_act",
+    "mail_read": "app_read",
+    "mail_search": "app_read",
+    "memory_append": "memory_write",
+    "memory_edit": "memory_write",
+    "memory_recall": "memory_search",
+    "memory_write": "memory_write",
     # Messages is a Mac app: reading chats or a code reads it, a send acts
     # in it. No recipient, chat or code ever names a step (task 611).
     "messages_read": "app_read",
-    "one_time_code": "app_read",
     "messages_send": "app_act",
-    "memory_recall": "memory_search",
-    "memory_write": "memory_write",
-    "memory_append": "memory_write",
-    "memory_edit": "memory_write",
-    "goal_list": "goal_read",
-    "goal_create": "goal_write",
-    "goal_update_progress": "goal_write",
-    "schedule_list": "schedule_read",
-    "schedule_create": "schedule_write",
+    "one_time_code": "app_read",
     # Cards and a question are part of the answer itself, so they record
     # no step, like the activity feed reads them as a reply. The secret
     # card is one of those cards, and its label, reason and site never
     # enter a step.
     "present_items": None,
     "present_page": None,
-    "ask_owner": None,
+    # Reminders have no read kind of their own; the list reads the same
+    # Mac store the calendar does, so it shares the kind.
+    "reminders_list": "calendar_read",
+    # The help request is part of the answer itself, like the secret card;
+    # its kind never enters a step.
+    "request_owner_help": None,
     "request_secret": None,
+    # The owner's own Safari opens, reads and acts like Chrome (task 634);
+    # the tab's address is the target, never the page's text.
+    "safari_act": "page_act",
+    "safari_open": "page_open",
+    "safari_read": "page_read",
+    "schedule_create": "schedule_write",
+    "schedule_delete": "schedule_write",
+    "schedule_list": "schedule_read",
+    # A shell command is a command_run step with no target: the command
+    # line is the owner's content, never a step's target. A poll reads
+    # the same job's output, so it records no step of its own.
+    "shell_kill": "command_run",
+    "shell_poll": None,
+    "shell_run": "command_run",
+    # The CLI's sub-agent start (task 547), named by its parser; its step comes
+    # from the stream (``stream_step``), since it never reaches the MCP server.
+    "subagent": "subagent_start",
     # The vault list answers with saved logins' labels and hosts; like the
     # secret card, nothing about the vault enters a step.
     "vault_list": None,
-    # A drawn picture is part of the answer, like a card: no step.
-    "generate_image": None,
+    # Captions are a public web read through the same fetch; the step
+    # names the video's site, never the video.
+    "watch_video": "web_fetch",
+    "web_fetch": "web_fetch",
+    "web_search": "web_search",
 }
 
 
@@ -172,17 +197,23 @@ def host_target(value: object) -> str | None:
     else:
         return None
     try:
-        ascii_host = host.encode("idna").decode("ascii")
+        folded = browser_host(host)
     except (UnicodeError, ValueError):
         return None
-    labels = ascii_host.split(".")
+    try:
+        ipaddress.ip_address(folded)
+    except ValueError:
+        pass
+    else:
+        return None
+    labels = folded.split(".")
     if len(labels) < 2 or not all(_HOST_LABEL.match(label) for label in labels):
         return None
     if labels[-1] in ("local", "internal", "home", "lan", "intranet", "corp"):
         # A name that only resolves on the owner's network is an address
         # there, like the single-label names above.
         return None
-    return ascii_host
+    return folded
 
 
 def file_target(value: object) -> str | None:
@@ -224,6 +255,9 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
     match tool:
         case "browser_navigate" | "web_fetch" | "watch_video":
             return host_target(arguments.get("url"))
+        case "flight_search":
+            # The one host the tool calls, from its fixed endpoint.
+            return KIWI_HOST
         case "browser_tabs" if arguments.get("action") == "open":
             return host_target(arguments.get("url"))
         case "desktop_look" | "desktop_search":
@@ -244,6 +278,8 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
             )
         case "memory_append" | "memory_edit":
             return "MEMORY.md"
+        case "mail_search" | "mail_read" | "mail_draft":
+            return "Mail"
         case _:
             return None
 
@@ -318,6 +354,9 @@ def _ask_target(tool: str, target: ToolTarget) -> str | None:
             return host_target(target.url)
         case "desktop_look" | "desktop_search":
             return app_target(target.app_bundle_id)
+        case "flight_search":
+            # The card names the fixed endpoint host alone (task 616).
+            return KIWI_HOST
         case "memory_write":
             return {"soul": "SOUL.md", "memory": "MEMORY.md"}.get(target.name or "")
         case _:
