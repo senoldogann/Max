@@ -46,6 +46,8 @@ struct MacRail: View {
     /// Opens the settings card over the window (`⌘,` is the app menu's).
     let onSettings: () -> Void
 
+    @State private var menuHovered = false
+
     var body: some View {
         VStack(spacing: 4) {
             MacRailAvatar(
@@ -102,26 +104,10 @@ struct MacRail: View {
         icon: MaxIcon, title: String, identifier: String, isSelected: Bool,
         shortcut: KeyEquivalent?, action: @escaping () -> Void
     ) -> some View {
-        let button = Button(action: action) {
-            icon.view(size: MaxTheme.Spacing.railIconSize)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                .frame(
-                    width: MaxTheme.Spacing.railSelectionSize,
-                    height: MaxTheme.Spacing.railSelectionSize
-                )
-                .background {
-                    if isSelected {
-                        Circle().fill(MaxTheme.ColorToken.surfaceMuted.color)
-                    }
-                }
-                .contentShape(Circle())
-                .accessibilityHidden(true)
-        }
-        .buttonStyle(.plain)
-        .help(Text(verbatim: title))
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityIdentifier(identifier)
+        let button = MacRailButton(
+            icon: icon, title: title, identifier: identifier,
+            isSelected: isSelected, action: action
+        )
         return Group {
             if let shortcut {
                 button.keyboardShortcut(shortcut, modifiers: .command)
@@ -149,9 +135,17 @@ struct MacRail: View {
                     width: MaxTheme.Spacing.railSelectionSize,
                     height: MaxTheme.Spacing.railSelectionSize
                 )
+                .background {
+                    if menuHovered {
+                        Circle().fill(
+                            MaxTheme.ColorToken.surfaceMuted.color.opacity(0.55)
+                        )
+                    }
+                }
                 .contentShape(Circle())
                 .accessibilityHidden(true)
         }
+        .onHover { menuHovered = $0 }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
@@ -177,6 +171,8 @@ private struct MacRailAvatar: View {
     let isInspectorShown: Bool
     let action: () -> Void
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
+    @State private var isHovered = false
+    @FocusState private var isFocused: Bool
 
     /// The avatar, capped at the rail size, with the connection dot on
     /// its lower-right edge and the approvals badge above it while
@@ -189,7 +185,10 @@ private struct MacRailAvatar: View {
         Button(action: action) {
             AvatarView(
                 state: session?.avatarState ?? .sleeping,
-                size: min(appearance.tokens.avatarDiameter, MaxTheme.Spacing.railAvatarSize),
+                size: min(
+                    max(appearance.tokens.avatarDiameter, MaxTheme.Spacing.railAvatarMinSize),
+                    MaxTheme.Spacing.railAvatarSize
+                ),
                 background: appearance.tokens.avatarBackground.map { Color(pair: $0) },
                 onReactionFinished: { state in session?.reactionFinished(state) }
             )
@@ -214,9 +213,18 @@ private struct MacRailAvatar: View {
                         .accessibilityHidden(true)
                 }
             }
+            .overlay {
+                if isHovered || isFocused {
+                    Circle().strokeBorder(
+                        MaxTheme.ColorToken.controlStroke.color, lineWidth: 1
+                    )
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focused($isFocused)
+        .onHover { isHovered = $0 }
         .keyboardShortcut("i", modifiers: .command)
         .help(isInspectorShown ? Text("Hide panel") : Text("Show panel"))
         .accessibilityLabel(avatarLabel)
@@ -227,5 +235,55 @@ private struct MacRailAvatar: View {
         showsStatus && pendingApprovals > 0
             ? String(localized: "Max, \(pendingApprovals) approvals waiting")
             : "Max"
+    }
+}
+
+/// One rail icon button with its hover and keyboard-focus treatment
+/// (task 669): the selected destination keeps the full `surfaceMuted`
+/// circle, hover or focus shows the same circle softer, and focus adds
+/// a hairline ring so the key loop is visible without the pointer.
+private struct MacRailButton: View {
+    let icon: MaxIcon
+    let title: String
+    let identifier: String
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+    @FocusState private var isFocused: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: action) {
+            icon.view(size: MaxTheme.Spacing.railIconSize)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .frame(
+                    width: MaxTheme.Spacing.railSelectionSize,
+                    height: MaxTheme.Spacing.railSelectionSize
+                )
+                .background {
+                    if isSelected || (isEnabled && (isHovered || isFocused)) {
+                        Circle().fill(
+                            MaxTheme.ColorToken.surfaceMuted.color
+                                .opacity(isSelected ? 1 : 0.55)
+                        )
+                    }
+                }
+                .overlay {
+                    if isFocused {
+                        Circle().strokeBorder(
+                            MaxTheme.ColorToken.controlStroke.color, lineWidth: 1
+                        )
+                    }
+                }
+                .contentShape(Circle())
+                .accessibilityHidden(true)
+        }
+        .buttonStyle(.plain)
+        .focused($isFocused)
+        .onHover { isHovered = $0 }
+        .help(Text(verbatim: title))
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier(identifier)
     }
 }

@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from maxd.api.app import create_app
+from maxd.claude_updates import ClaudeUpdateStatus
 from maxd.erase_gate import EraseGate
 from maxd.erase_generation import ERASE_GENERATION
 from maxd.nightly_health import NightlyHealth, write_due_report
@@ -27,6 +28,7 @@ _EXPECTED = {
     "previous_24_hours": {"done": 0, "error": 0},
     "queued": 0,
     "running": 0,
+    "claude_code": None,
 }
 
 
@@ -136,15 +138,27 @@ def test_daemon_skips_while_held_and_catches_up_after_resume(tmp_path: Path) -> 
             patch("maxd.api.app.SystemClock", return_value=Clock()),
             patch("maxd.api.lifespan.system_zone", return_value="Europe/Helsinki"),
         ):
+            probes: list[None] = []
+
+            async def versions() -> ClaudeUpdateStatus:
+                probes.append(None)
+                return ClaudeUpdateStatus("2.1.1", None, None, latest_error="release_timeout")
+
             app = create_app(settings, None)
+            app.state.health_update_probe = versions
             store = ScheduleStore(settings.database_path)
             _ = store.set_scheduler_hold(True)
             async with app.router.lifespan_context(app), asyncio.timeout(HANG_GUARD_SECONDS):
                 await ticks.get()
                 assert not path.exists()
+                assert not probes
                 _ = store.set_scheduler_hold(False)
                 advance.set()
                 await ticks.get()
-                assert json.loads(path.read_bytes())["local_day"] == "2026-12-15"
+                report = json.loads(path.read_bytes())
+                assert report["local_day"] == "2026-12-15"
+                assert report["claude_code"]["installed"] == "2.1.1"
+                assert report["claude_code"]["latest_error"] == "release_timeout"
+                assert len(probes) == 1
 
     asyncio.run(scenario())

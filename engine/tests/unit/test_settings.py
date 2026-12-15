@@ -88,3 +88,16 @@ def test_port_override_that_is_not_a_number_names_the_variable() -> None:
         assert str(error) == "MAX_PORT must be an integer, got 'abc'"
     else:
         raise AssertionError("expected ValueError")
+
+
+def test_port_override_takes_ascii_digits_only() -> None:
+    # Python's int() takes underscores, signs and non-ASCII digits; Swift's
+    # Int() takes only ASCII digits (and a sign). The app and maxd must agree,
+    # so a value the app refuses never starts a stray maxd (task 382).
+    for given in ("1_000", "\u0661\u0662\u0663", "\uff11\uff18\uff17\uff17\uff10", "+18770"):
+        try:
+            Settings.from_env({"MAX_TEST_MODE": "1", "MAX_PORT": given})
+        except ValueError as error:
+            assert str(error) == f"MAX_PORT must be an integer, got {given!r}"
+        else:
+            raise AssertionError(f"expected ValueError for {given!r}")

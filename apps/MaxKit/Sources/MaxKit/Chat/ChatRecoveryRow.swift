@@ -45,7 +45,7 @@ struct ChatRecoveryRow: View {
                 .accessibilityHidden(true)
             Text(verbatim: result)
         }
-        .font(.caption)
+        .font(MaxTheme.TextStyle.caption.font)
         .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
         .padding(.vertical, 3)
         .accessibilityElement(children: .combine)

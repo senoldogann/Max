@@ -14,7 +14,7 @@ def test_the_first_stop_verdict_reports_to_the_sink_once() -> None:
     reported: list[str] = []
     activity.stop_sink = reported.append
     call = ObservedCall("fixture_click", {"ref": "e1"})
-    result = ObservedResult("no such element", True)
+    result = ObservedResult("no such element", True, 0.0, False)
 
     kinds = [activity.observe(call, result)[0].kind for _ in range(4)]
     assert kinds == ["ok", "ok", "nudge", "ask"]

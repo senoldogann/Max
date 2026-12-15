@@ -107,6 +107,8 @@ fake_xcodebuild() {
   fi
   case "$fake_mode" in
     pass)
+      printf 'Test Case %s-[MaxIOSUITests.testExample]%s passed (0.1 seconds).\n' "'" "'"
+      printf '\t Executed 1 test, with 0 failures (0 unexpected) in 0.1 (0.1) seconds\n'
       printf '** TEST SUCCEEDED **\n'
       return 0
       ;;
