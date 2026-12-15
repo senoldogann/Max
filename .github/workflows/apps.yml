@@ -3,16 +3,19 @@ name: apps
 # Runs on every pull request so "build and test the apps" can be required on main:
 # when no app inputs changed, the jobs are skipped, and skipped jobs pass.
 # The UI suites launch a real maxd, so API and store changes are app inputs too.
-# macOS jobs are the scarce runners. On a pull request they run only with the `mac-ci` label;
-# MaxKit tests and both app builds run on Xcode Cloud for every pull request that touches apps/,
-# the lead runs them locally before landing. A main push runs every job with no change filter: the
-# running main run is never cancelled: a newer push waits behind it, replacing any older waiting run, so
-# the newest one must cover every commit since the last.
+# macOS jobs are the scarce runners (5 at a time on the free plan, shared with the merge queue's per-PR app
+# builds in landq-mac.yml). On a pull request the MaxKit tests, the device build and the UI suites run only with the
+# `mac-ci` label. A main push runs only the Linux jobs; every macOS job runs nightly and on workflow_dispatch, with no
+# change filter, so the nightly run covers every commit since the last. Main-push macOS runs were cancelled by the
+# next push or failed in 30 of 30 runs (2026-12-15), so they tied up the slots and told us nothing. This supersedes
+# the main-push routing of #447. The running main run is never cancelled: a newer one waits behind it.
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
+  schedule:
+    - cron: "0 2 * * *"
   workflow_dispatch:
 
 permissions:
@@ -39,7 +42,7 @@ jobs:
   maxkit:
     name: MaxKit tests
     needs: changes
-    if: needs.changes.outputs.apps == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
+    if: needs.changes.outputs.apps == 'true' && github.event_name != 'push' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
     # macos-latest currently resolves to the macos-26-arm64 image with Xcode 26.x
     # (Swift 6.3), which is what the apps need. Pin the image here if that changes.
     runs-on: macos-latest
@@ -96,7 +99,7 @@ jobs:
   probe-pairs:
     name: probe pairs (app and engine)
     needs: changes
-    if: needs.changes.outputs.apps == 'true'
+    if: needs.changes.outputs.apps == 'true' && github.event_name != 'push'
     runs-on: macos-latest
     timeout-minutes: 30
 
@@ -159,7 +162,7 @@ jobs:
   ios-device:
     name: iOS device build
     needs: changes
-    if: needs.changes.outputs.apps == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
+    if: needs.changes.outputs.apps == 'true' && github.event_name != 'push' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
     runs-on: macos-latest
     timeout-minutes: 20
 
@@ -194,7 +197,7 @@ jobs:
   ui-mac:
     name: ui tests (mac)
     needs: changes
-    if: needs.changes.outputs.apps == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
+    if: needs.changes.outputs.apps == 'true' && github.event_name != 'push' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
     runs-on: macos-latest
     # Every phase runs even after one fails, so a red run can take longer than
     # a green one (14 min Mac, 19 min iOS); the budget leaves room for the
@@ -288,7 +291,7 @@ jobs:
   ui-ios:
     name: ui tests (ios)
     needs: changes
-    if: needs.changes.outputs.apps == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
+    if: needs.changes.outputs.apps == 'true' && github.event_name != 'push' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
     runs-on: macos-latest
     # Every phase runs even after one fails, so a red run can take longer than
     # a green one (14 min Mac, 19 min iOS); the budget leaves room for the
@@ -366,7 +369,7 @@ jobs:
   decode-fixtures:
     name: decode fixtures (app and engine pairs)
     needs: changes
-    if: needs.changes.outputs.apps == 'true'
+    if: needs.changes.outputs.apps == 'true' && github.event_name != 'push'
     runs-on: macos-latest
     timeout-minutes: 30
 
