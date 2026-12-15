@@ -246,7 +246,6 @@ public struct SchedulesScreen: View {
             Task { await session.load() }
         }
     }
-
 }
 
 /// What the editor sheet opens on: a new schedule or a stored one.
@@ -273,7 +272,6 @@ private enum ScheduleEditorTarget: Identifiable {
 /// sentence on what schedules are for. The add control stays the header's
 /// plus, so the empty screen offers one entry point, not two.
 private struct SchedulesEmptyState: View {
-
     var body: some View {
         VStack(spacing: 0) {
             MaxIcon.clockThree.image

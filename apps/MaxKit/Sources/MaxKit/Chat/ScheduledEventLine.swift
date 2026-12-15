@@ -64,38 +64,11 @@ public func scheduledRunMessageID(in messages: [ChatMessage], runID: String?) ->
     return messages.first { $0.runID == runID }?.id
 }
 
-/// The badge a schedule's home chat carries in the chat list (task
-/// 567): the schedule glyph and its name in a quiet capsule, so the one
-/// row a schedule keeps reads as scheduled work at a glance. Shared by
-/// the iPhone drawer and the Mac sidebar, so both name it the same.
-public struct ScheduleChatBadge: View {
-    public init() {}
-
-    public var body: some View {
-        HStack(spacing: 4) {
-            MaxIcon.clockThree.image
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 12, height: 12)
-                .accessibilityHidden(true)
-            MaxTheme.text(localized("Scheduled"), style: .caption, color: .textSecondary)
-                .lineLimit(1)
-        }
-        .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 2)
-        .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(localized("Scheduled work")))
-    }
-}
-
 /// The schedule glyph a schedule's home chat carries in the chat list
 /// (task 596): icon only, in a fixed trailing slot, so the chip's words no
-/// longer push one row's title out of line with the next. VoiceOver reads
-/// `Scheduled`; every other row keeps the same empty slot, so the titles
-/// are cut at the same place.
+/// longer push one row's title out of line with the next. The hosting
+/// row's own VoiceOver label already says "Scheduled work"; every other
+/// row keeps the same empty slot, so the titles are cut at the same place.
 public struct ScheduleChatIcon: View {
     /// The slot's width, the same for every row whether or not it is a
     /// schedule's home chat.
