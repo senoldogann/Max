@@ -24,6 +24,7 @@ from maxd.store.device_proof import (
     new_nonce,
     verify_and_consume_proof,
 )
+from maxd.store.site_rules import SiteRule, list_site_rules, remove_site_rule
 
 type CategoryId = Literal[
     "web_browsing",
@@ -270,6 +271,19 @@ class PolicyStore:
         self.initialize()
         with closing(connect(self.database_path)) as connection:
             return _read(connection)
+
+    def site_rules(self) -> tuple[SiteRule, ...]:
+        """The stored per-site Web rules (task 246), host order."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            return list_site_rules(connection)
+
+    def remove_site_rule(self, rule: SiteRule) -> bool:
+        """Remove one per-site rule; tightening, so no proof is needed."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            return remove_site_rule(connection, rule)
 
     def patch(self, category: CategoryId, choice: Choice, expected_revision: int) -> Policy:
         """Tighten one category and bump the revision in the same transaction.

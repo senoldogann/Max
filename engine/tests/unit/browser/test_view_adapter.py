@@ -55,6 +55,10 @@ class _FakeSession:
     def notices(self, run_id: str) -> tuple[str, ...]:
         return ()
 
+    async def served_from(self, run_id: str) -> str | None:
+        # A public server, as a real page reports one.
+        return "93.184.216.34"
+
     async def approved_snapshot(
         self, run_id: str, approved: ApprovedRead, links: bool = False
     ) -> RawSnapshot:
