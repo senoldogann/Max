@@ -127,3 +127,26 @@ public func agentRegistrationAction(
     }
     return .none
 }
+
+/// What `register()` writes to the durable record once
+/// `SMAppService.register()` has returned or thrown.
+public enum AgentRegistrationRecord: Equatable, Sendable {
+    /// Registering threw: nothing is written, so the next launch retries.
+    case nothing
+    /// Registered, but the agent does not read on yet: only the plist
+    /// digest launchd was given. The first registration stays unhandled.
+    case digest
+    /// Registered and the agent reads on: the digest, the attempted flag,
+    /// and any re-register intent cleared.
+    case handled
+}
+
+/// The attempted flag and the cleared intent are written only after a
+/// registration that succeeded and reads on afterwards, never before
+/// registering and never after a throw.
+public func agentRegistrationRecord(
+    registered: Bool, statusAfter: AgentStatus
+) -> AgentRegistrationRecord {
+    guard registered else { return .nothing }
+    return statusAfter.canRegister ? .digest : .handled
+}

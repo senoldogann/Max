@@ -220,7 +220,7 @@ actor EngineInstaller {
             if error as? EngineLayoutError == .invalidBackup {
                 throw EngineInstallFailure.recoveryFilesUnavailable(backup: backup, engineStopped: !layout.hasEngineTree)
             }
-            throw EngineInstallFailure.rollbackFailed(backup)
+            throw EngineInstallFailure.rollbackFailed(backup, resumable: persisted)
         }
         let healthy = outcome.previousEngine ? await kickstartAndVerify(build: layout.build, currentAPI: false, log: log) : false
         throw EngineInstallFailure(engineRollbackVerdict(previousEngine: outcome.previousEngine, previousEngineHealthy: healthy), backup: backup)

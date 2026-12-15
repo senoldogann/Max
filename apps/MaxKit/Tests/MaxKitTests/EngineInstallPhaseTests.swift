@@ -93,4 +93,27 @@ final class EngineInstallPhaseTests: XCTestCase {
             phase(snapshot(marker: marker, installed: "old")), .installNeeded(bundledBuild: "new")
         )
     }
+
+    func testACutOffRollbackPrecedesTheFailedBuildGate() {
+        // Found in the review of task 435: the rollback marker names the
+        // bundled build, which also has a failed receipt; the rollback is
+        // finished first, not skipped as an already-failed bundle.
+        let rolling = EngineInstallMarker(build: "new", databaseVersion: 15)
+            .beginningRollback(backup: "maxd-old.sqlite3")
+        XCTAssertEqual(
+            phase(snapshot(marker: rolling, installed: "old", failed: "new")), .rollingBack(rolling)
+        )
+    }
+
+    func testTheFailedBuildGatePrecedesASchemaRefusal() {
+        // Found in the review of task 435: both receipts name the bundle.
+        // Without a retry the failed gate wins; a retry rechecks the schema.
+        let refusal = EngineSchemaRefusal(build: "new", schema: 14)
+        XCTAssertEqual(
+            phase(snapshot(failed: "new", refusal: refusal)), .previouslyFailed(build: "new")
+        )
+        XCTAssertEqual(
+            phase(snapshot(failed: "new", refusal: refusal), retry: true), .schemaRefused(refusal)
+        )
+    }
 }

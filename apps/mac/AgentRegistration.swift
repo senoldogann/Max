@@ -116,17 +116,14 @@ final class AgentRegistration {
     }
 
     /// Registers the agent now, for the onboarding step's retry. Once it
-    /// reads on, registration is handled and any re-register intent is done.
+    /// reads on, registration is handled and any re-register intent is done;
+    /// what is written when is `agentRegistrationRecord`.
     func register() {
+        var registered = false
         do {
             try service.register()
+            registered = true
             errorText = nil
-            defaults.set(Self.bundledPlistDigest(), forKey: agentPlistDigestKey)
-            refresh()
-            if !status.canRegister {
-                defaults.set(true, forKey: agentRegistrationAttemptedKey)
-                defaults.removeObject(forKey: agentPlistReregisterDigestKey)
-            }
         } catch {
             // The system's reason ("Operation not permitted") is not for the
             // owner; the sentence says what they can do.
@@ -135,6 +132,14 @@ final class AgentRegistration {
             )
         }
         refresh()
+        let record = agentRegistrationRecord(registered: registered, statusAfter: status)
+        if record != .nothing {
+            defaults.set(Self.bundledPlistDigest(), forKey: agentPlistDigestKey)
+        }
+        if record == .handled {
+            defaults.set(true, forKey: agentRegistrationAttemptedKey)
+            defaults.removeObject(forKey: agentPlistReregisterDigestKey)
+        }
     }
 
     /// Reads the status again, for when Max becomes active after the owner

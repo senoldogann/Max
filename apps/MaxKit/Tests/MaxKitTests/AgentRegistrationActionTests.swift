@@ -61,4 +61,20 @@ final class AgentRegistrationActionTests: XCTestCase {
             .finishReregister
         )
     }
+
+    func testOnlyARegistrationThatReadsOnIsRecordedAsHandled() {
+        // Found in the review of task 435: the adapter must write the
+        // attempted flag after a successful register that reads on, never
+        // before registering or after a throw, or a failed first
+        // registration is never retried.
+        for status in [AgentStatus.enabled, .requiresApproval, .notRegistered, .notFound] {
+            XCTAssertEqual(agentRegistrationRecord(registered: false, statusAfter: status), .nothing)
+        }
+        XCTAssertEqual(agentRegistrationRecord(registered: true, statusAfter: .enabled), .handled)
+        XCTAssertEqual(
+            agentRegistrationRecord(registered: true, statusAfter: .requiresApproval), .handled
+        )
+        XCTAssertEqual(agentRegistrationRecord(registered: true, statusAfter: .notRegistered), .digest)
+        XCTAssertEqual(agentRegistrationRecord(registered: true, statusAfter: .notFound), .digest)
+    }
 }

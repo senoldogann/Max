@@ -40,20 +40,11 @@ final class EngineInstallSession {
                     await Self.register(agent)
                 }
                 receive(result)
-            } catch EngineInstallFailure.rolledBack(let backup) {
-                receive(.restored(message(for: EngineInstallFailure.rolledBack(backup))))
             } catch let failure as EngineInstallFailure {
-                // A rollback that stopped part-way — blocked on its files or
-                // failed outright — keeps its recovery files, so the stage
-                // itself carries the way out: the folder, then a retry
-                // after repair. It is never a plain failure with only a
-                // generic message and a retry that re-runs into the block.
-                switch failure {
-                case .recoveryBlocked, .recoveryFilesUnavailable, .rollbackFailed:
-                    receive(.recoveryBlocked(message(for: failure)))
-                default:
-                    receive(.failed(message(for: failure)))
-                }
+                // Only a recovery that kept files to resume from carries the
+                // recovery folder and a retry after repair; a rollback with
+                // nothing left to resume is a plain failure with the logs.
+                receive(engineInstallFailureStage(failure.kind, message: message(for: failure)))
             } catch {
                 receive(.failed(message(for: error)))
             }
@@ -89,8 +80,10 @@ final class EngineInstallSession {
             String(localized: "This copy of Max is older than your data, so Max kept the engine that was running. Install the latest Max to update.")
         case .databaseUnreadable:
             String(localized: "Max could not read its database, so it kept the engine that was running. Open the logs before trying again.")
-        case .rollbackFailed(let backup):
+        case .rollbackFailed(let backup, resumable: true):
             withBackup(String(localized: "Max could not finish restoring the previous engine. Your recovery files were kept."), backup)
+        case .rollbackFailed(let backup, resumable: false):
+            withBackup(String(localized: "Max could not restart the engine safely. Open the logs before trying again."), backup)
         case .recoveryBlocked(let reason, let backup, let engineStopped):
             withBackup(recoveryMessage(reason, engineStopped: engineStopped), backup)
         case .recoveryFilesUnavailable(let backup, let engineStopped):
