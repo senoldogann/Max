@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget, refusal_off_loop
@@ -36,7 +36,7 @@ def _gate(
     if policy_db is not None:
         initialize_database(policy_db)
     tokens = RunTokens()
-    run = RunContext("gate-reads-run", "full_auto", None, "fixture-chat")
+    run = RunContext("gate-reads-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
     tokens.mint(run)
     conversation = ConversationStore(database).create_conversation("gate reads")
     with closing(sqlite3.connect(database)) as connection, connection:

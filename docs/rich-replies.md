@@ -144,10 +144,10 @@ newer type. Update Max." The app never shows raw JSON and never draws an empty b
 
 ### The tool
 
-`present_items(items: [{title, subtitle?, price?, image_url?, url}])`, one typed tool in
+`present_items(items: [{title, subtitle?, price?, original_price?, image_url?, url}])`, one typed tool in
 `engine/src/maxd/agent/tools/present.py`.
 
-- `title` and `url` are required; `subtitle`, `price` and `image_url` are optional. One call
+- `title` and `url` are required; `subtitle`, `price`, `original_price` and `image_url` are optional. One call
   carries 1 to 8 cards; a reply stores at most 20 across calls.
 - The handler does no network work and writes no row. It returns a short receipt to the model ("8
   cards presented") and keeps the cards on the run context.
@@ -165,11 +165,13 @@ newer type. Update Max." The app never shows raw JSON and never draws an empty b
 | `title` | 1 to 120 characters; Markdown is not interpreted |
 | `subtitle` | 0 to 160 characters; store, source or a one-line detail |
 | `price` | 0 to 24 characters, kept as written (`$1,299`, `from €49`) |
+| `original_price` | optional (task 641), the price before a discount, kept as written; the apps decode it as optional and draw it struck through |
 | `url` | `https` only, absolute, no userinfo, at most 2,048 characters |
 | `image` | `{"kind":"media","id"}` when the engine has the image, else null |
 
-A card is one button. A tap opens `url` in the system browser; Max does not open a WebView. A card
-without an image draws a tile with the first letter of `subtitle`.
+A card is one button. A tap opens the product detail (task 642, "Rendering"); the detail's Open
+button and every `https` link in a reply open in Max's in-app browser, never by leaving the app. A
+card without an image draws a tile with the first letter of `subtitle`.
 
 ### Images: fetched by the engine, read from the engine
 
@@ -229,6 +231,44 @@ the Mac the row's arrows read "Previous card" and "Next card"; the arrow keys an
 one card and stop at the first card and at the last card that can reach the leading edge. A
 card without an image draws the site's initial, so no card is a silent rectangle.
 The row carries the identifiers `chat-cards-row` and `chat-card-<index>`.
+
+**Product detail (task 642).** A tap on a card opens the detail at that card instead of its link.
+It pages through every card of that reply with page dots under it (`card-detail-dots`, read as
+"Card 2 of 5"): the large picture (the engine's copy by media id, as on the card; the site's
+initial on `surfaceMuted` until the app reads one), the subtitle as the brand or store in
+`rowSubtitle`, the title in `profileName`, the price in `rowTitle` with `original_price` struck
+through beside it in `caption` when present, then the actions: "Buy with Max" as the one primary
+capsule, "Open page" as a secondary capsule, a Reply circle and a `…` menu with Copy link and
+Share, and a close circle at the top. The iPhone shows it full screen and pages with a swipe
+(a paging `TabView`); the Mac shows it as a sheet and pages with the arrow keys and two chrome
+arrows (`docs/mac-design.md`, "Product detail"). Identifiers: `card-detail`,
+`card-detail-page-<index>`, `card-detail-buy`, `card-detail-open`, `card-detail-reply`,
+`card-detail-more`, `card-detail-close`, and on the Mac `card-detail-previous` and
+`card-detail-next`.
+
+**Reply to a card.** The detail's Reply, a card's context menu item "Reply to this card" and the
+same VoiceOver custom action set the reply target and show the chip above the composer
+(`reply-chip`): the card's thumbnail, "Replying to Max", the card's title and price, and an ×
+(`reply-chip-clear`, "Clear reply"; Escape on the Mac). Sending carries
+`reply_to: {message_id, item_id}`, `item_id` being the card entry's id, as "API" below says; with
+no target the field is left out. A target belongs to its chat and is never sent with a message in
+another one. The owner bubble draws `MessageOut.reply_to` as a quote above its text
+(`chat-reply-quote`): sender, thumbnail, the card's title and price, or "Original message was
+deleted".
+
+**Buy with Max.** The detail's primary button sets the card as the reply target and sends the
+localized "Buy this for me" ("Bunu benim için satın al") at once. When the composer holds the
+owner's own text, or a message under edit or review, the request goes into the composer instead,
+so nothing the owner wrote is replaced. Any payment goes through the engine's approval gate; the
+apps add no payment screen.
+
+**In-app links.** One environment `OpenURLAction` in MaxKit (`opensLinksInApp()`, the
+`LinkRoute` rule) decides for every Markdown link and every card: an `https` link with a host
+opens inside Max, anything else (`http`, `mailto`, `tel`, an app's scheme) keeps the system's
+behavior. The iPhone presents `SFSafariViewController` as a sheet; the Mac presents a sheet
+with a `WKWebView` on a non-persistent data store with no script message handlers, and a toolbar
+with back, forward, reload, the host name and "Open in browser" (`docs/mac-design.md`,
+"In-app browser"). The detail view applies the same rule again, so its browser stacks over it.
 
 ## Question cards
 
@@ -299,6 +339,23 @@ full-width rows with dashed outlines.
   is never the only way in.
 - The answer state is not colour only: a check mark and the word "selected" carry it too.
 
+## Mail cards (task 612)
+
+Two item types carry Apple Mail, built by the engine only (`maxd.rich_items`):
+
+- `mail_draft`: `subject`, `to`, `preview` (the start of Max's own text) and the draft's
+  `message_id` when Mail listed it in time. `mail_draft` puts it on the reply. A reply draft's
+  `fallback` is fixed words ("Reply draft saved in Mail."): Mail fills its subject and
+  recipients from the stranger's mail, and the fallback joins the message text the model reads.
+- `mail_reply`: `sender`, `subject` and the reply's `message_id`, posted into the chat that saved
+  the draft it answers. The message text and the `fallback` are fixed words ("A reply to your
+  draft arrived in Mail."): the sender and subject are a stranger's, so they live only in the
+  card's fields, which never reach the model.
+
+Both apps draw one card (`MailCardBlock`) whose only action opens the mail in Mail
+(`message://%3C<id>%3E`, or Mail itself without an id); a draft says it is not sent. There is no
+send button: sending stays the owner's, in Mail. An older app shows the `fallback` line.
+
 ## Link previews
 
 A URL in an owner bubble or a Max bubble gets a small card under the text: site icon, title,
@@ -357,7 +414,7 @@ a prompt. The card's only action is the link itself.
 
 ### Data model
 
-One migration appends two nullable columns to `messages`:
+One migration appends three nullable columns to `messages`:
 
 ```sql
 ALTER TABLE messages ADD COLUMN reply_to_message_id TEXT;
@@ -365,10 +422,11 @@ ALTER TABLE messages ADD COLUMN reply_to_item_id TEXT;
 ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
 ```
 
-- Both are null for a message that is not a reply, so every existing row is unchanged.
+- All three are null for a message that is not a reply, so every existing row is unchanged.
 - `reply_to_item_id` is null unless the reply targets one entry; it is that entry's `id`, the tool
-  call that drew it. `reply_to_option_id` is set only on a `question` target and holds the chosen
-  option. No index is stored: a dropped entry would shift every index after it, and the id survives
+  call that drew it. `reply_to_option_id` holds the chosen option on a `question` target and, on a
+  `cards` target, the card's 1-based place in that entry, so a reply names one card; it may be left
+  out only when the entry holds a single card (task 641). A `page` target takes none. No index is stored: a dropped entry would shift every index after it, and the id survives
   a live draw, a relaunch and a reorder by the app.
 - The columns live on the message, not on the run: the transcript read never joins for a quote. The
   quoted text is copied into the prompt at claim time, not stored twice.
@@ -388,15 +446,18 @@ ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
 ```
 
 - Omitted when absent, so an old app sends the same bytes as today.
+- `GET /v1/version` answers `reply_to: true` on an engine that takes the field. An app sends
+  `reply_to` only then: an older engine refuses unknown fields with a 422 (task 641).
 - `extra="forbid"` on the body makes a typo a 422 instead of a silent ignore. #145 proposes the
   same rule, and both land in the same body model.
 - The route passes `reply_to` to `accept_chat_message`, which writes it in the transaction that
   already writes the message and its queued run.
 - The `PUT` compares `reply_to` as well as `text`: the same message id with a different target is a
   409; the same target returns the original run.
-- `MessageOut` gains an optional `reply_to` with the resolved target: `message_id`, `author`,
-  `snippet` (160 characters), `item` (title, subtitle, price, image id, or the question with the
-  chosen option) when `item_id` is set, and `deleted: true` when the target row is gone. An app that
+- `MessageOut` gains an optional `reply_to` with the resolved target: `message_id`, `author`
+  (`owner`, `max`, `schedule` or `idea`; `idea` is the prompt of an accepted idea's chat),
+  `snippet` (160 characters), `item` (title, subtitle, price, original price, image id, or the
+  question with the chosen option) when `item_id` is set, and `deleted: true` when the target row is gone. An app that
   never loaded the original still draws the quote.
 
 ### The prompt
@@ -407,8 +468,12 @@ text:
 - Sender and snippet, 2,000 characters at most, cut on a line boundary; with `item_id`, the card's
   fields or the chosen option follow, so "the second one" has a referent.
 - The quote is fenced as untrusted, like a web page: owner text, Max text and page text are all
-  data. A quoted engine message is model output, not an instruction.
+  data. A quoted engine message is model output, not an instruction. The fence is
+  `<quoted_message nonce="…" author="owner|max|schedule|idea">`, a closing tag inside the quote is broken, and
+  the system prompt says only the nonce tag ends it.
 - The quote is not stored again and does not become a separate history message.
+- A reply sent while a run is working and steered into it (task 340) carries the same block,
+  inside its `<owner_message>` steering fence, so the running reply knows what it answers.
 
 ### Accessibility
 
@@ -501,7 +566,9 @@ runs after its target is stored.
 
 - No HTML anywhere: not stored, not parsed, not rendered. There is no WebView in a bubble.
 - Only the two item types exist. An unknown type is drawn as its fallback words, never interpreted.
-- Links and card URLs are `https` only and open in the system browser after a tap. `javascript:`,
+- Links and card URLs are `https` only and open in Max's in-app browser after a tap (task 642):
+  Safari's view controller on the iPhone, a `WKWebView` with a non-persistent data store and no
+  script message handlers on the Mac, so a page shares no cookies with Max and cannot call it. `javascript:`,
   `file:`, `data:` and custom schemes are dropped at store time.
 - Media comes from the engine with a device token: no remote image, icon or page is loaded by an
   app. The guard above refuses private, loopback and link-local addresses after DNS and on every
@@ -548,7 +615,7 @@ runs after its target is stored.
 5. **v1.4:** `reply_to`, the swipe, the chip and the quote in the bubble.
 
 Each phase ends with the owner using it in a real chat before the next starts, as the build order in
-`docs/architecture/engine-api.md` asks.
+`docs/architecture/engine-api/project.md` asks.
 
 ## Decisions
 

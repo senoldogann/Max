@@ -5,7 +5,7 @@ Split from ``test_dispatch_sub_agents.py`` to keep each file short.
 
 import asyncio
 
-from maxd.agent.run_context import RunActivity, RunContext
+from maxd.agent.run_context import ConversationTaint, RunActivity, RunContext
 from maxd.agent.tools.dispatch import (
     UNTRACED_AGENT_REFUSAL,
     dispatch_tool,
@@ -20,7 +20,7 @@ def _run(steps: list[ToolStepEvent], refused: list[StepRefused] | None = None) -
     activity = RunActivity(step_sink=steps.append)
     if refused is not None:
         activity.refusal_sink = refused.append
-    return RunContext("run-1", "ask_risky", None, "chat-1", activity)
+    return RunContext("run-1", "ask_risky", None, "chat-1", ConversationTaint(False), activity)
 
 
 def _registry(name: str, called: list[str]) -> ToolRegistry:
@@ -54,6 +54,24 @@ def test_the_main_agent_still_creates_schedules_and_goals() -> None:
         result = asyncio.run(dispatch_tool(run, _registry(tool, called), tool, {}, "main-call"))
         assert result == ToolResult("ok", False)
         assert called == [tool]
+
+
+def test_only_the_main_agent_may_generate_images_for_the_reply() -> None:
+    """Found in review 529 r5 (task 638): only Max may attach generated images."""
+    called: list[str] = []
+    refused: list[StepRefused] = []
+    run = _run([], refused)
+    run.activity.note_call_agent("worker-call", 1, 1, "max-worker")
+    run.activity.note_call_agent("main-call", 0, 0)
+    registry = _registry("generate_image", called)
+    denied = asyncio.run(dispatch_tool(run, registry, "generate_image", {}, "worker-call"))
+    assert denied.is_error and "report" in denied.text
+    assert called == []
+    assert refused == [StepRefused("generate_image", StepRefusal("hard_denied"))]
+
+    result = asyncio.run(dispatch_tool(run, registry, "generate_image", {}, "main-call"))
+    assert result == ToolResult("ok", False)
+    assert called == ["generate_image"]
 
 
 def test_a_sub_agent_refusal_is_recorded_as_a_refused_step() -> None:

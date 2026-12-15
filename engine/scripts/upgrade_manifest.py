@@ -23,8 +23,20 @@ from upgrade_json import (
     text_list,
     text_map,
 )
+from upgrade_runs import RunHistory, history_from_json, history_to_json
 
-MANIFEST_VERSION = 3
+MANIFEST_VERSION = 4
+
+# What the smoke cannot cover, printed as skip lines by verify.
+SKIPS = [
+    "attachments: no attachment API yet (task 248), so none can be seeded",
+    "push tokens and push_environment: in no API reply",
+    "vault entries: not seeded; no vault API or helper in the smoke",
+    "device last_seen_at and current: in-memory and caller-relative, not stored data",
+    "schedule blocked: derived from the running provider, which differs per phase",
+    "settings from the environment or defaults: only settings.json values are compared",
+    "policy challenges: the challenges route is write-only, and none are seeded",
+]
 
 
 @dataclass(frozen=True)
@@ -58,6 +70,7 @@ class Manifest:
     report_row: JsonObject | None
     report_screenshot_sha256: str | None
     skips: list[str]
+    run_history: RunHistory
 
 
 def row_id(row: JsonObject) -> str:
@@ -159,6 +172,7 @@ def manifest_to_json(manifest: Manifest) -> JsonObject:
         "report_row": manifest.report_row,
         "report_screenshot_sha256": manifest.report_screenshot_sha256,
         "skips": list[Json](manifest.skips),
+        "run_history": history_to_json(manifest.run_history),
     }
 
 
@@ -192,6 +206,7 @@ def manifest_from_json(value: Json) -> Manifest:
         report_row=optional_object(item, "report_row"),
         report_screenshot_sha256=optional_text(item, "report_screenshot_sha256"),
         skips=text_list(field(item, "skips")),
+        run_history=history_from_json(field(item, "run_history")),
     )
 
 

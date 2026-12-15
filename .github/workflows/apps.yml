@@ -62,6 +62,29 @@ jobs:
         # lookups fall back to the keys; Swift Build compiles it, as Swift 6.4 does by default.
         run: swift test --build-system swiftbuild
 
+  # MaxKitCore is MaxKit's Foundation-only half (wire models, decoding, pure
+  # state logic), so its tests run on Linux for every pull request that
+  # touches the apps, without the mac-ci label or a macOS runner. Off Apple
+  # platforms Package.swift declares only MaxKitCore and its tests (task 651).
+  maxkit-core-linux:
+    name: MaxKitCore tests (linux)
+    needs: changes
+    if: needs.changes.outputs.apps == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The official Swift 6.2 image on Ubuntu 24.04, pinned by digest.
+    container: swift:6.2-noble@sha256:27e5cc21c07d96c69772d5ac5051c96fbb5c0ea4732ffcc598f173d8a29e4670
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Show the toolchain
+        run: swift --version
+
+      - name: MaxKitCore tests
+        working-directory: apps/MaxKit
+        run: swift test --filter MaxKitCoreTests
+
   # The four app and engine pairings run for real: a headless probe
   # (apps/MaxProbe, its own package over MaxKit's public API) runs one
   # scripted session against each engine, built against the baseline
@@ -212,6 +235,9 @@ jobs:
 
       - name: Check the iPhone to Mac parity matrix
         run: apps/scripts/test-check-mac-parity.sh
+
+      - name: Check the install smoke helper's Swift sources
+        run: apps/scripts/test-install-helper-sources.sh
 
       - name: End-to-end UI tests (Mac) against a scripted maxd
         env:
@@ -366,9 +392,11 @@ jobs:
         env:
           MAX_DECODE_FIXTURES_DIR: ${{ runner.temp }}/head-fixtures
           MAX_DECODE_FIXTURES_REQUIRED: "1"
+          MAX_DECODE_FIXTURES_BASELINE_APP: "1"
         run: |
           git worktree add "$RUNNER_TEMP/baseline" "${{ steps.pairing.outputs.tag }}"
           cp apps/MaxKit/Tests/MaxKitTests/DecodeFixturesTests.swift \
+            apps/MaxKit/Tests/MaxKitTests/DecodeFixtureRunErrors.swift \
             "$RUNNER_TEMP/baseline/apps/MaxKit/Tests/MaxKitTests/"
           cd "$RUNNER_TEMP/baseline/apps/MaxKit"
           swift test --build-system swiftbuild --filter DecodeFixturesTests
@@ -388,6 +416,7 @@ jobs:
             "$RUNNER_TEMP/baseline/engine/scripts/capture_decode_fixtures.py" \
             --engine-dir "$RUNNER_TEMP/baseline/engine" \
             --out "$RUNNER_TEMP/baseline-fixtures" \
+            --reference-openapi "$GITHUB_WORKSPACE/engine/openapi.json" \
             --expect-api "${{ steps.pairing.outputs.baseline_api }}" \
             --port 8770 --tailnet-port 18773
 
