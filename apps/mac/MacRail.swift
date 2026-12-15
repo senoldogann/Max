@@ -29,6 +29,8 @@ struct MacRail: View {
     let session: ChatSession?
     let connectionState: MacConnectionState
     let pendingApprovals: Int
+    /// How many things wait on the owner: the Needs you entry's badge, absent at zero.
+    let needsYouCount: Int
     /// Whether the avatar carries the connection dot and approvals
     /// badge: only on the pages where the status pill is not visible,
     /// so the state shows in one place at a time (decision 3317). In
@@ -41,6 +43,8 @@ struct MacRail: View {
     let onSearch: () -> Void
     let onNewChat: () -> Void
     let onAvatar: () -> Void
+    /// Opens the Needs you list sheet.
+    let onNeedsYou: () -> Void
     /// Stops every run in flight, after the root's confirmation; nil while
     /// maxd is unreachable, which disables the menu item.
     let onStopEverything: (() -> Void)?
@@ -58,6 +62,8 @@ struct MacRail: View {
                 action: onAvatar
             )
             .padding(.bottom, 12)
+            needsYouButton
+                .padding(.bottom, 8)
             Spacer(minLength: 0)
             ForEach(Destination.allCases) { destination in
                 if destination == .feed {
@@ -132,6 +138,33 @@ struct MacRail: View {
                 button
             }
         }
+    }
+
+    /// The needs-you entry at the top of the rail, above the destinations: a
+    /// bell with the count when anything waits. A click opens the list sheet.
+    private var needsYouButton: some View {
+        Button(action: onNeedsYou) {
+            ZStack(alignment: .topTrailing) {
+                MaxIcon.bell.view(size: MaxTheme.Spacing.railIconSize)
+                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                    .frame(
+                        width: MaxTheme.Spacing.railSelectionSize,
+                        height: MaxTheme.Spacing.railSelectionSize
+                    )
+                    .contentShape(Circle())
+                if needsYouCount > 0 {
+                    MaxTheme.verbatim("\(needsYouCount)", style: .caption, color: .onBadge)
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 18, minHeight: 18)
+                        .background(MaxTheme.ColorToken.badgeYellow.color, in: Capsule())
+                        .accessibilityIdentifier("needs-you-count")
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .help(Text(verbatim: NeedsYouCopy.title))
+        .accessibilityLabel([NeedsYouCopy.title, needsYouCount > 0 ? "\(needsYouCount)" : nil].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityIdentifier("needs-you-row")
     }
 
     /// The menu at the rail's foot: the app version and Stop everything.

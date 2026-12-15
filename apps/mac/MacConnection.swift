@@ -134,6 +134,12 @@ enum MacConnection {
         )
     }
 
+    /// The live client, or nil while there is no usable connection.
+    var client: MaxClient? {
+        if case .ready(_, _, _, _, let client) = self { return client }
+        return nil
+    }
+
     var session: ChatSession? {
         switch self {
         case .ready(let session, _, _, _, _), .offline(let session):

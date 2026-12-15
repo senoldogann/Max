@@ -94,6 +94,7 @@ extension MacRootView {
                     session: connection.session,
                     connectionState: railConnectionState,
                     pendingApprovals: approvalNotifier.pendingCount,
+                    needsYouCount: needsYou?.count ?? 0,
                     showsAvatarStatus: selection != .chat && !showInspector,
                     isInspectorShown: showInspector,
                     canStartNewChat: sideChatListAvailable,
@@ -101,6 +102,7 @@ extension MacRootView {
                     onSearch: openChatsPanel,
                     onNewChat: startNewChat,
                     onAvatar: toggleInspector,
+                    onNeedsYou: openNeedsYou,
                     onStopEverything: stopEverythingAction
                 )
                 Rectangle()
