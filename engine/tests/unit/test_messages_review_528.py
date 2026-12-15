@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from maxd.agent.history import ToolUse, digest_tool_uses
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.messages import MESSAGES_BUNDLE_ID, MessagesTools
 from maxd.agent.tools.page_host import BrowserPageHost
@@ -30,7 +30,7 @@ from maxd.notify.payloads import APPROVAL_OPEN_CATEGORY, approval_payload, has_c
 from support.messages_db import ChatDb
 
 _NOW = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
-_RUN = RunContext("review-528-run", "full_auto", None, "fixture-chat")
+_RUN = RunContext("review-528-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _BANK = "Your MyBank verification code is 999111. Do not share it."
 
 
@@ -70,7 +70,13 @@ def test_a_message_card_is_open_only_in_notifications() -> None:
     card = _card("Running late")
     assert has_command_row(card.details)
     payload = approval_payload(
-        "a1", "Send", "r1", None, ("send",), actionable=not has_command_row(card.details)
+        "a1",
+        "Send",
+        "desktop_control_app",
+        "r1",
+        None,
+        ("send",),
+        actionable=not has_command_row(card.details),
     )
     aps = payload["aps"]
     assert isinstance(aps, dict) and aps["category"] == APPROVAL_OPEN_CATEGORY

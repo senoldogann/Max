@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from maxd.agent.prompt import base_system_prompt, build_system_prompt
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFiles
@@ -44,7 +44,7 @@ def test_memory_tools_feed_the_next_system_prompt(tmp_path: Path) -> None:
         assert f'<soul revision="{read.soul_revision}">' in build_system_prompt("Base.", read, "")
 
         written = await registry.call(
-            RunContext("fixture", "full_auto", None, "fixture-chat"),
+            RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False)),
             "memory_write",
             {"file": "soul", "revision": read.soul_revision, "content": "Answer in verse."},
         )
@@ -52,7 +52,7 @@ def test_memory_tools_feed_the_next_system_prompt(tmp_path: Path) -> None:
         assert "Tell the owner what changed in one sentence" in written.text
 
         appended = await registry.call(
-            RunContext("fixture", "full_auto", None, "fixture-chat"),
+            RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False)),
             "memory_append",
             {"text": "The owner likes tea."},
         )
@@ -99,7 +99,7 @@ def test_memory_tool_writes_fsync_off_the_event_loop(
         registry = MemoryTools(
             files, FullAutoGate(), tmp_path / "backups", tmp_path / "data" / "maxd.sqlite3"
         ).registry()
-        run = RunContext("fixture", "full_auto", None, "fixture-chat")
+        run = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
         revision = files.snapshot("soul").revision
         written = await registry.call(
             run, "memory_write", {"file": "soul", "revision": revision, "content": "Calm."}
@@ -153,7 +153,7 @@ def test_a_policy_read_failure_after_an_append_still_reports_success(tmp_path: P
         consolidation.start_with(_never_launch, None, _never_refuses)
         tools.on_memory_change(consolidation.changed)
         appended = await tools.registry().call(
-            RunContext("fixture", "full_auto", None, "fixture-chat"),
+            RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False)),
             "memory_append",
             {"text": "The owner likes tea."},
         )
@@ -166,7 +166,7 @@ def test_a_policy_read_failure_after_an_append_still_reports_success(tmp_path: P
 
 
 _HOME_CITY = "# Memory\n\n## About you\n\n- Lives in Helsinki. _said · 2026-12-01 · home-city_\n"
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 def _keyed_setup(tmp_path: Path) -> tuple[MemoryFiles, ToolRegistry]:
@@ -202,7 +202,7 @@ def test_no_owner_message_readd_of_forgotten_text_is_refused(tmp_path: Path) -> 
     _owner_message(tmp_path, "bunu unut", "2026-12-14T10:00:00+00:00")
     forgotten = _edit(registry, [{"kind": "remove", "key": "home-city", "reason": "forget"}])
     assert not forgotten.is_error
-    no_owner = RunContext("no-owner", "full_auto", None, "no-owner-chat")
+    no_owner = RunContext("no-owner", "full_auto", None, "no-owner-chat", ConversationTaint(False))
     quoted: JsonObject = {
         "kind": "add",
         "section": "About you",
@@ -222,7 +222,7 @@ def test_no_owner_message_readd_of_forgotten_text_is_refused(tmp_path: Path) -> 
 
 def test_no_owner_message_ordinary_add_still_proceeds(tmp_path: Path) -> None:
     files, registry = _keyed_setup(tmp_path)
-    no_owner = RunContext("no-owner", "full_auto", None, "no-owner-chat")
+    no_owner = RunContext("no-owner", "full_auto", None, "no-owner-chat", ConversationTaint(False))
     added = _edit(
         registry,
         [
