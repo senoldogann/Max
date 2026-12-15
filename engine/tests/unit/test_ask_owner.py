@@ -18,6 +18,7 @@ from maxd.providers.base import (
     ProviderPrompt,
     StreamEvent,
     TextDelta,
+    ToolCall,
 )
 from maxd.rich_items import (
     ITEMS_SCHEMA,
@@ -157,7 +158,7 @@ def test_a_reply_with_cards_and_a_question_keeps_both_fallbacks() -> None:
 
 
 class _QuestioningProvider:
-    """Text, then ask_owner, then more text: only the first text may reach the reply."""
+    """Only the answer segment immediately introducing the question belongs in the reply."""
 
     def __init__(self, run: RunContext) -> None:
         self._run = run
@@ -169,7 +170,10 @@ class _QuestioningProvider:
         mcp: McpConnection | None,
         choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
+        yield TextDelta("Earlier narration.")
+        yield ToolCall("look", "browser_look")
         yield TextDelta("Before the question.")
+        yield ToolCall("question", "ask_owner")
         result = await AskOwner().call(self._run, cast(JsonObject, _arguments()))
         assert result.is_error is False
         yield TextDelta("Text after the question.")

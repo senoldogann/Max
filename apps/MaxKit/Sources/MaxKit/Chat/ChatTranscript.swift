@@ -82,8 +82,7 @@ public struct ChatTranscript: Equatable, Sendable {
     /// they were refused, equal adjacent rows collapsed.
     var refusedSteps: [ChatRefusedStep] = []
     /// The reply segment still being collected from text deltas. It stays
-    /// hidden until a non-text event or the end of the run completes it,
-    /// then the whole bubble pops in at once.
+    /// hidden until the run ends; a tool call drops the provisional text.
     public var collectingReplyID: UUID?
     /// The reply segment most recently completed, so its bubble can pop in.
     /// Nil until a segment completes in this transcript.
@@ -218,9 +217,7 @@ public func applying(
         next.streamedTextLength += text.count
         appendReplyText(text, at: date, to: &next)
     case .toolCall(_, let name, let argumentsJSON):
-        // A tool call closes the reply segment before it; the tool itself
-        // never shows in the transcript.
-        next = completingReplySegment(in: next)
+        next = discardingProvisionalReply(in: next)
         next.activeToolName = name
         // Saving to SOUL.md or MEMORY.md plays the one-shot reaction, so
         // a quick write still shows even when text replaces the tool at once.
@@ -266,6 +263,13 @@ public func applying(
     case .stepRefused(let event):
         next = refusingStep(event, in: next)
     case .done:
+        // If there is no final text, the stored-message reload supplies
+        // the engine's fallback. Do not show a whitespace-only bubble.
+        if let message = next.messages.last(where: { $0.id == next.collectingReplyID }),
+           message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
+            next = discardingProvisionalReply(in: next)
+        }
         next = endingRun(next)
         next.pendingReactions.insert(.completed)
     case .error(let code, let message, let detail):
