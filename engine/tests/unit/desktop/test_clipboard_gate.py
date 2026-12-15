@@ -45,3 +45,15 @@ def test_native_adapter_rechecks_permission_before_touching_contents() -> None:
     with pytest.raises(DesktopError, match="no longer approved"):
         clipboard.write_text("fixture", 0, lambda: False)
     assert not board.mock_calls
+
+
+def test_write_liveness_refuses_a_taint_change_while_the_card_waits() -> None:
+    """Found when #764 split the clipboard liveness out of approval_gate.py (task 631)."""
+    from maxd.agent.tools.gate_clipboard import clipboard_write_live
+
+    taint = [True]
+    check = clipboard_write_live(lambda: True, lambda: taint[0], True)
+    assert check()
+    taint[0] = False
+    assert not check()
+    assert not clipboard_write_live(lambda: False, lambda: False, False)()

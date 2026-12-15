@@ -31,6 +31,7 @@ from maxd.agent.tools.gate_categories import (
     refuses_instead_of_asking,
     step_risks,
 )
+from maxd.agent.tools.gate_clipboard import clipboard_write_live
 from maxd.agent.tools.gate_outcome import (
     GateOutcome,
     hard_deny_text,
@@ -191,13 +192,7 @@ class ApprovalGate:
             run, tool, categories, primary, target, None, tainted_at_check=tainted
         )
         if tool == "desktop_clipboard_write":
-            # A tainted chat's write must stay tainted: a trust change while
-            # the card waits refuses the write (task 631).
-            inner_live = live
-
-            def live() -> bool:
-                return inner_live() and run.taint.is_set() == tainted
-
+            live = clipboard_write_live(live, run.taint.is_set, tainted)
         allowed = GateOutcome(GateDecision(True, live=live, live_refusal=live_refusal))
         if primary is None:
             return allowed

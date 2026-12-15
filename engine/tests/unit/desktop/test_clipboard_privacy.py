@@ -17,8 +17,8 @@ def test_clipboard_read_result_is_not_retained() -> None:
     assert "read-id" not in ledger.calls
 
 
-def test_a_fenced_result_without_its_call_is_not_retained() -> None:
+def test_results_without_a_recorded_call_are_not_retained() -> None:
     ledger = ToolLedger(keep=True)
     ledger.note_result(ToolResult("unmatched", '<clipboard nonce="test">\nprivate fixture', False))
     ledger.note_result(ToolResult("ordinary", "ordinary result", False))
-    assert [use.result for use in ledger.uses] == ["ordinary result"]
+    assert not ledger.uses
