@@ -12,12 +12,14 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from maxd.action_identity import DESKTOP_TARGET_CHANGED
 from maxd.agent.run_context import RunContext
 from maxd.agent.taint import asks_when_tainted
+from maxd.agent.tools.desktop_approval_pointer import check_with_approval_pointer
 from maxd.agent.tools.desktop_notes import (
     finish_shielded,
     focus_note,
     join_notes,
     safe_path_note,
 )
+from maxd.agent.tools.desktop_point import desktop_point_entry
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget, refused_result_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.step_timing import (
@@ -100,6 +102,7 @@ class DesktopTools:
                     ),
                     self.search,
                 ),
+                desktop_point_entry(self._desktop, self._gate),
                 (
                     _spec(
                         "desktop_act",
@@ -387,9 +390,11 @@ class DesktopTools:
                 raise DesktopError(RISKY_BATCH)
             decisions: list[GateDecision] = []
             gate_ms: list[int] = []
-            for approval in approvals:
+            for approval, target, step in zip(approvals, targets, steps, strict=True):
                 gate_started = perf_counter()
-                decision = await self._gate.check(run, "desktop_act", approval)
+                decision = await check_with_approval_pointer(
+                    self._desktop.pointer, self._gate, run, target, step, approval
+                )
                 gate_ms.append(max(0, round((perf_counter() - gate_started) * 1000)))
                 if denied := await refused_result_off_loop(
                     decision, "Desktop action was not approved."
