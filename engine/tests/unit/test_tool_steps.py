@@ -58,6 +58,7 @@ EXPECTED_TOOLS = {
     "safari_read",
     "safari_act",
     "desktop_look",
+    "desktop_search",
     "desktop_act",
     "goal_list",
     "goal_create",

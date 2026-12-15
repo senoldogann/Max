@@ -91,6 +91,7 @@ VIEWS: Mapping[str, Surface] = {
     "browser_viewport": Surface.BROWSER,
     "browser_wait_text": Surface.BROWSER,
     "desktop_look": Surface.DESKTOP,
+    "desktop_search": Surface.DESKTOP,
     "desktop_act": Surface.DESKTOP,
 }
 
