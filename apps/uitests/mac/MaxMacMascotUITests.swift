@@ -54,7 +54,7 @@ final class MaxMacMascotUITests: XCTestCase {
             "the inspector kept its mascot after it closed"
         )
 
-        E2EHarness.sendMessageAndAwaitReply(in: app)
+        try E2EHarness.sendMessageAndAwaitReply(in: app)
         XCTAssertTrue(
             emptyChat.waitForNonExistence(timeout: 10),
             "a chat with messages still shows the empty chat's centre mascot"

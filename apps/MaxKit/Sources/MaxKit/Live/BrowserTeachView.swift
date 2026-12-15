@@ -22,7 +22,7 @@ public struct BrowserTeachView: View {
         Group {
             if available {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label { Text(localized("Teach a browser action")) } icon: {
+                    Label { Text(localized("Teach a browser action", table: "Live")) } icon: {
                         MaxIcon.globe.view(size: 16)
                     }
                     .font(.headline)
@@ -38,13 +38,13 @@ public struct BrowserTeachView: View {
                         }
                         #else
                         if lesson.phase != nil {
-                            Text(localized("Continue on your Mac to review or end this lesson."))
+                            Text(localized("Continue on your Mac to review or end this lesson.", table: "Live"))
                                 .font(.caption)
                         }
                         #endif
                     }
                     if let savedName {
-                        Text(localized("Saved browser action: \(savedName)"))
+                        Text(localized("Saved browser action: \(savedName)", table: "Live"))
                             .font(.caption)
                             .accessibilityIdentifier("browser-teach-saved")
                     }
@@ -54,7 +54,7 @@ public struct BrowserTeachView: View {
                             problem = nil
                             Task { await refresh() }
                         } label: {
-                            Text(localized("Try again"))
+                            Text(localized("Try again", table: "Shared"))
                         }
                     }
                 }
@@ -76,16 +76,16 @@ public struct BrowserTeachView: View {
     private func stateLabel(_ lesson: BrowserTeachState) -> LocalizedStringResource {
         switch lesson.phase {
         case .recording:
-            localized("Recording steps: \(lesson.steps)")
+            localized("Recording steps: \(lesson.steps)", table: "Live")
         case .review:
-            localized("Recording stopped. Review the steps before saving.")
+            localized("Recording stopped. Review the steps before saving.", table: "Live")
         case .unsupported:
-            localized("This lesson stopped without saving.")
+            localized("This lesson stopped without saving.", table: "Live")
         case nil:
             #if os(macOS)
-            localized("Show Max what to click in a separate Chrome tab. Form filling is not supported.")
+            localized("Show Max what to click in a separate Chrome tab. Form filling is not supported.", table: "Live")
             #else
-            localized("Start a browser lesson on your Mac.")
+            localized("Start a browser lesson on your Mac.", table: "Live")
             #endif
         }
     }
@@ -99,14 +99,14 @@ public struct BrowserTeachView: View {
                 Button {
                     Task { await change { try await client.stopBrowserTeach(lessonID: id, engine: $0) } }
                 } label: {
-                    Text(localized("Stop recording"))
+                    Text(localized("Stop recording", table: "Live"))
                 }
                 .accessibilityIdentifier("browser-teach-stop")
             case .review:
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(Array(lesson.review.enumerated()), id: \.offset) { _, step in
-                            Text(step == "type" ? localized("Filled a field") : localized("Clicked a control"))
+                            Text(step == "type" ? localized("Filled a field", table: "Live") : localized("Clicked a control", table: "Live"))
                                 .font(.caption)
                         }
                     }
@@ -114,9 +114,9 @@ public struct BrowserTeachView: View {
                 }
                 .frame(maxHeight: 112)
                 .accessibilityIdentifier("browser-teach-review")
-                TextField(localized("Action name"), text: $name)
+                TextField(localized("Action name", table: "Live"), text: $name)
                     .accessibilityIdentifier("browser-teach-name")
-                Text(localized("Use up to 48 lowercase letters, numbers, hyphens or underscores."))
+                Text(localized("Use up to 48 lowercase letters, numbers, hyphens or underscores.", table: "Live"))
                     .font(.caption)
                 Button {
                     let chosen = name
@@ -126,7 +126,7 @@ public struct BrowserTeachView: View {
                         }
                     }
                 } label: {
-                    Text(localized("Save action"))
+                    Text(localized("Save action", table: "Live"))
                 }
                 .disabled(!browserTeachNameIsValid(name))
                 .accessibilityIdentifier("browser-teach-save")
@@ -138,7 +138,7 @@ public struct BrowserTeachView: View {
             Button(role: .destructive) {
                 Task { await change { try await client.discardBrowserTeach(lessonID: id, engine: $0) } }
             } label: {
-                Text(localized("Discard recording"))
+                Text(localized("Discard recording", table: "Live"))
             }
             .accessibilityIdentifier("browser-teach-discard")
         } else {
@@ -146,7 +146,7 @@ public struct BrowserTeachView: View {
                 name = ""
                 Task { await change { try await client.startBrowserTeach(engine: $0) } }
             } label: {
-                Text(localized("Start recording"))
+                Text(localized("Start recording", table: "Live"))
             }
             .accessibilityIdentifier("browser-teach-start")
         }
@@ -155,12 +155,12 @@ public struct BrowserTeachView: View {
 
     private func unsupportedLabel(_ issue: String?) -> LocalizedStringResource {
         switch issue {
-        case "sensitive": localized("A sensitive field isn’t teachable.")
-        case "upload": localized("A file upload isn’t teachable.")
-        case "popup", "address": localized("The lesson moved outside its starting page.")
-        case "limit": localized("The lesson reached its recording limit.")
-        case "empty": localized("There were no supported steps to save.")
-        default: localized("Max couldn’t identify a step safely.")
+        case "sensitive": localized("A sensitive field isn’t teachable.", table: "Live")
+        case "upload": localized("A file upload isn’t teachable.", table: "Live")
+        case "popup", "address": localized("The lesson moved outside its starting page.", table: "Live")
+        case "limit": localized("The lesson reached its recording limit.", table: "Live")
+        case "empty": localized("There were no supported steps to save.", table: "Live")
+        default: localized("Max couldn’t identify a step safely.", table: "Live")
         }
     }
 

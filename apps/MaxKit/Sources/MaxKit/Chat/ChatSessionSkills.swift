@@ -126,8 +126,8 @@ extension ChatSession {
 extension SkillDraftIssue {
     var ownerText: String {
         switch self {
-        case .changed: String(localized: "Skill changed. Review it before sending.", bundle: .module)
-        case .unavailable: String(localized: "Skill is no longer available.", bundle: .module)
+        case .changed: String(localized: "Skill changed. Review it before sending.", table: "Chat", bundle: .module)
+        case .unavailable: String(localized: "Skill is no longer available.", table: "Chat", bundle: .module)
         }
     }
 }

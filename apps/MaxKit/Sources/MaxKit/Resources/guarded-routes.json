@@ -50,5 +50,9 @@
   {
     "route": "POST /v1/permissions/request",
     "capability": "permission_request"
+  },
+  {
+    "route": "GET /v1/library",
+    "capability": "library"
   }
 ]

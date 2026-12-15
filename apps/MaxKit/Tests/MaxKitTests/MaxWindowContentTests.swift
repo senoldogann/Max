@@ -74,7 +74,7 @@
         func testEmptyComposerKeepsItsHeightAtZeroWidth() {
             let composer = Composer(
                 text: .constant(""),
-                placeholder: localized("Offline. Sends when Max is back."),
+                placeholder: localized("Offline. Sends when Max is back.", table: "Chat"),
                 onSend: {}, onMic: {}, onStop: nil, dictation: .idle, coveredByDrawer: false
             )
             XCTAssertLessThanOrEqual(size(of: composer, in: .zero).height, MaxTheme.Spacing.composerHeight)
