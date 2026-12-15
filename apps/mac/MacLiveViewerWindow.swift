@@ -32,12 +32,22 @@ final class LiveViewerWindowState {
 }
 
 /// The viewer window's content: the full live viewer without a close
-/// button of its own (the traffic lights close it), or a quiet line before
-/// the inspector has handed it a stream.
+/// button of its own (the traffic lights close it), or the shared empty
+/// state before the inspector has handed it a stream. The window hides
+/// its title bar (`docs/mac-design.md`), so the content keeps a top
+/// inset clear of the traffic lights and the in-content title is the
+/// only one.
 struct LiveViewerWindowView: View {
     let state: LiveViewerWindowState
 
     var body: some View {
+        content
+            .padding(.top, 28)
+            .background(MaxTheme.ColorToken.background.color)
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if let browser = state.browser, let desktop = state.desktop {
             LiveViewerSheet(
                 browser: browser,
@@ -52,11 +62,15 @@ struct LiveViewerWindowView: View {
                     Task { await state.chatSession?.cancelSecret(id: id) }
                 }
             )
-            .background(MaxTheme.ColorToken.background.color)
         } else {
-            MaxTheme.text("Open the live view from the inspector.", style: .body)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(MaxTheme.ColorToken.background.color)
+            MaxStateView(
+                icon: .monitor,
+                title: "No live view yet",
+                message: "Open the live view from the inspector.",
+                action: nil
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .accessibilityIdentifier("live-viewer-empty")
         }
     }
 }

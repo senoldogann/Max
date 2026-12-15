@@ -105,12 +105,12 @@ def _pid_is_live(pid: int) -> bool:
     return True
 
 
-def _refuse_while_chrome_runs(source_user_data_dir: Path) -> None:
+def refuse_while_chrome_runs(source_user_data_dir: Path) -> None:
+    """Refuse while Chrome holds the profile; shared by every import (task 678)."""
     pid = _lock_pid(source_user_data_dir)
     if pid is not None and _pid_is_live(pid):
         raise ChromeRunningError(
-            f"Chrome is running (pid {pid}) and holds the source profile; "
-            "quit Chrome before importing cookies"
+            f"Chrome is running (pid {pid}) and holds the source profile; quit Chrome and retry"
         )
 
 
@@ -162,7 +162,7 @@ def import_cookies(
     ``Cookies`` file. A re-import replaces the previous cookies, including
     dropping a stale ``Cookies-journal`` the source no longer has.
     """
-    _refuse_while_chrome_runs(source_user_data_dir)
+    refuse_while_chrome_runs(source_user_data_dir)
     source_profile_dir = source_user_data_dir / source_profile
     available: set[str] = (
         {entry.name for entry in source_profile_dir.iterdir()}

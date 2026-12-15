@@ -1,0 +1,1 @@
++1023 task 459: the narrow Contacts schema and the prompt guidance for matching only the requested field and treating returned text as data add 1023 characters.

@@ -16,6 +16,7 @@ from maxd.approvals.types import (
     title_key_of,
 )
 from maxd.json_types import JsonObject, JsonValue
+from maxd.live.help import HelpKind, HelpRequested, HelpResolved, HelpStatus
 from maxd.providers.base import (
     Done,
     Error,
@@ -89,6 +90,7 @@ def _approval_requested_dict(event: ApprovalRequested) -> JsonObject:
             "username": title_args.username,
         },
         "icon": event.icon,
+        "scope_offered": event.scope_offered,
         "details": [
             {"label": d.label, "value": d.value, "sensitive": d.sensitive, "kind": d.kind}
             for d in event.details
@@ -138,6 +140,11 @@ def event_to_dict(event: RunEvent) -> JsonObject:
                 "site": site,
                 "kind": kind,
             }
+        case HelpRequested(request_id=key, kind=kind):
+            # The kind only: no page text ever rides in this event.
+            return {"type": "help_requested", "request_id": key, "kind": kind}
+        case HelpResolved(request_id=key, status=status):
+            return {"type": "help_resolved", "request_id": key, "status": status}
         case SecretResolved(request_id=key, status=status, entry_ref=entry_ref):
             return {
                 "type": "secret_resolved",
@@ -203,6 +210,7 @@ def _require_error_code(data: JsonObject) -> ErrorCode:
             | "timed_out"
             | "no_progress"
             | "too_late"
+            | "owner_hold_expired"
         ):
             return code
         case _:
@@ -274,6 +282,7 @@ def _approval_requested_from(data: JsonObject) -> ApprovalRequested:
         title_args=_approval_title_args(data.get("title_args")),
         icon=icon_of(data.get("icon")),
         details=_approval_details(data.get("details")),
+        scope_offered=data.get("scope_offered") is True,
     )
 
 
@@ -286,6 +295,22 @@ def _recovery_step_from(data: JsonObject) -> RecoveryStep:
             return RecoveryStep(_require_string(data, "id"), channel, failed)
         case _:
             raise ValueError("invalid recovery step")
+
+
+def _help_kind(data: JsonObject) -> HelpKind:
+    match data.get("kind"):
+        case "login" | "captcha" | "payment" as kind:
+            return kind
+        case _:
+            raise ValueError("invalid help kind")
+
+
+def _help_status(data: JsonObject) -> HelpStatus:
+    match data.get("status"):
+        case "continued" | "stopped" as status:
+            return status
+        case _:
+            raise ValueError("invalid help status")
 
 
 def _secret_resolved_from(data: JsonObject) -> SecretResolved:
@@ -353,6 +378,10 @@ def event_from_dict(data: JsonObject) -> RunEvent:
                 _require_string(data, "site"),
                 secret_kind_of(data.get("kind")),
             )
+        case "help_requested":
+            return HelpRequested(_require_string(data, "request_id"), _help_kind(data))
+        case "help_resolved":
+            return HelpResolved(_require_string(data, "request_id"), _help_status(data))
         case "secret_resolved":
             return _secret_resolved_from(data)
         case _:

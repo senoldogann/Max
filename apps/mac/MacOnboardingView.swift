@@ -144,18 +144,53 @@ struct MacOnboardingView: View {
     }
 }
 
-/// Opens the welcome window at launch while the permissions Max needs are
-/// missing, unless the window is kept closed from outside the app.
+/// Opens the welcome window at launch once the engine can read the grants
+/// and a required grant is still missing, unless the window is kept closed
+/// from outside the app.
+///
+/// It waits for a serving engine like the welcome window and Settings →
+/// Setup (`setupCanReadGrants`): before that maxd cannot answer, and a
+/// missing read is not a missing grant. When the engine never starts, the
+/// menu bar and the install progress already say so; the welcome window is
+/// not the place for it. The window opens at most once, so a later stage
+/// change cannot reopen it after the owner closed it with "Not now".
 struct OnboardingLauncher: ViewModifier {
     let session: OnboardingSession
+    let engineInstall: EngineInstallSession
     @AppStorage(onboardingDismissedKey) private var dismissed = false
     @Environment(\.openWindow) private var openWindow
+    @State private var opened = false
 
     func body(content: Content) -> some View {
-        content.task {
-            await session.refresh()
-            guard !dismissed, !session.isComplete else { return }
-            openWindow(id: "onboarding")
-        }
+        content
+            .task(id: setupCanReadGrants(engineInstall.stage)) {
+                guard setupCanReadGrants(engineInstall.stage) else { return }
+                await decide()
+            }
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: NSApplication.didBecomeActiveNotification
+                )
+            ) { _ in
+                guard setupCanReadGrants(engineInstall.stage) else { return }
+                Task { await decide() }
+            }
+    }
+
+    /// Reads the grants, then opens the window only when the read succeeded
+    /// and shows a missing required grant. `permissions == nil` is "not read
+    /// yet or the read failed", never "incomplete".
+    @MainActor
+    private func decide() async {
+        guard setupCanReadGrants(engineInstall.stage) else { return }
+        await session.refresh()
+        let isComplete = session.permissions.map { _ in session.isComplete }
+        guard !opened,
+            shouldOpenOnboarding(
+                stage: engineInstall.stage, isComplete: isComplete, dismissed: dismissed
+            )
+        else { return }
+        opened = true
+        openWindow(id: "onboarding")
     }
 }

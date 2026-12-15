@@ -52,11 +52,12 @@ public enum LocalDeviceToken {
         return token
     }
 
-    /// The engine's default data directory, or the `MAX_DATA_DIR` override.
-    public static func defaultDataDirectory() -> URL {
-        if let override = ProcessInfo.processInfo.environment["MAX_DATA_DIR"],
-            !override.isEmpty
-        {
+    /// The engine's default data directory, or the `MAX_DATA_DIR` override
+    /// in test mode only, like `MAX_PORT` (see `TestEnvironment`).
+    public static func defaultDataDirectory(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> URL {
+        if let override = TestEnvironment.value("MAX_DATA_DIR", environment: environment) {
             return URL(fileURLWithPath: (override as NSString).expandingTildeInPath)
         }
         #if os(macOS)
