@@ -110,6 +110,13 @@ The chat is the home screen and the one the reference leads with.
   iOS keeps 22), padding 16 horizontal / 12 vertical, and the chat text size is its own Mac
   style (see Tokens) with 1.45 line height. Action cards, the live browser card, approval
   cards and the "Waiting in line" caption keep their current content and take the column width.
+- **Result cards.** A reply's result cards draw as the shared sideways row
+  (`docs/design.md`): three cards in the 720 pt column with the next peeking, a
+  196 pt card growing with Dynamic Type, and a chrome circle arrow at each side of
+  the row while the pointer is over it. The arrows are buttons in the key loop and
+  the focused row answers the left and right arrow keys; the trackpad scrolls the
+  row with no snapping, since a Mac window shows several cards at once. One card
+  keeps the shared full-width row.
 - **Suggested replies** render as dashed-outline rounded boxes inside the assistant bubble
   (1 pt dashed `controlStroke`, radius 12), stacked full-width, when the engine offers them.
   Until the engine sends suggestions, nothing shows.
