@@ -62,6 +62,56 @@ final class MaxIOSApprovalUITests: XCTestCase {
         )
     }
 
+
+    /// Full text (task 361), on the approvals-full-text fixture: the chat
+    /// card's Allow rests until the sheet was scrolled to its end, Deny
+    /// never rests, and the Approvals segment row shares the gate and
+    /// the read state. Identifiers and enabled state only, never words.
+    @MainActor
+    func testFullTextGateOpensAfterScrollingToEnd() async throws {
+        _ = try requirePhase("MAX_E2E_FULL_TEXT")
+        let app = try await launchAskRiskyChat()
+        requireActingWindow()
+        send(E2EHarness.outgoingText, in: app)
+        E2EHarness.assertApprovalCardTitle(naming: ["SOUL.md"], in: app)
+        let allow = app.buttons[Card.allow].firstMatch
+        XCTAssertTrue(allow.waitForExistence(timeout: 5), "no Allow button")
+        XCTAssertFalse(allow.isEnabled, "Allow enabled before the full text was read")
+        XCTAssertTrue(app.buttons[Card.deny].firstMatch.isEnabled, "Deny must never be gated")
+        // The segment row is gated the same way before anything is read.
+        let opener = app.buttons[E2EHarness.ID.openProfile].firstMatch
+        E2EHarness.activate(opener)
+        let profileItem = app.buttons[E2EHarness.ID.openProfileMenuItem].firstMatch
+        if profileItem.waitForExistence(timeout: 3) {
+            E2EHarness.activate(profileItem)
+        }
+        let segment = app.buttons[E2EHarness.ID.profileApprovals].firstMatch
+        XCTAssertTrue(segment.waitForExistence(timeout: 10), "no Approvals segment")
+        E2EHarness.activate(segment)
+        let rowAllow = app.buttons[E2EHarness.ID.approvalRowAllow].firstMatch
+        XCTAssertTrue(rowAllow.waitForExistence(timeout: 10), "no segment Allow")
+        XCTAssertFalse(rowAllow.isEnabled, "segment Allow enabled before reading")
+        XCTAssertTrue(
+            app.buttons[E2EHarness.ID.approvalRowDeny].firstMatch.isEnabled,
+            "segment Deny must never be gated"
+        )
+        let open = app.buttons[E2EHarness.ID.approvalFullTextOpen].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 5), "no full-text open button")
+        E2EHarness.activate(open)
+        let sheetAllow = app.buttons[E2EHarness.ID.approvalFullTextAllow].firstMatch
+        XCTAssertTrue(sheetAllow.waitForExistence(timeout: 5), "no sheet Allow")
+        XCTAssertFalse(sheetAllow.isEnabled, "sheet Allow enabled before scrolling")
+        let scroll = app.scrollViews[E2EHarness.ID.approvalFullTextScroll].firstMatch
+        for _ in 0..<12 where !sheetAllow.isEnabled {
+            scroll.swipeUp()
+        }
+        XCTAssertTrue(sheetAllow.isEnabled, "sheet Allow never enabled at the end")
+        E2EHarness.activate(app.buttons[E2EHarness.ID.approvalFullTextClose].firstMatch)
+        XCTAssertTrue(rowAllow.isEnabled, "segment Allow still gated after reading")
+        E2EHarness.activate(rowAllow)
+        assertText(Self.allowedText, in: app, timeout: 8)
+    }
+
     /// Expire: nobody answers within the phase's 30 s approval timeout;
     /// the card's buttons go away and the run ends as denied. A long
     /// window in this phase fails the test here and within a minute.

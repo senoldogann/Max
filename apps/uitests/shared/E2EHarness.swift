@@ -67,6 +67,13 @@ enum E2EHarness {
         static let approvalCardTitle = "approval-card-title"
         static let approvalCardAllow = "approval-card-allow"
         static let approvalCardDeny = "approval-card-deny"
+        /// The full-text sheet and its controls (MaxKit `ApprovalFullTextSheet`).
+        static let approvalFullTextOpen = "approval-full-text-open"
+        static let approvalFullTextSheet = "approval-full-text-sheet"
+        static let approvalFullTextScroll = "approval-full-text-scroll"
+        static let approvalFullTextAllow = "approval-full-text-allow"
+        static let approvalFullTextClose = "approval-full-text-close"
+        static let approvalRowDeny = "approval-row-deny"
         /// The menu bar panel's status line, by the state token it carries
         /// (Mac `MaxMenuBar`).
         static func menuBarStatus(_ state: String) -> String { "menu-bar-status-\(state)" }

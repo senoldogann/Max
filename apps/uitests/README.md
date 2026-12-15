@@ -30,7 +30,10 @@ mutate engine state:
    test keeps the short window, so a long one there fails it instead of
    hiding an expiry regression. The Mac act window also runs the menu bar
    status test (task 446), which needs one waiting approval to see the
-   needs-you state.
+   needs-you state. The full-text approvals fixture
+   (`fixtures/approvals-full-text.json`, `MAX_E2E_FULL_TEXT=1`) follows per
+   platform: every turn asks as a SOUL.md write with a long full-text row
+   (task 361).
 3. The ideas fixture (`fixtures/ideas.json`, `MAX_E2E_IDEAS=1`) with only
    the Mac ideas tests, then the ideas fixture again, fresh, with only the
    iOS ideas tests.
@@ -295,6 +298,9 @@ an empty one made through the API would never open:
 
 - `testApprovalAllowContinuesRun` — card shows, İzin ver, allowed text.
 - `testApprovalDenyEndsRun` — card shows, Reddet, denied text, no allowed.
+- `testFullTextGateOpensAfterScrollingToEnd` — on the full-text fixture:
+  Allow rests until the full-text sheet was scrolled to its end, Deny
+  never rests (task 361).
 - `testApprovalExpireEndsRunAsDenied` — nobody answers within the phase's
   30 s timeout; the card's buttons go away, denied text. This test runs
   in its own phase (30 s), while allow and deny run with 120 s; the tests

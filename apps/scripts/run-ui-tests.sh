@@ -365,6 +365,22 @@ run_approvals() {
   unset TEST_RUNNER_MAX_E2E_APPROVALS
 }
 
+# The full-text approvals fixture (task 361): every turn asks as a SOUL.md
+# write with a long full-text row, on the approvals window and flags plus
+# its own, so only the full-text tests run against it.
+run_full_text_approvals() {
+  TEST_RUNNER_MAX_E2E_FULL_TEXT=1
+  export TEST_RUNNER_MAX_E2E_FULL_TEXT
+  MAX_APPROVAL_TIMEOUT_SECONDS=120
+  TEST_RUNNER_MAX_APPROVAL_TIMEOUT_SECONDS=120
+  TEST_RUNNER_MAX_E2E_APPROVALS=1
+  export MAX_APPROVAL_TIMEOUT_SECONDS TEST_RUNNER_MAX_APPROVAL_TIMEOUT_SECONDS
+  export TEST_RUNNER_MAX_E2E_APPROVALS
+  run_phase "$apps_dir/uitests/fixtures/approvals-full-text.json" "$@"
+  unset MAX_APPROVAL_TIMEOUT_SECONDS TEST_RUNNER_MAX_APPROVAL_TIMEOUT_SECONDS
+  unset TEST_RUNNER_MAX_E2E_APPROVALS TEST_RUNNER_MAX_E2E_FULL_TEXT
+}
+
 # run_pairing <phase-command...>: maxd and the runner share the short
 # pairing windows (test mode only), so maxd must get them before it starts,
 # or the expired-code test sees the 300 s default.
