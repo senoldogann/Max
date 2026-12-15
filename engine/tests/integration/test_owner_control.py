@@ -197,7 +197,7 @@ async def _start_run(port: int, token: str, provider: _BlockingProvider) -> RunC
         run.raise_for_status()
         run_id = str(run.json()["run_id"])
     await asyncio.wait_for(provider.started.wait(), HANG_GUARD_SECONDS)
-    return RunContext(run_id, "full_auto", None, conversation_id)
+    return RunContext(run_id, "full_auto", None, conversation_id, ConversationTaint(False))
 
 
 async def _owner_holds(
