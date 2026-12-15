@@ -65,6 +65,26 @@ public enum CallTurnEffect: Equatable, Sendable {
 public func callTurnTransition(
     _ state: CallTurnState, _ event: CallTurnEvent
 ) -> (state: CallTurnState, effects: [CallTurnEffect]) {
+    switch event {
+    case .startRequested, .started, .startFailed, .endRequested, .idleExpired, .ended,
+         .startingTimedOut:
+        return callLifecycleTransition(state, event)
+    case .speechOnset, .ownerTurnEnded, .replyAudioStarted, .replyFinishedWithoutAudio,
+         .playbackDrained, .stopSpeaking, .thinkingTimedOut:
+        return callSpeechTransition(state, event)
+    case .workStarted, .approvalWaiting, .approvalResolved, .workFinished, .workingTimedOut:
+        return callWorkTransition(state, event)
+    case .secretCardOpened, .secretCardClosed, .mute, .unmute:
+        return callMicrophoneTransition(state, event)
+    case .interrupted, .resumeTapped, .dropped, .resumed:
+        return callLinkTransition(state, event)
+    }
+}
+
+/// Starting and ending a call.
+private func callLifecycleTransition(
+    _ state: CallTurnState, _ event: CallTurnEvent
+) -> (state: CallTurnState, effects: [CallTurnEffect]) {
     var next = state
     let live = state.turn != .idle && state.turn != .ending
     let canHear = state.connection == .connected
@@ -81,6 +101,34 @@ public func callTurnTransition(
         guard state.turn == .starting else { return (state, []) }
         next.turn = .ending
         return (next, [.endCall(.startFailed)])
+    case .endRequested:
+        guard live else { return (state, []) }
+        next.turn = .ending
+        return (next, [.stopPlaybackAndDropQueue, .stopCapture, .endCall(.endedByOwner)])
+    case .idleExpired(let verdict):
+        // A work call in flight is not idle.
+        guard live, state.work == .none else { return (state, []) }
+        next.turn = .ending
+        return (next, [.stopPlaybackAndDropQueue, .stopCapture, .endCall(verdict)])
+    case .ended:
+        guard state.turn == .ending else { return (state, []) }
+        return (CallTurnState(), [])
+    case .startingTimedOut:
+        guard state.turn == .starting else { return (state, []) }
+        next.turn = .ending
+        return (next, [.announceFailure(.startTimedOut), .endCall(.startTimedOut)])
+    default:
+        return (state, [])
+    }
+}
+
+/// Whose turn it is to speak, including barge-in.
+private func callSpeechTransition(
+    _ state: CallTurnState, _ event: CallTurnEvent
+) -> (state: CallTurnState, effects: [CallTurnEffect]) {
+    var next = state
+    let canHear = state.connection == .connected
+    switch event {
     case .speechOnset:
         guard canHear else { return (state, []) }
         switch state.turn {
@@ -127,6 +175,22 @@ public func callTurnTransition(
         guard state.turn == .maxSpeaking else { return (state, []) }
         next.turn = .listening
         return (next, [.stopPlaybackAndDropQueue, .markHeardOnlyWhatPlayed])
+    case .thinkingTimedOut:
+        guard state.turn == .thinking else { return (state, []) }
+        next.turn = .listening
+        return (next, [.announceFailure(.replyTimedOut)])
+    default:
+        return (state, [])
+    }
+}
+
+/// The run behind the call; the voice never stops it.
+private func callWorkTransition(
+    _ state: CallTurnState, _ event: CallTurnEvent
+) -> (state: CallTurnState, effects: [CallTurnEffect]) {
+    var next = state
+    let live = state.turn != .idle && state.turn != .ending
+    switch event {
     case .workStarted:
         guard live, state.work == .none else { return (state, []) }
         next.work = .working
@@ -143,6 +207,23 @@ public func callTurnTransition(
         guard state.work != .none else { return (state, []) }
         next.work = .none
         return (next, [])
+    case .workingTimedOut:
+        guard live, state.work != .none else { return (state, []) }
+        next.work = .none
+        if state.turn == .thinking { next.turn = .listening }
+        return (next, [.announceFailure(.workTimedOut)])
+    default:
+        return (state, [])
+    }
+}
+
+/// Mute and the secret card, which hold the microphone closed.
+private func callMicrophoneTransition(
+    _ state: CallTurnState, _ event: CallTurnEvent
+) -> (state: CallTurnState, effects: [CallTurnEffect]) {
+    var next = state
+    let live = state.turn != .idle && state.turn != .ending
+    switch event {
     case .secretCardOpened:
         guard live, !state.secretCardOpen else { return (state, []) }
         next.secretCardOpen = true
@@ -164,6 +245,18 @@ public func callTurnTransition(
         else { return (state, []) }
         next.connection = .connected
         return (next, [.startCapture])
+    default:
+        return (state, [])
+    }
+}
+
+/// Interruptions and drops; nothing resumes on its own.
+private func callLinkTransition(
+    _ state: CallTurnState, _ event: CallTurnEvent
+) -> (state: CallTurnState, effects: [CallTurnEffect]) {
+    var next = state
+    let live = state.turn != .idle && state.turn != .ending
+    switch event {
     case .interrupted:
         guard live, state.connection != .interrupted else { return (state, []) }
         next.resumeMuted = state.connection == .muted || state.secretCardOpen
@@ -192,30 +285,7 @@ public func callTurnTransition(
         next.resumeMuted = false
         if next.turn == .thinking { next.turn = .listening }
         return (next, next.connection == .connected ? [.startCapture] : [])
-    case .endRequested:
-        guard live else { return (state, []) }
-        next.turn = .ending
-        return (next, [.stopPlaybackAndDropQueue, .stopCapture, .endCall(.endedByOwner)])
-    case .idleExpired(let verdict):
-        // A work call in flight is not idle.
-        guard live, state.work == .none else { return (state, []) }
-        next.turn = .ending
-        return (next, [.stopPlaybackAndDropQueue, .stopCapture, .endCall(verdict)])
-    case .ended:
-        guard state.turn == .ending else { return (state, []) }
-        return (CallTurnState(), [])
-    case .startingTimedOut:
-        guard state.turn == .starting else { return (state, []) }
-        next.turn = .ending
-        return (next, [.announceFailure(.startTimedOut), .endCall(.startTimedOut)])
-    case .thinkingTimedOut:
-        guard state.turn == .thinking else { return (state, []) }
-        next.turn = .listening
-        return (next, [.announceFailure(.replyTimedOut)])
-    case .workingTimedOut:
-        guard live, state.work != .none else { return (state, []) }
-        next.work = .none
-        if state.turn == .thinking { next.turn = .listening }
-        return (next, [.announceFailure(.workTimedOut)])
+    default:
+        return (state, [])
     }
 }
