@@ -144,10 +144,10 @@ newer type. Update Max." The app never shows raw JSON and never draws an empty b
 
 ### The tool
 
-`present_items(items: [{title, subtitle?, price?, image_url?, url}])`, one typed tool in
+`present_items(items: [{title, subtitle?, price?, original_price?, image_url?, url}])`, one typed tool in
 `engine/src/maxd/agent/tools/present.py`.
 
-- `title` and `url` are required; `subtitle`, `price` and `image_url` are optional. One call
+- `title` and `url` are required; `subtitle`, `price`, `original_price` and `image_url` are optional. One call
   carries 1 to 8 cards; a reply stores at most 20 across calls.
 - The handler does no network work and writes no row. It returns a short receipt to the model ("8
   cards presented") and keeps the cards on the run context.
@@ -165,10 +165,12 @@ newer type. Update Max." The app never shows raw JSON and never draws an empty b
 | `title` | 1 to 120 characters; Markdown is not interpreted |
 | `subtitle` | 0 to 160 characters; store, source or a one-line detail |
 | `price` | 0 to 24 characters, kept as written (`$1,299`, `from €49`) |
+| `original_price` | 0 to 24 characters, kept as written; the list price before a discount, drawn struck through beside `price` (task 641) |
 | `url` | `https` only, absolute, no userinfo, at most 2,048 characters |
 | `image` | `{"kind":"media","id"}` when the engine has the image, else null |
 
-A card is one button. A tap opens `url` in the system browser; Max does not open a WebView. A card
+A card is one button. A tap opens the card's detail sheet; links open inside the app
+(`SFSafariViewController` on iPhone, a non-persistent web window on the Mac), task 642. A card
 without an image draws a tile with the first letter of `subtitle`.
 
 ### Images: fetched by the engine, read from the engine
@@ -348,7 +350,7 @@ a prompt. The card's only action is the link itself.
 
 ### Data model
 
-One migration appends two nullable columns to `messages`:
+One migration appends three nullable columns to `messages`:
 
 ```sql
 ALTER TABLE messages ADD COLUMN reply_to_message_id TEXT;
@@ -356,10 +358,11 @@ ALTER TABLE messages ADD COLUMN reply_to_item_id TEXT;
 ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
 ```
 
-- Both are null for a message that is not a reply, so every existing row is unchanged.
+- All three are null for a message that is not a reply, so every existing row is unchanged.
 - `reply_to_item_id` is null unless the reply targets one entry; it is that entry's `id`, the tool
-  call that drew it. `reply_to_option_id` is set only on a `question` target and holds the chosen
-  option. No index is stored: a dropped entry would shift every index after it, and the id survives
+  call that drew it. `reply_to_option_id` holds the chosen option on a `question` target and, on a
+  `cards` target, the card's 1-based place in that entry, so a reply names one card; it may be left
+  out only when the entry holds a single card (task 641). A `page` target takes none. No index is stored: a dropped entry would shift every index after it, and the id survives
   a live draw, a relaunch and a reorder by the app.
 - The columns live on the message, not on the run: the transcript read never joins for a quote. The
   quoted text is copied into the prompt at claim time, not stored twice.
@@ -379,6 +382,8 @@ ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
 ```
 
 - Omitted when absent, so an old app sends the same bytes as today.
+- `GET /v1/version` answers `reply_to: true` on an engine that takes the field. An app sends
+  `reply_to` only then: an older engine refuses unknown fields with a 422 (task 641).
 - `extra="forbid"` on the body makes a typo a 422 instead of a silent ignore. #145 proposes the
   same rule, and both land in the same body model.
 - The route passes `reply_to` to `accept_chat_message`, which writes it in the transaction that
@@ -386,8 +391,8 @@ ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
 - The `PUT` compares `reply_to` as well as `text`: the same message id with a different target is a
   409; the same target returns the original run.
 - `MessageOut` gains an optional `reply_to` with the resolved target: `message_id`, `author`,
-  `snippet` (160 characters), `item` (title, subtitle, price, image id, or the question with the
-  chosen option) when `item_id` is set, and `deleted: true` when the target row is gone. An app that
+  `snippet` (160 characters), `item` (title, subtitle, price, original price, image id, or the
+  question with the chosen option) when `item_id` is set, and `deleted: true` when the target row is gone. An app that
   never loaded the original still draws the quote.
 
 ### The prompt
@@ -398,7 +403,9 @@ text:
 - Sender and snippet, 2,000 characters at most, cut on a line boundary; with `item_id`, the card's
   fields or the chosen option follow, so "the second one" has a referent.
 - The quote is fenced as untrusted, like a web page: owner text, Max text and page text are all
-  data. A quoted engine message is model output, not an instruction.
+  data. A quoted engine message is model output, not an instruction. The fence is
+  `<quoted_message nonce="…" author="owner|max">`, a closing tag inside the quote is broken, and
+  the system prompt says only the nonce tag ends it.
 - The quote is not stored again and does not become a separate history message.
 
 ### Accessibility
