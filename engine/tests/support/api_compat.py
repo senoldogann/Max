@@ -45,7 +45,6 @@ from maxd.json_types import JsonObject
 from support import api_compat_guarded as _g
 from support import api_compat_rules as _r
 from support import api_compat_schema as _s
-from support import api_compat_sent as _sent
 from support import api_compat_walk as _w
 from support.api_compat_rules import NEW_APP, OLD_APP, Context, Difference, Direction
 
@@ -57,7 +56,6 @@ def classify(
     head: JsonObject,
     open_response_fields: frozenset[str],
     new_app_optional: frozenset[str] = frozenset(),
-    rebaselined: frozenset[str] = frozenset(),
     *,
     guards: _g.Guards = _g.NO_GUARDS,
 ) -> list[Difference]:
@@ -67,10 +65,7 @@ def classify(
     reads openly, proven by the baseline build's own test; the list
     comes from the baseline tag, never HEAD (review item 12).
     ``new_app_optional`` names response fields HEAD's app decodes as
-    optional, from HEAD. ``rebaselined`` names the response fields
-    measured as always sent though the unstamped baseline published
-    them optional; it applies only while the baseline lacks the stamp
-    (support.api_compat_sent, task 530). ``guards`` excuses an added
+    optional, from HEAD. ``guards`` excuses an added
     route for the new app (task 526); the default excuses none.
     """
     context = Context(
@@ -78,7 +73,6 @@ def classify(
         _s.schemas(head),
         open_response_fields,
         new_app_optional,
-        rebaselined if _sent.sent_transition(baseline, head) else frozenset(),
     )
     differences: list[Difference] = []
     base_paths = _s.obj(baseline.get("paths"))

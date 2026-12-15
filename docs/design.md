@@ -267,11 +267,14 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   next card peeks past the trailing edge, the phone settles on one card when the drag ends, and the Mac shows
   a chrome circle arrow at each side on hover and scrolls with the trackpad. A single card keeps the full-width
   row: a 64 pt letter tile, the title, the site, the price and a chevron. Every card is one button that opens
-  its link in the system browser; the row announces "Cards, N" and VoiceOver reads each card as title, site,
-  price, "Open browser". The row's identifiers are `chat-cards-row` and `chat-card-<index>`.
+  the product detail (task 642: full screen on the phone with page dots, a sheet on the Mac); the row
+  announces "Cards, N" and VoiceOver reads each card as title, site, price, "Show details", with "Reply to
+  this card" as a custom action and in the context menu. The row's identifiers are `chat-cards-row` and
+  `chat-card-<index>`. The detail, the reply chip and the in-app browser are specified in
+  `docs/rich-replies.md`, "Rendering"; `docs/mockups/product-cards.html` shows both platforms.
 - **Drawer (menu):** slides in from the left, with the chat at the right edge. Title = assistant name
-  (22 semibold, `profileName`), 16 pt below the status bar; the five tabs as 40 pt rows in a 44 pt touch target
-  under "TABS", the current one in a `surfaceMuted` capsule that overhangs the row content by 10 pt on both sides
+  (22 semibold, `profileName`), 16 pt below the status bar; the five tabs as rows at least 40 pt tall in a 44 pt
+  touch target, growing with Dynamic Type, under "TABS", the current one in a `surfaceMuted` capsule that overhangs the row content by 10 pt on both sides
   (the side margin sits inside the scroll view, so nothing clips it; the reference repeats the tabs here); "Create
   space" with a `textSecondary` paragraph; CHANNELS, which shows nothing until a channel exists; SIDE CHATS, which
   lists the conversations other than the open one, newest activity first: a 20 pt `textSecondary` `message-circle`,
@@ -321,7 +324,8 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
 - **Profile sheet:** close and share circles; avatar with an edit badge; name + connection status: a green
   filled bolt and "Connected", or a muted plug and "Not connected" / "Not paired" (the reason shows once, in
   the segment below, never in the header);
-  the avatar level with the close and share circles in the top row, the name and connection status
+  the avatar level with the close and share circles in the top row (on Schedules the right circle is the
+  plus that adds a schedule, mirroring the close circle), the name and connection status
   under it, then a 44 pt capsule segmented bar with 5 icon segments, every glyph in `textPrimary` and the
   selected one on a 36 pt `surfaceMuted` capsule. Each segment starts 16 pt under the bar. Activity: rows
   under "Today", "Yesterday" and date headers (`rowTitle`), each a 44 pt tinted icon circle (chat:
@@ -332,7 +336,7 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   lines, so a scheduled or goal run nobody watched still says why the step did not happen. Approvals:
   the open chat's ask-first switch, "Waiting for you" cards with equal Deny (`surfaceMuted`) and Allow
   (`userBubble`) capsules, then "Approval history" rows on the background: the localized question, the
-  engine's summary in two lines, the source, and a status dot with "status · time". Live view: a Browser
+  engine's summary in two lines, the source, and a status dot with "status · time". On the iPhone everything on the background (the switch's caption, the headers, the history rows) starts on the screen margin, flush with the switch card's edge; with nothing waiting and no history the segment shows the shared empty state with `shield-check`. Live view: a Browser
   and a Desktop card, each a 16:10 `surfaceMuted` preview with an "Open browser" / "Show desktop" capsule
   at its bottom right; Show desktop streams in place, with Stop in the card's title row. A tap on either live
   picture, or the `maximize-2` control in its corner, opens it full screen: the picture on black, the stream's

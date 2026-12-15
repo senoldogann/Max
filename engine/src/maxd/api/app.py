@@ -314,6 +314,7 @@ def _build_parts(
         mcp is not None and settings.provider == "claude-subscription",
         shell_tools.kill_chat_jobs if shell_tools is not None else None,
         browser.reset,
+        shell_tools.kill_all_jobs if shell_tools is not None else None,
     )
 
 
