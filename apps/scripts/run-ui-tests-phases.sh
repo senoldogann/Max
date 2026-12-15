@@ -120,6 +120,20 @@ mac_approvals_expire() {
     -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalExpireEndsRunAsDenied
 }
 
+# The waiting-approval phase: seed a one-off ask_risky schedule on this
+# phase's approvals-fixture maxd and wait until its run is pending on an
+# approval, then run the one test that taps its activity row. The phase
+# runs with the longest approval window (600 s): the approval is created
+# before the test launches, so the window must cover the launch too.
+mac_waiting_approval() {
+  seed_waiting_scheduled_run
+  TEST_RUNNER_MAX_E2E_WAITING_APPROVAL=1
+  export TEST_RUNNER_MAX_E2E_WAITING_APPROVAL
+  ui_test MaxMac 'platform=macOS' \
+    -only-testing:MaxMacUITests/MaxMacUITests/testWaitingScheduledRunRowOpensApprovals
+  unset TEST_RUNNER_MAX_E2E_WAITING_APPROVAL
+}
+
 # The ideas phase: a fresh ideas-fixture maxd, because the
 # fixture's scripted turns are consumed in order and taking or hiding an
 # idea mutates the open ideas.
@@ -366,7 +380,7 @@ run_cadence() {
 
 # The Mac phases, in order. Each one is recorded; none stops the others.
 # Every phase needs the Mac build, so a failed build leaves them not run.
-MAC_PHASE_COUNT=13
+MAC_PHASE_COUNT=15
 run_mac_phases() {
   chat="$apps_dir/uitests/fixtures/chat-reply.json"
   run_recorded_phase "$phase_results" "" mac-build build_mac
@@ -381,6 +395,7 @@ run_mac_phases() {
   run_recorded_phase "$phase_results" "$blocker" mac-chat run_phase "$chat" mac_chat
   run_recorded_phase "$phase_results" "$blocker" mac-approvals-act run_approvals 120 mac_approvals_act
   run_recorded_phase "$phase_results" "$blocker" mac-approvals-expire run_approvals 30 mac_approvals_expire
+  run_recorded_phase "$phase_results" "$blocker" mac-waiting-approval run_approvals 600 mac_waiting_approval
   run_recorded_phase "$phase_results" "$blocker" mac-ideas \
     run_phase "$apps_dir/uitests/fixtures/ideas.json" mac_ideas
   run_recorded_phase "$phase_results" "$blocker" mac-bubbles \
