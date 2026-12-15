@@ -49,8 +49,18 @@ _DOMAIN_TOKEN = re.compile(r"[a-z0-9](?:[a-z0-9.\-]*[a-z0-9])?")
 #: Characters that join a word without being letters: a hyphen, an
 #: underscore and the zero-width joiners sit inside IDN labels, so the
 #: ASCII tail after one is still a tail (``ş-mybank.com`` names no
-#: ``mybank.com``; review 528 r2, N1).
-_JOINERS = "-_"
+#: ``mybank.com``; review 528 r2, N1). The IDNA CONTEXTO punctuation
+#: (Catalan ``l·l``, the Greek keraia, the Hebrew geresh and gershayim,
+#: the katakana middle dot) and the two characters a browser maps onto
+#: them (U+0387, U+FF65) sit inside a label too: ``col·legi.cat`` names
+#: no ``legi.cat`` (review 528 r3, finding 2).
+_JOINERS = "-_\u00b7\u0375\u05f3\u05f4\u30fb\u0387\uff65"
+#: Dashes that end a sentence clause, never sit inside a label (IDNA2008
+#: disallows every dash but ``-``, and a browser maps none of these onto
+#: ``-``): ``mybank.com—do not share`` still names ``mybank.com``
+#: (review 528 r3, finding 3). The hyphen lookalikes U+2010, U+2011,
+#: U+FE63 and U+FF0D stay joiners.
+_SENTENCE_DASHES = "\u2013\u2014\u2015\u2e3a\u2e3b\ufe31\ufe32\ufe58"
 #: Label separators, ASCII and the IDNA-mapped full stops: a token next
 #: to one with a letter beyond it is one label of a longer name
 #: (``mybank.com.рф`` names no ``mybank.com``), while a sentence-final
@@ -61,7 +71,21 @@ _SEPARATORS = ".\u3002\uff0e\uff61"
 def _is_joiner(char: str) -> bool:
     # Pd covers the hyphen lookalikes (fullwidth U+FF0D included) that
     # sit inside a label the way "-" does.
-    return char in _JOINERS or unicodedata.category(char) in ("Cf", "Pc", "Pd")
+    if char in _JOINERS:
+        return True
+    return char not in _SENTENCE_DASHES and unicodedata.category(char) in ("Cf", "Pc", "Pd")
+
+
+def _ascii_lower(text: str) -> str:
+    """``text`` with only its ASCII letters lowercased.
+
+    ``casefold`` turns ``ß`` into ``ss``, so ``straße.de`` would name
+    ``strasse.de``, while a browser resolves ``straße.de`` to the different
+    domain ``xn--strae-oqa.de`` (review 528 r3, finding 1). A non-ASCII
+    letter left as it is stays a word boundary, and the tail check drops
+    the ASCII fragments around it.
+    """
+    return "".join(char.lower() if char.isascii() else char for char in text)
 
 
 def _continues_word(text: str, index: int, step: int) -> bool:
@@ -176,7 +200,8 @@ def registrable_domain(host: str | None) -> str | None:
 def names_domain(text: str, domain: str) -> bool:
     """Whether ``text`` names ``domain`` as a whole token, or a subdomain of it."""
     return any(
-        token == domain or token.endswith(f".{domain}") for token in _domain_tokens(text.casefold())
+        token == domain or token.endswith(f".{domain}")
+        for token in _domain_tokens(_ascii_lower(text))
     )
 
 
@@ -191,11 +216,11 @@ def names_page_host(text: str, host: str) -> bool:
     ``host``'s registrable domain (the floor that keeps a bare suffix like
     ``com`` from matching every ``*.com`` page).
     """
-    host = host.strip(".").casefold()
+    host = _ascii_lower(host.strip("."))
     domain = registrable_domain(host)
     if domain is None:
         return False
-    for token in _domain_tokens(text.casefold()):
+    for token in _domain_tokens(_ascii_lower(text)):
         if (token == host or host.endswith(f".{token}")) and registrable_domain(token) == domain:
             return True
     return False
