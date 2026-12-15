@@ -170,7 +170,7 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
     `alarm-clock` (alarms), `user-plus` (invite), `lock` (data controls), `info` (about), `chevron-right`,
     `list-checks` (Mac setup), `chevrons-up-down` (a choice row's pop-up on the phone).
   - Goal categories: `heart`, `users`, `dollar-sign`, `building-2`, `palette`, `laptop`, `circle-dot`.
-  - Chrome: `menu`, `ellipsis`, `x`, `share`, `pencil`, `plus`, `mic`, `camera`, `paperclip`, `circle-play`,
+  - Chrome: `menu`, `ellipsis`, `x`, `share`, `copy` (the Mac bubble hover action), `pencil`, `plus`, `mic`, `camera`, `paperclip`, `circle-play`,
     `settings`, `square-pen`, `sliders-horizontal`, `maximize-2`, `chevron-left` (settings back),
     `chevron-down` (collapse the document viewer),
     `panel-right` (Mac inspector).
@@ -394,6 +394,11 @@ Live view, Soul and Memory) at the right.
   The chat sits in a centered column at most 720 pt wide (`readableColumn()`), the composer's
   edges level with the bubbles, with a floating "Chats" pill top-left and the status pill
   top-right. Pages carry their own `screenTitle` until the page frame (step 5) lands.
+  Chat dress (step 2): bubbles at radius 18 with 16/12 padding and `macChatBody` text
+  (16 pt, 1.45 line height; iOS keeps radius 22 and `body`), the composer a floating
+  64 pt pill (`surface`, hairline, the pill shadow), hover actions beside a bubble
+  (`copy`, and `ellipsis` for the same items the right-click menu holds; reply joins
+  once replying exists), and date separators centered `caption` in the column.
 - **Rail:** 24 pt `textPrimary` glyphs, no labels, tooltips and accessibility labels with the
   destination names, ⌘1 to ⌘6 in rail order, ⌘K search, ⌘N new chat. The selected icon sits
   on a soft `surfaceMuted` circle (44 pt), never the accent. Search and the "Chats" pill open

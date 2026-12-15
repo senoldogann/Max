@@ -18,6 +18,7 @@ public struct ChatDateSeparator: View {
         MaxTheme.verbatim(title, style: .caption)
             .frame(maxWidth: .infinity)
             .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("chat-date-separator")
     }
 
     /// "Today", "Yesterday", or the date; the formatter stays out of the view body.

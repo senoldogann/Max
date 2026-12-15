@@ -38,6 +38,17 @@ extension MaxTheme.Shadow {
     public static let modalScrimOpacity: Double = 0.32
 }
 
+extension MaxTheme.TextStyle {
+    /// Extra line spacing over the font's own leading. `macChatBody` is
+    /// 16 pt at 1.45 line height (`docs/mac-design.md`, "Chat"): a 23.2 pt
+    /// line, where SF Pro's own leading at 16 pt is about 19.8 pt, so the
+    /// spacing that lands on 1.45 is 3.4 pt. Every other style keeps the
+    /// chat's 1 pt (1.3x at the body size).
+    public var lineSpacing: CGFloat {
+        self == .macChatBody ? 3.4 : 1
+    }
+}
+
 extension MaxTheme.Radius {
     /// Mac chat bubbles; iOS keeps `bubble`.
     public static let bubbleMac: CGFloat = 18

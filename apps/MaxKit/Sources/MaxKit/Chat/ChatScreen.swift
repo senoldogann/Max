@@ -278,7 +278,8 @@ public struct ChatScreen: View {
     }
 
     /// Whether the message is a reply the owner can copy, share or hear.
-    private func offersReplyActions(_ message: ChatMessage) -> Bool {
+    /// Internal: the hover actions in `ChatScreen+HoverActions.swift` read it too.
+    func offersReplyActions(_ message: ChatMessage) -> Bool {
         !message.role.isOwner && !message.text.isEmpty
     }
 
@@ -302,7 +303,8 @@ public struct ChatScreen: View {
             },
             onPartRevealed: { index in
                 revealedPart = ChatReplyPartID(messageID: message.id, index: index)
-            }
+            },
+            hoverActions: hoverActions(for: message)
         )
         .equatable()
         if session.canRevise(message) || offersReplyActions(message) {
@@ -314,8 +316,10 @@ public struct ChatScreen: View {
 
     /// What the owner can do with one message: edit their own text, or ask for
     /// another answer to the turn, from either side of it.
+    /// Internal: the hover `ellipsis` menu in `ChatScreen+HoverActions.swift`
+    /// shows these same items.
     @ViewBuilder
-    private func messageMenu(_ message: ChatMessage) -> some View {
+    func messageMenu(_ message: ChatMessage) -> some View {
         if offersReplyActions(message) {
             Button { copyToClipboard(MarkdownRenderCache.spokenText(for: message.text)) } label: { Text(localized("Copy text")) }
             Button { copyToClipboard(message.text) } label: { Text(localized("Copy Markdown")) }
