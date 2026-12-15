@@ -149,6 +149,7 @@ class ApprovalStore:
                     title_args=request.title_args,
                     icon=request.icon,
                     details=request.details,
+                    full_text=request.full_text,
                 ),
                 now,
             )
@@ -171,6 +172,7 @@ class ApprovalStore:
             title_args=request.title_args,
             icon=request.icon,
             details=request.details,
+            full_text=request.full_text,
         ), None
 
     def status_of(self, approval_id: str) -> ApprovalStatus | None:
@@ -258,6 +260,7 @@ class ApprovalStore:
                 title_args=presentation.title_args,
                 icon=presentation.icon,
                 details=presentation.details,
+                full_text=presentation.full_text,
             )
             _append(db, approval.run_id, ApprovalResolved(approval_id, status), now)
         notify_run_changed(self.database_path, approval.run_id)

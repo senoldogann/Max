@@ -6,6 +6,7 @@ between events and JSON. The event types live in ``maxd.providers.base``.
 
 from maxd.approvals.types import (
     ApprovalDetail,
+    ApprovalFullTextRow,
     ApprovalRequested,
     ApprovalResolved,
     ApprovalTitleArgs,
@@ -72,7 +73,7 @@ def _usage_dict(usage: Usage) -> JsonObject:
 
 def _approval_requested_dict(event: ApprovalRequested) -> JsonObject:
     title_args = event.title_args
-    return {
+    data: JsonObject = {
         "type": "approval_requested",
         "approval_id": event.approval_id,
         "category": event.category,
@@ -94,6 +95,13 @@ def _approval_requested_dict(event: ApprovalRequested) -> JsonObject:
             for d in event.details
         ],
     }
+    if event.full_text:
+        # Only a memory card carries verbatim rows (task 361).
+        data["full_text"] = [
+            {"label": row.label, "value": row.value, "sensitive": row.sensitive}
+            for row in event.full_text
+        ]
+    return data
 
 
 def event_to_dict(event: RunEvent) -> JsonObject:
@@ -226,6 +234,20 @@ def _approval_details(raw: JsonValue) -> tuple[ApprovalDetail, ...]:
     return tuple(rows)
 
 
+def _approval_full_text(raw: JsonValue) -> tuple[ApprovalFullTextRow, ...]:
+    """Verbatim rows from a stored event (task 361); malformed skipped."""
+    if not isinstance(raw, list):
+        return ()
+    rows: list[ApprovalFullTextRow] = []
+    for item in raw[:20]:
+        if not isinstance(item, dict):
+            continue
+        label, value = item.get("label"), item.get("value")
+        if isinstance(label, str) and isinstance(value, str):
+            rows.append(ApprovalFullTextRow(label, value, item.get("sensitive") is True))
+    return tuple(rows)
+
+
 def _approval_title_args(raw: JsonValue) -> ApprovalTitleArgs:
     """Typed title arguments from a stored event. An event stored before
     title kinds existed has none and reads as unnamed, so the apps word
@@ -274,6 +296,7 @@ def _approval_requested_from(data: JsonObject) -> ApprovalRequested:
         title_args=_approval_title_args(data.get("title_args")),
         icon=icon_of(data.get("icon")),
         details=_approval_details(data.get("details")),
+        full_text=_approval_full_text(data.get("full_text")),
     )
 
 

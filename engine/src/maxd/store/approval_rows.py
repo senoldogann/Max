@@ -131,4 +131,5 @@ def listed_approval(row: ListRow) -> Approval:
         title_args=presentation.title_args,
         icon=presentation.icon,
         details=presentation.details,
+        full_text=presentation.full_text,
     )

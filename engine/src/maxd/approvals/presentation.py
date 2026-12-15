@@ -23,6 +23,7 @@ from maxd.approvals.card_rows import row as _row
 from maxd.approvals.card_rows import rows as _rows
 from maxd.approvals.card_rows import site_icon as _site_icon
 from maxd.approvals.fill_card import fill_secret_card
+from maxd.approvals.full_text import full_text_value
 from maxd.approvals.message_card import message_presentation, messages_read_presentation
 from maxd.approvals.presentation_mail import mail_presentation
 from maxd.approvals.presentation_wire import presentation_from_json as presentation_from_json
@@ -32,6 +33,7 @@ from maxd.approvals.summary import clean_label, punycode_host, site_origin, visi
 from maxd.approvals.types import (
     ApprovalCategory,
     ApprovalDetail,
+    ApprovalFullTextRow,
     ApprovalIcon,
     ApprovalPresentation,
     ApprovalTitleArgs,
@@ -154,18 +156,39 @@ def _excerpt(text: str) -> str:
     return flat if len(flat) <= EXCERPT_LIMIT else flat[: EXCERPT_LIMIT - 1] + "…"
 
 
-def _memory_text(target: ToolTarget) -> tuple[ApprovalDetail | None, ...]:
-    """What the owner approves: the appended text, or a short diff of a rewrite."""
+def _full_text_row(label: str, value: str) -> ApprovalFullTextRow | None:
+    return ApprovalFullTextRow(label, value) if value else None
+
+
+def _memory_text(
+    target: ToolTarget,
+) -> tuple[tuple[ApprovalDetail | None, ...], tuple[ApprovalFullTextRow, ...]]:
+    """What the owner approves: appended text, or a rewrite's added and
+    removed lines. Details keep today's excerpt; the same text rides
+    verbatim in ``full_text`` (task 361) for a declaring client. Over
+    the row bound it is refused before the gate, never cut here."""
     change = target.change
     if change is None:
-        return (_row("Text", _excerpt(target.text)),) if target.text is not None else ()
+        text = target.text
+        if text is None:
+            return (), ()
+        whole = _full_text_row("Text", text)
+        return (_row("Text", _excerpt(text)),), (whole,) if whole else ()
     if isinstance(change, LineCounts):
-        return (_row("Change", change_counts(change)),)
+        return (_row("Change", change_counts(change)),), ()
+    whole = tuple(
+        row
+        for row in (
+            _full_text_row("Adds", full_text_value(change.added)),
+            _full_text_row("Removes", full_text_value(change.removed)),
+        )
+        if row is not None
+    )
     return (
         _row("Change", change_counts(change)),
         _row("Adds", _excerpt(joined_lines(change.added))),
         _row("Removes", _excerpt(joined_lines(change.removed))),
-    )
+    ), whole
 
 
 def _memory(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
@@ -182,6 +205,7 @@ def _memory(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentat
         if count
         else None
     )
+    text_rows, full_text = _memory_text(target)
     return ApprovalPresentation(
         key,
         ApprovalTitleArgs(file=file),
@@ -190,9 +214,10 @@ def _memory(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentat
             _row("File", file),
             _row("Action", clean_label(target.action, 32)),
             forgotten,
-            *_memory_text(target),
+            *text_rows,
             _category(category),
         ),
+        full_text,
     )
 
 

@@ -115,6 +115,17 @@ class ApprovalDetail:
 
 
 @dataclass(frozen=True, slots=True)
+class ApprovalFullTextRow:
+    """Text the owner approves verbatim (task 361), beside ``details``:
+    the matching detail row keeps its excerpt, and this row rides
+    whole only to a declaring client. Sensitive values arrive masked."""
+
+    label: str
+    value: str
+    sensitive: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class ApprovalPresentation:
     """One approval card: title kind and arguments, icon, detail rows."""
 
@@ -122,6 +133,7 @@ class ApprovalPresentation:
     title_args: ApprovalTitleArgs
     icon: ApprovalIcon
     details: tuple[ApprovalDetail, ...]
+    full_text: tuple[ApprovalFullTextRow, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,6 +150,7 @@ class ApprovalRequested:
     title_args: ApprovalTitleArgs = ApprovalTitleArgs()
     icon: ApprovalIcon = "generic"
     details: tuple[ApprovalDetail, ...] = ()
+    full_text: tuple[ApprovalFullTextRow, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +171,7 @@ class ApprovalRequest:
     title_args: ApprovalTitleArgs = ApprovalTitleArgs()
     icon: ApprovalIcon = "generic"
     details: tuple[ApprovalDetail, ...] = ()
+    full_text: tuple[ApprovalFullTextRow, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,6 +200,7 @@ class Approval:
     title_args: ApprovalTitleArgs = ApprovalTitleArgs()
     icon: ApprovalIcon = "generic"
     details: tuple[ApprovalDetail, ...] = ()
+    full_text: tuple[ApprovalFullTextRow, ...] = ()
 
 
 def category_of(raw: object) -> ApprovalCategory:

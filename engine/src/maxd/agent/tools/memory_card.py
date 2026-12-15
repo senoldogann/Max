@@ -21,6 +21,7 @@ from maxd.approvals.card_fit import (
     change_misfit,
     tainted_change_misfit,
 )
+from maxd.approvals.full_text import FULL_TEXT_LIMIT, full_text_value
 from maxd.approvals.types import ApprovalCategory, ApprovalTitleArgs, ApprovalTitleKey
 from maxd.memory import MemoryFile
 from maxd.memory.diff import LineChange, LineCounts
@@ -72,10 +73,28 @@ def tainted_write_refusal(before: str, after: str, change: LineChange | LineCoun
     return _TAINTED_PREFIX + _TAINTED_REFUSALS[misfit] + _TAINTED_ADVICE
 
 
-def untainted_write_refusal(file: MemoryFile, change: LineChange | LineCounts) -> str | None:
-    """The refusal for an untainted memory_write: SOUL.md only, or None."""
-    if file == "memory":
+def full_text_refusal(change: LineChange | LineCounts) -> str | None:
+    """Refusal when added/removed lines pass the full-text bound (task
+    361): shown whole or not written, never cut. Counts-only diffs
+    carry no text rows and keep their own rule."""
+    if isinstance(change, LineCounts):
         return None
+    if max(len(full_text_value(change.added)), len(full_text_value(change.removed))) > (
+        FULL_TEXT_LIMIT
+    ):
+        return (
+            "This change adds or removes more text than the approval card can show "
+            "in full, so nothing was written. Make a smaller change per write, "
+            "removing or adding one part at a time."
+        )
+    return None
+
+
+def untainted_write_refusal(file: MemoryFile, change: LineChange | LineCounts) -> str | None:
+    """The refusal for an untainted memory_write: SOUL.md's card-fit rule,
+    and either file's full-text bound (task 361)."""
+    if file == "memory":
+        return full_text_refusal(change)
     misfit = change_misfit(change)
     return None if misfit is None else _SOUL_REFUSALS[misfit]
 
