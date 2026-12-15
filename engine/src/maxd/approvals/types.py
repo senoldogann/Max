@@ -24,6 +24,15 @@ APPROVAL_CATEGORIES: tuple[ApprovalCategory, ...] = (
     "delete",
     "system_settings",
 )
+#: Which categories every supported app knows how to describe, and which
+#: it does not yet (task 528). The two partition ``APPROVAL_CATEGORIES``:
+#: adding a category without placing it in one of them fails the suite.
+#: A new category starts in the not-yet set, so its approval pushes
+#: offer Deny only; it moves into the known set when the API version
+#: that introduced it becomes the oldest supported, i.e. when every
+#: supported app knows it.
+CATEGORIES_KNOWN_TO_SUPPORTED_APPS: frozenset[ApprovalCategory] = frozenset(APPROVAL_CATEGORIES)
+CATEGORIES_NOT_YET_KNOWN_TO_SUPPORTED_APPS: frozenset[ApprovalCategory] = frozenset()
 type ApprovalResolution = Literal["allowed", "denied", "expired"]
 type ApprovalStatus = Literal["pending", "allowed", "denied", "expired"]
 #: Why no card opened for a request, so the gate can answer truthfully
@@ -67,14 +76,17 @@ type ApprovalTitleKey = Literal[
 @dataclass(frozen=True, slots=True)
 class ApprovalTitleArgs:
     """The typed values a card title may name: a site, an app, the resolved
-    control, a goal or a memory file. Values only, never a sentence; empty
-    means the title does not name it."""
+    control, a goal, a memory file or a saved login. Values only, never a
+    sentence; empty means the title does not name it."""
 
     site: str = ""
     app: str = ""
     control: str = ""
     goal: str = ""
     file: str = ""
+    #: The saved login a fill fills (task 359): entry label and username.
+    entry: str = ""
+    username: str = ""
 
 
 #: What a detail row carries. ``command`` rows chunk a shell command;

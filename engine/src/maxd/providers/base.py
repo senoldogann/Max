@@ -18,6 +18,7 @@ from maxd.approvals.types import ApprovalRequested, ApprovalResolved
 from maxd.attachments.records import PromptAttachment
 from maxd.model_choice import ModelChoice
 from maxd.secret_requests.types import SecretRequested, SecretResolved
+from maxd.step_refused import StepRefused
 from maxd.tool_steps import ToolStepEvent
 
 ErrorCode = Literal[
@@ -76,6 +77,11 @@ class TextDelta:
     starts_turn: bool = False
 
 
+#: The Claude CLI tools that start a sub-agent (task 539). Their input
+#: is a prompt, so it never rides in a run event or a step.
+SUBAGENT_TOOLS = frozenset({"Task", "Agent"})
+
+
 @dataclass(frozen=True, slots=True)
 class ToolCall:
     """A request from the model to call a tool.
@@ -86,6 +92,10 @@ class ToolCall:
     id: str
     name: str
     arguments_json: str | None = None
+    #: Which agent made the call: 0 is the main agent, 1.. are the
+    #: sub-agents it started, numbered by start order (task 539).
+    agent: int = 0
+    depth: int = 0
 
 
 RecoveryChannel = Literal["web_read", "web_search", "browser", "desktop", "calendar"]
@@ -170,6 +180,7 @@ RunEvent = (
     | ApprovalResolved
     | VaultFill
     | ToolStepEvent
+    | StepRefused
     | SecretRequested
     | SecretResolved
 )

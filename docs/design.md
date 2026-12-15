@@ -206,7 +206,12 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   home chat scrolled to that run's line. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
   for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply. A
   failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
-  the side of the message it belongs to. An empty chat shows a spinner while it loads and, in a new chat, the
+  the side of the message it belongs to. A step refused before any approval card (a policy block, an unreadable
+  policy, the owner holding control, a hard deny, or a step that cannot be shown safely on a card) is one row where
+  it was refused, drawn like a resolved approval card: the `surface` card, the category's icon tile (the shield when
+  the refusal carries no category), the step named as its card would have named it, and the reason in a `caption`
+  `textSecondary` line under it, where a resolved card says "Denied" — a policy block naming its categories. No
+  buttons: there is nothing to decide. Equal adjacent rows collapse into one. An empty chat shows a spinner while it loads and, in a new chat, the
   mascot centred above a quiet "Bugün ne yapalım?", bobbing gently while
   it waits; Reduce Motion holds it still, and the first message takes it
   away. Composer is one `surface` shape with the chrome circles' hairline and shadow: a 48 pt
@@ -300,7 +305,9 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   under "Today", "Yesterday" and date headers (`rowTitle`), each a 44 pt tinted icon circle (chat:
   `surfaceMuted` with a `textPrimary` glyph; scheduled and failed: their color at 15%), a one-line title
   with the `HH:mm` time trailing, and up to two lines saying which side chat or schedule it came from and
-  what Max did — never the main chat, and "Replied" only beside another action; no dividers. Approvals:
+  what Max did — never the main chat, and "Replied" only beside another action; no dividers. A run whose step was
+  refused before any card carries the same refused line as the chat row, in `caption` `textSecondary` under those
+  lines, so a scheduled or goal run nobody watched still says why the step did not happen. Approvals:
   the open chat's ask-first switch, "Waiting for you" cards with equal Deny (`surfaceMuted`) and Allow
   (`userBubble`) capsules, then "Approval history" rows on the background: the localized question, the
   engine's summary in two lines, the source, and a status dot with "status · time". Live view: a Browser

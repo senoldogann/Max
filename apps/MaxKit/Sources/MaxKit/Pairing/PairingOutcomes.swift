@@ -49,6 +49,11 @@ private func isCancellation(_ error: any Error) -> Bool {
 }
 
 extension MaxClient {
+    /// Compare local clients without exporting credentials.
+    public nonisolated func usesSameDevice(as other: MaxClient) -> Bool {
+        baseURL == other.baseURL && deviceToken == other.deviceToken
+    }
+
     /// Compare without exposing the bearer outside MaxKit.
     public nonisolated func matchesPairing(_ credentials: PairedCredentials) -> Bool {
         baseURL == credentials.baseURL && deviceToken == credentials.token

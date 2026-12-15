@@ -32,16 +32,26 @@
   like any other tool, never its query. Steps ride the run-event stream like every other event: an older app skips the unknown
   type, and `kind`, `outcome` and `reason` are listed in `open-response-fields.json` with MaxKit decode
   proofs, so their sets can grow once a `stable-*` tag carries the list. API stays 3.
+- **Activity runs (task 539):** the activity tab lists one row per run, not chats. When a run ends, its
+  title (the prompt's first line), one-line outcome and narrative (from the model's reply, or the error)
+  are stored on the run row (migration 30) and served as optional `outcome`/`narrative` on
+  `GET /v1/activity`; they are never recomputed on read. `GET /v1/runs/{id}/steps`, behind the
+  `activity_run_steps` feature, returns the run's `tool_step` events grouped by agent: MAIN (0), then
+  each sub-agent the CLI started (1, 2, ... by start order). A `Task`/`Agent` call records a
+  `subagent_start` step and its prompt never rides in an event; the sub-agent's own stream calls carry
+  its agent number, with arguments dropped. The CLI is not yet given the `Task` tool, so sub-agent
+  steps appear only once that is enabled and MCP-call correlation is settled. API stays 3; the new
+  feature value and step fields need a `stable-*` tag before the engine sends them to shipped apps.
 - **Deferred tool definitions (task 343):** Claude Code defers MCP tool definitions by default
   (tool search; only names load at session start, the model loads a definition with its built-in
   `ToolSearch` before calling), but leaving `ToolSearch` out of `--tools` loads every definition
   upfront — which is what Max's invocation did, so all 22 definitions rode in every prompt. A run
   with Max's tools now names `ToolSearch` in `--tools`/`--allowedTools` and pins
   `ENABLE_TOOL_SEARCH=true` in the child environment; the core tools (the `browser_*` and
-  `memory_*` tools, `ask_owner`, `present_items`, `desktop_look`) carry
-  `_meta: {"anthropic/alwaysLoad": true}` in `tools/list` and load upfront, and the other nine
-  (`desktop_act`, the goal and schedule tools, `calendar_events`, `reminders_list`, `web_fetch`)
-  stay deferred. Handlers do not change,
+  `memory_*` tools, `ask_owner`, `present_items`, `desktop_look`, `desktop_search`, and since task
+  628 `desktop_act`, whose deferral cost every desktop run a `ToolSearch` turn) carry
+  `_meta: {"anthropic/alwaysLoad": true}` in `tools/list` and load upfront, and the others
+  (the goal and schedule tools, `calendar_events`, `reminders_list`, `web_fetch`) stay deferred. Handlers do not change,
   so a deferred tool is callable exactly as before once its schema is loaded, and the base prompt
   tells the model to load a name-only tool's definition before its first call and never guess
   parameters. A `ToolSearch` call is an internal lookup: the stream parser drops it, so it is not
@@ -189,12 +199,19 @@
   behind, for example in a URL — password and card-field values are hidden in every page read,
   `desktop_look` screenshots of the visible Max Chrome window are not masked after a fill (their
   text is redacted, the image is not), maxd refuses to start with `DEBUG` containing `pw:`, a
-  non-empty `PWDEBUG` or `DEBUGP` present, and Playwright tracing is never enabled. Each fill writes one
+  non-empty `PWDEBUG`, `DEBUGP` present or `NODE_OPTIONS` carrying `--inspect`, and Playwright
+  tracing is never enabled. Each fill writes one
   `vault_fill` run event carrying the length only (see `docs/vault.md` section (b)).
   Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
-  needed (actionable), run blocked, run failed, schedule disabled, SOUL.md changed. Each device stores the
+  needed (actionable), run blocked, run failed, schedule disabled, SOUL.md changed. An approval push carries the
+  `APPROVAL` category (Allow and Deny) only when every category the approval covers is one every supported app
+  knows (`CATEGORIES_KNOWN_TO_SUPPORTED_APPS` in `approvals/types.py`); an approval covering a newer category
+  carries `APPROVAL_DENY_ONLY` (Deny only), and an app too old to have registered that category shows no action,
+  so the lock screen never offers Allow for an approval the app cannot describe. A category moves into the known
+  set when the API version that introduced it becomes the oldest supported. An approval whose card has a Command
+  row carries `APPROVAL_OPEN` (no action, a tap opens the card) whatever its categories. Each device stores the
   APNs environment of its build with its push token. Approval and blocked-run pushes are Time Sensitive when
   iOS permits it; every other push stays Active. Pushes with a known chat group by its opaque ID, never by
   preview text or run ID. Signed iPhone builds require the Time Sensitive Notifications capability and matching
