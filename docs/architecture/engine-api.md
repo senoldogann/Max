@@ -168,14 +168,13 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   and a call that waited is re-checked at launch and dropped when its schedule was switched off,
   deleted or changed. The run is an ordinary scheduled run — fresh chat, the schedule's provider
   and desktop need, the signed-hook firing frame — but always at Ask Risky, whatever the schedule's
-  mode (`HOOK_APPROVAL_MODE` in `schedules/hooks.py`): the payload is untrusted and the taint effects
-  are not built, so until conversation taint lands a Full Auto schedule's hook run still asks before
-  anything risky. It claims no slot, so `last_slot` and the schedule's own timing are untouched. The payload goes
+  mode (`HOOK_APPROVAL_MODE` in `schedules/hooks.py`): the payload is untrusted, so a Full Auto
+  schedule's hook run still asks before anything risky. It claims no slot, so `last_slot` and the schedule's own timing are untouched. The payload goes
   into the stored turn after the schedule's prompt, in a fenced block labelled as untrusted data
   from the hook caller; the fence grows past any backtick run in the payload. The conversation is
-  tainted from its first step: `mark_hook_conversation_tainted` in `store/run_queue.py` is the seam
-  that sets the flag in the transaction that creates the chat, and until conversation taint lands
-  it is empty and the fence is the mitigation. The per-schedule secret (256 bits) lives only in the
+  tainted from its first step: `mark_hook_conversation_tainted` in `store/run_queue.py` sets the
+  flag in the transaction that creates the chat, so its goal, schedule and memory writes ask on a
+  Memory card (`docs/architecture/hands.md`, taint). The per-schedule secret (256 bits) lives only in the
   `Max` Keychain service, account `hook:{schedule_id}`, written through `/usr/bin/security -i` with
   the command on stdin so it never appears on argv, and never in the database, a log or the activity
   record. A device-authenticated `POST /v1/schedules/{id}/hook-secret` rotates it (a Full Auto

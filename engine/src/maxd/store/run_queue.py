@@ -99,7 +99,8 @@ def _open_hook_conversation(
     """Open a hook run's chat at ``mode``; None when the schedule moved on.
 
     ``mode`` is the run's, not the schedule's: a hook run is Ask Risky
-    whatever its schedule's mode until conversation taint lands.
+    whatever its schedule's mode (``HOOK_APPROVAL_MODE``). The chat is
+    tainted in the same transaction, before its run can start.
 
     No slot is claimed: ``last_slot`` stays exactly as it was, so the
     schedule's own next slot still fires. The fields that shape the
@@ -130,17 +131,15 @@ def _open_hook_conversation(
 def mark_hook_conversation_tainted(
     db: sqlite3.Connection, conversation_id: str, schedule_id: str
 ) -> None:
-    """Mark a hook run's conversation as holding untrusted content.
+    """Mark a hook run's conversation tainted (task 319).
 
-    Seam, deliberately empty for now: conversation taint is designed
-    (docs/architecture/hands.md) but has not landed, so there is no
-    flag to set yet. The hook payload is fenced and labelled as
-    untrusted data in the stored turn, which is the mitigation until
-    then. When the taint flag lands, this is the one place that sets
-    it for a hook run, inside the same transaction that creates the
-    conversation, so no run can start untainted by racing it.
+    The payload is outside text, so the chat holds untrusted content
+    from its first turn. The flag is set in the caller's transaction,
+    the one that creates the conversation and its run, so no run can
+    start from an untainted flag by racing it. It never clears.
     """
-    _ = (db, conversation_id, schedule_id)
+    _ = schedule_id
+    db.execute("UPDATE conversations SET tainted = 1 WHERE id = ?", (conversation_id,))
 
 
 def _conversation_mode(db: sqlite3.Connection, conversation_id: str | None) -> ApprovalMode | None:

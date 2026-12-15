@@ -29,9 +29,11 @@ A conversation is **tainted** once untrusted text has entered it.
   - a `memory_recall` excerpt from a conversation that is itself tainted;
   - `file_read` outside the Max workspace (**planned**, with the file tools);
   - memory written while the conversation is tainted (**planned**);
-  - a signed hook's payload (task 345): `mark_hook_conversation_tainted` in `store/run_queue.py` is the
-    seam. Until it marks, a hook run is Ask Risky whatever its schedule's mode
-    (`HOOK_APPROVAL_MODE`), and rotating a Full Auto schedule's hook secret needs a device proof.
+  - a signed hook's payload (task 345): `mark_hook_conversation_tainted` in `store/run_queue.py` sets the
+    flag in the transaction that creates the hook run's chat, so the run starts tainted and a goal,
+    progress-note or schedule write it makes asks on a Memory card. A hook run also stays Ask Risky
+    whatever its schedule's mode (`HOOK_APPROVAL_MODE`), and rotating a Full Auto schedule's hook secret
+    needs a device proof.
     Switching a schedule to Full Auto deletes its hook secret, so no secret armed without proof
     survives the switch; the owner re-arms it with a proof (review-511-r2). That keeps "a Full Auto
     hook needs proof" true in any order of steps, which matters once `HOOK_APPROVAL_MODE` follows

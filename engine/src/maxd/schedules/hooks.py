@@ -36,9 +36,9 @@ REPLAY_WINDOW_SECONDS = 300
 #: reading that admitted it and the one that checks a repeat.
 REPLAY_RETENTION_SECONDS = 2 * REPLAY_WINDOW_SECONDS
 #: The approval mode of every hook run, whatever its schedule's mode.
-#: The payload is untrusted and conversation taint (shell, network and
-#: memory effects in docs/architecture/hands.md) has not landed, so a
-#: hook run must never get Full Auto; review-511-r1 finding 1.
+#: The payload is untrusted, so a hook run never gets Full Auto
+#: (review-511-r1 finding 1), even though its chat is also tainted from
+#: the first step (``mark_hook_conversation_tainted``).
 HOOK_APPROVAL_MODE: ApprovalMode = "ask_risky"
 #: The largest payload a hook may carry into a run.
 MAX_HOOK_PAYLOAD_BYTES = 64 * 1024
