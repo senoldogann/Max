@@ -8,8 +8,10 @@ source directory, the readable counter and the window opener are
 injected; the real ones read the owner's Chrome and branded Chrome.
 """
 
+import asyncio
 import os
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
@@ -83,18 +85,17 @@ def _client(
 
     app = FastAPI()
     router = APIRouter()
-    register_browser_profile(
-        router,
-        BrowserProfileActions(
-            browser,
-            max_dir,
-            source_user_data_dir=source,
-            counter=counter,
-            opener=opener,
-        ),
+    actions = BrowserProfileActions(
+        browser,
+        max_dir,
+        source_user_data_dir=source,
+        counter=counter,
+        opener=opener,
     )
+    register_browser_profile(router, actions)
     app.include_router(router)
     app.state.browser = browser
+    app.state.actions = actions
     return cast(httpx.Client, TestClient(app)), session, opened
 
 
@@ -233,3 +234,30 @@ def test_profile_work_refuses_while_the_owner_erase_runs(tmp_path: Path) -> None
     assert session.closed == 0
     assert opened == []
     assert not (tmp_path / "data" / "chrome-profile" / "Default" / "Cookies").exists()
+
+
+def test_a_count_that_never_answers_frees_the_browser(tmp_path: Path) -> None:
+    """Found in the PR #418 security review: the readable count opens the
+    profile in Chrome, where macOS may ask for the Keychain key; with no
+    bound, a prompt nobody answers kept the browser's lifecycle lock held,
+    so every run's browser action waited on it for good.
+    """
+    client, _, _ = _client(tmp_path, _source(tmp_path))
+    browser = cast(BrowserService, client.app.state.browser)  # pyright: ignore[reportAttributeAccessIssue,reportUnknownMemberType]
+    actions = cast(BrowserProfileActions, client.app.state.actions)  # pyright: ignore[reportAttributeAccessIssue,reportUnknownMemberType]
+
+    async def never(user_data_dir: Path) -> int:
+        await asyncio.Event().wait()
+        return 0
+
+    register_browser_profile(
+        router := APIRouter(),
+        replace(actions, counter=never, count_timeout_seconds=0.01),
+    )
+    app = FastAPI()
+    app.include_router(router)
+    response = cast(httpx.Client, TestClient(app)).post("/v1/browser/import-chrome", json={})
+
+    assert response.status_code == 500
+    assert response.json()["detail"]["code"] == "readable_count_failed"
+    assert not browser._lifecycle.locked()  # pyright: ignore[reportPrivateUsage]

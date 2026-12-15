@@ -46,6 +46,9 @@ logger = logging.getLogger(__name__)
 #: Where the owner's Chrome keeps its profiles on macOS.
 DEFAULT_CHROME_SOURCE_DIR = Path.home() / "Library/Application Support/Google/Chrome"
 DEFAULT_SOURCE_PROFILE = "Default"
+#: How long the readable count may take, a Keychain prompt included; past
+#: it the browser's lifecycle lock is freed for the runs again.
+COUNT_TIMEOUT_SECONDS = 120.0
 
 
 class ImportChromeBody(BaseModel):
@@ -75,6 +78,7 @@ class BrowserProfileActions:
     counter: CookieCounter = field(default=readable_cookie_count)
     opener: SignInOpener = field(default=open_sign_in_window)
     importer: Importer = field(default=import_cookies)
+    count_timeout_seconds: float = COUNT_TIMEOUT_SECONDS
 
 
 def _refusal(status_code: int, error: Exception) -> HTTPException:
@@ -114,7 +118,8 @@ async def _import_chrome_idle(
         except CookieImportError as error:
             raise _import_refusal(error) from error
         try:
-            readable = await actions.counter(actions.max_user_data_dir)
+            async with asyncio.timeout(actions.count_timeout_seconds):
+                readable = await actions.counter(actions.max_user_data_dir)
         except Exception as error:
             logger.warning("chrome_import_count_failed", extra={"error": str(error)})
             raise HTTPException(
