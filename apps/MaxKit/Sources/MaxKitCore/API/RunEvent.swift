@@ -64,6 +64,7 @@ extension RunEvent: Decodable {
         case titleArgs = "title_args"
         case icon
         case details
+        case scopeOffered = "scope_offered"
         case status
         case requestID = "request_id"
         case label
@@ -146,7 +147,10 @@ extension RunEvent: Decodable {
                     icon: try container.decodeIfPresent(ApprovalIcon.self, forKey: .icon),
                     details: try container.decodeIfPresent(
                         [ApprovalDetail].self, forKey: .details
-                    ) ?? []
+                    ) ?? [],
+                    scopeOffered: try container.decodeIfPresent(
+                        Bool.self, forKey: .scopeOffered
+                    ) ?? false
                 )
             )
         case "approval_resolved":

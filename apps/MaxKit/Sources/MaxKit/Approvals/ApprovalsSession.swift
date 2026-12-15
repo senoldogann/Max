@@ -50,8 +50,10 @@ public final class ApprovalsSession {
     /// the row moves into the history. A failure reloads too, because maxd
     /// may have settled the approval another way, and keeps the app's own
     /// words for it on screen.
-    public func decide(id: String, allow: Bool) async {
-        guard pending.contains(where: { $0.id == id }), !decidingIDs.contains(id) else {
+    public func decide(id: String, allow: Bool, scope: ApprovalScope? = nil) async {
+        guard let approval = pending.first(where: { $0.id == id }),
+            !decidingIDs.contains(id)
+        else {
             return
         }
         decidingIDs.insert(id)
@@ -62,7 +64,13 @@ public final class ApprovalsSession {
                 allow: allow,
                 reason: approvalDecisionReason(),
                 send: { [client] proof in
-                    try await client.decideApproval(id: id, allow: allow, proof: proof)
+                    try await client.decideApproval(
+                        id: id, allow: allow,
+                        scope: approvalDecisionScope(
+                            offered: approval.scopeOffered, allow: allow, requested: scope
+                        ),
+                        proof: proof
+                    )
                 }
             )
             removeApprovalDecisionFailureNotice(approvalID: id)

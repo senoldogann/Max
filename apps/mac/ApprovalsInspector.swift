@@ -221,11 +221,28 @@ struct ApprovalsInspector: View {
             }
             HStack(spacing: 8) {
                 Button("Allow") {
-                    Task { await session.decide(id: approval.id, allow: true) }
+                    Task {
+                        await session.decide(
+                            id: approval.id, allow: true,
+                            scope: approval.scopeOffered ? .once : nil
+                        )
+                    }
                 }
                 .buttonStyle(MacPrimaryButtonStyle())
                 .disabled(!approvalOffersAllow(approval))
                 .accessibilityIdentifier("approval-row-allow")
+                // The run grant (task 392): only where the engine
+                // offered it, secondary, never the default button.
+                if approval.scopeOffered {
+                    Button("Allow for this run") {
+                        Task {
+                            await session.decide(id: approval.id, allow: true, scope: .run)
+                        }
+                    }
+                    .buttonStyle(MacSecondaryButtonStyle())
+                    .disabled(!approvalOffersAllow(approval))
+                    .accessibilityIdentifier("approval-row-allow-run")
+                }
                 Button("Deny") {
                     Task { await session.decide(id: approval.id, allow: false) }
                 }
@@ -233,6 +250,13 @@ struct ApprovalsInspector: View {
                 .accessibilityIdentifier("approval-row-deny")
             }
             .disabled(session.decidingIDs.contains(approval.id))
+            if approval.scopeOffered {
+                MaxTheme.text(
+                    "Mac control only, until this run ends. Sending, deleting and payments still ask.",
+                    style: .caption
+                )
+                .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(.vertical, 4)
         .id(approval.id)

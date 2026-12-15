@@ -189,6 +189,16 @@
         }
       }
     },
+    "Allow for this run" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu çalışma için izin ver"
+          }
+        }
+      }
+    },
     "An alias such as sonnet, opus or haiku, or a full model name. Empty keeps the model Claude Code picks. Max never switches to another model by itself: an unavailable one fails that run." : {
       "localizations" : {
         "en" : {
@@ -1347,6 +1357,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Düşük"
+          }
+        }
+      }
+    },
+    "Mac control only, until this run ends. Sending, deleting and payments still ask." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca Mac kontrolü, bu çalışma bitene kadar. Gönderim, silme ve ödemeler yine sorulur."
           }
         }
       }

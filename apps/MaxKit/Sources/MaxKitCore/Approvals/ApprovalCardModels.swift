@@ -210,6 +210,9 @@ public struct ApprovalRequestedEvent: Equatable, Sendable {
     public var titleArgs: ApprovalTitleArgs
     public var icon: ApprovalIcon?
     public var details: [ApprovalDetail]
+    /// Whether the card offers "Allow for this run" (task 392); false
+    /// from an older engine, which never offers it.
+    public var scopeOffered: Bool
 
     public init(
         id: String,
@@ -219,7 +222,8 @@ public struct ApprovalRequestedEvent: Equatable, Sendable {
         titleKey: ApprovalTitleKey? = nil,
         titleArgs: ApprovalTitleArgs = ApprovalTitleArgs(),
         icon: ApprovalIcon? = nil,
-        details: [ApprovalDetail] = []
+        details: [ApprovalDetail] = [],
+        scopeOffered: Bool = false
     ) {
         self.id = id
         self.category = category
@@ -229,6 +233,7 @@ public struct ApprovalRequestedEvent: Equatable, Sendable {
         self.titleArgs = titleArgs
         self.icon = icon
         self.details = details
+        self.scopeOffered = scopeOffered
     }
 }
 
@@ -266,6 +271,9 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
     public var titleArgs: ApprovalTitleArgs?
     public var icon: ApprovalIcon?
     public var details: [ApprovalDetail]?
+    /// Whether the card offers "Allow for this run" (task 392); false
+    /// from an older engine, which never offers it.
+    public var scopeOffered: Bool
 
     public init(
         id: String,
@@ -285,7 +293,8 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         titleKey: ApprovalTitleKey? = nil,
         titleArgs: ApprovalTitleArgs? = nil,
         icon: ApprovalIcon? = nil,
-        details: [ApprovalDetail]? = nil
+        details: [ApprovalDetail]? = nil,
+        scopeOffered: Bool = false
     ) {
         self.id = id
         self.runID = runID
@@ -305,6 +314,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         self.titleArgs = titleArgs
         self.icon = icon
         self.details = details
+        self.scopeOffered = scopeOffered
     }
 
     enum CodingKeys: String, CodingKey {
@@ -326,6 +336,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         case titleArgs = "title_args"
         case icon
         case details
+        case scopeOffered = "scope_offered"
     }
 
     public init(from decoder: Decoder) throws {
@@ -359,6 +370,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         titleArgs = try container.decodeIfPresent(ApprovalTitleArgs.self, forKey: .titleArgs)
         icon = try container.decodeIfPresent(ApprovalIcon.self, forKey: .icon)
         details = try container.decodeIfPresent([ApprovalDetail].self, forKey: .details)
+        scopeOffered = try container.decodeIfPresent(Bool.self, forKey: .scopeOffered) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -381,6 +393,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         try container.encodeIfPresent(titleArgs, forKey: .titleArgs)
         try container.encodeIfPresent(icon, forKey: .icon)
         try container.encodeIfPresent(details, forKey: .details)
+        try container.encode(scopeOffered, forKey: .scopeOffered)
     }
 }
 

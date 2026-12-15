@@ -76,8 +76,8 @@ struct ApprovalsSegment: View {
                 PendingApprovalCard(
                     approval: approval,
                     isDeciding: session.decidingIDs.contains(approval.id)
-                ) { allow in
-                    Task { await session.decide(id: approval.id, allow: allow) }
+                ) { allow, scope in
+                    Task { await session.decide(id: approval.id, allow: allow, scope: scope) }
                 }
             }
         }
@@ -150,7 +150,7 @@ private struct AskFirstCard: View {
 private struct PendingApprovalCard: View {
     let approval: Approval
     let isDeciding: Bool
-    let onDecide: (Bool) -> Void
+    let onDecide: (Bool, ApprovalScope?) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -165,12 +165,30 @@ private struct PendingApprovalCard: View {
                 ApprovalDetailsView(categories: approval.categories, details: details)
             }
             HStack(spacing: 8) {
-                ChatCardButton(title: "Deny", fill: .surfaceMuted, ink: .textPrimary) { onDecide(false) }
-                ChatCardButton(title: "Allow", fill: .userBubble, ink: .background) { onDecide(true) }
-                    .disabled(!offersAllow)
-                    .opacity(offersAllow ? 1 : 0.4)
+                ChatCardButton(title: "Deny", fill: .surfaceMuted, ink: .textPrimary) {
+                    onDecide(false, nil)
+                }
+                ChatCardButton(title: "Allow", fill: .userBubble, ink: .background) {
+                    onDecide(true, approval.scopeOffered ? .once : nil)
+                }
+                .disabled(!offersAllow)
+                .opacity(offersAllow ? 1 : 0.4)
             }
             .disabled(isDeciding)
+            // The run grant (task 392): only where the engine offered
+            // it, quieter than Allow, with its limits named under it.
+            if approval.scopeOffered {
+                ChatCardButton(
+                    title: "Allow for this run", fill: .surfaceMuted, ink: .textPrimary
+                ) { onDecide(true, .run) }
+                .disabled(isDeciding || !offersAllow)
+                .opacity(offersAllow ? 1 : 0.4)
+                .accessibilityIdentifier("approval-pending-allow-run")
+                MaxTheme.text(
+                    "Mac control only, until this run ends. Sending, deleting and payments still ask.",
+                    style: .caption
+                )
+            }
         }
         .padding(MaxTheme.Spacing.screenMargin)
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -20,7 +20,9 @@ extension ChatSession {
     /// Sends the owner's decision for one pending approval. The card shows
     /// the final state on success, and says so in the owner's language when
     /// the approval is no longer pending.
-    public func decideApproval(id: String, allow: Bool) async {
+    public func decideApproval(
+        id: String, allow: Bool, scope: ApprovalScope? = nil
+    ) async {
         guard let approval = transcript.approvals.first(where: { $0.id == id }),
             approval.status == .pending, !approval.isDeciding
         else { return }
@@ -31,7 +33,13 @@ extension ChatSession {
                 allow: allow,
                 reason: approvalDecisionReason(),
                 send: { [client] proof in
-                    try await client.decideApproval(id: id, allow: allow, proof: proof)
+                    try await client.decideApproval(
+                        id: id, allow: allow,
+                        scope: approvalDecisionScope(
+                            offered: approval.scopeOffered, allow: allow, requested: scope
+                        ),
+                        proof: proof
+                    )
                 }
             )
             removeApprovalDecisionFailureNotice(approvalID: id)

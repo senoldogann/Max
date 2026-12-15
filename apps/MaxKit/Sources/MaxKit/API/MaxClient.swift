@@ -27,10 +27,13 @@ private struct RenameConversationRequest: Encodable {
     var title: String
 }
 
-private struct ApprovalDecisionRequest: Encodable {
+/// The decision body. Nil fields send nothing at all: a device with
+/// no proof key decides by bearer, and `scope` rides only an allow on
+/// a card that offered it (`approvalDecisionScope`, task 392), so a
+/// decision against an older engine is byte-identical to before.
+struct ApprovalDecisionRequest: Encodable, Equatable {
     var allow: Bool
-    /// Nil sends no field at all: a device with no proof key decides
-    /// by bearer, and maxd asks for proof only when it has one.
+    var scope: ApprovalScope?
     var proof: DeviceProof?
 }
 
@@ -345,12 +348,13 @@ public actor MaxClient {
     /// `timeout` bounds the POST (`approvalDecisionTimeout(origin:)`); nil
     /// keeps the URL loading default every other write keeps.
     public func decideApproval(
-        id: String, allow: Bool, proof: DeviceProof?, timeout: TimeInterval? = nil
+        id: String, allow: Bool, scope: ApprovalScope? = nil, proof: DeviceProof?,
+        timeout: TimeInterval? = nil
     ) async throws -> Approval {
         try await perform(
             .post,
             path: "v1/approvals/\(id)/decision",
-            body: ApprovalDecisionRequest(allow: allow, proof: proof),
+            body: ApprovalDecisionRequest(allow: allow, scope: scope, proof: proof),
             headers: [:], timeout: timeout
         )
     }

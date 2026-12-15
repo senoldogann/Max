@@ -14,10 +14,12 @@ import SwiftUI
 /// action, so it never offers to allow it.
 public struct ApprovalCard: View {
     private let approval: ChatApproval
-    private let onDecide: (Bool) -> Void
+    private let onDecide: (Bool, ApprovalScope?) -> Void
     @Environment(\.locale) private var locale
 
-    public init(approval: ChatApproval, onDecide: @escaping (Bool) -> Void) {
+    public init(
+        approval: ChatApproval, onDecide: @escaping (Bool, ApprovalScope?) -> Void
+    ) {
         self.approval = approval
         self.onDecide = onDecide
     }
@@ -76,11 +78,23 @@ public struct ApprovalCard: View {
                     )
                 }
                 VStack(spacing: 4) {
-                    ChatCardButton(title: localized("Allow", table: "Shared"), fill: .link, ink: nil) { onDecide(true) }
+                    ChatCardButton(title: localized("Allow", table: "Shared"), fill: .link, ink: nil) {
+                        onDecide(true, approval.scopeOffered ? .once : nil)
+                    }
+                    .disabled(approval.isDeciding || !offersAllow)
+                    .accessibilityIdentifier("approval-card-allow")
+                    // The run grant (task 392): only where the engine
+                    // offered it, quieter than Allow, never the accent.
+                    if approval.scopeOffered {
+                        ChatCardButton(
+                            title: localized("Allow for this run", table: "Chat"),
+                            fill: .surfaceMuted, ink: .textPrimary
+                        ) { onDecide(true, .run) }
                         .disabled(approval.isDeciding || !offersAllow)
-                        .accessibilityIdentifier("approval-card-allow")
+                        .accessibilityIdentifier("approval-card-allow-run")
+                    }
                     Button {
-                        onDecide(false)
+                        onDecide(false, nil)
                     } label: {
                         MaxTheme.text(localized("Deny", table: "Chat"), style: .body, color: .textPrimary)
                             .frame(maxWidth: .infinity, minHeight: 44)
@@ -89,6 +103,12 @@ public struct ApprovalCard: View {
                     .buttonStyle(.plain)
                     .disabled(approval.isDeciding)
                     .accessibilityIdentifier("approval-card-deny")
+                }
+                if approval.scopeOffered {
+                    MaxTheme.text(
+                        localized("Mac control only, until this run ends. Sending, deleting and payments still ask.", table: "Chat"),
+                        style: .caption, color: .textSecondary
+                    )
                 }
                 if let error = approval.decisionError {
                     MaxTheme.verbatim(error, style: .caption)
