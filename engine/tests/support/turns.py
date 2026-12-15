@@ -7,7 +7,7 @@ fake providers that branch on the owner's text strip both.
 
 import re
 
-from maxd.agent.prompt import SCHEDULED_FIRING_FRAME
+from maxd.agent.firing_frames import SCHEDULED_FIRING_FRAME
 from maxd.providers.base import ChatMessage
 
 _TIME_LINE = re.compile(r"\A\[Current time: \d\d:\d\d\]\n")

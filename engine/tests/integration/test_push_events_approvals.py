@@ -63,7 +63,7 @@ def test_a_scheduled_run_waiting_for_approval_pushes_once(tmp_path: Path) -> Non
                 ApprovalGate(broker, run_tokens, PolicyStore(settings.database_path)), run_tokens
             ),
             desktop_ready,
-            RunToolAccess(MCP_URL, run_tokens, True, PolicyStore(settings.database_path)),
+            RunToolAccess(MCP_URL, run_tokens),
             broker,
             RUN_LIMITS,
             lambda: DUE,

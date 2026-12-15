@@ -13,23 +13,25 @@ import re
 import tempfile
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import aclosing, suppress
+from dataclasses import replace
 from pathlib import Path
 
 from maxd.attachments.render import new_nonce
 from maxd.model_choice import ModelChoice
 from maxd.private_data import SYSTEM_PROMPT_FILE_PREFIX, SYSTEM_PROMPT_FILE_SUFFIX
-from maxd.providers.base import ChatMessage, Done, Error, McpConnection, ProviderEvent
+from maxd.providers.base import ChatMessage, Done, Error, McpConnection, ProviderEvent, ToolCall
 from maxd.providers.claude_cli.input import CliInput, build_input
 from maxd.providers.claude_cli.parse import (
     MCP_TOKEN_ENV,
     MCP_WAIT_MS,
     MINIMUM_CLAUDE_VERSION,
-    WEB_SEARCH_TOOL,
+    SUBAGENT_TOOL,
     ReplyStream,
     build_command,
     format_cli_version,
     parse_cli_version,
 )
+from maxd.providers.user_input import has_skill_input
 
 logger = logging.getLogger(__name__)
 
@@ -38,15 +40,20 @@ _STDERR_TAIL_CHARS = 500
 _VERSION_TIMEOUT_SECONDS = 10
 _HIDDEN_ENV = frozenset({"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "MAX_OPENCODE_GO_KEY"})
 _BEARER = re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+")
+_SLASH_LEADING = re.compile(r"^[\s\ufeff]*/")
 
 
-def _child_env(connection: McpConnection | None) -> dict[str, str]:
+def child_env(connection: McpConnection | None) -> dict[str, str]:
     env = {
         key: value
         for key, value in os.environ.items()
         if key not in _HIDDEN_ENV and key != MCP_TOKEN_ENV
     }
     env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
+    # Sub-agents run in the foreground (task 547). In the background (the CLI's
+    # default in 2.1.347) the main agent ends its turn at once, the stream carries a
+    # ``result`` before the sub-agent is done, and the run would end there and kill it.
+    env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] = "1"
     if connection is not None:
         # Defer rarely used MCP definitions out of the prompt (task 343): pin tool
         # search on for Max's runs instead of inheriting whatever the owner's shell
@@ -75,10 +82,12 @@ def _diagnostic(text: str, mcp: McpConnection | None) -> str:
     return _BEARER.sub(r"\1[redacted]", _redact_local_token(text, mcp))
 
 
-def _built_in_tools(mcp: McpConnection | None) -> tuple[str, ...]:
-    """The CLI's own tools a run may use: web search, only for a run whose tool access
-    allows it. A tool-free text job has no access at all, so it gets none."""
-    return (WEB_SEARCH_TOOL,) if mcp is not None and mcp.web_search else ()
+def built_in_tools(mcp: McpConnection | None) -> tuple[str, ...]:
+    """The CLI's own tools a run may use besides ``ToolSearch``: sub-agents (task 547),
+    only for a run whose tool access offers them (a chat, scheduled, hook or resume run).
+    A sub-agent inherits the run's tools; the memory tidy run and a skill run get none,
+    and a tool-free text job has no access at all."""
+    return (SUBAGENT_TOOL,) if mcp is not None and mcp.sub_agents else ()
 
 
 def _write_system_prompt_file(directory: Path, system_prompt: str) -> Path:
@@ -140,7 +149,8 @@ def _version_error(version: tuple[int, int, int]) -> Error:
 
 class ClaudeSubscriptionProvider:
     """Streams a run from ``claude -p`` with Max's system prompt, Max's MCP tools and,
-    when the run's access allows it, the CLI's own web search; no other built-in tool."""
+    when the run's access allows it, the CLI's own web search and sub-agents; no other
+    built-in tool."""
 
     def __init__(self, executable: Path, cwd: Path) -> None:
         self._executable = executable
@@ -192,9 +202,9 @@ class ClaudeSubscriptionProvider:
                 self._executable,
                 prompt_file,
                 mcp.url if mcp else None,
-                _built_in_tools(mcp),
                 choice,
                 prompt.stream_json,
+                built_in_tools=built_in_tools(mcp),
             )
             process = await asyncio.create_subprocess_exec(
                 *command,
@@ -202,7 +212,7 @@ class ClaudeSubscriptionProvider:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=self._cwd,
-                env=_child_env(mcp),
+                env=child_env(mcp),
                 limit=_LINE_LIMIT_BYTES,
             )
             # The model and effort are the owner's choice, never a value guessed here.
@@ -216,7 +226,10 @@ class ClaudeSubscriptionProvider:
                 },
             )
             try:
-                async with aclosing(self._events(process, prompt, mcp)) as events:
+                private = has_skill_input(messages[-1].text) or (
+                    mcp is not None and mcp.private_diagnostics
+                )
+                async with aclosing(self._events(process, prompt, mcp, private=private)) as events:
                     async for event in events:
                         yield event
             finally:
@@ -225,7 +238,12 @@ class ClaudeSubscriptionProvider:
             prompt_file.unlink(missing_ok=True)
 
     async def _events(
-        self, process: asyncio.subprocess.Process, prompt: CliInput, mcp: McpConnection | None
+        self,
+        process: asyncio.subprocess.Process,
+        prompt: CliInput,
+        mcp: McpConnection | None,
+        *,
+        private: bool,
     ) -> AsyncGenerator[ProviderEvent]:
         stdin, stdout, stderr = process.stdin, process.stdout, process.stderr
         if stdin is None or stdout is None or stderr is None:
@@ -233,7 +251,12 @@ class ClaudeSubscriptionProvider:
         stderr_task: asyncio.Task[bytes] = asyncio.create_task(stderr.read())
         reply_stream = ReplyStream()
         try:
-            stdin.write(prompt.stdin.encode())
+            stdin_text = prompt.stdin
+            # The CLI may treat a leading slash as a command in plain stdin.
+            # Stream JSON already frames it as a user message.
+            if not prompt.stream_json and _SLASH_LEADING.match(stdin_text):
+                stdin_text = "User message (literal text):\n" + stdin_text
+            stdin.write(stdin_text.encode())
             await stdin.drain()
             stdin.close()
             async for raw in stdout:
@@ -241,7 +264,11 @@ class ClaudeSubscriptionProvider:
                     line = _redact_local_token(raw.decode(), mcp)
                     events = reply_stream.parse(line)
                 except (UnicodeDecodeError, ValueError):
-                    excerpt = _diagnostic(raw.decode(errors="replace"), mcp).strip()[:200]
+                    excerpt = (
+                        "[withheld]"
+                        if private
+                        else _diagnostic(raw.decode(errors="replace"), mcp).strip()[:200]
+                    )
                     logger.warning(
                         "claude_stream_malformed",
                         extra={"pid": process.pid, "line_excerpt": excerpt},
@@ -249,8 +276,15 @@ class ClaudeSubscriptionProvider:
                     yield Error("malformed", f"Claude sent invalid stream data: {excerpt}")
                     return
                 for event in events:
+                    if isinstance(event, ToolCall) and event.name == "skill_propose":
+                        private = True
                     if isinstance(event, Error):
-                        event = Error(event.code, _diagnostic(event.message, mcp))
+                        message = (
+                            "Claude could not finish this private request."
+                            if private
+                            else _diagnostic(event.message, mcp)
+                        )
+                        event = replace(event, message=message)
                     yield event
                     if isinstance(event, Done | Error):
                         logger.info(
@@ -259,9 +293,14 @@ class ClaudeSubscriptionProvider:
                         )
                         return
             code = await process.wait()
-            stderr_tail = _diagnostic((await stderr_task).decode(errors="replace"), mcp).strip()[
-                -_STDERR_TAIL_CHARS:
-            ]
+            stderr_bytes = await stderr_task
+            stderr_tail = (
+                "[withheld]"
+                if private
+                else _diagnostic(stderr_bytes.decode(errors="replace"), mcp).strip()[
+                    -_STDERR_TAIL_CHARS:
+                ]
+            )
             logger.warning(
                 "claude_run_ended_early",
                 extra={"pid": process.pid, "exit_code": code, "stderr_tail": stderr_tail},

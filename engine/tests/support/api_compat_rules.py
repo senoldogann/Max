@@ -32,11 +32,16 @@ class Difference:
 
 @dataclass(frozen=True)
 class Context:
-    """What the walk carries: both component maps and the open fields."""
+    """What the walk carries: both component maps, the open and optional fields."""
 
     baseline_components: JsonObject
     head_components: JsonObject
     open_fields: frozenset[str]
+    #: Response fields the new app reads as optional, from HEAD (task 530).
+    new_app_optional: frozenset[str] = frozenset()
+    #: Response fields excused as "became required" while the baseline
+    #: predates the stamp; empty once it carries it (support.api_compat_sent).
+    rebaselined: frozenset[str] = frozenset()
 
 
 def both(old: Verdict, new: Verdict, detail: str) -> list[Difference]:
@@ -181,8 +186,8 @@ _LOWER_BOUNDS = frozenset({"minLength", "minItems"})
 #: Request fields whose wider bound the new app sends only behind a
 #: ``GET /v1/version`` feature, so an old engine never receives it. Today only
 #: the empty ``text`` beside ``attachment_ids``, guarded by ``attachments``
-#: (docs/composer-attachments.md). The added-route rule needs no such list:
-#: every added route is behind a listed feature (support.api_compat.classify).
+#: (docs/composer-attachments.md). Added routes have their own list,
+#: ``guarded-routes.json`` in MaxKit (support.api_compat_guarded).
 GUARDED_REQUEST_BOUNDS = frozenset(
     {"POST /v1/conversations/{conversation_id}/messages request.text"}
 )

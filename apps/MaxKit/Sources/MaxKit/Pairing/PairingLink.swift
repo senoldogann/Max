@@ -109,8 +109,10 @@ public func exchangePairing(
     request.httpBody = try JSONEncoder().encode(
         PairingExchangeRequest(code: code, deviceName: name, proofPublicKey: proofPublicKey)
     )
-    let (data, response) = try await session.data(for: request)
-    guard let http = response as? HTTPURLResponse else {
+    let (data, response) = try await session.data(
+        for: request, delegate: DeviceEndpointRedirectGuard()
+    )
+    guard let http = response as? HTTPURLResponse, http.url == request.url else {
         throw MaxClientError.invalidResponse
     }
     guard (200..<300).contains(http.statusCode) else {
@@ -132,5 +134,9 @@ public func isWaitingForApproval(_ error: Error) -> Bool {
     guard let clientError = error as? MaxClientError,
         case .http(let statusCode, let body) = clientError
     else { return false }
-    return statusCode == 403 && body.contains("waiting for approval")
+    struct Envelope: Decodable { let detail: String }
+    guard statusCode == 403,
+        let answer = try? JSONDecoder().decode(Envelope.self, from: Data(body.utf8))
+    else { return false }
+    return answer.detail == "waiting for approval on your Mac"
 }

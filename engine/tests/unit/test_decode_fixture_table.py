@@ -37,11 +37,22 @@ def _called_routes() -> set[tuple[str, str]]:
         pattern = r'(?:method:\s*)?\.(get|post|put|patch|delete),\s*path:\s*"([^"]+)"'
         for match in re.finditer(pattern, source):
             called.add((_METHODS[match.group(1)], _template(match.group(2))))
+        for match in re.finditer(r'download\(path:\s*"([^"]+)"', source):
+            # A download is a GET whose body the app saves, not decodes.
+            called.add(("GET", _template(match.group(1))))
         for match in re.finditer(r'path\s*=\s*"(v1/[^"]+)"', source):
             # The one call site that builds its path first: the
             # policy category patch, whose method is on the next line.
             called.add(("PATCH", _template(match.group(1))))
     return called
+
+
+def test_the_scan_sees_a_download_call_site() -> None:
+    """Found merging main into the export-and-erase branch (task 457): the
+    archive download is built by ``download(path:)``, which the scan missed,
+    so ``GET /v1/privacy/export`` sat in NOT_CALLED while the app called it
+    and the contract gate excused it without a capability guard."""
+    assert ("GET", "/v1/privacy/export") in _called_routes()
 
 
 def _template(path: str) -> str:
@@ -88,6 +99,16 @@ def test_every_schema_route_is_called_or_named_not_called() -> None:
             )
     for key in NOT_CALLED:
         assert key not in rows, f"{key} is both captured and named not called"
+
+
+def test_no_maxkit_call_site_builds_a_not_called_route() -> None:
+    """The contract gate calls a route in NOT_CALLED compatible for the new
+    app with an old engine because the app never sends it (PR #530:
+    ``POST /v1/runs/{run_id}/resume``); a call site for one fails here,
+    and the route moves to guarded-routes.json with its capability."""
+    not_called = {(method, _normalised(template)) for method, template in NOT_CALLED}
+    built = _called_routes() & not_called
+    assert not built, f"MaxKit builds {sorted(built)}, which NOT_CALLED says no app calls"
 
 
 def _response_enum_fields() -> dict[tuple[str, str], set[str]]:
@@ -158,6 +179,11 @@ _ALIASES = {
     "secret-save": "secret-requests",
     "secret-cancel": "secret-requests",
     "ideas-refresh": "message-send",
+    "run-resume": "message-send",
+    "browser-teach-start": "browser-teach",
+    "browser-teach-stop": "browser-teach",
+    "browser-teach-discard": "browser-teach",
+    "browser-teach-save": "browser-teach",
 }
 
 
