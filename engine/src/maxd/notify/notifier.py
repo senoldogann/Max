@@ -99,6 +99,7 @@ class PushNotifier:
             lambda: approval_payload(
                 approval.id,
                 approval.summary,
+                approval.title_key,
                 approval.run_id,
                 approval.conversation_id,
                 approval.categories,
