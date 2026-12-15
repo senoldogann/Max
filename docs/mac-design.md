@@ -47,6 +47,10 @@ features in this redesign; unbuilt parts stay hidden, as `docs/design.md` requir
 
 ## Window frame and icon rail
 
+Max has one main window. File → New chat (`⌘N`) starts a chat when that window is
+key and ready; it never creates another window. The Dock and menu bar reopen the
+main window after it closes.
+
 The window is full-height `background` with no toolbar background and no title text. The traffic
 lights sit in the rail's top area, over the background, as in the reference.
 
@@ -164,10 +168,12 @@ the menu bar item, or `⌘I`. On wide windows it pushes the content column; belo
 overlays with a scrim. A close `x` sits top-right; `Esc` closes it. It replaces today's
 280–360 pt `.inspector` and its three toolbar buttons.
 
-Header: the avatar large (~120 pt on the Mac; the reference draws ~150) with an edit pencil
-badge (hidden until avatar editing exists), the name in bold under it, and a green "Connected"
-status line — or the actual state, in its token color, when not connected. Under the header, a
-segmented control with icon tabs, in this order:
+Header: the avatar large (~120 pt on the Mac; the reference draws ~150), the name in bold
+under it, and a green "Connected" status line — or the actual state, in its token color,
+when not connected. Clicking the header avatar opens the same menu as the iPhone's:
+"Soul and Memory" (the inspector's Memory segment) and
+"Background color" (the Appearance avatar background choices, checked on the current one);
+the rail avatar keeps toggling the panel. Under the header, a segmented control with icon tabs, in this order:
 
 1. **Activity** (`list`): the schedules summary first — "N scheduled tasks", collapsible with a
    chevron, each row an icon, a bold title, a relative time ("in 1 min") and a gray detail line
@@ -190,9 +196,8 @@ segmented control with icon tabs, in this order:
    shared streams, the panel's only expand path (the picture opens no sheet of its own); the
    viewer starts the picked stream at once. While this panel shows, the in-chat live card hides,
    so the picture never shows twice. The segments carry VoiceOver labels and ⌥⌘1–4 shortcuts.
-4. **Soul and Memory** (`fingerprint`): the SOUL and MEMORY image cards from the iOS profile,
-   stacked, opening the document viewer sheet. This replaces the plain two-row list in today's
-   `MemoryInspector`.
+4. **Soul and Memory** (`fingerprint`): the same two compact document rows as the iOS
+   profile, opening the document viewer sheet. The rose and olive colors are confined to the glyphs' tiles.
 
 The segment choice is remembered per window. The inspector is also where a run's live view
 appears when the owner asks from the menu bar, unchanged.

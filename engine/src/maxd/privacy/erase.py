@@ -27,6 +27,7 @@ from pathlib import Path
 
 from maxd.erase_generation import ERASE_GENERATION
 from maxd.memory.files import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.nightly_health import HEALTH_REPORT_LOCK
 from maxd.privacy.erase_files import erase_files
 from maxd.settings import Settings
 from maxd.store.db import connect
@@ -36,7 +37,8 @@ from maxd.store.policy import CATEGORIES
 logger = logging.getLogger(__name__)
 
 #: Deleted in this order, so every foreign key is already gone: a row that
-#: points at a run, a message or a conversation goes before it (secret_requests,
+#: points at a run, a message or a conversation goes before it (the reflection
+#: failure rows at their conversation, secret_requests,
 #: run_resumes, skill proposals and invocations, run_events and run_artifacts at their run,
 #: attachments at its message and its chat, a Mail draft's replies at the draft
 #: and the draft at its run and chat), a skill's revisions go before the
@@ -53,7 +55,10 @@ ERASE_TABLES: tuple[str, ...] = (
     "saved_skills",
     "memory_changes",
     "memory_tombstones",
+    "memory_reflection_failures",
+    "memory_reflection_days",
     "approvals",
+    "permission_site_rules",
     "policy_challenges",
     "problem_report_admissions",
     "problem_reports",
@@ -69,6 +74,7 @@ ERASE_TABLES: tuple[str, ...] = (
     "conversations",
     "schedules",
     "goals",
+    "feed_state",
 )
 #: Every table the erase keeps, with the reason. A migration that adds a
 #: table fails the classification test until the table is named here or in
@@ -295,6 +301,7 @@ def erase_max(
         stack.enter_context(files.locked())
         for lock in held:
             stack.enter_context(lock)
+        stack.enter_context(HEALTH_REPORT_LOCK)
         stack.callback(ERASE_GENERATION.advance)
         erased = _erase_rows(settings.database_path)
         _tell_committed(on_committed, erased.revoked)
