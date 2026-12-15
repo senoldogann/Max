@@ -324,6 +324,45 @@ final class DeviceProofFlowTests: XCTestCase {
         body = try XCTUnwrap(ProofEngine.lastBodyJSON)
         XCTAssertEqual(body["allow"] as? Bool, false)
         XCTAssertNil(body["proof"])
+        XCTAssertNil(body["always_allow_site"])
+    }
+
+    /// Task 246: `always_allow_site` is encoded only when true and the
+    /// engine listed the feature; otherwise the key is absent, so an
+    /// older engine that forbids unknown fields never receives it.
+    func testDecisionEncodesAlwaysAllowSiteOnlyBehindTheFeature() async throws {
+        var engine = VersionOut(apiVersion: 3, engineVersion: "0.1.0")
+        engine.features = ["always_allow_site"]
+
+        ProofEngine.reset()
+        _ = try await makeClient().decideApproval(
+            id: "a1", allow: true, proof: nil, alwaysAllowSite: true, engine: engine
+        )
+        var body = try XCTUnwrap(ProofEngine.lastBodyJSON)
+        XCTAssertEqual(body["always_allow_site"] as? Bool, true)
+
+        ProofEngine.reset()
+        _ = try await makeClient().decideApproval(
+            id: "a1", allow: true, proof: nil, alwaysAllowSite: false, engine: engine
+        )
+        body = try XCTUnwrap(ProofEngine.lastBodyJSON)
+        XCTAssertNil(body["always_allow_site"])
+
+        var older = VersionOut(apiVersion: 3, engineVersion: "0.1.0")
+        older.features = []
+        ProofEngine.reset()
+        _ = try await makeClient().decideApproval(
+            id: "a1", allow: true, proof: nil, alwaysAllowSite: true, engine: older
+        )
+        body = try XCTUnwrap(ProofEngine.lastBodyJSON)
+        XCTAssertNil(body["always_allow_site"])
+
+        ProofEngine.reset()
+        _ = try await makeClient().decideApproval(
+            id: "a1", allow: true, proof: nil, alwaysAllowSite: true
+        )
+        body = try XCTUnwrap(ProofEngine.lastBodyJSON)
+        XCTAssertNil(body["always_allow_site"])
     }
 
     func testCreateScheduleCarriesTheProofBesideTheSpec() async throws {

@@ -408,6 +408,37 @@ def test_a_widened_request_bound_on_any_other_route_breaks_the_new_app() -> None
     assert narrowed == {OLD_APP: {"breaking"}, NEW_APP: {"compatible"}}
 
 
+def _decision_post(extra: str | None) -> JsonObject:
+    """The approval decision POST, whose body forbids unknown fields."""
+    fields: JsonObject = {"allow": {"type": "boolean"}}
+    if extra is not None:
+        fields[extra] = {"type": "boolean"}
+    body = object_schema(fields, ["allow"], {"additionalProperties": False})
+    path = "/v1/approvals/{approval_id}/decision"
+    return schema({path: {"post": operation({"type": "object"}, body, None)}}, {})
+
+
+def test_a_guarded_request_field_added_is_compatible() -> None:
+    """``always_allow_site`` (task 246): the older app never sends it, and
+    the newer app encodes it only when true and after the version answer
+    listed the ``always_allow_site`` feature, so an old engine whose
+    decision body forbids unknown fields never receives it."""
+    assert both(_decision_post(None), _decision_post("always_allow_site")) == {
+        OLD_APP: {"compatible"},
+        NEW_APP: {"compatible"},
+    }
+
+
+def test_an_unguarded_request_field_added_on_a_forbidding_model_breaks() -> None:
+    """Planted beside the guarded field (task 246): the exemption names
+    one field, so any other added field on the same forbidding body
+    still breaks the new app against the old engine."""
+    assert both(_decision_post(None), _decision_post("always_allow_everything")) == {
+        OLD_APP: {"compatible"},
+        NEW_APP: {"breaking"},
+    }
+
+
 def test_a_widened_response_bound_is_not_excused() -> None:
     base = get(required({"name": {"type": "string", "maxLength": 10}}))
     head = get(required({"name": {"type": "string", "maxLength": 20}}))
