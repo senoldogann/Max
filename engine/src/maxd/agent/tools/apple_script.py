@@ -119,7 +119,7 @@ async def run_osascript(
     script: str,
     env: Mapping[str, str],
     timeout_s: float,
-    osascript: str = OSASCRIPT_PATH,
+    osascript: str,
 ) -> ScriptOutcome:
     """Run one script through osascript, killed whole at ``timeout_s``.
 
@@ -168,7 +168,7 @@ async def run_osascript(
     )
 
 
-def _fenced(body: str, limit: int = MAX_RESULT_BYTES) -> str:
+def _fenced(body: str, limit: int) -> str:
     """``body`` inside the script fence, fitted to the byte budget: only
     the fence's own nonce tag ends it, whatever the app returned."""
     nonce = token_hex(8)
