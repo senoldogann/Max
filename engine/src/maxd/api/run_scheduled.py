@@ -203,7 +203,7 @@ class ScheduledRuns:
                     attachments=current_chat_attachments(
                         self._path,
                         self._settings.attachments_dir,
-                        run.conversation_id,
+                        run.require_conversation_id(),
                         run.id,
                     ),
                 ),
@@ -300,7 +300,9 @@ class ScheduledRuns:
                     extra={"schedule_id": schedule.id, "recorded": recorded},
                 )
             return None
-        message = MessageRun(None, schedule.prompt, schedule.provider, schedule.approval_mode, due)
+        message = MessageRun(
+            None, schedule.prompt, schedule.provider, schedule.approval_mode, due, kind="scheduled"
+        )
         # Store the queued row in the home chat, then advance that
         # chat: the run claims at once when the chat is idle and
         # waits behind an owner run otherwise. A store failure here
@@ -321,7 +323,7 @@ class ScheduledRuns:
         # before this returns, so registering the returned id in the
         # queue would leak that place until restart.
         self._queue.track(run.id, due)
-        self._advances.advance(run.conversation_id)
+        self._advances.advance(run.require_conversation_id())
         return run.id
 
     def _launch_hook(self, call: HookCall) -> str | None:
@@ -346,7 +348,9 @@ class ScheduledRuns:
             return None
         text = hook_run_text(schedule.prompt, call.payload)
         # Never the schedule's mode: see HOOK_APPROVAL_MODE.
-        message = MessageRun(None, text, schedule.provider, HOOK_APPROVAL_MODE, None, schedule)
+        message = MessageRun(
+            None, text, schedule.provider, HOOK_APPROVAL_MODE, None, schedule, kind="scheduled"
+        )
         failure = self._desktop_failure(schedule)
         plan = self._hook_plan(schedule, text)
         started = self._start(message, failure, plan, True, "scheduled")
@@ -388,6 +392,7 @@ class ScheduledRuns:
             schedule.approval_mode,
             None,
             run_now=schedule,
+            kind="scheduled",
         )
         run = enqueue(self._path, message)
         if run is None:

@@ -1,0 +1,100 @@
+"""The launcher's entry points, split out of ``run_launch`` for size.
+
+Every entry point refuses while closing (or, for a due slot, while an
+erase runs) before it delegates to the collaborator that owns the
+work; ``RunLauncher`` supplies the collaborators and the refusal.
+"""
+
+import asyncio
+
+from maxd.api.run_chat_queue import ChatQueue
+from maxd.api.run_execute import RunToolAccess
+from maxd.api.run_feed import FeedOutcome, FeedRuns
+from maxd.api.run_private import PrivateRuns
+from maxd.api.run_reflection import MemoryBackgroundRuns, ReflectionWork
+from maxd.api.run_scheduled import ScheduledRuns
+from maxd.api.scheduled_queue import HookCall, RunNowCall
+from maxd.api.text_job import TextJob
+from maxd.erase_gate import EraseGate
+from maxd.reply_to import ReplyTarget
+from maxd.schedules.due import DueSlot
+from maxd.store.chat_queue import SkillInvocation
+
+
+class LauncherEntries:
+    """Entry points mixed into ``RunLauncher``; see ``run_launch``."""
+
+    _chats: ChatQueue
+    _private: PrivateRuns
+    _memory_background: MemoryBackgroundRuns
+    _schedules: ScheduledRuns
+    _feed: FeedRuns
+    erase_gate: EraseGate
+
+    def refuse_when_closing(self) -> None:
+        """Refuse new work while closing or erasing; the launcher's own."""
+        raise NotImplementedError
+
+    def consolidate(self, access: RunToolAccess, snapshot: str) -> asyncio.Task[None]:
+        """Start the memory tidy run (see ``PrivateRuns.consolidate``); refused while closing."""
+        self.refuse_when_closing()
+        return self._private.consolidate(access, snapshot)
+
+    def text_job(self, job: TextJob) -> str | None:
+        """Track a tool-free private run (see ``PrivateRuns.text_job``); refused while closing."""
+        self.refuse_when_closing()
+        return self._private.text_job(job)
+
+    def memory_reflection(self, work: ReflectionWork | None = None) -> str | None:
+        """Start a memory reflection pass (see ``run_reflection``); refused
+        while closing, and ``None`` while a background memory pass is
+        in flight or stop-all is stopping (a pass must not escape its
+        snapshot). The review pass will share this same slot."""
+        self.refuse_when_closing()
+        return self._memory_background.start("memory_reflection", work)
+
+    def interactive(
+        self,
+        conversation_id: str,
+        text: str,
+        message_id: str | None,
+        attachment_ids: tuple[str, ...] = (),
+        *,
+        skill: SkillInvocation | None = None,
+        literal: bool = False,
+        reply_to: ReplyTarget | None = None,
+    ) -> str | None:
+        self.refuse_when_closing()
+        return self._chats.interactive(
+            conversation_id, text, message_id, attachment_ids, skill, literal, reply_to
+        )
+
+    def revise(self, conversation_id: str, message_id: str, text: str | None) -> str | None:
+        """Cut the chat back to one message and answer it (see ``ChatQueue.revise``)."""
+        self.refuse_when_closing()
+        return self._chats.revise(conversation_id, message_id, text)
+
+    def resume_run(self, run_id: str) -> tuple[str, str | None]:
+        """Resume a cut-off run at the owner's request (see ``ChatQueue.resume_run``)."""
+        self.refuse_when_closing()
+        return self._chats.resume_run(run_id)
+
+    def scheduled(self, due: DueSlot) -> None:
+        """Fire one due slot (see ``ScheduledRuns.offer``); none fires during an erase."""
+        if not self.erase_gate.up:
+            self._schedules.offer(due)
+
+    def generate_feed(self) -> tuple[FeedOutcome, str | None]:
+        """Start a feed Generate run (see ``FeedRuns.generate``); refused while closing."""
+        self.refuse_when_closing()
+        return self._feed.generate()
+
+    def hook(self, schedule_id: str, payload: str) -> HookCall:
+        """Queue an admitted hook call (see ``ScheduledRuns.hook``); refused while closing."""
+        self.refuse_when_closing()
+        return self._schedules.hook(schedule_id, payload)
+
+    def run_now(self, schedule_id: str) -> RunNowCall:
+        """Queue an owner Run now (see ``ScheduledRuns.run_now``); refused while closing."""
+        self.refuse_when_closing()
+        return self._schedules.run_now(schedule_id)

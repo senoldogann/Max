@@ -289,7 +289,8 @@ _STEP_KINDS = (
 )
 _STEP_REASONS = (
     *("owner_denied", "approval_expired", "already_asking", "policy_blocked"),
-    *("policy_unreadable", "hard_denied", "owner_control", "run_ended", "cancelled"),
+    *("policy_unreadable", "hard_denied", "unshowable", "owner_control", "run_ended"),
+    "cancelled",
     "tool_error",
 )
 
