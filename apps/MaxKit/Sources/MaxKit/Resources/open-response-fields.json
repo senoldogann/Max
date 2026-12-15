@@ -170,5 +170,17 @@
   {
     "field": "GET /v1/activity response 200[].refusal.title_key",
     "type": "ApprovalTitleKey"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/steps response 200.groups[].steps[].kind",
+    "type": "ToolStepKind"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/steps response 200.groups[].steps[].outcome",
+    "type": "ToolStepOutcome"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/steps response 200.groups[].steps[].reason",
+    "type": "ToolStepReason"
   }
 ]

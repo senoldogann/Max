@@ -32,16 +32,26 @@
   like any other tool, never its query. Steps ride the run-event stream like every other event: an older app skips the unknown
   type, and `kind`, `outcome` and `reason` are listed in `open-response-fields.json` with MaxKit decode
   proofs, so their sets can grow once a `stable-*` tag carries the list. API stays 3.
+- **Activity runs (task 539):** the activity tab lists one row per run, not chats. When a run ends, its
+  title (the prompt's first line), one-line outcome and narrative (from the model's reply, or the error)
+  are stored on the run row (migration 30) and served as optional `outcome`/`narrative` on
+  `GET /v1/activity`; they are never recomputed on read. `GET /v1/runs/{id}/steps`, behind the
+  `activity_run_steps` feature, returns the run's `tool_step` events grouped by agent: MAIN (0), then
+  each sub-agent the CLI started (1, 2, ... by start order). A `Task`/`Agent` call records a
+  `subagent_start` step and its prompt never rides in an event; the sub-agent's own stream calls carry
+  its agent number, with arguments dropped. The CLI is not yet given the `Task` tool, so sub-agent
+  steps appear only once that is enabled and MCP-call correlation is settled. API stays 3; the new
+  feature value and step fields need a `stable-*` tag before the engine sends them to shipped apps.
 - **Deferred tool definitions (task 343):** Claude Code defers MCP tool definitions by default
   (tool search; only names load at session start, the model loads a definition with its built-in
   `ToolSearch` before calling), but leaving `ToolSearch` out of `--tools` loads every definition
   upfront — which is what Max's invocation did, so all 22 definitions rode in every prompt. A run
   with Max's tools now names `ToolSearch` in `--tools`/`--allowedTools` and pins
   `ENABLE_TOOL_SEARCH=true` in the child environment; the core tools (the `browser_*` and
-  `memory_*` tools, `ask_owner`, `present_items`, `desktop_look`) carry
-  `_meta: {"anthropic/alwaysLoad": true}` in `tools/list` and load upfront, and the other nine
-  (`desktop_act`, the goal and schedule tools, `calendar_events`, `reminders_list`, `web_fetch`)
-  stay deferred. Handlers do not change,
+  `memory_*` tools, `ask_owner`, `present_items`, `desktop_look`, and since task 628 `desktop_act`,
+  whose deferral cost every desktop run a `ToolSearch` turn) carry
+  `_meta: {"anthropic/alwaysLoad": true}` in `tools/list` and load upfront, and the others
+  (the goal and schedule tools, `calendar_events`, `reminders_list`, `web_fetch`) stay deferred. Handlers do not change,
   so a deferred tool is callable exactly as before once its schema is loaded, and the base prompt
   tells the model to load a name-only tool's definition before its first call and never guess
   parameters. A `ToolSearch` call is an internal lookup: the stream parser drops it, so it is not

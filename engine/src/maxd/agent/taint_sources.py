@@ -5,8 +5,10 @@ conversation by wrapping the tool registry's handlers
 (``ToolRegistry.wrapped``, the seam the Go run already honours) and asks
 :func:`taints_conversation` which calls mark it. The list follows
 ``docs/architecture/hands.md`` ("Taint", Sources): every ``browser_*`` tool,
-the CLI's ``web_search``, ``web_fetch`` and ``desktop_look``, plus
-``watch_video`` (task 331), whose captions are a video owner's words.
+the CLI's ``web_search``, ``web_fetch``, ``desktop_look`` and
+``desktop_act``, whose result ends with the same fenced look at the app
+(task 628: the prompt now acts on it without another ``desktop_look``),
+plus ``watch_video`` (task 331), whose captions are a video owner's words.
 ``file_read`` outside the workspace and memory written under taint join
 when those tools exist.
 """
@@ -18,6 +20,7 @@ TAINT_SOURCE_TOOLS: frozenset[str] = frozenset(
         "web_fetch",
         "watch_video",
         "desktop_look",
+        "desktop_act",
         # The owner's own Safari is a page like any other (task 634).
         "safari_open",
         "safari_read",
