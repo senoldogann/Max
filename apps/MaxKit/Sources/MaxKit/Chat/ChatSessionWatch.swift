@@ -262,7 +262,10 @@ extension ChatSession {
     /// after it, because its own stream carries the rest. A fetch that ends
     /// after another chat was selected abandons the return and changes
     /// nothing: a newer selection's own load sets the screen, the flags and
-    /// the cache. A fetch that fails is sorted by `reloadFailed(_:id:)`.
+    /// the cache. Where that selection set no flags of its own, the chat
+    /// stays read-only until the next poll's reachable signal retries the
+    /// return, about two seconds later; that wait is accepted (task 356).
+    /// A fetch that fails is sorted by `reloadFailed(_:id:)`.
     private func reloadAfterReconnect() async -> ReconnectReload {
         guard !transcript.isRunning, let id = conversationID else { return .kept }
         let ticket = continuingTicket()

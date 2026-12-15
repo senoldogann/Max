@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import cast
 
@@ -60,6 +61,55 @@ CORE_TOOLS = frozenset(
 )
 
 
+def _tool_server(
+    registry: ToolRegistry,
+    steering_note: Callable[[RunContext], Awaitable[str | None]],
+) -> Server:
+    """The MCP server listing and calling the registry's tools."""
+    server: Server = Server("max")
+
+    @server.list_tools()
+    async def list_tools() -> list[types.Tool]:
+        return [
+            types.Tool(
+                name=spec.name,
+                description=spec.description,
+                inputSchema=spec.input_schema,
+                # Claude Code reads this _meta key: a core tool loads upfront,
+                # the rest stay deferred until ToolSearch loads them. A client
+                # that does not know the key simply ignores it.
+                _meta=({"anthropic/alwaysLoad": True} if spec.name in CORE_TOOLS else None),
+            )
+            for spec in registry.specs
+        ]
+
+    @server.call_tool(validate_input=False)
+    async def call_tool(name: str, arguments: dict[str, object]) -> types.CallToolResult:
+        request = server.request_context.request
+        run = request.scope.get("state", {}).get(_RUN_STATE) if request is not None else None
+        if not isinstance(run, RunContext):
+            return types.CallToolResult(
+                content=[types.TextContent(type="text", text="Run authentication is required.")],
+                isError=True,
+            )
+        result = await dispatch_tool(run, registry, name, cast(JsonObject, arguments))
+        content: list[types.ContentBlock] = [types.TextContent(type="text", text=result.text)]
+        content.extend(
+            types.ImageContent(
+                type="image",
+                data=base64.b64encode(image.data).decode(),
+                mimeType=image.mime_type,
+            )
+            for image in result.images
+        )
+        note = await steering_note(run)
+        if note is not None:
+            content.append(types.TextContent(type="text", text=note))
+        return types.CallToolResult(content=content, isError=result.is_error)
+
+    return server
+
+
 class LocalMcp:
     def __init__(
         self,
@@ -78,51 +128,8 @@ class LocalMcp:
         self.browser = browser
         self.tokens = tokens
         self.steering_database = steering_database
-        server: Server = Server("max")
-
-        @server.list_tools()
-        async def list_tools() -> list[types.Tool]:
-            return [
-                types.Tool(
-                    name=spec.name,
-                    description=spec.description,
-                    inputSchema=spec.input_schema,
-                    # Claude Code reads this _meta key: a core tool loads upfront,
-                    # the rest stay deferred until ToolSearch loads them. A client
-                    # that does not know the key simply ignores it.
-                    _meta=({"anthropic/alwaysLoad": True} if spec.name in CORE_TOOLS else None),
-                )
-                for spec in registry.specs
-            ]
-
-        @server.call_tool(validate_input=False)
-        async def call_tool(name: str, arguments: dict[str, object]) -> types.CallToolResult:
-            request = server.request_context.request
-            run = request.scope.get("state", {}).get(_RUN_STATE) if request is not None else None
-            if not isinstance(run, RunContext):
-                return types.CallToolResult(
-                    content=[
-                        types.TextContent(type="text", text="Run authentication is required.")
-                    ],
-                    isError=True,
-                )
-            result = await dispatch_tool(run, registry, name, cast(JsonObject, arguments))
-            content: list[types.ContentBlock] = [types.TextContent(type="text", text=result.text)]
-            content.extend(
-                types.ImageContent(
-                    type="image",
-                    data=base64.b64encode(image.data).decode(),
-                    mimeType=image.mime_type,
-                )
-                for image in result.images
-            )
-            note = await self._steering_note(run)
-            if note is not None:
-                content.append(types.TextContent(type="text", text=note))
-            return types.CallToolResult(content=content, isError=result.is_error)
-
         self.sessions = StreamableHTTPSessionManager(
-            app=server,
+            app=_tool_server(registry, self._steering_note),
             json_response=True,
             stateless=True,
             max_request_body_size=256 * 1024,
