@@ -33,7 +33,9 @@
   answers, and before each step's input. After a hand-back, `browser_act`, `browser_upload` (the pending chooser
   may be one the owner opened) and `desktop_act` on a view of that surface taken before it (even one taken
   while the owner held control) are refused with `error [view_before_release]` until the run looks again; a
-  `browser_screenshot` counts as a look. The state is per run, in
+  `browser_screenshot` counts as a look. A take-over naming a run that is not live is refused: the answer
+  names the agent and nothing is stored, so a finished or made-up run id leaves no entry behind. The
+  state is per run, in
   memory, and dropped when the run ends; it does not stop another run from using the desktop.
   Behind the `live_remote_input` feature on `GET /v1/version`, a take-over may carry `"finish_step":true`
   ("finish this step yourself"): the owner finishes the current step in the live view, and handing back lets
@@ -57,6 +59,13 @@
   While the owner holds the run, the input layer zooms with the picture and the local zoom
   button replaces tap-to-zoom so that a click goes only to the page. Hand-back dismisses
   the iPhone keyboard without sending a deletion to the page.
+  **Owner help (task 249):** at a login, CAPTCHA or payment step it may not pass, the agent calls
+  `request_owner_help` with that typed kind. The run pauses under the owner-holder state (input tools
+  refused) and waits; a `help_requested` run event (the kind only, never page text) and a Time Sensitive
+  push reusing the `APPROVAL_OPEN` category tell the owner, whose tap opens the live view. The owner's
+  explicit hand-back (Continue) ends the wait as `help_resolved`/`continued` and the stale-view rule
+  forces a fresh look; a disconnect does not resolve it, and Stop, Stop all or shutdown end it as
+  `stopped`. Nothing the owner types is stored or logged, as with any hold.
   The browser stream does not use acknowledgements. One viewer selects one stream at a time. Desktop uses the same 32-byte big-endian Max frame header as
   browser: kind 2, frame type 2 for a key or 3 for a delta, with a sequence and Unix-millisecond timestamp.
   A key payload is a big-endian uint16 avcC length, the avcC configuration (SPS/PPS), then one AVCC access unit.

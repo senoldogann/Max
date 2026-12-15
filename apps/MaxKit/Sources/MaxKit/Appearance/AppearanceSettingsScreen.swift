@@ -32,7 +32,8 @@ public struct AppearanceSettingsScreen: View {
             choices: MaxTheme.ChatSwatch.allCases,
             selected: store.settings.chatTheme,
             title: { $0.title },
-            fill: { Color(pair: $0.bubble) }
+            fill: { Color(pair: $0.bubble) },
+            identifier: { "appearance-theme-\($0.rawValue)" }
         ) { swatch in
             store.settings.chatTheme = swatch
         }
@@ -49,7 +50,8 @@ public struct AppearanceSettingsScreen: View {
                 case .system: return MaxTheme.ColorToken.surfaceMuted.color
                 case .swatch(let swatch): return Color(pair: swatch.bubble)
                 }
-            }
+            },
+            identifier: { "appearance-avatar-background-\($0.rawValue)" }
         ) { choice in
             store.settings.avatarBackground = choice
         }
@@ -89,12 +91,14 @@ public struct AppearanceSettingsScreen: View {
 
     // MARK: - Pieces
 
-    /// A horizontal row of color swatches; the selected one wears a ring.
+    /// A horizontal row of color dots; the selected one wears a ring
+    /// and a check (`docs/mac-design.md` step 7).
     private func swatchRow<Choice: Hashable>(
         choices: [Choice],
         selected: Choice,
         title: @escaping (Choice) -> String,
         fill: @escaping (Choice) -> Color,
+        identifier: @escaping (Choice) -> String,
         pick: @escaping (Choice) -> Void
     ) -> some View {
         ScrollView(.horizontal) {
@@ -103,7 +107,8 @@ public struct AppearanceSettingsScreen: View {
                     swatch(
                         title: title(choice),
                         fill: fill(choice),
-                        isSelected: choice == selected
+                        isSelected: choice == selected,
+                        identifier: identifier(choice)
                     ) {
                         pick(choice)
                     }
@@ -119,6 +124,7 @@ public struct AppearanceSettingsScreen: View {
         title: String,
         fill: Color,
         isSelected: Bool,
+        identifier: String,
         pick: @escaping () -> Void
     ) -> some View {
         Button(action: pick) {
@@ -139,6 +145,17 @@ public struct AppearanceSettingsScreen: View {
                             )
                         }
                     }
+                    .overlay(alignment: .topTrailing) {
+                        if isSelected {
+                            MaxIcon.check.view(size: 10)
+                                .foregroundStyle(MaxTheme.ColorToken.surface.color)
+                                .frame(width: 16, height: 16)
+                                .background(
+                                    MaxTheme.ColorToken.textPrimary.color, in: Circle()
+                                )
+                                .accessibilityHidden(true)
+                        }
+                    }
                 // A long name ("Mürekkep") widens its column instead of truncating.
                 MaxTheme.verbatim(title, style: .caption)
                     .lineLimit(1)
@@ -150,6 +167,7 @@ public struct AppearanceSettingsScreen: View {
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier(identifier)
     }
 
     /// One row with a trailing check on the current choice.

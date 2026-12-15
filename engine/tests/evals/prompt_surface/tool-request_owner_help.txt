@@ -1,0 +1,23 @@
+{
+  "name": "request_owner_help",
+  "description": "Ask the owner to finish a login, CAPTCHA or payment step themselves in the live view. Never pass it yourself. The run pauses until they hand control back; then look at the page again before acting.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "kind": {
+        "enum": [
+          "login",
+          "captcha",
+          "payment"
+        ],
+        "title": "Kind",
+        "type": "string"
+      }
+    },
+    "required": [
+      "kind"
+    ],
+    "title": "_RequestOwnerHelp",
+    "type": "object"
+  }
+}
