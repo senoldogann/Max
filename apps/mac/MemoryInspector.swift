@@ -6,12 +6,16 @@ import SwiftUI
 /// A card opens the shared editor in a sheet on the same session, so a save updates the card
 /// behind it. A load that fails dims the cards and offers a retry under them, as the iPhone
 /// profile does; an engine without IDENTITY.md yet does not count as a failure.
+/// Above the cards, the assistant's name from IDENTITY.md with the same rename
+/// pencil as the iPhone profile, on the same MaxKit rename (review-423).
 struct MemoryInspector: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var identity: MemoryDocumentSession
     @State private var soul: MemoryDocumentSession
     @State private var memory: MemoryDocumentSession
     @State private var viewing: MemoryDocumentSession?
+    @State private var renaming = false
+    @State private var renameDraft = ""
 
     init(client: MaxClient) {
         _identity = State(initialValue: MemoryDocumentSession(file: .identity, client: client))
@@ -22,6 +26,7 @@ struct MemoryInspector: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
+                nameRow
                 VStack(spacing: 12) {
                     card(session: identity)
                     card(session: soul)
@@ -42,16 +47,68 @@ struct MemoryInspector: View {
         .onChange(of: scenePhase) { _, phase in
             // A run may have changed SOUL.md while Max was not the
             // active app, the change the phone's soul_changed push
-            // announced: reload it when the app becomes active, unless
-            // a draft is being edited, whose text a load would replace.
-            // The iPhone segment reloads the same way.
-            if phase == .active, !soul.editing {
-                Task { await soul.load() }
+            // announced, or IDENTITY.md through an approved change: reload
+            // each when the app becomes active, unless a draft is being
+            // edited, whose text a load would replace. The iPhone segment
+            // reloads the same way (review-423).
+            guard phase == .active else { return }
+            for session in [identity, soul] where !session.editing {
+                Task { await session.load() }
             }
+        }
+        .alert(String(localized: "Rename"), isPresented: $renaming) {
+            TextField(String(localized: "Name"), text: $renameDraft)
+            Button(String(localized: "Cancel"), role: .cancel) {}
+            Button(String(localized: "Save")) { saveRename() }
         }
         .sheet(item: $viewing) { session in
             MemoryDocumentSheet(session: session)
         }
+    }
+
+    /// The name IDENTITY.md carries, or the seeded name while it loads or
+    /// when its Name line is blank, as the iPhone profile shows it.
+    private var assistantName: String {
+        identity.document.flatMap { identityName(content: $0.content) } ?? "Max"
+    }
+
+    /// The name, its rename pencil and, under them, why a rename did not land.
+    private var nameRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                MaxTheme.verbatim(assistantName, style: .rowTitle)
+                    .lineLimit(1)
+                Button {
+                    renameDraft = assistantName
+                    renaming = true
+                } label: {
+                    MaxIcon.pencil.image
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 14, height: 14)
+                        .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                // Off while a conflict is unresolved, as on the iPhone.
+                .disabled(!identity.renameEnabled)
+                .help(String(localized: "Rename"))
+                .accessibilityLabel(String(localized: "Rename"))
+                .accessibilityIdentifier("inspector-identity-rename")
+                Spacer(minLength: 0)
+            }
+            IdentityNameNotice(session: identity)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A rename that does not land says why under the name; a conflict is
+    /// retried once on the reloaded file (`MemoryDocumentSession.rename`).
+    private func saveRename() {
+        let name = renameDraft
+        Task { await identity.rename(to: name) }
     }
 
     private func loadAll() async {

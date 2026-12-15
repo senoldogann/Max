@@ -305,6 +305,38 @@
         }
       }
     },
+    "Couldn’t rename. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t rename. %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden adlandırılamadı. %@"
+          }
+        }
+      }
+    },
+    "Couldn’t rename. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t rename. Try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden adlandırılamadı. Tekrar dene."
+          }
+        }
+      }
+    },
     "Discuss in chat" : {
       "localizations" : {
         "en" : {
@@ -417,6 +449,22 @@
         }
       }
     },
+    "Identity is over 8 KB. Shorten it in Edit, then rename again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identity is over 8 KB. Shorten it in Edit, then rename again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimlik 8 KB’tan büyük. Düzenle’de kısalt, sonra tekrar adlandır."
+          }
+        }
+      }
+    },
     "Include screenshot" : {
       "localizations" : {
         "en" : {
@@ -525,6 +573,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max, bu uygulamanın henüz bilmediği bir işlem için onay istiyor; izin vermek için bu uygulamayı güncelle."
+          }
+        }
+      }
+    },
+    "Max changed Identity at the same time. Reload, then rename again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max changed Identity at the same time. Reload, then rename again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max Kimliği aynı anda değiştirdi. Yeniden yükle, sonra tekrar adlandır."
           }
         }
       }

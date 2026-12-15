@@ -7,11 +7,13 @@ import MaxKit
 /// card is the shared MaxKit `MemoryCardView`, the same one the Mac
 /// inspector shows. Tapping a card opens the shared MaxKit viewer. All
 /// run on the segment's sessions, so a save updates what is behind them,
-/// and the name and the file stay one source.
+/// and the name and the file stay one source. IDENTITY.md's session is the
+/// profile sheet's, so a rename here renames the header too (review-423).
 struct SoulAndMemorySegment: View {
 
     @Environment(\.scenePhase) private var scenePhase
-    @State private var identity: MemoryDocumentSession
+    /// The sheet's session, read here and in the header alike.
+    let identity: MemoryDocumentSession
     @State private var soul: MemoryDocumentSession
     @State private var memory: MemoryDocumentSession
     @State private var viewing: MemoryDocumentSession?
@@ -24,8 +26,8 @@ struct SoulAndMemorySegment: View {
     /// open it again over what the owner is reading.
     @State private var openedAnnouncedSOUL = false
 
-    init(client: MaxClient, opensSOULFile: Bool = false) {
-        _identity = State(initialValue: MemoryDocumentSession(file: .identity, client: client))
+    init(client: MaxClient, identity: MemoryDocumentSession, opensSOULFile: Bool = false) {
+        self.identity = identity
         _soul = State(initialValue: MemoryDocumentSession(file: .soul, client: client))
         _memory = State(initialValue: MemoryDocumentSession(file: .memory, client: client))
         self.opensSOULFile = opensSOULFile
@@ -47,6 +49,7 @@ struct SoulAndMemorySegment: View {
                     renameButton
                     Spacer(minLength: 0)
                 }
+                IdentityNameNotice(session: identity)
                 editButton
                 HStack(alignment: .top, spacing: 12) {
                     card(session: soul)
@@ -76,11 +79,13 @@ struct SoulAndMemorySegment: View {
         }
         .onChange(of: scenePhase) { _, phase in
             // A run may have changed SOUL.md while Max was away, which
-            // is what the soul_changed push announced: reload it when
-            // the app becomes active, unless a draft is being edited,
-            // whose text a load would replace.
-            if phase == .active, !soul.editing {
-                Task { await soul.load() }
+            // is what the soul_changed push announced, or IDENTITY.md
+            // through an approved change: reload each when the app
+            // becomes active, unless a draft is being edited, whose text
+            // a load would replace (review-423).
+            guard phase == .active else { return }
+            for session in [identity, soul] where !session.editing {
+                Task { await session.load() }
             }
         }
         .sheet(item: $viewing) { session in
@@ -128,15 +133,18 @@ struct SoulAndMemorySegment: View {
                 .contentShape(Circle())
         }
         .buttonStyle(MaxPressedOpacityStyle())
-        .disabled(identity.document == nil || identity.working)
+        // Off while a conflict is unresolved, as on the Mac: a save would
+        // be refused until the file is reloaded (review-423).
+        .disabled(!identity.renameEnabled)
         .accessibilityLabel("Rename")
+        .accessibilityIdentifier("profile-identity-rename")
     }
 
+    /// A rename that does not land says why under the name; a conflict is
+    /// retried once on the reloaded file (`MemoryDocumentSession.rename`).
     private func saveRename() {
-        let name = renameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, let document = identity.document else { return }
-        identity.draft = withIdentityName(content: document.content, name: name)
-        Task { await identity.save() }
+        let name = renameDraft
+        Task { await identity.rename(to: name) }
     }
 
     /// The first real load failure's reason, in the owner's words; an engine too old to serve

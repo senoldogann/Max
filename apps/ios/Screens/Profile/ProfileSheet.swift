@@ -237,9 +237,12 @@ struct ProfileSheet: View {
                 unavailable
             }
         case .soulAndMemory:
-            if case .connected(let client, _) = connection {
+            // The header's IDENTITY.md session goes down to the segment, so
+            // a rename there updates the name above the bar (review-423).
+            if case .connected(let client, _) = connection, let identitySession {
                 SoulAndMemorySegment(
-                    client: client, opensSOULFile: initialSoulFile == .soul
+                    client: client, identity: identitySession,
+                    opensSOULFile: initialSoulFile == .soul
                 )
             } else {
                 unavailable
