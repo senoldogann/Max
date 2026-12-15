@@ -1,5 +1,6 @@
 """Console entry point: run maxd on 127.0.0.1:8770."""
 
+import argparse
 import asyncio
 import logging
 import os
@@ -38,6 +39,7 @@ from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopService
 from maxd.diagnostics.current import set_sink, utc_now
 from maxd.diagnostics.sink import DiagnosticsSink
+from maxd.health_report import print_health_report
 from maxd.json_logging import configure_logging
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
@@ -273,10 +275,18 @@ def main(argv: Sequence[str] | None = None) -> None:
     store to and exits without reading settings or touching the data directory. The
     Mac installer runs it on a staged engine so it never installs one older than the
     database.
+
+    ``maxd --health-report`` prints aggregate run counts from the existing store.
     """
     arguments = sys.argv[1:] if argv is None else list(argv)
     if arguments == [SCHEMA_VERSION_FLAG]:
         print(len(MIGRATIONS))
+        return
+    if arguments[:1] == ["--health-report"]:
+        argparse.ArgumentParser(prog="maxd --health-report").parse_args(arguments[1:])
+        status = print_health_report(Settings.from_env(os.environ).database_path)
+        if status:
+            raise SystemExit(status)
         return
     settings = Settings.load(os.environ)
     configure_logging(logging.INFO, settings.log_dir)

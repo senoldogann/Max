@@ -291,6 +291,13 @@ and do not permit MIME sniffing.
 
 ## Operations
 
+- **Local health report:** run `maxd --health-report` with the same `MAX_DATA_DIR` as the engine for
+  JSON counts of successful and failed runs in each of the last two 24-hour UTC windows, plus
+  the current queued and running counts. The command opens the existing database read-only: it
+  does not start the engine, migrate the store, or read chat text or logs. If it cannot read the
+  store, it reports a SQLite error category and exits nonzero rather than printing zero counts.
+  The command does not schedule or send reports.
+
 - **Secrets:** provider keys and the APNs key live in the macOS Keychain, read by maxd; never in files, logs, the
   repo or the phone.
 - **Settings:** each setting comes from its `MAX_*` environment variable, then `<data_dir>/settings.json`
