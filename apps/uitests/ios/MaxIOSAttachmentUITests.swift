@@ -1,7 +1,7 @@
 import XCTest
 
-/// iOS image attachment (task 574): the shared flow seeds a message with
-/// an image through the API and opens it in the viewer. Guarded by
+/// iOS attachments (task 574): the shared flows seed a message with
+/// an image or a video through the API and open it full screen. Guarded by
 /// `MAX_E2E_ATTACHMENTS=1`; see `AttachmentFlow`.
 final class MaxIOSAttachmentUITests: XCTestCase {
 
@@ -12,5 +12,10 @@ final class MaxIOSAttachmentUITests: XCTestCase {
     @MainActor
     func testSeededImageOpensInViewer() async throws {
         try await AttachmentFlow.run()
+    }
+
+    @MainActor
+    func testSeededVideoPlaysAndExpands() async throws {
+        try await AttachmentFlow.runVideo()
     }
 }

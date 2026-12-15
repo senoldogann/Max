@@ -217,17 +217,20 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   screenshot. The API logs metadata counts only, never the note, events or JPEG;
   a valid optional `X-Max-Request-Id` becomes `request_id` on an existing access-log line without enabling
   logs for successful polls. An older API 2 daemon without intake returns 404; the apps retry later.
-- **Composer attachments:** a device uploads a photo, a PDF or a text file before it sends the message that
+- **Composer attachments:** a device uploads a photo, a PDF, a text file or a video before it sends the message that
   carries it (`docs/composer-attachments.md`). `PUT /v1/attachments/{id}` takes raw bytes with the client's
   UUID v4 `id`, the chat in `X-Max-Conversation-Id` and the original name, percent-encoded UTF-8, in
   `X-Max-Filename`; 201 on create, 200 on a repeat of the same body, 409 for other bytes under the same id.
   `GET /v1/attachments/{id}` returns the stored bytes with their media type and `X-Content-Type-Options:
   nosniff`; `DELETE` removes an upload no message claims and answers 409 once one does. The body is streamed
   to a temporary file in `attachments/` (0700, files 0600, excluded from Time Machine) and hashed as it
-  arrives, so `Content-Length` is never trusted; a body over 20 MiB answers 413 without being read to the
+  arrives, so `Content-Length` is never trusted; a body over 200 MiB answers 413 without being read to the
   end. The engine is the authority on the type, decided by the bytes: JPEG and PNG (metadata and location
-  data stripped again here, longest edge 2048 px, 5 MiB), PDF (20 MiB, at most 100 pages), and a UTF-8 text
-  file whose suffix is one of `.txt`, `.md`, `.markdown`, `.csv`, `.json` (5 MiB). Anything else answers 422.
+  data stripped again here, longest edge 2048 px, 5 MiB), PDF (20 MiB, at most 100 pages), a UTF-8 text
+  file whose suffix is one of `.txt`, `.md`, `.markdown`, `.csv`, `.json` (5 MiB), and a video (200 MiB,
+  no duration limit) whose first box is `ftyp` with an MP4-family major brand (`video/mp4`) or the
+  QuickTime brand (`video/quicktime`); a malformed `ftyp` or an unknown brand is refused. Anything else
+  answers 422.
   A per-device rate answers 429, a 2 GiB store quota answers 507, and a sweep on an hourly timer deletes an
   upload no message claimed within 24 hours, a row whose file is gone, and a file whose row is gone.
   `POST /v1/conversations/{id}/messages` gains optional `attachment_ids` (at most five, each an unclaimed
@@ -236,9 +239,12 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `text` may then be empty, and unknown body fields are refused. Message responses gain `attachments`
   (`id`, `kind`, `name`, `byte_size`, `width`, `height`), empty when there are none. The run's prompt carries
   the files: the Claude CLI gets base64 image and document blocks through `--input-format stream-json`, and a
-  text file goes in as nonce-fenced untrusted text for every provider. Only the answered message's files are
-  sent; an earlier message's files become a fence naming each file and its id. A message's files together
-  stay within 20 MiB and 100 PDF pages, else `413`. `GET /v1/version` lists `attachments` in `features`,
+  text file goes in as nonce-fenced untrusted text for every provider. A video's bytes go to no provider:
+  its fence carries a stub saying Max cannot watch videos, so a video message runs on every provider.
+  Only the answered message's files are sent; an earlier message's files become a fence naming each file
+  and its id. A message's non-video files together stay within 20 MiB and 100 PDF pages, and its videos
+  within 200 MiB together, else `413`. `attachment_limits` publishes `video_max_bytes` and
+  `video_media_types` beside the other limits; `max_message_bytes` stays the non-video total. `GET /v1/version` lists `attachments` in `features`,
   with the limits in `attachment_limits`, and the apps hide the attach button when the feature is missing:
   an older engine would otherwise answer without the file.
 - **Card pictures:** a result card may carry a picture the engine fetched and stored itself (task 626,

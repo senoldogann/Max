@@ -108,6 +108,10 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     /// down to its latest message.
     case collapse = "chevron-down"
     case circlePlay = "circle-play"
+    /// Playing a video attachment, on its poster in the bubble.
+    case play = "play"
+    /// A video attachment's glyph, where it has no poster.
+    case video = "video"
     case zap = "zap"
     case check = "check"
     /// Asking Max for a fresh batch, such as "New ideas".

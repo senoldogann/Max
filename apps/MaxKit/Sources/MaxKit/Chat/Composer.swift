@@ -2,7 +2,6 @@ import SwiftUI
 
 /// When the composer offers send instead of the microphone. Pure, so the tests cover it.
 public enum ComposerSendRule {
-
     /// Text sends when it holds at least one character that is not whitespace.
     public static func canSend(_ text: String) -> Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -19,12 +18,11 @@ public enum ComposerSendRule {
     }
 }
 
-/// What the composer's plus menu asks the screen to present. The Mac
-/// menu offers only the file; the camera and the photo library are
-/// iPhone entries (docs/composer-attachments.md, decided 1).
+/// What the composer's plus menu asks the screen to present; the Mac
+/// menu offers only the file (docs/composer-attachments.md, decided 1).
 public enum AttachAction: Sendable {
     case takePhoto
-    case choosePhoto
+    case choosePhotoOrVideo
     case chooseFile
 }
 
@@ -49,7 +47,6 @@ public enum AttachAction: Sendable {
 /// While the drawer covers the composer, the field leaves the accessibility tree
 /// and gives up the keyboard, so VoiceOver stays in the drawer (task 301).
 public struct Composer: View {
-
     /// The diameter of the round controls on the right.
     private static let controlSize: CGFloat = 36
 
@@ -275,13 +272,15 @@ public struct Composer: View {
     }
 
     /// The plus at the field's left: a menu, never a bare tap, so the
-    /// owner picks the source. The Mac offers only the file, which
-    /// also covers Continuity Camera through the open panel.
+    /// owner picks the source. The Mac offers only the file.
     private func attachMenu(_ onAttach: @escaping (AttachAction) -> Void) -> some View {
         Menu {
             #if os(iOS)
                 attachItem(.takePhoto, icon: .camera, title: localized("Take a photo"), onAttach)
-                attachItem(.choosePhoto, icon: .image, title: localized("Choose a photo"), onAttach)
+                attachItem(
+                    .choosePhotoOrVideo, icon: .image,
+                    title: localized("Choose a photo or video"), onAttach
+                )
             #endif
             attachItem(.chooseFile, icon: .paperclip, title: localized("Choose a file"), onAttach)
         } label: {

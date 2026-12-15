@@ -3882,6 +3882,18 @@
             },
             "type": "array",
             "title": "Text Suffixes"
+          },
+          "video_max_bytes": {
+            "type": "integer",
+            "title": "Video Max Bytes",
+            "default": 0
+          },
+          "video_media_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Video Media Types"
           }
         },
         "type": "object",
@@ -5200,7 +5212,8 @@
             "enum": [
               "image",
               "pdf",
-              "text"
+              "text",
+              "video"
             ],
             "title": "Kind"
           },
@@ -5245,7 +5258,7 @@
           "height"
         ],
         "title": "MessageAttachmentOut",
-        "description": "One stored file a message carries.\n\n``width`` and ``height`` are set for an image and null for a PDF or a\ntext file, which have no dimensions to show."
+        "description": "One stored file a message carries.\n\n``width`` and ``height`` are set for an image and null for a PDF, a text\nfile or a video (task 574), which have no dimensions the engine reads."
       },
       "MessageFailureOut": {
         "properties": {

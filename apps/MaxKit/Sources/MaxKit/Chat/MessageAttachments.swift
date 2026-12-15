@@ -33,50 +33,17 @@ func attachmentDecodedImage(_ data: Data, maxPixelSize: Int) -> CGImage? {
     return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
 }
 
-/// The name attachment bytes travel under outside the app (temp
-/// file, share sheet, save panel): the wire name's last component
-/// without its extension, plus an extension from the kind, never
-/// the wire name — `setup.app` cannot reach the system as something
-/// executable. Video and unknown travel as opaque `.bin` data.
-func safeAttachmentFileName(name: String, kind: AttachmentKind) -> String {
-    let pathExtension: String
-    switch kind {
-    case .image: pathExtension = "jpg"
-    case .pdf: pathExtension = "pdf"
-    case .text: pathExtension = "txt"
-    case .video, .unknown: pathExtension = "bin"
-    }
-    let lastComponent = (name as NSString).lastPathComponent
-    var base = (lastComponent as NSString).deletingPathExtension
-    base = base.trimmingCharacters(in: CharacterSet(charactersIn: ". \t"))
-    if base.isEmpty { base = "attachment" }
-    return "\(base).\(pathExtension)"
-}
-
-/// Writes attachment bytes to a fresh temporary file under their
-/// safe name. The caller deletes the file and its directory.
-func writeAttachmentTempFile(data: Data, name: String, kind: AttachmentKind) throws -> URL {
-    let directory = FileManager.default.temporaryDirectory
-        .appendingPathComponent("max-attachment-\(UUID().uuidString)", isDirectory: true)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    let url = directory.appendingPathComponent(safeAttachmentFileName(name: name, kind: kind))
-    try data.write(to: url, options: .atomic)
-    return url
-}
-
-/// Removes a temp file from `writeAttachmentTempFile` and its directory.
-func removeAttachmentTempFile(_ url: URL) {
-    try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
-}
-
 /// A message's attachments under its text: images as thumbnails
-/// that open the viewer, files as rows that share, open or export.
-/// A picture that cannot be had draws a quiet placeholder.
+/// that open the viewer, videos as inline players that expand to
+/// the full-screen player, files as rows that share, open or
+/// export. A picture that cannot be had draws a quiet placeholder;
+/// a kind this build does not know keeps the file row.
 struct MessageAttachments: View {
     let attachments: [ChatAttachment]
     let loader: AttachmentLoader?
 
     @State private var viewingImage: ChatAttachment?
+    @State private var viewingVideo: VideoViewerRequest?
     #if os(iOS)
         @State private var sharingFile: SharedAttachmentFile?
         /// The shared file, kept past dismissal so it can be deleted.
@@ -93,6 +60,16 @@ struct MessageAttachments: View {
                     MessageImageAttachment(attachment: attachment, loader: loader) {
                         viewingImage = attachment
                     }
+                } else if attachment.kind == .video {
+                    MessageVideoAttachment(
+                        attachment: attachment, loader: loader,
+                        isExpanded: viewingVideo?.attachment.id == attachment.id
+                    ) { start, forceRefresh in
+                        viewingVideo = VideoViewerRequest(
+                            attachment: attachment, startTime: start,
+                            forceRefresh: forceRefresh
+                        )
+                    }
                 } else {
                     MessageFileAttachment(attachment: attachment, loader: loader) { url, data in
                         shareOrOpen(url, data: data, attachment: attachment)
@@ -104,12 +81,24 @@ struct MessageAttachments: View {
             .fullScreenCover(item: $viewingImage) { attachment in
                 MediaViewer(attachment: attachment, loader: loader)
             }
+            .fullScreenCover(item: $viewingVideo) { request in
+                VideoViewer(
+                    attachment: request.attachment, loader: loader,
+                    startTime: request.startTime, forceRefresh: request.forceRefresh
+                )
+            }
             .sheet(item: $sharingFile, onDismiss: removeSharedFile) { file in
                 ActivityShareSheet(url: file.url)
             }
         #else
             .sheet(item: $viewingImage) { attachment in
                 MediaViewer(attachment: attachment, loader: loader)
+            }
+            .sheet(item: $viewingVideo) { request in
+                VideoViewer(
+                    attachment: request.attachment, loader: loader,
+                    startTime: request.startTime, forceRefresh: request.forceRefresh
+                )
             }
             .fileExporter(
                 isPresented: Binding(

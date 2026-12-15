@@ -57,12 +57,35 @@ struct AttachmentAPI {
         return attachmentID
     }
 
+    /// `PUT /v1/attachments/{id}`: the fixture MP4 under a fresh
+    /// client-picked id. Returns the attachment id the message
+    /// then claims.
+    func uploadVideo(conversationID: String) async throws -> String {
+        guard let mp4 = Data(base64Encoded: Self.mp4Base64) else {
+            throw Failure.badFixture
+        }
+        let attachmentID = UUID().uuidString.lowercased()
+        let (data, response) = try await send(
+            "v1/attachments/\(attachmentID)", method: "PUT", body: mp4,
+            contentType: "video/mp4",
+            headers: [
+                "X-Max-Conversation-Id": conversationID,
+                "X-Max-Filename": Self.encodedName("e2e-video.mp4"),
+            ]
+        )
+        try check(response, data: data)
+        return attachmentID
+    }
+
     /// `POST /v1/conversations/{id}/messages`: the owner message carrying
-    /// the uploaded image. The scripted provider takes images and answers
-    /// with the fixture's next turn, so the phase needs the chat fixture.
-    func sendMessage(conversationID: String, attachmentID: String) async throws {
+    /// the uploaded attachment. The scripted provider takes images and
+    /// answers with the fixture's next turn, so the phase needs the
+    /// chat fixture.
+    func sendMessage(
+        conversationID: String, attachmentID: String, text: String = "E2E fotoğrafı"
+    ) async throws {
         let body = try JSONSerialization.data(withJSONObject: [
-            "text": "E2E fotoğrafı",
+            "text": text,
             "message_id": UUID().uuidString.lowercased(),
             "attachment_ids": [attachmentID],
         ])
@@ -82,6 +105,44 @@ struct AttachmentAPI {
     private static let pngBase64 =
         "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGUlEQVR4nGPQqzX6TwlmGDVg1IBRA4aLAQAIqtwQ"
         + "EpEPUQAAAABJRU5ErkJggg=="
+
+    /// A one-second 160x90 H.264 MP4: a real video the engine's
+    /// sniff and size checks accept and the bubble can poster and
+    /// play, small enough to keep inline.
+    private static let mp4Base64 =
+        "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAOzbW9vdgAAAGxtdmhkAAAAAAAAAAAA"
+        + "AAAAAAAD6AAAA+gAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAA"
+        + "AABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAt10cmFrAAAAXHRraGQAAAADAAAA"
+        + "AAAAAAAAAAABAAAAAAAAA+gAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAA"
+        + "AAAAAAAAAABAAAAAAKAAAABaAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAPoAAAIAAABAAAA"
+        + "AAJVbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAAoAAAAKABVxAAAAAAALWhkbHIAAAAAAAAAAHZp"
+        + "ZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAACAG1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAA"
+        + "ACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAcBzdGJsAAAAwHN0c2QAAAAAAAAA"
+        + "AQAAALBhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAKAAWgBIAAAASAAAAAAAAAABFUxhdmM2"
+        + "Mi4yOC4xMDIgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAANmF2Y0MBZAAK/+EAGWdkAAqs2UKN+TAR"
+        + "AAADAAEAAAMAFA8SJZYBAAZo6+PLIsD9+PgAAAAAEHBhc3AAAAABAAAAAQAAABRidHJ0AAAAAAAA"
+        + "G7AAAAAAAAAAGHN0dHMAAAAAAAAAAQAAAAoAAAQAAAAAFHN0c3MAAAAAAAAAAQAAAAEAAABgY3R0"
+        + "cwAAAAAAAAAKAAAAAQAACAAAAAABAAAUAAAAAAEAAAgAAAAAAQAAAAAAAAABAAAEAAAAAAEAABQA"
+        + "AAAAAQAACAAAAAABAAAAAAAAAAEAAAQAAAAAAQAACAAAAAAcc3RzYwAAAAAAAAABAAAAAQAAAAoA"
+        + "AAABAAAAPHN0c3oAAAAAAAAAAAAAAAoAAALrAAAAEAAAAA0AAAANAAAADQAAABYAAAAPAAAADQAA"
+        + "AA0AAAAVAAAAFHN0Y28AAAAAAAAAAQAAA+MAAABidWR0YQAAAFptZXRhAAAAAAAAACFoZGxyAAAA"
+        + "AAAAAABtZGlyYXBwbAAAAAAAAAAAAAAAAC1pbHN0AAAAJal0b28AAAAdZGF0YQAAAAEAAAAATGF2"
+        + "ZjYyLjEyLjEwMgAAAAhmcmVlAAADfm1kYXQAAAKuBgX//6rcRem95tlIt5Ys2CDZI+7veDI2NCAt"
+        + "IGNvcmUgMTY0IHIzMTA4IDMxZTE5ZjkgLSBILjI2NC9NUEVHLTQgQVZDIGNvZGVjIC0gQ29weWxl"
+        + "ZnQgMjAwMy0yMDIzIC0gaHR0cDovL3d3dy52aWRlb2xhbi5vcmcveDI2NC5odG1sIC0gb3B0aW9u"
+        + "czogY2FiYWM9MSByZWY9MyBkZWJsb2NrPTE6MDowIGFuYWx5c2U9MHgzOjB4MTEzIG1lPWhleCBz"
+        + "dWJtZT03IHBzeT0xIHBzeV9yZD0xLjAwOjAuMDAgbWl4ZWRfcmVmPTEgbWVfcmFuZ2U9MTYgY2hy"
+        + "b21hX21lPTEgdHJlbGxpcz0xIDh4OGRjdD0xIGNxbT0wIGRlYWR6b25lPTIxLDExIGZhc3RfcHNr"
+        + "aXA9MSBjaHJvbWFfcXBfb2Zmc2V0PS0yIHRocmVhZHM9MyBsb29rYWhlYWRfdGhyZWFkcz0xIHNs"
+        + "aWNlZF90aHJlYWRzPTAgbnI9MCBkZWNpbWF0ZT0xIGludGVybGFjZWQ9MCBibHVyYXlfY29tcGF0"
+        + "PTAgY29uc3RyYWluZWRfaW50cmE9MCBiZnJhbWVzPTMgYl9weXJhbWlkPTIgYl9hZGFwdD0xIGJf"
+        + "Ymlhcz0wIGRpcmVjdD0xIHdlaWdodGI9MSBvcGVuX2dvcD0wIHdlaWdodHA9MiBrZXlpbnQ9MjUw"
+        + "IGtleWludF9taW49MTAgc2NlbmVjdXQ9NDAgaW50cmFfcmVmcmVzaD0wIHJjX2xvb2thaGVhZD00"
+        + "MCByYz1jcmYgbWJ0cmVlPTEgY3JmPTIzLjAgcWNvbXA9MC42MCBxcG1pbj0wIHFwbWF4PTY5IHFw"
+        + "c3RlcD00IGlwX3JhdGlvPTEuNDAgYXE9MToxLjAwAIAAAAA1ZYiEABH//ufj/AptfMRxOnYY+vfW"
+        + "13Ki6NeHVxiFPILq7Y6o34d3DLU4FB9dgRIABewa+vEAAAAMQZokbEEP/qpVADxgAAAACUGeQniH"
+        + "fwBoQQAAAAkBnmF0Q38AlIAAAAAJAZ5jakN/AJSBAAAAEkGaaEmoQWiZTAh3//6plgDmgQAAAAtB"
+        + "noZFESw7/wBoQQAAAAkBnqV0Q38AlIEAAAAJAZ6nakN/AJSAAAAAEUGaqUmoQWyZTAhv//6nhAHH"
 
     /// The name as `X-Max-Filename` carries it: percent-encoded UTF-8
     /// (the engine's `decode_header_name`).

@@ -97,12 +97,11 @@ extension ChatSession {
             transcript.failure = attachmentFailureText()
             return
         }
-        // The total is judged again at send time: limits may have
-        // tightened since the uploads landed.
-        let maxMessageBytes = currentAttachmentLimits.maxMessageBytes
-        if attachmentTotalExceeds(chips, limitBytes: maxMessageBytes) {
-            transcript.failure = AttachmentPreparationFailure
-                .tooLarge(limitBytes: maxMessageBytes).ownerText
+        // Totals judged again at send: limits may have tightened.
+        if let exceeded = attachmentTotalLimitExceeded(
+            chips.map { (kind: $0.kind, byteSize: $0.byteSize) }, limits: currentAttachmentLimits
+        ) {
+            transcript.failure = AttachmentPreparationFailure.tooLarge(limitBytes: exceeded).ownerText
             return
         }
         // Like slash, attachment sends need the journal store.

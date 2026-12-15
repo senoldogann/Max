@@ -15,7 +15,7 @@ extension ChatScreen {
             } else if SkillSlashDraft(session.draft).isSlashLeading {
                 SkillComposerLane(session: session)
             }
-            // The picker host owns the photo, camera and file
+            // The picker host owns the photo, video, camera and file
             // presentation (and the Mac's drop and paste on the
             // composer); picked files go to the session, which
             // prepares and uploads them as chips.

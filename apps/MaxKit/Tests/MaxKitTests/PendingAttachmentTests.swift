@@ -398,12 +398,6 @@ final class PendingAttachmentTests: XCTestCase {
         XCTAssertNotEqual(withPreview, without)
     }
 
-    func testAttachmentTotalLimit() {
-        let chips = [chip(.ready), chip(.ready)]
-        XCTAssertFalse(attachmentTotalExceeds(chips, limitBytes: 20))
-        XCTAssertTrue(attachmentTotalExceeds(chips, limitBytes: 19))
-    }
-
     /// A solid PNG of the given size, made with ImageIO like the
     /// preparation code reads it.
     private static func pngData(width: Int, height: Int) -> Data? {

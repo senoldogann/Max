@@ -242,9 +242,12 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   The card has no animated transitions, and VoiceOver reads its header as "Browser, \<step\>".
 - **Attachments:** the composer's `plus` opens the attach menu and picked files wait as chips above the field
   (`docs/composer-attachments.md`); a message's image shows in its bubble at the image-card radius (160 pt on
-  iOS, up to 240 pt wide on the Mac) and a file as a glyph, name and size row, and tapping the image opens the
-  full-screen viewer — black, pinch to zoom, `pictureControl` close circle, `pictureBarScrim` bar with Save
-  and Share.
+  iOS, up to 240 pt wide on the Mac), a video as a placeholder at the same size — its cached poster when
+  it has one, else glyph, name and size — with a play circle and a `pictureControl` expand circle, and
+  a file as a glyph, name and size row; appearing downloads nothing, the tap downloads the video and
+  plays it inline; tapping the image opens the full-screen viewer — black, pinch to zoom,
+  `pictureControl` close circle, `pictureBarScrim`
+  bar with Save and Share — and expanding the video opens the same black player with Share.
 - **Drawer (menu):** slides in from the left, with the chat at the right edge. Title = assistant name
   (22 semibold, `profileName`), 16 pt below the status bar; the five tabs as 40 pt rows in a 44 pt touch target
   under "TABS", the current one in a `surfaceMuted` capsule that overhangs the row content by 10 pt on both sides

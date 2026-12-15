@@ -94,6 +94,12 @@ public struct AttachmentLimitsOut: Codable, Equatable, Sendable {
     public var pdfMaxPages: Int
     public var textMaxBytes: Int
     public var textSuffixes: [String]
+    /// The video limits, absent from an engine that predates video
+    /// attachments (task 574 patch B): nil then, never a decode
+    /// failure, and that engine takes no video — the app's own video
+    /// table applies only before any limits arrive at all.
+    public var videoMaxBytes: Int?
+    public var videoMediaTypes: [String]?
 
     public init(
         maxPerMessage: Int,
@@ -106,7 +112,9 @@ public struct AttachmentLimitsOut: Codable, Equatable, Sendable {
         pdfMaxBytes: Int,
         pdfMaxPages: Int,
         textMaxBytes: Int,
-        textSuffixes: [String]
+        textSuffixes: [String],
+        videoMaxBytes: Int? = nil,
+        videoMediaTypes: [String]? = nil
     ) {
         self.maxPerMessage = maxPerMessage
         self.maxMessageBytes = maxMessageBytes
@@ -119,6 +127,8 @@ public struct AttachmentLimitsOut: Codable, Equatable, Sendable {
         self.pdfMaxPages = pdfMaxPages
         self.textMaxBytes = textMaxBytes
         self.textSuffixes = textSuffixes
+        self.videoMaxBytes = videoMaxBytes
+        self.videoMediaTypes = videoMediaTypes
     }
 
     enum CodingKeys: String, CodingKey {
@@ -133,5 +143,7 @@ public struct AttachmentLimitsOut: Codable, Equatable, Sendable {
         case pdfMaxPages = "pdf_max_pages"
         case textMaxBytes = "text_max_bytes"
         case textSuffixes = "text_suffixes"
+        case videoMaxBytes = "video_max_bytes"
+        case videoMediaTypes = "video_media_types"
     }
 }

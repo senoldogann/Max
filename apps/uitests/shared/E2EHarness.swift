@@ -46,6 +46,17 @@ enum E2EHarness {
         static let mediaSave = "chat-media-save"
         static let mediaShare = "chat-media-share"
         static let mediaClose = "chat-media-close"
+        /// A message's video placeholder in its bubble, the inline
+        /// player that replaces it only after a tap downloads the
+        /// clip, and its expand control (MaxKit
+        /// `MessageVideoAttachment`), and the full-screen player
+        /// with its share and close controls (MaxKit `VideoViewer`).
+        static let messageVideo = "chat-message-video"
+        static let messageVideoPlayer = "chat-message-video-player"
+        static let videoExpand = "chat-video-expand"
+        static let videoViewer = "chat-video-viewer"
+        static let videoShare = "chat-video-share"
+        static let videoClose = "chat-video-close"
         /// Approval card in the chat (MaxKit `ApprovalCard`).
         static let approvalCardTitle = "approval-card-title"
         static let approvalCardAllow = "approval-card-allow"

@@ -14,7 +14,7 @@ func attachmentGlyph(_ kind: AttachmentKind) -> MaxIcon {
     switch kind {
     case .image: return .image
     case .pdf, .text: return .fileText
-    case .video: return .circlePlay
+    case .video: return .video
     case .unknown: return .paperclip
     }
 }
@@ -88,8 +88,10 @@ private struct AttachmentChip: View {
         return false
     }
 
-    /// The picture slot: the picked image once decoded off the main
-    /// actor, the kind's glyph on `surface` until then and for files.
+    /// The picture slot: the picked image, or a video's poster,
+    /// once decoded off the main actor; the kind's glyph on
+    /// `surface` until then and for files. A video's poster keeps
+    /// a play badge, so it never reads as a still photo.
     private var tile: some View {
         RoundedRectangle(cornerRadius: 10, style: .continuous)
             .fill(MaxTheme.ColorToken.surface.color)
@@ -101,6 +103,18 @@ private struct AttachmentChip: View {
                 } else {
                     attachmentGlyph(attachment.kind).view(size: 20)
                         .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if attachment.kind == .video, thumbnail != nil {
+                    MaxIcon.play.view(size: 12)
+                        .foregroundStyle(MaxTheme.ColorToken.cardText.color)
+                        .frame(width: 18, height: 18)
+                        .background(
+                            Color.black.opacity(MaxTheme.Shadow.pictureControlOpacity),
+                            in: Circle()
+                        )
+                        .padding(3)
                 }
             }
             .frame(width: 40, height: 40)
@@ -170,6 +184,9 @@ private struct AttachmentChip: View {
 
     private var spokenLabel: String {
         var parts = [attachment.name, attachmentSizeText(attachment.byteSize)]
+        if attachment.kind == .video {
+            parts.insert(String(localized: "Video", bundle: .module), at: 1)
+        }
         switch attachment.state {
         case .preparing:
             parts.append(String(localized: "Attachment", bundle: .module))
@@ -232,7 +249,11 @@ private struct AttachmentChip: View {
     /// landing during preparation does not flicker through the
     /// glyph.
     private func loadThumbnail() async {
-        guard attachment.kind == .image, let data = attachment.previewData else {
+        // An image's preview, or a video's poster frame: preparation
+        // hands both over as small JPEG bytes in `previewData`.
+        guard attachment.kind == .image || attachment.kind == .video,
+            let data = attachment.previewData
+        else {
             thumbnail = nil
             return
         }

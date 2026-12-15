@@ -12,29 +12,51 @@ import Observation
 /// `attachments` nothing is requested and bubbles draw their
 /// placeholder. Raw bytes and thumbnails are each cached under a
 /// byte cap, oldest first out, and thumbnails decode from those
-/// bytes off the main actor. A failure is remembered briefly, so a
-/// missing file is not re-asked on every scroll, and never shows
-/// as an error in the bubble.
+/// bytes off the main actor. A video is never held in memory: it
+/// downloads once to a session file cache (see
+/// `AttachmentLoaderVideo.swift`) whose path callers play in
+/// place; its poster frame caches like a thumbnail and is only ever
+/// drawn from a clip already on disk. A failure is remembered
+/// briefly, so a missing file is not re-asked on every scroll, and
+/// never shows as an error in the bubble.
 @MainActor
 @Observable
 public final class AttachmentLoader {
-    private let client: MaxClient
+    let client: MaxClient
     /// The last version answer the session recorded; nil before the
     /// first one, when no file may be asked for yet.
     private(set) var engine: VersionOut?
-    private var thumbnails: [String: CGImage] = [:]
+    var thumbnails: [String: CGImage] = [:]
     /// Cached thumbnail keys oldest first, for eviction under the
     /// estimated-byte cap.
     private var thumbnailOrder: [String] = []
     private var cachedThumbnailByteCount = 0
     private var thumbnailTasks: [String: Task<CGImage?, Never>] = [:]
-    private var thumbnailFailedAt: [String: Date] = [:]
+    var thumbnailFailedAt: [String: Date] = [:]
     private var bytesCache: [String: Data] = [:]
     /// Cached ids oldest first, for eviction under the byte cap.
     private var bytesOrder: [String] = []
     private var cachedByteCount = 0
     private var bytesTasks: [String: Task<Data?, Never>] = [:]
     private var bytesFailedAt: [String: Date] = [:]
+    // The video session cache and its in-flight downloads, worked
+    // by the extension in `AttachmentLoaderVideo.swift`; internal
+    // only so that file can reach them.
+    var videoCache: [String: CachedVideoFile] = [:]
+    /// Cached video ids oldest first, for eviction.
+    var videoCacheOrder: [String] = []
+    var videoCacheByteCount = 0
+    /// Poster draws in flight per cached id, plus the hand-outs a
+    /// finished download's waiters are owed; eviction never takes
+    /// a file in use.
+    var videoCacheUses: [String: Int] = [:]
+    var videoDownloads: [String: VideoDownload] = [:]
+    var videoFailedAt: [String: Date] = [:]
+    var posterTasks: [String: Task<CGImage?, Never>] = [:]
+    /// This session's video cache directory, removed with the
+    /// loader; created on the first download, not before.
+    let videoCacheDirectory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("max-video-cache-\(UUID().uuidString)", isDirectory: true)
 
     /// How long a failed load stays failed before a view may ask
     /// again: the engine may store the file meanwhile.
@@ -46,9 +68,19 @@ public final class AttachmentLoader {
     /// estimated at four bytes a pixel. A thumbnail larger than
     /// the whole cap is served but never kept.
     static let maxCachedThumbnailBytes = 16 * 1024 * 1024
+    /// The video file cache's bounds: at most two clips and about
+    /// 500 MiB together, oldest not in use out first.
+    static let maxCachedVideoFiles = 2
+    static let maxCachedVideoBytes = 500 * 1024 * 1024
 
     init(client: MaxClient) {
         self.client = client
+    }
+
+    // Isolated, as in `SystemReplyAudioSession`: the directory is
+    // main-actor state a nonisolated deinit may not read.
+    isolated deinit {
+        try? FileManager.default.removeItem(at: videoCacheDirectory)
     }
 
     /// Records the engine's version answer, as the session's start
@@ -135,10 +167,11 @@ public final class AttachmentLoader {
 
     /// Drops failure entries past their memory, so the dictionaries
     /// hold only recent failures however many ids scroll by.
-    private func pruneExpiredFailures() {
+    func pruneExpiredFailures() {
         let cutoff = Date.now.addingTimeInterval(-Self.failureMemory)
         bytesFailedAt = bytesFailedAt.filter { $0.value > cutoff }
         thumbnailFailedAt = thumbnailFailedAt.filter { $0.value > cutoff }
+        videoFailedAt = videoFailedAt.filter { $0.value > cutoff }
     }
 
     /// A thumbnail's estimated decoded size, four bytes a pixel,
@@ -153,7 +186,7 @@ public final class AttachmentLoader {
     /// Keeps `thumbnail` under the estimated-byte cap, evicting
     /// oldest first, as `storeBytes` keeps raw bytes. Storing a
     /// key already kept only refreshes its place.
-    private func storeThumbnail(_ thumbnail: CGImage, key: String) {
+    func storeThumbnail(_ thumbnail: CGImage, key: String) {
         let byteCount = estimatedThumbnailBytes(thumbnail)
         guard byteCount <= Self.maxCachedThumbnailBytes else { return }
         if let kept = thumbnails[key] {
@@ -175,12 +208,12 @@ public final class AttachmentLoader {
 
     /// Moves a cached thumbnail key to newest, so eviction takes
     /// the picture nobody has looked at for longest.
-    private func touchThumbnail(_ key: String) {
+    func touchThumbnail(_ key: String) {
         thumbnailOrder.removeAll { $0 == key }
         thumbnailOrder.append(key)
     }
 
-    private func recentlyFailed(_ failedAt: Date?) -> Bool {
+    func recentlyFailed(_ failedAt: Date?) -> Bool {
         guard let failedAt else { return false }
         return Date.now.timeIntervalSince(failedAt) < Self.failureMemory
     }
@@ -211,5 +244,16 @@ public final class AttachmentLoader {
     private func touchBytes(_ id: String) {
         bytesOrder.removeAll { $0 == id }
         bytesOrder.append(id)
+    }
+}
+
+/// The temp-file extension a downloaded video carries: the
+/// container its name declares (`.m4v` kept), MP4 for anything
+/// else, so a name the engine stored loosely still opens.
+func videoFileExtension(name: String) -> String {
+    switch (name as NSString).pathExtension.lowercased() {
+    case "mov": "mov"
+    case "m4v": "m4v"
+    default: "mp4"
     }
 }

@@ -289,18 +289,18 @@
         }
       }
     },
-    "Choose a photo" : {
+    "Choose a photo or video" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose a photo"
+            "value" : "Choose a photo or video"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fotoğraf seç"
+            "value" : "Fotoğraf veya video seç"
           }
         }
       }
@@ -689,6 +689,38 @@
         }
       }
     },
+    "Pause video" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause video"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videoyu duraklat"
+          }
+        }
+      }
+    },
+    "Play video" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play video"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videoyu oynat"
+          }
+        }
+      }
+    },
     "Photo" : {
       "localizations" : {
         "en" : {
@@ -1051,6 +1083,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu dosya türü desteklenmiyor."
+          }
+        }
+      }
+    },
+    "This video could not be loaded. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This video could not be loaded. Try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu video yüklenemedi. Tekrar dene."
           }
         }
       }
@@ -4469,6 +4517,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tarayıcı kullanılıyor"
+          }
+        }
+      }
+    },
+    "Video" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video"
           }
         }
       }

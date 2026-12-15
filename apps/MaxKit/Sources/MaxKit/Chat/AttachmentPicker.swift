@@ -14,10 +14,13 @@ import UniformTypeIdentifiers
 /// whatever the owner picks comes back as `PickedAttachment` values
 /// for the session to prepare and upload.
 ///
-/// iPhone: the photo library out of process (no permission), the
-/// camera (permission asked, denial explained with a way to
-/// Settings), and the file importer. Mac: the file importer, a drop
-/// on the composer, and a pasted file or image.
+/// iPhone: the photo library out of process (no permission; photos
+/// and videos), the camera (photo only, permission asked, denial
+/// explained with a way to Settings), and the file importer. Mac:
+/// the file importer, a drop on the composer, and a pasted file or
+/// image. A picked video is never read into memory: it is copied to
+/// a temporary file this app owns and handed over by `sourceURL`,
+/// for the session to prepare and upload from disk.
 struct AttachmentPickerHost<Content: View>: View {
     /// Whether attaching is possible now; drops and pastes are
     /// refused while it is not, as the hidden plus menu is.
@@ -67,10 +70,10 @@ struct AttachmentPickerHost<Content: View>: View {
                     isPresented: $isShowingPhotos,
                     selection: $photoItems,
                     maxSelectionCount: max(1, remainingCount),
-                    matching: .images
+                    matching: .any(of: [.images, .videos])
                 )
                 .onChange(of: photoItems) { _, items in
-                    loadPhotos(items)
+                    loadLibraryItems(items)
                 }
                 .sheet(isPresented: $isShowingCamera) {
                     CameraPicker { data in
@@ -118,9 +121,13 @@ struct AttachmentPickerHost<Content: View>: View {
     }
 
     /// The types the file importer offers: the images preparation
-    /// converts, PDF, and the text suffixes the engine accepts.
+    /// converts, the videos it accepts (MP4 and MOV), PDF, and the
+    /// text suffixes the engine accepts.
     private static var fileTypes: [UTType] {
-        var types: [UTType] = [.jpeg, .png, .pdf, .plainText, .commaSeparatedText, .json]
+        var types: [UTType] = [
+            .jpeg, .png, .mpeg4Movie, .quickTimeMovie, .pdf, .plainText,
+            .commaSeparatedText, .json,
+        ]
         for pathExtension in ["heic", "heif", "md"] {
             if let type = UTType(filenameExtension: pathExtension) {
                 types.append(type)
@@ -134,7 +141,7 @@ struct AttachmentPickerHost<Content: View>: View {
         switch action {
         case .chooseFile:
             isShowingFiles = true
-        case .choosePhoto:
+        case .choosePhotoOrVideo:
             #if os(iOS)
                 isShowingPhotos = true
             #else
@@ -175,14 +182,17 @@ struct AttachmentPickerHost<Content: View>: View {
             }
         }
 
-        /// Loads the picked photos' bytes, at most the remaining
-        /// count. The name keeps the picture's own extension, so
-        /// preparation sees the format the library held (HEIC
-        /// included) and converts it. A photo that cannot be loaded,
-        /// or one past the read cap, is picked with the empty marker
-        /// preparation rejects, so its chip fails visibly instead of
-        /// vanishing or passing truncated.
-        private func loadPhotos(_ items: [PhotosPickerItem]) {
+        /// Loads the picked library items, at most the remaining
+        /// count. A photo's bytes load as before, its name keeping
+        /// the picture's own extension so preparation sees the
+        /// format the library held (HEIC included) and converts it.
+        /// A video loads as a file copy this app owns and is handed
+        /// over by `sourceURL` with empty data, so a large video
+        /// never sits in memory. An item that cannot be loaded, or
+        /// a photo past the read cap, is picked with the empty
+        /// marker preparation rejects, so its chip fails visibly
+        /// instead of vanishing or passing truncated.
+        private func loadLibraryItems(_ items: [PhotosPickerItem]) {
             let items = Array(items.prefix(max(0, remainingCount)))
             guard !items.isEmpty else {
                 photoItems = []
@@ -192,26 +202,50 @@ struct AttachmentPickerHost<Content: View>: View {
             Task { @MainActor in
                 var picked: [PickedAttachment] = []
                 for item in items {
-                    let pathExtension =
-                        item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
-                    let loaded = try? await item.loadTransferable(type: Data.self)
-                    picked.append(
-                        PickedAttachment(
-                            name: "Photo.\(pathExtension)",
-                            data: Self.capped(loaded ?? Data())
-                        )
-                    )
+                    picked.append(await Self.loadLibraryItem(item))
                 }
                 if !picked.isEmpty {
                     onPicked(picked)
                 }
             }
         }
+
+        private nonisolated static func loadLibraryItem(
+            _ item: PhotosPickerItem
+        ) async -> PickedAttachment {
+            // A live photo lists a movie beside its still; the still
+            // is what the owner picked, so only an item with no
+            // image type at all is a video.
+            let types = item.supportedContentTypes
+            // The most specific movie type names the container;
+            // `public.movie` alone would call every clip MOV, and
+            // preparation reads the name's extension for its first
+            // export attempt.
+            let movieType =
+                types.first { $0 == .mpeg4Movie || $0 == .quickTimeMovie }
+                ?? types.first { $0.conforms(to: .movie) }
+            if !types.contains(where: { $0.conforms(to: .image) }), let movieType {
+                let pathExtension = movieType.preferredFilenameExtension ?? "mov"
+                let name = "Video.\(pathExtension)"
+                let movie = try? await item.loadTransferable(type: PickedMovieFile.self)
+                guard let movie else {
+                    return PickedAttachment(name: name, data: Data())
+                }
+                return PickedAttachment(name: name, data: Data(), sourceURL: movie.url)
+            }
+            let pathExtension =
+                item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+            let loaded = try? await item.loadTransferable(type: Data.self)
+            return PickedAttachment(
+                name: "Photo.\(pathExtension)", data: capped(loaded ?? Data())
+            )
+        }
     #endif
 
     /// Reads picked, dropped or pasted files off the main actor, at
     /// most the remaining count and only files on disk, each capped
-    /// just past the size limit (see `readCap`).
+    /// just past the size limit (see `readCap`); a video is copied
+    /// to an owned temporary file instead of being read.
     private func pickFiles(_ urls: [URL]) {
         let urls = Array(urls.filter(\.isFileURL).prefix(max(0, remainingCount)))
         guard !urls.isEmpty else { return }
@@ -223,18 +257,30 @@ struct AttachmentPickerHost<Content: View>: View {
         }
     }
 
-    /// One file's bytes under the security scope the importer or the
-    /// drop granted. A file that cannot be read, or one past the
-    /// read cap, comes back with empty data — the marker
-    /// preparation rejects — so its chip fails visibly instead of
-    /// vanishing, and truncated bytes never pass as a smaller valid
-    /// file. A genuinely empty file takes the same path and is
-    /// rejected the same way.
+    /// One file under the security scope the importer or the drop
+    /// granted. A video is copied to a temporary file this app owns
+    /// and handed over by `sourceURL` with empty data: the scope
+    /// ends when the picker dismisses, the original may move, and
+    /// the bytes are far too large to hold in memory; preparation
+    /// checks the copy's size against the video limit. Any other
+    /// file's bytes come back capped (see `readCap`). A file that
+    /// cannot be read or copied, or one past the read cap, comes
+    /// back with empty data and no source — the marker preparation
+    /// rejects — so its chip fails visibly instead of vanishing,
+    /// and truncated bytes never pass as a smaller valid file. A
+    /// genuinely empty file takes the same path and is rejected
+    /// the same way.
     private nonisolated static func readFile(_ url: URL) -> PickedAttachment {
         let name = url.lastPathComponent
         let scoped = url.startAccessingSecurityScopedResource()
         defer {
             if scoped { url.stopAccessingSecurityScopedResource() }
+        }
+        if isVideoFile(url) {
+            guard let copy = copyPickedVideoToOwnedTempFile(url, name: name) else {
+                return PickedAttachment(name: name, data: Data())
+            }
+            return PickedAttachment(name: name, data: Data(), sourceURL: copy)
         }
         // A known size past the cap needs no read at all.
         if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
@@ -265,6 +311,16 @@ struct AttachmentPickerHost<Content: View>: View {
         return PickedAttachment(name: name, data: capped(data))
     }
 
+    /// Whether a file on disk is a video preparation accepts, by
+    /// the type its extension names. Preparation sniffs the bytes
+    /// again, so a renamed file is rejected there, not trusted here.
+    private nonisolated static func isVideoFile(_ url: URL) -> Bool {
+        guard let type = UTType(filenameExtension: url.pathExtension) else {
+            return false
+        }
+        return type == .mpeg4Movie || type == .quickTimeMovie
+    }
+
     #if os(macOS)
         /// A pasted file takes the file path; a pasted picture (a
         /// screenshot, a copied image) becomes a picked image. The
@@ -290,48 +346,47 @@ struct AttachmentPickerHost<Content: View>: View {
 }
 
 #if os(iOS)
-    /// The system camera, reporting the taken photo's JPEG bytes, or
-    /// nil on cancel. Preparation downscales and strips metadata, so
-    /// the bytes keep their quality here.
-    private struct CameraPicker: UIViewControllerRepresentable {
-        let onFinish: (Data?) -> Void
+    /// A video picked from the library, as a file copy this app
+    /// owns: the transferable's received file lives only for the
+    /// import, so it is copied out before the picker is gone, and
+    /// the bytes never pass through memory.
+    private struct PickedMovieFile: Transferable {
+        let url: URL
 
-        func makeCoordinator() -> Coordinator {
-            Coordinator(onFinish: onFinish)
-        }
-
-        func makeUIViewController(context: Context) -> UIImagePickerController {
-            let picker = UIImagePickerController()
-            picker.sourceType =
-                UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photoLibrary
-            picker.delegate = context.coordinator
-            return picker
-        }
-
-        func updateUIViewController(_ picker: UIImagePickerController, context: Context) {
-            context.coordinator.onFinish = onFinish
-        }
-
-        final class Coordinator: NSObject, UIImagePickerControllerDelegate,
-            UINavigationControllerDelegate
-        {
-            var onFinish: (Data?) -> Void
-
-            init(onFinish: @escaping (Data?) -> Void) {
-                self.onFinish = onFinish
-            }
-
-            func imagePickerController(
-                _ picker: UIImagePickerController,
-                didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
-            ) {
-                let image = info[.originalImage] as? UIImage
-                onFinish(image?.jpegData(compressionQuality: 0.95))
-            }
-
-            func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-                onFinish(nil)
+        static var transferRepresentation: some TransferRepresentation {
+            FileRepresentation(contentType: .movie) { movie in
+                SentTransferredFile(movie.url)
+            } importing: { received in
+                let name = received.file.lastPathComponent
+                guard
+                    let copy = copyPickedVideoToOwnedTempFile(
+                        received.file, name: name
+                    )
+                else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                return PickedMovieFile(url: copy)
             }
         }
     }
 #endif
+
+/// Copies `url` into the temporary directory under a unique
+/// name keeping its own, and returns the copy, or nil when the
+/// copy fails (a partial copy is removed). The copy must outlive
+/// preparation's retries, so the session deletes it only when
+/// the chip's work is dropped; it sits flat in the temporary
+/// directory, not in a directory of its own, so that deletion
+/// leaves no empty directory behind.
+func copyPickedVideoToOwnedTempFile(_ url: URL, name: String) -> URL? {
+    let base = (name as NSString).lastPathComponent
+    let copy = FileManager.default.temporaryDirectory
+        .appendingPathComponent("max-picked-video-\(UUID().uuidString)-\(base)")
+    do {
+        try FileManager.default.copyItem(at: url, to: copy)
+    } catch {
+        try? FileManager.default.removeItem(at: copy)
+        return nil
+    }
+    return copy
+}

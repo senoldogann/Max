@@ -1,4 +1,4 @@
--- user_version 35
+-- user_version 36
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -207,19 +207,20 @@ CREATE TABLE attachment_admissions (
     );
 
 -- table attachments on attachments
-CREATE TABLE attachments (
+CREATE TABLE "attachments" (
         id TEXT PRIMARY KEY NOT NULL,
         conversation_id TEXT NOT NULL REFERENCES conversations(id),
         message_id TEXT REFERENCES messages(id),
-        kind TEXT NOT NULL CHECK (kind IN ('image', 'pdf', 'text')),
+        kind TEXT NOT NULL CHECK (kind IN ('image', 'pdf', 'text', 'video')),
         name TEXT NOT NULL,
         media_type TEXT NOT NULL,
-        byte_size INTEGER NOT NULL CHECK (byte_size BETWEEN 1 AND 20971520),
+        byte_size INTEGER NOT NULL CHECK (byte_size BETWEEN 1 AND 209715200),
         sha256 TEXT NOT NULL,
         width INTEGER CHECK (width IS NULL OR width > 0),
         height INTEGER CHECK (height IS NULL OR height > 0),
         page_count INTEGER CHECK (page_count IS NULL OR page_count > 0),
-        created_at TEXT NOT NULL, run_id TEXT,
+        created_at TEXT NOT NULL,
+        run_id TEXT,
         CHECK ((kind = 'image') = (width IS NOT NULL)),
         CHECK ((kind = 'image') = (height IS NOT NULL)),
         CHECK ((kind = 'pdf') = (page_count IS NOT NULL))

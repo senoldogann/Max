@@ -50,3 +50,32 @@ def test_skills_upgrade_keeps_the_existing_scheduler_hold(
         ).fetchone() == (1, "fixture")
         assert connection.execute("SELECT COUNT(*) FROM saved_skills").fetchone() == (0,)
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_the_video_migration_keeps_existing_attachment_rows() -> None:
+    """Task 574: rebuilding attachments for the video kind loses no row."""
+    shipped = migrations.MIGRATIONS
+    with sqlite3.connect(":memory:") as connection:
+        with pytest.MonkeyPatch.context() as earlier:
+            earlier.setattr(migrations, "MIGRATIONS", shipped[:-1])
+            db.migrate(connection)
+        connection.execute("INSERT INTO conversations (id, created_at) VALUES ('chat', 'fixture')")
+        connection.execute(
+            "INSERT INTO attachments (id, conversation_id, message_id, kind, name,"
+            " media_type, byte_size, sha256, width, height, page_count, created_at, run_id)"
+            " VALUES ('photo', 'chat', NULL, 'image', 'photo.jpg', 'image/jpeg', 10,"
+            " 'digest', 4, 4, NULL, 'fixture', 'run-1')"
+        )
+        connection.commit()
+        db.migrate(connection)
+        assert connection.execute("PRAGMA user_version").fetchone() == (len(shipped),)
+        assert connection.execute(
+            "SELECT kind, byte_size, width, run_id FROM attachments WHERE id = 'photo'"
+        ).fetchone() == ("image", 10, 4, "run-1")
+        connection.execute(
+            "INSERT INTO attachments (id, conversation_id, message_id, kind, name,"
+            " media_type, byte_size, sha256, width, height, page_count, created_at, run_id)"
+            " VALUES ('clip', 'chat', NULL, 'video', 'clip.mp4', 'video/mp4', 209715200,"
+            " 'digest', NULL, NULL, NULL, 'fixture', NULL)"
+        )
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []

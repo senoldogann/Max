@@ -2,9 +2,11 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// One picked file after preparation: the bytes that are uploaded,
-/// under the name and type they are uploaded as. An image is always
-/// a JPEG here, whatever was picked.
+/// One picked file after preparation: what is uploaded, under the
+/// name and type it is uploaded as. An image is always a JPEG here,
+/// whatever was picked. A video is a temp file (`fileURL`, with
+/// `data` empty) so a 200 MiB clip never sits in memory; the session
+/// owns that file and deletes it (see `AttachmentWork`).
 struct PreparedAttachment: Equatable, Sendable {
     var name: String
     var kind: AttachmentKind
@@ -12,8 +14,18 @@ struct PreparedAttachment: Equatable, Sendable {
     var contentType: String
     var width: Int? = nil
     var height: Int? = nil
-    /// A small JPEG for an image chip's thumbnail; nil for a file.
+    /// A small JPEG for the chip's thumbnail: an image's, or a
+    /// video's poster frame. Nil for a file, or when no poster
+    /// could be drawn.
     var previewData: Data? = nil
+    /// The prepared video on disk; nil for every in-memory kind.
+    var fileURL: URL? = nil
+    /// The prepared video's size, recorded at export so the chip
+    /// and the total never stat the file again.
+    var fileByteSize: Int = 0
+
+    /// The prepared size, whichever form it takes.
+    var byteSize: Int { fileURL == nil ? data.count : fileByteSize }
 }
 
 /// Why preparation refused a picked file, in the words the chip
@@ -45,14 +57,99 @@ func byteSizeText(_ bytes: Int) -> String {
     Int64(bytes).formatted(.byteCount(style: .file))
 }
 
-/// Prepares one picked file for upload, off the main actor: an
-/// image in any format ImageIO reads (HEIC included) is decoded,
-/// its orientation baked into the pixels, downscaled to the limit's
-/// longest edge and re-encoded as JPEG, which strips EXIF and GPS
-/// with everything else that is not pixels; a PDF and a text file
-/// are validated as they are. The kind is decided from the bytes,
-/// never the name, as the engine's sniffing decides it: a renamed
-/// executable is unsupported whatever it is called.
+/// Prepares one picked file for upload, off the main actor. The
+/// session calls this one: a video (by name, from a URL or from
+/// bytes a picker already read) exports asynchronously, and a
+/// non-video picked by URL is read under a cap first. Everything
+/// else is the synchronous preparation below.
+func preparePickedAttachment(
+    _ picked: PickedAttachment, limits: AttachmentPreparationLimits
+) async -> Result<PreparedAttachment, AttachmentPreparationFailure> {
+    guard !Task.isCancelled else { return .failure(.unreadable) }
+    let name = videoName(of: picked)
+    if videoContentType(name: name) != nil {
+        return await prepareVideo(picked, name: name, limits: limits)
+    }
+    guard let sourceURL = picked.sourceURL else {
+        return prepareAttachment(picked, limits: limits)
+    }
+    // A non-video by URL: read it, capped just past the largest
+    // in-memory kind's limit (the upload ceiling is the video one
+    // now), so a huge file is refused, never truncated into a
+    // smaller valid one.
+    let cap = max(limits.pdfMaxBytes, limits.textMaxBytes)
+    switch readPickedFile(sourceURL, cap: cap) {
+    case .success(let data):
+        return prepareAttachment(
+            PickedAttachment(name: picked.name, data: data), limits: limits
+        )
+    case .failure(let failure):
+        return .failure(failure)
+    }
+}
+
+/// The name a video is judged by: the picked name when it carries a
+/// video extension, else the source file's own name, so a picker
+/// that names a clip loosely still prepares the file it picked.
+private func videoName(of picked: PickedAttachment) -> String {
+    if videoContentType(name: picked.name) != nil { return picked.name }
+    return picked.sourceURL?.lastPathComponent ?? picked.name
+}
+
+/// The stored type of a video name, or nil for any other name.
+/// MP4 (`.m4v` included: the engine accepts the M4V `ftyp` brands
+/// as MP4) and QuickTime are the video kinds; the extension is only
+/// a hint — the export below and the engine's sniffing decide
+/// whether the bytes really are that video, and the container the
+/// export keeps is chosen from the `ftyp` brand, not this name.
+func videoContentType(name: String) -> String? {
+    switch (name as NSString).pathExtension.lowercased() {
+    case "mp4", "m4v": "video/mp4"
+    case "mov": "video/quicktime"
+    default: nil
+    }
+}
+
+/// One picked file's bytes under its security scope, at most
+/// `cap + 1` of them: past the cap is too large, unreadable is
+/// unreadable, and neither is ever a truncated upload.
+private func readPickedFile(
+    _ url: URL, cap: Int
+) -> Result<Data, AttachmentPreparationFailure> {
+    let scoped = url.startAccessingSecurityScopedResource()
+    defer {
+        if scoped { url.stopAccessingSecurityScopedResource() }
+    }
+    guard let handle = try? FileHandle(forReadingFrom: url) else {
+        return .failure(.unreadable)
+    }
+    defer { try? handle.close() }
+    var data = Data()
+    while data.count <= cap, !Task.isCancelled {
+        let chunk: Data?
+        do {
+            chunk = try handle.read(upToCount: min(1024 * 1024, cap + 1 - data.count))
+        } catch {
+            return .failure(.unreadable)
+        }
+        guard let chunk, !chunk.isEmpty else { break }
+        data.append(chunk)
+    }
+    guard !Task.isCancelled else { return .failure(.unreadable) }
+    guard data.count <= cap else { return .failure(.tooLarge(limitBytes: cap)) }
+    guard !data.isEmpty else { return .failure(.unreadable) }
+    return .success(data)
+}
+
+/// Prepares one in-memory picked file: an image in any format
+/// ImageIO reads (HEIC included) is decoded, its orientation baked
+/// into the pixels, downscaled to the limit's longest edge and
+/// re-encoded as JPEG, which strips EXIF and GPS with everything
+/// else that is not pixels; a PDF and a text file are validated as
+/// they are. The kind is decided from the bytes, never the name, as
+/// the engine's sniffing decides it: a renamed executable is
+/// unsupported whatever it is called. A video never reaches here;
+/// `preparePickedAttachment` routes it to the export.
 func prepareAttachment(
     _ picked: PickedAttachment, limits: AttachmentPreparationLimits
 ) -> Result<PreparedAttachment, AttachmentPreparationFailure> {
@@ -234,7 +331,7 @@ private func flattenedOnWhite(_ image: CGImage) -> CGImage {
 
 /// The image encoded as JPEG at one quality, with no metadata:
 /// ImageIO writes only the pixels it is given.
-private func jpegData(_ image: CGImage, quality: Double) -> Data? {
+func jpegData(_ image: CGImage, quality: Double) -> Data? {
     let data = NSMutableData()
     guard let destination = CGImageDestinationCreateWithData(
         data as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil
