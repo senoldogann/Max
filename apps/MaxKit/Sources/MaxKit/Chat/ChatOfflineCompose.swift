@@ -8,7 +8,7 @@ import Foundation
 /// id once the connection watch sees maxd again; the engine's PUT is
 /// idempotent on that id, so a drop during the post replays the same entry
 /// and never makes a second message. The design note is
-/// `docs/architecture/apps.md`, "Writing while Max is unreachable".
+/// `docs/architecture/apps/offline-composer.md`, "Writing while Max is unreachable".
 
 /// Whether the composer takes text while maxd cannot be reached.
 ///
