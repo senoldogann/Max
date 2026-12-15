@@ -340,12 +340,13 @@ struct IOSRootView: View {
     /// profile sheet on Schedules, and a SOUL change the profile sheet
     /// on Soul and Memory, which reloads SOUL.md and opens it in the shared
     /// viewer. A notice that a 426 refused the owner's answer opens Approvals
-    /// through the version gate, as `handleUpdateNoticeTap()` carries out.
+    /// through the version gate, as `handleUpdateNoticeTap()` carries out,
+    /// and so does any Approvals tap while the update screen is up (task 532).
     private func openPushedDestination(_ destination: PushDestination) {
         closeDrawer()
         // A SOUL change is one tap's request: another destination drops it.
         profileSoulFile = nil
-        switch destination {
+        switch pushDestinationOnScreen(destination, isUpdateScreenShowing: isUpdateScreenShowing) {
         case .approvals:
             isSettingsPresented = false
             profileSheetSegment = .approvals

@@ -123,7 +123,8 @@ public final class LiveViewModel: Identifiable {
         errorMessage = nil
         // A fresh stream starts from no frame: a retry never shows the
         // frozen frame of the stream that just ended, and never waits on
-        // a decode of the old stream's frame.
+        // a decode of the old stream's frame. The previous stream's
+        // ended or reconnecting state must not carry over either.
         browserState = LiveBrowserStreamState()
         controlErrorMessage = nil
         inputBatcher = LiveInputBatcher()
@@ -135,7 +136,8 @@ public final class LiveViewModel: Identifiable {
         // One generation per stream: a stop cancels the task but does not
         // wait for it, so the old task can still be winding down when the
         // next stream starts. Its exit must not clear the new stream's
-        // task, and its error must not show over the new stream's picture.
+        // task, and its error or ended state must not show over the new
+        // stream's picture.
         streamGeneration += 1
         let generation = streamGeneration
         streamTask = Task {
@@ -250,7 +252,21 @@ public struct LiveBrowserView: View {
 
     public var body: some View {
         Group {
-            if let error = model.errorMessage {
+            if case .ended(let error) = model.browserState.display {
+                // The stream finished: the error (or the end) is what the
+                // owner reads, never a stale "Reconnecting…". maxd closes
+                // the stream cleanly only when it shuts down, so a clean
+                // end is said with a way back once it is up again.
+                LiveStreamNotice(
+                    kind: .failed(error ?? String(localized: "The live view ended.", bundle: .module)),
+                    retry: retry
+                )
+            } else if model.browserState.display == .reconnecting {
+                // The socket dropped and the client is retrying: the
+                // stale frame stays hidden, so a frozen picture never
+                // reads as live while the reconnect runs.
+                LiveStreamNotice(kind: .waiting(localized("Reconnecting…")), retry: retry)
+            } else if let error = model.errorMessage {
                 LiveStreamNotice(kind: .failed(error), retry: retry)
             } else if let image = model.latestFrameImage, let frame = model.latestFrame,
                 model.browserState.display == .live
@@ -282,13 +298,6 @@ public struct LiveBrowserView: View {
                         LiveControlControls(model: model)
                     }
                 }
-            } else if model.browserState.display == .ended {
-                // maxd closes the stream cleanly only when it shuts down, so
-                // the end is said with a way back once it is up again.
-                LiveStreamNotice(
-                    kind: .failed(String(localized: "The live view ended.", bundle: .module)),
-                    retry: retry
-                )
             } else if model.browserState.display == .idle {
                 idleState
             } else {
