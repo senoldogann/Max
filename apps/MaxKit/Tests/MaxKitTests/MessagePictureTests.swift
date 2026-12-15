@@ -21,7 +21,7 @@ final class MessagePictureTests: XCTestCase {
         let messages = try fixtureMessages()
         XCTAssertEqual(messages.count, 3)
 
-        let drawn = try XCTUnwrap(messages[0].attachments?.first)
+        let drawn = try XCTUnwrap(messages[0].attachments.first)
         XCTAssertEqual(drawn.id, "123e4567-e89b-42d3-a456-426614174000")
         XCTAssertEqual(drawn.kind, .image)
         XCTAssertEqual(drawn.name, "drawing.png")
@@ -31,7 +31,7 @@ final class MessagePictureTests: XCTestCase {
 
         // A message from an engine before attachments omits the
         // field; it decodes with none, as its text alone.
-        XCTAssertNil(messages[2].attachments)
+        XCTAssertEqual(messages[2].attachments, [])
     }
 
     func testOnlyImagesBecomePictures() throws {
@@ -61,8 +61,8 @@ final class MessagePictureTests: XCTestCase {
                     "byte_size":10,"width":null,"height":null}]}]
                 """.utf8)
         )
-        XCTAssertEqual(stored[0].attachments?.first?.kind, .unknown("hologram"))
-        XCTAssertTrue(stored[0].attachments?.first?.kind.isUnknown == true)
+        XCTAssertEqual(stored[0].attachments.first?.kind, .unknown("hologram"))
+        XCTAssertTrue(stored[0].attachments.first?.kind.isUnknown == true)
 
         let message = try chatMessage(from: stored[0])
         XCTAssertEqual(message.text, "Look.")
@@ -72,7 +72,7 @@ final class MessagePictureTests: XCTestCase {
         // round trip keeps it for a newer build.
         let encoded = try JSONEncoder().encode(stored[0])
         let again = try JSONDecoder().decode(MessageOut.self, from: encoded)
-        XCTAssertEqual(again.attachments?.first?.kind, .unknown("hologram"))
+        XCTAssertEqual(again.attachments.first?.kind, .unknown("hologram"))
     }
 
     func testTheAttachmentsFeatureIsReadFromTheVersionAnswer() throws {

@@ -107,6 +107,7 @@ struct ScheduleEditorSheet: View {
                         .fontWeight(.semibold)
                 }
                 .disabled(!canSave)
+                .accessibilityIdentifier("schedule-editor-save")
             }
         }
     }
@@ -147,6 +148,7 @@ struct ScheduleEditorSheet: View {
         .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
         .lineLimit(3...8)
         .textFieldStyle(.plain)
+        .accessibilityIdentifier("schedule-editor-prompt")
         .focused($promptFocused)
         .padding(MaxTheme.Spacing.screenMargin)
         .background(
@@ -166,6 +168,17 @@ struct ScheduleEditorSheet: View {
                 MaxTheme.text(localized("Pick at least one day.", table: "Schedules"), style: .caption)
             case .noPrompt?, nil:
                 EmptyView()
+            }
+            if draft.isHighToken {
+                ScheduleHighTokenLabel(accessibilityIdentifier: "schedule.editor.highToken")
+                MaxTheme.text(
+                    localized(
+                        "It runs more often than once an hour, so it can use a lot of tokens.",
+                        table: "Schedules"
+                    ),
+                    style: .caption
+                )
+                .fixedSize(horizontal: false, vertical: true)
             }
             if schedule == nil {
                 MaxTheme.text(localized("Scheduled work asks before risky actions.", table: "Schedules"), style: .caption)

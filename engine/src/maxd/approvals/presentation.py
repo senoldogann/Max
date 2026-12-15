@@ -8,12 +8,16 @@ element names and field names arrive already resolved by the browser or
 desktop layer and are cleaned and bounded here, typed text is masked to
 its length, and form fields contribute their names only, never their values.
 A memory write is the exception: the owner approves the text itself, so its
-card shows that text, or a short diff for a rewrite, bounded. The stored
+card shows that text, or a short diff for a rewrite, bounded. A goal or
+schedule write is the other: its card shows the text that will be stored,
+and a tainted write whose text does not fit the card whole is refused
+before the gate (``maxd.approvals.card_fit``, task 319). The stored
 form (JSON out and back) lives in :mod:`maxd.approvals.presentation_wire`
 (review-424-r2, the 400-line limit); its two entry points re-export here.
 """
 
 from maxd.agent.tools.gate import ToolTarget
+from maxd.approvals.card_fit import EXCERPT_LIMIT, joined_lines
 from maxd.approvals.card_rows import category_row as _category
 from maxd.approvals.card_rows import row as _row
 from maxd.approvals.card_rows import rows as _rows
@@ -34,12 +38,10 @@ from maxd.approvals.types import (
     ApprovalTitleKey,
 )
 from maxd.json_types import JsonObject
-from maxd.memory.diff import LineChange, LineCounts, change_counts
+from maxd.memory.diff import LineCounts, change_counts
 
 _MAIL_BUNDLES = frozenset({"com.apple.mail", "com.apple.mobilesms"})
 _SETTINGS_BUNDLES = frozenset({"com.apple.systempreferences", "com.apple.settings"})
-#: Stored rows are read back cut to 300 characters, so a card row stays under it.
-_EXCERPT_LIMIT = 280
 
 
 def _typed_text(target: ToolTarget) -> ApprovalDetail | None:
@@ -147,23 +149,9 @@ def _desktop(category: ApprovalCategory, target: ToolTarget, look: bool) -> Appr
 
 
 def _excerpt(text: str) -> str:
-    """Text for a card row, cleaned and cut to ``_EXCERPT_LIMIT`` with an ellipsis."""
-    flat = clean_label(text, _EXCERPT_LIMIT + 1)
-    return flat if len(flat) <= _EXCERPT_LIMIT else flat[: _EXCERPT_LIMIT - 1] + "…"
-
-
-def _joined(lines: tuple[str, ...]) -> str:
-    return " / ".join(lines)
-
-
-def change_fits_card(change: LineChange | LineCounts) -> bool:
-    """True when the card shows every added and removed line in full, uncut."""
-    if isinstance(change, LineCounts):
-        return False
-    return all(
-        len(clean_label(_joined(lines), _EXCERPT_LIMIT + 1)) <= _EXCERPT_LIMIT
-        for lines in (change.added, change.removed)
-    )
+    """Text for a card row, cleaned and cut to ``EXCERPT_LIMIT`` with an ellipsis."""
+    flat = clean_label(text, EXCERPT_LIMIT + 1)
+    return flat if len(flat) <= EXCERPT_LIMIT else flat[: EXCERPT_LIMIT - 1] + "…"
 
 
 def _memory_text(target: ToolTarget) -> tuple[ApprovalDetail | None, ...]:
@@ -175,8 +163,8 @@ def _memory_text(target: ToolTarget) -> tuple[ApprovalDetail | None, ...]:
         return (_row("Change", change_counts(change)),)
     return (
         _row("Change", change_counts(change)),
-        _row("Adds", _excerpt(_joined(change.added))),
-        _row("Removes", _excerpt(_joined(change.removed))),
+        _row("Adds", _excerpt(joined_lines(change.added))),
+        _row("Removes", _excerpt(joined_lines(change.removed))),
     )
 
 
@@ -220,7 +208,7 @@ def _shell(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentati
     # stay, and nothing is cut; the card scrolls (review-424).
     command = visible_command(target.command)
     chunks = [
-        command[index : index + _EXCERPT_LIMIT] for index in range(0, len(command), _EXCERPT_LIMIT)
+        command[index : index + EXCERPT_LIMIT] for index in range(0, len(command), EXCERPT_LIMIT)
     ]
     rows = [
         _row(
@@ -234,18 +222,24 @@ def _shell(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentati
         "generic",
         ApprovalTitleArgs(),
         "generic",
-        _rows(*rows, _row("Folder", clean_label(target.cwd, _EXCERPT_LIMIT)), _category(category)),
+        _rows(*rows, _row("Folder", clean_label(target.cwd, EXCERPT_LIMIT)), _category(category)),
     )
 
 
-def _goal(category: ApprovalCategory, target: ToolTarget, update: bool) -> ApprovalPresentation:
+def _goal(
+    category: ApprovalCategory, target: ToolTarget, key: ApprovalTitleKey
+) -> ApprovalPresentation:
     return ApprovalPresentation(
-        "goal_update" if update else "goal_read",
+        key,
         ApprovalTitleArgs(goal=clean_label(target.name, 100)),
         "goal",
         _rows(
             _row("Goal", clean_label(target.name, 100)),
             _row("Action", clean_label(target.action, 32)),
+            # Each stored field its own row. A tainted write reaches the
+            # card only when every field fits whole, so no ellipsis can
+            # appear on a tainted card (task 319).
+            *(_row(label, _excerpt(value)) for label, value in target.stored),
             _category(category),
         ),
     )
@@ -315,9 +309,9 @@ def approval_presentation(
         case "memory_recall" | "memory_write" | "memory_append" | "memory_edit":
             return _memory(category, target)
         case "goal_list" | "schedule_list":
-            return _goal(category, target, update=False)
+            return _goal(category, target, "goal_read")
         case "goal_create" | "goal_update_progress":
-            return _goal(category, target, update=True)
+            return _goal(category, target, "goal_update")
         case "shell_run":
             return _shell(category, target)
         case "schedule_create" | "schedule_delete":

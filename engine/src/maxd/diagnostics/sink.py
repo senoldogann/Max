@@ -10,17 +10,24 @@ state change as ``diagnostics_sink_failed`` with its ``errno``; the manifest of
 a later change reports the count.
 """
 
+from __future__ import annotations
+
 import errno
 import json
 import logging
 import os
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from maxd.diagnostics.lines import LINES, DiagnosticsLine
+
+if TYPE_CHECKING:
+    from maxd.diagnostics.sources import SourceFile
 
 SINK_FILE_NAME = "diagnostics.jsonl"
 """The sink's file, inside the engine's log folder."""
@@ -83,6 +90,16 @@ class DiagnosticsSink:
         :attr:`failures` stays the sum both readers already use.
         """
         return self._unbuilt_lines
+
+    @contextmanager
+    def open_snapshot(self) -> Generator[tuple[SourceFile, ...]]:
+        """Pin the source prefix under the write lock; never hold it while reading."""
+        from maxd.diagnostics.sources import open_sources
+
+        with ExitStack() as stack:
+            with self._lock:
+                sources = stack.enter_context(open_sources(self._directory))
+            yield sources
 
     def write(self, line: DiagnosticsLine) -> None:
         """Append ``line`` with its ``at`` and ``kind``; a failure is counted, never raised."""
