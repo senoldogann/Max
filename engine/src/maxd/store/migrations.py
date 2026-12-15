@@ -575,11 +575,11 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE attachments ADD COLUMN run_id TEXT;
     CREATE INDEX attachments_drawn ON attachments(run_id) WHERE run_id IS NOT NULL;
     """,
-    # A picture the engine fetched for a card. The id is random and
-    # the address is kept only as its hash, so the app never sees the
-    # third-party address; the file
-    # name is random and the row names it. Only successes are stored, so no
-    # status column: a failed fetch leaves no row to remember. Additive only.
+    # Task 626: a picture the engine fetched for a card. The id is
+    # random and the address is kept only as its hash, so the app
+    # never sees the third-party address; the file name is random and
+    # the row names it. Only successes are stored, so no status
+    # column: a failed fetch leaves no row to remember. Additive only.
     """
     CREATE TABLE media (
         id TEXT PRIMARY KEY,

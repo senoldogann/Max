@@ -97,11 +97,11 @@ func textWithoutItemFallback(_ text: String, fallbacks: [String]) -> String {
 }
 
 /// The media id a card's image names, or nil when it names none this
-/// build can load: only the `media` kind, and an id with no path,
-/// query or whitespace in it, since the id goes into a request path.
+/// build can load: only the `media` kind, and an id that is a UUID,
+/// the shape the engine mints, since the id goes into a request
+/// path. The canonical lowercase form is what the engine stored.
 func cardImageID(_ image: CardImageOut?) -> String? {
-    guard let image, image.kind == "media", !image.id.isEmpty,
-        image.id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" })
+    guard let image, image.kind == "media", let uuid = UUID(uuidString: image.id)
     else { return nil }
-    return image.id
+    return uuid.uuidString.lowercased()
 }

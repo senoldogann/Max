@@ -37,6 +37,7 @@ so a nested or single-layer bomb is refused or cut rather than expanded.
 import asyncio
 import logging
 import socket
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from urllib.parse import urljoin, urlsplit
 
@@ -213,6 +214,14 @@ def _next_url(current: str, location: str) -> str:
     return following
 
 
+#: Asked before every hop, the first address and each redirect alike:
+#: whether this address may be fetched at all (task 626 review, the
+#: permission gate behind a card picture). ``False`` refuses the hop
+#: before any byte is sent, so a redirect cannot reach a host the
+#: caller never approved.
+type FetchAuthorizer = Callable[[str], Awaitable[bool]]
+
+
 class WebFetcher:
     """GETs one address and follows its redirects, each hop checked first."""
 
@@ -220,22 +229,24 @@ class WebFetcher:
         self._allow_hosts = allow_hosts
         self._limits = limits
 
-    async def get(self, url: str) -> Fetched:
+    async def get(self, url: str, authorize: FetchAuthorizer | None = None) -> Fetched:
         """The document at ``url``, its redirects followed and checked."""
         try:
             async with asyncio.timeout(self._limits.total_timeout_seconds):
-                return await self._follow(url)
+                return await self._follow(url, authorize)
         except TimeoutError as error:
             raise FetchError(
                 "Reading that address took longer than "
                 f"{self._limits.total_timeout_seconds:g} seconds, so it was not read."
             ) from error
 
-    async def _follow(self, url: str) -> Fetched:
+    async def _follow(self, url: str, authorize: FetchAuthorizer | None = None) -> Fetched:
         """The hops from ``url``, each one checked before its request."""
         redirects: list[str] = []
         current: str = url
         for _ in range(self._limits.max_redirects + 1):
+            if authorize is not None and not await authorize(current):
+                raise FetchError("That address was not fetched.")
             target: _Target = await self._approved(current)
             status, location, media_type, charset, body, truncated = await self._once(target)
             if location is None:

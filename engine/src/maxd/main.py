@@ -219,7 +219,7 @@ def tool_registry(
         .combined(WebFetchTools.on_this_mac(gate).registry())
         .combined(WatchVideoTools.on_this_mac(gate).registry())
         .combined(GenerateImage.on_this_mac(settings).registry())
-        .combined(PresentItems(CardPictures.on_this_mac(settings)).registry())
+        .combined(PresentItems(CardPictures.on_this_mac(settings), gate).registry())
         .combined(guarded_vault_registry(settings.database_path, browser, gate))
         .combined(PresentPage(settings.workspace_dir).registry())
         .combined(AskOwner().registry())

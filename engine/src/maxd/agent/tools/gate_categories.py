@@ -141,6 +141,14 @@ def never_asks(tool: str) -> bool:
     return tool == "memory_recall"
 
 
+def refuses_instead_of_asking(tool: str) -> bool:
+    """``present_items`` checks the gate per fetched host, but a card
+    picture never prompts (task 626 review): under an Ask the fetch is
+    refused and the card shows without a picture, as under a Block.
+    Only an Allow (or an Inherit that allows) fetches."""
+    return tool == "present_items"
+
+
 def always_asks(tool: str, target: ToolTarget) -> bool:
     """A SOUL.md write asks in every mode, Full Auto included (owner
     decision 2026-12-11). A Block still refuses it; an Allow or the mode

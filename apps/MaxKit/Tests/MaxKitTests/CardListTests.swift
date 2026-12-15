@@ -68,9 +68,9 @@ final class CardListTests: XCTestCase {
     }
 
     /// Task 626: a card's fetched picture decodes and maps to its
-    /// media id; an unknown kind, a malformed image and an id with a
-    /// path in it degrade to the letter tile, never to a failed
-    /// message.
+    /// media id; an unknown kind, a malformed image, an id with a
+    /// path in it and an id that is not a UUID degrade to the letter
+    /// tile, never to a failed message.
     func testACardPictureDecodesAndMapsToItsMediaID() throws {
         let json = """
             {"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","conversation_id":"chat",
@@ -78,21 +78,25 @@ final class CardListTests: XCTestCase {
              "items_schema":1,"items":[{"id":"call_1","type":"cards","fallback":"x",
              "cards":[
                {"title":"A","subtitle":"Shop","price":"","url":"https://shop.example/1",
-                "image":{"kind":"media","id":"abc123"}},
+                "image":{"kind":"media","id":"123E4567-E89B-12D3-A456-426614174000"}},
                {"title":"B","subtitle":"Shop","price":"","url":"https://shop.example/2",
-                "image":{"kind":"hologram","id":"abc123"}},
+                "image":{"kind":"hologram","id":"123e4567-e89b-12d3-a456-426614174000"}},
                {"title":"C","subtitle":"Shop","price":"","url":"https://shop.example/3",
                 "image":{"kind":"media","id":"../secret"}},
                {"title":"D","subtitle":"Shop","price":"","url":"https://shop.example/4",
                 "image":"not an object"},
                {"title":"E","subtitle":"Shop","price":"","url":"https://shop.example/5",
-                "image":null}
+                "image":null},
+               {"title":"F","subtitle":"Shop","price":"","url":"https://shop.example/6",
+                "image":{"kind":"media","id":"abc123"}}
              ]}]}
             """
         let stored = try JSONDecoder().decode(MessageOut.self, from: Data(json.utf8))
         let mapped = try chatMessage(from: stored)
         let cards = try XCTUnwrap(mapped.cardLists.first?.cards)
-        XCTAssertEqual(cards.map(\.imageID), ["abc123", nil, nil, nil, nil])
+        XCTAssertEqual(
+            cards.map(\.imageID),
+            ["123e4567-e89b-12d3-a456-426614174000", nil, nil, nil, nil, nil])
     }
 
     func testACardWithoutAPriceOrSubtitleStillDraws() {

@@ -400,6 +400,7 @@ def register_routes(
         chat_deleted=parts.chat_deleted,
         resume_supported=resume_supported,
         pending_skills=skills.pending_references if skills is not None else None,
+        media_root=settings.media_dir,
     )
     _register_message_route(protected, parts.launcher, attachments)
     if skills is not None:

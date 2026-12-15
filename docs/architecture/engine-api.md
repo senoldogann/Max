@@ -238,6 +238,21 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   stay within 20 MiB and 100 PDF pages, else `413`. `GET /v1/version` lists `attachments` in `features`,
   with the limits in `attachment_limits`, and the apps hide the attach button when the feature is missing:
   an older engine would otherwise answer without the file.
+- **Card pictures:** a result card may carry a picture the engine fetched and stored itself (task 626,
+  `docs/rich-replies.md`). The card names only a random media id; the third-party address stays in the
+  engine (kept as its hash), so the app never loads from, or leaks a request to, the shop's host.
+  Under Allow, only when a card names no `image_url` is its own link fetched once to find its
+  picture, and that is the trade-off; with an `image_url`, only that address is fetched.
+  `GET /v1/media/{media_id}` is a protected device route like the rest: it needs the device token and
+  `X-Max-API: 3`, and answers the stored bytes with the row's own media type (one of `image/png`,
+  `image/jpeg`, `image/gif`, `image/webp`, `image/avif`, decided by the bytes at fetch time, never the
+  host's header alone), `X-Content-Type-Options: nosniff` and `Cache-Control: private, max-age=86400`.
+  An unknown id, a row whose file is gone and a file whose size is not the row's all answer the same
+  `404`, so the route says nothing about which pictures exist. `GET /v1/version` lists `card_media` in
+  `features`, and the apps ask for a picture only when the name is listed; without it a card draws its
+  letter tile. Stored pictures are a cache, not an archive: the store keeps at most 200 MiB and a save
+  past the cap evicts the oldest pictures first, so a card whose picture was evicted answers `404` and
+  draws its letter tile; deleting a conversation deletes the pictures only its cards referenced.
 - **Store:** one SQLite file (conversations, messages, run events, activity, approvals, goals, schedules, devices).
   Migrations keyed by `PRAGMA user_version`. No ORM. A chat or scheduled run records `prompt_version`, the
   opaque `PROMPT_VERSION` id of the template set it was built with, when its provider call starts. The id is a
@@ -366,7 +381,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `attachment_limits`) and `conversation_change` (the engine serves
   `GET /v1/conversations/{id}/change`, so a device polls it only when the name is listed) and
   `run_resume` (`POST /v1/runs/{run_id}/resume`, behind the chat's Resume button, which shows only
-  when the name is listed and the failure says `can_resume`) are listed today; `live_remote_input` gates the live socket's owner-input and finish-step messages (see
+  when the name is listed and the failure says `can_resume`) and `card_media`
+  (`GET /v1/media/{media_id}`, a card's fetched picture, asked for only when the name is listed) are
+  listed today; `live_remote_input` gates the live socket's owner-input and finish-step messages (see
   `live.md`). An engine that predates `features` omits it, and every feature then reads as off.
   A route added at the same API version is mergeable only as a guarded route (task 526, details and
   residual risks in [guarded-routes.md](guarded-routes.md)): (1) the engine reports a new capability on

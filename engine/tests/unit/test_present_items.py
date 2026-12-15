@@ -9,9 +9,11 @@ from typing import cast
 from maxd.agent.run_context import RunActivity, RunContext
 from maxd.agent.tools.present import PresentItems
 from maxd.agent.tools.registry import JsonObject, ToolResult
+from maxd.net.fetch import FetchAuthorizer
 from maxd.providers.base import Done
 from maxd.rich_items import ITEMS_SCHEMA, Card, CardImage, CardsItem, decode_items, stored_reply
 from maxd.store import ConversationStore, RunStore
+from support.gates import FullAutoGate
 
 
 def _run() -> RunContext:
@@ -73,15 +75,18 @@ def test_only_https_card_urls_are_accepted() -> None:
 class _Pictures:
     """A picture source that names one card's picture, as the engine's does."""
 
-    async def for_cards(self, cards: Sequence[tuple[str, str | None]]) -> list[CardImage | None]:
+    async def for_cards(
+        self, cards: Sequence[tuple[str, str | None]], authorize: FetchAuthorizer
+    ) -> list[CardImage | None]:
         assert len(cards) == 2
+        assert await authorize(cards[0][0])
         return [CardImage(kind="media", id="a" * 64), None]
 
 
 def test_resolved_pictures_travel_on_the_stored_cards() -> None:
     """Task 626: a card carries the picture resolved for it, and one without keeps none."""
     run = _run()
-    tool = PresentItems(_Pictures())
+    tool = PresentItems(_Pictures(), FullAutoGate())
     result = asyncio.run(
         tool.call(
             run,
