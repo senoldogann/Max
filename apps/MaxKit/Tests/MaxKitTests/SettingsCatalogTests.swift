@@ -5,8 +5,8 @@ import XCTest
 final class SettingsCatalogTests: XCTestCase {
 
     /// Only the built rows are listed, in one group: Devices, Permissions,
-    /// Appearance, Dictation, About, Privacy. A row for an unbuilt screen
-    /// returns when it is built.
+    /// Appearance, Notifications, Dictation, About, Privacy. A row for an
+    /// unbuilt screen returns when it is built.
     func testGroupsListOnlyTheBuiltRows() {
         let titles = SettingsCatalog.groups.map { $0.map(\.title) }
 
@@ -15,6 +15,7 @@ final class SettingsCatalogTests: XCTestCase {
                 String(localized: "Devices", table: "Navigation", bundle: .module),
                 String(localized: "Permissions", table: "Navigation", bundle: .module),
                 String(localized: "Appearance", table: "Navigation", bundle: .module),
+                String(localized: "Notifications", table: "Navigation", bundle: .module),
                 String(localized: "Dictation", table: "Navigation", bundle: .module),
                 String(localized: "About", table: "Navigation", bundle: .module),
                 String(localized: "Privacy", table: "Navigation", bundle: .module),
@@ -31,6 +32,7 @@ final class SettingsCatalogTests: XCTestCase {
         XCTAssertEqual(icons[String(localized: "Devices", table: "Navigation", bundle: .module)], .smartphone)
         XCTAssertEqual(icons[String(localized: "Permissions", table: "Navigation", bundle: .module)], .hand)
         XCTAssertEqual(icons[String(localized: "Appearance", table: "Navigation", bundle: .module)], .brush)
+        XCTAssertEqual(icons[String(localized: "Notifications", table: "Navigation", bundle: .module)], .bell)
         XCTAssertEqual(icons[String(localized: "Dictation", table: "Navigation", bundle: .module)], .microphone)
         XCTAssertEqual(icons[String(localized: "Privacy", table: "Navigation", bundle: .module)], .shieldCheck)
         XCTAssertEqual(icons[String(localized: "About", table: "Navigation", bundle: .module)], .info)
@@ -43,17 +45,18 @@ final class SettingsCatalogTests: XCTestCase {
         XCTAssertEqual(englishString("Devices", table: "Navigation"), "Devices")
         XCTAssertEqual(englishString("Permissions", table: "Navigation"), "Permissions")
         XCTAssertEqual(englishString("Appearance", table: "Navigation"), "Appearance")
+        XCTAssertEqual(englishString("Notifications", table: "Navigation"), "Notifications")
         XCTAssertEqual(englishString("Dictation", table: "Navigation"), "Dictation")
         XCTAssertEqual(englishString("Privacy", table: "Navigation"), "Privacy")
     }
 
-    /// Only the Privacy row waits on the engine, because it is the only row
-    /// whose screen calls a route the engine lists as a feature.
-    func testOnlyThePrivacyRowWaitsOnAFeature() {
+    /// The Privacy and Notifications rows wait on the engine, because their
+    /// screens call routes the engine lists as features.
+    func testOnlyTheGatedRowsWaitOnAFeature() {
         let gated = SettingsCatalog.rows.filter { $0.feature != nil }
 
-        XCTAssertEqual(gated.map(\.id), ["Privacy"])
-        XCTAssertEqual(gated.compactMap(\.feature), [.dataExport])
+        XCTAssertEqual(gated.map(\.id), ["Notifications", "Privacy"])
+        XCTAssertEqual(gated.compactMap(\.feature), [.pushPreferences, .dataExport])
     }
 
     /// An engine that lists no `data_export` has no privacy routes, so the
@@ -61,6 +64,7 @@ final class SettingsCatalogTests: XCTestCase {
     func testThePrivacyRowIsListedOnlyForAnEngineWithDataExport() {
         let withoutExport = SettingsCatalog.rows(for: [.messageEdit])
         XCTAssertFalse(withoutExport.contains { $0.id == "Privacy" })
+        XCTAssertFalse(withoutExport.contains { $0.id == "Notifications" })
         XCTAssertEqual(
             withoutExport.map(\.id),
             ["Devices", "Permissions", "Appearance", "Dictation", "About"]
@@ -94,7 +98,7 @@ final class SettingsCatalogTests: XCTestCase {
 
         XCTAssertEqual(
             identifiers,
-            ["Devices", "Permissions", "Appearance", "Dictation", "About", "Privacy"]
+            ["Devices", "Permissions", "Appearance", "Notifications", "Dictation", "About", "Privacy"]
         )
     }
 }

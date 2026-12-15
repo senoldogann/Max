@@ -85,6 +85,14 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.library(limit: 1, engine: engine)
             }
+        case "GET /v1/push-preferences":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.pushPreferences(engine: engine)
+            }
+        case "PUT /v1/push-preferences/{kind}":
+            return GuardedCall(request: "PUT /v1/push-preferences/blocked") { client, engine in
+                _ = try await client.setPushPreference(kind: .blocked, enabled: false, engine: engine)
+            }
         default:
             return nil
         }
