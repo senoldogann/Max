@@ -97,22 +97,6 @@
         }
       }
     },
-    "Close full screen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Close full screen"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tam ekranı kapat"
-          }
-        }
-      }
-    },
     "Close live view" : {
       "localizations" : {
         "tr" : {

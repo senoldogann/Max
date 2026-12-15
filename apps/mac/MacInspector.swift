@@ -9,8 +9,7 @@ import SwiftUI
 /// The root owns the frame around it: 420 pt pushing the column on wide
 /// windows, overlaying with a scrim below ~900 pt. This view only draws
 /// the panel and its close `x`; `Esc` and the toggles live with the root
-/// and the rail. The edit pencil on the avatar stays hidden until
-/// avatar editing exists (unbuilt parts stay hidden, `docs/design.md`).
+/// and the rail. The header avatar opens its menu; no pencil badge.
 struct MacInspector: View {
     @Binding var panel: InspectorPanel
     /// A hidden inspector keeps its content alive in some frames, so
@@ -63,7 +62,7 @@ struct MacInspector: View {
     private var header: some View {
         ZStack(alignment: .topTrailing) {
             VStack(spacing: 6) {
-                MacInspectorAvatar(session: chatSession)
+                MacInspectorAvatar(session: chatSession) { panel = .memory }
                 MaxTheme.verbatim("Max", style: .profileName)
                 HStack(spacing: 6) {
                     Circle()
@@ -292,21 +291,27 @@ extension MacConnectionState {
     }
 }
 
-/// The header avatar in its own view: it reads the session's avatar
-/// state here, so a run moving on redraws only the avatar, never the
-/// panel. ~120 pt on the Mac, whatever Appearance asks the rail for.
+/// The header avatar (~120 pt) in its own view, so a run moving on redraws
+/// only it. Clicking opens the avatar menu (`AvatarMenu`); the rail toggles.
 private struct MacInspectorAvatar: View {
     let session: ChatSession
+    let onEditName: () -> Void
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
 
     var body: some View {
-        AvatarView(
-            state: session.avatarState,
-            size: 120,
-            background: appearance.tokens.avatarBackground.map { Color(pair: $0) },
-            onReactionFinished: { state in session.reactionFinished(state) }
-        )
-        .accessibilityIdentifier(ChatMascotPlacement.inspector.accessibilityIdentifier)
+        AvatarMenu(onEditName: onEditName) {
+            AvatarView(
+                state: session.avatarState, size: 120,
+                background: appearance.tokens.avatarBackground.map { Color(pair: $0) },
+                onReactionFinished: { state in session.reactionFinished(state) })
+            // Label on the picture too, the menu's only content (ScheduleRow).
+            .accessibilityLabel(Text(verbatim: "Max"))
+            .accessibilityIdentifier(ChatMascotPlacement.inspector.accessibilityIdentifier)
+        }
+        .help(Text("Soul, memory and avatar background"))
+        .accessibilityLabel(Text(verbatim: "Max"))
+        .accessibilityHint(Text("Soul, memory and avatar background"))
+        .accessibilityIdentifier("inspector-avatar-menu")
     }
 }
 
