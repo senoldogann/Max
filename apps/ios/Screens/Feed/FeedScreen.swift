@@ -73,7 +73,7 @@ struct FeedRow: View {
     var body: some View {
         Button(action: onOpen) {
             HStack(alignment: .top, spacing: 12) {
-                RowTile(icon: row.icon, tint: row.tint)
+                MaxRowTile(icon: row.icon, tint: row.tint)
                 VStack(alignment: .leading, spacing: 6) {
                     MaxTheme.verbatim(row.title, style: .rowTitle)
                         .lineLimit(2)

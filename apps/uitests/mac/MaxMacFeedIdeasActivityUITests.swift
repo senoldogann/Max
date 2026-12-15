@@ -62,6 +62,12 @@ final class MaxMacFeedIdeasActivityUITests: XCTestCase {
             "Feed showed neither its empty state nor a post row. "
                 + "Accessibility tree:\n" + app.debugDescription
         )
+        // A post row carries its Discuss capsule and ellipsis menu
+        // (task 662); the empty state has neither to show.
+        if app.buttons["feed-row"].firstMatch.exists {
+            E2EHarness.assertExists("feed-discuss", in: app)
+            E2EHarness.assertExists("feed-row-menu", in: app)
+        }
         capture("feed-page", dark: dark)
     }
 
@@ -92,6 +98,13 @@ final class MaxMacFeedIdeasActivityUITests: XCTestCase {
             "no activity row for the sent message. Accessibility tree:\n"
                 + app.debugDescription
         )
+        // Right click offers the row's destination (task 662).
+        row.rightClick()
+        XCTAssertTrue(
+            app.menuItems["activity-row-open"].firstMatch.waitForExistence(timeout: 10),
+            "no open item in the activity row's context menu"
+        )
+        app.typeKey(.escape, modifierFlags: [])
         capture("activity-page", dark: dark)
     }
 

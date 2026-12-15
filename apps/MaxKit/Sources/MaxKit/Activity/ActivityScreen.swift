@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The activity column: what Max did, newest first, under "Today",
-/// "Yesterday" and date headers, with a 44 pt tinted icon circle per row.
+/// "Yesterday" and date headers, with a tinted icon circle per row
+/// (44 pt, and 40 pt on the Mac page, the Feed tile's column).
 ///
 /// Every row opens something: a row waiting on an approval opens that approval
 /// through `onOpenApproval`, and every other row opens its run sheet (task
@@ -46,7 +47,9 @@ public struct ActivityScreen: View {
 
     /// The screen inside the Mac page frame: no title or toolbar of
     /// its own (the frame's ellipsis holds Refresh), the page column,
-    /// and one-line row results, as the timeline page draws them.
+    /// two-line row titles over one-line results and the 40 pt
+    /// circle, as the timeline page draws them (task 662); the
+    /// inspector glance keeps one-line titles and the 44 pt circle.
     public init(
         framedSession session: ActivitySession,
         onOpenApproval: @escaping (String) -> Void,
@@ -191,6 +194,7 @@ public struct ActivityScreen: View {
                 ActivityRow(
                     item: item,
                     detailLineLimit: title == .framed ? 1 : 2,
+                    isPage: title == .framed,
                     onOpenApproval: onOpenApproval,
                     onOpenRun: { selectedRun = item }
                 )
@@ -216,8 +220,19 @@ private struct ActivityRow: View {
     /// timeline page, the activity-row pattern of step 6 (title,
     /// one-line result, time). VoiceOver still reads the whole line.
     let detailLineLimit: Int
+    /// The Mac timeline page, not the inspector glance or the
+    /// phone: the title may take two lines there (one elsewhere,
+    /// where the column is narrow) and the circle is the page
+    /// rows' 40 pt, matching the Feed and Ideas tile column.
+    let isPage: Bool
     let onOpenApproval: (String) -> Void
     let onOpenRun: () -> Void
+
+    private var circle: CGFloat {
+        isPage ? ActivityRowMetrics.pageCircle : ActivityRowMetrics.circle
+    }
+
+    private var glyph: CGFloat { circle / 2 }
 
     var body: some View {
         if let approvalID = item.approvalID {
@@ -227,6 +242,7 @@ private struct ActivityRow: View {
                 rowContent
             }
             .buttonStyle(.plain)
+            .contextMenu { openMenuItem }
             .accessibilityHint(Text(localized("Opens the approval")))
             .accessibilityIdentifier("activity-row-approval")
         } else {
@@ -236,8 +252,24 @@ private struct ActivityRow: View {
                 rowContent
             }
             .buttonStyle(.plain)
+            .contextMenu { openMenuItem }
             .accessibilityHint(Text(localized("Opens the run")))
             .accessibilityIdentifier("activity-row")
+        }
+    }
+
+    /// The right-click menu every Mac page row offers: the row's own
+    /// destination, named as the click's hint names it.
+    @ViewBuilder
+    private var openMenuItem: some View {
+        if let approvalID = item.approvalID {
+            Button { onOpenApproval(approvalID) } label: {
+                Text(localized("Opens the approval"))
+            }
+            .accessibilityIdentifier("activity-row-open")
+        } else {
+            Button(action: onOpenRun) { Text(localized("Opens the run")) }
+                .accessibilityIdentifier("activity-row-open")
         }
     }
 
@@ -250,14 +282,14 @@ private struct ActivityRow: View {
                 .renderingMode(.template)
                 .resizable()
                 .scaledToFit()
-                .frame(width: ActivityRowMetrics.glyph, height: ActivityRowMetrics.glyph)
+                .frame(width: glyph, height: glyph)
                 .foregroundStyle(style.tint.color)
-                .frame(width: ActivityRowMetrics.circle, height: ActivityRowMetrics.circle)
+                .frame(width: circle, height: circle)
                 .background(style.fill.color.opacity(style.fillOpacity), in: Circle())
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     MaxTheme.verbatim(rowTitleText, style: .rowTitle)
-                        .lineLimit(1)
+                        .lineLimit(isPage ? 2 : 1)
                     Spacer(minLength: 0)
                     MaxTheme.verbatim(timeText, style: .caption)
                 }
@@ -274,7 +306,7 @@ private struct ActivityRow: View {
                 }
             }
             // Centers a one-line row on its circle; a taller row starts level with it.
-            .frame(maxWidth: .infinity, minHeight: ActivityRowMetrics.circle, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: circle, alignment: .leading)
         }
         .padding(.vertical, ActivityRowMetrics.vertical)
         .contentShape(Rectangle())
@@ -309,10 +341,11 @@ private struct ActivityRow: View {
     }
 }
 
-/// The measures of one activity row, from `docs/design.md` "Profile sheet".
+/// The measures of one activity row, from `docs/design.md` "Profile sheet";
+/// the Mac page's circle is 40 pt with a 20 pt glyph (task 662).
 private enum ActivityRowMetrics {
     static let circle: CGFloat = 44
-    static let glyph: CGFloat = 22
+    static let pageCircle: CGFloat = 40
     static let vertical: CGFloat = 10
 }
 

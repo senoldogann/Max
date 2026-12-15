@@ -669,6 +669,16 @@
         }
       }
     },
+    "Coming up with new ideas…" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni fikirler hazırlanıyor…"
+          }
+        }
+      }
+    },
     "Couldn’t connect to Max." : {
       "localizations" : {
         "tr" : {
@@ -759,6 +769,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dikte modeli"
+          }
+        }
+      }
+    },
+    "Discuss" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbette konuş"
           }
         }
       }
