@@ -66,6 +66,10 @@ final class ApprovalNotifier: NSObject {
     /// rules as the iPhone's (tasks 505 and 509): kept in UserDefaults,
     /// sent once a poll connects, expired and capped the same way.
     private let decisionQueue = ApprovalDecisionQueue(defaults: .standard)
+    /// Sends the answers typed on a finished run's notification and keeps
+    /// the ones that could not be sent yet (task 461), in MaxKit, the same
+    /// steps as the iPhone's (`ApprovalNotifier+Responses.swift`).
+    let replies: NotificationReplySender
     /// Guards the queued-decision flush against a second one starting while
     /// the first is awaiting maxd, which would send a decision twice.
     private var isFlushingQueuedDecisions = false
@@ -97,6 +101,7 @@ final class ApprovalNotifier: NSObject {
     nonisolated static let failureTapApprovals = "approvals"
 
     override init() {
+        replies = NotificationReplySender(notices: SystemNotificationReplyNotices())
         super.init()
         let defaults = UserDefaults.standard
         seenIDs = Set(defaults.stringArray(forKey: Self.seenIDsKey) ?? [])
@@ -133,7 +138,7 @@ final class ApprovalNotifier: NSObject {
             intentIdentifiers: [],
             options: []
         )
-        center.setNotificationCategories([category, openCategory, failed])
+        center.setNotificationCategories([category, openCategory, failed, Self.runCategory()])
     }
 
     /// True once per notification click that no root view has handled yet.
@@ -161,6 +166,15 @@ final class ApprovalNotifier: NSObject {
         await flushQueuedDecisions()
         let pendingIDs = pending.map(\.id)
         takeDownDecidedNotifications(pendingIDs: pendingIDs, pendingLimit: pendingLimit)
+        await notifyFresh(pending: pending, pendingIDs: pendingIDs, pendingLimit: pendingLimit)
+        // After the banners: a slow reply PUT must not hold back an
+        // approval, which waits only minutes.
+        await drainQueuedReplies()
+    }
+
+    /// Posts a banner for each approval never seen before, while the main
+    /// window is not key and notifications are allowed.
+    private func notifyFresh(pending: [Approval], pendingIDs: [String], pendingLimit: Int) async {
         let fresh = newPendingApprovals(seenIDs: seenIDs, pending: pending)
         seenIDs.formUnion(fresh.map(\.id))
         // The remembered ids only cover what is still pending: a decided
@@ -239,7 +253,7 @@ final class ApprovalNotifier: NSObject {
     }
 
     /// The client, made from maxd's current token file when there is none.
-    private func connectedClient() -> MaxClient? {
+    func connectedClient() -> MaxClient? {
         if let client { return client }
         do {
             let connected = try MacConnection.localClient()

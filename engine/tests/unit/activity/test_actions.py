@@ -55,6 +55,9 @@ EXPECTED_TOOLS = {
     "ask_owner",
     "calendar_events",
     "reminders_list",
+    "messages_read",
+    "messages_send",
+    "one_time_code",
     "web_fetch",
     "shell_run",
     "shell_poll",
@@ -86,8 +89,8 @@ def test_every_registered_tool_has_an_action_kind() -> None:
 
 
 #: Tools a provider brings itself, named by its parser: the Claude CLI's
-#: search and its sub-agent starts (task 539).
-PROVIDER_TOOLS = {"web_search", "Task", "Agent"}
+#: search. Its sub-agent start (``subagent``) is no action of its own (task 547).
+PROVIDER_TOOLS = {"web_search"}
 
 
 def test_the_map_names_only_registered_and_provider_tools() -> None:

@@ -35,7 +35,7 @@ public func actionKind(forTool name: String) -> ActivityActionKind? {
     case "goal_update_progress": return .updatedGoals
     case "memory_recall": return .readMemory
     case "memory_write", "memory_append": return .updatedMemory
-    case "Task", "Agent": return .startedSubagent
+    case "subagent": return .startedSubagent
     default: return nil
     }
 }

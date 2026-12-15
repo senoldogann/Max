@@ -38,8 +38,18 @@ extension ApprovalNotifier: UNUserNotificationCenterDelegate {
             completionHandler()
             return
         }
-        if content.categoryIdentifier == RunNotifier.categoryID {
-            openRunFromNotification(content.userInfo)
+        if Self.isRunResponse(category: content.categoryIdentifier) {
+            // A scheduled run finished, or a reply typed on one did not
+            // land: the reply action answers it in its chat (task 461), and
+            // any other click opens that chat, at the run when it names one.
+            let conversationID = content.userInfo[RunNotifier.conversationIDKey] as? String
+            let runID = content.userInfo[RunNotifier.runIDKey] as? String
+            let replyText = (response as? UNTextInputNotificationResponse)?.userText
+            Task { @MainActor in
+                await self.respondToRun(
+                    actionID: actionID, conversationID: conversationID, runID: runID, replyText: replyText
+                )
+            }
             completionHandler()
             return
         }

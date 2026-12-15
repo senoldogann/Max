@@ -287,6 +287,15 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   no new chat message (503, as during any shutdown) until it has restarted. A file that cannot be
   read, parsed or validated is logged at error, reported as `file_problem` and ignored, so maxd starts with the
   values it can trust and a later PUT repairs the file.
+- **Owner data (`data_export`):** Settings → Privacy (both apps, listed once the engine's
+  `GET /v1/version` lists this feature) reads `GET /v1/privacy`, downloads one
+  `application/zip` from `GET /v1/privacy/export`, and erases from `POST /v1/privacy/erase`. The word
+  `erase`, typed by the owner, is required everywhere; a paired device must also send a device proof
+  with target and purpose `erase`, while the Mac's local device needs only the word, because a Mac
+  without Touch ID must still be able to erase. The erase stops every run, revokes and unpairs every
+  paired device, deletes the owner's rows and files, reseeds SOUL.md and MEMORY.md from the shipped
+  templates, and keeps `settings.json` and this Mac's own credential so Max keeps running. The archive's
+  entries and the erase's exact removals are in [Privacy](../privacy.md).
 - **Chat message queue (API 2):** a device may post while a reply is active. The engine commits the owner
   message and its run together, then claims the oldest waiting item only when that chat is idle. Different
   chats can still run independently. The prompt sees only its owner message and earlier turns, not later
@@ -390,7 +399,7 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `GET /v1/conversations/{id}/change`, so a device polls it only when the name is listed) and
   `run_resume` (`POST /v1/runs/{run_id}/resume`, behind the chat's Resume button, which shows only
   when the name is listed and the failure says `can_resume`) are listed today; `live_remote_input` gates the live socket's owner-input and finish-step messages (see
-  `live.md`). An engine that predates `features` omits it, and every feature then reads as off.
+  `live.md`); `data_export` gates the owner-data routes of Settings → Privacy. An engine that predates `features` omits it, and every feature then reads as off.
   A route added at the same API version is mergeable only as a guarded route (task 526, details and
   residual risks in [guarded-routes.md](guarded-routes.md)): (1) the engine reports a new capability on
   `GET /v1/version`, either a boolean field declared with a default in `VersionOut` (so the field is not
@@ -463,10 +472,14 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `backups/maxd-<previous engine build id>.sqlite3` and matching sidecar names in its data directory.
   The three latest backups are kept. If health fails, Max rolls back the engine and shows the backup path.
   It writes the live database only when the install marker shows the failed engine migrated it past the version
-  recorded before the switch, which the restored engine would refuse at every start: with MaxAgent stopped,
-  the replaced store and its sidecars move to `database-replaced-<UTC time>/` in the data directory and the
-  backup is copied back. Without a marker (a switch begun by an older app) the database is left alone and
-  restoring it remains the owner's choice.
+  recorded before the switch (or the store is missing after a cut-off restore, or cannot be read), which the
+  restored engine would refuse at every start: with MaxAgent stopped and no engine tree in the start path,
+  the replaced store and its sidecars move to `database-replaced-<UTC time>/` in the data directory and a
+  backup at the recorded version is copied back, also when there is no previous tree. A restore cut off midway
+  resumes into the same folder. The restored store is verified as `docs/architecture/apps.md` (Mac packaging
+  and permissions) describes; until it is, the marker and the backup stay and the owner sees the failure.
+  Without a marker (a switch begun by an older app) the database is left alone and restoring it remains the
+  owner's choice.
 - **Logs:** structured JSON lines on stdout and in `~/Library/Logs/Max/`, rotated, 14 days. Values in fields,
   secrets never logged. HTTP request records report method, route template, response status and time to
   response headers. Writes log at info, including rejected mutations; server errors log at warning.

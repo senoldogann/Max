@@ -629,3 +629,27 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
     )
     capture.synthesise_body("settings-save", {"restart_follows": True, "path": "settings.json"})
     capture.synthesise_body("settings-claude", {"status": 200})
+    capture.synthesise_body(
+        "privacy",
+        {
+            "conversations": 1,
+            "messages": 2,
+            "goals": 0,
+            "schedules": 0,
+            "paired_devices": 1,
+            "memory_bytes": 128,
+        },
+    )
+    capture.synthesise_body("privacy-export", {"status": 200})
+    # An erase would wipe the seeded engine the capture reads, so its
+    # answer is synthesised, never called.
+    capture.synthesise_body(
+        "privacy-erase",
+        {
+            "erased": True,
+            "removed_rows": 3,
+            "removed_paths": 12,
+            "unpaired_devices": 1,
+            "failed_paths": [],
+        },
+    )

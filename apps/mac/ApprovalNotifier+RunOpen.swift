@@ -10,23 +10,10 @@ extension ApprovalNotifier {
         return pendingRunOpenRequest
     }
 
-    /// Opens the run's home chat at that run, or only brings Max forward
-    /// when the notification names no chat.
-    nonisolated func openRunFromNotification(_ userInfo: [AnyHashable: Any]) {
-        let conversationID = userInfo[RunNotifier.conversationIDKey] as? String
-        let runID = userInfo[RunNotifier.runIDKey] as? String
-        Task { @MainActor in
-            if let conversationID, !conversationID.isEmpty {
-                self.openRun(conversationID: conversationID, runID: runID)
-            } else {
-                NSApp.activate()
-            }
-        }
-    }
-
     /// Focuses the main window and asks the root view to open the run's
-    /// home chat at that run.
-    private func openRun(conversationID: String, runID: String?) {
+    /// home chat at that run. Internal, because a click on the run's
+    /// banner arrives in `ApprovalNotifier+Responses.swift`.
+    func openRun(conversationID: String, runID: String?) {
         pendingRunOpenRequest = (conversationID, runID)
         runOpenRequestCount += 1
         NSApp.activate()

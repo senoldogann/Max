@@ -75,6 +75,9 @@ class ActivityItemOut(BaseModel):
     ``is_main_chat`` says the run belongs to the owner's main chat, so a
     row named by what was asked can still say which chat it came from.
     Older clients ignore both keys.
+
+    ``subagents`` counts the sub-agents the run started (task 547); their
+    work shows in ``actions``. Older clients ignore the key.
     """
 
     id: str
@@ -94,6 +97,7 @@ class ActivityItemOut(BaseModel):
     actions: list[ActivityActionKind]
     conversation_title: str | None
     is_main_chat: bool
+    subagents: int = 0
     #: The run was cut off and may be resumed (task 333); additive.
     can_resume: bool = False
     #: The last pre-card refusal in the run (task 387); additive.
@@ -196,6 +200,7 @@ def register_activity(router: APIRouter, store: ActivityStore, run_store: RunSto
                 actions=list(item.actions),
                 conversation_title=item.conversation_title,
                 is_main_chat=item.is_main_chat,
+                subagents=item.subagents,
                 can_resume=item.can_resume,
                 refusal=(
                     ActivityRefusalOut(

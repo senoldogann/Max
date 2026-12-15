@@ -14,6 +14,7 @@ from maxd.api.run_launch import RunLauncher
 from maxd.api.text_job import TextJob
 from maxd.engine_closing import EngineClosing
 from maxd.engine_message_copy import IDEAS_PROMPT, IDEAS_READY
+from maxd.erase_generation import ERASE_GENERATION
 from maxd.ideas.models import parse_ideas
 from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS, has_morning_summary, morning_summary_idea
 from maxd.ideas.store import MAX_OPEN_IDEAS, IdeaStore
@@ -90,8 +91,10 @@ class IdeaGeneration:
                 return key
         return None
 
-    def _save(self, zone: str, text: str) -> str:
-        self.store.add(parse_ideas(text), self.clock.now(), zone)
+    def _save(self, zone: str, read_at: int, text: str) -> str:
+        # A batch built from what an owner erase removed is dropped (review-386).
+        if not self.store.add(parse_ideas(text), self.clock.now(), zone, read_at):
+            _LOG.info("ideas_dropped_after_erase")
         return IDEAS_READY
 
     def _memory(self) -> str:
@@ -123,7 +126,7 @@ class IdeaGeneration:
         # The write fsyncs; keep it off the event loop, under the store lock.
         return await asyncio.to_thread(self.store.offer, idea, MORNING_SUMMARY_VARIANTS, now, zone)
 
-    def _job(self, manual: bool, now: datetime, zone: str) -> TextJob | None:
+    def _job(self, manual: bool, now: datetime, zone: str, read_at: int) -> TextJob | None:
         memory = self._memory()
         goals = [goal for goal in self.goals.list() if goal.status == "active"]
         if not manual and not goals:
@@ -131,9 +134,8 @@ class IdeaGeneration:
             if not memory.strip() or memory.strip() == template.strip():
                 return None
         system = f"{SYSTEM_PROMPT}\n\n{context_block(now, zone, self.locale())}\n"
-        return TextJob(
-            IDEAS_PROMPT, "ideas", system, _input(goals, memory), partial(self._save, zone)
-        )
+        save = partial(self._save, zone, read_at)
+        return TextJob(IDEAS_PROMPT, "ideas", system, _input(goals, memory), save)
 
     async def start(self, now: datetime, manual: bool) -> str | None:
         zone = self.zone()
@@ -154,7 +156,8 @@ class IdeaGeneration:
             return None
         # A restarting engine starts no job: refuse before the day is taken.
         self.launcher.refuse_when_closing()
-        job = self._job(manual, now, zone)
+        read_at = ERASE_GENERATION.current()
+        job = self._job(manual, now, zone, read_at)
         if job is None:
             # Nothing to suggest yet is not a failure, and no attempt was
             # recorded: an owner who writes memory later still gets today's
@@ -162,7 +165,7 @@ class IdeaGeneration:
             return None
         # The slot write fsyncs; keep it off the event loop, under the store lock.
         reservation = await asyncio.to_thread(self.store.reserve, day, manual)
-        if not reservation.taken:
+        if not reservation.taken or ERASE_GENERATION.moved_since(read_at):
             return None
         # A manual refresh may have started a job while the slot was written.
         active = self._active_run()
@@ -189,11 +192,15 @@ class IdeaGeneration:
             return active
         self.launcher.refuse_when_closing()
         zone = self.zone()
-        job = self._job(True, now, zone)
+        read_at = ERASE_GENERATION.current()
+        job = self._job(True, now, zone, read_at)
         if job is None:
             return None
         day = now.astimezone(ZoneInfo(zone)).date()
         reservation = await asyncio.to_thread(self.store.reserve, day, True)
+        # An owner erase ran while the slot was written: the job's input is gone.
+        if ERASE_GENERATION.moved_since(read_at):
+            return None
         # Another refresh or the daily check may have started a job meanwhile.
         active = self._active_run()
         if active is not None:
