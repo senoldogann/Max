@@ -51,7 +51,7 @@ final class ApprovalDetailRowTests: ApprovalTestCase {
             ("memory_write", "Rewrite memory"), ("memory_recall", "Read memory"),
             ("goal_list", "Read goals"), ("goal_create", "Create a goal"),
             ("goal_update_progress", "Update a goal"), ("schedule_list", "Read schedules"),
-            ("schedule_create", "Create a schedule"),
+            ("schedule_create", "Create a schedule"), ("schedule_delete", "Delete a schedule"),
             ("read", "Read"), ("send", "Send"),
         ]
         for (id, words) in sent {

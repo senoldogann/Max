@@ -597,4 +597,17 @@ MIGRATIONS: tuple[str, ...] = (
     );
     CREATE INDEX run_artifacts_run_id ON run_artifacts(run_id);
     """,
+    # Task 326: who created a schedule. The agent's own
+    # schedule_create marks its rows 'agent' and names the chat it was
+    # created from (deleting that chat nulls the pointer); every other
+    # row, older ones included, reads as the owner's. The index serves
+    # the cap on the agent's active schedules. Additive only. Placed after main's
+    # migrations at the merge.
+    """
+    ALTER TABLE schedules ADD COLUMN created_by TEXT NOT NULL DEFAULT 'owner'
+        CHECK (created_by IN ('owner', 'agent'));
+    ALTER TABLE schedules ADD COLUMN source_conversation_id TEXT
+        REFERENCES conversations(id) ON DELETE SET NULL;
+    CREATE INDEX schedules_created_by ON schedules(created_by);
+    """,
 )
