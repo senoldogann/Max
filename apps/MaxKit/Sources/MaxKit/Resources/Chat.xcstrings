@@ -1223,6 +1223,22 @@
         }
       }
     },
+    "Reply" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reply"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıt ver"
+          }
+        }
+      }
+    },
     "Reply in Mail" : {
       "localizations" : {
         "en" : {
@@ -1267,6 +1283,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max’e yanıt veriyorsun"
+          }
+        }
+      }
+    },
+    "Replying to yourself" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replying to yourself"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kendine yanıt veriyorsun"
           }
         }
       }

@@ -16,10 +16,12 @@ public struct RichCard: Identifiable, Hashable, Sendable {
     public let originalPrice: String?
     /// The engine media id of the card's image, when the engine has one.
     public let imageID: String?
+    /// Its 1-based place in the engine's entry: a reply's `option_id`.
+    public let place: Int
 
     public init(
         id: String, title: String, subtitle: String, price: String, url: URL,
-        originalPrice: String? = nil, imageID: String? = nil
+        originalPrice: String? = nil, imageID: String? = nil, place: Int = 1
     ) {
         self.id = id
         self.title = title
@@ -28,6 +30,7 @@ public struct RichCard: Identifiable, Hashable, Sendable {
         self.url = url
         self.originalPrice = originalPrice
         self.imageID = imageID
+        self.place = place
     }
 
     /// The letter tile a card without an image draws.
@@ -65,18 +68,19 @@ package func cardLists(from message: MessageOut) -> [CardList] {
     guard message.itemsSchema == richItemsSchema, let items = message.items else { return [] }
     return items.compactMap { item in
         guard item.type == "cards", let cards = item.cards, !cards.isEmpty else { return nil }
-        let rich = cards.compactMap { card -> RichCard? in
+        let rich = cards.enumerated().compactMap { index, card -> RichCard? in
             guard let url = URL(string: card.url), url.scheme == "https", url.host != nil else {
                 return nil
             }
             return RichCard(
-                id: "\(item.id):\(card.url)",
+                id: "\(item.id):\(index + 1):\(card.url)",
                 title: card.title,
                 subtitle: card.subtitle,
                 price: card.price,
                 url: url,
                 originalPrice: card.originalPrice.flatMap { $0.isEmpty ? nil : $0 },
-                imageID: card.image?.id
+                imageID: card.image?.id,
+                place: index + 1
             )
         }
         return rich.isEmpty
