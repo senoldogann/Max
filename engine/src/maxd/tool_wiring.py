@@ -41,6 +41,7 @@ from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS
 from maxd.browser.replay_trail import ReplayTrail
 from maxd.browser.service import BrowserService
 from maxd.desktop.service import DesktopService
+from maxd.media.pictures import CardPictures
 from maxd.secret_requests.broker import SecretBroker
 from maxd.secret_requests.vault_seam import UnavailableSecretVault
 from maxd.settings import Settings
@@ -123,7 +124,7 @@ TOOL_GROUPS: tuple[ToolGroup, ...] = (
     lambda s: WebFetchTools.on_this_mac(s.gate).registry(),
     lambda s: WatchVideoTools.on_this_mac(s.gate).registry(),
     lambda s: GenerateImage.on_this_mac(s.settings).registry(),
-    lambda s: PresentItems().registry(),
+    lambda s: PresentItems(CardPictures.on_this_mac(s.settings), s.gate).registry(),
     lambda s: guarded_vault_registry(s.settings.database_path, s.browser, s.gate),
     lambda s: PresentPage(s.settings.workspace_dir).registry(),
     lambda s: AskOwner().registry(),

@@ -7,10 +7,12 @@ writes the raw JSON answers with a manifest. Values the seed does
 not produce are synthesised and marked (``decode_fixture_synth``).
 The schedule routes run after a restart under the real provider
 name, which a scripted engine refuses to store schedules without;
-the upgrade smoke seeds the same way. The regular capture never imports
-maxd; only the head's explicit Skills harness capture does. The regular
-path still works against the baseline tag's engine. Run it from the
-checkout being captured, whose scripts sit beside this file.
+the upgrade smoke seeds the same way. The regular capture imports
+maxd only to plant a card picture where the engine lists
+``card_media`` (``decode_fixture_card_picture``), besides the head's
+explicit Skills harness capture, so the regular path still works
+against the baseline tag's engine. Run it from the checkout being
+captured, whose scripts sit beside this file.
 """
 
 import argparse
@@ -62,7 +64,7 @@ def capture(
         seed_engine(work, port, expect_api, "seed")
         token = (work / "data" / "local-device-token").read_text().strip()
         client = connect(f"http://127.0.0.1:{port}", token, expect_api)
-        capture_scripted(client, capture_state)
+        capture_scripted(client, capture_state, work / "data")
     finally:
         process.terminate()
         process.wait(timeout=30)
