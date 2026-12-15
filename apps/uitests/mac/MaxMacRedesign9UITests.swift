@@ -28,7 +28,7 @@ final class MaxMacRedesign9UITests: XCTestCase {
         let card = E2EHarness.element("onboarding-card", in: app)
         XCTAssertTrue(
             card.waitForExistence(timeout: 25),
-            "the onboarding card did not open. Accessibility tree:\\n\\(app.debugDescription)"
+            "the onboarding card did not open. Accessibility tree:\n\(app.debugDescription)"
         )
         for identifier in [
             "onboarding-header", "setup-agent-row", "setup-login-item-row",
@@ -36,7 +36,7 @@ final class MaxMacRedesign9UITests: XCTestCase {
         ] {
             XCTAssertTrue(
                 E2EHarness.element(identifier, in: app).waitForExistence(timeout: 15),
-                "the onboarding card is missing '\\(identifier)'. Accessibility tree:\\n\\(app.debugDescription)"
+                "the onboarding card is missing '\(identifier)'. Accessibility tree:\n\(app.debugDescription)"
             )
         }
         E2EHarness.activate(app.buttons["onboarding-not-now"].firstMatch)
@@ -57,7 +57,7 @@ final class MaxMacRedesign9UITests: XCTestCase {
         let notReachable = E2EHarness.notReachableElement(in: app)
         XCTAssertTrue(
             notReachable.waitForExistence(timeout: 25),
-            "the not-reachable line did not appear. Accessibility tree:\\n\\(app.debugDescription)"
+            "the not-reachable line did not appear. Accessibility tree:\n\(app.debugDescription)"
         )
         let retry = app.buttons[E2EHarness.ID.stateAction].firstMatch
         XCTAssertTrue(retry.waitForExistence(timeout: 10), "no offline retry button")
@@ -69,7 +69,7 @@ final class MaxMacRedesign9UITests: XCTestCase {
         XCTAssertTrue(
             E2EHarness.transcriptElement(
                 containingLabel: E2EHarness.expectedReplyText, in: app
-            ).waitForExistence(timeout: 15),
+            ).waitForExistence(timeout: 10),
             "offline retry lost the cached reply"
         )
     }
