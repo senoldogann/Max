@@ -177,7 +177,7 @@ struct GoalCategoryRow: View {
                     .frame(width: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
                 MaxTheme.verbatim(category.label, style: .body)
                 Spacer(minLength: 8)
-                glyph(.plus, color: .textTertiary)
+                glyph(.plus, color: .textSecondary)
             }
             .frame(minHeight: GoalCategoryRow.height)
             .contentShape(Rectangle())
