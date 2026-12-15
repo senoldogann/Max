@@ -55,9 +55,11 @@ struct IOSRootView: View {
     /// The drawer's search text, kept here so it survives the drawer closing.
     @State var drawerSearchText = ""
     @State var isDrawerPresented = false
-    /// The profile sheet while it is shown, keyed by the segment it opens on: activity, or
-    /// the one a tapped push names. The sheet reads the segment from the item, so it never
-    /// opens on a stale one.
+    /// The profile sheet while it is shown, and the segment it
+    /// actually shows: the one it opens on, the one a tapped push
+    /// names, or the one the owner picked by hand in the sheet,
+    /// which writes back here (task 433, slice 3). One owner, so a
+    /// push decision never compares against a stale opening segment.
     @State var profileSheetSegment: ProfileSegmentedBar.Segment?
     /// A profile segment asked for while Settings is up, presented by
     /// `sheetDismissed()` once Settings is gone (task 433, M98).
