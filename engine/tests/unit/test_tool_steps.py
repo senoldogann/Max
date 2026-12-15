@@ -114,6 +114,7 @@ def test_every_registered_tool_is_classified() -> None:
         ("present_page", None),
         ("ask_owner", None),
         ("request_secret", None),
+        ("request_owner_help", None),
         ("shell_run", "command_run"),
         ("shell_poll", None),
         ("shell_kill", "command_run"),
@@ -146,6 +147,9 @@ def test_a_tool_without_a_kind_raises() -> None:
         ("https://user:password@example.com:8443/x", "example.com"),
         ("https://münchen.de/", "xn--mnchen-3ya.de"),
         ("https://xn--mnchen-3ya.de/", "xn--mnchen-3ya.de"),
+        # A lookalike stays punycode (security review of PR 628).
+        ("https://xn--pple-43d.com/", "xn--pple-43d.com"),
+        ("https://\u0430pple.com/", "xn--pple-43d.com"),
     ],
 )
 def test_a_url_gives_its_host_only(url: str, host: str) -> None:
@@ -170,6 +174,13 @@ def test_a_url_gives_its_host_only(url: str, host: str) -> None:
         "https://nas/",
         "https://printer.local/",
         "https://wiki.internal/",
+        # A browser folds these to a loopback or local name; a step may
+        # not name one (review-553 finding 1).
+        "https://127.0.0.1\u3164/",
+        "https://169.254.169.254\uffa0/",
+        "https://127.0.0.1\U000e0100/",
+        "https://\U0001d7cf\U0001d7ce\U0001d7d9.\U0001d7ce.\U0001d7ce.\U0001d7cf/",
+        "https://foo.\U0001f13b\U0001f13e\U0001f132\U0001f130\U0001f13b/",
         # Malformed and non-string values give nothing.
         "not a url",
         "https://exa mple.com/",

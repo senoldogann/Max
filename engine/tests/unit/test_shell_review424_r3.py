@@ -134,7 +134,10 @@ def test_the_notifier_wires_the_command_kind_to_the_open_category() -> None:
             del token
 
     def approval(details: tuple[ApprovalDetail, ...]) -> Approval:
+        # A title key whose push may offer Allow (task 319), so only the
+        # command row decides the category here.
         return Approval(
+            title_key="browser_open_site",
             id="a1",
             run_id="run-1",
             tool="shell_run",
@@ -175,7 +178,7 @@ def test_deleting_a_chat_kills_its_background_jobs(tmp_path: Path) -> None:
     import os
     import stat
 
-    from maxd.agent.run_context import RunContext
+    from maxd.agent.run_context import ConversationTaint, RunContext
     from maxd.agent.tools.shell import ShellTools
     from support.gates import FullAutoGate
 
@@ -208,7 +211,7 @@ def test_deleting_a_chat_kills_its_background_jobs(tmp_path: Path) -> None:
 
     async def scenario() -> None:
         registry = tools.registry()
-        run = RunContext("r3-run", "full_auto", None, "doomed-chat")
+        run = RunContext("r3-run", "full_auto", None, "doomed-chat", ConversationTaint(False))
         started = await registry.call(
             run,
             "shell_run",

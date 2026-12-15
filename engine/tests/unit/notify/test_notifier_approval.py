@@ -32,6 +32,7 @@ def _approval(categories: tuple[ApprovalCategory, ...]) -> Approval:
         decided_at=None,
         decided_by_device=None,
         conversation_id="conv-1",
+        title_key="browser_submit_form",
     )
 
 

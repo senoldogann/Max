@@ -99,17 +99,18 @@ extension MacRootView {
                     isInspectorShown: showInspector,
                     canStartNewChat: sideChatListAvailable,
                     onSelect: { selection = $0 },
-                    onSearch: openChatsPanel,
+                    onSearch: toggleCommandPalette,
                     onNewChat: startNewChat,
                     onAvatar: toggleInspector,
-                    onStopEverything: stopEverythingAction
+                    onStopEverything: stopEverythingAction,
+                    onSettings: { showSettings.toggle() }
                 )
                 Rectangle()
                     .fill(MaxTheme.ColorToken.separator.color)
                     .frame(width: 1)
                     .accessibilityHidden(true)
                 column
-                if showInspector, !overlays {
+                if showInspector, inspectorAvailable, !overlays {
                     Rectangle()
                         .fill(MaxTheme.ColorToken.separator.color)
                         .frame(width: 1)
@@ -118,7 +119,7 @@ extension MacRootView {
                         .transition(inspectorTransition)
                 }
             }
-            if showInspector, overlays {
+            if showInspector, inspectorAvailable, overlays {
                 Color.black.opacity(MaxTheme.Shadow.modalScrimOpacity)
                     .ignoresSafeArea()
                     .onTapGesture { showInspector = false }
@@ -132,7 +133,12 @@ extension MacRootView {
                     )
                     .transition(inspectorTransition)
             }
-            if showInspector {
+            if showSettings {
+                MacSettingsCard(dependencies: settingsDependencies) {
+                    showSettings = false
+                }
+            }
+            if showInspector, inspectorAvailable, !showSettings {
                 // `Esc` closes the panel, wherever focus sits in it.
                 Button("") { showInspector = false }
                     .keyboardShortcut(.cancelAction)
@@ -143,6 +149,9 @@ extension MacRootView {
         }
         .animation(
             reduceMotion ? nil : .easeOut(duration: 0.2), value: showInspector
+        )
+        .animation(
+            reduceMotion ? nil : .easeOut(duration: 0.2), value: showSettings
         )
     }
 
@@ -273,7 +282,9 @@ extension MacRootView {
         // No inspector here, so an empty chat centres its mascot.
         chatColumn(session: session, hasInspector: false)
             .onChange(of: session.isConnected) { _, connected in
-                if connected { Task { await connect(recoveringChat: session) } }
+                if connected {
+                    Task { await connect(request: .connect(recoverOfflineChat: true, retry: false)) }
+                }
             }
             .onChange(of: session.connectionState) { _, state in
                 if state == .staleToken { Task { await connect() } }
