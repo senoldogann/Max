@@ -859,6 +859,12 @@
                       "$ref": "#/components/schemas/SecretResolvedEvent"
                     },
                     {
+                      "$ref": "#/components/schemas/HelpRequestedEvent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HelpResolvedEvent"
+                    },
+                    {
                       "$ref": "#/components/schemas/StartedEvent"
                     }
                   ],
@@ -877,6 +883,8 @@
                       "step_refused": "#/components/schemas/StepRefusedEvent",
                       "secret_requested": "#/components/schemas/SecretRequestedEvent",
                       "secret_resolved": "#/components/schemas/SecretResolvedEvent",
+                      "help_requested": "#/components/schemas/HelpRequestedEvent",
+                      "help_resolved": "#/components/schemas/HelpResolvedEvent",
                       "started": "#/components/schemas/StartedEvent"
                     }
                   },
@@ -2040,6 +2048,78 @@
         }
       }
     },
+    "/v1/feed/prompt": {
+      "get": {
+        "summary": "Get Feed Prompt",
+        "operationId": "get_feed_prompt_v1_feed_prompt_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedPromptOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Put Feed Prompt",
+        "operationId": "put_feed_prompt_v1_feed_prompt_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedPromptIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedPromptOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/feed/generate": {
+      "post": {
+        "summary": "Generate Feed",
+        "operationId": "generate_feed_v1_feed_generate_post",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedRun"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/library": {
       "get": {
         "summary": "Get Library",
@@ -2084,6 +2164,24 @@
           }
         },
         "x-max-requires-capability": "library"
+      }
+    },
+    "/v1/needs-you": {
+      "get": {
+        "summary": "Needs You",
+        "operationId": "needs_you_v1_needs_you_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NeedsYouOut"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/ideas": {
@@ -2936,6 +3034,44 @@
                       "minimum": 0
                     }
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/permissions/request": {
+      "post": {
+        "summary": "Request Permission",
+        "operationId": "request_permission_v1_permissions_request_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PermissionRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Permissions"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -4576,6 +4712,11 @@
                 "type": "null"
               }
             ]
+          },
+          "always_allow_site": {
+            "type": "boolean",
+            "title": "Always Allow Site",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -4932,6 +5073,60 @@
         ],
         "title": "FeedItemOut"
       },
+      "FeedPromptIn": {
+        "properties": {
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "prompt"
+        ],
+        "title": "FeedPromptIn"
+      },
+      "FeedPromptOut": {
+        "properties": {
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "prompt",
+          "updated_at"
+        ],
+        "title": "FeedPromptOut"
+      },
       "FeedStatus": {
         "type": "string",
         "enum": [
@@ -5185,6 +5380,64 @@
         ],
         "title": "HealthOut",
         "description": "The engine health check."
+      },
+      "HelpRequestedEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "help_requested",
+            "title": "Type"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "login",
+              "captcha",
+              "payment"
+            ],
+            "title": "Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "request_id",
+          "kind"
+        ],
+        "title": "HelpRequestedEvent",
+        "description": "The run paused at a step only the owner may pass (task 249).\nThe kind only: no page text rides in this event."
+      },
+      "HelpResolvedEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "help_resolved",
+            "title": "Type"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "continued",
+              "stopped"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "request_id",
+          "status"
+        ],
+        "title": "HelpResolvedEvent"
       },
       "HookRunOut": {
         "properties": {
@@ -5882,6 +6135,74 @@
         "title": "MessageText",
         "description": "Body of the idempotent message PUT.\n\nUnknown fields are refused here too: this route carries no attachments, so\na client asking to send one must fail loudly rather than have the engine\nanswer without the file (docs/composer-attachments.md, \"Data\")."
       },
+      "NeedsYouItemOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NeedsYouKind"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "conversation_id": {
+            "type": "string",
+            "title": "Conversation Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "since": {
+            "type": "string",
+            "title": "Since"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "run_id",
+          "conversation_id",
+          "title",
+          "since"
+        ],
+        "title": "NeedsYouItemOut",
+        "description": "One row of the list; ``title`` is shown under the kind's own sentence."
+      },
+      "NeedsYouKind": {
+        "type": "string",
+        "enum": [
+          "approval",
+          "question",
+          "blocked"
+        ]
+      },
+      "NeedsYouOut": {
+        "properties": {
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NeedsYouItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "count",
+          "items"
+        ],
+        "title": "NeedsYouOut",
+        "description": "The list and its length, which is also the app badge."
+      },
       "PageItem": {
         "properties": {
           "id": {
@@ -6016,6 +6337,24 @@
           "proof_key"
         ],
         "title": "PendingDeviceOut"
+      },
+      "PermissionRequestBody": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "calendar",
+              "reminders"
+            ],
+            "title": "Kind"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "PermissionRequestBody"
       },
       "Permissions": {
         "properties": {
@@ -8287,6 +8626,7 @@
           "policy_blocked",
           "policy_unreadable",
           "hard_denied",
+          "unshowable",
           "owner_control",
           "run_ended",
           "cancelled",
@@ -8497,6 +8837,11 @@
             "type": "boolean",
             "title": "Reply To",
             "default": true
+          },
+          "always_allow_site": {
+            "type": "boolean",
+            "title": "Always Allow Site",
+            "default": true
           }
         },
         "type": "object",
@@ -8508,7 +8853,8 @@
           "push_available",
           "attachment_limits",
           "goal_hierarchy",
-          "reply_to"
+          "reply_to",
+          "always_allow_site"
         ],
         "title": "VersionOut",
         "description": "The engine and API versions.\n\n``engine_build`` identifies the exact installed engine source; it is null in a\ndevelopment checkout, which has no build id. ``push_available`` is whether\nthis Mac is configured for APNs (key id, team id and topic set); the key\nitself is checked once at startup, and a bad key still logs\n``push_disabled``. The apps ask for notification permission only when it\nis true, so a Mac that sends no pushes says so instead of asking. The\nengine always sends it; the field carries a schema default only so that\nadding it is compatible with an app built against an engine without it.\n``features`` names the optional route families this engine has, so an app\nreaches one of those routes only when its name is listed and hides the\naction on a Mac that has not updated; an engine that predates it omits it.\n``attachment_limits`` is set when ``features`` lists ``attachments``.\n``conversation_change`` there says the engine serves\n``GET /v1/conversations/{id}/change``, so a device polls it only when the\nname is listed and never reads an older engine's unknown route as a\ndeleted chat."

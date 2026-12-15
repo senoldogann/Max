@@ -57,7 +57,8 @@ struct MacInspector: View {
     }
 
     /// The avatar large, the name bold under it, and the connection
-    /// state in its token color. While this header shows, the status
+    /// state: the color on the dot, the words in `textSecondary` (the
+    /// dot tokens fail AA as text). While this header shows, the status
     /// pill and the rail avatar's dot stand down (decision 3317).
     private var header: some View {
         ZStack(alignment: .topTrailing) {
@@ -71,7 +72,7 @@ struct MacInspector: View {
                         .accessibilityHidden(true)
                     MaxTheme.verbatim(
                         connectionState.title, style: .rowSubtitle,
-                        color: connectionState.dotToken
+                        color: .textSecondary
                     )
                 }
                 .accessibilityElement(children: .ignore)
@@ -147,6 +148,20 @@ struct MacInspector: View {
     /// browser lesson controls. A double click on the picture expands too. While this panel shows, the
     /// in-chat live card hides, so the picture never shows twice.
     private var livePanel: some View {
+        // Scrolls like the other segments (minimum-height overflow).
+        ScrollView { liveContent }
+        .accessibilityIdentifier("inspector-live")
+        // The inspector's live view controls the run the
+        // open chat is following, like the chat card does.
+        .task(id: chatSession.runningRunID) {
+            chatSession.syncLiveControl(to: live)
+        }
+        // Leaving Live view stops any stream the inspector opened; coming
+        // back starts nothing until the owner asks again.
+        .onDisappear { liveSelection.close() }
+    }
+
+    private var liveContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             LivePanelView(
                 browser: live, desktop: desktop, selection: $liveSelection,
@@ -175,19 +190,9 @@ struct MacInspector: View {
             if liveSelection.choice == .browser {
                 BrowserTeachView(client: client)
             }
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.bottom, MaxTheme.Spacing.screenMargin)
-        .accessibilityIdentifier("inspector-live")
-        // The inspector's live view controls the run the
-        // open chat is following, like the chat card does.
-        .task(id: chatSession.runningRunID) {
-            chatSession.syncLiveControl(to: live)
-        }
-        // Leaving Live view stops any stream the inspector opened; coming
-        // back starts nothing until the owner asks again.
-        .onDisappear { liveSelection.close() }
     }
 
     /// The open chat's browser, lent to the panel while its run browses:
@@ -354,7 +359,7 @@ struct MacInspectorSegments: View {
                 .renderingMode(.template)
                 .resizable()
                 .scaledToFit()
-                .frame(width: 18, height: 18)
+                .frame(width: MaxTheme.Spacing.tileIconSize, height: MaxTheme.Spacing.tileIconSize)
                 .foregroundStyle(
                     isSelected
                         ? MaxTheme.ColorToken.textPrimary.color

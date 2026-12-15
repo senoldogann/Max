@@ -1,13 +1,16 @@
 """Local, aggregate-only health reporting from the existing run store."""
 
+import asyncio
 import json
 import sqlite3
 import sys
 from contextlib import closing
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
+
+from maxd.claude_updates import ClaudeUpdateStatus, check_claude_updates
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +26,7 @@ class HealthReport:
     previous_24_hours: Outcomes
     queued: int
     running: int
+    claude_code: ClaudeUpdateStatus | None = None
 
 
 def read_health_report(database: Path, as_of: datetime) -> HealthReport:
@@ -66,5 +70,6 @@ def print_health_report(database: Path) -> int:
             file=sys.stderr,
         )
         return 1
-    print(json.dumps(asdict(report), indent=2))
+    status = asyncio.run(check_claude_updates())
+    print(json.dumps(asdict(replace(report, claude_code=status)), indent=2))
     return 0
