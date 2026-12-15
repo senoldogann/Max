@@ -22,6 +22,7 @@ from maxd.store import run_terminal
 from maxd.store.db import connect, initialize_database
 from maxd.store.run_errors import terminal_error, terminal_errors
 from maxd.store.run_wake import notify_run_changed
+from maxd.tool_steps import ToolStepEvent
 
 
 def _utc_now() -> str:
@@ -43,6 +44,11 @@ class Run:
     #: The running chat run that took this run's owner message in at a
     #: tool boundary (task 340); ``None`` for every run that ran itself.
     steered_into: str | None = None
+    #: Written when the run ends (task 539); ``None`` while it runs and
+    #: for runs that ended before migration 30.
+    activity_title: str | None = None
+    activity_outcome: str | None = None
+    activity_narrative: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -320,6 +326,32 @@ class RunStore:
             tool_digest,
             notify_run_changed,
         )
+
+    def list_tool_steps(self, run_id: str) -> list[ToolStepEvent] | None:
+        """A run's recorded steps in order, or ``None`` for no such run.
+
+        Only ``tool_step`` events: the account the run sheet shows,
+        never raw arguments or page text (task 539).
+        """
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            exists = connection.execute("SELECT 1 FROM runs WHERE id = ?", (run_id,)).fetchone()
+            if exists is None:
+                return None
+            rows = cast(
+                "list[tuple[str]]",
+                connection.execute(
+                    "SELECT data FROM run_events WHERE run_id = ? AND type = 'tool_step'"
+                    " ORDER BY id ASC LIMIT 500",
+                    (run_id,),
+                ).fetchall(),
+            )
+        steps: list[ToolStepEvent] = []
+        for (data_json,) in rows:
+            event = event_from_dict(cast(JsonObject, json.loads(data_json)))
+            if isinstance(event, ToolStepEvent):
+                steps.append(event)
+        return steps
 
     def read_event(self, event_id: int) -> EventPayload | None:
         """Read one persisted event back as a typed event, if it exists."""
