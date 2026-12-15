@@ -79,7 +79,7 @@ struct MacRail: View {
                 .padding(.vertical, 8)
             railButton(
                 icon: .squarePlus, title: String(localized: "New chat"), identifier: "rail-new-chat",
-                isSelected: false, shortcut: "n", action: onNewChat
+                isSelected: false, shortcut: nil, action: onNewChat
             )
             .disabled(!canStartNewChat)
             Spacer(minLength: 0)
