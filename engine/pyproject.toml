@@ -11,6 +11,7 @@ dependencies = [
     "idna>=3.10",
     "mcp>=1.26,<2",
     "playwright>=1.49",
+    "publicsuffixlist>=1.0",
     "pyobjc-framework-ApplicationServices>=11.1; sys_platform == 'darwin'",
     "pyobjc-framework-Cocoa>=11.1; sys_platform == 'darwin'",
     "pyobjc-framework-CoreMedia>=11.1; sys_platform == 'darwin'",

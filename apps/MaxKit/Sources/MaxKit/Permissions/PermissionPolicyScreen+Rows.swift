@@ -74,6 +74,7 @@ extension PermissionPolicyScreen {
         case .accessibility: return .hand
         case .screenRecording: return .monitor
         case .automation: return .zap
+        case .fullDiskAccess: return .chat
         }
     }
 
