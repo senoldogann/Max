@@ -62,6 +62,7 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "desktop_act": "used_mac",
     "desktop_apps": "used_mac",
     "desktop_look": "used_mac",
+    "desktop_point": "used_mac",
     "desktop_search": "used_mac",
     # Files are the owner's Mac too; the apps need no new words for them (task 322).
     "file_edit": "used_mac",

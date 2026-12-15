@@ -508,6 +508,25 @@ tries on macOS 26 (task 314).
 
 **Gate.** Opening an app is `desktop_control`, gated on the resolved bundle ID. Max's own apps are refused.
 
+## `apple_script` (task 324, landed)
+
+- **Run.** osascript is exec'd directly, never through a shell, the script as one `-e` argument, in its own
+  session so a timeout (30 s, synchronous, covering the output drain and the process wait together) or a
+  stopped run kills the whole group. It is not sandboxed and not disclaimed like the shell: driving other
+  apps is the point, so it holds MaxAgent's grants. Its environment is the shell tools' filtered one
+  (`MAX_*` and secret-looking variables dropped), but that is hygiene, not a boundary: an unsandboxed
+  script runs as the owner and can read the disk or other processes' arguments, so the escape is plain —
+  an approved script can reach anything the owner can, and the gate and card are the boundary. The prompt
+  routes shell work to `shell_run`, never `do shell script` inside a script. The result text
+  is fenced as untrusted data and capped at 16 KB; output past the cap is drained and dropped, never held.
+  A timed-out script may still finish in its app, and the result says to check before resending.
+- **Automation (TCC).** macOS grants Automation per target app, to MaxAgent as the responsible process.
+  The first script that drives each app (Notes, Reminders, Mail, Music, Finder, System Events, ...) raises
+  macOS's Automation prompt for that app, which only the owner at the Mac can answer; until then the call
+  fails with error -1743 and the result names System Settings > Privacy & Security > Automation. A script
+  that waits on an unanswered prompt times out at 30 s. Grants are per app, so allowing Notes says nothing
+  about Mail: the owner approves each app once, the first time Max scripts it.
+
 ## Activity
 
 Every call is one Activity row, with the command or path and its status. Command output and file contents never go

@@ -278,7 +278,7 @@ def always_asks(tool: str, target: ToolTarget) -> bool:
         return True
     if asks_until_taint(tool):
         return True
-    if tool in ("desktop_look", "desktop_search", "desktop_act") and (
+    if tool in ("desktop_look", "desktop_search", "desktop_act", "desktop_point") and (
         (target.app_bundle_id or "").casefold() in _SCREEN_MAIL_BUNDLES
     ):
         return True
