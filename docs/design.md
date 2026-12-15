@@ -40,10 +40,27 @@ One file per area; a feature changes only its own file.
 - [Documents and dark sheets](design/documents.md): the SOUL.md and MEMORY.md viewer and dark sheets.
 - [States](design/states.md): empty, failure and offline states.
 - [macOS](design/macos.md): the Mac frame, Settings, onboarding and the menu bar item.
+- [Mac redesign](mac-design.md): the Mac window screen by screen, and which redesign steps are built.
 
 ## Screens and components
 
 - **Unbuilt parts stay hidden.** The screens below describe the full design. Until a part works end to end, the
   apps leave it out instead of showing a placeholder or a dead control. Hidden today: the Library tab and sidebar
-  row, "Create space", the settings rows other than Devices, Permissions and Appearance, the profile's share circle
-  and edit badge, and the composer's `plus`. Each comes back with its working screen.
+  row, "Create space", the profile's share circle and avatar edit badge, the composer's `plus`, the Mac command
+  palette, the Mac settings card and the Mac onboarding card. Each comes back with its working screen. The built
+  settings rows are the ones in `SettingsCatalog` plus the Mac-only sections in `docs/mac-design.md`; a row behind
+  an optional engine route is listed only while the engine lists that feature.
+
+## Notification copy
+
+- Every notification is worded in the owner's language. The engine's English debug summary and diagnostics never
+  reach a notification; a failure shows the localized reason instead.
+- The title says what needs the owner or what finished; the body carries the one detail that decides the next
+  action. An approval's title is "Max is waiting for you" and its body is the localized approval question. A
+  finished scheduled run's title is the run's prompt (or "Scheduled work" when none is left) and its body is the
+  run's reply, "Finished." when it left none, or the localized error. A pairing request's title names the device
+  ("Pair “\<device\>”?") and its body says where to answer.
+- A notice about the owner's own words quotes them, capped at a 120-character excerpt, so the owner can write
+  them again.
+- One notification per event: a decided approval's notification comes down, a failed post does not retry as a
+  second banner, and work that finishes in the chat already on screen refreshes that chat instead of banner-ing.

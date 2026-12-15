@@ -1,8 +1,11 @@
 # Max Mac redesign
 
-The Mac app's look is below the bar. This note is the redesign plan for the desktop app, screen by
-screen, against the owner's reference assistant app on the desktop. Steps 1 (tokens and frame)
-and 2 (chat dress) are built; the later steps land one task at a time in the order below.
+This note is the redesign plan for the desktop app, screen by screen, against the owner's
+reference assistant app on the desktop, and it describes what `main` ships today. Steps 1–4
+(tokens and frame, chat dress, chat list panel, inspector) are built. Steps 5–10 (page frame,
+Feed/Ideas/Activity dress, settings card, search palette, onboarding/offline/menu bar dress,
+chat beside a page) are not built; where a section below describes one of them, it says so and
+gives the current state first.
 
 The reference was supplied as screenshots that contain personal data, and this repo is public, so
 the screenshots are described in words and never committed. Max keeps its own avatar, name and
@@ -12,21 +15,17 @@ Mac window does with it, and where the Mac needs tokens of its own.
 
 ## Where the Mac app stands
 
-Today (`apps/mac/`) the window is a stock `NavigationSplitView`: a 220–240 pt sidebar with the
-destinations (Chat, Activity, Feed, Ideas, Goals, Schedules), the avatar and status line pinned
-above it, and the side chats with a search field below; the detail column shows one destination;
-a toolbar carries New chat, Reconnect, Live view, Soul and Memory and Approvals; the inspector
-(280–360 pt) shows one of Live view, Soul and Memory or Approvals. Settings is a separate
-`Settings` scene window with its own sidebar (Devices, Permissions, Appearance, Dictation,
-Setup). The content screens are the shared MaxKit screens, drawn at phone widths and stretched
-to the window.
-
-What reads as unfinished is the frame, not the screens: a default sidebar list, a default
-toolbar, system list rows, and content columns with no maximum width, so on a wide window the
-chat transcript and the lists sprawl edge to edge. The redesign replaces the frame with the
-reference's structure — an icon rail, floating pills, a centered column, a toggled inspector and
-a modal settings card — and re-dresses each existing screen inside it. No screen gains or loses
-features in this redesign; unbuilt parts stay hidden, as `docs/design.md` requires.
+Today (`apps/mac/`) the window is the reference's frame: an 84 pt icon rail (avatar, Chat,
+Search, Feed, Ideas, Goals, Activity, Schedules, New chat, then Settings and a menu at the
+foot), no toolbar and no title text, the selected destination in a centered column beside the
+rail, floating Chats and status pills over the chat, the chat list as a popover panel, and a
+420 pt inspector (Activity, Approvals, Live view, Soul and Memory) that pushes the column on
+wide windows and overlays it below ~900 pt. The chat column is at most 720 pt wide. The content
+pages carry their own `screenTitle` in the same readable column until the page frame (step 5)
+lands. Settings is still a separate `Settings` scene window with its own sidebar (below); the
+modal settings card (step 7), the command palette (step 8) and the onboarding card (step 9) do
+not exist yet, and Search opens the chat list panel on its search field. No screen gains or
+loses features in this redesign; unbuilt parts stay hidden, as `docs/design.md` requires.
 
 ## Principles
 
@@ -63,7 +62,8 @@ bottom:
 - **Destinations, vertically centered**, 24 pt Lucide outline icons, no text labels:
   Chat (`message-circle`), Search (`search`), Feed (`newspaper`), Ideas (`lightbulb`),
   Goals (`square-check`), Activity (`list`), Schedules (`clock-3`), then a thin divider and
-  New chat (`square-plus`). Search opens the command palette (below) rather than a page.
+  New chat (`square-plus`). Search opens the chat list panel on its search field rather than a
+  page, until the command palette (step 8, below) lands.
   The selected icon gets a soft `surfaceMuted` circle behind it (44 pt). Every icon has a
   tooltip and an accessibility label with the destination name, and a keyboard shortcut
   (`⌘1`…`⌘6` for the pages in rail order, `⌘K` search, `⌘N` new chat).
@@ -71,14 +71,10 @@ bottom:
   on the same pages as the status dot, because approvals have no rail icon of their own; the
   badge clears when the queue empties. In chat the status pill reads "Approval needed"
   instead. No other badges.
-- **Bottom:** Settings (`settings`) and a menu (`menu`) holding Check for updates, the engine
-  version, and Stop everything. An available update puts a dot on the menu icon instead of a
-  separate download button, until the updater has its own screen.
-
-What goes away: the `NavigationSplitView` sidebar, the destination labels, the always-visible
-side-chat list and its search field (both move into the Chats panel), and the window toolbar
-with its five buttons (New chat moves to the rail; Live view, Soul and Memory and Approvals
-move into the inspector's segments; Reconnect moves into the status pill).
+- **Bottom:** Settings (`settings`, opening the Settings window) and a menu (`menu`) holding
+  the app version ("Max \<version\>") and Stop everything, disabled while maxd is unreachable.
+  There is no Check for updates row and no update dot: the updater has no screen yet, so
+  nothing dead is shown.
 
 Narrow windows: below ~900 pt the inspector overlays instead of pushing (below), and below
 ~640 pt the chat column takes the full width beside the rail. The rail never collapses; at
@@ -95,8 +91,7 @@ The chat is the home screen and the one the reference leads with.
   it opens the inspector. On "Approval needed" a card waiting in the open chat scrolls into
   view instead, and only an approval from another chat opens the inspector's Approvals
   segment. While the inspector is open the pill is hidden: its header shows the status. This
-  is the status line's final home, replacing the sidebar spot `docs/design/macos.md` marked as
-  temporary. The Reconnect action lives in this pill's menu when disconnected.
+  is the status line's home. The Reconnect action lives in this pill's menu when disconnected.
 - **Header.** None on the Mac (the owner's one-place decision, task 262, superseding decision
   6 below): no large avatar and name pill at the top of the chat. The rail avatar stays in
   every state (capped at 56 pt); the large mascot shows in the inspector header while the
@@ -160,14 +155,15 @@ a column: the chat behind it does not resize.
 ## Inspector
 
 The inspector is a 420 pt panel on the right, toggled from the rail avatar, the status pill,
-the menu bar item, or `⌘I`. On wide windows it pushes the content column; below ~900 pt it
-overlays with a scrim. A close `x` sits top-right; `Esc` closes it. It replaces today's
-280–360 pt `.inspector` and its three toolbar buttons.
+the menu bar item, `⌘I`, or the floating `panel-right` toggle at the trailing edge of the chat
+column, which sits beside the panel in both its states. On wide windows it pushes the content
+column; below ~900 pt it overlays with a scrim. A close `x` sits top-right; `Esc` closes it.
 
-Header: the avatar large (~120 pt on the Mac; the reference draws ~150) with an edit pencil
+Header: the avatar large (120 pt on the Mac; the reference draws ~150) with an edit pencil
 badge (hidden until avatar editing exists), the name in bold under it, and a green "Connected"
-status line — or the actual state, in its token color, when not connected. Under the header, a
-segmented control with icon tabs, in this order:
+status line — or the actual state, in its token color, when not connected. Under the header, an
+icon segment bar in a capsule (the selected segment on a `surfaceMuted` capsule, the waiting
+count badged on Approvals), in this order:
 
 1. **Activity** (`list`): the schedules summary first — "N scheduled tasks", collapsible with a
    chevron, each row an icon, a bold title, a relative time ("in 1 min") and a gray detail line
@@ -176,9 +172,10 @@ segmented control with icon tabs, in this order:
    detail, time. Rows open what they describe (a chat, an approval, a schedule), as the
    Activity page's rows do today.
 2. **Approvals** (`shield-check`): the pending queue first, each approval a card with its
-   summary, source and Allow / Deny, then the decided history. This is today's
-   `ApprovalsInspector` content at the new width; a waiting-notification click still opens the
-   chat with this segment showing and the row highlighted.
+   summary, source and Allow / Deny, then the decided history. The segment stands down for the
+   approval whose card is already on screen in the open chat (one place per thing), unless the
+   panel was opened on it by name. A waiting-notification click opens the chat with this
+   segment showing and the row highlighted.
 3. **Live view** (`monitor`): the browser / desktop segmented choice. Opening the segment
    or picking a source does not start capture; use **Open browser** or **Show desktop**.
    A browsing run in this chat can lend its existing frame without another subscription. Leaving
@@ -190,31 +187,40 @@ segmented control with icon tabs, in this order:
    shared streams, the panel's only expand path (the picture opens no sheet of its own); the
    viewer starts the picked stream at once. While this panel shows, the in-chat live card hides,
    so the picture never shows twice. The segments carry VoiceOver labels and ⌥⌘1–4 shortcuts.
+   Under the picture, while the browser source is picked and the engine lists the
+   `browser_teach` feature, the browser-teach panel ("Teach a browser action") shows: start
+   recording in a separate Chrome tab, stop, review the recorded steps, name and save the
+   action, or discard it. Entering Live view or changing its picker starts neither capture nor
+   a lesson; teaching is an explicit action in the panel, and the panel is absent for the
+   desktop source and for an engine without the feature.
 4. **Soul and Memory** (`fingerprint`): the SOUL and MEMORY image cards from the iOS profile,
-   stacked, opening the document viewer sheet. This replaces the plain two-row list in today's
-   `MemoryInspector`.
+   stacked, opening the document viewer sheet.
 
 The segment choice is remembered per window. The inspector is also where a run's live view
 appears when the owner asks from the menu bar, unchanged.
 
 ## Content pages
 
-Feed, Ideas, Goals, Activity and Schedules share one page frame: a centered column, maximum
-900 pt wide; a large bold title (~34 pt, a new Mac title style) top-left; a round `ellipsis`
-button top-right holding the page's actions (refresh, filters, create where the page has one);
-content below with the soft top scroll edge. Rows are 56 pt leading tiles or avatars where the
-screen already has them, `rowTitle` over `rowSubtitle`, hairline dividers, hover highlight
-(`surfaceMuted`) and right-click menus for row actions that today hide behind swipe or buttons.
+Not built yet (steps 5–6). Today Feed, Ideas, Goals, Activity and Schedules each carry their
+own `screenTitle` in the centered readable column (at most 720 pt) with the screen's own
+controls; there is no shared page frame, no 900 pt page column and no `macPageTitle` title in
+use, although the tokens exist. The target frame is: a centered column, maximum 900 pt wide; a
+large bold title (~34 pt, `macPageTitle`) top-left; a round `ellipsis` button top-right holding
+the page's actions (refresh, filters, create where the page has one); content below with the
+soft top scroll edge. Rows are 56 pt leading tiles or avatars where the screen already has
+them, `rowTitle` over `rowSubtitle`, hairline dividers, hover highlight (`surfaceMuted`) and
+right-click menus for row actions that today hide behind swipe or buttons.
 
 - **Activity** is the full timeline the inspector segment summarizes: Today / Yesterday (then
   dates), status icon, title, detail, time, and the same row destinations. The page exists
   because the timeline outgrows the inspector; the segment is the glance, the page is the list.
-- **Feed** leads with the "YOUR FEED PROMPT" card (`sectionHeader` caption, prompt text, Edit
-  as a gray pill and Generate as a filled accent pill) once the prompt is editable from the
-  Mac; until then the card shows the prompt read-only with no dead buttons. Posts: small icon
+- **Feed** has no prompt card on the Mac today: the page is the post list under its title. The
+  "YOUR FEED PROMPT" card (`sectionHeader` caption, prompt text, Edit as a gray pill and
+  Generate as a filled accent pill) joins it once the prompt is editable from the Mac, with no
+  dead buttons before then. Posts: small icon
   or avatar left, bold title, relative time and `ellipsis` right, body with accent inline
   links, a large rounded image when the post has one, then heart and Discuss actions — shown
-  only when they work. Today's `MacFeedScreen` rows become this layout.
+  only when they work.
 - **Ideas** keeps its rows (tile, title, detail) in the page frame, with the create actions the
   screen already has in the `ellipsis` menu and as a filled pill beside the title when the
   list is empty.
@@ -234,79 +240,92 @@ screen already has them, `rowTitle` over `rowSubtitle`, hairline dividers, hover
 
 ## Search
 
-`⌘K` (or the rail's search icon) opens a floating command palette centered over the window:
-a search field, then "Recents" rows (icon, title, gray snippet, time). It searches chats
-through the engine's `query` (the same one the chat list uses) and matches goals, schedules,
-settings sections and destinations locally. `↑`/`↓` move, `Return` opens, `Esc` closes. Until
-the local matches exist, the palette searches chats only and says so in its footer; it does not
-show dead rows.
+Today `⌘K` (or the rail's search icon) opens the chat list panel on its search field, which
+searches chats through the engine's `query`. There is no command palette yet. The target
+(step 8) is a floating command palette centered over the window: a search field, then
+"Recents" rows (icon, title, gray snippet, time), searching chats through the same `query` and
+matching goals, schedules, settings sections and destinations locally. `↑`/`↓` move, `Return`
+opens, `Esc` closes. Until the local matches exist, the palette searches chats only and says so
+in its footer; it does not show dead rows.
 
 ## Settings
 
-Settings becomes a centered modal card over the dimmed app (~940×700 pt, radius 28, `surface`),
-opened with `⌘,` or the rail's settings icon, closed with `Esc` or the close `x`. It replaces
-the separate `Settings` scene window; the sections and their content are today's.
+Today Settings is a separate `Settings` scene window, opened with `⌘,` or the rail's settings
+icon and opening on Devices: a sidebar of sections (180–200 pt, 16 pt glyphs, no sidebar
+toggle) beside the selected section's grouped form, whose name is the window title. The first
+sections mirror the iOS Settings list exactly — same items, same order, same names, from
+`SettingsCatalog`: Devices (`smartphone`), Permissions (`hand`), Appearance (`brush`),
+Dictation (`mic`), About (`info`), then Privacy (`shield-check`, listed only while the engine
+lists the `data_export` feature) and Skills (`list-checks`, listed only while a compatible
+engine advertises skills). After a separator come the Mac-only sections: Engine (`plug`), Quick
+ask (`message-circle`), Claude (`zap`), Reports (`message-square-warning`) and Setup
+(`list-checks`).
+Nothing unbuilt is listed; a section behind an optional engine route stays out until the engine
+lists it, so no row opens a screen whose first call would be refused. There is no Log out — Max
+has no account — and no engine version or Check for updates row.
 
-- **Left list** (~240 pt, hairline divider): outline icon + label rows for the built sections
-  only — Devices (`smartphone`), Permissions (`hand`), Appearance (`brush`), Dictation (`mic`),
-  About (`info`), then a divider, then the Mac-only Reports and Setup (`settings`). The selected row has a soft
-  `surfaceMuted` fill, radius 10. Future sections (connectors, wallet, credentials, channels,
-  data controls, help, legal) join the list when their screens exist, in the reference's
-  order. There is no Log out — Max has no account; the bottom of the list pins the engine
-  version and Check for updates instead.
-- **Right pane:** a bold section title, then grouped rounded `surfaceMuted` cards with
-  `sectionHeader` captions above them ("Usage", "Appearance", "Read permissions", "Write and
-  delete permissions", "Background actions" as those groups become real). Rows: title, a small
-  gray subtitle where the value needs one ("Custom"), and a right-aligned value with a chevron
-  dropdown ("Allow ⌄", "Ask ⌄") where the setting is a choice. Permissions rows keep today's
-  honesty: Max reads macOS grants without changing them, so those rows show the status and an
-  "Open System Settings" action rather than a fake dropdown.
-- **Appearance** is the shared screen in the card layout: the live chat preview, the mode as a
-  3-way icon segmented control (`sun`, `moon`, `monitor`), the chat theme as a row of color
-  dots with a check on the selected one (the existing swatches), and avatar size and
-  background as value rows. The choices remain the per-device `AppearanceSettings`; the whole
-  window, rail and inspector recolor together.
-- **Devices** lists paired devices as grouped rows with proof state; the empty state is a
-  centered outline icon plus one line ("No devices found."). Pairing actions keep their current
-  flow.
-- **Dictation and Setup** keep today's controls (language segmented control; open onboarding)
-  in the card rows.
+Permissions rows keep their honesty: Max reads macOS grants without changing them, so those
+rows show the status and an "Open System Settings" action rather than a fake dropdown.
+Appearance keeps its live chat preview beside the form, moving into the form when the window is
+narrow; the choices are the per-device `AppearanceSettings`, and the whole window, rail and
+inspector recolor together. Devices lists paired devices as grouped rows with proof state and
+their actions in a trailing `ellipsis` menu; pairing keeps its current flow. Dictation is the
+language choice; Setup is the onboarding checklist as a pane.
+
+The target (step 7, not built) is a centered modal card over the dimmed app (~940×700 pt,
+radius 28, `surface`), opened the same way and closed with `Esc` or the close `x`, replacing
+the separate window: the same sections in a ~240 pt left list (selected row a soft
+`surfaceMuted` fill, radius 10), and grouped rounded `surfaceMuted` cards with `sectionHeader`
+captions in the right pane. Future sections (connectors, wallet, credentials, channels, data
+controls, help, legal) join the list when their screens exist, in the reference's order.
 
 ## Onboarding, offline and update screens
 
-Onboarding becomes a centered card in the settings language (~640 pt wide, radius 28) over the
-dimmed window: avatar and name at the top, then the grant steps as grouped rows (icon, title,
-status, action), the dictation model row, and one filled pill to continue. The welcome window
-and its launcher keep their behavior; only the dress changes.
+Today onboarding is a welcome window holding the same grouped form as the Setup pane:
+background, macOS permissions, power and dictation, each grant with its status and "Open
+System Settings" only while it is missing; "Done" turns on once Accessibility and Screen
+Recording are granted, and "Not now" only closes the window. The target (step 9, not built) is
+a centered card in the settings language (~640 pt wide, radius 28) over the dimmed window:
+avatar and name at the top, then the grant steps as grouped rows (icon, title, status,
+action), the dictation model row, and one filled pill to continue; the welcome window and its
+launcher keep their behavior, only the dress changes.
 
-The not-running, offline and needs-update screens keep their states and copy, centered in the
-content column: avatar, one `rowTitle` line saying what happened, a `rowSubtitle` detail, and
-a filled Retry pill. The offline chat keeps the cached transcript and composer, with the
-status pill showing the disconnected state and its Reconnect action; no toolbar appears.
+The connection screens are a spinner with "Starting Max…" until the first connect answers,
+then "Max is not running" or "Max needs an update" as a `MaxStateView` with "Try again",
+centered in the detail column. The offline chat keeps the cached transcript and composer,
+with the status pill showing the disconnected state and its Reconnect action; no toolbar
+appears.
 
 ## Menu bar
 
-The menu bar item keeps its contract from `docs/design/macos.md`: status line with glyph and tint,
-"Open Max", "Show live view", and destructive "Stop everything" with the inline question (no
-dialog over a menu bar panel). The panel restyles to the card language: `surface`, radius 16,
-rows with 24 pt icons, hairline dividers, and the pending-approvals count as a row that opens
-the inspector's Approvals segment. It still reads active runs only while open.
+The menu bar item keeps its contract from `docs/design/macos.md`: a status line with a Lucide
+glyph in its tint and the words in `textPrimary` (idle, working with a task count, needs you
+with a waiting-approval count, or not running), a warning row with "Fix" only while Max is not
+running in the background, "Open Max", "Show live view" and "Report a Problem…" as Lucide menu
+rows, and destructive "Stop everything" with the inline question (no dialog over a menu bar
+panel). There is no pending-approvals row: the status words and the Dock badge carry the count.
+The item's state is the app's own, polled every 5 seconds for as long as Max runs — runs in
+flight, waiting approvals and the feed in one poll — so the glyph and the badge follow work
+that ends or waits with no window and no menu open; the open panel only refreshes the agent and
+install rows, every 3 seconds while it is up. Before the first poll the status line says "Max"
+with a neutral glyph, because an unknown state is not "not running". The step 9 restyle to the
+card language (`surface`, radius 16, rows with 24 pt icons, hairline dividers) is not built.
 
 ## Chat beside a page
 
-When the inspector or a page is open on a wide window, the chat can stay as a left column
-(~560 pt) beside it, composer at the column's bottom — the reference's side-by-side. This is a
-later step, after the frame lands: it needs the chat column and the page column to share the
-window without either owning the rail selection. The live view is the first candidate (watch
-the browser beside the chat that drives it), then Soul and Memory documents. Until then, the
-inspector pushing the chat column is the side-by-side the app has.
+Not built (step 10). When the inspector or a page is open on a wide window, the chat can stay
+as a left column (~560 pt) beside it, composer at the column's bottom — the reference's
+side-by-side. It needs the chat column and the page column to share the window without either
+owning the rail selection. The live view is the first candidate (watch the browser beside the
+chat that drives it), then Soul and Memory documents. Until then, the inspector pushing the
+chat column is the side-by-side the app has.
 
 ## Tokens
 
 Colors reuse `MaxTheme.ColorToken` unchanged — `background` is already the reference's
 near-white, `surfaceMuted` the assistant bubble and selection fill, `separator` the hairlines.
-Dark mode follows the appearance setting with the existing dark pairs. New Mac tokens, added to
-`MaxTheme` beside the shared ones (names proposed):
+Dark mode follows the appearance setting with the existing dark pairs. The Mac tokens live in
+`MaxTheme` beside the shared ones:
 
 | Token | Value | Use |
 |---|---|---|
@@ -331,13 +350,17 @@ titles (the shared `screenTitle` resolves to the smaller Mac title size and stay
 and captions keep `rowTitle`, `rowSubtitle` and `caption`. Section captions keep
 `sectionHeader`. No emoji in chrome; Lucide outline icons at 24 pt, stroke 1.75, as everywhere.
 
-Components: reuse `AvatarView`, `Composer` (gains the 64 pt pill height and shadow on the Mac),
-`MessageBubble` (radius and text style become parameters), the MaxKit screens and sessions, and
-`AppearanceSettings` tokens. New Mac components, each in its own file under the 400-line rule:
-`MacRail`, `MacFloatingPill` (Chats and status), `MacChatListPanel`, `MacInspector` with its
-segment views, `MacPageFrame` (title, column, ellipsis), `MacSettingsCard`, and
-`MacCommandPalette`. `MacRootView` becomes the frame that composes rail, column and inspector;
-`Destination` and `InspectorPanel` keep their cases, with `InspectorPanel` gaining `activity`.
+`Spacing.pageColumnWidth`, `Radius.modal` and the `macPageTitle` style are defined but not in
+use until steps 5 and 7 land; the scrim token is in use behind the overlay inspector.
+
+Components: `AvatarView`, `Composer` (the 64 pt pill height and shadow on the Mac),
+`MessageBubble` (radius and text style as parameters), the MaxKit screens and sessions, and
+`AppearanceSettings` tokens. The Mac components, each in its own file under the 400-line rule:
+`MacRail`, `MacFloatingPill` (Chats and status), `MacChatListPanel`, and `MacInspector` with
+its segment views. `MacPageFrame` (title, column, ellipsis), `MacSettingsCard` and
+`MacCommandPalette` do not exist yet (steps 5, 7 and 8). `MacRootView` is the frame that
+composes rail, column and inspector; `Destination` and `InspectorPanel` carry their cases,
+including `InspectorPanel.activity`.
 
 ## Implementation order
 
@@ -346,27 +369,38 @@ in `apps/uitests/mac/` for its behavior and a screenshot check: the app launched
 engine at a fixed window size, light and dark, compared by eye against this note (the Mac-only
 check t3 runs). A task is not done on a green build alone; the screenshot is the acceptance.
 
-1. **Tokens and frame.** Mac tokens, the rail, floating pills, centered chat column; sidebar
+The screenshot evidence is the screen tour (`apps/uitests/mac/MaxMacTourUITests.swift`, run by
+`apps/scripts/mac-screen-tour.sh`): one PNG per stop, light and dark, English and Turkish,
+uploaded by CI as the `mac-screen-tour` artifact. Its stops are onboarding, chat with history,
+the Chats panel, a pending approval card, the four inspector segments, Activity, Feed, Ideas,
+Goals, Schedules, Settings (Devices, Permissions, Appearance) and the menu bar panel. There is
+no offline or not-running stop yet, so step 9's offline state has no tour evidence. In CI the
+tour runs with `continue-on-error`: it walks the app and saves the evidence, and the findings
+are read from the artifact — it is not part of the pass/fail set, and no check compares the
+PNGs against this note. The tour export and the parity matrix (`docs/mac-parity.md`) do have
+pass/fail checks in `apps.yml`.
+
+1. **Tokens and frame — built.** Mac tokens, the rail, floating pills, centered chat column; sidebar
    and toolbar removed; destinations switch the column. UI test: rail navigation and shortcuts;
    screenshot: chat in the new frame, light and dark.
-2. **Chat dress.** Bubble radius and text style, composer pill, hover actions, date separators
+2. **Chat dress — built.** Bubble radius and text style, composer pill, hover actions, date separators
    in the column. UI test: send and hover-copy; screenshot: long transcript with cards.
-3. **Chat list panel.** The Chats pill, panel, search, rename. UI test: open, search, rename,
+3. **Chat list panel — built.** The Chats pill, panel, search, rename. UI test: open, search, rename,
    open a chat; screenshot: panel over chat.
-4. **Inspector.** Header, segments (activity with schedules summary, approvals, live, soul and
+4. **Inspector — built.** Header, segments (activity with schedules summary, approvals, live, soul and
    memory), push/overlay widths, badges. UI test: segment switching, approval decision,
    notification open; screenshot: each segment.
-5. **Page frame + Goals and Schedules.** Title, column, ellipsis, row hover; the two shared
+5. **Page frame + Goals and Schedules — not built.** Title, column, ellipsis, row hover; the two shared
    screens in the frame. UI test: goal toggle, schedule create; screenshot: both pages.
-6. **Feed, Ideas, Activity pages.** Prompt card, post rows, timeline page. UI test: feed
+6. **Feed, Ideas, Activity pages — not built.** Prompt card, post rows, timeline page. UI test: feed
    generate, activity row opens its chat; screenshot: all three.
-7. **Settings card.** Modal, section list, grouped cards, Appearance dress. UI test: `⌘,`
+7. **Settings card — not built.** Modal, section list, grouped cards, Appearance dress. UI test: `⌘,`
    opens, mode and theme change recolor the window, `Esc` closes; screenshot: each section.
-8. **Search palette.** `⌘K`, recents, chat search. UI test: keyboard open, filter, return
+8. **Search palette — not built.** `⌘K`, recents, chat search. UI test: keyboard open, filter, return
    opens the chat; screenshot: palette with results.
-9. **Onboarding, offline, menu bar dress.** Cards and panel restyle, states unchanged. UI
+9. **Onboarding, offline, menu bar dress — not built.** Cards and panel restyle, states unchanged. UI
    test: onboarding step states, offline retry, menu bar stop flow; screenshot: each state.
-10. **Chat beside a page** (after the owner sees 1–9): chat column beside live view first.
+10. **Chat beside a page — not built** (after the owner sees 1–9): chat column beside live view first.
     UI test: open and close keeps both sessions; screenshot: side-by-side at two widths.
 
 ## Decisions for the owner
