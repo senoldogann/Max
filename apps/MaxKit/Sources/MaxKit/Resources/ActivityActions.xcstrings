@@ -288,6 +288,38 @@
           }
         }
       }
+    },
+    "Starting a helper" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starting a helper"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir yardımcı başlatıyor"
+          }
+        }
+      }
+    },
+    "Started a helper" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Started a helper"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir yardımcı başlattı"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

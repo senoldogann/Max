@@ -154,7 +154,7 @@ extension ChatScreen {
                     locale: locale
                 ),
                 isRetrying: session.isLoading,
-                onRetry: { Task { await session.start() } }
+                onRetry: { Task { _ = await session.start() } }
             )
         }
     }

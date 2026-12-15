@@ -77,9 +77,11 @@ def test_a_command_row_push_has_no_allow_or_deny() -> None:
     )
     assert not has_command_row([ApprovalDetail("Site", "example.com")])
     assert not has_command_row([])
-    opened = approval_payload("a1", "summary", "run-1", "chat-1", actionable=False)
+    opened = approval_payload(
+        "a1", "summary", "run-1", "chat-1", ("system_settings",), actionable=False
+    )
     assert opened["aps"]["category"] == "APPROVAL_OPEN"  # type: ignore[index]
-    actionable = approval_payload("a1", "summary", "run-1", "chat-1")
+    actionable = approval_payload("a1", "summary", "run-1", "chat-1", ("system_settings",))
     assert actionable["aps"]["category"] == "APPROVAL"  # type: ignore[index]
 
 
