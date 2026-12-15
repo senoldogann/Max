@@ -1,6 +1,36 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Max could not finish restoring the previous engine. Your recovery files were kept." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, önceki motoru geri getirmeyi tamamlayamadı. Kurtarma dosyaların korundu."
+          }
+        }
+      }
+    },
+    "Max could not move its engine files to finish recovery. Your recovery files were kept." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, kurtarmayı tamamlamak için motor dosyalarını taşıyamadı. Kurtarma dosyaların korundu."
+          }
+        }
+      }
+    },
+    "Max found two copies of its previous engine and stopped recovery to protect your data. Your recovery files were kept." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, önceki motorun iki kopyasını buldu ve verilerini korumak için kurtarmayı durdurdu. Kurtarma dosyaların korundu."
+          }
+        }
+      }
+    },
     "Max stopped the engine to protect your data." : {
       "localizations" : {
         "tr" : {
@@ -3847,6 +3877,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Canlı görünümü panelden aç."
+          }
+        }
+      }
+    },
+    "Create a schedule" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create a schedule"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamanlama oluştur"
+          }
+        }
+      }
+    },
+    "Page actions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Page actions"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sayfa eylemleri"
           }
         }
       }

@@ -124,6 +124,7 @@ ROUTES: tuple[Route, ...] = (
     _route("privacy-export", "GET", "/v1/privacy/export", "Void", "void"),
     _route("activity", "GET", "/v1/activity", "[ActivityItem]", "json"),
     _route("feed", "GET", "/v1/feed", "[FeedItem]", "json"),
+    _route("library", "GET", "/v1/library", "[LibraryItem]", "json"),
     _route("ideas", "GET", "/v1/ideas", "[Idea]", "json"),
     _route("ideas-refresh", "POST", "/v1/ideas/refresh", "CreatedRun", "json"),
     _route("idea-dismiss", "POST", "/v1/ideas/{idea_id}/dismiss", "Void", "void"),
@@ -242,6 +243,7 @@ _DETAIL_KINDS = (
     "timed_out_scheduled",
     "timed_out_tidy",
     "timed_out_text_job",
+    "timed_out_silent",
 )
 _ERROR_CODES = (
     "auth",
@@ -254,6 +256,7 @@ _ERROR_CODES = (
     "interrupted",
     "timed_out",
     "too_late",
+    "no_progress",
 )
 _PROVIDERS = ("claude-subscription", "claude-api", "opencode-go")
 _RUN_STATES = ("queued", "running", "done", "error")
@@ -372,10 +375,14 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("messages", "[].text_kind", _TEXT_KINDS),
     _slot("messages", "[].failure.code", _ERROR_CODES),
     _slot("messages", "[].failure.error_detail.kind", _DETAIL_KINDS),
+    _slot("messages", "[].reply_to.author", ("owner", "max", "schedule", "idea")),
+    _slot("messages", "[].reply_to.item.type", ("card", "question", "page")),
     _slot("devices", "[].kind", ("local", "paired")),
     _slot("feed", "[].status", ("done", "failed", "interrupted")),
     _slot("feed", "[].title_kind", ("prompt", "scheduled")),
     _slot("feed", "[].error_detail.kind", _DETAIL_KINDS),
+    _slot("library", "[].kind", ("file", "media")),
+    _slot("library", "[].source", ("you", "max", "web")),
     _slot("goals", "[].status", ("tracking", "active", "done")),
     _slot("goals", "[].previous_status", ("tracking", "active")),
     _slot("ideas", "[].kind", ("chat", "schedule")),
@@ -465,6 +472,7 @@ RUN_ERROR_PAIRS: tuple[tuple[str, str], ...] = (
     ("timed_out", "timed_out_scheduled"),
     ("timed_out", "timed_out_tidy"),
     ("timed_out", "timed_out_text_job"),
+    ("timed_out", "timed_out_silent"),
     ("unavailable", "schedule_provider_mismatch"),
     ("unavailable", "desktop_locked"),
     ("unavailable", "display_asleep"),

@@ -49,7 +49,7 @@ final class MaxMacEngineSettingsUITests: XCTestCase {
             "composer did not appear; the chat is the landing screen"
         )
 
-        openSettings(in: app)
+        try openSettings(in: app)
         openPairingSheet(in: app)
         XCTAssertTrue(
             E2EHarness.element(ID.needsTailscale, in: app).waitForExistence(timeout: 10),
@@ -95,8 +95,8 @@ final class MaxMacEngineSettingsUITests: XCTestCase {
 
     /// Opens the Settings window from the icon at the foot of the rail.
     @MainActor
-    private func openSettings(in app: XCUIApplication) {
-        E2EHarness.openSettings(in: app)
+    private func openSettings(in app: XCUIApplication) throws {
+        try E2EHarness.openSettings(in: app)
         selectSettingsSection("devices", in: app)
     }
 

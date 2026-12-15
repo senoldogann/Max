@@ -14,7 +14,7 @@ import MaxKit
 /// draws under a safe-area bar, never under a plain inset, which is why this is a bar. The
 /// circles and the name pill keep their opaque `surface` fills, so they stay legible over
 /// any content, in light and dark.
-/// See `docs/design.md`, "Main chrome".
+/// See `docs/design/chrome.md`, "Main chrome".
 struct MainScreenChrome: ViewModifier {
 
     /// The open chat, whose run the avatar and the name pill follow; nil

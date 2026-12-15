@@ -39,7 +39,7 @@ features in this redesign; unbuilt parts stay hidden, as `docs/design.md` requir
 - **Mac conventions stay.** Traffic lights, keyboard shortcuts, menus, tooltips, resizable
   window, `Esc` closes panels, right-click menus where rows have actions. The reference look
   does not remove Mac behavior; it removes Mac chrome.
-- **One accent per screen**, from the chat theme (`docs/design.md`), not a fixed blue. The send
+- **One accent per screen**, from the chat theme (`docs/design/themes.md`), not a fixed blue. The send
   button, links and selection take the theme accent; status colors keep their tokens.
 - **Shared screens, Mac frame.** MaxKit screens (chat, goals, schedules, activity) keep their
   sessions and rows; the Mac app supplies the frame, the column widths and the floating chrome.
@@ -95,7 +95,7 @@ The chat is the home screen and the one the reference leads with.
   it opens the inspector. On "Approval needed" a card waiting in the open chat scrolls into
   view instead, and only an approval from another chat opens the inspector's Approvals
   segment. While the inspector is open the pill is hidden: its header shows the status. This
-  is the status line's final home, replacing the sidebar spot `docs/design.md` marked as
+  is the status line's final home, replacing the sidebar spot `docs/design/macos.md` marked as
   temporary. The Reconnect action lives in this pill's menu when disconnected.
 - **Header.** None on the Mac (the owner's one-place decision, task 262, superseding decision
   6 below): no large avatar and name pill at the top of the chat. The rail avatar stays in
@@ -111,7 +111,7 @@ The chat is the home screen and the one the reference leads with.
   style (see Tokens) with 1.45 line height. Action cards, the live browser card, approval
   cards and the "Waiting in line" caption keep their current content and take the column width.
 - **Result cards.** A reply's result cards draw as the shared sideways row
-  (`docs/design.md`): three cards in the 720 pt column with the next peeking, a
+  (`docs/design/result-cards.md`): three cards in the 720 pt column with the next peeking, a
   196 pt card growing with Dynamic Type, and a chrome circle arrow at each side of
   the row while the pointer is over it. The arrows are buttons in the key loop and
   the focused row answers the left and right arrow keys; the trackpad scrolls the
@@ -288,7 +288,7 @@ status pill showing the disconnected state and its Reconnect action; no toolbar 
 
 ## Menu bar
 
-The menu bar item keeps its contract from `docs/design.md`: status line with glyph and tint,
+The menu bar item keeps its contract from `docs/design/macos.md`: status line with glyph and tint,
 "Open Max", "Show live view", and destructive "Stop everything" with the inline question (no
 dialog over a menu bar panel). The panel restyles to the card language: `surface`, radius 16,
 rows with 24 pt icons, hairline dividers, and the pending-approvals count as a row that opens

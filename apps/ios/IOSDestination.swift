@@ -1,7 +1,7 @@
 import MaxKit
 import SwiftUI
 
-/// The four icon-only tabs from `docs/design.md`, with the drawer, the profile and settings.
+/// The four icon-only tabs from `docs/design/spacing.md`, with the drawer, the profile and settings.
 enum Destination: String, CaseIterable, Identifiable {
     case chat
     case feed
