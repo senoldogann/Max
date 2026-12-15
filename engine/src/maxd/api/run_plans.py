@@ -16,6 +16,7 @@ from maxd.agent.prompt import TOOL_FREE_BASE_PROMPT, base_system_prompt, chat_wo
 from maxd.agent.prompt_version import PROMPT_VERSION
 from maxd.api.chat_history import current_chat_attachments
 from maxd.api.go_run import GoTools, PublicGoPrompt
+from maxd.api.reply_prompt import current_prompt_text
 from maxd.api.run_execute import RunPlan, RunToolAccess, StartFailure, keep_event, owner_prompt
 from maxd.model_choice import ModelChoice, resolve_choice
 from maxd.providers.base import ChatMessage, ProviderPrompt
@@ -121,7 +122,7 @@ class RunPlans:
         elif current is None:
             failure = StartFailure("No current Go chat message was found.", False)
         prompt = PublicGoPrompt(
-            current or "",
+            current_prompt_text(path, run, current) if current is not None else "",
             with_tools=self._go_tools is not None,
             attachments=current_chat_attachments(
                 path, self._settings.attachments_dir, run.conversation_id, run.id

@@ -37,6 +37,7 @@ from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import KeepAwake
 from maxd.engine_closing import EngineClosing as EngineClosing
 from maxd.providers.base import ChatMessage, Error, Provider
+from maxd.reply_to import ReplyTarget
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot
 from maxd.secret_requests.broker import SecretBroker
@@ -326,10 +327,11 @@ class RunLauncher:
         *,
         skill: SkillInvocation | None = None,
         literal: bool = False,
+        reply_to: ReplyTarget | None = None,
     ) -> str | None:
         self.refuse_when_closing()
         return self._chats.interactive(
-            conversation_id, text, message_id, attachment_ids, skill, literal
+            conversation_id, text, message_id, attachment_ids, skill, literal, reply_to
         )
 
     def revise(self, conversation_id: str, message_id: str, text: str | None) -> str | None:

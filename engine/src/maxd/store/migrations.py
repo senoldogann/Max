@@ -585,4 +585,15 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE runs ADD COLUMN activity_outcome TEXT;
     ALTER TABLE runs ADD COLUMN activity_narrative TEXT;
     """,
+    # Task 641: replying to a message or to one result card. The target is
+    # the message id, the item entry's id (the tool call that drew it) and,
+    # on a question, the chosen option or, on a card list, the card's
+    # 1-based place in that entry. No foreign key: a deleted target leaves
+    # the reply's columns and the API answers ``deleted: true``. Nullable,
+    # so every existing row reads as no reply. Additive only.
+    """
+    ALTER TABLE messages ADD COLUMN reply_to_message_id TEXT;
+    ALTER TABLE messages ADD COLUMN reply_to_item_id TEXT;
+    ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
+    """,
 )

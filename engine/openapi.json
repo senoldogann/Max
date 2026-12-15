@@ -634,7 +634,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MessageText"
+                "$ref": "#/components/schemas/PutMessageBody"
               }
             }
           }
@@ -3825,6 +3825,12 @@
             "title": "Price",
             "default": ""
           },
+          "original_price": {
+            "type": "string",
+            "maxLength": 24,
+            "title": "Original Price",
+            "default": ""
+          },
           "url": {
             "type": "string",
             "maxLength": 2048,
@@ -3849,7 +3855,7 @@
           "url"
         ],
         "title": "Card",
-        "description": "One result card. ``url`` opens in the system browser, never a WebView."
+        "description": "One result card. A tap opens its detail sheet; links open inside the app."
       },
       "CardImage": {
         "properties": {
@@ -4194,6 +4200,16 @@
             "type": "array",
             "maxItems": 5,
             "title": "Attachment Ids"
+          },
+          "reply_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyToBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -5268,6 +5284,16 @@
                 "type": "null"
               }
             ]
+          },
+          "reply_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyToOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -5620,6 +5646,33 @@
         ],
         "title": "PushTokenBody"
       },
+      "PutMessageBody": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 100000,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "reply_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyToBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "PutMessageBody",
+        "description": "Body of the idempotent message PUT: the text and what it replies to.\n\nA retry compares ``reply_to`` as well as ``text``: the same message id\nwith a different target is a conflict (task 641)."
+      },
       "QuestionItem": {
         "properties": {
           "id": {
@@ -5727,6 +5780,228 @@
           "tracking",
           "active"
         ]
+      },
+      "ReplyItemOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "card",
+              "question",
+              "page"
+            ],
+            "title": "Type"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "original_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Price"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardImage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
+          "option": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyOptionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "type"
+        ],
+        "title": "ReplyItemOut",
+        "description": "The one card, question or page a reply names; each field only where it applies."
+      },
+      "ReplyOptionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "ReplyOptionOut",
+        "description": "The chosen option of a question a reply names."
+      },
+      "ReplyToBody": {
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Message Id"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "option_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{1,2}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "message_id"
+        ],
+        "title": "ReplyToBody",
+        "description": "The message, and optionally the one item and choice in it, a message replies to.\n\n``option_id`` is the chosen option of a question, or the card's 1-based\nplace in a card list (needed unless the list holds one card); it names\nnothing without ``item_id``. Unknown fields are refused, so a typo is a\n422 instead of a reply sent without its target."
+      },
+      "ReplyToOut": {
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "title": "Message Id"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "owner",
+                  "max"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "snippet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snippet"
+          },
+          "item": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyItemOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deleted": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "const": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message_id"
+        ],
+        "title": "ReplyToOut",
+        "description": "What a message replies to, resolved; ``deleted`` when the target is gone."
       },
       "RunErrorDetail": {
         "properties": {
@@ -7516,6 +7791,11 @@
           "goal_hierarchy": {
             "type": "boolean",
             "title": "Goal Hierarchy",
+            "default": true
+          },
+          "reply_to": {
+            "type": "boolean",
+            "title": "Reply To",
             "default": true
           }
         },

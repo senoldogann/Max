@@ -58,13 +58,16 @@ class CardImage(BaseModel):
 
 
 class Card(BaseModel):
-    """One result card. ``url`` opens in the system browser, never a WebView."""
+    """One result card. A tap opens its detail sheet; links open inside the app."""
 
     model_config = ConfigDict(extra="forbid")
 
     title: str = Field(min_length=1, max_length=MAX_TITLE)
     subtitle: str = Field(default="", max_length=MAX_SUBTITLE)
     price: str = Field(default="", max_length=MAX_PRICE)
+    #: The list price before a discount, kept as written; the app strikes it
+    #: through beside ``price`` (task 641). Empty when there is none.
+    original_price: str = Field(default="", max_length=MAX_PRICE)
     url: str = Field(min_length=1, max_length=MAX_URL)
     image: CardImage | None = None
 

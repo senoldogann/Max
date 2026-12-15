@@ -10,6 +10,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
+from maxd.api.reply_out import ReplyToOut
 from maxd.approvals.types import (
     ApprovalCategory,
     ApprovalDetailKind,
@@ -133,6 +134,9 @@ class MessageOut(BaseModel):
     skill_proposal: SkillProposalCard | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    #: The message, card or option this owner message replies to, resolved
+    #: (task 641); omitted unless the message is a reply.
+    reply_to: ReplyToOut | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CreatedRun(BaseModel):
@@ -211,6 +215,9 @@ class VersionOut(BaseModel):
     features: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
     attachment_limits: AttachmentLimitsOut | None = None
     goal_hierarchy: bool = True
+    #: The message POST and PUT take ``reply_to`` (task 641). An app sends
+    #: it only when this is true: an older engine refuses unknown fields.
+    reply_to: bool = True
 
 
 class HealthOut(BaseModel):

@@ -459,3 +459,17 @@ def test_a_baseline_file_nested_too_deep_fails_as_not_json(
     with pytest.raises(AssertionError, match="is not JSON") as raised:
         _ = _b.baseline(tag)
     assert isinstance(raised.value.__cause__, RecursionError)
+
+
+def test_reply_to_addition_remains_breaking_without_advertised_capability() -> None:
+    """Task 641: the message bodies refuse unknown fields, so an app may send
+    ``reply_to`` only when the version answer advertises it."""
+    planted, baseline_api, _ = _planted()
+    parsed: JsonValue = json.loads((_b.REPO / "engine" / "openapi.json").read_text())
+    head = _obj(parsed)
+    _ = _properties(_component(head, "VersionOut")).pop("reply_to")
+    failures = _gate_failures(planted, baseline_api, head, frozenset())
+    for method in ("POST", "PUT"):
+        assert any(
+            method + " /v1/conversations" in issue and "reply_to" in issue for issue in failures
+        )
