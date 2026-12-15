@@ -116,7 +116,7 @@ class RunLauncher:
     def _resume_after_erase(self) -> None:
         """Resume the queues once the erase gate lowers, but keep a chat a
         failed stop everything held held (recheck-386-r3)."""
-        held = self._stop_all.held_chats
+        held = self.stops.held_chats
         if held is None:
             # The stop could not read its snapshot: resuming no chat starts
             # nothing the failed stop meant to keep held (task 587).

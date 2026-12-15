@@ -61,6 +61,7 @@ ERASE_TABLES: tuple[str, ...] = (
     "attachments",
     "mail_draft_replies",
     "mail_drafts",
+    "mail_reply_mark",
     "messages",
     "runs",
     "conversations",
