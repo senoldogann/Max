@@ -125,9 +125,13 @@ final class DictationTests: XCTestCase {
 
     // MARK: - Stored setting
 
+    /// Found on the merge queue: two Mac slots ran this test at once against the one
+    /// on-disk "DictationTests" preference domain, and one run's removeObject erased the
+    /// other's "de-DE". Each run now gets its own suite and deletes it afterwards.
     func testStoredDictationLocaleKeepsTheStoredLanguage() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "DictationTests"))
-        defaults.removeObject(forKey: dictationLocaleDefaultsKey)
+        let suiteName = "DictationTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
         XCTAssertEqual(
             storedDictationLocaleIdentifier(defaults: defaults, fallback: "en-US"), "en-US"
         )
@@ -135,7 +139,6 @@ final class DictationTests: XCTestCase {
         XCTAssertEqual(
             storedDictationLocaleIdentifier(defaults: defaults, fallback: "en-US"), "de-DE"
         )
-        defaults.removeObject(forKey: dictationLocaleDefaultsKey)
     }
 }
 
