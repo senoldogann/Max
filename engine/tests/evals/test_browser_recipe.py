@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.browser import BrowserTools
@@ -115,7 +115,8 @@ async def _record_and_replay(tmp_path: Path, site: ServedSite) -> None:
             RunStore(database).create_run(chat.id).id,
             "full_auto",
             None,
-            conversation_id=chat.id,
+            chat.id,
+            ConversationTaint(False),
         )
         tokens.mint(first)
         await _record(web, first, site.address)
@@ -134,7 +135,8 @@ async def _record_and_replay(tmp_path: Path, site: ServedSite) -> None:
             RunStore(database).create_run(chat.id).id,
             "ask_risky",
             None,
-            conversation_id=chat.id,
+            chat.id,
+            ConversationTaint(False),
         )
         tokens.mint(second)
         devices = DeviceTokenStore(database)
@@ -192,7 +194,9 @@ def test_missing_locator_stops_with_page_and_no_post(tmp_path: Path) -> None:
                 )
                 assert store.create("missing", recipe)
                 result = await tools.call(
-                    RunContext("fixture", "full_auto", None, "fixture-chat"),
+                    RunContext(
+                        "fixture", "full_auto", None, "fixture-chat", ConversationTaint(False)
+                    ),
                     "browser_action_run",
                     {"name": "missing"},
                 )
@@ -317,7 +321,7 @@ async def _schedule_scenario(tmp_path: Path, site: ServedSite) -> None:
         assert provider.calls == [(0, False), (1, False), (3, True)]
         assert site.taken() == (SiteRecord("/contact", {"name": "Ada", "message": "Merhaba"}),) * 3
         # A slow earlier firing cannot claim or erase the later firing's recording.
-        old = RunContext("older", "full_auto", schedule.id, conversation_id="old-chat")
+        old = RunContext("older", "full_auto", schedule.id, "old-chat", ConversationTaint(False))
         assert await scheduled.before(old, older) is None
         await scheduled.done(old, older, None)
         assert scheduled.records.read(schedule.id) is not None
