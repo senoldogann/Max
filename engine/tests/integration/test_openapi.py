@@ -33,6 +33,8 @@ EXPECTED_SCHEMAS = (
     "ApprovalRequestedEvent",
     "ApprovalResolvedEvent",
     "ActivityItemOut",
+    "PrivacySummaryOut",
+    "EraseOut",
 )
 
 EXPECTED_EVENT_REFS = {
@@ -46,6 +48,7 @@ EXPECTED_EVENT_REFS = {
     "ApprovalResolvedEvent",
     "VaultFillEvent",
     "ToolStepEventOut",
+    "StepRefusedEvent",
     "SecretRequestedEvent",
     "SecretResolvedEvent",
 }

@@ -37,6 +37,7 @@ public struct OpenedConversation: Equatable, Sendable {
     public let messages: [MessageOut]
     /// Nil when maxd sent no mode, or the mode could not be read.
     public let approvalMode: ApprovalMode?
+    let origin: ConversationOrigin?
 }
 
 /// What a cold start's one round found: the engine's version, and the
@@ -66,6 +67,29 @@ public func fetchNewChatStart(calls: ChatOpeningCalls) async -> ChatStartRound {
     ChatStartRound(server: await capturedResult { try await calls.serverInfo() }, opened: .success(nil))
 }
 
+/// A start that opens the chat the replaced session had open, in one
+/// parallel round with the version check: the owner stays where they were
+/// instead of moving to the newest chat (task 379, item 1). A chat maxd no
+/// longer has answers 404 on the opening, and the start leaves it the way
+/// the deleted-chat path does.
+public func fetchCarriedChatStart(
+    id: String, calls: ChatOpeningCalls
+) async -> ChatStartRound {
+    async let server = capturedResult { try await calls.serverInfo() }
+    async let opened: Result<OpenedConversation?, any Error> = capturedResult {
+        async let messages = calls.messages(id)
+        async let conversation = capturedResult { try await calls.conversation(id) }
+        let stored = try await messages
+        let mode = try? await conversation.get()
+        return OpenedConversation(
+            id: id, messages: stored,
+            approvalMode: mode.flatMap { conversationApprovalMode($0) },
+            origin: mode?.origin
+        )
+    }
+    return ChatStartRound(server: await server, opened: await opened)
+}
+
 /// The owner's newest chat with its messages, or nil when there is none.
 /// The list and the cached conversation's messages are fetched together.
 private func fetchMainChat(
@@ -83,7 +107,7 @@ private func fetchMainChat(
         messages = try await calls.messages(main.id)
     }
     return OpenedConversation(
-        id: main.id, messages: messages, approvalMode: conversationApprovalMode(main)
+        id: main.id, messages: messages, approvalMode: conversationApprovalMode(main), origin: main.origin
     )
 }
 
@@ -113,13 +137,14 @@ public func fetchConversationOpening(
     case .success(let conversation):
         return ConversationOpening(
             opened: OpenedConversation(
-                id: id, messages: stored, approvalMode: conversationApprovalMode(conversation)
+                id: id, messages: stored, approvalMode: conversationApprovalMode(conversation),
+                origin: conversation.origin
             ),
             modeFailure: nil
         )
     case .failure(let error):
         return ConversationOpening(
-            opened: OpenedConversation(id: id, messages: stored, approvalMode: nil),
+            opened: OpenedConversation(id: id, messages: stored, approvalMode: nil, origin: nil),
             modeFailure: error
         )
     }

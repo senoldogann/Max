@@ -14,8 +14,8 @@ struct MacRootView: View {
     /// `MacRootView+Columns.swift`; the sessions below are too.
     @State var selection: Destination? = .chat
     @State var connection: MacConnection = .starting
-    @State private var isConnecting = false
-    @State private var reconnectWhenIdle = false
+    @State var isConnecting = false
+    @State var reconnectWhenIdle = false
     @State var activitySession: ActivitySession?
     @State var feedSession: FeedSession?
     @State var ideasSession: IdeasSession?
@@ -36,10 +36,14 @@ struct MacRootView: View {
     /// The app's problem-report center: the root keeps its context
     /// current and flushes its outbox whenever Max is usable.
     let reportCenter: MacReportCenter
+    /// Moves when the owner erases Max from Settings (`MacRootView+Erase.swift`).
+    let ownerErase: OwnerEraseSignal
+    /// Bumped as `afterOwnerErase()` starts; a connect that sees it move discards its chat.
+    @State var eraseGeneration = 0
     @State private var sideChatList: SideChatList?
     /// Whether New chat can start, for the rail in `MacRootView+Columns.swift`.
     var sideChatListAvailable: Bool { sideChatList != nil }
-    @State private var chatSearchText = ""
+    @State var chatSearchText = ""
     @State private var isChatsPanelShown = false
     @State private var isConfirmingStop = false
     /// Offers the open chat or the current page to the iPhone.
@@ -78,6 +82,7 @@ struct MacRootView: View {
             if isConnecting { reconnectWhenIdle = true } else { await connect() }
         }
         .onDisappear { reconnectWhenIdle = false }
+        .onChange(of: ownerErase.count) { _, _ in Task { await afterOwnerErase() } }
         .onAppear {
             Task { await reloadSideChats() }
             if approvalNotifier.consumeOpenRequest() {
@@ -92,7 +97,10 @@ struct MacRootView: View {
         .onChange(of: visibleChatID) { _, _ in updateRunNotifierVisibleChat() }
         .modifier(MacScreenDiagnostics(selection: selection))
         .maxDeepLinkHandler(handleDeepLink)
-        .modifier(MacReportHooks(center: reportCenter, connection: connection, selection: selection))
+        .modifier(MacReportHooks(
+            center: reportCenter, connection: connection, selection: selection,
+            visibleInspector: showInspector && showsInspectorToggle ? inspectorPanel : nil
+        ))
         .onChange(of: approvalNotifier.openRequestCount) { _, _ in
             _ = approvalNotifier.consumeOpenRequest()
             openApprovalsPanel(approvalID: approvalNotifier.consumeOpenApprovalID())
@@ -278,11 +286,15 @@ struct MacRootView: View {
     private func deleteSideChat(id: String) {
         connection.session?.deletionStarted(id: id)
         Task {
-            if await sideChatList?.delete(id: id) == true {
-                await connection.session?.conversationWasDeleted(id: id)
-                await reloadSideChats()
-            } else {
+            guard let outcome = await sideChatList?.delete(id: id) else {
                 connection.session?.deletionFailed(id: id)
+                return
+            }
+            // The session decides what the outcome leaves: see
+            // `deletionEnded(id:outcome:)`.
+            let left = await connection.session?.deletionEnded(id: id, outcome: outcome) ?? false
+            if left {
+                await reloadSideChats()
             }
         }
     }
@@ -306,10 +318,17 @@ struct MacRootView: View {
                 Task { await connect() }
             }
         }
+        let erasedAt = eraseGeneration
         let next = await MacConnection.connect(handover: connection.session?.handover())
         guard !Task.isCancelled else {
             // The connect already started this chat; a discarded one must not keep polling.
             next.session?.stopWatching()
+            return
+        }
+        guard eraseGeneration == erasedAt else {
+            // An erase ran meanwhile; this chat may have loaded and cached the erased one
+            // (recheck-386-r2), so its cached transcript is deleted too (recheck-386-r3).
+            await next.session?.forgetAfterOwnerErase()
             return
         }
         switch next {
@@ -334,6 +353,7 @@ struct MacRootView: View {
         // or not Max is frontmost: its poll is loopback, and the scene phase
         // here reads background even with the window on screen.
         connection = next
+        approvalNotifier.showReplies(in: next.session)
         if let handover {
             next.session?.finish(replacing: handover)
         }
@@ -365,7 +385,7 @@ struct MacRootView: View {
         connection = .offline(session)
     }
 
-    private func dropSessions() {
+    func dropSessions() {
         activitySession = nil
         feedSession = nil
         ideasSession = nil
@@ -422,6 +442,7 @@ struct MacRootView: View {
         quickAsk: PendingQuickAskStore(),
         engineConnectionGeneration: 0,
         reportCenter: MacReportCenter(),
+        ownerErase: OwnerEraseSignal(),
         showInspector: .constant(false),
         liveViewRequestCount: 0
     )

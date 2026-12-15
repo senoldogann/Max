@@ -14,7 +14,7 @@ public final class DevicesSession {
     public private(set) var devices: [Device] = []
     /// True while the device list is being fetched.
     public private(set) var isLoading = false
-    /// Why the last fetch, code or revoke failed, or nil.
+    /// Why the last fetch, rename or revoke failed, or nil.
     public private(set) var errorText: String?
     /// True once a fetch has finished, so the screen can tell an empty
     /// list from an unloaded one.
@@ -23,6 +23,11 @@ public final class DevicesSession {
     public private(set) var pairingCode: PairingCode?
     /// True while a new pairing code is on its way from maxd.
     public private(set) var isCreatingCode = false
+    /// A failed code request belongs to the sheet, not the devices list.
+    public private(set) var pairingCodeError: String?
+    @ObservationIgnored private var codeGeneration = 0
+    @ObservationIgnored private var codeRequest: (generation: Int, task: Task<PairingCode, Error>)?
+
     /// The devices whose revoke is on its way to maxd, so their buttons rest.
     public private(set) var revokingIDs: Set<Int> = []
 
@@ -80,21 +85,42 @@ public final class DevicesSession {
         }
     }
 
-    /// Asks maxd for a fresh pairing code, replacing any earlier one. A
-    /// failure keeps the code already shown, if there is one. A request
-    /// cancelled because the sheet closed leaves no message.
-    public func createPairingCode() async {
-        guard !isCreatingCode else { return }
-        isCreatingCode = true
-        do {
-            pairingCode = try await client.createPairing()
-            errorText = nil
-        } catch is CancellationError {
-        } catch let error as URLError where error.code == .cancelled {
-        } catch {
-            errorText = ownerFacingErrorText(for: error)
-        }
+    /// Withdraws the previous receipt immediately. Let a request already
+    /// sent finish before a reopened sheet can replace it.
+    public func endPairingSheet() {
+        codeGeneration += 1
+        pairingCode = nil
+        pairingCodeError = nil
         isCreatingCode = false
+    }
+
+    /// The server may have replaced the old code even if its answer is lost.
+    public func createPairingCode() async {
+        guard !isCreatingCode, !Task.isCancelled else { return }
+        let generation = codeGeneration
+        pairingCode = nil
+        pairingCodeError = nil
+        isCreatingCode = true
+        let predecessor = codeRequest?.task
+        let client = self.client
+        let request = Task {
+            if let predecessor { _ = await predecessor.result }
+            guard codeGeneration == generation else { throw CancellationError() }
+            return try await client.createPairing()
+        }
+        codeRequest = (generation, request)
+        let outcome = await request.result
+        if codeRequest?.generation == generation { codeRequest = nil }
+        guard generation == codeGeneration else { return }
+        isCreatingCode = false
+        guard !Task.isCancelled else { return }
+        switch outcome {
+        case .success(let code):
+            pairingCode = code
+        case .failure(let error):
+            guard !(error is CancellationError), (error as? URLError)?.code != .cancelled else { return }
+            pairingCodeError = ownerFacingErrorText(for: error)
+        }
     }
 
     /// Revokes one paired device, then reloads so its row goes. A failure

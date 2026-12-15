@@ -22,14 +22,24 @@ from playwright.async_api import Error as PlaywrightError
 
 from maxd.action_identity import TARGET_CHANGED
 from maxd.browser.driver.page_events import PageEvents
+from maxd.browser.driver.secret_fields import FieldFacts, is_secret_field
+from maxd.browser.driver.shutdown import bounded_step
 from maxd.browser.driver.types import ApprovalTargetChangedError, BrowserDriverError, RawSnapshot
 from maxd.browser.snapshot import SnapshotLine, filled_fields, parse_snapshot
 from maxd.json_types import JsonObject
-from maxd.local_network import is_local_address, is_local_url
+from maxd.local_network import served_locally
+from maxd.teardown import finish_teardown
 
 type _Send = Callable[[str, JsonObject], Awaitable[JsonObject]]
 
 _LOG = logging.getLogger(__name__)
+
+#: Teardown bounds (task 502): a page close gets the context close's
+#: budget; each target-close step is a CDP round trip over the pipe and
+#: gets the driver stop's. A peer that never answers cannot stall the
+#: caller, and the remaining steps still run.
+PAGE_CLOSE_TIMEOUT_SECONDS = 5.0
+TARGET_CLOSE_TIMEOUT_SECONDS = 1.0
 
 _VIEWPORT_SCRIPT = """() => ({
   width: window.innerWidth,
@@ -49,9 +59,11 @@ class _PageView(TypedDict):
 
 
 # The DOM facts of every field that shows a value, in one evaluate per
-# snapshot: only attributes, never the value itself. A password field,
-# a current/new-password field, a one-time-code field, or any cc-*
-# field is secret; the view hides its value (task 310). The walk
+# snapshot: only attributes, never the value itself. A field the shared
+# secret rule names (``secret_fields.is_secret_field``: a password type,
+# a current/new-password or one-time-code autocomplete, or a name like
+# "Şifre" or "One-time code"), or any cc-* field, is secret; the view
+# hides its value (tasks 310, 359). The walk
 # covers the main document and every same-origin frame; a
 # cross-origin frame cannot be read from here, so its fields are
 # unmatched below and fail closed as secret. Each fact carries the
@@ -78,10 +90,6 @@ _SECRET_FACTS = """() => {
     return out;
 }"""
 
-# Autocomplete tokens that mark a field secret, per the HTML standard;
-# the attribute may carry a section token first, so any token counts.
-_SECRET_AUTOCOMPLETE = frozenset({"current-password", "new-password", "one-time-code"})
-
 
 class _FieldFacts(TypedDict):
     tag: str
@@ -93,14 +101,29 @@ class _FieldFacts(TypedDict):
     height: int
 
 
-def _is_secret_field_facts(facts: _FieldFacts) -> bool:
-    """Whether a field's DOM facts mark it secret: a password type, a
-    secret autocomplete token, or any cc-* autocomplete token."""
-    if facts["type"] == "password":
-        return True
+def _is_secret_field_facts(line: SnapshotLine, facts: _FieldFacts) -> bool:
+    """Whether a filled field is secret in the view.
+
+    One rule with the typing guard: the DOM facts plus the snapshot
+    line's role and accessible name go to ``is_secret_field``, so a
+    plain text field named "Şifre" hides its value here exactly as
+    typing into it is refused (task 359). The cc-* autocomplete tokens
+    are this view's own extra, kept out of the shared rule on purpose:
+    card fields are the vault's payment path, and the shared rule
+    refusing to type into them would change that path's semantics,
+    while hiding a card value the owner typed only loses information.
+    """
     tokens = facts["autocomplete"].split()
-    return bool(
-        _SECRET_AUTOCOMPLETE & set(tokens) or any(token.startswith("cc-") for token in tokens)
+    if any(token.startswith("cc-") for token in tokens):
+        return True
+    return is_secret_field(
+        FieldFacts(
+            tag=facts["tag"],
+            input_type=facts["type"],
+            autocomplete=facts["autocomplete"],
+            role=line.role,
+            name=line.name,
+        )
     )
 
 
@@ -203,7 +226,7 @@ def _match_secret_refs(filled: Sequence[SnapshotLine], facts: list[_FieldFacts])
         if not matches or box_counts.get(box, 0) > 1:
             refs.add(line.ref)
             continue
-        if any(_is_secret_field_facts(match) for match in matches):
+        if any(_is_secret_field_facts(line, match) for match in matches):
             refs.add(line.ref)
     return frozenset(refs)
 
@@ -242,16 +265,41 @@ async def target_id(context: BrowserContext, page: Page) -> str:
     return cast(str, target["targetId"])
 
 
-async def _close_target(browser: Browser, target_id: str) -> None:
-    """Close a target created for a run whose attach failed; it is not the run's tab."""
-    session = await browser.new_browser_cdp_session()
+async def _close_target(
+    browser: Browser, target_id: str, pending: BaseException | None = None
+) -> None:
+    """Close a target created for a run whose attach failed; it is not the run's tab.
+
+    Every step finishes even if the caller is cancelled during the
+    session creation or the detach (task 502): the session is created
+    and detached either way, and the caller then sees its
+    cancellation. ``pending`` is the error the caller is unwinding
+    with, which a teardown failure never replaces.
+    """
+    await finish_teardown(_close_target_steps(browser, target_id), pending=pending)
+
+
+async def _close_target_steps(browser: Browser, target_id: str) -> None:
     try:
-        await cast(_Send, session.send)("Target.closeTarget", {"targetId": target_id})
+        async with asyncio.timeout(TARGET_CLOSE_TIMEOUT_SECONDS):
+            session = await browser.new_browser_cdp_session()
+    except TimeoutError:
+        _LOG.warning("browser_background_target_close_failed", extra={"error": "session timed out"})
+        return
+    try:
+        async with asyncio.timeout(TARGET_CLOSE_TIMEOUT_SECONDS):
+            await cast(_Send, session.send)("Target.closeTarget", {"targetId": target_id})
+    except TimeoutError:
+        _LOG.warning("browser_background_target_close_failed", extra={"error": "timed out"})
     except PlaywrightError as error:
         # The browser may already have dropped it; nothing is left to close.
         _LOG.warning("browser_background_target_close_failed", extra={"error": str(error)})
     finally:
-        await session.detach()
+        try:
+            async with asyncio.timeout(TARGET_CLOSE_TIMEOUT_SECONDS):
+                await session.detach()
+        except TimeoutError:
+            _LOG.warning("browser_background_target_detach_failed", extra={"error": "timed out"})
 
 
 async def open_background_page(context: BrowserContext, timeout_ms: int) -> Page:
@@ -268,6 +316,7 @@ async def open_background_page(context: BrowserContext, timeout_ms: int) -> Page
     context.on("page", listener)
     created_id: str | None = None
     opened_page: Page | None = None
+    pending: BaseException | None = None
     try:
         session = await browser.new_browser_cdp_session()
         try:
@@ -286,11 +335,15 @@ async def open_background_page(context: BrowserContext, timeout_ms: int) -> Page
                 if await target_id(context, page) == created_id:
                     opened_page = page
     except TimeoutError as error:
-        raise BrowserDriverError("the browser did not open the run's tab") from error
-    finally:
-        context.remove_listener("page", listener)
-        if opened_page is None and created_id is not None:
-            await _close_target(browser, created_id)
+        pending = BrowserDriverError("the browser did not open the run's tab")
+        pending.__cause__ = error
+    except BaseException as error:
+        pending = error
+    context.remove_listener("page", listener)
+    if opened_page is None and created_id is not None:
+        await _close_target(browser, created_id, pending)
+    if pending is not None:
+        raise pending
     if opened_page is None:
         raise BrowserDriverError("the browser did not open the run's tab")
     return opened_page
@@ -318,12 +371,21 @@ async def read_snapshot(page: Page, timeout_ms: int, served_from: str | None) ->
 
 
 async def close_pages(pages: tuple[Page, ...]) -> None:
-    """Close each page that is still open."""
+    """Close each page that is still open.
+
+    The caller has already forgotten these pages, so every one closes
+    even if the caller is cancelled part way (task 502); each close is
+    bounded, and the caller then sees its cancellation.
+    """
+    await finish_teardown(_close_each_page(pages))
+
+
+async def _close_each_page(pages: tuple[Page, ...]) -> None:
     for page in pages:
         if not page.is_closed():
-            # A crash or a lost browser may already have taken the page.
-            with contextlib.suppress(PlaywrightError):
-                await page.close()
+            # A crash or a lost browser may already have taken the page;
+            # bounded_step logs that at debug and moves on.
+            await bounded_step("page_close", page.close(), PAGE_CLOSE_TIMEOUT_SECONDS)
 
 
 async def close_left_targets(browser: Browser, left: frozenset[str]) -> int:
@@ -364,9 +426,7 @@ class ApprovedRead:
     local: bool
 
     def verify(self, url: str, server: str | None) -> None:
-        if not self.local and (
-            is_local_url(url) or (server is not None and is_local_address(server))
-        ):
+        if not self.local and served_locally(url, server):
             raise ApprovalTargetChangedError(MOVED_TO_LOCAL)
         if url != self.url:
             raise ApprovalTargetChangedError(TARGET_CHANGED)

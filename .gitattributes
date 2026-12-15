@@ -2,3 +2,4 @@
 *.xcstrings merge=xcstrings
 engine/openapi.json merge=generated
 engine/tests/evals/prompt_surface/** merge=generated
+engine/tests/fixtures/schema.sql merge=generated

@@ -10,6 +10,7 @@ from maxd.api.auth import require_device_token
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.types import (
     ApprovalCategory,
+    ApprovalDetailKind,
     ApprovalIcon,
     ApprovalStatus,
     ApprovalTitleKey,
@@ -29,6 +30,9 @@ class ApprovalDetailOut(BaseModel):
     label: str
     value: str
     sensitive: bool = False
+    #: ``command`` rows chunk a shell command; notifications read this,
+    #: never the label (review-424-r3). Additive.
+    kind: ApprovalDetailKind = "detail"
 
 
 class ApprovalTitleArgsOut(BaseModel):
@@ -39,6 +43,8 @@ class ApprovalTitleArgsOut(BaseModel):
     control: str = ""
     goal: str = ""
     file: str = ""
+    entry: str = ""
+    username: str = ""
 
 
 class ApprovalOut(BaseModel):
@@ -116,10 +122,13 @@ def register_approvals(router: APIRouter, broker: ApprovalBroker) -> None:
             else None
         )
         try:
-            broker.note_decision_request(
-                approval_id, request_id_of(request.headers.get("x-max-request-id"))
+            decided = broker.decide(
+                approval_id,
+                body.allow,
+                device_id,
+                proof,
+                request_id_of(request.headers.get("x-max-request-id")),
             )
-            decided = broker.decide(approval_id, body.allow, device_id, proof)
         except DeviceKeyRequiredError:
             # Some device has a proof key, so a bearer alone no longer
             # allows: this device has none and must enroll one first.

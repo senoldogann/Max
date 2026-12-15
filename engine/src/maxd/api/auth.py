@@ -1,11 +1,12 @@
 """Resolve a bearer at the device gate; local and paired identities stay distinct."""
 
 from collections.abc import Mapping
-from typing import Annotated, cast
+from typing import Annotated, assert_never, cast
 
 from fastapi import Depends, HTTPException, Request
 
 from maxd.pairing.sessions import DeviceSessions
+from maxd.store.device_status import device_status
 from maxd.store.tokens import Device
 
 WAITING = "waiting for approval on your Mac"
@@ -27,27 +28,37 @@ def device_sessions(request: Request) -> DeviceSessions:
 
 
 def require_device(request: Request) -> Device:
-    """Reject unauthenticated, revoked, and pending devices.
+    """Reject unauthenticated, revoked, expired and waiting devices.
 
-    A plain ``def`` dependency, so FastAPI runs the SQLite lookup in
+    The status comes from ``store/device_status.py``; only an active
+    device is returned. A plain ``def`` dependency, so FastAPI runs the SQLite lookup in
     its threadpool instead of on the event loop (task 183).
     """
     sessions = device_sessions(request)
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     device = sessions.store.lookup(token.strip()) if scheme.lower() == "bearer" else None
     now = sessions.now()
-    if device is None or (
-        device.pending_until is not None and device.pending_until <= now.timestamp()
-    ):
-        raise HTTPException(
-            status_code=401,
-            detail="missing or invalid device token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    if device.pending_until is not None:
-        raise HTTPException(status_code=403, detail=WAITING)
-    sessions.authenticated(device, now)
-    return device
+    if device is None:
+        raise _invalid_token()
+    status = device_status(device.pending_until, device.revoked_at, now.timestamp())
+    match status:
+        case "active":
+            sessions.authenticated(device, now)
+            return device
+        case "waiting":
+            raise HTTPException(status_code=403, detail=WAITING)
+        case "expired" | "revoked":
+            raise _invalid_token()
+        case _:
+            assert_never(status)
+
+
+def _invalid_token() -> HTTPException:
+    return HTTPException(
+        status_code=401,
+        detail="missing or invalid device token",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 def require_device_token(device: Annotated[Device, Depends(require_device)]) -> int:

@@ -15,9 +15,13 @@ and never falls back to another baseline.
 Breaking differences between the baseline and HEAD's
 ``engine/openapi.json`` need the API version bumped past the
 baseline's, for both pairs (old app/new engine, new app/old
-engine). Unclassified differences always fail: they cannot be
-accepted in accepted-breaking-changes.md. What the gate cannot see
-is listed once, in support.api_compat's docstring.
+engine). The live socket's JSON messages (``engine/live-schema.json``,
+task 391) compare the same way once the baseline tag carries that
+file; a tag predating it has no live baseline, so the comparison
+starts with the first stable tag that does. Unclassified
+differences always fail: they cannot be accepted in
+accepted-breaking-changes.md. What the gate cannot see is listed
+once, in support.api_compat's docstring.
 """
 
 import copy
@@ -30,7 +34,9 @@ import pytest
 
 from maxd.json_types import JsonObject, JsonValue
 from support import api_compat_baseline as _b
-from support.api_compat import api_version_of, classify
+from support import api_compat_guarded as _g
+from support.api_compat import api_version_of, classify, classify_live
+from support.api_compat_gate import failures as _failures
 
 
 def _obj(value: JsonValue) -> JsonObject:
@@ -44,23 +50,7 @@ def _gate_failures(
     head: JsonObject,
     open_fields: frozenset[str],
 ) -> list[str]:
-    differences = classify(baseline, head, open_fields)
-    failures = [
-        "unclassified difference, which cannot be accepted in "
-        "accepted-breaking-changes.md; extend the classifier with a rule "
-        f"and a test: {item.line()}"
-        for item in differences
-        if item.verdict == "unclassified"
-    ]
-    breaking = [item for item in differences if item.verdict == "breaking"]
-    head_api = api_version_of(head)
-    if breaking and (head_api is None or head_api <= baseline_api):
-        failures += [
-            "breaking difference without an API version bump past "
-            f"{baseline_api} (HEAD reports {head_api}): {item.line()}"
-            for item in breaking
-        ]
-    return failures
+    return _failures(classify(baseline, head, open_fields), baseline_api, api_version_of(head))
 
 
 def test_the_newest_stable_tag_has_a_baseline() -> None:
@@ -94,14 +84,40 @@ def test_the_header_survives_a_run_without_git(
         _ = _b.newest_stable_tag()
 
 
+def _head_schema(path: str) -> JsonObject:
+    parsed: JsonValue = json.loads((_b.REPO / path).read_text(encoding="utf-8"))
+    return _obj(parsed)
+
+
 def test_head_against_the_stable_baseline() -> None:
     tag = _b.newest_stable_tag()
     baseline, baseline_api = _b.baseline(tag)
-    parsed_head: JsonValue = json.loads(
-        (_b.REPO / "engine" / "openapi.json").read_text(encoding="utf-8")
+    head = _head_schema("engine/openapi.json")
+    open_fields = _b.open_fields(tag)
+    guards = _b.guards(tag, baseline, head)
+    failures = _failures(
+        classify(baseline, head, open_fields, guards), baseline_api, api_version_of(head)
     )
-    head = _obj(parsed_head)
-    failures = _gate_failures(baseline, baseline_api, head, _b.open_fields(tag))
+    failures += [
+        f"guarded-routes.json lists {route}, which HEAD does not serve"
+        for route in _g.unknown_routes(guards.entries, head)
+    ]
+    failures += [
+        f"{route} is both in guarded-routes.json and NOT_CALLED; the app calls it, "
+        "so drop it from NOT_CALLED"
+        for route in _g.listed_and_not_called(guards)
+    ]
+    live_baseline = _b.live_baseline(tag)
+    if live_baseline is not None:
+        # The live socket's messages under the same classes and the
+        # same bump: HEAD's live schema carries the same API stamp
+        # as openapi.json (the drift test pins both to API_VERSION).
+        live_head = _head_schema(_b.LIVE_SCHEMA_PATH)
+        failures += _failures(
+            classify_live(live_baseline, live_head, open_fields),
+            baseline_api,
+            api_version_of(live_head),
+        )
     # The chosen tag is named in the pytest header on every run
     # (tests/conftest.py), not only in the failure message below.
     assert not failures, (
@@ -178,21 +194,6 @@ def test_a_planted_removed_route_method_fails() -> None:
     assert any("GET /v1/activity: route removed" in failure for failure in red), red
 
 
-def test_a_planted_added_route_is_compatible_on_both_pairs() -> None:
-    """Task 453, the lead's rule: a route an app reaches only when
-    ``GET /v1/version`` lists its feature is compatible, so adding one
-    needs no API version bump. The gate cannot read the app's gating;
-    this test pins the rule where a reader looks for it."""
-    baseline, baseline_api, head = _planted()
-    _obj(head["paths"])["/v1/planted"] = {"post": {"responses": {}}}
-    differences = classify(baseline, head, frozenset())
-    added = [item for item in differences if item.detail.endswith("POST /v1/planted: route added")]
-    assert sorted(item.verdict for item in added) == ["compatible", "compatible"], [
-        item.line() for item in differences
-    ]
-    assert _gate_failures(baseline, baseline_api, head, frozenset()) == []
-
-
 def test_a_planted_new_value_on_an_unlisted_response_field_fails() -> None:
     """ConversationOut.origin is not in the open-fields list, so a new
     value breaks the baseline app, which decodes it as a closed enum."""
@@ -241,8 +242,25 @@ def test_a_planted_unclassifiable_difference_fails_even_with_a_bump() -> None:
     )
 
 
+def _before_goal_hierarchy(baseline: JsonObject) -> JsonObject:
+    """``baseline`` as an engine before subgoals: no ``parent_id`` on the goal
+    schemas and no ``goal_hierarchy`` capability. The goal tests plant the
+    addition against this, so they hold whichever stable tag is newest, also
+    one cut after subgoals shipped."""
+    older = copy.deepcopy(baseline)
+    for name in ("GoalOut", "GoalPatch", "GoalSpec"):
+        component = _component(older, name)
+        _ = _properties(component).pop("parent_id", None)
+        required = component.get("required")
+        if isinstance(required, list) and "parent_id" in required:
+            required.remove("parent_id")
+    _ = _properties(_component(older, "VersionOut")).pop("goal_hierarchy", None)
+    return older
+
+
 def test_goal_parent_addition_remains_breaking_without_advertised_capability() -> None:
-    baseline, baseline_api, _ = _planted()
+    planted, baseline_api, _ = _planted()
+    baseline = _before_goal_hierarchy(planted)
     parsed: JsonValue = json.loads((_b.REPO / "engine" / "openapi.json").read_text())
     head = _obj(parsed)
     _ = _properties(_component(head, "VersionOut")).pop("goal_hierarchy")
@@ -252,12 +270,51 @@ def test_goal_parent_addition_remains_breaking_without_advertised_capability() -
 
 
 def test_goal_capability_does_not_exempt_other_request_fields() -> None:
-    baseline, baseline_api, _ = _planted()
+    planted, baseline_api, _ = _planted()
+    baseline = _before_goal_hierarchy(planted)
     parsed: JsonValue = json.loads((_b.REPO / "engine" / "openapi.json").read_text())
     head = _obj(parsed)
     _properties(_component(head, "GoalSpec"))["unrelated"] = {"type": "string"}
     failures = _gate_failures(baseline, baseline_api, head, frozenset())
     assert any("POST /v1/goals request.unrelated: field added" in issue for issue in failures)
+
+
+def _planted_live() -> tuple[JsonObject, int, JsonObject]:
+    """The live baseline, its API version, and a mutable copy as HEAD.
+
+    A tag predating ``engine/live-schema.json`` has no live baseline
+    to plant on, so HEAD's own file stands in until the first stable
+    tag carries one; the plant then proves the gate on the real
+    message shapes either way (task 391).
+    """
+    tag = _b.newest_stable_tag()
+    _baseline, baseline_api = _b.baseline(tag)
+    baseline = _b.live_baseline(tag) or _head_schema(_b.LIVE_SCHEMA_PATH)
+    head = copy.deepcopy(baseline)
+    _obj(head.setdefault("info", {}))["x-max-api-version"] = baseline_api
+    return baseline, baseline_api, head
+
+
+def test_a_planted_new_required_live_client_field_fails_without_a_bump() -> None:
+    """Task 391 acceptance: a new required field in a client message
+    turns the gate red without a version bump, and the bump the
+    openapi half uses excuses it."""
+    baseline, baseline_api, head = _planted_live()
+    watch = _obj(_obj(head["client_messages"])["LiveWatchMessage"])
+    _properties(watch)["planted_required"] = {"type": "string"}
+    required = watch.setdefault("required", [])
+    assert isinstance(required, list)
+    required.append("planted_required")
+    red = _failures(classify_live(baseline, head, frozenset()), baseline_api, api_version_of(head))
+    assert any(
+        "GET /v1/live client LiveWatchMessage.planted_required: field added (required)" in failure
+        for failure in red
+    ), red
+    _obj(head["info"])["x-max-api-version"] = baseline_api + 1
+    assert (
+        _failures(classify_live(baseline, head, frozenset()), baseline_api, api_version_of(head))
+        == []
+    )
 
 
 def test_stable_tag_selection_ignores_no_stray_name() -> None:

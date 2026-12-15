@@ -98,7 +98,7 @@ async def _replaced_upload(tmp_path: Path, chooser_path: bool) -> None:
         await browser_page.evaluate(_REPLACE)
         assert fixture.broker.decide(approval.id, True, fixture.device_id, None) is not None
         refused = await asyncio.wait_for(asking, 10)
-        assert refused.is_error and "changed while waiting" in refused.text, refused.text
+        assert refused.is_error and "no longer in the page" in refused.text, refused.text
         assert "may already have" not in refused.text, refused.text
         chosen = await browser_page.evaluate(
             "document.querySelector('input[type=file]').files.length"
@@ -109,7 +109,7 @@ async def _replaced_upload(tmp_path: Path, chooser_path: bool) -> None:
         await service.close()
 
 
-def test_an_input_replaced_while_the_card_waited_is_target_changed(
+def test_an_input_replaced_while_the_card_waited_is_refused_saying_why(
     tmp_path: Path,
 ) -> None:
     """The bug (task 327 round 9, re-check 8 finding 1): an input
@@ -118,16 +118,19 @@ def test_an_input_replaced_while_the_card_waited_is_target_changed(
     result was a success while the page's input stayed empty (the
     reviewer's probe expected Playwright's pre-set refusal reading
     as "the page may already have the files"). The recheck reads
-    ``isConnected`` now and ends as target-changed, with nothing
-    said about files the page may have. Fails on 2539b259: success,
+    ``isConnected`` now and refuses saying the input is no longer
+    in the page (task 503), with nothing said about files the
+    page may have. Fails on 2539b259: success,
     and the page's input empty."""
     asyncio.run(_replaced_upload(tmp_path, False))
 
 
-def test_a_chooser_input_replaced_while_the_card_waited_is_target_changed(
+def test_a_chooser_input_replaced_while_the_card_waited_is_refused_saying_why(
     tmp_path: Path,
 ) -> None:
     """The same detached input on the chooser path (task 327 round
-    9): the recheck checks the chooser's element too. Fails on
+    9): the recheck checks the chooser's element too, and an input
+    in the page at capture that left it is not the never-attached
+    chooser input task 503 allows. Fails on
     2539b259: success, and the page's input empty."""
     asyncio.run(_replaced_upload(tmp_path, True))

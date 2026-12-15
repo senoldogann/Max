@@ -7,11 +7,12 @@ from maxd.providers.base import RecoveryChannel, RecoveryStep, ToolCall
 
 _CHANNELS: dict[str, RecoveryChannel] = {
     "web_fetch": "web_read",
+    "watch_video": "web_read",
     "web_search": "web_search",
-    "websearch": "web_search",
     "browser_navigate": "browser",
     "browser_find": "browser",
     "desktop_look": "desktop",
+    "desktop_search": "desktop",
     "calendar_events": "calendar",
 }
 _MAX_PENDING = 32

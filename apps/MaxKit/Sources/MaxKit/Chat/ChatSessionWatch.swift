@@ -1,5 +1,17 @@
 import Foundation
 
+/// A chat session's lifecycle: in use, replaced by the root, or shut
+/// down for good. One value, where three flags once encoded it
+/// (task 430).
+enum ChatSessionLifecycle: Equatable {
+    case active
+    /// The root replaced this session: it never watches, follows a
+    /// reply or posts again.
+    case discarded
+    /// `shutDown()` ran: discarded, and it writes no cache after it.
+    case shutDown
+}
+
 /// The connection watch on `ChatSession`: the poll that notices a lost
 /// engine while the chat is open, and the flags and reload its transitions
 /// need. The state it shares with the session is internal to MaxKit.
@@ -28,7 +40,6 @@ extension ChatSession {
     /// call on a discarded session.
     public func startWatching() {
         guard watchTask == nil, !isDiscarded else { return }
-        acceptsPosts = true
         watchTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -46,10 +57,12 @@ extension ChatSession {
     /// again, and a load still in flight applies nothing, even one that
     /// would otherwise start a new chat or its watch.
     public func stopWatching() {
-        isDiscarded = true
+        // A shut-down session stays shut down; discarding never
+        // downgrades it back to merely discarded.
+        if lifecycle == .active { lifecycle = .discarded }
+        invalidateSkillScope()
         watchTask?.cancel()
         watchTask = nil
-        acceptsPosts = false
         detachReply()
     }
 
@@ -67,6 +80,7 @@ extension ChatSession {
             let info = try await client.serverInfo()
             if let side = updateSide(compatibility(server: info, client: .current)) {
                 consecutiveFailures = 0
+                updateSkillCapability(false)
                 await applyConnectionSignal(
                     .updateNeeded(side),
                     error: MaxClientError.updateNeeded(body: ""),
@@ -75,6 +89,7 @@ extension ChatSession {
                 return
             }
             engineHasQueue = info.chatQueue == true
+            updateSkillCapability(info.supportsSkills)
             engineServesChangeToken = info.supports(.conversationChange)
             enginePushAvailable = info.pushAvailable
             engineHasMessageEdit = info.features.map { $0.contains(EngineFeature.messageEdit.rawValue) }
@@ -84,6 +99,7 @@ extension ChatSession {
             engineHasLiveRemoteInput = info.features.map {
                 $0.contains(EngineFeature.liveRemoteInput.rawValue)
             }
+            engineInfo = info
             if let liveBrowserModel {
                 syncLiveControl(to: liveBrowserModel)
             }
@@ -103,12 +119,13 @@ extension ChatSession {
                     ),
                     error: error, saveCache: true
                 )
-            } else if let clientError = error as? MaxClientError,
-                case .http(let statusCode, _) = clientError,
-                statusCode == 401
-            {
+            } else if (error as? MaxClientError) == .deviceTokenRejected {
                 consecutiveFailures = 0
                 await applyConnectionSignal(.unauthorized, error: error, saveCache: true)
+            } else if case .http(401, _) = error as? MaxClientError {
+                // A gateway's 401 neither proves a revoked token nor
+                // authenticates the engine's return.
+                return
             } else if isConnectionError(error) || isEngineStopping(error) {
                 consecutiveFailures += 1
                 if consecutiveFailures >= Self.lostAfterFailures {
@@ -136,15 +153,24 @@ extension ChatSession {
     ) async {
         let previous = connectionState
         let next = resolveConnectionTransition(state: previous, signal: signal)
-        guard next != previous else { return }
+        // The comparison is on the one connection value, not on
+        // reachability alone: a failed start is reachable but not
+        // connected, and a loss with no cache is lost but not yet
+        // read-only, so both still transition here (task 430).
+        let nextConnection: ChatSessionConnection = switch next {
+        case .live: .live
+        case .lost: .lost(readOnly: true)
+        case .staleToken: .staleToken
+        case .updateNeeded(let side): .updateNeeded(side)
+        }
+        guard nextConnection != connection else { return }
+        if next != .live { invalidateSkillScope() }
         switch next {
         case .live:
             guard await returnLive() else { return }
         case .lost:
             reloadFailures = nil
-            connectionState = .lost
-            isConnected = false
-            isReadOnly = true
+            connection = .lost(readOnly: true)
             cacheSavedAt = .now
             lastConnectionError = error.map(ownerFacingErrorText(for:))
             lastUnreachableReason = error.map(unreachableReason(for:))
@@ -152,16 +178,12 @@ extension ChatSession {
                 writeCache()
             }
         case .staleToken:
-            connectionState = .staleToken
-            isConnected = false
-            isReadOnly = true
+            connection = .staleToken
             cacheSavedAt = .now
             lastConnectionError = error.map(ownerFacingErrorText(for:))
             lastUnreachableReason = nil
         case .updateNeeded(let side):
-            connectionState = .updateNeeded(side)
-            isConnected = false
-            isReadOnly = true
+            connection = .updateNeeded(side)
             cacheSavedAt = .now
             // The sentence names the side to update, from the version
             // comparison or the 426 body that brought the signal.
@@ -173,7 +195,9 @@ extension ChatSession {
         }
         // The trail keeps the transition with a fixed reason naming the
         // signal, never the error's words; recording a connection event
-        // also writes the diagnostics snapshot.
+        // also writes the diagnostics snapshot. A step inside one
+        // reachability (a loss becoming read-only) is no transition.
+        guard next != previous else { return }
         await client.diagnostics.record(
             .connection(
                 at: .now, from: ReportConnection(previous), to: ReportConnection(next),
@@ -225,9 +249,7 @@ extension ChatSession {
 
     /// The flags of a chat that reaches maxd again.
     private func becomeLive() {
-        connectionState = .live
-        isConnected = true
-        isReadOnly = false
+        connection = .live
         cacheSavedAt = nil
         lastConnectionError = nil
         lastUnreachableReason = nil
@@ -240,7 +262,10 @@ extension ChatSession {
     /// after it, because its own stream carries the rest. A fetch that ends
     /// after another chat was selected abandons the return and changes
     /// nothing: a newer selection's own load sets the screen, the flags and
-    /// the cache. A fetch that fails is sorted by `reloadFailed(_:id:)`.
+    /// the cache. Where that selection set no flags of its own, the chat
+    /// stays read-only until the next poll's reachable signal retries the
+    /// return, about two seconds later; that wait is accepted (task 356).
+    /// A fetch that fails is sorted by `reloadFailed(_:id:)`.
     private func reloadAfterReconnect() async -> ReconnectReload {
         guard !transcript.isRunning, let id = conversationID else { return .kept }
         let ticket = continuingTicket()

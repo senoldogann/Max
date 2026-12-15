@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from maxd.approvals.types import (
     ApprovalCategory,
+    ApprovalDetailKind,
     ApprovalIcon,
     ApprovalResolution,
     ApprovalTitleKey,
@@ -20,10 +21,11 @@ from maxd.attachments.records import AttachmentKind
 from maxd.engine_message_copy import EngineMessageKind
 from maxd.json_types import JsonObject
 from maxd.providers.base import ErrorCode
-from maxd.rich_items import MessageItem
+from maxd.rich_items import MessageItem, SkillProposalCard
 from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.schedules.models import ApprovalMode
 from maxd.secret_requests.types import SecretKind, SecretResolution
+from maxd.step_refused import RefusalReason
 from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
 from maxd.tool_steps import ToolStepKind, ToolStepOutcome, ToolStepReason
 
@@ -60,11 +62,17 @@ class ConversationChangeOut(BaseModel):
 
 
 class MessageFailureOut(BaseModel):
-    """The error that ended the run a user message started, when it left no reply."""
+    """The error that ended the run a user message started, when it left no reply.
+
+    ``can_resume`` says the run was cut off and the owner may resume it
+    through ``POST /v1/runs/{run_id}/resume`` (task 333); additive, and
+    false for every failure an older engine would have shown.
+    """
 
     code: ErrorCode
     message: str
     error_detail: RunErrorDetail | None = None
+    can_resume: bool = False
 
 
 ChatRunState = Literal["queued", "running", "done", "error"]
@@ -118,6 +126,11 @@ class MessageOut(BaseModel):
     #: ``schedule_home_chat`` version feature, like
     #: ``ScheduleOut.conversation_id``.
     kind: Literal["scheduled_event"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    #: Additive, so it leaves the legacy items discriminator untouched. Only
+    #: the owner message for a run with an active proposal carries this card.
+    skill_proposal: SkillProposalCard | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
 
@@ -228,14 +241,25 @@ class ToolCallEvent(BaseModel):
     id: str
     name: str
     arguments_json: str | None = None
+    #: The sub-agent that made the call (1, 2, ... by start order) and its
+    #: nesting (task 547); absent for the main agent's calls.
+    agent: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    depth: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class UsageEvent(BaseModel):
-    """Token usage for the run so far; either count may be unknown."""
+    """Token usage; either count may be unknown.
+
+    Without ``agent`` it is the run's usage so far, every agent counted.
+    With ``agent`` it is what that one sub-agent used, reported when it
+    handed back (task 547); the run's total already includes it.
+    """
 
     type: Literal["usage"]
     input_tokens: int | None
     output_tokens: int | None
+    agent: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    depth: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class DoneEvent(BaseModel):
@@ -262,6 +286,7 @@ class ApprovalDetailEvent(BaseModel):
     label: str
     value: str
     sensitive: bool = False
+    kind: ApprovalDetailKind = "detail"
 
 
 class ApprovalTitleArgsEvent(BaseModel):
@@ -272,6 +297,8 @@ class ApprovalTitleArgsEvent(BaseModel):
     control: str = ""
     goal: str = ""
     file: str = ""
+    entry: str = ""
+    username: str = ""
 
 
 class ApprovalRequestedEvent(BaseModel):
@@ -343,6 +370,24 @@ class ToolStepEventOut(BaseModel):
     duration_ms: int | None
 
 
+class StepRefusedEvent(BaseModel):
+    """One step refused before any approval card (task 387).
+
+    ``reason`` is a closed set the apps read openly, so a newer
+    engine's value decodes as unknown there; an older app skips the
+    whole event type, which is how this member joins the union
+    without an API version bump. Categories and card keys only: no
+    page text, path or typed value rides in it.
+    """
+
+    type: Literal["step_refused"]
+    tool: str
+    reason: RefusalReason
+    categories: list[ApprovalCategory]
+    title_key: ApprovalTitleKey = "generic"
+    title_args: ApprovalTitleArgsEvent = ApprovalTitleArgsEvent()
+
+
 class SecretRequestedEvent(BaseModel):
     """The private card asking the owner for a secret. Copy only:
     the value the owner types is never in an event."""
@@ -377,6 +422,7 @@ RunEventOut = Annotated[
     | ApprovalResolvedEvent
     | VaultFillEvent
     | ToolStepEventOut
+    | StepRefusedEvent
     | SecretRequestedEvent
     | SecretResolvedEvent
     | StartedEvent,

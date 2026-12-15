@@ -206,8 +206,15 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   home chat scrolled to that run's line. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
   for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply. A
   failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
-  the side of the message it belongs to. An empty chat shows a spinner while it loads and a quiet "Bugün ne
-  yapalım?" in a new chat. Composer is one `surface` shape with the chrome circles' hairline and shadow: a 48 pt
+  the side of the message it belongs to. A step refused before any approval card (a policy block, an unreadable
+  policy, the owner holding control, a hard deny, or a step that cannot be shown safely on a card) is one row where
+  it was refused, drawn like a resolved approval card: the `surface` card, the category's icon tile (the shield when
+  the refusal carries no category), the step named as its card would have named it, and the reason in a `caption`
+  `textSecondary` line under it, where a resolved card says "Denied" — a policy block naming its categories. No
+  buttons: there is nothing to decide. Equal adjacent rows collapse into one. An empty chat shows a spinner while it loads and, in a new chat, the
+  mascot centred above a quiet "Bugün ne yapalım?", bobbing gently while
+  it waits; Reduce Motion holds it still, and the first message takes it
+  away. Composer is one `surface` shape with the chrome circles' hairline and shadow: a 48 pt
   capsule while the draft is one line, growing to five lines with the same 24 pt corners and the text at least
   13 pt inside its top and bottom edges; `plus` on the left, placeholder "Message" ("Çevrimdışı. Max dönünce
   gönderilir." while offline in a chat that exists, where the composer stays writable and the message waits to send;
@@ -289,7 +296,9 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   under "Today", "Yesterday" and date headers (`rowTitle`), each a 44 pt tinted icon circle (chat:
   `surfaceMuted` with a `textPrimary` glyph; scheduled and failed: their color at 15%), a one-line title
   with the `HH:mm` time trailing, and up to two lines saying which side chat or schedule it came from and
-  what Max did — never the main chat, and "Replied" only beside another action; no dividers. Approvals:
+  what Max did — never the main chat, and "Replied" only beside another action; no dividers. A run whose step was
+  refused before any card carries the same refused line as the chat row, in `caption` `textSecondary` under those
+  lines, so a scheduled or goal run nobody watched still says why the step did not happen. Approvals:
   the open chat's ask-first switch, "Waiting for you" cards with equal Deny (`surfaceMuted`) and Allow
   (`userBubble`) capsules, then "Approval history" rows on the background: the localized question, the
   engine's summary in two lines, the source, and a status dot with "status · time". Live view: a Browser
@@ -304,7 +313,10 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   schedule time follows the locale's own clock, as the system time picker does), over the prompt's first line in `rowSubtitle`
   and a `caption` with the next run and a failed last run; an on/off switch, then the 44 pt ellipsis menu
   with the risky-action mode and delete, read by VoiceOver as "Options for \<prompt\>"; tapping the words
-  edits it. With none, a muted clock circle, one
+  edits it. Above the rows, a "Pause all schedules" row — clock glyph, `rowTitle`, a switch on the right
+  with the same track as a row's own — holds every schedule at once; while it is on, a `caption` under the
+  title says that no schedule will start and that tasks already running keep going, and the row is not
+  drawn at all while the engine does not list `scheduler_hold` in its version features. With none, a muted clock circle, one
   sentence and a primary Create capsule. Creating and editing share one large sheet: a navigation bar with
   Cancel and Create or Save and no title, then the centered `sheetTitle` heading the page (it wraps, never
   truncates, at every Dynamic Type size), then `groupedSurface` cards on `groupedBackground` — the prompt,
@@ -321,7 +333,10 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   target; a row with a subtitle adds 8 pt above and below), a 24 pt leading outline icon with a 12 pt gap, so labels
   start 52 pt from the card's edge, a `body` label, and a 20 pt `textSecondary` `chevron-right` on rows that push a
   page (a row that opens a sheet has none). Dividers are hairlines inset 16 pt on both sides. A destructive action
-  is its own one-row card a section below, its label in `destructiveText`. Notes about a card are `caption` footers
+  is its own one-row card a section below, its label in `destructiveText`. Settings ends with the report card and,
+  while the engine is connected, that destructive "Stop everything" card: it asks in an alert first, then stops
+  every run and says in a `caption` footer how many tasks it stopped or that nothing was running; schedules keep
+  their own on/off state, so the hold above is what stops future starts. Notes about a card are `caption` footers
   under it, inset 16 pt. The system navigation bar stays hidden on the root and on every pushed page; the same
   header (centered title, one 44 pt circle: close on the root, back on a pushed page) is pinned above the scroll
   view, so the top inset never changes during a push or pop and the header never scrolls away. The header has no
@@ -381,6 +396,10 @@ Live view, Soul and Memory) at the right.
   never while typing in search or the composer; deleting the open chat opens the newest
   remaining chat, or a new one. Settings is the one entry at the foot of the rail, below the
   destinations: the `settings` glyph at the rail's metrics, opening the Settings window.
+- **Mascot:** the rail keeps its own mascot (capped at 56 pt) in every
+  state. The large mascot has one place at a time: the inspector header
+  while the panel is open, and the middle of an empty chat while it is
+  closed; a chat with messages shows no large mascot.
 - **Inspector:** the 420 pt panel of `docs/mac-design.md` step 4 — header (avatar, name,
   connection state), then Activity, Approvals, Live view and Soul and Memory as an icon
   capsule bar on `background`, the choice remembered per window. Wide windows push the

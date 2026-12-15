@@ -152,6 +152,12 @@ private struct PendingApprovalCard: View {
                 ChatCardIcon(icon: approvalRowPresentation(for: approval).icon)
                 ApprovalRowText(approval: approval, meta: askedText, dot: nil)
             }
+            // The full detail rows beside Allow, scrollable and never
+            // truncated (review-424): a shell command is approved as
+            // written, here as on the chat card.
+            if let details = approval.details, !details.isEmpty {
+                ApprovalDetailsView(categories: approval.categories, details: details)
+            }
             HStack(spacing: 8) {
                 ChatCardButton(title: "Deny", fill: .surfaceMuted, ink: .textPrimary) { onDecide(false) }
                 ChatCardButton(title: "Allow", fill: .userBubble, ink: .background) { onDecide(true) }

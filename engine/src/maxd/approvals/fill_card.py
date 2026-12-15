@@ -1,0 +1,66 @@
+"""The approval card for filling a saved password (task 359), and the
+redaction of a run's filled secrets from any card."""
+
+from collections.abc import Callable
+from dataclasses import replace
+
+from maxd.agent.tools.gate import ToolTarget
+from maxd.approvals.card_rows import category_row, row, rows, site_icon
+from maxd.approvals.summary import clean_label, punycode_host
+from maxd.approvals.types import ApprovalCategory, ApprovalPresentation, ApprovalTitleArgs
+
+
+def fill_secret_card(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
+    """The fill card: it names the saved login, not a control.
+
+    The summary carries the sentence — "Fill the saved password for
+    <entry label> (<username>) on <host>" (see ``approval_summary``) —
+    and the title args and rows name the same login, with the field
+    ref and label as detail. The title kind stays
+    ``browser_use_control``: a new kind is a breaking enum value for
+    the installed app until a stable build reads ``title_key`` openly
+    (the compat gate against stable-20261213 says so), and an API
+    version bump is not this card's to spend. The secret never reaches
+    the target, so it cannot reach the card.
+    """
+    host = punycode_host(target.url)
+    entry = clean_label(target.fill_entry_label, 100)
+    username = clean_label(target.fill_username, 100)
+    field_ref = clean_label(target.fill_field_ref, 32)
+    field_name = clean_label(target.name, 100)
+    field = f'{field_ref} "{field_name}"' if field_ref and field_name else field_ref or field_name
+    return ApprovalPresentation(
+        "browser_use_control",
+        ApprovalTitleArgs(site=host, entry=entry, username=username),
+        site_icon(host),
+        rows(
+            row("Site", host),
+            row("Saved login", entry),
+            row("Username", username),
+            row("Field", field),
+            category_row(category),
+        ),
+    )
+
+
+def redacted_presentation(
+    presentation: ApprovalPresentation, redact: Callable[[str], str]
+) -> ApprovalPresentation:
+    """The card with ``redact`` (the run's filled secrets) applied to its
+    title args and rows."""
+    args = presentation.title_args
+    return replace(
+        presentation,
+        title_args=ApprovalTitleArgs(
+            site=redact(args.site),
+            app=redact(args.app),
+            control=redact(args.control),
+            goal=redact(args.goal),
+            file=redact(args.file),
+            entry=redact(args.entry),
+            username=redact(args.username),
+        ),
+        details=tuple(
+            replace(detail, value=redact(detail.value)) for detail in presentation.details
+        ),
+    )

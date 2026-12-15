@@ -300,6 +300,9 @@ extension PushTests {
         XCTAssertEqual(pushDestination(for: .runFailed), .activity)
         XCTAssertEqual(pushDestination(for: .scheduleDisabled), .schedules)
         XCTAssertEqual(
+            pushDestination(for: .soulChanged), .soulAndMemory(showing: .soul)
+        )
+        XCTAssertEqual(
             pushDestination(for: .approvalDecisionUpdateNeeded(id: "a", side: .app)),
             .approvalsAfterVersionGate
         )
@@ -307,6 +310,20 @@ extension PushTests {
             pushDestination(for: .approvalDecisionUpdateNeeded(id: "a", side: .mac)),
             .approvalsAfterVersionGate
         )
+    }
+
+    /// A soul_changed push carries only its kind, never the file's text, so its
+    /// tap opens Soul and Memory on SOUL.md in the shared viewer (task 276): the
+    /// routing names the file, so neither app has to guess which card to open.
+    func testASoulChangedTapOpensSOULInTheSharedViewer() {
+        let payload: [String: Any] = [
+            "aps": ["alert": ["title-loc-key": "Max changed its SOUL.md"]],
+            "kind": "soul_changed",
+            "run_id": "run-1",
+        ]
+        let kind = pushKind(userInfo: payload)
+        XCTAssertEqual(kind, .soulChanged)
+        XCTAssertEqual(kind.map(pushDestination(for:)), .soulAndMemory(showing: .soul))
     }
 
     /// When the Approvals list loads, the failed-answer notices of

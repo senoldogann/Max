@@ -37,6 +37,7 @@ from maxd.store.approval_credential import (
 )
 from maxd.store.db import connect
 from maxd.store.device_proof import DeviceProof, DeviceProofError, verify_and_consume_proof
+from maxd.store.device_status import ACTIVE_SQL
 from maxd.store.run_wake import notify_run_changed
 from maxd.store.tokens import DeviceKind
 
@@ -110,8 +111,7 @@ def _active_device(db: sqlite3.Connection, device_id: int) -> tuple[bool, Device
     row = cast(
         "tuple[int, DeviceKind] | None",
         db.execute(
-            "SELECT proof_public_key IS NOT NULL, kind FROM devices"
-            " WHERE id=? AND revoked_at IS NULL AND pending_until IS NULL",
+            f"SELECT proof_public_key IS NOT NULL, kind FROM devices WHERE id=? AND {ACTIVE_SQL}",
             (device_id,),
         ).fetchone(),
     )

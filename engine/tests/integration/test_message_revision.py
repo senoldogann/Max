@@ -24,7 +24,7 @@ from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore, db, migrations
-from maxd.store.chat_queue import claim_steered_messages
+from maxd.store.chat_steering import claim_steered_messages
 from maxd.store.goals import ScheduleStore
 from maxd.store.run_queue import MessageRun, enqueue
 from support.turns import owner_text

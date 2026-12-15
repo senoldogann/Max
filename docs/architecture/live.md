@@ -3,9 +3,12 @@
 - **Live view:** one binary WebSocket carries both streams: browser = CDP screencast JPEG frames; desktop =
   ScreenCaptureKit → VideoToolbox H.264. Played with `AVSampleBufferDisplayLayer` on the phone; after returning from
   background the phone flushes and requests a key frame. The Mac app shows the same two streams in its inspector's
-  Live panel. Capture runs only while someone watches; it follows the newest run's tab, or the run a watch names with
-  `run_id`, and shows the idle state while no run has a tab. While the owner holds a run (below), the live view also forwards their pointer, wheel and key
-  input into the held page. The browser live preview is capped at 1024 × 640 and 42 fps; larger
+  Live panel. Capture runs only while someone watches; one capture is shared, and it follows the newest
+  watcher's request (the run its watch names with `run_id`, or the newest run's tab when it names none) at the
+  largest size any watcher asked for. A watcher that leaves gives the capture back to what the remaining
+  watchers asked for. It shows the idle state while the target run has no tab. While the owner holds a run
+  (below), the live view also forwards their pointer, wheel and key input into the held page. The browser
+  live preview is capped at 1024 × 640 and 42 fps; larger
   JPEGs slow delivery to target 1.96 Mbit/s of frame data, and a quiet page emits frames only when it changes.
   The browser preview does not resize the browser viewport.
   **Desktop wire:** after the existing device-token message, a connection sends `{"watch":"desktop"}` with
