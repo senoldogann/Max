@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.types import ApprovalCategory
 from maxd.json_types import JsonObject
+from maxd.net.addresses import browser_host
 
 #: Default-ignorable code points that are not in a ``C*`` category, so
 #: ``visible_command`` would otherwise show them raw and invisible: the
@@ -94,10 +95,16 @@ def visible_command(command: str | None) -> str:
     return "".join(shown)
 
 
-def punycode_host(url: str) -> str:
+def display_host(url: str) -> str:
+    """The URL's host as the browser opens it: always the ASCII (punycode) form.
+
+    A card never decodes ``xn--``: a lookalike such as ``xn--pple-43d.com``
+    would read as ``\u0430pple.com``, so the card would give the owner less
+    protection than the browser's address bar.
+    """
     try:
         host = urlsplit(url).hostname
-        return clean_label(host.encode("idna").decode("ascii").lower(), 254) if host else ""
+        return clean_label(browser_host(host), 254) if host else ""
     except (ValueError, UnicodeError):
         return ""
 
@@ -107,12 +114,13 @@ _DEFAULT_PORTS = {"http": 80, "https": 443, "ws": 80, "wss": 443, "ftp": 21}
 
 
 def site_origin(url: str) -> str:
-    """``url`` as an origin: scheme, punycode host, and a non-default port.
+    """``url`` as an origin: scheme, browser-folded host, and a non-default port.
 
-    The upload card's Site row (task 327): ``http://site:8080`` and
-    ``https://site`` must not read as the same site. A ``file:`` frame's
-    origin is ``file://`` as the browser reports it. Anything that is not
-    an origin Max can spell comes back empty, never as a bare host.
+    The upload rule compares origins (task 327, 398): ``http://site:8080`` and
+    ``https://site`` must not read as the same site, and a browser-folded
+    spelling of the same site must. A ``file:`` frame's origin is ``file://``
+    as the browser reports it. Anything that is not an origin Max can spell
+    comes back empty, never as a bare host.
     """
     try:
         split = urlsplit(url)
@@ -122,7 +130,30 @@ def site_origin(url: str) -> str:
     scheme = split.scheme.lower()
     if scheme == "file":
         return "file://"
-    host = punycode_host(url)
+    try:
+        host = browser_host(split.hostname or "")
+    except (UnicodeError, ValueError):
+        return ""
+    if scheme not in _DEFAULT_PORTS or not host:
+        return ""
+    if ":" in host:
+        host = f"[{host}]"
+    if port is None or port == _DEFAULT_PORTS[scheme]:
+        return f"{scheme}://{host}"
+    return f"{scheme}://{host}:{port}"
+
+
+def display_origin(url: str) -> str:
+    """``url`` as an origin with the host in the ASCII form a browser opens."""
+    try:
+        split = urlsplit(url)
+        port = split.port
+    except ValueError:
+        return ""
+    scheme = split.scheme.lower()
+    if scheme == "file":
+        return "file://"
+    host = display_host(url)
     if scheme not in _DEFAULT_PORTS or not host:
         return ""
     if ":" in host:
@@ -136,7 +167,7 @@ def target_details(target: ToolTarget) -> JsonObject:
     """The stored target of an approval. A file change keeps its whole review
     here, in the approval record only: the summary and the API read the card."""
     details: JsonObject = {
-        "host": punycode_host(target.url),
+        "host": display_host(target.url),
         "bundle_id": clean_label(target.app_bundle_id, 160),
         "action": clean_label(target.action, 32),
         "role": clean_label(target.role, 32),
