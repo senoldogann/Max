@@ -2,11 +2,11 @@ import SwiftUI
 import MaxKit
 
 /// The profile sheet's Live view segment: a Browser card and a Desktop
-/// card, each a 16:10 preview with one capsule on it. Nothing streams until
+/// card, each compact until a picture is available. Nothing streams until
 /// the owner asks: "Open browser" opens the shared browser in its sheet,
 /// and closing that sheet stops it (`LiveBrowserView` stops its model when
 /// it disappears). "Show desktop" starts the Mac's desktop stream in place
-/// of the preview; "Stop", leaving the segment or closing the sheet stops
+/// of the compact state; "Stop", leaving the segment or closing the sheet stops
 /// it the same way, so capture ends on the Mac.
 ///
 /// A short engine restart closes neither: while the app is offline the
@@ -83,61 +83,59 @@ struct LiveViewSegment: View {
     // MARK: - Cards
 
     private var browserCard: some View {
-        LiveCard(title: "Browser", trailing: nil) {
+        LiveCard(
+            title: "Browser", icon: .globe, surface: "browser",
+            status: browserFailed ? "Live view couldn’t start." : (liveBrowser == nil ? "Not running" : nil)
+        ) {
             if browserFailed {
-                failedPreview { Task { await openBrowser() } }
+                retryButton(surface: "browser") { Task { await openBrowser() } }
             } else {
-                LivePreview(icon: .globe) {
-                    LiveCapsule(title: "Open browser", icon: .maximize) {
-                        Task { await openBrowser() }
-                    }
+                LiveCapsule(title: "Open browser", icon: .maximize) {
+                    Task { await openBrowser() }
                 }
+                .accessibilityIdentifier("profile-live-browser-start")
             }
+        } detail: {
+            EmptyView()
         }
     }
 
     private var desktopCard: some View {
-        LiveCard(title: "Desktop", trailing: stopButton) {
+        LiveCard(title: "Desktop", icon: .monitor, surface: "desktop", status: desktopStatus) {
             switch desktop {
             case .preview:
-                LivePreview(icon: .monitor) {
-                    LiveCapsule(title: "Show desktop", icon: .maximize) {
-                        Task { await showDesktop() }
-                    }
+                LiveCapsule(title: "Show desktop", icon: .maximize) {
+                    Task { await showDesktop() }
                 }
+                .accessibilityIdentifier("profile-live-desktop-start")
             case .connecting:
-                LivePreview(icon: nil) {
-                    VStack(spacing: 8) {
-                        ProgressView()
-                        MaxTheme.text("Connecting to your Mac…", style: .caption)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            case .live(let model):
-                LiveDesktopView(model: model)
+                ProgressView()
+                    .accessibilityHidden(true)
+            case .live:
+                LiveCapsule(title: "Stop", icon: nil) { desktop = .preview }
+                    .accessibilityIdentifier("profile-live-desktop-stop")
             case .failed:
-                failedPreview { Task { await showDesktop() } }
+                retryButton(surface: "desktop") { Task { await showDesktop() } }
+            }
+        } detail: {
+            if case .live(let model) = desktop {
+                LiveDesktopView(model: model)
             }
         }
     }
 
-    /// "Stop" in the desktop card's title row while the stream is live.
-    private var stopButton: LiveCapsule? {
-        guard case .live = desktop else { return nil }
-        return LiveCapsule(title: "Stop", icon: nil) { desktop = .preview }
+    private var desktopStatus: LocalizedStringResource? {
+        switch desktop {
+        case .preview: "Not running"
+        case .connecting: "Connecting to your Mac…"
+        case .live: nil
+        case .failed: "Live view couldn’t start."
+        }
     }
 
-    /// The preview when a live view could not be set up, with a way to try again.
-    private func failedPreview(retry: @escaping () -> Void) -> some View {
-        LivePreview(icon: nil) {
-            VStack(spacing: 12) {
-                MaxTheme.text("Live view couldn’t start.", style: .caption)
-                    .multilineTextAlignment(.center)
-                LiveCapsule(title: "Try again", icon: nil, action: retry)
-            }
-            .padding(MaxTheme.Spacing.screenMargin)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
+    private func retryButton(surface: String, action: @escaping () -> Void) -> some View {
+        LiveCapsule(title: "Try again", icon: nil, action: action)
+            .accessibilityIdentifier("profile-live-\(surface)-retry")
     }
 
     // MARK: - Starting
@@ -162,69 +160,56 @@ struct LiveViewSegment: View {
     }
 }
 
-/// One live card: a `surface` card with its title row and its preview.
-private struct LiveCard<Content: View>: View {
+/// A surface's label and control form a compact row. Only a live picture
+/// or a meaningful status adds content below it.
+private struct LiveCard<Control: View, Detail: View>: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: LocalizedStringResource
-    let trailing: LiveCapsule?
-    @ViewBuilder let content: () -> Content
+    let icon: MaxIcon
+    let surface: String
+    let status: LocalizedStringResource?
+    @ViewBuilder let control: () -> Control
+    @ViewBuilder let detail: () -> Detail
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                MaxTheme.text(title, style: .rowTitle)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                if let trailing {
-                    trailing
-                }
-            }
-            .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
-            .padding(.leading, 4)
-            content()
-        }
-        .padding(12)
-        .background(
-            MaxTheme.ColorToken.surface.color,
-            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-        )
-    }
-}
-
-/// A 16:10 `surfaceMuted` frame standing in for a live picture, with a
-/// hairline border, an optional centered glyph, and what sits on it.
-private struct LivePreview<Overlay: View>: View {
-    let icon: MaxIcon?
-    @ViewBuilder let overlay: () -> Overlay
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .fill(MaxTheme.ColorToken.surfaceMuted.color)
-            .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
-            }
-            .overlay {
-                if let icon {
+        VStack(alignment: .leading, spacing: 8) {
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 8))
+            layout {
+                HStack(spacing: 8) {
                     icon.image
                         .renderingMode(.template)
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 32, height: 32)
+                        .frame(width: 20, height: 20)
                         .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                        .frame(width: 40, height: 40)
+                        .background(MaxTheme.ColorToken.surfaceMuted.color, in: Circle())
                         .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        MaxTheme.text(title, style: .rowTitle).accessibilityAddTraits(.isHeader)
+                        if let status { MaxTheme.text(status, style: .rowSubtitle) }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                control()
             }
-            .overlay(alignment: .bottomTrailing) {
-                overlay()
-                    .padding(12)
-            }
-            .aspectRatio(16 / 10, contentMode: .fit)
-            .frame(maxWidth: .infinity)
+            detail()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(
+            MaxTheme.ColorToken.surface.color,
+            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.compactCard, style: .continuous)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("profile-live-\(surface)-card")
     }
 }
 
-/// A 44 pt `surface` capsule with a hairline border, so it reads on the
-/// muted preview in both appearances: the label, then an optional glyph.
+/// A muted capsule with a 44 pt touch target.
 private struct LiveCapsule: View {
     let title: LocalizedStringResource
     let icon: MaxIcon?
@@ -246,7 +231,7 @@ private struct LiveCapsule: View {
             }
             .padding(.horizontal, 16)
             .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
-            .background(MaxTheme.ColorToken.surface.color, in: Capsule())
+            .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
             .overlay { Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1) }
             .contentShape(Capsule())
         }

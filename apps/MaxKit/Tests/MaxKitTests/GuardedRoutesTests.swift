@@ -85,6 +85,22 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: "GET /v1/runs/run-old/steps") { client, engine in
                 _ = try await client.listRunSteps(runID: "run-old", engine: engine)
             }
+        case "GET /v1/privacy/chrome-history":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.chromeHistoryStatus(engine: engine)
+            }
+        case "PUT /v1/privacy/chrome-history/consent":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.setChromeHistoryConsent(enabled: true, engine: engine)
+            }
+        case "POST /v1/privacy/chrome-history/import":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.importChromeHistory(engine: engine)
+            }
+        case "POST /v1/permissions/request":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.requestPermission(.calendar, engine: engine)
+            }
         case "GET /v1/library":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.library(limit: 1, engine: engine)

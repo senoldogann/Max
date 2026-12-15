@@ -26,6 +26,11 @@ struct MacChatListPanel: View {
     @State private var renameDraft = ""
     /// The chat the delete confirmation is asking about.
     @State private var deletingChat: DrawerSideChat?
+    /// The measured rows and rename editor, so the panel fits its
+    /// content between the height tokens instead of always standing
+    /// at the maximum (task 669).
+    @State private var rowsHeight: CGFloat = 0
+    @State private var renameHeight: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -34,21 +39,36 @@ struct MacChatListPanel: View {
                 .padding(.bottom, 8)
             if let renamingID {
                 renameEditor(id: renamingID)
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) {
+                        renameHeight = $0
+                    }
             }
             ScrollView {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     chatRows(now: context.date)
+                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) {
+                            rowsHeight = $0
+                        }
                 }
             }
             Divider()
             newChatRow
         }
-        .frame(width: MaxTheme.Spacing.chatListPanelWidth, height: 440)
+        .frame(
+            width: MaxTheme.Spacing.chatListPanelWidth,
+            height: chatListPanelHeight(contentHeight: contentHeight)
+        )
         .background(
             MaxTheme.ColorToken.surface.color,
             in: RoundedRectangle(cornerRadius: MaxTheme.Radius.panel)
         )
         .deleteChatConfirmation(chat: $deletingChat, onDelete: onDelete)
+    }
+
+    /// Search field with its padding, the rename editor while it shows,
+    /// the rows, and the pinned New chat row under its divider.
+    private var contentHeight: CGFloat {
+        48 + (renamingID == nil ? 0 : renameHeight) + rowsHeight + 41
     }
 
     private func chatRows(now: Date) -> some View {
@@ -79,13 +99,23 @@ struct MacChatListPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 TextField("Title", text: $renameDraft)
+                    .textFieldStyle(.plain)
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(
+                        MaxTheme.ColorToken.surfaceMuted.color,
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    )
                     .accessibilityLabel("Chat title")
                     .accessibilityIdentifier("chats-panel-rename-title")
                     .focused($renameFocused)
                     .onSubmit { saveRename(id: id) }
+                    .onExitCommand { renamingID = nil }
                 Button("Cancel", role: .cancel) { renamingID = nil }
+                    .buttonStyle(MacSecondaryButtonStyle())
                     .accessibilityIdentifier("chats-panel-rename-cancel")
                 Button("Save") { saveRename(id: id) }
+                    .buttonStyle(MacPrimaryButtonStyle())
                     .disabled(validTitle == nil)
                     .accessibilityIdentifier("chats-panel-rename-save")
             }

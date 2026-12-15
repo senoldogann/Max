@@ -61,23 +61,36 @@ public enum DrawerLayout {
 
 extension EnvironmentValues {
     /// True while the drawer covers the live screen. The screen's floating chrome (the top
-    /// circles, the avatar, the composer and the jump-to-end circle) hides, so only the
-    /// dimmed content strip shows.
+    /// circles, the avatar, the composer, the jump-to-end circle and the live mini player)
+    /// hides, so only the dimmed content strip shows.
     @Entry public var maxIsBehindDrawer = false
 }
 
 /// Which of the live screen's floating controls an open drawer covers: the top
-/// chrome (the menu circle, the avatar and the context circle), the composer
-/// and the chat's jump-to-end circle.
+/// chrome (the menu circle, the avatar and the context circle), the name
+/// pill's text, the composer, the chat's jump-to-end circle and the live mini
+/// player (its root element with its caption, its fold and maximize buttons
+/// and its folded pill).
 ///
 /// A covered control keeps its place, so the screen never moves, but it leaves
 /// the accessibility tree, so VoiceOver reaches only the drawer and the
-/// scrim's "Close the menu" action (task 301). The rule is pure, so a test pins
-/// it without a screen.
+/// scrim's "Close the menu" action (task 301). Each control is hidden at its
+/// own leaf, not only with the container around it: a control that was just
+/// used stayed in the tree under a hidden container (tasks 483 and 656). A
+/// leaf whose parent already has a case reuses it (the avatar identity under
+/// `topChrome`, the composer's trailing buttons under `composer`); the name
+/// pill's text and the mini player's root and leaves each have their own
+/// case. One rule for all of it: every control the drawer covers leaves the
+/// accessibility tree. The rule is pure, so a test pins it without a screen.
 public enum DrawerCoveredControl: String, CaseIterable, Sendable {
     case topChrome
+    case namePillText
     case composer
     case jumpToEnd
+    case liveMiniPlayer
+    case liveMiniFold
+    case liveMiniMaximize
+    case liveMiniPill
 
     /// Whether this control is out of the accessibility tree.
     public func isCovered(drawerOpen: Bool) -> Bool {

@@ -165,6 +165,55 @@ def test_every_table_is_erased_or_kept_by_name(tmp_path: Path) -> None:
     assert tables == erased | kept, (tables - erased - kept, erased | kept - tables)
 
 
+def test_erase_removes_the_memory_review_bookkeeping(tmp_path: Path) -> None:
+    """Task 546 slice 1 added memory_review_state/_days: the loose
+    fingerprint is a hash of owner text and the seeded cooldown must
+    not outlive an owner erase."""
+    settings = Settings(data_dir=tmp_path)
+    _ = _seed_runs(settings)
+    now = datetime.now(UTC).isoformat()
+    with closing(connect(settings.database_path)) as db, db:
+        db.execute(
+            "UPDATE memory_review_state SET last_finished_at = ?,"
+            " loose_fingerprint = 'fingerprint-of-owner-text'",
+            (now,),
+        )
+        db.execute(
+            "INSERT INTO memory_review_days(day, passes, updated_at) VALUES ('2026-12-15', 2, ?)",
+            (now,),
+        )
+    result = erase_max(settings)
+    assert _rows(settings, "memory_review_state") == 0
+    assert _rows(settings, "memory_review_days") == 0
+    # The rows are counted, not silently cascaded away.
+    assert result.removed_rows >= 2 + 1 + 2  # bookkeeping + chat + its two runs
+
+
+def test_erase_removes_the_reflection_bookkeeping(tmp_path: Path) -> None:
+    """Task 544 slice 1 added memory_reflection_failures/_days; the
+    failure rows name a conversation and the day rows must not survive
+    an owner erase (independent review, blocker)."""
+    settings = Settings(data_dir=tmp_path)
+    chat_id = _seed_runs(settings)
+    now = datetime.now(UTC).isoformat()
+    with closing(connect(settings.database_path)) as db, db:
+        db.execute(
+            "INSERT INTO memory_reflection_failures"
+            "(conversation_id, watermark, failures, last_failed_at) VALUES (?, ?, 1, ?)",
+            (chat_id, now, now),
+        )
+        db.execute(
+            "INSERT INTO memory_reflection_days(day, passes, updated_at)"
+            " VALUES ('2026-12-15', 3, ?)",
+            (now,),
+        )
+    result = erase_max(settings)
+    assert _rows(settings, "memory_reflection_failures") == 0
+    assert _rows(settings, "memory_reflection_days") == 0
+    # Both rows are counted, not silently cascaded away.
+    assert result.removed_rows >= 2 + 1 + 2  # bookkeeping + chat + its two runs
+
+
 def test_erase_removes_fetched_card_pictures_and_their_rows(tmp_path: Path) -> None:
     """Task 574 security review: the erase listed neither the ``media``
     table nor the ``artifacts/`` folder task 626 added, so a card

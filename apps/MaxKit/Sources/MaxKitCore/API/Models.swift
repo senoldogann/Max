@@ -544,9 +544,15 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     case cardMedia = "card_media"
     /// The run sheet's steps: `GET /v1/runs/{id}/steps` (task 539).
     case activityRunSteps = "activity_run_steps"
+    /// Asking for Calendar or Reminders access from Mac setup:
+    /// `POST /v1/permissions/request`, on the Mac listener only (task 440).
+    case permissionRequest = "permission_request"
     /// The library listing: `GET /v1/library`, the files the owner sent
     /// and Max wrote, behind the Library tab (task 572).
     case library = "library"
+    /// The Privacy screen's Chrome history tick and manual import:
+    /// the `…/privacy/chrome-history` routes (task 678).
+    case chromeHistory = "chrome_history"
 }
 
 /// The engine health check.
