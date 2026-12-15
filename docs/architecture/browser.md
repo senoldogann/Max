@@ -18,6 +18,10 @@
   browsers are refused, and the runs' session then uses that sign-in once the window is quit. Before every start on
   the profile its preferences say the last run crashed (`browser/profile/preferences.py`, with `--hide-crash-
   restore-bubble`), so session cookies — imported or signed in — survive the start instead of being deleted by it.
+  The same preferences turn Chrome's own password, card and address saving and filling off before every start
+  (`docs/vault.md` (c)), so nothing the owner types in the sign-in window is saved there and filled into a run's
+  page. Neither the import nor the sign-in window starts while the owner's erase runs, and an erase that finds a
+  Chrome still holding the profile names it in `failed_paths`.
   Max does not attach to the owner's running Chrome: runs stay in Max's own profile, each run in its own tabs
   under the one profile lock. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper
   strip → overlays first → diff → 9,000 character budget, all pure functions. `browser_find` searches the whole page,

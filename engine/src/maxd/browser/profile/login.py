@@ -27,7 +27,11 @@ from maxd.browser.profile.keychain import (
     read_keychain_mode,
     write_keychain_mode,
 )
-from maxd.browser.profile.preferences import HIDE_CRASH_BUBBLE, keep_session_cookies
+from maxd.browser.profile.preferences import (
+    HIDE_CRASH_BUBBLE,
+    keep_session_cookies,
+    turn_off_chrome_saving,
+)
 
 #: The branded Chrome the sign-in window opens, as installed on macOS.
 CHROME_BINARY = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
@@ -118,6 +122,8 @@ def _ready_profile(user_data_dir: Path, binary: Path) -> KeychainMode:
     # Keep the session cookies already in the profile (imported or
     # signed in earlier) across this window's start.
     keep_session_cookies(user_data_dir, create=False)
+    # The owner types passwords here; Chrome must not keep them (vault.md).
+    turn_off_chrome_saving(user_data_dir)
     mode = read_keychain_mode(user_data_dir, "chrome")
     if not marker_path(user_data_dir).exists():
         write_keychain_mode(user_data_dir, mode)

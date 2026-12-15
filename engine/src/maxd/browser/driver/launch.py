@@ -11,7 +11,11 @@ from maxd.browser.profile.keychain import (
     playwright_defaults_to_drop,
     read_keychain_mode,
 )
-from maxd.browser.profile.preferences import HIDE_CRASH_BUBBLE, keep_session_cookies
+from maxd.browser.profile.preferences import (
+    HIDE_CRASH_BUBBLE,
+    keep_session_cookies,
+    turn_off_chrome_saving,
+)
 
 
 def ignored_default_args(channel: str | None, mode: KeychainMode | None = None) -> list[str]:
@@ -51,6 +55,8 @@ async def launch_context(config: BrowserConfig) -> tuple[Playwright, BrowserCont
     # Session cookies (imported or signed in) survive the start only
     # when the last run is said to have crashed (profile/preferences).
     await asyncio.to_thread(keep_session_cookies, config.profile_dir, create=False)
+    # Nothing the sign-in window may have saved is filled by Chrome itself.
+    await asyncio.to_thread(turn_off_chrome_saving, config.profile_dir)
     playwright = await async_playwright().start()
     # Two explicit calls, so every argument stays typed: the
     # production launch, and the test launch that adds
