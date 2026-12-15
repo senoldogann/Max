@@ -16,8 +16,9 @@ struct MacRootView: View {
     @State var connection: MacConnection = .starting
     /// Internal for `MacRootView+Connection.swift`, as are `sideChatList`,
     /// `reloadSideChats` and `dropSessions`.
-    @State var isConnecting = false
-    @State var reconnectWhenIdle = false
+    /// The reconnect machine both roots share: a connect request that
+    /// arrives while one is in flight queues instead of dropping (M96).
+    @State var reconnectMachine = ReconnectMachine<MacConnectRequest>()
     @State var activitySession: ActivitySession?
     @State var feedSession: FeedSession?
     @State var ideasSession: IdeasSession?
@@ -55,7 +56,6 @@ struct MacRootView: View {
     @State private var handoff = MacHandoff()
     /// Keeps Spotlight in step with the chats the side list loads.
     @State private var spotlightIndex = SpotlightChatIndex(sink: CoreSpotlightChatIndex())
-    @State var isRetrying = false
     @Binding var showInspector: Bool
     /// Bumped by the menu bar's "Show live view": the segment choice
     /// is this window's own, so the menu bar asks instead of setting.
@@ -88,9 +88,9 @@ struct MacRootView: View {
             MaxTheme.text("Every task in flight stops.", style: .caption)
         }
         .task(id: engineConnectionGeneration) {
-            if isConnecting { reconnectWhenIdle = true } else { await connect() }
+            await connect()
         }
-        .onDisappear { reconnectWhenIdle = false }
+        .onDisappear { reconnectMachine.apply(.cancelPending) }
         .onChange(of: ownerErase.count) { _, _ in Task { await afterOwnerErase() } }
         .onAppear {
             Task { await reloadSideChats() }

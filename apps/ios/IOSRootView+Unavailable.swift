@@ -47,7 +47,7 @@ extension IOSRootView {
             )
         case .tryAgain:
             return IOSUnavailableButton(
-                title: "Try again", isRunning: reconnectGate.isConnecting,
+                title: "Try again", isRunning: reconnectMachine.isConnecting,
                 perform: { Task { await reconnect(trigger: .engineBack) } }
             )
         case nil:

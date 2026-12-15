@@ -16,11 +16,10 @@ struct IOSRootView: View {
     @State var isLeavingPairing = false
     @State var rejectedPairing: PairedCredentials?
     @Environment(\.scenePhase) var scenePhase
-    /// Guards `reconnect(trigger:)` against a second run while one is in
-    /// flight, queueing the request instead of dropping it. The connection
-    /// state and sessions below are internal, not private, because the
-    /// connection logic lives in `IOSRootView+Connection.swift`.
-    @State var reconnectGate = ReconnectGate()
+    /// The shared reconnect machine: guards `reconnect(trigger:)`
+    /// against a second run, queueing instead of dropping. Internal,
+    /// as the connection logic lives in `IOSRootView+Connection.swift`.
+    @State var reconnectMachine = ReconnectMachine<ReconnectTrigger>()
     /// Whether the first connect, run by the push hooks' `.task`, has not
     /// ended yet. True from the start: the root always runs it, and a tap
     /// handed over before that `.task` begins waits for it like a tap

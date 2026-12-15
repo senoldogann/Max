@@ -144,10 +144,12 @@ extension IOSRootView {
     /// Reconnects after the engine came back or the token was rejected. A
     /// request that arrives while a reconnect is in flight, including one
     /// from the session that reconnect just created before its start
-    /// finished, is queued by the gate and run next instead of starting
+    /// finished, is queued by the machine and run next instead of starting
     /// a second reconnect or being dropped.
     func reconnect(trigger: ReconnectTrigger) async {
-        guard !isLeavingPairing, reconnectGate.request(trigger) else { return }
+        guard !isLeavingPairing,
+            case .run = reconnectMachine.apply(.request(trigger))
+        else { return }
         await runReconnects(from: trigger)
     }
 
@@ -158,7 +160,12 @@ extension IOSRootView {
         var next: ReconnectTrigger? = trigger
         while let current = next {
             let endedUnavailable = await performReconnect(trigger: current)
-            next = reconnectGate.finish(endedUnavailable: endedUnavailable)
+            // No await between the attempt's final decision and this
+            // finish, so the drop decision cannot go stale (M95).
+            next =
+                if case .run(let pending) = reconnectMachine.apply(
+                    .finish(dropPending: endedUnavailable)
+                ) { pending } else { nil }
         }
         openApprovalsIfTapWaits()
     }
@@ -242,7 +249,12 @@ extension IOSRootView {
         }
         // A drawer still open across this reconnect needs its fresh list.
         await reloadDrawerIfOpen()
-        return false
+        // M95: decide only after the last await. The root can become
+        // unavailable, or start leaving the pairing, during the reload;
+        // deciding before it ran the queued trigger into a session the
+        // app had just given up on.
+        if case .unavailable = connection { return true }
+        return isLeavingPairing
     }
 
     /// Back after offline: the new chat takes over the open browser sheet's
