@@ -179,8 +179,8 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
 
 - **Unbuilt parts stay hidden.** The screens below describe the full design. Until a part works end to end, the
   apps leave it out instead of showing a placeholder or a dead control. Hidden today: the Library tab and sidebar
-  row, "Create space", the settings rows other than Devices, Permissions and Appearance, the profile's share circle
-  and edit badge, and the composer's `plus`. Each comes back with its working screen.
+  row, "Create space", the settings rows other than Devices, Permissions and Appearance, and the profile's share circle
+  and edit badge. Each comes back with its working screen.
 - **Main chrome:** top-left menu button, top-center avatar + name pill, top-right context button (more, filters, or
   an "Invite"-style capsule). The avatar sits fully below the status bar, the name pill sits under the elf's feet, and
   the content scrolls under the chrome: the chrome has no background of its own, and each screen softens its top
@@ -240,6 +240,11 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   "Open browser" `surfaceMuted` capsule that opens the full browser sheet on the same shared stream. The card shows only while the run is active
   or waiting on the owner, and goes away when the reply pops in; a run from another chat never shows its card here.
   The card has no animated transitions, and VoiceOver reads its header as "Browser, \<step\>".
+- **Attachments:** the composer's `plus` opens the attach menu and picked files wait as chips above the field
+  (`docs/composer-attachments.md`); a message's image shows in its bubble at the image-card radius (160 pt on
+  iOS, up to 240 pt wide on the Mac) and a file as a glyph, name and size row, and tapping the image opens the
+  full-screen viewer — black, pinch to zoom, `pictureControl` close circle, `pictureBarScrim` bar with Save
+  and Share.
 - **Drawer (menu):** slides in from the left, with the chat at the right edge. Title = assistant name
   (22 semibold, `profileName`), 16 pt below the status bar; the five tabs as 40 pt rows in a 44 pt touch target
   under "TABS", the current one in a `surfaceMuted` capsule that overhangs the row content by 10 pt on both sides

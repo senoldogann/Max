@@ -275,6 +275,7 @@ public struct ChatScreen: View {
         let bubble = MessageBubble(
             message,
             cardImages: session.cardImages,
+            attachments: session.attachmentLoader,
             popsIn: popsIn(message),
             partBudget: replyPartBudget,
             numberedQuestionID: numberedQuestionID(for: message),

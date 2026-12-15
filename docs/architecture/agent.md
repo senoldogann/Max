@@ -105,7 +105,8 @@
   drew it (migration 30), and the run's reply claims it in the transaction that writes the reply, so it
   arrives in the message's `attachments` like an upload; a run with no reply leaves it to the unclaimed
   sweep, and a device can never claim a drawn row. The model sees the picture in the tool result. Photo
-  mode needs a paid image API and is not built. Showing a reply's attachments in the apps is not built yet.
+  mode needs a paid image API and is not built. The apps show a reply's attachments in its bubble and open an
+  image in the full-screen viewer (task 574).
 - **History across turns (task 338):** Max stays stateless — no CLI session — so a run's tool
   calls and short results are stored as a digest with its assistant message (migration 27) and
   travel inside that turn in later histories, under a `[Tool record from that turn]` header the

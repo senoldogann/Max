@@ -75,6 +75,29 @@ public final class ChatSession {
     /// The card pictures of this session's replies, loaded through
     /// its client once the engine lists `card_media` (task 626).
     public let cardImages: CardImageLoader
+    /// The attachment pictures and files of this session's messages,
+    /// loaded through its client once the engine lists `attachments`
+    /// (task 574), like `cardImages`.
+    public let attachmentLoader: AttachmentLoader
+    /// The composer's attachment chips, in pick order; see
+    /// `ChatSessionAttachments.swift`.
+    public internal(set) var pendingAttachments: [PendingAttachment] = []
+    /// Whether the engine lists `attachments` in its version
+    /// features. Nil before a version check, and on an engine that
+    /// has no features list; either way nothing attaches.
+    var engineHasAttachments: Bool?
+    /// The attachment limits the engine last published; nil before
+    /// a version answer, when the design's table stands in.
+    var attachmentLimits: AttachmentLimitsOut?
+    /// The picked and prepared bytes behind each chip, keyed by
+    /// chip id, kept out of the chips' observed state.
+    @ObservationIgnored var attachmentWork: [UUID: AttachmentWork] = [:]
+    /// Each chip's prepare-and-upload task, for cancellation.
+    @ObservationIgnored var attachmentTasks: [UUID: Task<Void, Never>] = [:]
+    /// The conversation the chips belong to, set when the first
+    /// upload binds (creating a new chat's conversation on the
+    /// pick); nil while no chip has bound or none are held.
+    var attachmentConversationID: String?
     /// How a Full Auto loosening signs its device proof. Live against
     /// the client and this device's key; tests replace it with a stub.
     var proofFlow: DeviceProofFlow
@@ -280,6 +303,7 @@ public final class ChatSession {
     ) {
         self.client = client
         self.cardImages = CardImageLoader(client: client)
+        self.attachmentLoader = AttachmentLoader(client: client)
         self.dictation = dictation
         self.proofFlow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
         self.speaker = speaker
@@ -376,6 +400,9 @@ public final class ChatSession {
         _ = beginSelection()
         // Nothing loads for a new chat; a load still in flight is stale now.
         isLoading = false
+        // The chips belong to the chat being left; their unclaimed
+        // uploads are deleted, never carried into the new chat.
+        clearPendingAttachments()
         detachReply()
         stopSpeaking()
         editingMessageID = nil

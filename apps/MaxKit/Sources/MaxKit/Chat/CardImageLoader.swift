@@ -78,10 +78,14 @@ public final class CardImageLoader {
     }
 }
 
-/// One picture's thumbnail, decoded off the main actor at tile size.
-/// Nil when the bytes are not a picture this build can draw; an
-/// animated picture gives its first frame.
-func cardThumbnail(_ data: Data) -> CGImage? {
+/// One picture's thumbnail, decoded off the main actor, its longest
+/// side at most `maxPixelSize` pixels (a card tile by default; an
+/// attachment bubble asks for its own size). Nil when the bytes are
+/// not a picture this build can draw; an animated picture gives its
+/// first frame.
+func cardThumbnail(
+    _ data: Data, maxPixelSize: Int = CardImageLoader.maxPixelSize
+) -> CGImage? {
     guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
     // A small file can declare enormous dimensions; refuse before
     // decoding rather than letting a page spend the device's memory.
@@ -89,13 +93,17 @@ func cardThumbnail(_ data: Data) -> CGImage? {
         as? [CFString: Any],
         let width = properties[kCGImagePropertyPixelWidth] as? Int,
         let height = properties[kCGImagePropertyPixelHeight] as? Int,
-        width > 8192 || height > 8192 || width * height > 40_000_000
+        // Sides first, in order: a non-positive or oversized side
+        // refuses before the product is ever formed, so hostile
+        // dimensions cannot overflow it.
+        width <= 0 || height <= 0 || width > 8192 || height > 8192
+            || width * height > 40_000_000
     {
         return nil
     }
     let options: [CFString: Any] = [
         kCGImageSourceCreateThumbnailFromImageAlways: true,
-        kCGImageSourceThumbnailMaxPixelSize: CardImageLoader.maxPixelSize,
+        kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
         kCGImageSourceShouldCacheImmediately: true,
     ]
     return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)

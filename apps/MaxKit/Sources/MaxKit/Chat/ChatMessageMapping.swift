@@ -77,6 +77,7 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
     mapped.rawRole = rawRole
     mapped.cardLists = cards
     mapped.questions = questions
+    mapped.attachments = message.attachments.map(ChatAttachment.init)
     return mapped
 }
 

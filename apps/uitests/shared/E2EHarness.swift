@@ -29,6 +29,23 @@ enum E2EHarness {
         /// The "Waiting to send" caption under a message written offline
         /// that maxd has not seen yet (MaxKit `ChatScreen`).
         static let waitingToSend = "chat-message-waiting-to-send"
+        /// Composer attach button, the `plus` menu (MaxKit `Composer`).
+        static let attach = "chat-composer-attach"
+        /// A picked file's chip above the composer field, its remove
+        /// button and its failed state's Try again (MaxKit `Composer`).
+        static let attachmentChip = "chat-attachment-chip"
+        static let attachmentRemove = "chat-attachment-remove"
+        static let attachmentRetry = "chat-attachment-retry"
+        /// A message's image thumbnail and file row in its bubble
+        /// (MaxKit `MessageBubble`).
+        static let messageImage = "chat-message-image"
+        static let messageFile = "chat-message-file"
+        /// The full-screen image viewer and its save, share and close
+        /// controls (MaxKit `MediaViewer`).
+        static let mediaViewer = "chat-media-viewer"
+        static let mediaSave = "chat-media-save"
+        static let mediaShare = "chat-media-share"
+        static let mediaClose = "chat-media-close"
         /// Approval card in the chat (MaxKit `ApprovalCard`).
         static let approvalCardTitle = "approval-card-title"
         static let approvalCardAllow = "approval-card-allow"

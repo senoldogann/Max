@@ -26,6 +26,9 @@ public struct MessageBubble: View {
     private let message: ChatMessage
     /// Where card pictures load from, or nil in previews.
     private let cardImages: CardImageLoader?
+    /// Where attachment pictures and files load from, or nil in
+    /// previews: attachments then draw their placeholder.
+    private let attachmentLoader: AttachmentLoader?
     private let popsIn: Bool
     /// Characters of reply text that fit one screen of the chat area;
     /// only a reply longer than this splits.
@@ -42,6 +45,7 @@ public struct MessageBubble: View {
     public init(
         _ message: ChatMessage,
         cardImages: CardImageLoader? = nil,
+        attachments: AttachmentLoader? = nil,
         popsIn: Bool = false,
         partBudget: Int = 600,
         numberedQuestionID: String? = nil,
@@ -51,6 +55,7 @@ public struct MessageBubble: View {
     ) {
         self.message = message
         self.cardImages = cardImages
+        self.attachmentLoader = attachments
         self.popsIn = popsIn
         self.partBudget = partBudget
         self.numberedQuestionID = numberedQuestionID
@@ -59,9 +64,17 @@ public struct MessageBubble: View {
         self.onPartRevealed = onPartRevealed
     }
 
-    /// Whether the reply draws anything beside its text, and so needs the
-    /// whole lane width and separate children for VoiceOver.
+    /// Whether the reply draws anything beside its text, and so needs
+    /// separate children for VoiceOver.
     private var hasItems: Bool {
+        !message.cardLists.isEmpty || !message.questions.isEmpty
+            || !message.attachments.isEmpty
+    }
+
+    /// Whether the bubble needs the whole lane width: cards and
+    /// questions do; an attachment sizes its own bubble, so an
+    /// attachment-only message is a thumbnail, not a full-width bar.
+    private var needsFullWidth: Bool {
         !message.cardLists.isEmpty || !message.questions.isEmpty
     }
 
@@ -77,7 +90,7 @@ public struct MessageBubble: View {
     }
 
     public var body: some View {
-        ChatBubbleLane(trailing: message.role.isOwner, fullWidth: hasItems) {
+        ChatBubbleLane(trailing: message.role.isOwner, fullWidth: needsFullWidth) {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(parts.prefix(shownParts).enumerated()), id: \.offset) { index, part in
                     partBubble(part, index: index)
@@ -136,6 +149,14 @@ public struct MessageBubble: View {
                 content(part)
             }
             if isLast {
+                // Attachments ride in the last part with the cards,
+                // the owner's and Max's alike; an attachment-only
+                // message is this part with no text above it.
+                if !message.attachments.isEmpty {
+                    MessageAttachments(
+                        attachments: message.attachments, loader: attachmentLoader
+                    )
+                }
                 ForEach(message.cardLists) { list in
                     CardsBlock(list, images: cardImages)
                 }
@@ -151,7 +172,7 @@ public struct MessageBubble: View {
         }
         // The lane already caps a text bubble at 88% of the column, so only a
         // bubble with items takes the whole width they need.
-        .frame(maxWidth: hasItems ? .infinity : nil, alignment: .leading)
+        .frame(maxWidth: needsFullWidth ? .infinity : nil, alignment: .leading)
         .multilineTextAlignment(.leading)
         .textSelection(.enabled)
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
@@ -237,6 +258,7 @@ extension MessageBubble: Equatable {
     /// message's id.
     public nonisolated static func == (lhs: MessageBubble, rhs: MessageBubble) -> Bool {
         lhs.message == rhs.message && lhs.cardImages === rhs.cardImages
+            && lhs.attachmentLoader === rhs.attachmentLoader
             && lhs.popsIn == rhs.popsIn
             && lhs.partBudget == rhs.partBudget
             && lhs.numberedQuestionID == rhs.numberedQuestionID

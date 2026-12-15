@@ -29,13 +29,14 @@ extension ChatSession {
         }
     }
 
-    /// Accept another message while a reply is active without resetting that reply.
-    ///
-    /// A new chat has no conversation yet: the first send creates it, so a
-    /// chat the owner never sends in never reaches maxd or the drawer.
+    /// Accept another message while a reply is active. A new chat's
+    /// first send creates its conversation, so an unsent chat never
+    /// reaches maxd or the drawer.
     public func send(spoken: Bool, language: String) async {
         let parsed = SkillSlashDraft(draft)
         if editingMessageID != nil {
+            // An edit carries no new files; chips hold it back.
+            guard pendingAttachments.isEmpty else { return }
             guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   canCompose, !isReadOnly, !isDiscarded else { return }
             // The edit route exists on engines without the slash envelope.
@@ -48,7 +49,9 @@ extension ChatSession {
             return
         }
         guard !parsed.isSlashLeading else {
-            skillIssue = .unavailable
+            // Attachments never ride a skill command; the chips stay put.
+            if pendingAttachments.isEmpty { skillIssue = .unavailable }
+            else { transcript.failure = attachmentsWithSkillText() }
             return
         }
         await queueDraft(spoken: spoken, language: language, slash: nil, replaceReviewed: false)
@@ -61,8 +64,16 @@ extension ChatSession {
         let text = slash == nil ? captured.trimmingCharacters(in: .whitespacesAndNewlines) : captured
         let scope = skillScope
         let selection = selectionGeneration
-        guard editingMessageID == nil, !text.isEmpty, canCompose, !isDiscarded,
-              slash == nil || !isReadOnly else { return }
+        // Chips this send claims; a skill send claims none.
+        let chips = slash == nil ? pendingAttachments : []
+        if slash != nil, !pendingAttachments.isEmpty {
+            transcript.failure = attachmentsWithSkillText()
+            return
+        }
+        guard editingMessageID == nil, canCompose, !isDiscarded,
+              slash == nil || !isReadOnly,
+              composerDraftCanSend(text: text, attachments: chips)
+        else { return }
         let conversationID: String
         do {
             guard let ensured = try await ensureConversationID(), !isDiscarded else { return }
@@ -76,26 +87,59 @@ extension ChatSession {
             return
         }
         await loadPendingPosts()
-        // A session the root replaced meanwhile sends nothing: the text is
-        // still in the draft it handed over.
+        // A replaced session sends nothing; its draft handed over.
         guard !isDiscarded, self.conversationID == conversationID,
               draft == captured, canCompose, editingMessageID == nil,
+              pendingAttachments == chips,
               slash == nil || (!isReadOnly && scope == skillScope && selection == selectionGeneration && supportsSkills)
         else { return }
-        guard loadedPendingPosts, slash == nil || pendingStore != nil else {
+        // Chips bound elsewhere leave together; the draft stays.
+        if !chips.isEmpty, attachmentConversationID != conversationID {
+            clearPendingAttachments()
+            transcript.failure = attachmentFailureText()
+            return
+        }
+        // The total is judged again at send time: limits may have
+        // tightened since the uploads landed.
+        let maxMessageBytes = currentAttachmentLimits.maxMessageBytes
+        if attachmentTotalExceeds(chips, limitBytes: maxMessageBytes) {
+            transcript.failure = AttachmentPreparationFailure
+                .tooLarge(limitBytes: maxMessageBytes).ownerText
+            return
+        }
+        // Like slash, attachment sends need the journal store.
+        guard loadedPendingPosts, (slash == nil && chips.isEmpty) || pendingStore != nil else {
             transcript.failure = pendingSaveError()
             return
         }
+        journalAndPublishDraft(
+            conversationID: conversationID, text: text, slash: slash, chips: chips,
+            replaceReviewed: replaceReviewed, spoken: spoken, language: language
+        )
+    }
+
+    /// Journals the draft and chips, shows the bubble, flushes.
+    /// A repeated reviewed entry keeps its id and attachments.
+    private func journalAndPublishDraft(
+        conversationID: String, text: String, slash: PendingSlashSend?,
+        chips: [PendingAttachment], replaceReviewed: Bool,
+        spoken: Bool, language: String
+    ) {
+        let journalAttachments = chips.isEmpty ? nil : chips.map(PendingChatAttachment.init)
         let retry = retryPost.flatMap {
             $0.conversationID == conversationID && (replaceReviewed || $0.slash == nil) ? $0 : nil
         }
-        let post = PendingChatSend(
-            id: retry?.repeats(conversationID: conversationID, text: text, slash: slash) == true
+        var post = PendingChatSend(
+            id: retry?.repeats(
+                conversationID: conversationID, text: text, slash: slash,
+                attachments: journalAttachments
+            ) == true
                 ? (retry?.id ?? UUID()) : UUID(),
             conversationID: conversationID, text: text,
             date: retry?.date ?? orderedJournalDate(now: .now, after: posts.map(\.date).max()),
             spokenLanguage: spoken ? language : nil, dictated: draftIsDictated, slash: slash
         )
+        post.attachments = journalAttachments
         do {
             try pendingStore?.save(post)
         } catch {
@@ -112,6 +156,9 @@ extension ChatSession {
         }
         restoreDraft("", dictated: false)
         transcript = queuingOwnerMessage(id: post.id, text: text, at: post.date, in: transcript)
+        setBubbleAttachments(chips.map(ChatAttachment.init), messageID: post.id)
+        // The journal entry claims the uploads now; chips leave without a delete.
+        if !chips.isEmpty { clearPendingAttachments(deleteUploaded: false) }
         posts.append(post)
         flushPendingPosts()
     }
@@ -124,17 +171,22 @@ extension ChatSession {
             }
             if !transcript.messages.contains(where: { $0.id == post.id }) {
                 transcript = queuingOwnerMessage(id: post.id, text: post.text, at: post.date, in: transcript)
+                setBubbleAttachments(
+                    (post.attachments ?? []).map(ChatAttachment.init), messageID: post.id
+                )
             }
-            if post.phase == .review || (post.slash != nil ? engineHasSkills == false
+            if post.phase == .review
+                || (post.hasAttachments && post.slash != nil)
+                || (post.hasAttachments ? engineHasAttachments == false
+                : post.slash != nil ? engineHasSkills == false
                 : post.phase == .postedWithID && engineHasQueue == false) {
                 markPendingForReview(post)
             }
         }
     }
 
-    /// Drops the deleted chat's unaccepted sends, journal included, so the
-    /// queue never posts into a conversation maxd no longer has. Text
-    /// already recovered into the composer stays until the owner is done.
+    /// Drops the deleted chat's unaccepted sends, journal included.
+    /// Recovered composer text stays until the owner is done.
     func dropPendingPosts(conversationID id: String) {
         for post in posts where post.conversationID == id && !isRecovered(post, held: heldRecoveredIDs) {
             acknowledgePending(post.id)
@@ -148,23 +200,28 @@ extension ChatSession {
         guard draft.isEmpty, !isReadOnly,
               let post = posts.first(where: { $0.id == id && $0.conversationID == conversationID })
         else { return }
+        // Newer chips present: it stays in review, files and all.
+        guard !post.hasAttachments || pendingAttachments.isEmpty else { return }
         restoreDraft(post.text, dictated: post.dictated)
         retryPost = post
+        restoreAttachmentChips(from: post)
         if let issue = post.skillIssue { skillIssue = issue }
         if post.slash != nil { invalidateSkillCatalog() }
     }
 
     func flushPendingPosts() {
-        guard postTask == nil, !isReadOnly, acceptsPosts, isForegroundActive,
-              let engineHasQueue
+        guard postTask == nil, !isReadOnly, acceptsPosts, isForegroundActive
         else { return }
         holdUnsupportedSlashPosts()
-        guard let post = posts.first(where: {
-            pendingChatRoute($0, held: heldRecoveredIDs, queueSupported: engineHasQueue, skillsSupported: engineHasSkills) != nil
-        }), let route = pendingChatRoute(
-            post, held: heldRecoveredIDs, queueSupported: engineHasQueue, skillsSupported: engineHasSkills
-        )
-        else { return }
+        holdUnsupportedAttachmentPosts()
+        // Attachment posts flush without a queue answer.
+        let picked = posts.lazy.compactMap { post in
+            flushablePendingChatRoute(
+                post, held: heldRecoveredIDs, queueSupported: engineHasQueue,
+                skillsSupported: engineHasSkills, attachmentsSupported: engineHasAttachments
+            ).map { (post, $0) }
+        }.first
+        guard let (post, route) = picked else { return }
         if route == .legacy, replyTask != nil { return }
         postTask = Task { [weak self] in
             guard let self else { return }
@@ -181,6 +238,7 @@ extension ChatSession {
     private func holdUnsupportedSlashPosts() {
         let unsupported = posts.filter {
             guard $0.phase != .review, !isRecovered($0, held: heldRecoveredIDs) else { return false }
+            if $0.hasAttachments { return false }
             if $0.slash != nil { return engineHasSkills == false }
             return SkillSlashDraft($0.text).isSlashLeading
         }
@@ -192,22 +250,19 @@ extension ChatSession {
         return !unfinished.contains { $0.conversationID == post.conversationID }
     }
 
-    /// Posts the entry the flush picked, as the live queue holds it when
-    /// this runs: the flush's copy decides nothing. An entry the owner sent
-    /// or cleared on a replaced session, or one recovered or handed over
-    /// since the flush, is neither saved nor posted; the flush after this
-    /// picks the next one.
+    /// Posts the flush's pick as the live queue holds it now: an
+    /// entry sent, cleared, recovered or handed over since is
+    /// neither saved nor posted; the next flush picks on.
     private func postMessage(_ picked: PendingChatSend) async {
         guard acceptsPosts, isForegroundActive, !isReadOnly,
               let post = posts.first(where: { $0.id == picked.id }),
-              let engineHasQueue,
-              let route = pendingChatRoute(
-                post, held: heldRecoveredIDs, queueSupported: engineHasQueue, skillsSupported: engineHasSkills
+              let route = flushablePendingChatRoute(
+                post, held: heldRecoveredIDs, queueSupported: engineHasQueue,
+                skillsSupported: engineHasSkills, attachmentsSupported: engineHasAttachments
               )
         else { return }
         var attempt = post
-        // Mark before sending. Only servers that honor the stable ID are
-        // safe to replay after the POST's outcome became ambiguous.
+        // Mark before sending: only stable-id servers replay safely.
         attempt.phase = route == .legacy ? .review : .postedWithID
         do {
             try pendingStore?.save(attempt)
@@ -224,8 +279,7 @@ extension ChatSession {
             return
         }
         acknowledgePending(post.id)
-        // A discarded session leaves the screen and the shared cache to
-        // the live one.
+        // A discarded session leaves screen and cache to the live one.
         guard !isDiscarded, conversationID == post.conversationID else { return }
         spokenRuns[accepted.runID] = post.spokenLanguage
         if let index = transcript.messages.firstIndex(where: { $0.id == post.id }) {
@@ -233,8 +287,7 @@ extension ChatSession {
             transcript.messages[index].runState = accepted.runState ?? .running
         }
         if replyTask == nil, let state = accepted.runState, state != .running {
-            // A different device may own the current reply, or this may be
-            // an already-finished submission whose earlier ACK was lost.
+            // Another device may own the reply, or its ACK was lost.
             do {
                 try await reloadAcceptedQueue(in: post.conversationID)
             } catch {
@@ -266,6 +319,11 @@ extension ChatSession {
             )
         case .legacy:
             try await client.sendMessage(conversationID: post.conversationID, text: post.text)
+        case .attachments:
+            try await client.sendMessage(
+                conversationID: post.conversationID, text: post.text,
+                attachmentIDs: (post.attachments ?? []).map(\.id), messageID: post.id
+            )
         }
     }
 
@@ -306,9 +364,8 @@ extension ChatSession {
     }
 
     private func reloadAcceptedQueue(in id: String) async throws {
-        // The same in-flight race as the Done refetch: a message accepted
-        // while this fetch runs is not in the stored list yet, and a card
-        // anchored under a streamed segment must not lose its message.
+        // The Done-refetch race: a message accepted mid-fetch is not
+        // stored yet and must not lose its card-anchored message.
         let shownBeforeFetch = Set(transcript.messages.map(\.id))
         let pendingBeforeFetch = Set(posts.map(\.id))
         let stored = try await client.messages(conversationID: id)
@@ -322,8 +379,7 @@ extension ChatSession {
     }
 }
 
-/// Whether the queue may post this entry now: its phase posts on this
-/// engine, and it is not recovered text the session holds.
+/// Whether the queue may post this entry now.
 func mayPostNow(_ post: PendingChatSend, held: Set<UUID>, queueSupported: Bool) -> Bool {
     post.phase.mayPost(queueSupported: queueSupported) && !isRecovered(post, held: held)
 }
@@ -332,11 +388,7 @@ private func pendingSaveError() -> String {
     String(localized: "Max couldn’t save this message. Your draft is still here.", bundle: .module)
 }
 
-/// The transcript after the reply stream dropped with the engine: nothing
-/// on screen says Max is still at work (no running flag, tool, host or
-/// browser card), while the half-collected reply stays hidden and the
-/// owner's message keeps its run, so the reload on reconnect puts the
-/// stored outcome in their place.
+/// The transcript after the reply stream dropped with the engine.
 func losingRunStream(_ transcript: ChatTranscript) -> ChatTranscript {
     var next = transcript
     next.isRunning = false

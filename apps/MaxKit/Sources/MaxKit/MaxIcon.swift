@@ -42,6 +42,14 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     // Chat
     /// The send state of the composer, in place of the microphone.
     case send = "arrow-up"
+    /// Taking a photo to attach, in the composer's attach menu.
+    case camera = "camera"
+    /// Choosing a photo to attach, and an image attachment's glyph.
+    case image = "image"
+    /// Choosing a file to attach, and a file attachment's glyph.
+    case paperclip = "paperclip"
+    /// Saving a photo from the media viewer.
+    case download = "download"
 
     // Profile segments
     case list = "list"

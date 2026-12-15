@@ -170,5 +170,9 @@
   {
     "field": "GET /v1/activity response 200[].refusal.title_key",
     "type": "ApprovalTitleKey"
+  },
+  {
+    "field": "GET /v1/conversations/{conversation_id}/messages response 200[].attachments[].kind",
+    "type": "AttachmentKind"
   }
 ]

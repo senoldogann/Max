@@ -257,6 +257,12 @@ public struct MessageOut: Codable, Equatable, Sendable {
     /// An open field: a kind this build does not know decodes as
     /// `.unknown` and the message reads as it does today.
     public var kind: MessageKind?
+    /// The files this message carries (task 574). Absent from an
+    /// older engine, which decodes as none; a malformed element is
+    /// dropped rather than failing the message, so one bad file
+    /// never hides the words beside it. Always encoded, so the chat
+    /// cache round-trips them.
+    public var attachments: [MessageAttachmentOut] = []
 
     public init(
         id: String,
@@ -264,7 +270,8 @@ public struct MessageOut: Codable, Equatable, Sendable {
         role: String,
         text: String,
         createdAt: String,
-        failure: MessageFailureOut?
+        failure: MessageFailureOut?,
+        attachments: [MessageAttachmentOut] = []
     ) {
         self.id = id
         self.conversationID = conversationID
@@ -272,6 +279,7 @@ public struct MessageOut: Codable, Equatable, Sendable {
         self.text = text
         self.createdAt = createdAt
         self.failure = failure
+        self.attachments = attachments
     }
 
     enum CodingKeys: String, CodingKey {
@@ -288,6 +296,47 @@ public struct MessageOut: Codable, Equatable, Sendable {
         case items
         case skillProposal = "skill_proposal"
         case kind
+        case attachments
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        conversationID = try container.decode(String.self, forKey: .conversationID)
+        role = try container.decode(String.self, forKey: .role)
+        text = try container.decode(String.self, forKey: .text)
+        createdAt = try container.decode(String.self, forKey: .createdAt)
+        failure = try container.decodeIfPresent(MessageFailureOut.self, forKey: .failure)
+        textKind = try container.decodeIfPresent(EngineMessageKind.self, forKey: .textKind)
+        runID = try container.decodeIfPresent(String.self, forKey: .runID)
+        runState = try container.decodeIfPresent(ChatRunState.self, forKey: .runState)
+        itemsSchema = try container.decodeIfPresent(Int.self, forKey: .itemsSchema)
+        items = try container.decodeIfPresent([MessageItemOut].self, forKey: .items)
+        skillProposal = try container.decodeIfPresent(
+            SkillProposalReferenceOut.self, forKey: .skillProposal
+        )
+        kind = try container.decodeIfPresent(MessageKind.self, forKey: .kind)
+        // Lossy on purpose: an absent field is no attachments, and a
+        // malformed element (or a field that is not a list at all)
+        // drops out instead of failing the whole message.
+        if let lossy = try? container.decodeIfPresent(
+            [LossyMessageAttachment].self, forKey: .attachments
+        ) {
+            attachments = lossy.compactMap(\.value)
+        } else {
+            attachments = []
+        }
+    }
+}
+
+/// One attachment element read lossily: nil when the element does
+/// not decode, so its message still does. The wrapper never throws,
+/// which is what lets the enclosing list move past a bad element.
+private struct LossyMessageAttachment: Decodable {
+    var value: MessageAttachmentOut?
+
+    init(from decoder: Decoder) {
+        value = try? MessageAttachmentOut(from: decoder)
     }
 }
 
@@ -367,11 +416,33 @@ public struct VersionOut: Codable, Equatable, Sendable {
     /// The optional route families this engine has, in its own words. Absent
     /// from an engine that predates the list, where every one of them is off.
     public var features: [String]?
+    /// The composer attachment limits, set when `features` lists
+    /// `attachments` (task 574); nil from an engine without them.
+    public var attachmentLimits: AttachmentLimitsOut?
     public var goalHierarchy: Bool?
 
     public init(apiVersion: Int, engineVersion: String) {
         self.apiVersion = apiVersion
         self.engineVersion = engineVersion
+    }
+
+    /// Decoded by hand for one field: `attachmentLimits` is lossy,
+    /// so a malformed limits object from a newer or broken engine
+    /// reads as nil (the composer falls back to its own limits)
+    /// instead of failing the whole version answer, which every
+    /// connect depends on. Encoding stays synthesized.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        apiVersion = try container.decode(Int.self, forKey: .apiVersion)
+        engineVersion = try container.decode(String.self, forKey: .engineVersion)
+        engineBuild = try container.decodeIfPresent(String.self, forKey: .engineBuild)
+        chatQueue = try container.decodeIfPresent(Bool.self, forKey: .chatQueue)
+        pushAvailable = try container.decodeIfPresent(Bool.self, forKey: .pushAvailable)
+        features = try container.decodeIfPresent([String].self, forKey: .features)
+        attachmentLimits = try? container.decodeIfPresent(
+            AttachmentLimitsOut.self, forKey: .attachmentLimits
+        )
+        goalHierarchy = try container.decodeIfPresent(Bool.self, forKey: .goalHierarchy)
     }
 
     /// Whether the engine lists one optional capability.
@@ -386,6 +457,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
         case chatQueue = "chat_queue"
         case pushAvailable = "push_available"
         case features
+        case attachmentLimits = "attachment_limits"
         case goalHierarchy = "goal_hierarchy"
     }
 }
@@ -432,6 +504,12 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// from a newer engine draws its letter tile on an older one
     /// (task 626).
     case cardMedia = "card_media"
+    /// Composer attachments: the `PUT`/`GET`/`DELETE
+    /// /v1/attachments/{id}` routes and `attachment_ids` on a posted
+    /// message. The composer offers attaching only when the engine
+    /// lists it, and the version answer then carries the limits
+    /// (task 574).
+    case attachments = "attachments"
 }
 
 /// The engine health check.

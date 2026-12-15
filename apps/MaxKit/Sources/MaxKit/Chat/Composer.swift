@@ -7,10 +7,31 @@ public enum ComposerSendRule {
     public static func canSend(_ text: String) -> Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
+
+    /// With attachments, send is offered when the text is not blank or at
+    /// least one attachment is ready, and never while a chip is still
+    /// preparing, uploading or failed: a message never goes without its
+    /// file, and a failed chip is retried or removed first.
+    public static func canSend(
+        text: String, readyAttachments: Int, blockingAttachments: Int
+    ) -> Bool {
+        blockingAttachments == 0 && (canSend(text) || readyAttachments > 0)
+    }
+}
+
+/// What the composer's plus menu asks the screen to present. The Mac
+/// menu offers only the file; the camera and the photo library are
+/// iPhone entries (docs/composer-attachments.md, decided 1).
+public enum AttachAction: Sendable {
+    case takePhoto
+    case choosePhoto
+    case chooseFile
 }
 
 /// The message composer: one raised surface with the field, `mic` or send, and stop
-/// while Max replies. It is a capsule while the draft is one line, and grows into a
+/// while Max replies. Where attachments are possible a plus menu stands at the
+/// field's left and pending attachments draw as chips above the field, inside
+/// the surface. It is a capsule while the draft is one line, and grows into a
 /// rounded rectangle with the same corners up to five lines.
 ///
 /// It holds no networking and no send logic beyond the rule above: the screen owns the text
@@ -65,6 +86,18 @@ public struct Composer: View {
     private let isFocused: FocusState<Bool>.Binding?
     private let focusRequested: Bool
     private let onFocused: () -> Void
+    /// The pending attachments, drawn as chips above the field.
+    private let attachments: [PendingAttachment]
+    /// Whether the plus menu shows: the engine lists attachments and
+    /// this chat may take them now. Hidden, never disabled, otherwise.
+    private let canAttach: Bool
+    private let onAttach: ((AttachAction) -> Void)?
+    private let onRemoveAttachment: ((UUID) -> Void)?
+    private let onRetryAttachment: ((UUID) -> Void)?
+    /// Whether send is offered, when the screen knows more than the
+    /// text rule (ready attachments, blocking chips); nil keeps the
+    /// text-only rule.
+    private let canSend: Bool?
     @FocusState private var fieldFocused: Bool
 
     /// - Parameters:
@@ -80,6 +113,11 @@ public struct Composer: View {
     ///   - focusRequested: The field should take focus, as after an idea was put in the draft.
     ///   - onFocused: Runs once the field took focus for a request, so the request can end.
     ///   - isFocused: The screen's focus state for the field; nil when it needs none.
+    ///   - attachments: The pending attachments, as chips above the field.
+    ///   - canAttach: Whether the plus menu shows; `onAttach` presents its picker.
+    ///   - onRemoveAttachment: Runs for a chip's remove button.
+    ///   - onRetryAttachment: Runs for a failed chip's "Try again".
+    ///   - canSend: Whether send is offered; nil applies the text-only rule.
     public init(
         text: Binding<String>,
         placeholder: LocalizedStringResource,
@@ -90,7 +128,13 @@ public struct Composer: View {
         coveredByDrawer: Bool,
         focusRequested: Bool = false,
         onFocused: @escaping () -> Void = {},
-        isFocused: FocusState<Bool>.Binding? = nil
+        isFocused: FocusState<Bool>.Binding? = nil,
+        attachments: [PendingAttachment] = [],
+        canAttach: Bool = false,
+        onAttach: ((AttachAction) -> Void)? = nil,
+        onRemoveAttachment: ((UUID) -> Void)? = nil,
+        onRetryAttachment: ((UUID) -> Void)? = nil,
+        canSend: Bool? = nil
     ) {
         _text = text
         self.placeholder = placeholder
@@ -102,14 +146,38 @@ public struct Composer: View {
         self.isFocused = isFocused
         self.focusRequested = focusRequested
         self.onFocused = onFocused
+        self.attachments = attachments
+        self.canAttach = canAttach
+        self.onAttach = onAttach
+        self.onRemoveAttachment = onRemoveAttachment
+        self.onRetryAttachment = onRetryAttachment
+        self.canSend = canSend
     }
 
     public var body: some View {
-        HStack(spacing: 6) {
-            focusedField
-            trailingControls
+        VStack(spacing: 6) {
+            if !attachments.isEmpty {
+                AttachmentChips(
+                    attachments: attachments,
+                    onRemove: { onRemoveAttachment?($0) },
+                    onRetry: { onRetryAttachment?($0) }
+                )
+                // VoiceOver: plus, chips, field. The chips line up
+                // with the field's inset; the plus took the left room.
+                .accessibilitySortPriority(2)
+                .padding(.leading, showsAttach ? MaxTheme.Spacing.screenMargin - 2 : 0)
+                .padding(.trailing, MaxTheme.Spacing.screenMargin - 2)
+                .padding(.top, 6)
+            }
+            HStack(spacing: 6) {
+                if showsAttach, let onAttach {
+                    attachMenu(onAttach)
+                }
+                focusedField
+                trailingControls
+            }
         }
-        .padding(.leading, MaxTheme.Spacing.screenMargin)
+        .padding(.leading, showsAttach ? 2 : MaxTheme.Spacing.screenMargin)
         .padding(.trailing, 2)
         .padding(.vertical, 2)
         .frame(minHeight: Self.oneLineHeight)
@@ -182,6 +250,7 @@ public struct Composer: View {
             // hidden in the same update kept the keyboard up.
             .disabled(isRecording || coveredByDrawer)
             .accessibilityLabel(Text(localized("Message")))
+            .accessibilitySortPriority(1)
             // The field is hidden on its own, not only with the capsule around it:
             // a first-responder field kept its element under a hidden container.
             .accessibilityHidden(coveredByDrawer)
@@ -199,9 +268,57 @@ public struct Composer: View {
         dictation == .idle || dictation == .recording
     }
 
-    /// Sends only when the draft has content.
+    /// The plus menu shows only where attaching is possible and the
+    /// screen can present a picker for it.
+    private var showsAttach: Bool {
+        canAttach && onAttach != nil
+    }
+
+    /// The plus at the field's left: a menu, never a bare tap, so the
+    /// owner picks the source. The Mac offers only the file, which
+    /// also covers Continuity Camera through the open panel.
+    private func attachMenu(_ onAttach: @escaping (AttachAction) -> Void) -> some View {
+        Menu {
+            #if os(iOS)
+                attachItem(.takePhoto, icon: .camera, title: localized("Take a photo"), onAttach)
+                attachItem(.choosePhoto, icon: .image, title: localized("Choose a photo"), onAttach)
+            #endif
+            attachItem(.chooseFile, icon: .paperclip, title: localized("Choose a file"), onAttach)
+        } label: {
+            target(icon(.plus, color: MaxTheme.ColorToken.textSecondary.color))
+        }
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .disabled(isRecording || coveredByDrawer)
+        .accessibilityLabel(Text(localized("Add an attachment"))).accessibilitySortPriority(3)
+        .accessibilityIdentifier("chat-composer-attach")
+    }
+
+    private func attachItem(
+        _ action: AttachAction, icon: MaxIcon, title: LocalizedStringResource,
+        _ onAttach: @escaping (AttachAction) -> Void
+    ) -> some View {
+        Button {
+            onAttach(action)
+        } label: {
+            Label {
+                Text(title)
+            } icon: {
+                icon.view(size: 20)
+            }
+        }
+    }
+
+    /// Whether send replaces the microphone: the screen's word when it
+    /// gave one (attachments ready), else the text rule.
+    private var showsSend: Bool {
+        canSend ?? ComposerSendRule.canSend(text)
+    }
+
+    /// Sends only when the draft has content: text, or a ready
+    /// attachment the screen counted.
     private func send() {
-        guard ComposerSendRule.canSend(text) else { return }
+        guard showsSend else { return }
         onSend()
     }
 
@@ -214,17 +331,25 @@ public struct Composer: View {
             .buttonStyle(.plain)
             .disabled(!acceptsMicTap)
             .accessibilityLabel(Text(localized("Stop dictation")))
-        } else if ComposerSendRule.canSend(text) {
-            Button { send() } label: {
-                target(
-                    icon(.send, color: Color(pair: appearance.tokens.onAccent))
-                        .frame(width: Self.controlSize, height: Self.controlSize)
-                        .background(Color(pair: appearance.tokens.accent), in: Circle())
-                )
+        } else if showsSend {
+            // Send takes the microphone's place, attachment-only drafts
+            // included; a running reply keeps its stop beside send, so
+            // queueing a message never hides the way to stop Max.
+            HStack(spacing: 0) {
+                Button { send() } label: {
+                    target(
+                        icon(.send, color: Color(pair: appearance.tokens.onAccent))
+                            .frame(width: Self.controlSize, height: Self.controlSize)
+                            .background(Color(pair: appearance.tokens.accent), in: Circle())
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(localized("Send")))
+                .accessibilityIdentifier("chat-composer-send")
+                if let onStop {
+                    stopButton(onStop)
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text(localized("Send")))
-            .accessibilityIdentifier("chat-composer-send")
         } else {
             HStack(spacing: 0) {
                 Button(action: onMic) {

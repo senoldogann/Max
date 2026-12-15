@@ -3,15 +3,15 @@
 Status: design note for Task #130, approved with changes by two independent reviews and updated with the
 owner's decisions of 2026-12-11 (strip location data, 5 files, 20 MB). The engine half is built (task 248):
 the storage, the three routes, the claim inside the message transaction, the sweep and the model input
-described below are in `engine/`. The apps half is a second task, and the note's one camera question is
-decided at the end.
+described below are in `engine/`. The apps half is built in task 574 patch A (composer `plus` menu, chips,
+upload on pick, image and file bubbles, the full-screen viewer with save and share); video follows in
+patch B. The note's one camera question is decided at the end.
 
 ## What
 
 The chat composer gains real attachments: a photo from the library, a photo from the camera, and a file
-such as a PDF. Max reads the file and answers about it in the same run. Today `Composer` takes
-`onAttach: (() -> Void)?` and `ChatScreen` passes `nil`; while it is nil the `plus` glyph is decorative and
-hidden from VoiceOver. It stays hidden until engine, MaxKit and both apps ship together (#126).
+such as a PDF. Max reads the file and answers about it in the same run. The composer's `plus` shows only
+while the engine lists the `attachments` feature, so engine, MaxKit and both apps ship together (#126).
 
 ## Flow
 
@@ -41,7 +41,7 @@ nothing. An unknown, claimed or other-conversation id fails with `422` and start
   "A file" uses `.fileImporter`; the returned security-scoped URL needs
   `startAccessingSecurityScopedResource()` around the read. The camera needs a camera usage string, which
   `apps/project.yml:46` already has for pairing: reword it to cover both uses rather than add a second one.
-- Chips scroll horizontally in up to two lines above the field, inside the composer capsule.
+- Chips sit in one horizontally scrolling row above the field, inside the composer capsule.
 - The sent bubble shows a 160 pt image thumbnail, or a file card with glyph, name and size. A tap opens
   the viewer for an image; for a file it offers share and open in Files.
 
@@ -50,8 +50,8 @@ nothing. An unknown, claimed or other-conversation id fails with `422` and start
 - `plus` opens a menu with "Choose a file"; `.fileImporter` shows the open panel with the allowed types.
   Drag from Finder and a pasted file URL or image data take the same path.
 - Chips sit in one row above the field, with the same remove button and progress bar.
-- The bubble shows the image inline at up to 240 pt wide, or a file row that `NSWorkspace` opens on
-  double-click. No 44 pt circles on the Mac; chips use standard control sizes, per `docs/design.md`.
+- The bubble shows the image inline at up to 240 pt wide, or a file row that a click opens in its
+  default app through `NSWorkspace`. No 44 pt circles on the Mac; chips use standard control sizes, per `docs/design.md`.
 
 ### Both
 
@@ -229,18 +229,17 @@ where an app target draws the text itself.
 
 | Key (en) | tr |
 |---|---|
-| Add to the message | Mesaja ekle |
 | Take a photo | Fotoğraf çek |
 | Choose a photo | Fotoğraf seç |
 | Choose a file | Dosya seç |
 | Remove attachment | Eki kaldır |
 | Attachment | Ek |
-| Uploading, %lld percent | Yükleniyor, yüzde %lld |
-| Could not attach the file. Try again. | Dosya eklenemedi. Tekrar deneyin. |
+| Uploading | Yükleniyor |
+| Could not attach the file. Try again. | Dosya eklenemedi. Tekrar dene. |
 | This file type is not supported. | Bu dosya türü desteklenmiyor. |
 | This file is too large. The limit is %@. | Bu dosya çok büyük. Sınır %@. |
-| You can attach up to %lld files. | En fazla %lld dosya ekleyebilirsiniz. |
-| Camera access is off. Turn it on in Settings. | Kamera erişimi kapalı. Ayarlar'dan açın. |
+| You can attach up to %lld files. | En fazla %lld dosya ekleyebilirsin. |
+| Camera access is off. Turn it on in Settings. | Kamera erişimi kapalı. Ayarlar’dan aç. |
 | Open Settings | Ayarları aç |
 
 Existing keys are reused, not copied: "Add an attachment", "Try again", "Cancel", "Send".
