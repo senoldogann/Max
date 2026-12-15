@@ -22,7 +22,7 @@ import pytest
 from playwright.async_api import Page
 
 from maxd import local_network
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_nav import BrowserNavigationTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
@@ -31,7 +31,7 @@ from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from support.waits import HANG_GUARD_SECONDS
 
-RUN = RunContext("run-review", "full_auto", None, "fixture-chat")
+RUN = RunContext("run-review", "full_auto", None, "fixture-chat", ConversationTaint(False))
 SECRET = "SECRET-ROUTER-ADMIN"
 POLL_S = 0.05
 

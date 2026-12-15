@@ -114,8 +114,8 @@ struct MacInspectorActivity: View {
                 MaxInlineError(message: failure, action: retrySchedules)
                     .padding(.vertical, 8)
             } else if schedulesSession.schedules.isEmpty && !schedulesSession.isLoading {
-                MaxTheme.text("No scheduled tasks yet.", style: .rowSubtitle)
-                    .padding(.vertical, 8)
+                MaxCompactStateView(icon: .clockThree, title: "No scheduled tasks yet.")
+                    .accessibilityIdentifier("inspector-schedules-empty")
             } else {
                 ForEach(sortedSchedules(schedulesSession.schedules)) { schedule in
                     scheduleRow(schedule)

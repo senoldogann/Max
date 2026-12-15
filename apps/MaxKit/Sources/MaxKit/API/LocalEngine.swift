@@ -25,14 +25,13 @@ public enum LocalEngine {
     /// Outside `MAX_TEST_MODE=1` the variable is not read at all: MaxAgent
     /// starts maxd without it, so a `MAX_PORT` left in the host environment
     /// (`launchctl setenv`) would point the owner's app away from their maxd,
-    /// or stop it at launch. In test mode a value that is not a port stops the
-    /// app: only a test runner sets it.
+    /// or stop it at launch. In test mode a value that is not a port of ASCII
+    /// digits stops the app, like maxd: only a test runner sets it.
     public static func port(environment: [String: String]) -> Int {
-        let testMode = (environment["MAX_TEST_MODE"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard testMode == "1" else { return defaultPort }
-        let raw = (environment["MAX_PORT"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !raw.isEmpty else { return defaultPort }
-        guard let port = Int(raw), (1...65535).contains(port) else {
+        guard let raw = TestEnvironment.value("MAX_PORT", environment: environment) else {
+            return defaultPort
+        }
+        guard let port = TestEnvironment.parseASCIIInteger(raw), (1...65535).contains(port) else {
             preconditionFailure("MAX_PORT must be a port in 1...65535, got '\(raw)'")
         }
         return port

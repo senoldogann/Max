@@ -39,6 +39,13 @@
             static let settingsDevices = "settings-devices"
             static let settingsPermissions = "settings-permissions"
             static let settingsAppearance = "settings-appearance"
+            static let settingsDictation = "settings-dictation"
+            static let settingsAbout = "settings-about"
+            static let settingsEngine = "settings-engine"
+            static let settingsQuickAsk = "settings-quick-ask"
+            static let settingsClaude = "settings-claude"
+            static let settingsReports = "settings-reports"
+            static let settingsSetup = "settings-setup"
             static let menuBar = "menu-bar"
             static let starting = "starting"
             static let notRunning = "not-running"
@@ -176,8 +183,10 @@
             capture(page)
         }
 
-        /// Settings is a `Settings` scene: ⌘, opens it, and each section is its
-        /// own row with an identifier.
+        /// Settings is a modal card (step 7): ⌘, opens it over the window,
+        /// each built section is its own row with an identifier, and Esc
+        /// closes it. Privacy and Skills join when the engine lists them,
+        /// so the tour does not require their rows.
         @MainActor
         private func captureSettings(in app: XCUIApplication) {
             app.typeKey(",", modifierFlags: .command)
@@ -185,6 +194,13 @@
                 ("devices", Page.settingsDevices),
                 ("permissions", Page.settingsPermissions),
                 ("appearance", Page.settingsAppearance),
+                ("dictation", Page.settingsDictation),
+                ("about", Page.settingsAbout),
+                ("engine", Page.settingsEngine),
+                ("quickAsk", Page.settingsQuickAsk),
+                ("claude", Page.settingsClaude),
+                ("reports", Page.settingsReports),
+                ("setup", Page.settingsSetup),
             ] {
                 let row = app.descendants(matching: .any)["settings-section-\(section)"]
                     .firstMatch
@@ -198,7 +214,7 @@
                     capturePairingSheet(in: app)
                 }
             }
-            app.typeKey("w", modifierFlags: .command)
+            app.typeKey(.escape, modifierFlags: [])
         }
 
         /// The pairing sheet over Settings → Devices. The tour's maxd has

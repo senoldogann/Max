@@ -280,43 +280,113 @@ public func resolveReconnectCandidate(
     return .start
 }
 
-/// Guards reconnecting against a second run while one is in flight,
-/// including one asked for by the session the in-flight run just created
-/// before its start finished. That request is not dropped: it is queued
-/// as the one pending trigger, the latest wins, and `finish` hands it
-/// back so the caller runs it next. An attempt that ended unavailable
-/// drops the pending trigger instead, so a stale request cannot
-/// resurrect a session the app just gave up on.
-public struct ReconnectGate: Equatable, Sendable {
-    public private(set) var isConnecting: Bool
-    public private(set) var pendingTrigger: ReconnectTrigger?
+/// One request a root's reconnect machine can run or queue: a kind only,
+/// never a captured session, resolved by the adapter at attempt start.
+public protocol ReconnectRequest: Equatable, Sendable {
+    /// The one pending request after `newer` arrives behind this one.
+    func merged(with newer: Self) -> Self
+}
 
-    public init() {
-        isConnecting = false
-        pendingTrigger = nil
+extension ReconnectTrigger: ReconnectRequest {
+    /// The latest trigger wins the pending slot.
+    public func merged(with newer: ReconnectTrigger) -> ReconnectTrigger { newer }
+}
+
+/// What one Mac connect attempt is for. Recovery and the retry spinner
+/// are sticky when requests merge; an erase clears both.
+public enum MacConnectRequest: ReconnectRequest {
+    case connect(recoverOfflineChat: Bool, retry: Bool)
+    case afterErase
+
+    public var recoversOfflineChat: Bool {
+        if case .connect(let recover, _) = self { return recover }
+        return false
     }
 
-    /// Asks to reconnect. True when the caller runs the attempt now;
-    /// false when one is already in flight and this trigger is queued.
-    public mutating func request(_ trigger: ReconnectTrigger) -> Bool {
-        guard !isConnecting else {
-            pendingTrigger = trigger
-            return false
-        }
-        isConnecting = true
-        return true
+    public var isRetry: Bool {
+        if case .connect(_, let retry) = self { return retry }
+        return false
     }
 
-    /// Ends the in-flight attempt. Returns the queued trigger to run
-    /// next, keeping the gate closed, or nil when nothing is queued or
-    /// the attempt ended unavailable.
-    public mutating func finish(endedUnavailable: Bool) -> ReconnectTrigger? {
-        guard !endedUnavailable, let pendingTrigger else {
-            self.pendingTrigger = nil
-            isConnecting = false
-            return nil
-        }
-        self.pendingTrigger = nil
-        return pendingTrigger
+    public func merged(with newer: MacConnectRequest) -> MacConnectRequest {
+        if self == .afterErase || newer == .afterErase { return .afterErase }
+        return .connect(
+            recoverOfflineChat: recoversOfflineChat || newer.recoversOfflineChat,
+            retry: isRetry || newer.isRetry
+        )
+    }
+}
+
+/// The reconnect sequencing both roots share (task 433): at most one
+/// attempt runs, a request during one queues as the one pending request
+/// instead of dropping, and finishing hands it back unless the ending
+/// makes it stale. The iPhone drops it after an unavailable ending; the
+/// Mac keeps it, as its pending request is a new engine or an erase.
+public enum ReconnectMachineState<Request: ReconnectRequest>: Equatable, Sendable {
+    case idle
+    case connecting(current: Request, pending: Request?)
+}
+
+/// What can happen to a reconnect machine.
+public enum ReconnectMachineEvent<Request: ReconnectRequest>: Equatable, Sendable {
+    case request(Request)
+    /// The attempt ended; the adapter decides `dropPending` from the
+    /// state it re-reads after its last await.
+    case finish(dropPending: Bool)
+    /// The root went away: drop the pending request, keep the attempt.
+    case cancelPending
+}
+
+/// What the adapter does after one event.
+public enum ReconnectMachineEffect<Request: ReconnectRequest>: Equatable, Sendable {
+    case none
+    case run(Request)
+}
+
+/// The one reconnect transition, as a pure function of state and event.
+public func reconnectMachineTransition<Request: ReconnectRequest>(
+    state: ReconnectMachineState<Request>,
+    event: ReconnectMachineEvent<Request>
+) -> (state: ReconnectMachineState<Request>, effect: ReconnectMachineEffect<Request>) {
+    switch (state, event) {
+    case (.idle, .request(let request)):
+        return (.connecting(current: request, pending: nil), .run(request))
+    case (.connecting(let current, let pending), .request(let request)):
+        let queued = pending?.merged(with: request) ?? request
+        return (.connecting(current: current, pending: queued), .none)
+    case (.connecting(_, let pending?), .finish(dropPending: false)):
+        return (.connecting(current: pending, pending: nil), .run(pending))
+    case (.connecting(let current, _), .cancelPending):
+        return (.connecting(current: current, pending: nil), .none)
+    case (.connecting, .finish), (.idle, .finish), (.idle, .cancelPending):
+        return (.idle, .none)
+    }
+}
+
+/// A root's reconnect machine: the state above, one event at a time.
+public struct ReconnectMachine<Request: ReconnectRequest>: Equatable, Sendable {
+    public private(set) var state: ReconnectMachineState<Request> = .idle
+
+    public init() {}
+
+    public var isConnecting: Bool {
+        if case .connecting = state { true } else { false }
+    }
+
+    public var currentRequest: Request? {
+        if case .connecting(let current, _) = state { current } else { nil }
+    }
+
+    public var pendingRequest: Request? {
+        if case .connecting(_, let pending) = state { pending } else { nil }
+    }
+
+    @discardableResult
+    public mutating func apply(
+        _ event: ReconnectMachineEvent<Request>
+    ) -> ReconnectMachineEffect<Request> {
+        let transition = reconnectMachineTransition(state: state, event: event)
+        state = transition.state
+        return transition.effect
     }
 }

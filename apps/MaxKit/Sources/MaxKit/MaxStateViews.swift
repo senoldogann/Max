@@ -140,6 +140,38 @@ public struct MaxStateView: View {
     }
 }
 
+/// The small empty state for a narrow panel segment (the Mac
+/// inspector's): a 40 pt icon circle and one line.
+public struct MaxCompactStateView: View {
+    private let icon: MaxIcon
+    private let title: LocalizedStringResource
+    @Environment(\.maxStateFill) private var fill
+
+    public init(icon: MaxIcon, title: LocalizedStringResource) {
+        self.icon = icon
+        self.title = title
+    }
+
+    public var body: some View {
+        HStack(spacing: 10) {
+            icon.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 20, height: 20)
+                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                .frame(width: 40, height: 40)
+                .background(fill.color, in: Circle())
+                .accessibilityHidden(true)
+            MaxTheme.text(title, style: .rowSubtitle)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .contain)
+    }
+}
+
 /// A failure that keeps the rows already on screen: one line under the
 /// screen title with a small alert glyph, the owner-facing sentence, and a
 /// "Try again" text button.
