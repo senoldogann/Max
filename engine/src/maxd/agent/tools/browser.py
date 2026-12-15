@@ -108,8 +108,8 @@ class BrowserTools:
         self._gate = gate
         self._trail = trail
 
-    def _view(self, run_id: str) -> BrowserView:
-        view = self._browser.view(run_id)
+    def _view(self, run: RunContext) -> BrowserView:
+        view = self._browser.view(run.run_id, run.activity.redact)
         view.track_replay = self._trail is not None
         return view
 
@@ -190,7 +190,7 @@ class BrowserTools:
             # Hard deny before the gate: no policy choice or approval opens it.
             return ToolResult(ENGINE_PAGE, True)
         async with self._browser.actions(run.run_id):
-            view = self._view(run.run_id)
+            view = self._view(run)
             previous = view.token()
         decision = await self._gate.check(run, "browser_navigate", ToolTarget(url, "navigate"))
         async with self._browser.actions(run.run_id):
@@ -218,7 +218,7 @@ class BrowserTools:
             _NoArguments.model_validate(arguments)
         except ValidationError:
             return ToolResult("browser_look takes no arguments.", True)
-        self._view(run.run_id)
+        self._view(run)
         return await gated_read(
             self._browser,
             self._gate,
@@ -233,7 +233,7 @@ class BrowserTools:
             text = _Find.model_validate(arguments).text
         except ValidationError:
             return ToolResult("Give browser_find the text to search for.", True)
-        self._view(run.run_id)
+        self._view(run)
         return await gated_read(
             self._browser,
             self._gate,
@@ -291,7 +291,7 @@ class BrowserTools:
             steps = _Act.model_validate(arguments).steps
         except ValidationError:
             return ToolResult("Give browser_act between one and ten valid steps.", True)
-        view = self._view(run.run_id)
+        view = self._view(run)
         decisions: list[GateDecision] = []
         replay = REPLAY_BATCH.get()
         if replay is not None and len(steps) != len(replay.steps):
@@ -383,7 +383,7 @@ class BrowserTools:
             timeout_s = _Check.model_validate(arguments).timeout_s
         except ValidationError:
             return ToolResult("Give browser_check a timeout in seconds.", True)
-        view = self._view(run.run_id)
+        view = self._view(run)
         async with self._browser.actions(run.run_id):
             previous = view.token()
             url = view.issued_url()
