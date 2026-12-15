@@ -9,7 +9,7 @@ extension ChatScreen {
     /// and for a message with no text to copy.
     func hoverActions(for message: ChatMessage) -> MessageHoverActions? {
         #if os(macOS)
-            guard !message.text.isEmpty else { return nil }
+            guard !message.text.isEmpty || session.canReply(to: message) else { return nil }
             let hasMenu = session.canRevise(message) || offersReplyActions(message)
             return MessageHoverActions(
                 copy: {
@@ -19,7 +19,9 @@ extension ChatScreen {
                             : MarkdownRenderCache.spokenText(for: message.text)
                     )
                 },
-                menu: hasMenu ? { AnyView(messageMenu(message)) } : nil
+                menu: hasMenu ? { AnyView(messageMenu(message)) } : nil,
+                reply: session.canReply(to: message)
+                    ? { session.beginReply(to: message) } : nil
             )
         #else
             return nil

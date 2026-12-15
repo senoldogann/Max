@@ -52,6 +52,11 @@ public struct MessageBubble: View {
     /// equality may not read them.
     private let hasHoverActions: Bool
     private let hasHoverMenu: Bool
+    private let hasHoverReply: Bool
+    /// Replies to one card inside this message (task 275).
+    private let onReplyCard: ((CardList, RichCard) -> Void)?
+    /// Goes to the message this one replies to.
+    private let onGoToOriginal: ((UUID) -> Void)?
 
     public init(
         _ message: ChatMessage,
@@ -62,7 +67,9 @@ public struct MessageBubble: View {
         onChooseQuestion: @escaping (AskQuestion, QuestionOption) -> Void = { _, _ in },
         onPopped: @escaping () -> Void = {},
         onPartRevealed: @escaping (Int) -> Void = { _ in },
-        hoverActions: MessageHoverActions? = nil
+        hoverActions: MessageHoverActions? = nil,
+        onReplyCard: ((CardList, RichCard) -> Void)? = nil,
+        onGoToOriginal: ((UUID) -> Void)? = nil
     ) {
         self.message = message
         self.popsIn = popsIn
@@ -75,6 +82,9 @@ public struct MessageBubble: View {
         self.hoverActions = hoverActions
         self.hasHoverActions = hoverActions != nil
         self.hasHoverMenu = hoverActions?.menu != nil
+        self.hasHoverReply = hoverActions?.reply != nil
+        self.onReplyCard = onReplyCard
+        self.onGoToOriginal = onGoToOriginal
     }
 
     /// Whether the reply draws anything beside its text, and so keeps
@@ -166,6 +176,14 @@ public struct MessageBubble: View {
     private func partBubble(_ part: String, index: Int) -> some View {
         let isLast = index == parts.count - 1
         return VStack(alignment: .leading, spacing: 10) {
+            if index == 0, let quote = message.reply {
+                ChatReplyQuoteView(
+                    quote: quote,
+                    onGoToOriginal: quote.targetID.flatMap { id in
+                        onGoToOriginal.map { go in { go(id) } }
+                    }
+                )
+            }
             if !part.isEmpty {
                 content(part)
             }
@@ -179,7 +197,7 @@ public struct MessageBubble: View {
                     )
                 }
                 ForEach(message.cardLists) { list in
-                    CardsBlock(list)
+                    CardsBlock(list, onReplyCard: onReplyCard)
                 }
                 ForEach(message.questions) { question in
                     QuestionBlock(
@@ -270,6 +288,12 @@ public struct MessageBubble: View {
         if let hoverActions {
             let shown = bubbleHovered || actionsHovered
             HStack(spacing: 4) {
+                if let reply = hoverActions.reply {
+                    hoverButton(
+                        icon: .reply, label: localized("Reply"),
+                        identifier: "chat-message-hover-reply", action: reply
+                    )
+                }
                 hoverButton(
                     icon: .copy, label: localized("Copy text"),
                     identifier: "chat-message-hover-copy", action: hoverActions.copy
@@ -290,7 +314,9 @@ public struct MessageBubble: View {
             // The padding on the bubble's side bridges the gap, so the
             // pointer stays inside this frame on its way to a button.
             .padding(message.role.isOwner ? .trailing : .leading, 4)
-            .offset(x: hoverActionsOffset(hasMenu: hoverActions.menu != nil))
+            .offset(x: hoverActionsOffset(
+                hasMenu: hoverActions.menu != nil, hasReply: hoverActions.reply != nil
+            ))
             .opacity(shown ? 1 : 0)
             .allowsHitTesting(shown)
             .animation(
@@ -304,8 +330,9 @@ public struct MessageBubble: View {
     /// How far the actions sit from the bubble's edge: their own width
     /// (28 pt buttons, 4 pt apart, 4 pt of bridging padding), outward —
     /// right of an assistant bubble, left of the owner's.
-    private func hoverActionsOffset(hasMenu: Bool) -> CGFloat {
-        let width: CGFloat = (hasMenu ? 60 : 28) + 4
+    private func hoverActionsOffset(hasMenu: Bool, hasReply: Bool) -> CGFloat {
+        let buttons = 1 + (hasMenu ? 1 : 0) + (hasReply ? 1 : 0)
+        let width: CGFloat = CGFloat(buttons) * 28 + CGFloat(buttons - 1) * 4 + 4
         return message.role.isOwner ? -width : width
     }
 
@@ -364,9 +391,14 @@ public struct MessageBubble: View {
         if message.text.isEmpty {
             return ""
         }
-        return message.role.isOwner
+        let body = message.role.isOwner
             ? String(localized: "You: \(message.text)", bundle: .module)
             : MarkdownRenderCache.spokenText(for: message.text)
+        guard let quote = message.reply else { return body }
+        let named = quote.deleted
+            ? String(localized: "Original message was deleted", bundle: .module)
+            : (quote.itemTitle ?? quote.snippet)
+        return String(localized: "Replying to: \(named). \(body)", bundle: .module)
     }
 
 }
@@ -388,6 +420,8 @@ extension MessageBubble: Equatable {
             && (lhs.pictureLoader == nil) == (rhs.pictureLoader == nil)
             && lhs.hasHoverActions == rhs.hasHoverActions
             && lhs.hasHoverMenu == rhs.hasHoverMenu
+            && lhs.hasHoverReply == rhs.hasHoverReply
+            && (lhs.onReplyCard == nil) == (rhs.onReplyCard == nil)
     }
 }
 

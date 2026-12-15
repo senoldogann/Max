@@ -10,6 +10,8 @@ from typing import cast
 from maxd.diagnostics.current import write_run_end
 from maxd.providers.base import Done
 from maxd.providers.events import event_to_dict
+from maxd.reply_to import ReplyTarget, prompt_quote, resolve_reply
+from maxd.rich_items import decode_items
 from maxd.store.db import connect
 from maxd.store.run_wake import notify_run_changed
 
@@ -62,9 +64,10 @@ def claim_steered_messages(path: Path, run_id: str) -> list[SteeredMessage]:
         if running is None:
             return []
         rows = cast(
-            "list[tuple[str, str, str]]",
+            "list[tuple[str, str, str, str | None, str | None, str | None, str | None]]",
             db.execute(
-                "SELECT r.id, m.text, r.created_at FROM runs r"
+                "SELECT r.id, m.text, r.created_at, m.reply_to_message_id,"
+                " m.reply_to_item_id, m.reply_to_option_id, m.reply_to_card_url FROM runs r"
                 " JOIN messages m ON m.run_id = r.id AND m.role = 'user'"
                 " WHERE r.conversation_id = ? AND r.status = 'queued'"
                 " AND r.schedule_id IS NULL AND r.id <> ?"
@@ -74,7 +77,23 @@ def claim_steered_messages(path: Path, run_id: str) -> list[SteeredMessage]:
             ).fetchall(),
         )
         seen: set[str] = set()
-        for steered_id, text, created_at in rows:
+        for steered_id, text, created_at, reply_id, item_id, option_id, card_url in rows:
+            if reply_id is not None:
+                # A steered reply keeps its quote (task 275): the running
+                # run sees the referent, fenced as data.
+                target = ReplyTarget(reply_id, item_id, option_id, card_url)
+                original = db.execute(
+                    "SELECT role, text, items_json, items_schema FROM messages WHERE id = ?",
+                    (reply_id,),
+                ).fetchone()
+                resolved = resolve_reply(
+                    target,
+                    author=original[0] if original else None,
+                    text=original[1] if original else None,
+                    items=decode_items(original[2], original[3]) if original else None,
+                )
+                quote = prompt_quote(target, resolved, original[1] if original else None)
+                text = f"{quote}\n\n{text}" if text else quote
             claimed.append((steered_id, text, created_at))
             if steered_id in seen:
                 continue

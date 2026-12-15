@@ -14,6 +14,8 @@ from uuid import uuid4
 from maxd.diagnostics.current import write_run_end
 from maxd.providers.base import Done, Error
 from maxd.providers.events import event_to_dict
+from maxd.reply_to import ReplyTarget, check_target, prompt_quote, resolve_reply
+from maxd.rich_items import decode_items
 from maxd.run_summary import write_run_summary
 from maxd.store.attachments import claim_rows, unclaimed_rows
 from maxd.store.conversation_text import search_keys
@@ -86,9 +88,17 @@ def accept_chat_message(
     attachment_ids: tuple[str, ...] = (),
     *,
     skill: SkillInvocation | None = None,
+    reply_to: ReplyTarget | None = None,
 ) -> str | None:
     result = admit_chat_message(
-        path, conversation_id, text, provider, message_id, attachment_ids, skill=skill
+        path,
+        conversation_id,
+        text,
+        provider,
+        message_id,
+        attachment_ids,
+        skill=skill,
+        reply_to=reply_to,
     )
     return result.run_id if result is not None else None
 
@@ -124,25 +134,44 @@ def admit_chat_message(
     attachment_ids: tuple[str, ...] = (),
     *,
     skill: SkillInvocation | None = None,
+    reply_to: ReplyTarget | None = None,
 ) -> ChatAdmission | None:
     run_id = uuid4().hex
     with closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         if message_id is not None:
             row = cast(
-                "tuple[str, str, str, str | None] | None",
+                "tuple[str, str, str, str | None, *tuple[str | None, ...]] | None",
                 db.execute(
-                    "SELECT conversation_id, text, role, run_id FROM messages WHERE id = ?",
+                    "SELECT conversation_id, text, role, run_id, reply_to_message_id,"
+                    " reply_to_item_id, reply_to_option_id, reply_to_card_url"
+                    " FROM messages WHERE id = ?",
                     (message_id,),
                 ).fetchone(),
             )
             if row is not None:
-                existing = _same_queue_request(db, row, conversation_id, text, skill)
+                existing = _same_queue_request(db, row[:4], conversation_id, text, skill)
                 if _claimed_attachment_ids(db, message_id) != set(attachment_ids):
+                    raise MessageIDConflict
+                stored_reply = (
+                    ReplyTarget(row[4], row[5], row[6], row[7]) if row[4] is not None else None
+                )
+                if stored_reply != reply_to:
                     raise MessageIDConflict
                 return ChatAdmission(existing, False)
         if skill is not None:
             _require_skill_chat(db, conversation_id)
+        if reply_to is not None:
+            target_row = db.execute(
+                "SELECT conversation_id, items_json, items_schema FROM messages WHERE id = ?",
+                (reply_to.message_id,),
+            ).fetchone()
+            check_target(
+                reply_to,
+                conversation_id=conversation_id,
+                target_conversation_id=target_row[0] if target_row else None,
+                items=decode_items(target_row[1], target_row[2]) if target_row else None,
+            )
         if attachment_ids:
             unclaimed_rows(db, conversation_id, attachment_ids)
         stamp = datetime.now(UTC).isoformat()
@@ -161,8 +190,22 @@ def admit_chat_message(
         folded, turkish = search_keys(text)
         db.execute(
             "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
-            " search_text, search_text_tr) VALUES (?, ?, 'user', ?, ?, ?, ?, ?)",
-            (stored_message_id, conversation_id, text, stamp, run_id, folded, turkish),
+            " search_text, search_text_tr, reply_to_message_id, reply_to_item_id,"
+            " reply_to_option_id, reply_to_card_url)"
+            " VALUES (?, ?, 'user', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                stored_message_id,
+                conversation_id,
+                text,
+                stamp,
+                run_id,
+                folded,
+                turkish,
+                reply_to.message_id if reply_to else None,
+                reply_to.item_id if reply_to else None,
+                reply_to.option_id if reply_to else None,
+                reply_to.card_url if reply_to else None,
+            ),
         )
         claim_rows(db, stored_message_id, attachment_ids)
     return ChatAdmission(run_id, True)
@@ -224,17 +267,38 @@ def existing_message_run(
 
 
 def current_chat_text(path: Path, run: Run) -> str | None:
-    """Read only the authenticated user message accepted for this run, not its transcript."""
+    """Read only the authenticated user message accepted for this run, not its transcript.
+
+    A reply carries its fenced quote before the owner's words (task
+    275): Go sees no history, so the quote is its only referent.
+    """
     with closing(connect(path)) as db:
         row = cast(
-            "tuple[str] | None",
+            "tuple[str, str | None, str | None, str | None, str | None] | None",
             db.execute(
-                "SELECT text FROM messages WHERE run_id = ? AND conversation_id = ? AND role"
-                " = 'user'",
+                "SELECT text, reply_to_message_id, reply_to_item_id, reply_to_option_id,"
+                " reply_to_card_url FROM messages WHERE run_id = ? AND conversation_id = ?"
+                " AND role = 'user'",
                 (run.id, run.conversation_id),
             ).fetchone(),
         )
-    return row[0] if row is not None else None
+        if row is None:
+            return None
+        if row[1] is None:
+            return row[0]
+        target = ReplyTarget(row[1], row[2], row[3], row[4])
+        original = db.execute(
+            "SELECT role, text, items_json, items_schema FROM messages WHERE id = ?",
+            (target.message_id,),
+        ).fetchone()
+    resolved = resolve_reply(
+        target,
+        author=original[0] if original else None,
+        text=original[1] if original else None,
+        items=decode_items(original[2], original[3]) if original else None,
+    )
+    quote = prompt_quote(target, resolved, original[1] if original else None)
+    return f"{quote}\n\n{row[0]}" if row[0] else quote
 
 
 def message_id_taken(path: Path, message_id: str | None) -> bool:

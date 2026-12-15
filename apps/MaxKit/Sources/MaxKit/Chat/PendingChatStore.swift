@@ -32,9 +32,17 @@ struct PendingChatSend: Codable, Equatable, Sendable {
 
     var slash: PendingSlashSend?
     var skillIssue: SkillDraftIssue?
+    /// The reply target's ids (task 275), so a queued reply keeps its
+    /// quote across a relaunch. A journal written before it decodes
+    /// as nil, a plain send.
+    var replyTo: ChatReplyTarget?
 
-    func repeats(conversationID: String, text: String, slash: PendingSlashSend?) -> Bool {
-        guard self.conversationID == conversationID, self.slash == slash else { return false }
+    func repeats(
+        conversationID: String, text: String, slash: PendingSlashSend?,
+        replyTo: ChatReplyTarget? = nil
+    ) -> Bool {
+        guard self.conversationID == conversationID, self.slash == slash,
+              self.replyTo == replyTo else { return false }
         // The engine compares the pinned ID, revision and transmitted words;
         // editor whitespace around those words is not part of the request.
         if case .skill? = slash { return true }

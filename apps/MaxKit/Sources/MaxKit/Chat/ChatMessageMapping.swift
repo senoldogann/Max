@@ -78,6 +78,7 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
     mapped.cardLists = cards
     mapped.questions = questions
     mapped.pictures = chatPictures(from: message)
+    mapped.reply = message.replyTo.map(ChatReplyQuote.init)
     return mapped
 }
 

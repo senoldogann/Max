@@ -105,6 +105,18 @@ public func messageOut(from message: ChatMessage, conversationID: String) -> Mes
     cached.runID = message.runID
     cached.runState = message.runState
     cached.kind = message.messageKind
+    if let reply = message.reply {
+        cached.replyTo = ReplyToOut(
+            messageID: reply.targetID.map(engineMessageID) ?? "",
+            itemID: nil, optionID: nil, cardURL: nil,
+            author: reply.deleted ? nil : (reply.authorIsOwner ? "user" : "assistant"),
+            snippet: reply.snippet,
+            item: reply.itemTitle.map {
+                ReplyToItemOut(title: $0, subtitle: "", price: "", imageID: nil, question: nil, optionLabel: nil)
+            },
+            deleted: reply.deleted
+        )
+    }
     return cached
 }
 

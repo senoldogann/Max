@@ -11,6 +11,8 @@ import SwiftUI
 /// Max never opens a WebView.
 public struct CardsBlock: View {
     private let list: CardList
+    /// Replies to one card (task 275); nil hides the menu item.
+    private let onReplyCard: ((CardList, RichCard) -> Void)?
 
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -32,8 +34,18 @@ public struct CardsBlock: View {
         @State private var maxOffset: CGFloat = .infinity
     #endif
 
-    public init(_ list: CardList) {
+    public init(_ list: CardList, onReplyCard: ((CardList, RichCard) -> Void)? = nil) {
         self.list = list
+        self.onReplyCard = onReplyCard
+    }
+
+    @ViewBuilder
+    private func replyMenu(_ card: RichCard) -> some View {
+        if let onReplyCard {
+            Button { onReplyCard(list, card) } label: {
+                Text(localized("Reply to this card"))
+            }
+        }
     }
 
     private var look: CardRowLook {
@@ -71,6 +83,10 @@ public struct CardsBlock: View {
                 // row's texts, so VoiceOver stops once per card.
                 .accessibilityLabel(Text(spoken(card)))
                 .accessibilityIdentifier("chat-card-\(index)")
+                .contextMenu { replyMenu(card) }
+                .accessibilityAction(named: Text(localized("Reply to this card"))) {
+                    onReplyCard?(list, card)
+                }
             }
         }
         .cardRowContainer(label: containerLabel)
@@ -151,6 +167,10 @@ public struct CardsBlock: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text(spoken(card)))
                     .accessibilityIdentifier("chat-card-\(index)")
+                    .contextMenu { replyMenu(card) }
+                    .accessibilityAction(named: Text(localized("Reply to this card"))) {
+                        onReplyCard?(list, card)
+                    }
                 }
             }
             .scrollTargetLayout()

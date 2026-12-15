@@ -610,4 +610,16 @@ MIGRATIONS: tuple[str, ...] = (
         REFERENCES conversations(id) ON DELETE SET NULL;
     CREATE INDEX schedules_created_by ON schedules(created_by);
     """,
+    # Task 275: replying to a message (docs/rich-replies.md v1.4). Only
+    # the target ids are kept -- message, typed item entry, chosen
+    # option, and the replied card's URL inside a cards entry -- never a
+    # copy of the target text, so a deleted target leaves nothing
+    # behind. Nullable: every existing row reads as not a reply.
+    # Additive only.
+    """
+    ALTER TABLE messages ADD COLUMN reply_to_message_id TEXT;
+    ALTER TABLE messages ADD COLUMN reply_to_item_id TEXT;
+    ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
+    ALTER TABLE messages ADD COLUMN reply_to_card_url TEXT;
+    """,
 )

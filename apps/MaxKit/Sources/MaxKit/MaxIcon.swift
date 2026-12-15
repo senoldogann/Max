@@ -44,6 +44,8 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case send = "arrow-up"
     /// Copying a message from its Mac hover actions.
     case copy = "copy"
+    /// Replying to a message: the chip, the swipe reveal, the hover action.
+    case reply = "reply"
 
     // Profile segments
     case list = "list"

@@ -111,6 +111,24 @@ def _gated_goal_parent(context: Context, where: str, required: bool) -> bool:
     return capability.get("type") == "boolean" and capability.get("default") is True
 
 
+def _gated_message_reply(context: Context, where: str, required: bool) -> bool:
+    """Task 275: sends only carry reply_to when version advertises it.
+
+    Deliberately not a generic exception; the client guard (swipe and
+    chip hidden without ``message_reply``) has its own MaxKit test.
+    """
+    if required or where not in {
+        "POST /v1/conversations/{conversation_id}/messages request.reply_to",
+        "PUT /v1/conversations/{conversation_id}/messages/{message_id} request.reply_to",
+        "POST /v1/conversations/{conversation_id}/messages/{message_id}/edit request.reply_to",
+        "PUT /v1/conversations/{conversation_id}/literal-messages/{message_id} request.reply_to",
+    }:
+        return False
+    version = _s.obj(context.head_components.get("VersionOut"))
+    capability = _s.obj(_s.obj(version.get("properties")).get("message_reply"))
+    return capability.get("type") == "boolean" and capability.get("default") is True
+
+
 def _object(
     context: Context,
     where: str,
@@ -132,7 +150,10 @@ def _object(
             differences += _r.field_removed(field_where, direction, field in base_required)
         elif field not in base_props:
             required = field in head_required
-            if direction == "request" and _gated_goal_parent(context, field_where, required):
+            if direction == "request" and (
+                _gated_goal_parent(context, field_where, required)
+                or _gated_message_reply(context, field_where, required)
+            ):
                 differences += _r.both(
                     "compatible", "compatible", f"{field_where}: capability-gated field added"
                 )

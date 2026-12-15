@@ -363,13 +363,16 @@ One migration appends two nullable columns to `messages`:
 ALTER TABLE messages ADD COLUMN reply_to_message_id TEXT;
 ALTER TABLE messages ADD COLUMN reply_to_item_id TEXT;
 ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
+ALTER TABLE messages ADD COLUMN reply_to_card_url TEXT;
 ```
 
 - Both are null for a message that is not a reply, so every existing row is unchanged.
 - `reply_to_item_id` is null unless the reply targets one entry; it is that entry's `id`, the tool
   call that drew it. `reply_to_option_id` is set only on a `question` target and holds the chosen
   option. No index is stored: a dropped entry would shift every index after it, and the id survives
-  a live draw, a relaunch and a reorder by the app.
+  a live draw, a relaunch and a reorder by the app. A reply to one card of a `cards` entry also
+  stores `reply_to_card_url`, that card's link, validated against the entry at admission (task 275,
+  decision (b)): the entry id alone cannot name which of its cards the chip shows.
 - The columns live on the message, not on the run: the transcript read never joins for a quote. The
   quoted text is copied into the prompt at claim time, not stored twice.
 - No foreign key is needed. If a delete route lands, the reply keeps its columns, the API answers
@@ -384,10 +387,13 @@ ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
 
 ```json
 {"text": "What about the second one?", "message_id": "…",
- "reply_to": {"message_id": "…", "item_id": "call_01H8wr…", "option_id": null}}
+ "reply_to": {"message_id": "…", "item_id": "call_01H8wr…", "option_id": null,
+              "card_url": "https://…"}}
 ```
 
-- Omitted when absent, so an old app sends the same bytes as today.
+- Omitted when absent, so an old app sends the same bytes as today. The app sends it only when
+  `GET /v1/version` answers `message_reply: true`, so a new app never sends the field to an engine
+  that would refuse it as unknown; the swipe and chip stay hidden there.
 - `extra="forbid"` on the body makes a typo a 422 instead of a silent ignore. #145 proposes the
   same rule, and both land in the same body model.
 - The route passes `reply_to` to `accept_chat_message`, which writes it in the transaction that

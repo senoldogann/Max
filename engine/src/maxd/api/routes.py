@@ -57,6 +57,7 @@ from maxd.build import ENGINE_BUILD_FILE, read_engine_build
 from maxd.diagnostics.current import request_id_of, write_line
 from maxd.diagnostics.lines import AdmitOutcome, RunAdmitted
 from maxd.engine_closing import EngineClosing
+from maxd.reply_to import ReplyTarget, ReplyTargetInvalid, ReplyToIn
 from maxd.settings import Settings
 from maxd.store import RunStore
 from maxd.store.activity import ActivityStore
@@ -112,6 +113,17 @@ class MessageText(BaseModel):
     text: str = Field(min_length=1, max_length=MAX_MESSAGE_TEXT_LENGTH)
 
 
+class PutMessageBody(MessageText):
+    """The idempotent PUT body: text plus the reply target (task 275).
+
+    Separate from ``MessageText`` so the edit and literal routes,
+    which have no reply target, refuse the field instead of
+    silently ignoring it.
+    """
+
+    reply_to: ReplyToIn | None = None
+
+
 class CreateMessageBody(BaseModel):
     """Body of POST /v1/conversations/{id}/messages.
 
@@ -126,6 +138,7 @@ class CreateMessageBody(BaseModel):
     text: str = Field(min_length=0, max_length=MAX_MESSAGE_TEXT_LENGTH)
     message_id: UUID4 | None = None
     attachment_ids: list[UUID4] = Field(default_factory=list, max_length=MAX_PER_MESSAGE)
+    reply_to: ReplyToIn | None = None
 
     @model_validator(mode="after")
     def _has_content(self) -> Self:
@@ -144,6 +157,7 @@ class MessageInput:
     text: str
     message_id: UUID4 | None
     attachment_ids: tuple[str, ...]
+    reply_to: ReplyTarget | None = None
 
 
 def _admitted_line(
@@ -203,11 +217,14 @@ def _admit_message(
             message_hex,
             message.attachment_ids,
             literal=literal,
+            reply_to=message.reply_to,
         )
     except EngineClosing as error:
         raise not_started(error) from None
     except MessageIDConflict:
         raise HTTPException(status_code=409, detail="message id already used") from None
+    except ReplyTargetInvalid as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
     except AttachmentUnavailable:
         raise HTTPException(status_code=422, detail=UNAVAILABLE) from None
     except (MessageTooLarge, MessageTooManyPages) as error:
@@ -257,20 +274,27 @@ def _register_message_route(
                 body.text,
                 body.message_id,
                 tuple(str(attachment_id) for attachment_id in body.attachment_ids),
+                body.reply_to.target() if body.reply_to else None,
             ),
             request_id_of(request.headers.get("x-max-request-id")),
         )
 
     @protected.put("/v1/conversations/{conversation_id}/messages/{message_id}", status_code=201)
     async def put_message(
-        conversation_id: str, message_id: UUID4, body: MessageText, request: Request
+        conversation_id: str, message_id: UUID4, body: PutMessageBody, request: Request
     ) -> CreatedRun:
         # Distinct route so rollback between discovery and retry cannot submit
         # a duplicate to the older POST handler that ignores message_id.
         return _admit_message(
             launcher,
             attachments,
-            MessageInput(conversation_id, body.text, message_id, ()),
+            MessageInput(
+                conversation_id,
+                body.text,
+                message_id,
+                (),
+                body.reply_to.target() if body.reply_to else None,
+            ),
             request_id_of(request.headers.get("x-max-request-id")),
         )
 

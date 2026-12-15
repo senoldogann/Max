@@ -43,6 +43,7 @@ from maxd.schedules.due import DueSlot
 from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
+from maxd.reply_to import ReplyTarget
 from maxd.store.chat_queue import SkillInvocation
 from maxd.store.chat_queue import claim_next_chat_message as claim_next_chat_message
 from maxd.store.chat_queue import finish_chat_message as finish_chat_message
@@ -331,10 +332,11 @@ class RunLauncher:
         *,
         skill: SkillInvocation | None = None,
         literal: bool = False,
+        reply_to: ReplyTarget | None = None,
     ) -> str | None:
         self.refuse_when_closing()
         return self._chats.interactive(
-            conversation_id, text, message_id, attachment_ids, skill, literal
+            conversation_id, text, message_id, attachment_ids, skill, literal, reply_to
         )
 
     def revise(self, conversation_id: str, message_id: str, text: str | None) -> str | None:

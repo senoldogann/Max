@@ -82,6 +82,19 @@ public func foldAnswers(in messages: [ChatMessage]) -> [ChatMessage] {
     for index in next.indices {
         if next[index].role == .owner {
             let text = next[index].text.trimmingCharacters(in: .whitespacesAndNewlines)
+            // An answer that names its option (task 275) folds onto
+            // that question wherever it sits; the transcript order
+            // below is the v1.3 fallback for answers without one.
+            if let reply = next[index].reply, let optionID = reply.optionID,
+               let at = next.firstIndex(where: { $0.id == reply.targetID }),
+               let question = next[at].questions.firstIndex(where: {
+                   $0.id == reply.itemID && !$0.isAnswered
+                       && $0.options.contains(where: { $0.id == optionID })
+               }) {
+                next[at].questions[question].answer = text
+                if waiting == at { waiting = nil }
+                continue
+            }
             guard let questionAt = waiting, !text.isEmpty else { continue }
             if let option = next[questionAt].questions.firstIndex(where: { !$0.isAnswered }) {
                 next[questionAt].questions[option].answer = text

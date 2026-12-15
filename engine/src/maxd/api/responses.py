@@ -19,6 +19,7 @@ from maxd.attachments.records import AttachmentKind
 from maxd.engine_message_copy import EngineMessageKind
 from maxd.json_types import JsonObject
 from maxd.providers.base import ErrorCode
+from maxd.reply_to import ReplyToOut
 from maxd.response_model import ResponseModel
 from maxd.rich_items import MessageItem, SkillProposalCard
 from maxd.run_error_detail import RunErrorDetail, error_detail
@@ -131,6 +132,10 @@ class MessageOut(ResponseModel):
     skill_proposal: SkillProposalCard | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    #: The resolved target this message replies to (task 275), omitted
+    #: on a message that is not a reply. Gated by the ``message_reply``
+    #: ``message_reply`` version flag for sending; reading it is additive.
+    reply_to: ReplyToOut | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CreatedRun(BaseModel):
@@ -209,6 +214,10 @@ class VersionOut(ResponseModel):
     features: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
     attachment_limits: AttachmentLimitsOut | None = None
     goal_hierarchy: bool = True
+    #: Replying to a message (task 275): the send bodies carry
+    #: ``reply_to`` only when this is true, so a new app never sends
+    #: the field to an engine that would refuse it as unknown.
+    message_reply: bool = True
 
 
 class HealthOut(BaseModel):

@@ -19,6 +19,8 @@ from pathlib import Path
 from maxd.agent.history import HistoryTurn, build_history
 from maxd.attachments.records import AttachmentRecord, PromptAttachment
 from maxd.providers.base import ChatMessage
+from maxd.reply_to import prompt_quote, resolve_reply
+from maxd.rich_items import decode_items
 from maxd.store import ConversationStore, Message
 from maxd.store.attachments import AttachmentStore
 from maxd.store.history import read_history_summary, store_history_summary
@@ -100,11 +102,29 @@ def chat_history(
     # so that message's files go as content, not stubs.
     answered = resume_root(resume_origins(database_path, conversation_id), run_id)
     by_message = AttachmentStore(database_path, attachments_root).by_message(conversation_id)
+    by_id = {turn.id: turn for turn in turns}
+
+    def turn_text(turn: Message) -> str:
+        # The quote rides only on the turn this run answers (task 275):
+        # earlier turns already carry the target in the history itself.
+        target = turn.reply_target
+        if target is None or turn.run_id != answered or turn.role != "user":
+            return turn.text
+        original = by_id.get(target.message_id)
+        resolved = resolve_reply(
+            target,
+            author=original.role if original else None,
+            text=original.text if original else None,
+            items=decode_items(original.items_json, original.items_schema) if original else None,
+        )
+        quote = prompt_quote(target, resolved, original.text if original else None)
+        return f"{quote}\n\n{turn.text}" if turn.text else quote
+
     history_turns = [
         HistoryTurn(
             turn.id,
             turn.role,
-            turn.text,
+            turn_text(turn),
             turn.tool_digest,
             (
                 load_attachments(attachments_root, by_message.get(turn.id, ()))

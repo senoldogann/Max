@@ -321,14 +321,39 @@ public struct ChatScreen: View {
             onPartRevealed: { index in
                 revealedPart = ChatReplyPartID(messageID: message.id, index: index)
             },
-            hoverActions: hoverActions(for: message)
+            hoverActions: hoverActions(for: message),
+            onReplyCard: session.canReply(to: message)
+                ? { list, card in
+                    session.beginReply(
+                        to: message, itemID: list.id, cardURL: card.url.absoluteString,
+                        snippet: replySnippet(card.title)
+                    )
+                }
+                : nil,
+            onGoToOriginal: { id in
+                session.scrollToMessageID = id
+                session.scrollRequestCount += 1
+            }
         )
         .equatable()
-        if session.canRevise(message) || offersReplyActions(message) {
-            bubble.contextMenu { messageMenu(message) }
+        let withMenu: AnyView
+        if session.canRevise(message) || offersReplyActions(message) || session.canReply(to: message) {
+            withMenu = AnyView(bubble.contextMenu { messageMenu(message) })
         } else {
-            bubble
+            withMenu = AnyView(bubble)
         }
+        #if os(iOS)
+            if session.canReply(to: message) {
+                return AnyView(
+                    withMenu
+                        .modifier(ReplySwipe(onReply: { session.beginReply(to: message) }))
+                        .accessibilityAction(named: Text(localized("Reply"))) {
+                            session.beginReply(to: message)
+                        }
+                )
+            }
+        #endif
+        return withMenu
     }
 
     /// What the owner can do with one message: edit their own text, or ask for
@@ -337,6 +362,9 @@ public struct ChatScreen: View {
     /// shows these same items.
     @ViewBuilder
     func messageMenu(_ message: ChatMessage) -> some View {
+        if session.canReply(to: message) {
+            Button { session.beginReply(to: message) } label: { Text(localized("Reply")) }
+        }
         if offersReplyActions(message) {
             Button { copyToClipboard(MarkdownRenderCache.spokenText(for: message.text)) } label: { Text(localized("Copy text")) }
             Button { copyToClipboard(message.text) } label: { Text(localized("Copy Markdown")) }
@@ -510,16 +538,14 @@ public struct ChatScreen: View {
     }
 
     /// A tap on an option, or a number key: the label becomes the owner's next
-    /// message. No `reply_to` in v1, so the label alone carries the answer.
+    /// message, naming the option in `reply_to` (task 275).
     private func answer(_ question: AskQuestion, _ option: QuestionOption) {
-        guard !session.isReadOnly, !question.isAnswered else { return }
-        session.setDraft(option.label)
-        Task {
-            await session.send(
-                spoken: false,
-                language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
-            )
-        }
+        guard !session.isReadOnly, !question.isAnswered,
+              let message = session.transcript.messages.first(where: {
+                  $0.questions.contains(where: { $0.id == question.id })
+              })
+        else { return }
+        Task { await session.answerQuestion(message: message, question: question, option: option) }
     }
 
     /// A digit answers the newest waiting question; anything else is ignored,

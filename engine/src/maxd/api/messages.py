@@ -16,6 +16,7 @@ from maxd.api.responses import ChatRunState, MessageAttachmentOut, MessageFailur
 from maxd.attachments.records import AttachmentRecord
 from maxd.engine_message_copy import engine_message_kind
 from maxd.providers.base import ErrorCode
+from maxd.reply_to import ReplyToOut, resolve_reply
 from maxd.rich_items import SkillProposalCard, decode_items
 from maxd.run_error_detail import error_detail
 from maxd.store import ConversationStore, RunStore
@@ -172,6 +173,20 @@ def message_responses(
         if pending_skills is not None and conversation.origin == "chat"
         else {}
     )
+    by_id = {message.id: message for message in messages}
+
+    def reply_out(message: Message) -> ReplyToOut | None:
+        target = message.reply_target
+        if target is None:
+            return None
+        original = by_id.get(target.message_id)
+        return resolve_reply(
+            target,
+            author=original.role if original else None,
+            text=original.text if original else None,
+            items=decode_items(original.items_json, original.items_schema) if original else None,
+        )
+
     return [
         MessageOut(
             id=message.id,
@@ -201,6 +216,7 @@ def message_responses(
                 for record in attachments.get(message.id, ())
             ],
             kind="scheduled_event" if message.kind == "scheduled_event" else None,
+            reply_to=reply_out(message),
         )
         for position, message in enumerate(messages, start=1)
         for items in [decode_items(message.items_json, message.items_schema)]

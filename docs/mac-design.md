@@ -121,7 +121,7 @@ The chat is the home screen and the one the reference leads with.
   (1 pt dashed `controlStroke`, radius 12), stacked full-width, when the engine offers them.
   Until the engine sends suggestions, nothing shows.
 - **Hover actions.** Hovering a message shows small icon buttons beside the bubble: copy,
-  reply (once replying exists), and `ellipsis` for the rest (speak, report a problem, delete
+  reply, and `ellipsis` for the rest (speak, report a problem, delete
   where supported). They appear on hover only, never shift the layout, and every action is
   also in the right-click menu.
 - **Composer.** A floating white pill at the bottom of the column, 64 pt tall, `surface` fill,

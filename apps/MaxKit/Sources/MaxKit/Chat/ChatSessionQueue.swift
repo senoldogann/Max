@@ -55,8 +55,13 @@ extension ChatSession {
     }
 
     func queueDraft(
-        spoken: Bool, language: String, slash: PendingSlashSend?, replaceReviewed: Bool = true
+        spoken: Bool, language: String, slash: PendingSlashSend?, replaceReviewed: Bool = true,
+        replyTo explicitReply: ChatReplyTarget?? = nil
     ) async {
+        // A slash send's routes carry no reply_to, so the chip's
+        // target stays for the next plain message instead of being
+        // silently dropped with this one.
+        let reply = explicitReply ?? (slash == nil ? replyTarget : nil)
         let captured = draft
         let text = slash == nil ? captured.trimmingCharacters(in: .whitespacesAndNewlines) : captured
         let scope = skillScope
@@ -80,6 +85,7 @@ extension ChatSession {
         // still in the draft it handed over.
         guard !isDiscarded, self.conversationID == conversationID,
               draft == captured, canCompose, editingMessageID == nil,
+              explicitReply != nil || slash != nil || replyTarget == reply,
               slash == nil || (!isReadOnly && scope == skillScope && selection == selectionGeneration && supportsSkills)
         else { return }
         guard loadedPendingPosts, slash == nil || pendingStore != nil else {
@@ -90,11 +96,14 @@ extension ChatSession {
             $0.conversationID == conversationID && (replaceReviewed || $0.slash == nil) ? $0 : nil
         }
         let post = PendingChatSend(
-            id: retry?.repeats(conversationID: conversationID, text: text, slash: slash) == true
+            id: retry?.repeats(
+                conversationID: conversationID, text: text, slash: slash, replyTo: reply
+            ) == true
                 ? (retry?.id ?? UUID()) : UUID(),
             conversationID: conversationID, text: text,
             date: retry?.date ?? orderedJournalDate(now: .now, after: posts.map(\.date).max()),
-            spokenLanguage: spoken ? language : nil, dictated: draftIsDictated, slash: slash
+            spokenLanguage: spoken ? language : nil, dictated: draftIsDictated, slash: slash,
+            replyTo: reply
         )
         do {
             try pendingStore?.save(post)
@@ -111,7 +120,10 @@ extension ChatSession {
             retryPost = nil
         }
         restoreDraft("", dictated: false)
-        transcript = queuingOwnerMessage(id: post.id, text: text, at: post.date, in: transcript)
+        if explicitReply == nil, slash == nil { replyTarget = nil }
+        transcript = queuingOwnerMessage(
+            id: post.id, text: text, at: post.date, in: transcript, replyTo: reply
+        )
         posts.append(post)
         flushPendingPosts()
     }
@@ -123,7 +135,9 @@ extension ChatSession {
                 continue
             }
             if !transcript.messages.contains(where: { $0.id == post.id }) {
-                transcript = queuingOwnerMessage(id: post.id, text: post.text, at: post.date, in: transcript)
+                transcript = queuingOwnerMessage(
+                    id: post.id, text: post.text, at: post.date, in: transcript, replyTo: post.replyTo
+                )
             }
             if post.phase == .review || (post.slash != nil ? engineHasSkills == false
                 : post.phase == .postedWithID && engineHasQueue == false) {
@@ -150,6 +164,7 @@ extension ChatSession {
               let post = posts.first(where: { $0.id == id && $0.conversationID == conversationID })
         else { return }
         restoreDraft(post.text, dictated: post.dictated)
+        replyTarget = post.replyTo
         retryPost = post
         if let issue = post.skillIssue { skillIssue = issue }
         if post.slash != nil { invalidateSkillCatalog() }
@@ -265,10 +280,13 @@ extension ChatSession {
             try await client.sendLiteralSkillText(conversationID: post.conversationID, messageID: post.id, text: post.text)
         case .queued:
             try await client.sendQueuedMessage(
-                conversationID: post.conversationID, text: post.text, messageID: post.id
+                conversationID: post.conversationID, text: post.text, messageID: post.id,
+                replyTo: post.replyTo?.wire
             )
         case .legacy:
-            try await client.sendMessage(conversationID: post.conversationID, text: post.text)
+            try await client.sendMessage(
+                conversationID: post.conversationID, text: post.text, replyTo: post.replyTo?.wire
+            )
         }
     }
 

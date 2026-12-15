@@ -7,6 +7,14 @@ private struct CreateConversationRequest: Encodable {
 
 private struct CreateMessageRequest: Encodable {
     var text: String
+    /// The reply target's ids (task 275); nil sends no field, which
+    /// is every plain send and every edit.
+    var replyTo: ReplyToIn?
+
+    enum CodingKeys: String, CodingKey {
+        case text
+        case replyTo = "reply_to"
+    }
 }
 
 private struct RenameConversationRequest: Encodable {
@@ -244,17 +252,21 @@ public actor MaxClient {
         try await perform(.get, path: "v1/conversations/\(conversationID)/messages")
     }
 
-    public func sendMessage(conversationID: String, text: String) async throws -> CreatedRun {
+    public func sendMessage(
+        conversationID: String, text: String, replyTo: ReplyToIn? = nil
+    ) async throws -> CreatedRun {
         try await perform(
             .post, path: "v1/conversations/\(conversationID)/messages",
-            body: CreateMessageRequest(text: text)
+            body: CreateMessageRequest(text: text, replyTo: replyTo)
         )
     }
 
-    func sendQueuedMessage(conversationID: String, text: String, messageID: UUID) async throws -> CreatedRun {
+    func sendQueuedMessage(
+        conversationID: String, text: String, messageID: UUID, replyTo: ReplyToIn? = nil
+    ) async throws -> CreatedRun {
         try await perform(
             .put, path: "v1/conversations/\(conversationID)/messages/\(messageID.uuidString)",
-            body: CreateMessageRequest(text: text)
+            body: CreateMessageRequest(text: text, replyTo: replyTo)
         )
     }
 

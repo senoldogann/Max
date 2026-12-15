@@ -219,6 +219,7 @@ extension ChatSession {
         detachReply()
         stopSpeaking()
         editingMessageID = nil
+        replyTarget = nil
         conversationID = id
         conversationAllowsSkills = fetched.opened.origin == .chat
         landedOnNewConversation = false

@@ -59,6 +59,9 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// drawn pictures, or images the owner sent. Empty for a plain
     /// text message and for files that are not images (task 623).
     public internal(set) var pictures: [ChatPicture] = []
+    /// The quote this message replies with (task 275), resolved by
+    /// the engine; nil on a plain message.
+    public internal(set) var reply: ChatReplyQuote? = nil
 
     public init(id: UUID, role: Role, text: String, date: Date, failure: String?) {
         self.id = id

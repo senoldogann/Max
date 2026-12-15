@@ -227,6 +227,9 @@ public struct MessageOut: Codable, Equatable, Sendable {
     /// An open field: a kind this build does not know decodes as
     /// `.unknown` and the message reads as it does today.
     public var kind: MessageKind?
+    /// The message this one replies to, resolved by the engine
+    /// (task 275); absent on a plain message and from an older engine.
+    public var replyTo: ReplyToOut?
 
     public init(
         id: String,
@@ -259,6 +262,74 @@ public struct MessageOut: Codable, Equatable, Sendable {
         case skillProposal = "skill_proposal"
         case attachments
         case kind
+        case replyTo = "reply_to"
+    }
+}
+
+/// The ids a send carries when it replies to a message (task 275).
+/// Sent only when the version answer's `message_reply` is true, so an
+/// older engine never refuses the field as unknown.
+public struct ReplyToIn: Codable, Equatable, Hashable, Sendable {
+    public var messageID: String
+    public var itemID: String?
+    public var optionID: String?
+    public var cardURL: String?
+
+    public init(messageID: String, itemID: String? = nil, optionID: String? = nil, cardURL: String? = nil) {
+        self.messageID = messageID
+        self.itemID = itemID
+        self.optionID = optionID
+        self.cardURL = cardURL
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case messageID = "message_id"
+        case itemID = "item_id"
+        case optionID = "option_id"
+        case cardURL = "card_url"
+    }
+}
+
+/// A stored reply's target as the engine resolved it: only the ids
+/// are kept, so a deleted original carries no words, only `deleted`.
+public struct ReplyToOut: Codable, Equatable, Sendable {
+    public var messageID: String
+    public var itemID: String?
+    public var optionID: String?
+    public var cardURL: String?
+    public var author: String?
+    public var snippet: String
+    public var item: ReplyToItemOut?
+    public var deleted: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case messageID = "message_id"
+        case itemID = "item_id"
+        case optionID = "option_id"
+        case cardURL = "card_url"
+        case author
+        case snippet
+        case item
+        case deleted
+    }
+}
+
+/// The one card or question a reply names, as the quote draws it.
+public struct ReplyToItemOut: Codable, Equatable, Sendable {
+    public var title: String
+    public var subtitle: String
+    public var price: String
+    public var imageID: String?
+    public var question: String?
+    public var optionLabel: String?
+
+    enum CodingKeys: String, CodingKey {
+        case title
+        case subtitle
+        case price
+        case imageID = "image_id"
+        case question
+        case optionLabel = "option_label"
     }
 }
 
@@ -339,6 +410,9 @@ public struct VersionOut: Codable, Equatable, Sendable {
     /// from an engine that predates the list, where every one of them is off.
     public var features: [String]?
     public var goalHierarchy: Bool?
+    /// Whether sends may carry `reply_to` (task 275); nil from an
+    /// older engine, where the swipe and chip stay hidden.
+    public var messageReply: Bool?
 
     public init(apiVersion: Int, engineVersion: String) {
         self.apiVersion = apiVersion
@@ -358,6 +432,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
         case pushAvailable = "push_available"
         case features
         case goalHierarchy = "goal_hierarchy"
+        case messageReply = "message_reply"
     }
 }
 

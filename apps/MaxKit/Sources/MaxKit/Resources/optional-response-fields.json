@@ -84,6 +84,10 @@
     "type": "Schedule (not read)"
   },
   {
+    "field": "GET /v1/version response 200.message_reply",
+    "type": "VersionOut.messageReply"
+  },
+  {
     "field": "GET /v1/schedules response 200[].created_by",
     "type": "Schedule.createdBy"
   },

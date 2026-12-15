@@ -12,7 +12,10 @@ extension ChatScreen {
         VStack(spacing: 8) {
             if session.editingMessageID != nil {
                 ChatEditingRow(onCancel: { session.cancelEditingMessage() })
-            } else if SkillSlashDraft(session.draft).isSlashLeading {
+            } else if let target = session.replyTarget {
+                ChatReplyChipRow(target: target, onClear: { session.clearReply() })
+            }
+            if session.editingMessageID == nil, SkillSlashDraft(session.draft).isSlashLeading {
                 SkillComposerLane(session: session)
             }
             Composer(

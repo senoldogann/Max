@@ -107,6 +107,14 @@ final class OptionalResponseFieldsTests: XCTestCase {
                     && rows.first?.canResume == false && rows.first?.refusal == nil
                     && rows.first?.outcome == nil && rows.first?.narrative == nil
             }
+        case "GET /v1/version response 200.message_reply":
+            // VersionOut decodes message_reply as nil from an engine
+            // that predates replies; the swipe and chip stay hidden then.
+            return {
+                let json = #"{"api_version":3,"engine_version":"0.1.0","chat_queue":true}"#
+                let row = try JSONDecoder().decode(VersionOut.self, from: Data(json.utf8))
+                return row.messageReply == nil
+            }
         case "GET /v1/permissions response 200.full_disk_access":
             // Permissions decodes full_disk_access as nil from an engine
             // that predates it, and shows no Full Disk Access row then.

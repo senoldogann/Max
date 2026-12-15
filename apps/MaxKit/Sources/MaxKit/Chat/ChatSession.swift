@@ -116,6 +116,9 @@ public final class ChatSession {
     /// The message the composer is editing, if any: sending revises that
     /// message instead of starting a new turn.
     public internal(set) var editingMessageID: UUID?
+    /// The message the next send replies to (task 275), shown as the
+    /// chip above the composer; nil for a plain send.
+    public internal(set) var replyTarget: ChatReplyTarget?
     /// The conversation the latest selection is still loading, set by
     /// `open(conversationID:)` and cleared when that load ends or another
     /// selection starts; nil when no open is in flight.
@@ -416,6 +419,7 @@ public final class ChatSession {
         detachReply()
         stopSpeaking()
         editingMessageID = nil
+        replyTarget = nil
         conversationID = nil
         conversationAllowsSkills = true
         landedOnNewConversation = true

@@ -11,9 +11,16 @@ public struct MessageHoverActions {
     /// The rest of the message menu, or nil when the message has none
     /// beyond copying, which hides the `ellipsis` button.
     public let menu: (() -> AnyView)?
+    /// Replies to the message (task 275), or nil when the engine
+    /// cannot take a reply target, which hides the button.
+    public let reply: (() -> Void)?
 
-    public init(copy: @escaping () -> Void, menu: (() -> AnyView)? = nil) {
+    public init(
+        copy: @escaping () -> Void, menu: (() -> AnyView)? = nil,
+        reply: (() -> Void)? = nil
+    ) {
         self.copy = copy
         self.menu = menu
+        self.reply = reply
     }
 }
