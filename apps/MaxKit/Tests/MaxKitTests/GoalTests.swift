@@ -66,6 +66,22 @@ final class GoalTests: XCTestCase {
         XCTAssertEqual(schedule.runAt, "2026-12-31T10:00:00Z")
     }
 
+    /// Task 326: a schedule the agent created says so; an older engine
+    /// sends no `created_by`, and the row reads as the owner's.
+    func testAgentCreatedScheduleIsMarked() throws {
+        let agent = try decode(
+            Schedule.self,
+            from: #"{"approval_mode":"ask_risky","created_at":"2026-12-10T03:30:15.438988Z","created_by":"agent","cron":null,"enabled":true,"goal_id":null,"id":"901cea2873124360866bd3a081619945","kind":"once","last_slot":null,"needs_desktop":false,"prompt":"Call the dentist","provider":"claude-subscription","run_at":"2026-12-31T10:00:00Z","source_conversation_id":"c1","timezone":"Europe/Istanbul"}"#
+        )
+        XCTAssertTrue(agent.createdByMax)
+        let older = try decode(
+            Schedule.self,
+            from: #"{"approval_mode":"ask_risky","created_at":"2026-12-10T03:30:15.438988Z","cron":null,"enabled":true,"goal_id":null,"id":"901cea2873124360866bd3a081619945","kind":"once","last_slot":null,"needs_desktop":false,"prompt":"Plan the week","provider":"claude-subscription","run_at":"2026-12-31T10:00:00Z","timezone":"Europe/Istanbul"}"#
+        )
+        XCTAssertFalse(older.createdByMax)
+        XCTAssertNil(older.createdBy)
+    }
+
     func testScheduleListDecodesFromRealMaxd() throws {
         let schedules = try decode(
             [Schedule].self,

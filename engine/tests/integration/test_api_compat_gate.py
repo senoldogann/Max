@@ -95,8 +95,12 @@ def test_head_against_the_stable_baseline() -> None:
     head = _head_schema("engine/openapi.json")
     open_fields = _b.open_fields(tag)
     guards = _b.guards(tag, baseline, head)
+    # HEAD's own list: the new app's optional fields (task 530,
+    # support.api_compat_sent).
     failures = _failures(
-        classify(baseline, head, open_fields, guards), baseline_api, api_version_of(head)
+        classify(baseline, head, open_fields, _b.new_app_optional_fields(), guards=guards),
+        baseline_api,
+        api_version_of(head),
     )
     failures += [
         f"guarded-routes.json lists {route}, which HEAD does not serve"

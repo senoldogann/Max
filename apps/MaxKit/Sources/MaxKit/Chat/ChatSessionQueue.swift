@@ -346,5 +346,7 @@ func losingRunStream(_ transcript: ChatTranscript) -> ChatTranscript {
     next.activeToolName = nil
     next.browserUsedInRun = false
     next.browserHost = nil
+    next.desktopUsedInRun = false
+    next.lastLiveKind = nil
     return next
 }

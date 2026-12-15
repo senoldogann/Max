@@ -93,7 +93,7 @@ the engine, in this order:
    as this commits, not after the files,
 4. deletes the rows in `secret_requests`, `run_resumes`, `skill_proposals`, `skill_invocations`,
    `skill_revisions`, `saved_skills`, `memory_changes`, `memory_tombstones`, `approvals`,
-   `policy_challenges`, `problem_report_admissions`, `problem_reports`, `run_events`, `attachments`,
+   `policy_challenges`, `problem_report_admissions`, `problem_reports`, `run_events`, `run_artifacts`, `attachments`,
    `messages`, `runs`, `conversations`, `schedules` and `goals` — a sub-goal before its parent — in that
    order, in the same transaction, under `secure_delete`, and resets the permission policy to Inherit in
    every category and bumps its revision, so an older app's stale `If-Match` is refused rather than
@@ -120,6 +120,12 @@ while it works. The Mac app also clears its own chat cache (`~/Library/Caches/Ma
 the erase answers, and its main window shuts its live chat down first, so no later cache write, pending
 send or reconnect brings the erased transcript back; the window then connects again without carrying
 anything over. The phone shuts its chat down and clears its cache when it is unpaired.
+
+An erase started from the iPhone leaves three things on the Mac until the Mac app catches up: the Mac
+window's live chat still shows the erased transcript, the chat cache (`~/Library/Caches/Max/chat-cache.json`)
+keeps its copy, and the Spotlight entries for the erased chats stay. The Mac clears its live chat and cache
+itself only when the erase is started on the Mac. Spotlight is cleared only when the window reconnects and
+reloads the chat list, because that reload removes every result the list no longer has.
 
 What stays is deliberate: `settings.json` (provider, model, tailnet address, APNs ids) and the Mac's local
 credential, so Max keeps running and the Mac app stays connected. So do the scheduler-wide hold

@@ -24,13 +24,15 @@ from maxd.approvals.types import ApprovalDetail, ApprovalPresentation, ApprovalT
 _CHUNK = 280
 
 
-def message_rows(text: str) -> tuple[ApprovalDetail, ...]:
-    """The message as ``command``-kind rows, whole and with invisibles shown."""
+def message_rows(text: str, label: str = "Message") -> tuple[ApprovalDetail, ...]:
+    """The text as ``command``-kind rows, whole and with invisibles shown.
+
+    A schedule's prompt uses it too (``label`` "Schedule", review-524)."""
     shown = visible_command(text)
     chunks = [shown[index : index + _CHUNK] for index in range(0, len(shown), _CHUNK)]
     return tuple(
         ApprovalDetail(
-            "Message" if len(chunks) == 1 else f"Message {index + 1}/{len(chunks)}",
+            label if len(chunks) == 1 else f"{label} {index + 1}/{len(chunks)}",
             chunk,
             kind="command",
         )
