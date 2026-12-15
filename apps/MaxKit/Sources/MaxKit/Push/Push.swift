@@ -1,17 +1,82 @@
 import Foundation
 
 /// The APNs environment a device token belongs to, as maxd stores it with
-/// the token (`PUT /v1/devices/me/push-token`): a Debug build's token only
-/// works against the sandbox endpoint, a Release build's against production.
+/// the token (`PUT /v1/devices/me/push-token`): the host sends to the APNs
+/// endpoint the token was issued for, so a token stored under the wrong
+/// environment never receives a push.
 public enum PushEnvironment: String, Sendable {
     case sandbox
     case production
 }
 
-/// The environment for a build configuration, as a pure function of it:
-/// Debug is sandbox, everything else is production.
-public func pushEnvironment(isDebugBuild: Bool) -> PushEnvironment {
-    isDebugBuild ? .sandbox : .production
+/// Why this build's APNs environment could not be read from its embedded
+/// provisioning profile. The app logs the reason and does not register
+/// its token: guessing the other environment would fail every push.
+public enum PushProvisioningError: Error, LocalizedError, Equatable, Sendable {
+    /// The plist inside the profile could not be decoded.
+    case unreadableProfile
+    /// The profile bytes hold no `<?xml` ... `</plist>` range.
+    case missingPlist
+    /// The plist decoded but has no `Entitlements` → `aps-environment`.
+    case missingEnvironment
+    /// `aps-environment` is neither `development` nor `production`.
+    case unknownEnvironment(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .unreadableProfile:
+            return "the embedded provisioning profile could not be read"
+        case .missingPlist:
+            return "the embedded provisioning profile holds no plist"
+        case .missingEnvironment:
+            return "the embedded provisioning profile names no aps-environment"
+        case .unknownEnvironment(let environment):
+            return "the embedded provisioning profile names an unknown "
+                + "aps-environment: \(environment)"
+        }
+    }
+}
+
+/// The APNs environment the build this token came from belongs to, as a
+/// pure function of the bytes of its `embedded.mobileprovision` (nil when
+/// the build has none): APNs issues a token for the endpoint the profile's
+/// `aps-environment` entitlement names, whatever the build configuration,
+/// so a development-signed Release build is sandbox and a
+/// distribution-signed one production. App Store and TestFlight builds
+/// have no embedded profile and are production. A profile that cannot be
+/// read, holds no plist, or lacks a known `aps-environment` throws its
+/// named reason instead of guessing: the wrong environment fails every
+/// push on the host.
+public func pushEnvironment(provisioningProfile: Data?) throws -> PushEnvironment {
+    guard let profile = provisioningProfile else { return .production }
+    guard
+        let xmlStart = profile.range(of: Data("<?xml".utf8))?.lowerBound,
+        let plistEnd = profile.range(of: Data("</plist>".utf8))?.upperBound,
+        xmlStart < plistEnd
+    else { throw PushProvisioningError.missingPlist }
+    let plist: Any
+    do {
+        plist = try PropertyListSerialization.propertyList(
+            from: profile.subdata(in: xmlStart..<plistEnd),
+            options: [],
+            format: nil
+        )
+    } catch {
+        throw PushProvisioningError.unreadableProfile
+    }
+    guard
+        let dictionary = plist as? [String: Any],
+        let entitlements = dictionary["Entitlements"] as? [String: Any],
+        let environment = entitlements["aps-environment"] as? String
+    else { throw PushProvisioningError.missingEnvironment }
+    switch environment {
+    case "development":
+        return .sandbox
+    case "production":
+        return .production
+    default:
+        throw PushProvisioningError.unknownEnvironment(environment)
+    }
 }
 
 /// A device token as the lowercase hex string maxd stores. An empty token
@@ -27,11 +92,12 @@ public func hexPushToken(_ token: Data) -> String {
 /// (`approval`, `secret_request`, `owner_help`, `run_finished`, `run_blocked`,
 /// `soul_changed`, `run_failed` or `schedule_disabled`) at the top
 /// level, next to `aps`; an approval also carries a string
-/// `approval_id` and `summary`,
-/// and its `aps.category` is `APPROVAL` (Allow and Deny), or
-/// `APPROVAL_DENY_ONLY` (Deny only) when it covers a category the oldest
-/// supported app cannot describe, or `APPROVAL_OPEN` (no action) when
-/// its card has a Command row; the run kinds carry a string
+/// `approval_id`, `summary` and `title_key`, and its `aps.category` is
+/// `APPROVAL` (Allow and Deny), or `APPROVAL_DENY_ONLY` (Deny only) when
+/// it covers a category the oldest supported app cannot describe, or
+/// `APPROVAL_OPEN` (Open and Deny, no Allow) when the card's whole stored
+/// text is what the owner approves or its card has a Command row; the run
+/// kinds carry a string
 /// `run_id`, and a finished run also the string `conversation_id` of the
 /// chat it wrote to. A finished run's `aps.category` is `RUN_FINISHED`
 /// while a blocked run's is `RUN_BLOCKED`, so the lock screen hides their
@@ -49,7 +115,7 @@ public func hexPushToken(_ token: Data) -> String {
 /// a reply typed on a finished-run notification that is waiting or was
 /// not sent (`notification_reply_failed`, with its `conversation_id`).
 public enum PushKind: Equatable, Sendable {
-    case approval(id: String, summary: String?)
+    case approval(id: String, summary: String?, titleKey: ApprovalTitleKey?)
     /// A secret card waits in a chat; tapping opens that chat. The
     /// payload names the site that asked and never carries a value.
     case secretRequest(conversationID: String?)
@@ -148,7 +214,8 @@ private nonisolated func approvalID(userInfo: [String: Any]) -> String? {
 
 private nonisolated func approvalKind(userInfo: [String: Any]) -> PushKind? {
     guard let id = approvalID(userInfo: userInfo) else { return nil }
-    return .approval(id: id, summary: userInfo["summary"] as? String)
+    let titleKey = (userInfo["title_key"] as? String).map(ApprovalTitleKey.init(rawValue:))
+    return .approval(id: id, summary: userInfo["summary"] as? String, titleKey: titleKey)
 }
 
 /// How a push that arrives while the app is in front is presented.

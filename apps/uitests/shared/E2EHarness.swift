@@ -29,6 +29,34 @@ enum E2EHarness {
         /// The "Waiting to send" caption under a message written offline
         /// that maxd has not seen yet (MaxKit `ChatScreen`).
         static let waitingToSend = "chat-message-waiting-to-send"
+        /// Composer attach button, the `plus` menu (MaxKit `Composer`).
+        static let attach = "chat-composer-attach"
+        /// A picked file's chip above the composer field, its remove
+        /// button and its failed state's Try again (MaxKit `Composer`).
+        static let attachmentChip = "chat-attachment-chip"
+        static let attachmentRemove = "chat-attachment-remove"
+        static let attachmentRetry = "chat-attachment-retry"
+        /// A message's image thumbnail and file row in its bubble
+        /// (MaxKit `MessageBubble`).
+        static let messageImage = "chat-message-image"
+        static let messageFile = "chat-message-file"
+        /// The full-screen image viewer and its save, share and close
+        /// controls (MaxKit `MediaViewer`).
+        static let mediaViewer = "chat-media-viewer"
+        static let mediaSave = "chat-media-save"
+        static let mediaShare = "chat-media-share"
+        static let mediaClose = "chat-media-close"
+        /// A message's video placeholder in its bubble, the inline
+        /// player that replaces it only after a tap downloads the
+        /// clip, and its expand control (MaxKit
+        /// `MessageVideoAttachment`), and the full-screen player
+        /// with its share and close controls (MaxKit `VideoViewer`).
+        static let messageVideo = "chat-message-video"
+        static let messageVideoPlayer = "chat-message-video-player"
+        static let videoExpand = "chat-video-expand"
+        static let videoViewer = "chat-video-viewer"
+        static let videoShare = "chat-video-share"
+        static let videoClose = "chat-video-close"
         /// A loaded picture in a bubble (MaxKit `ChatPictureView`),
         /// and the large viewer a tap on it opens
         /// (MaxKit `ChatPictureViewer`) with its close circle.
@@ -184,13 +212,14 @@ enum E2EHarness {
     }
 
     /// Points the app at the test maxd: its data directory for the token
-    /// file and, when the runner moved it, its port. The app follows
-    /// `MAX_PORT` only in test mode, like maxd, so the two go together.
+    /// file and, when the runner moved it, its port. The app reads
+    /// `MAX_DATA_DIR` and `MAX_PORT` only in test mode, like maxd, so both
+    /// variables go together with `MAX_TEST_MODE=1`.
     static func pointAtTestMaxd(_ app: XCUIApplication, dataDirectory: String) {
         app.launchEnvironment["MAX_DATA_DIR"] = dataDirectory
+        app.launchEnvironment["MAX_TEST_MODE"] = "1"
         let port = ProcessInfo.processInfo.environment["MAX_PORT"] ?? ""
         if !port.isEmpty {
-            app.launchEnvironment["MAX_TEST_MODE"] = "1"
             app.launchEnvironment["MAX_PORT"] = port
         }
     }
@@ -225,12 +254,12 @@ enum E2EHarness {
             activate(row)
         }
 
-        /// Opens the Settings window from the Settings icon at the foot of
+        /// Opens the settings card from the Settings icon at the foot of
         /// the rail (`MacRail`), the app's one entry point beside the app
         /// menu's Settings item.
-        static func openSettings(in app: XCUIApplication) {
+        static func openSettings(in app: XCUIApplication) throws {
             let row = element(ID.railSettings, in: app)
-            XCTAssertTrue(
+            try check(
                 row.waitForExistence(timeout: 10),
                 "no Settings icon at the foot of the rail. Accessibility tree:\n"
                     + app.debugDescription
@@ -375,74 +404,14 @@ enum E2EHarness {
         }
 
         /// Opens Settings from the drawer's settings button.
-        static func openSettingsFromDrawer(in app: XCUIApplication) {
+        static func openSettingsFromDrawer(in app: XCUIApplication) throws {
             openDrawer(in: app)
             let settings = app.buttons[ID.openSettings].firstMatch
-            XCTAssertTrue(
+            try check(
                 settings.waitForExistence(timeout: 10),
                 "the drawer has no settings button. Accessibility tree:\n\(app.debugDescription)"
             )
             activate(settings)
         }
     #endif
-
-    /// POSTs one signal to the script's listener: run-ui-tests.sh serves
-    /// POST /signal/<name> on 127.0.0.1:8772 and writes the signal file
-    /// the script waits for. The test runner is sandboxed and cannot
-    /// write the file itself (CI on #133: NSCocoaErrorDomain 513), so the
-    /// test signals over HTTP; the listener answers 2xx only for an
-    /// expected name. The test process runs on the Mac host on both
-    /// platforms, so the loopback address reaches the listener from the
-    /// iOS runner too; only the app under test runs in the Simulator.
-    static func postSignal(_ name: String) async throws {
-        var request = URLRequest(url: URL(string: "http://127.0.0.1:8772/signal/\(name)")!)
-        request.httpMethod = "POST"
-        let (_, response) = try await URLSession.shared.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        XCTAssertTrue(
-            (200..<300).contains(status), "signal listener answered \(status) for '\(name)'"
-        )
-    }
-
-    /// Waits until the restarted e2e maxd answers its public health route.
-    /// The script starts maxd only after the restart signal, and a cold
-    /// `uv run` on a CI runner took 11 s (CI on #140), so the app's own
-    /// recovery budget is measured from the moment maxd is up, not from
-    /// the signal.
-    static func awaitMaxdUp(timeout: TimeInterval) async throws {
-        let health = engineURL.appendingPathComponent("v1/health")
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if let (_, response) = try? await URLSession.shared.data(from: health),
-                (response as? HTTPURLResponse)?.statusCode == 200
-            {
-                return
-            }
-            try await Task.sleep(for: .milliseconds(250))
-        }
-        XCTFail("the restarted maxd did not answer /v1/health within \(Int(timeout)) s")
-    }
-
-    /// Types `outgoingText` into the composer, sends it, and waits for the
-    /// scripted reply to appear. Shared by the Mac and iOS chat tests.
-    static func sendMessageAndAwaitReply(in app: XCUIApplication) {
-        let composer = composer(in: app)
-        XCTAssertTrue(
-            composer.waitForExistence(timeout: 20),
-            "composer '\(ID.composer)' did not appear; is maxd running on the "
-                + "MAX_DATA_DIR the runner passed?"
-        )
-        activate(composer)
-        composer.typeText(outgoingText)
-
-        let send = app.buttons[ID.send]
-        XCTAssertTrue(send.waitForExistence(timeout: 5), "send button '\(ID.send)' missing")
-        activate(send)
-
-        let reply = element(containingLabel: expectedReplyText, in: app)
-        XCTAssertTrue(
-            reply.waitForExistence(timeout: 20),
-            "scripted reply '\(expectedReplyText)' did not appear"
-        )
-    }
 }

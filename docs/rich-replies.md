@@ -144,16 +144,17 @@ newer type. Update Max." The app never shows raw JSON and never draws an empty b
 
 ### The tool
 
-`present_items(items: [{title, subtitle?, price?, image_url?, url}])`, one typed tool in
+`present_items(items: [{title, subtitle?, price?, original_price?, image_url?, url}])`, one typed tool in
 `engine/src/maxd/agent/tools/present.py`.
 
-- `title` and `url` are required; `subtitle`, `price` and `image_url` are optional. One call
+- `title` and `url` are required; `subtitle`, `price`, `original_price` and `image_url` are optional. One call
   carries 1 to 8 cards; a reply stores at most 20 across calls.
-- The handler does no network work and writes no row. It returns a short receipt to the model ("8
-  cards presented") and keeps the cards on the run context.
+- The handler resolves a picture for each card and returns a short receipt to the model ("8 cards
+  presented"). It keeps the cards on the run context; each card's picture is stored in the media
+  cache, and the card carries its id.
 - The card draws when its tool call arrives (see above) and is stored with the message when the run
-  ends, as one `cards` entry after the reply's last text. A tool call therefore never makes a reply
-  wait on a third-party site.
+  ends, as one `cards` entry after the reply's last text. A tool call makes the reply wait at most
+  one picture budget (about three seconds), because every card resolves at the same time.
 - The prompt says: use the tool for a result list, do not repeat the same links in prose.
 - `fallback` and `text` get one line per card: title, subtitle, price, URL. That is what an old
   app, search and Voice read.
@@ -179,14 +180,17 @@ The phone never requests a third-party image. The card carries a media id, the h
 URL, and the app loads `GET /v1/media/{id}` with the device token. The URL never reaches the app,
 so a card cannot become a tracking pixel on the phone.
 
-- The id is stored at once. A background fetch starts when the run ends for the first 8 images, and
-  a read of a missing id starts one too. The first view may show a placeholder; the next view is a
-  cache hit on both devices.
-- One cache serves card images and link icons: a row per URL hash with media type, bytes,
-  dimensions, `fetched_at` and a status. Files live under `artifacts/media/` with a random name,
-  never one derived from the URL.
-- 200 MiB cap, least recently used first out. A success lives 30 days; a failure lives 1 hour, so a
-  broken host is not retried on every scroll.
+- The model may pass `image_url` itself. When it does not, the card's own page is read for an
+  `og:image`, then a `twitter:image`, then a JSON-LD `Product` image; each page read is capped at
+  512 KiB and every card resolves at the same time under one budget of about three seconds.
+- A card whose picture cannot be had keeps `image: null` and draws its letter tile. The page's text
+  never reaches the reply or the log.
+- One cache holds card pictures: a row per hash of the image URL with its media type, bytes,
+  digest and `fetched_at`. Files live under `artifacts/media/` with a random name, never one
+  derived from the URL.
+- The cache is capped at 200 MiB and evicts the oldest rows first. A success stays until evicted;
+  a failure writes no row, so a broken host is retried on the next card rather than remembered
+  here.
 - The response carries the stored `Content-Type`, `Content-Length`, `Cache-Control: private,
   max-age=86400` and `X-Content-Type-Options: nosniff`.
 - No upload ever reaches this route. Owner files belong to the attachments design (#145).
@@ -339,6 +343,23 @@ full-width rows with dashed outlines.
   is never the only way in.
 - The answer state is not colour only: a check mark and the word "selected" carry it too.
 
+## Mail cards (task 612)
+
+Two item types carry Apple Mail, built by the engine only (`maxd.rich_items`):
+
+- `mail_draft`: `subject`, `to`, `preview` (the start of Max's own text) and the draft's
+  `message_id` when Mail listed it in time. `mail_draft` puts it on the reply. A reply draft's
+  `fallback` is fixed words ("Reply draft saved in Mail."): Mail fills its subject and
+  recipients from the stranger's mail, and the fallback joins the message text the model reads.
+- `mail_reply`: `sender`, `subject` and the reply's `message_id`, posted into the chat that saved
+  the draft it answers. The message text and the `fallback` are fixed words ("A reply to your
+  draft arrived in Mail."): the sender and subject are a stranger's, so they live only in the
+  card's fields, which never reach the model.
+
+Both apps draw one card (`MailCardBlock`) whose only action opens the mail in Mail
+(`message://%3C<id>%3E`, or Mail itself without an id); a draft says it is not sent. There is no
+send button: sending stays the owner's, in Mail. An older app shows the `fallback` line.
+
 ## Link previews
 
 A URL in an owner bubble or a Max bubble gets a small card under the text: site icon, title,
@@ -397,7 +418,7 @@ a prompt. The card's only action is the link itself.
 
 ### Data model
 
-One migration appends two nullable columns to `messages`:
+One migration appends three nullable columns to `messages`:
 
 ```sql
 ALTER TABLE messages ADD COLUMN reply_to_message_id TEXT;
@@ -405,10 +426,11 @@ ALTER TABLE messages ADD COLUMN reply_to_item_id TEXT;
 ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
 ```
 
-- Both are null for a message that is not a reply, so every existing row is unchanged.
+- All three are null for a message that is not a reply, so every existing row is unchanged.
 - `reply_to_item_id` is null unless the reply targets one entry; it is that entry's `id`, the tool
-  call that drew it. `reply_to_option_id` is set only on a `question` target and holds the chosen
-  option. No index is stored: a dropped entry would shift every index after it, and the id survives
+  call that drew it. `reply_to_option_id` holds the chosen option on a `question` target and, on a
+  `cards` target, the card's 1-based place in that entry, so a reply names one card; it may be left
+  out only when the entry holds a single card (task 641). A `page` target takes none. No index is stored: a dropped entry would shift every index after it, and the id survives
   a live draw, a relaunch and a reorder by the app.
 - The columns live on the message, not on the run: the transcript read never joins for a quote. The
   quoted text is copied into the prompt at claim time, not stored twice.
@@ -428,15 +450,18 @@ ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
 ```
 
 - Omitted when absent, so an old app sends the same bytes as today.
+- `GET /v1/version` answers `reply_to: true` on an engine that takes the field. An app sends
+  `reply_to` only then: an older engine refuses unknown fields with a 422 (task 641).
 - `extra="forbid"` on the body makes a typo a 422 instead of a silent ignore. #145 proposes the
   same rule, and both land in the same body model.
 - The route passes `reply_to` to `accept_chat_message`, which writes it in the transaction that
   already writes the message and its queued run.
 - The `PUT` compares `reply_to` as well as `text`: the same message id with a different target is a
   409; the same target returns the original run.
-- `MessageOut` gains an optional `reply_to` with the resolved target: `message_id`, `author`,
-  `snippet` (160 characters), `item` (title, subtitle, price, image id, or the question with the
-  chosen option) when `item_id` is set, and `deleted: true` when the target row is gone. An app that
+- `MessageOut` gains an optional `reply_to` with the resolved target: `message_id`, `author`
+  (`owner`, `max`, `schedule` or `idea`; `idea` is the prompt of an accepted idea's chat),
+  `snippet` (160 characters), `item` (title, subtitle, price, original price, image id, or the
+  question with the chosen option) when `item_id` is set, and `deleted: true` when the target row is gone. An app that
   never loaded the original still draws the quote.
 
 ### The prompt
@@ -447,8 +472,12 @@ text:
 - Sender and snippet, 2,000 characters at most, cut on a line boundary; with `item_id`, the card's
   fields or the chosen option follow, so "the second one" has a referent.
 - The quote is fenced as untrusted, like a web page: owner text, Max text and page text are all
-  data. A quoted engine message is model output, not an instruction.
+  data. A quoted engine message is model output, not an instruction. The fence is
+  `<quoted_message nonce="…" author="owner|max|schedule|idea">`, a closing tag inside the quote is broken, and
+  the system prompt says only the nonce tag ends it.
 - The quote is not stored again and does not become a separate history message.
+- A reply sent while a run is working and steered into it (task 340) carries the same block,
+  inside its `<owner_message>` steering fence, so the running reply knows what it answers.
 
 ### Accessibility
 
@@ -584,13 +613,15 @@ runs after its target is stored.
 ## Phases
 
 1. **v1:** typed items (columns, API, text fallback), `present_items` and `CardsBlock`.
-2. **v1.1:** the media cache and the fetch guard, so card images and link previews can load.
+2. **v1.1:** the media cache and the fetch guard, so card images and link previews can load. The
+   card pictures (page head, guarded fetch, media route, the apps' loader) landed with
+   task 626; link previews still wait.
 3. **v1.2:** link previews in both bubbles.
 4. **v1.3:** `ask_owner` and `QuestionBlock`.
 5. **v1.4:** `reply_to`, the swipe, the chip and the quote in the bubble.
 
 Each phase ends with the owner using it in a real chat before the next starts, as the build order in
-`docs/architecture/engine-api.md` asks.
+`docs/architecture/engine-api/project.md` asks.
 
 ## Decisions
 

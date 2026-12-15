@@ -187,7 +187,7 @@ final class ChatCacheTests: XCTestCase {
                 connection: .unreachable(error: "Connection refused", reason: .noAnswer),
                 cache: .cache(cache)
             ),
-            .failed(error: String(localized: "Invalid message id: \("not-a-message-id").", bundle: .module))
+            .failed(error: String(localized: "Invalid message id: \("not-a-message-id").", table: "Chat", bundle: .module))
         )
     }
 
@@ -196,7 +196,7 @@ final class ChatCacheTests: XCTestCase {
     /// machine's locale, so this test pins the key's English value.
     func testUnknownRoleErrorIsEnglishInEnglishLocale() {
         XCTAssertEqual(
-            englishString("Unknown message role: \("system")."), "Unknown message role: system."
+            englishString("Unknown message role: \("system").", table: "Localizable"), "Unknown message role: system."
         )
     }
 
@@ -267,6 +267,6 @@ final class ChatCacheTests: XCTestCase {
 
 /// The catalog's English value for a key, so a test can pin the key's
 /// English copy without depending on the machine's locale.
-private func englishString(_ key: String.LocalizationValue) -> String {
-    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
+private func englishString(_ key: String.LocalizationValue, table: String) -> String {
+    String(localized: LocalizedStringResource(key, table: table, locale: Locale(identifier: "en_US"), bundle: .module))
 }

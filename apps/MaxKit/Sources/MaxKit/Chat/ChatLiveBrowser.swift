@@ -147,7 +147,7 @@ public func chatStatusLine(
         return ChatStatusLine(
             text: String(
                 localized: LocalizedStringResource(
-                    "Information needed", locale: locale, bundle: .module)
+                    "Information needed", table: "Chat", locale: locale, bundle: .module)
             ),
             needsApproval: true,
             scrollsToPendingCard: true
@@ -156,7 +156,7 @@ public func chatStatusLine(
     if !pendingCardVisible, transcript.hasPendingApproval {
         return ChatStatusLine(
             text: String(
-                localized: LocalizedStringResource("Approval needed", locale: locale, bundle: .module)
+                localized: LocalizedStringResource("Approval needed", table: "Shared", locale: locale, bundle: .module)
             ),
             needsApproval: true,
             scrollsToPendingCard: true
@@ -174,7 +174,7 @@ public func chatStatusLine(
 public func approvalNeededStatusLine(locale: Locale) -> ChatStatusLine {
     ChatStatusLine(
         text: String(
-            localized: LocalizedStringResource("Approval needed", locale: locale, bundle: .module)
+            localized: LocalizedStringResource("Approval needed", table: "Shared", locale: locale, bundle: .module)
         ),
         needsApproval: true,
         scrollsToPendingCard: true

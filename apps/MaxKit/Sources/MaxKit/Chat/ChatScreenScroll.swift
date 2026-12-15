@@ -26,6 +26,9 @@ extension ChatScreen {
             restingMovesMayBeOwner: chatScrollRestingMovesMayBeOwner
         )
         tracker.state = step.state
+        if tracker.motion == .idle {
+            tracker.restMetrics = new
+        }
         // No withAnimation here: an animated transaction from a geometry
         // callback animates the whole transcript, not just the circle.
         if showsJumpToEnd != step.state.showsJumpToEnd {
@@ -45,12 +48,17 @@ extension ChatScreen {
             tracker.partScrollMessageID = nil
         }
         let step = chatScrollPhaseStep(state: tracker.state, drag: tracker.drag, motion: motion, metrics: metrics)
-        // A drag starts from the last geometry before the finger came down,
-        // before the keyboard began to fall.
+        // A drag starts from the last geometry at rest, before the finger
+        // came down and before the keyboard began to fall.
         tracker.drag = chatScrollDrag(
-            tracker.drag, motion: motion, metrics: tracker.metrics ?? metrics, atBottom: tracker.state.atBottom
+            tracker.drag, motion: motion,
+            metrics: chatDragStart(resting: tracker.restMetrics, last: tracker.metrics, reported: metrics),
+            atBottom: tracker.state.atBottom
         )
         tracker.motion = motion
+        if motion == .idle {
+            tracker.restMetrics = metrics
+        }
         tracker.state = step.state
         scheduleTurn(proxy, scrolls: step.scrollsToEnd)
     }

@@ -95,6 +95,13 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
     served = {spec.name for spec in served_tools()}
     assert served >= CORE_TOOLS
     assert served - CORE_TOOLS == {
+        # Task 634: the owner's Safari and a made login are rare. No prompt
+        # line names them; the model finds them through ToolSearch by their
+        # descriptions, and neither loads upfront beside the browser tools.
+        "safari_open",
+        "safari_read",
+        "safari_act",
+        "browser_create_login",
         "browser_action_save",
         "browser_action_run",
         "desktop_apps",
@@ -108,10 +115,16 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "schedule_delete",
         "calendar_events",
         "reminders_list",
+        # Task 612: Mail is loaded on request, like the calendar.
+        "mail_search",
+        "mail_read",
+        "mail_draft",
         "web_fetch",
         # Task 616: the flight search is asked for on demand, so it waits
         # behind the ToolSearch lookup like web_fetch.
         "flight_search",
+        # Task 619: help is looked up only when the model needs it.
+        "find_help",
         # Task 321: the shell tools are deferred like the goal tools;
         # the prompt names shell_run, so ToolSearch loads it on demand.
         "shell_run",

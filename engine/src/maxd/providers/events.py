@@ -207,7 +207,9 @@ def _require_error_code(data: JsonObject) -> ErrorCode:
             | "unavailable"
             | "interrupted"
             | "timed_out"
+            | "no_progress"
             | "too_late"
+            | "owner_hold_expired"
         ):
             return code
         case _:

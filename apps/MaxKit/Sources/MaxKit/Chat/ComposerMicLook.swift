@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 /// What the microphone control shows for a dictation state. Pure, so the tests cover it
 /// on state and identifiers.
@@ -31,9 +31,9 @@ public enum ComposerMicLook: Equatable, Sendable {
         /// What VoiceOver says while the phase runs.
         public var label: LocalizedStringResource {
             switch self {
-            case .starting: localized("Starting dictation…")
-            case .downloading: localized("Downloading the dictation model…")
-            case .finishing: localized("Finishing dictation…")
+            case .starting: localized("Starting dictation…", table: "Chat")
+            case .downloading: localized("Downloading the dictation model…", table: "Chat")
+            case .finishing: localized("Finishing dictation…", table: "Chat")
             }
         }
     }
@@ -91,5 +91,39 @@ public enum ComposerTrailing: Hashable, Sendable {
         case .record, .stop: mic = .record
         }
         return canStopReply ? [mic, .stopReply] : [mic]
+    }
+}
+
+/// The mic's place while a phase takes no tap (`ComposerTrailing.waiting`):
+/// progress while dictation starts or downloads its model, and one full still
+/// ring while the last words finalize, so the two looks differ without words.
+/// Reduce Motion holds the spinner still as the system draws it.
+struct ComposerWaitingGlyph: View {
+    let wait: ComposerMicLook.Wait
+
+    var body: some View {
+        switch wait {
+        case .starting, .downloading:
+            ProgressView()
+                .progressViewStyle(.circular)
+                .controlSize(.small)
+                .tint(MaxTheme.ColorToken.textTertiary.color)
+                .frame(width: ComposerMetrics.controlSize, height: ComposerMetrics.controlSize)
+                .accessibilityHidden(true)
+        case .finishing:
+            MaxIcon.microphone.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
+                .foregroundStyle(MaxTheme.ColorToken.textTertiary.color)
+                .frame(width: ComposerMetrics.controlSize, height: ComposerMetrics.controlSize)
+                .overlay {
+                    Circle().strokeBorder(
+                        MaxTheme.ColorToken.textTertiary.color, lineWidth: 1.5
+                    )
+                }
+                .accessibilityHidden(true)
+        }
     }
 }

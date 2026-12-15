@@ -24,7 +24,8 @@ public struct ChatScreen: View {
     // Internal, not private: the composer area in
     // `ChatScreen+Composer.swift` reads the locale too.
     @Environment(\.locale) var locale
-    /// The open drawer hides the composer; it keeps its place so the transcript never moves.
+    /// The open drawer hides the composer and the jump-to-end circle; they keep
+    /// their place so the transcript never moves.
     @Environment(\.maxIsBehindDrawer) var isBehindDrawer
     /// The inspector's Live segment shows the stream instead of the
     /// card while it is open (decision 3319).
@@ -104,11 +105,11 @@ public struct ChatScreen: View {
             // The notice travels with the alert, so its sentence stays on
             // screen while the alert closes.
             .alert(
-                Text(localized("Chat deleted")),
+                Text(localized("Chat deleted", table: "Chat")),
                 isPresented: noticeBinding,
                 presenting: session.notice
             ) { _ in
-                Button(String(localized: "OK", bundle: .module)) { session.dismissNotice() }
+                Button(String(localized: "OK", table: "Chat", bundle: .module)) { session.dismissNotice() }
             } message: { notice in
                 Text(verbatim: notice.text)
             }
@@ -140,6 +141,7 @@ public struct ChatScreen: View {
             ScrollView {
                 transcriptContent
             }
+            .accessibilityIdentifier("chat-transcript-scroll")
             .overlay {
                 if session.showsEmptyChat {
                     ChatEmptyState(
@@ -156,10 +158,20 @@ public struct ChatScreen: View {
                         ChatJumpToEndButton { jumpToEnd(proxy) }
                             .padding(.bottom, 8)
                             .transition(.opacity)
+                            // Hidden on its own, not only with the screen behind
+                            // the drawer: a circle that was just used stayed in
+                            // the tree under a hidden container (task 483).
+                            .accessibilityHidden(
+                                DrawerCoveredControl.jumpToEnd.isCovered(
+                                    drawerOpen: isBehindDrawer
+                                )
+                            )
                     }
                 }
                 // Only the circle fades; the transcript itself never animates.
                 .animation(.easeOut(duration: 0.2), value: showsJumpToEnd)
+                .opacity(isBehindDrawer ? 0 : 1)
+                .allowsHitTesting(!isBehindDrawer)
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(sizeChangeAnchor.unitPoint, for: .sizeChanges)
@@ -220,6 +232,14 @@ public struct ChatScreen: View {
     /// was measured from. This is layout, not the scroll anchor's alignment
     /// role: on macOS that role draws the rows at the bottom while clicks
     /// still land where they would sit at the top.
+    private static var transcriptTopInset: CGFloat {
+        #if os(macOS)
+            MaxTheme.Spacing.macTranscriptTopInset
+        #else
+            MaxTheme.Spacing.screenMargin
+        #endif
+    }
+
     private var transcriptContent: some View {
         ZStack(alignment: .bottom) {
             Color.clear
@@ -228,7 +248,12 @@ public struct ChatScreen: View {
                 .accessibilityHidden(true)
             VStack(spacing: 0) {
                 timelineStack
-                    .padding(MaxTheme.Spacing.screenMargin)
+                    .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                    .padding(.bottom, MaxTheme.Spacing.screenMargin)
+                    // On the Mac the floating pills occupy the top 48 pt;
+                    // the first row starts below them (task 669). The
+                    // iPhone chrome already reserves its own safe area.
+                    .padding(.top, Self.transcriptTopInset)
                     .readableColumn()
                 ChatTranscriptEndMarker()
             }
@@ -310,6 +335,8 @@ public struct ChatScreen: View {
     private func messageBubble(_ message: ChatMessage) -> some View {
         let bubble = MessageBubble(
             message,
+            cardImages: session.cardImages,
+            attachments: session.attachmentLoader,
             popsIn: popsIn(message),
             partBudget: replyPartBudget,
             numberedQuestionID: numberedQuestionID(for: message),
@@ -345,13 +372,13 @@ public struct ChatScreen: View {
     @ViewBuilder
     func messageMenu(_ message: ChatMessage) -> some View {
         if offersReplyActions(message) {
-            Button { copyToClipboard(MarkdownRenderCache.spokenText(for: message.text)) } label: { Text(localized("Copy text")) }
-            Button { copyToClipboard(message.text) } label: { Text(localized("Copy Markdown")) }
-            ShareLink(item: message.text) { Text(localized("Share")) }
+            Button { copyToClipboard(MarkdownRenderCache.spokenText(for: message.text)) } label: { Text(localized("Copy text", table: "Chat")) }
+            Button { copyToClipboard(message.text) } label: { Text(localized("Copy Markdown", table: "Chat")) }
+            ShareLink(item: message.text) { Text(localized("Share", table: "Chat")) }
             if session.isSpeakingReply {
-                Button { toggleReadAloud(message) } label: { Text(localized("Stop speaking")) }
+                Button { toggleReadAloud(message) } label: { Text(localized("Stop speaking", table: "Chat")) }
             } else {
-                Button { toggleReadAloud(message) } label: { Text(localized("Read Aloud")) }
+                Button { toggleReadAloud(message) } label: { Text(localized("Read Aloud", table: "Chat")) }
             }
         }
         if session.canRevise(message) {
@@ -359,7 +386,7 @@ public struct ChatScreen: View {
                 Button {
                     session.beginEditingMessage(message.id)
                 } label: {
-                    Text(localized("Edit"))
+                    Text(localized("Edit", table: "Shared"))
                 }
                 // The message's text goes into the composer, so it waits for an
                 // empty one: a half-typed message is never thrown away.
@@ -368,7 +395,7 @@ public struct ChatScreen: View {
             Button {
                 Task { await session.askAgain(messageID: message.id) }
             } label: {
-                Text(localized("Ask again"))
+                Text(localized("Ask again", table: "Chat"))
             }
         }
     }
@@ -412,7 +439,7 @@ public struct ChatScreen: View {
                 // send a second resume (task 346).
                 MaxStateButton(
                     action: MaxStateAction(
-                        title: localized("Resume"),
+                        title: localized("Resume", table: "Chat"),
                         isRunning: session.resumingMessageID == message.id,
                         perform: { Task { await session.resumeRun(messageID: message.id) } }
                     )
@@ -423,7 +450,7 @@ public struct ChatScreen: View {
             if message.needsSendReview {
                 MaxStateButton(
                     action: MaxStateAction(
-                        title: localized("Review draft"), isRunning: false,
+                        title: localized("Review draft", table: "Chat"), isRunning: false,
                         perform: { session.reviewPendingMessage(message.id) }
                     )
                 )
@@ -455,11 +482,11 @@ public struct ChatScreen: View {
             runState: message.runState, runID: message.runID, isOffline: session.isReadOnly
         ) {
         case .waitingInLine:
-            MaxTheme.text(localized("Waiting in line"), style: .caption, color: .textSecondary)
+            MaxTheme.text(localized("Waiting in line", table: "Chat"), style: .caption, color: .textSecondary)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityIdentifier("chat-message-queued")
         case .waitingToSend:
-            MaxTheme.text(localized("Waiting to send"), style: .caption, color: .textSecondary)
+            MaxTheme.text(localized("Waiting to send", table: "Chat"), style: .caption, color: .textSecondary)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityIdentifier("chat-message-waiting-to-send")
         case nil:
@@ -578,7 +605,8 @@ public struct ChatScreen: View {
     private var typingIndicator: some View {
         TypingDots()
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(localized("Max is typing")))
+            .accessibilityLabel(Text(localized("Max is typing", table: "Chat")))
+            .accessibilityIdentifier("chat-typing-row")
     }
 
     private func failureLine(_ text: String, alignment: HorizontalAlignment) -> some View {

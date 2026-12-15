@@ -150,6 +150,7 @@ def _approval_outcome(events: Iterable[RunEvent]) -> str | None:
 
 def _waiting_item(
     run: Run,
+    conversation_id: str,
     prompt: str | None,
     approval_id: str,
     summary: str,
@@ -161,7 +162,7 @@ def _waiting_item(
     title_kind, title = _title(prompt, True)
     return ActivityItem(
         id=run.id,
-        conversation_id=run.conversation_id,
+        conversation_id=conversation_id,
         kind="scheduled",
         title=title,
         title_kind=title_kind,
@@ -183,6 +184,7 @@ def _waiting_item(
 
 def _running_item(
     run: Run,
+    conversation_id: str,
     prompt: str | None,
     approval_id: str | None,
     events: list[RunEvent],
@@ -198,7 +200,7 @@ def _running_item(
     kind: ActivityKind = "scheduled" if scheduled else "chat"
     return ActivityItem(
         id=run.id,
-        conversation_id=run.conversation_id,
+        conversation_id=conversation_id,
         kind=kind,
         title=title,
         title_kind=title_kind,
@@ -272,13 +274,22 @@ def _item(
         # Steering (task 340): the message joined another run's reply, so
         # this run never ran and gets no row of its own.
         return None
-    conversation_title = conversation_titles.get(run.conversation_id)
-    is_main_chat = run.conversation_id == main_chat_id
+    if run.kind in ("memory_reflection", "memory_review"):
+        # A background memory pass has no Activity row; the store
+        # query already filters by kind, this keeps the feed honest
+        # for any other caller.
+        return None
+    conversation_id = run.conversation_id
+    if conversation_id is None:
+        return None
+    conversation_title = conversation_titles.get(conversation_id)
+    is_main_chat = conversation_id == main_chat_id
     waiting = _waiting_approval(events)
     if waiting is not None and run.schedule_id is not None:
         approval_id, summary = waiting
         return _waiting_item(
             run,
+            conversation_id,
             _prompt(run, run_prompts, schedule_prompts),
             approval_id,
             summary,
@@ -290,6 +301,7 @@ def _item(
         approval_id = waiting[0] if waiting is not None else None
         return _running_item(
             run,
+            conversation_id,
             _prompt(run, run_prompts, schedule_prompts),
             approval_id,
             events,
@@ -310,7 +322,7 @@ def _item(
         title = run.activity_title
     return ActivityItem(
         id=run.id,
-        conversation_id=run.conversation_id,
+        conversation_id=conversation_id,
         kind=kind,
         title=title,
         title_kind=title_kind,

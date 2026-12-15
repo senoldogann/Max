@@ -1,8 +1,10 @@
 """Pushes for runs that ended with a reply, a failure or a lost streak."""
 
 import asyncio
+import json
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 
 import pytest
@@ -17,6 +19,7 @@ from support.push_fixture import (
     DUE,
     NOW,
     PROMPT,
+    PushFixture,
     alert,
     build,
     last_run_id,
@@ -99,6 +102,67 @@ def test_no_device_token_means_no_sends_and_no_errors(tmp_path: Path) -> None:
 
         assert finished.status == "done"
         assert fixture.sender.sent == []
+
+    asyncio.run(scenario())
+
+
+def test_a_no_progress_or_silent_failure_pushes_no_engine_reason(tmp_path: Path) -> None:
+    """Task 339 round-2 review: a failed scheduled run's push body is a
+    localization key the phone resolves, whatever the error code, so the
+    watchdog's English reason (tool names and all) is never push text.
+    ``no_progress`` and the silence ``timed_out`` follow the same rule
+    every other failure already did."""
+
+    async def scenario() -> None:
+        fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
+        errors = [
+            Error("no_progress", "Stopped: browser_act and browser_look alternate."),
+            Error("timed_out", "Stopped: no output and no tool activity for 10 minutes."),
+        ]
+        for index, error in enumerate(errors):
+            record = Run(
+                f"run-{index}", "conv-1", "error", NOW.isoformat(), None, schedule_id="gone"
+            )
+            await fixture.notifier.run_ended(record, error, "", True, schedule_failures=1)
+        await settle(fixture)
+        await wait_sends(fixture.sender, 2)
+        assert len(fixture.sender.sent) == 2
+        for (_, _, _, payload), error in zip(fixture.sender.sent, errors, strict=True):
+            assert payload["kind"] == "run_failed"
+            assert alert(payload) == {
+                "title-loc-key": "Scheduled work",
+                "body-loc-key": "This scheduled run failed.",
+            }
+            assert error.message not in str(payload)
+
+    asyncio.run(scenario())
+
+
+def test_a_chat_the_watchdog_stopped_pushes_a_fixed_body_without_the_tool(
+    tmp_path: Path,
+) -> None:
+    """Task 339 review of 3c0a36fe: a chat run stopped as ``no_progress``
+    pushed its English reason as the body, naming the tool it repeated
+    ("Stopped: shell_poll has now returned the identical result 5 times in
+    a row"). The push now carries a fixed key the phone words in en and tr,
+    while other chat failures keep their own diagnostic."""
+
+    async def scenario() -> None:
+        fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
+        reason = (
+            "Stopped: shell_poll has now returned the identical result 5 times in a row, "
+            "after a warning and a request to ask the owner."
+        )
+        record = Run("run-np", "conv-1", "error", NOW.isoformat(), None)
+        await fixture.notifier.run_ended(record, Error("no_progress", reason), "", True)
+        await settle(fixture)
+        await wait_sends(fixture.sender, 1)
+        [(_, _, _, payload)] = fixture.sender.sent
+        assert payload["kind"] == "run_finished"
+        assert alert(payload) == {
+            "body-loc-key": "Stopped: Max kept repeating the same step without getting further."
+        }
+        assert "shell_poll" not in json.dumps(payload)
 
     asyncio.run(scenario())
 
@@ -296,5 +360,42 @@ def test_a_success_resets_the_streak_and_a_blocked_run_never_feeds_it(
         assert stored is not None
         assert stored.consecutive_failures == 0
         assert stored.enabled
+
+    asyncio.run(scenario())
+
+
+class _TaskView:
+    def __init__(self, tasks: dict[str, asyncio.Future[None]]) -> None:
+        self._tasks = tasks
+
+    @property
+    def tasks(self) -> list[asyncio.Future[None]]:
+        return list(self._tasks.values())
+
+
+class _IdleNotifier:
+    async def wait_idle(self) -> None:
+        return None
+
+
+def test_settle_waits_for_the_finished_runs_done_callback() -> None:
+    """Task 700: found under parallel load as a flaky push-streak test.
+
+    A finished run task stays in ``launcher.tasks`` until its launcher done
+    callback runs; that callback frees the schedule slot. ``settle`` used to
+    skip done tasks without yielding, so the next slot of the same schedule
+    could be queued as if the old run were still in flight and the streak
+    assertion then saw the previous count.
+    """
+
+    async def scenario() -> None:
+        done: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        tasks = {"run-1": done}
+        done.add_done_callback(lambda _: tasks.pop("run-1", None))
+        fake = SimpleNamespace(launcher=_TaskView(tasks), notifier=_IdleNotifier())
+        fixture = cast(PushFixture, fake)
+        done.set_result(None)
+        await settle(fixture)
+        assert tasks == {}
 
     asyncio.run(scenario())

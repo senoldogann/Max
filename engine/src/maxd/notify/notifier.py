@@ -12,6 +12,7 @@ from maxd.json_types import JsonObject
 from maxd.notify.payloads import (
     MESSAGES_CODE_BODY_KEY,
     MESSAGES_READ_BODY_KEY,
+    NO_PROGRESS_BODY_KEY,
     approval_payload,
     blocked_payload,
     chat_failed_payload,
@@ -98,6 +99,7 @@ class PushNotifier:
             lambda: approval_payload(
                 approval.id,
                 approval.summary,
+                approval.title_key,
                 approval.run_id,
                 approval.conversation_id,
                 approval.categories,
@@ -136,10 +138,9 @@ class PushNotifier:
         A desktop readiness failure is never a used-up usage window, so it
         carries no reset time.
         """
-        if owner_visible and self._claim_desktop_window(message):
-            self._start(
-                lambda: blocked_payload(record.id, record.conversation_id, message, None), PLAIN
-            )
+        conversation_id = record.conversation_id
+        if owner_visible and conversation_id is not None and self._claim_desktop_window(message):
+            self._start(lambda: blocked_payload(record.id, conversation_id, message, None), PLAIN)
 
     async def run_ended(
         self,
@@ -164,6 +165,9 @@ class PushNotifier:
         schedule off pushes the final message. A blocked run keeps
         its own once-per-window push and never feeds the streak.
         """
+        conversation_id = record.conversation_id
+        if conversation_id is None:
+            return  # A memory reflection run pushes nothing.
         if isinstance(event, Error):
             if not owner_visible:
                 return
@@ -172,19 +176,17 @@ class PushNotifier:
                     message = event.message
                     self._start(
                         lambda: blocked_payload(
-                            record.id, record.conversation_id, message, event.resets_at
+                            record.id, conversation_id, message, event.resets_at
                         ),
                         PLAIN,
                     )
             elif record.schedule_id is None:
                 if event.code not in SILENT_CHAT_CODES:
-                    self._push_chat_failure(record, event.message)
+                    self._push_chat_failure(record, event.code, event.message)
             elif schedule_failures == 1:
                 title = self._title(record)
                 self._start(
-                    lambda: failed_payload(
-                        record.id, record.conversation_id, record.schedule_id, title
-                    ),
+                    lambda: failed_payload(record.id, conversation_id, record.schedule_id, title),
                     PLAIN,
                 )
             elif (
@@ -193,9 +195,7 @@ class PushNotifier:
             ):
                 title = self._title(record)
                 self._start(
-                    lambda: disabled_payload(
-                        record.id, record.conversation_id, record.schedule_id, title
-                    ),
+                    lambda: disabled_payload(record.id, conversation_id, record.schedule_id, title),
                     PLAIN,
                 )
             return
@@ -211,9 +211,7 @@ class PushNotifier:
             return
         title = self._title(record)
         summary = cut_on_word(reply, FINISHED_SUMMARY_LIMIT) or None
-        self._start(
-            lambda: finished_payload(record.id, record.conversation_id, title, summary), PLAIN
-        )
+        self._start(lambda: finished_payload(record.id, conversation_id, title, summary), PLAIN)
 
     def soul_changed(self, run_id: str, conversation_id: str) -> None:
         """Tell the owner once per run that it changed SOUL.md; later writes in
@@ -232,20 +230,28 @@ class PushNotifier:
         await self.wait_idle()
         await self._sender.aclose()
 
-    def _push_chat_failure(self, record: Run, message: str) -> None:
-        """Tell the owner why a chat reply failed, unless a device read it."""
+    def _push_chat_failure(self, record: Run, code: str, message: str) -> None:
+        """Tell the owner why a chat reply failed, unless a device read it.
+
+        A ``no_progress`` stop pushes a fixed body: its reason names the
+        tool the run repeated, and tool names stay out of pushes.
+        """
+        conversation_id = record.conversation_id
+        if conversation_id is None:
+            return
+        body_key = NO_PROGRESS_BODY_KEY if code == "no_progress" else None
         if self._watchers.claim_unwatched(record.id):
             self._start(
-                lambda: chat_failed_payload(record.id, record.conversation_id, message), PLAIN
+                lambda: chat_failed_payload(record.id, conversation_id, message, body_key),
+                PLAIN,
             )
 
     def _push_chat_finish(self, record: Run, reply: str) -> None:
         """Tell the owner a chat reply arrived, unless a device read it."""
-        if self._watchers.claim_unwatched(record.id):
+        conversation_id = record.conversation_id
+        if conversation_id is not None and self._watchers.claim_unwatched(record.id):
             summary = cut_on_word(reply, FINISHED_SUMMARY_LIMIT) or None
-            self._start(
-                lambda: chat_finished_payload(record.id, record.conversation_id, summary), PLAIN
-            )
+            self._start(lambda: chat_finished_payload(record.id, conversation_id, summary), PLAIN)
 
     def _claim_window(self, message: str) -> bool:
         """One blocked push per usage window.

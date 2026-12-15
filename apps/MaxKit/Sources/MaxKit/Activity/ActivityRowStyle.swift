@@ -68,12 +68,12 @@ public func activityDays(_ items: [ActivityItem], calendar: Calendar) -> [Activi
 /// day and month, with the year only when it is not the current one.
 public func activityDayTitle(_ day: Date, now: Date, calendar: Calendar, locale: Locale) -> String {
     if calendar.isDate(day, inSameDayAs: now) {
-        return String(localized: LocalizedStringResource("Today", locale: locale, bundle: .module))
+        return String(localized: LocalizedStringResource("Today", table: "Shared", locale: locale, bundle: .module))
     }
     if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
         calendar.isDate(day, inSameDayAs: yesterday)
     {
-        return String(localized: LocalizedStringResource("Yesterday", locale: locale, bundle: .module))
+        return String(localized: LocalizedStringResource("Yesterday", table: "Shared", locale: locale, bundle: .module))
     }
     let sameYear = calendar.component(.year, from: day) == calendar.component(.year, from: now)
     let style = sameYear
@@ -96,19 +96,19 @@ public func activityRowTimeText(_ date: Date, calendar: Calendar, locale: Locale
 public func relativeTimeText(_ date: Date, now: Date, calendar: Calendar, locale: Locale) -> String {
     let seconds = now.timeIntervalSince(date)
     if seconds < 60 {
-        return String(localized: LocalizedStringResource("just now", locale: locale, bundle: .module))
+        return String(localized: LocalizedStringResource("just now", table: "Shared", locale: locale, bundle: .module))
     }
     if seconds < 3600 {
         return String(
             localized: LocalizedStringResource(
-                "\(Int(seconds / 60)) min ago", locale: locale, bundle: .module
+                "\(Int(seconds / 60)) min ago", table: "Shared", locale: locale, bundle: .module
             )
         )
     }
     if calendar.isDate(date, inSameDayAs: now) {
         return String(
             localized: LocalizedStringResource(
-                "Today \(clockText(date, calendar: calendar, locale: locale))",
+                "Today \(clockText(date, calendar: calendar, locale: locale))", table: "ActivityActions",
                 locale: locale, bundle: .module
             )
         )
@@ -118,7 +118,7 @@ public func relativeTimeText(_ date: Date, now: Date, calendar: Calendar, locale
     {
         return String(
             localized: LocalizedStringResource(
-                "Yesterday \(clockText(date, calendar: calendar, locale: locale))",
+                "Yesterday \(clockText(date, calendar: calendar, locale: locale))", table: "Shared",
                 locale: locale, bundle: .module
             )
         )

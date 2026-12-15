@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED
 from maxd.agent.run_context import RunContext
+from maxd.agent.taint import asks_when_tainted
 from maxd.agent.tools.desktop_notes import (
     finish_shielded,
     focus_note,
@@ -21,6 +22,7 @@ from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, Tool
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
 from maxd.desktop.app_id import NOT_AN_APP
 from maxd.desktop.input import OBSERVE_STEPS, Step
+from maxd.desktop.pointer import command_for_step, thinking_command
 from maxd.desktop.service import (
     APP_STEPS,
     DesktopError,
@@ -128,8 +130,10 @@ class DesktopTools:
 
         async def read(bundle: str) -> str:
             if request.expand is not None:
-                return await self._desktop.expand(bundle, run.run_id, request.expand)
-            return await self._desktop.look(bundle, run.run_id)
+                return await self._desktop.expand(
+                    bundle, run.run_id, request.expand, run.activity.redact
+                )
+            return await self._desktop.look(bundle, run.run_id, run.activity.redact)
 
         return await self._gated_read(run, "desktop_look", request.app, read)
 
@@ -253,7 +257,10 @@ class DesktopTools:
                     await self._check_expectations(targets, steps, decisions)
                     for target, step, decision in zip(targets, steps, decisions, strict=True):
                         applied += 1
-                        outcome = await self._desktop.apply_checked(target, step, decision.live)
+                        await self._show_pointer(target, step)
+                        outcome = await self._desktop.apply_checked(
+                            target, step, decision.live, tainted=run.taint.is_set()
+                        )
                         completed += 1
                         if outcome.focused is not None:
                             focused = outcome.focused
@@ -264,6 +271,9 @@ class DesktopTools:
                             if not path_notes or path_notes[-1] != note:
                                 path_notes.append(note)
                 except Exception as error:
+                    # A stopped or failed batch takes the pointer off at
+                    # once; it never lingers over the owner's screen.
+                    await self._rest_pointer()
                     focus = await self._restore_focus(applied, focused)
                     restored = True
                     failed = _failed(error, completed, join_notes(path_notes, focus))
@@ -279,15 +289,45 @@ class DesktopTools:
                 restored = True
                 try:
                     # An open step may name the app; its bundle is what was opened.
-                    view = await self._desktop.look(focused or targets[-1].app, run.run_id)
+                    view = await self._desktop.look(
+                        focused or targets[-1].app, run.run_id, run.activity.redact
+                    )
                 except Exception as error:
                     return _failed(error, completed, join_notes(path_notes, focus))
             except asyncio.CancelledError:
                 if not restored and applied:
                     await finish_shielded(self._restore_focus(applied, focused))
                 raise
+        await self._thinking_pointer()
         notes = [*path_notes, *([focus] if focus else [])]
         return ToolResult("\n".join([*notes, view]) if notes else view, False)
+
+    async def _show_pointer(self, target: Target, step: Step) -> None:
+        """Glide Max's own pointer to this step (task 607). Showing
+        never fails or delays the step: one line to the helper, whose
+        animation runs beside the input, not before it."""
+        pointer = self._desktop.pointer
+        if pointer is None:
+            return
+        node = target.node
+        center = node.frame.center() if node is not None and node.frame is not None else None
+        if step.action == "menu" and step.path is not None:
+            about = " > ".join(step.path)
+        elif node is not None and node.label:
+            about = node.label
+        else:
+            about = target.name or target.app
+        await pointer.show(command_for_step(step.action, center, about, pointer.locale))
+
+    async def _thinking_pointer(self) -> None:
+        pointer = self._desktop.pointer
+        if pointer is not None:
+            await pointer.show(thinking_command(pointer.locale))
+
+    async def _rest_pointer(self) -> None:
+        pointer = self._desktop.pointer
+        if pointer is not None:
+            await pointer.rest()
 
     async def _targets(self, run: RunContext, steps: list[Step]) -> list[Target]:
         """Each step's target, app steps resolved to a real bundle ID, so
@@ -317,6 +357,8 @@ class DesktopTools:
             steps = _Act.model_validate(arguments).steps
             if len(steps) > 1 and any(step.action in APP_STEPS for step in steps):
                 raise DesktopError("Open or focus an app on its own before using its references.")
+            if len(steps) > 1 and asks_when_tainted("desktop_act", run.taint.is_set()):
+                raise DesktopError(RISKY_BATCH)
             if sum(step.seconds or 0 for step in steps) > 6:
                 raise DesktopError("A desktop batch can wait at most six seconds total.")
             targets = await self._targets(run, steps)
@@ -336,12 +378,16 @@ class DesktopTools:
                     raise DesktopError(denied.text)
                 decisions.append(decision)
         except ValidationError as error:
+            await self._rest_pointer()
             # A specific, actionable failure reaches the model as itself;
             # only a shape error is the generic line (task 323).
             if any(NOT_AN_APP in str(item.get("msg", "")) for item in error.errors()):
                 return ToolResult(NOT_AN_APP, True)
             return ToolResult("Give 1 to 25 valid desktop steps.", True)
         except Exception as error:
+            # Refused (the owner holds control, a stop, the gate): the
+            # pointer fades at once rather than idling on screen.
+            await self._rest_pointer()
             return _failed(error, 0, None)
         return await self._apply(run, targets, steps, decisions)
 
@@ -357,7 +403,14 @@ def gate_target(target: Target, step: Step) -> ToolTarget:
     if step.action == "key_combo":
         return ToolTarget("", "press", app_bundle_id=target.app, key=step.key)
     if step.action == "menu" and step.path is not None:
-        return ToolTarget("", "menu", "AXMenuItem", step.path[-1], app_bundle_id=target.app)
+        return ToolTarget(
+            "",
+            "menu",
+            "AXMenuItem",
+            step.path[-1],
+            app_bundle_id=target.app,
+            menu_path=tuple(step.path),
+        )
     name = node.label if node else target.name
     if step.action == "select" and step.option is not None:
         name = f"{name}: {step.option}" if name else step.option

@@ -136,7 +136,7 @@ class ScheduledRetry:
                 "scheduled_retry_claimed",
                 extra={"run_id": run_id, "schedule_id": cut_off.run.schedule_id},
             )
-            self._arm(PendingRetry(run_id, cut_off.run.conversation_id, due_at))
+            self._arm(PendingRetry(run_id, cut_off.run.require_conversation_id(), due_at))
 
     def _scheduled_in_flight(self) -> int:
         return sum(
