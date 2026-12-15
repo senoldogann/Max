@@ -10,6 +10,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import cast
 
+from maxd.store import migration_ledger as ledger
 from maxd.store import migrations
 from maxd.store.search_backfill import backfill_search_text
 
@@ -18,15 +19,27 @@ _SEARCH_TEXT_MIGRATION = 15
 
 
 class NewerDatabaseError(RuntimeError):
-    """The store was written by a newer maxd than this one."""
+    """The store was written by a newer maxd than this one.
 
-    def __init__(self, stored_version: int, known_version: int) -> None:
+    Either its ``user_version`` passes the migrations this build knows, or it
+    records keyed migrations this build lacks (``unknown_ids``), as a build
+    from a branch that never reached ``main`` would leave behind.
+    """
+
+    def __init__(
+        self, stored_version: int, known_version: int, unknown_ids: tuple[str, ...] = ()
+    ) -> None:
         self.stored_version = stored_version
         self.known_version = known_version
+        self.unknown_ids = unknown_ids
+        detail = (
+            f"records migrations this maxd does not know ({', '.join(unknown_ids)})"
+            if unknown_ids
+            else f"is newer than this maxd knows ({known_version})"
+        )
         super().__init__(
-            f"database schema version {stored_version} is newer than this maxd "
-            f"knows ({known_version}); update Max, or restore the backup taken "
-            "before the update"
+            f"database schema version {stored_version} {detail}; update Max, or "
+            "restore the backup taken before the update"
         )
 
 
@@ -66,16 +79,52 @@ def _execute_migration(connection: sqlite3.Connection, sql: str) -> None:
         connection.execute(sql[start:])
 
 
+def _keyed_plan(connection: sqlite3.Connection, stored: int) -> ledger.KeyedPlan:
+    """The keyed migrations ``connection`` still needs; refuses unknown ones."""
+    known = migrations.known_count()
+    if stored > known:
+        raise NewerDatabaseError(stored, known)
+    keyed = [migration.id for migration in migrations.known_keyed()]
+    plan = ledger.plan_keyed(
+        stored, len(migrations.MIGRATIONS), keyed, ledger.applied_ids(connection)
+    )
+    if plan.unknown:
+        raise NewerDatabaseError(stored, known, plan.unknown)
+    return plan
+
+
+def _apply_numbered(connection: sqlite3.Connection, stored: int) -> int:
+    for version, sql in enumerate(migrations.MIGRATIONS[stored:], start=stored + 1):
+        _execute_migration(connection, sql)
+        if version == _SEARCH_TEXT_MIGRATION:
+            backfill_search_text(connection)
+        connection.execute(f"PRAGMA user_version = {version}")
+    return max(stored, len(migrations.MIGRATIONS))
+
+
+def _apply_keyed(connection: sqlite3.Connection, version: int, pending: tuple[str, ...]) -> None:
+    by_id = {migration.id: migration for migration in migrations.known_keyed()}
+    for migration_id in pending:
+        migration = by_id[migration_id]
+        _execute_migration(connection, migration.sql)
+        if migration.backfill is not None:
+            migration.backfill(connection)
+        ledger.record(connection, migration_id)
+        version += 1
+        connection.execute(f"PRAGMA user_version = {version}")
+
+
 def migrate(connection: sqlite3.Connection) -> None:
     """Apply schema and version changes in one transaction on the slow path.
 
-    A store from a newer maxd is refused untouched: running on a schema this
-    build does not know could corrupt it.
+    The numbered list runs by ``user_version``; keyed migrations then run in
+    id order, each one this store's ledger does not record yet, so one that
+    landed late still runs exactly once. A store from a newer maxd, or one
+    that records a keyed migration this build lacks, is refused untouched:
+    running on a schema this build does not know could corrupt it.
     """
     stored = _version(connection)
-    if stored > len(migrations.MIGRATIONS):
-        raise NewerDatabaseError(stored, len(migrations.MIGRATIONS))
-    if stored == len(migrations.MIGRATIONS):
+    if not _keyed_plan(connection, stored).pending and stored >= len(migrations.MIGRATIONS):
         return
     # The documented table-rebuild order needs foreign_keys off before
     # the transaction starts (the pragma is a no-op inside one) and a
@@ -85,13 +134,9 @@ def migrate(connection: sqlite3.Connection) -> None:
         with connection:
             connection.execute("BEGIN IMMEDIATE")
             stored = _version(connection)
-            if stored > len(migrations.MIGRATIONS):
-                raise NewerDatabaseError(stored, len(migrations.MIGRATIONS))
-            for version, sql in enumerate(migrations.MIGRATIONS[stored:], start=stored + 1):
-                _execute_migration(connection, sql)
-                if version == _SEARCH_TEXT_MIGRATION:
-                    backfill_search_text(connection)
-                connection.execute(f"PRAGMA user_version = {version}")
+            pending = _keyed_plan(connection, stored).pending
+            version = _apply_numbered(connection, stored)
+            _apply_keyed(connection, version, pending)
             violations = connection.execute("PRAGMA foreign_key_check").fetchall()
             if violations:
                 raise RuntimeError("migration left foreign key violations; rolled back")
@@ -110,7 +155,7 @@ def _store_key(database_path: Path) -> tuple[str, int, int, int] | None:
         return None
     # The migration count is part of the key so a process that learns of
     # more migrations (tests monkeypatching migrations.MIGRATIONS) re-checks.
-    return str(database_path.resolve()), stat.st_dev, stat.st_ino, len(migrations.MIGRATIONS)
+    return str(database_path.resolve()), stat.st_dev, stat.st_ino, migrations.known_count()
 
 
 def initialize_database(database_path: Path) -> None:

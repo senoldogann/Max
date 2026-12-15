@@ -55,7 +55,7 @@ from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.local_token import computer_name, ensure_local_token
-from maxd.store.migrations import MIGRATIONS
+from maxd.store.migrations import known_count
 from maxd.store.policy import PolicyStore
 from maxd.store.secret_requests import SecretRequestStore
 from maxd.tool_wiring import shell_tools_on_this_mac as _shell_tools
@@ -276,7 +276,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     """
     arguments = sys.argv[1:] if argv is None else list(argv)
     if arguments == [SCHEMA_VERSION_FLAG]:
-        print(len(MIGRATIONS))
+        print(known_count())
         return
     settings = Settings.load(os.environ)
     configure_logging(logging.INFO, settings.log_dir)
@@ -312,6 +312,7 @@ def _start(settings: Settings) -> None:
             extra={
                 "stored_version": error.stored_version,
                 "known_version": error.known_version,
+                "unknown_migrations": list(error.unknown_ids),
                 "database_path": str(settings.database_path),
             },
         )
