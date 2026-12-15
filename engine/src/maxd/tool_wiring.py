@@ -217,10 +217,6 @@ def tool_registry(
 
 
 def shell_tools_on_this_mac(settings: Settings, gate: Gate) -> ShellTools:
-    # Taint is task 319; until its real signal lands every run counts as
-    # tainted (review-424), so every command asks in every mode, safe
-    # ones and Full Auto included, and the sandbox denies the network.
-    # Landing 319 replaces this with the conversation's real signal.
-    return ShellTools.on_this_mac(
-        gate, home=Path.home(), data_dir=settings.data_dir, tainted=lambda run: True
-    )
+    # The registry marks shell tools as untrusted before dispatch, so the
+    # gate and the sandbox read the same persisted conversation latch.
+    return ShellTools.on_this_mac(gate, home=Path.home(), data_dir=settings.data_dir)

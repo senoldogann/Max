@@ -184,6 +184,7 @@ def target_details(target: ToolTarget) -> JsonObject:
         "fill_entry_label": clean_label(target.fill_entry_label, 100),
         "fill_username": clean_label(target.fill_username, 100),
         "fill_field_ref": clean_label(target.fill_field_ref, 32),
+        "fill_kind": clean_label(target.fill_kind, 32),
         # A shell command is what the owner approves, so the audit row
         # stores it whole and exactly as written (the tool caps its
         # length); the card and summary show it visibly (review-424).
@@ -207,8 +208,12 @@ def approval_summary(category: ApprovalCategory, details: JsonObject) -> str:
         label = details.get("fill_entry_label")
         username = details.get("fill_username")
         host = details.get("host")
+        fill_kind = details.get("fill_kind")
+        what = {"address": "address", "personal_info": "personal info"}.get(
+            fill_kind if isinstance(fill_kind, str) else "", "password"
+        )
         if isinstance(label, str) and label:
-            sentence = f"Fill the saved password for {label}"
+            sentence = f"Fill the saved {what} for {label}"
             if isinstance(username, str) and username:
                 sentence += f" ({username})"
             if isinstance(host, str) and host:

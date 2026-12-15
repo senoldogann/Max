@@ -218,14 +218,18 @@ One log line per refusal names the host and the rule. The reply keeps its text.
 
 ### Rendering
 
-`CardsBlock` draws a card list under the reply text. One card keeps the v1 full-width row: a
-64 pt image tile, title in `rowTitle`, subtitle and domain in `caption`, price trailing in
-`caption` with monospaced digits, one chevron, one tap target per card. Two or more cards draw
-side by side in one horizontal `LazyHStack` row (task 627): a picture on top — the card's media
-image, or the site's initial on `surfaceMuted` until the engine sends one — the title at most
-two lines in `rowTitle`, the price under it and the site in `caption`. The next card peeks past
+`CardsBlock` draws a card list under the reply text. One card keeps the full-width row: title in
+`rowTitle`, subtitle and domain in `caption`, price trailing in `caption` with monospaced digits,
+one chevron, one tap target per card, its picture when it carries an image id, and no letter tile
+otherwise (task 683). Two or more cards draw
+side by side in one horizontal `LazyHStack` row (task 627): a picture on top when the card carries
+an image, the title at most two lines in `rowTitle`, the price under it and the site in `caption`.
+A card with no image has no picture area: a row where no card has an image is compact text cards,
+and in a mixed row the card without one keeps the top area empty at the same height (no favicon is
+sent for cards yet). The next card peeks past
 the trailing edge; the phone snaps to one card (`.scrollTargetBehavior(.viewAligned)`), the Mac
-scrolls with the trackpad and shows a chrome circle arrow at each side on hover. The card width
+scrolls with the trackpad and shows a chrome circle arrow at each side on hover, in the row's side
+margins and never over card text. The card width
 follows Dynamic Type through `@ScaledMetric`: 172 pt on the phone and 196 pt on the Mac at the
 default size. A single card is never a slider, because a sideways row would hide the only result.
 

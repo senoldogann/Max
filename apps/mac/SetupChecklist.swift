@@ -329,15 +329,6 @@ struct DictationInstallButton: View {
     }
 }
 
-/// True once an engine is serving: the installed one, a development one,
-/// or the previous one a failed update restored.
-func setupCanReadGrants(_ stage: EngineInstallStage) -> Bool {
-    switch stage {
-    case .ready, .development, .restored: return true
-    case .idle, .preparing, .starting, .awaitingApproval, .failed, .recoveryBlocked: return false
-    }
-}
-
 /// True while the engine is still on its way, so the grants wait with a
 /// spinner; after a failed install the install row says what went wrong.
 func setupIsWaitingForEngine(_ stage: EngineInstallStage) -> Bool {
