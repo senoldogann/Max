@@ -24,7 +24,7 @@ from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mail import MailTools
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.messages import MessagesTools
-from maxd.agent.tools.owner_control import controlled_tools
+from maxd.agent.tools.owner_control import OwnerControlGate, controlled_tools
 from maxd.agent.tools.owner_help import RequestOwnerHelp
 from maxd.agent.tools.page_files import PresentPage
 from maxd.agent.tools.page_host import BrowserPageHost
@@ -64,6 +64,8 @@ class ToolServices:
     browser: BrowserService
     desktop: DesktopService
     gate: Gate
+    #: ``gate`` that also refuses input tools while the owner holds the run (task 597).
+    held_gate: Gate
     memory_tools: MemoryTools
     replay_trail: ReplayTrail | None
     secrets: SecretBroker
@@ -92,7 +94,7 @@ def _goals(services: ToolServices) -> ToolRegistry:
     database_path = services.settings.database_path
     return GoalTools(
         GoalStore(database_path),
-        services.gate,
+        services.held_gate,
         ScheduleStore(database_path),
         # Only claude-subscription reaches this registry:
         # provider_config in maxd.main sends opencode-go and
@@ -106,7 +108,7 @@ def _goals(services: ToolServices) -> ToolRegistry:
 
 
 def _shell(services: ToolServices) -> ToolRegistry:
-    shell = services.shell_tools or shell_tools_on_this_mac(services.settings, services.gate)
+    shell = services.shell_tools or shell_tools_on_this_mac(services.settings, services.held_gate)
     return shell.registry()
 
 
@@ -118,18 +120,20 @@ TOOL_GROUPS: tuple[ToolGroup, ...] = (
     _owner_controlled,
     _goals,
     lambda s: s.memory_tools.registry(),
-    lambda s: RecallTools(s.settings.database_path, s.gate).registry(),
-    lambda s: CalendarTools.on_this_mac(s.gate).registry(),
-    lambda s: ContactTools.on_this_mac(s.gate).registry(),
-    lambda s: MessagesTools.on_this_mac(s.gate, BrowserPageHost(s.browser)).registry(),
-    lambda s: MailTools.on_this_mac(s.gate, MailDraftStore(s.settings.database_path)).registry(),
-    lambda s: WebSearchTools.on_this_mac(s.gate, untrusted_mark(s.taint)).registry(),
-    lambda s: FlightSearchTools.on_this_mac(s.gate, untrusted_mark(s.taint)).registry(),
+    lambda s: RecallTools(s.settings.database_path, s.held_gate).registry(),
+    lambda s: CalendarTools.on_this_mac(s.held_gate).registry(),
+    lambda s: ContactTools.on_this_mac(s.held_gate).registry(),
+    lambda s: MessagesTools.on_this_mac(s.held_gate, BrowserPageHost(s.browser)).registry(),
+    lambda s: MailTools.on_this_mac(
+        s.held_gate, MailDraftStore(s.settings.database_path)
+    ).registry(),
+    lambda s: WebSearchTools.on_this_mac(s.held_gate, untrusted_mark(s.taint)).registry(),
+    lambda s: FlightSearchTools.on_this_mac(s.held_gate, untrusted_mark(s.taint)).registry(),
     _shell,
-    lambda s: WebFetchTools.on_this_mac(s.gate).registry(),
-    lambda s: WatchVideoTools.on_this_mac(s.gate).registry(),
+    lambda s: WebFetchTools.on_this_mac(s.held_gate).registry(),
+    lambda s: WatchVideoTools.on_this_mac(s.held_gate).registry(),
     lambda s: GenerateImage.on_this_mac(s.settings).registry(),
-    lambda s: PresentItems(CardPictures.on_this_mac(s.settings), s.gate).registry(),
+    lambda s: PresentItems(CardPictures.on_this_mac(s.settings), s.held_gate).registry(),
     lambda s: guarded_vault_registry(s.settings.database_path, s.browser, s.gate),
     lambda s: PresentPage(s.settings.workspace_dir).registry(),
     lambda s: AskOwner().registry(),
@@ -182,12 +186,17 @@ def tool_registry(
     def record_refusal(run_id: str, event: StepRefused) -> None:
         runs.append_event(run_id, event)
 
+    # Every gate except the controlled and vault registries' (which wrap
+    # their own) re-checks owner control after an approval (task 597): a
+    # shell or memory card approved while the owner holds the run must
+    # not execute under their hands.
     taint = ConversationTaintStore(settings.database_path)
     services = ToolServices(
         settings,
         browser,
         desktop,
         gate,
+        OwnerControlGate(gate, browser.owner_control),
         memory_tools,
         replay_trail,
         secrets,
