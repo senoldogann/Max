@@ -36,7 +36,8 @@ from maxd.store.policy import CATEGORIES
 logger = logging.getLogger(__name__)
 
 #: Deleted in this order, so every foreign key is already gone: a row that
-#: points at a run, a message or a conversation goes before it (secret_requests,
+#: points at a run, a message or a conversation goes before it (the reflection
+#: failure rows at their conversation, secret_requests,
 #: run_resumes, skill proposals and invocations, run_events and run_artifacts at their run,
 #: attachments at its message and its chat), a skill's revisions go before the
 #: skill, and a sub-goal goes before its parent, because goals.parent_id is ON
@@ -51,6 +52,8 @@ ERASE_TABLES: tuple[str, ...] = (
     "saved_skills",
     "memory_changes",
     "memory_tombstones",
+    "memory_reflection_failures",
+    "memory_reflection_days",
     "approvals",
     "policy_challenges",
     "problem_report_admissions",

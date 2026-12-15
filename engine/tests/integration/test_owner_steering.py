@@ -96,7 +96,7 @@ def test_claim_takes_queued_owner_messages_in_order_and_ends_their_runs(
 def _chat_id(path: Path, run_id: str) -> str:
     run = RunStore(path).get_run(run_id)
     assert run is not None
-    return run.conversation_id
+    return run.require_conversation_id()
 
 
 def test_claim_only_while_running_and_only_in_the_same_chat(tmp_path: Path) -> None:

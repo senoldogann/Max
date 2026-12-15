@@ -217,6 +217,10 @@ async def execute_run(
     finalize: FinalizeRun,
     secret_broker: SecretBroker | None = None,
 ) -> None:
+    if record.conversation_id is None:
+        # Only a reflection run has no conversation, and it never
+        # executes through the provider path.
+        raise ValueError("a provider run has no conversation")
     run = RunContext(
         record.id,
         record.approval_mode,

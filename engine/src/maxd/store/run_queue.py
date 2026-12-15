@@ -14,7 +14,7 @@ from maxd.schedules.models import ApprovalMode, ScheduleOut
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
 from maxd.store.goals import schedule_from_row
-from maxd.store.runs import Run
+from maxd.store.runs import Run, RunKind
 from maxd.store.schedule_home import resolve_home
 
 
@@ -28,6 +28,9 @@ class MessageRun:
     #: Set instead of ``due`` for a signed hook call: the schedule it
     #: starts now, without claiming any slot of it.
     hook_schedule: ScheduleOut | None = None
+    #: Persisted as ``runs.kind``; private passes name themselves,
+    #: scheduled entry points pass ``scheduled``.
+    kind: RunKind = "chat"
 
 
 def enqueue(path: Path, message: MessageRun) -> Run | None:
@@ -173,10 +176,11 @@ def _insert_message_and_run(
         mode,
         message.provider,
         schedule_id,
+        kind=message.kind,
     )
     db.execute(
         "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider,"
-        " schedule_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        " schedule_id, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (
             run.id,
             run.conversation_id,
@@ -185,6 +189,7 @@ def _insert_message_and_run(
             run.approval_mode,
             run.provider,
             run.schedule_id,
+            run.kind,
         ),
     )
     folded, turkish = search_keys(message.text)
@@ -254,7 +259,14 @@ def record_skipped_schedule(
             return False
         run = _insert_message_and_run(
             db,
-            MessageRun(None, schedule.prompt, schedule.provider, schedule.approval_mode, due),
+            MessageRun(
+                None,
+                schedule.prompt,
+                schedule.provider,
+                schedule.approval_mode,
+                due,
+                kind="scheduled",
+            ),
             conversation_id,
             schedule.approval_mode,
             schedule.id,

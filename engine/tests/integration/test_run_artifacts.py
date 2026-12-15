@@ -171,7 +171,9 @@ def test_only_active_owner_devices_can_fetch_and_deleted_run_ids_expire(
     assert run is not None
     assert runs.finish_existing_run(run, Done(), "")
     assert (
-        delete_conversation(settings.database_path, settings.attachments_dir, run.conversation_id)
+        delete_conversation(
+            settings.database_path, settings.attachments_dir, run.require_conversation_id()
+        )
         == "deleted"
     )
     assert path.is_file()

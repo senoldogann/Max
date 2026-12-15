@@ -165,7 +165,9 @@ class StopAll:
             # empty one would start the queued messages this stop
             # everything was asked to stop (task 587).
             if snapshot_read:
-                held = frozenset(run.conversation_id for run, _ in failed)
+                held = frozenset(
+                    run.conversation_id for run, _ in failed if run.conversation_id is not None
+                )
                 for conversation_id in held:
                     self._cancel_advance(conversation_id)
                 self._resume_except(held, 1)

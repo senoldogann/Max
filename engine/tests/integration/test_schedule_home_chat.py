@@ -59,7 +59,7 @@ def _fire(store: ScheduleStore, schedule_id: str, at: datetime) -> str:
     )
     assert run is not None
     assert run.status == "queued"
-    return run.conversation_id
+    return run.require_conversation_id()
 
 
 def test_home_rule_is_a_pure_function() -> None:

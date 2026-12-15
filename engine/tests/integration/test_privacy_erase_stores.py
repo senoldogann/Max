@@ -156,3 +156,28 @@ def test_every_table_is_erased_or_kept_by_name(tmp_path: Path) -> None:
     erased, kept = set(ERASE_TABLES), set(KEPT_TABLES)
     assert not erased & kept
     assert tables == erased | kept, (tables - erased - kept, erased | kept - tables)
+
+
+def test_erase_removes_the_reflection_bookkeeping(tmp_path: Path) -> None:
+    """Task 544 slice 1 added memory_reflection_failures/_days; the
+    failure rows name a conversation and the day rows must not survive
+    an owner erase (independent review, blocker)."""
+    settings = Settings(data_dir=tmp_path)
+    chat_id = _seed_runs(settings)
+    now = datetime.now(UTC).isoformat()
+    with closing(connect(settings.database_path)) as db, db:
+        db.execute(
+            "INSERT INTO memory_reflection_failures"
+            "(conversation_id, watermark, failures, last_failed_at) VALUES (?, ?, 1, ?)",
+            (chat_id, now, now),
+        )
+        db.execute(
+            "INSERT INTO memory_reflection_days(day, passes, updated_at)"
+            " VALUES ('2026-12-15', 3, ?)",
+            (now,),
+        )
+    result = erase_max(settings)
+    assert _rows(settings, "memory_reflection_failures") == 0
+    assert _rows(settings, "memory_reflection_days") == 0
+    # Both rows are counted, not silently cascaded away.
+    assert result.removed_rows >= 2 + 1 + 2  # bookkeeping + chat + its two runs

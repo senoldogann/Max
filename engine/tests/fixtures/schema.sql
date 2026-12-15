@@ -1,4 +1,4 @@
--- user_version 35
+-- user_version 36
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -111,6 +111,12 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- (implicit);
 
 -- index sqlite_autoindex_goals_1 on goals
+-- (implicit);
+
+-- index sqlite_autoindex_memory_reflection_days_1 on memory_reflection_days
+-- (implicit);
+
+-- index sqlite_autoindex_memory_reflection_failures_1 on memory_reflection_failures
 -- (implicit);
 
 -- index sqlite_autoindex_messages_1 on messages
@@ -227,7 +233,7 @@ CREATE TABLE conversations (
     , approval_mode TEXT NOT NULL DEFAULT 'full_auto'
         CHECK (approval_mode IN ('full_auto', 'ask_risky')), title_kind TEXT NOT NULL DEFAULT 'literal'
         CHECK (title_kind IN ('literal', 'ideas', 'memory_tidy')), title_search TEXT, title_search_tr TEXT, kind TEXT NOT NULL DEFAULT 'chat'
-        CHECK (kind IN ('chat', 'schedule', 'engine')), history_summary TEXT, history_summary_through TEXT);
+        CHECK (kind IN ('chat', 'schedule', 'engine')), history_summary TEXT, history_summary_through TEXT, memory_reflected_at TEXT);
 
 -- table devices on devices
 CREATE TABLE devices (
@@ -271,6 +277,23 @@ CREATE TABLE memory_changes (
         file_after_sha256 TEXT NOT NULL,
         created_at TEXT NOT NULL,
         committed_at TEXT
+    );
+
+-- table memory_reflection_days on memory_reflection_days
+CREATE TABLE memory_reflection_days (
+        day TEXT PRIMARY KEY NOT NULL,
+        passes INTEGER NOT NULL DEFAULT 0 CHECK (passes >= 0),
+        updated_at TEXT NOT NULL
+    );
+
+-- table memory_reflection_failures on memory_reflection_failures
+CREATE TABLE memory_reflection_failures (
+        conversation_id TEXT PRIMARY KEY NOT NULL
+            REFERENCES conversations(id) ON DELETE CASCADE,
+        watermark TEXT,
+        examined_through TEXT,
+        failures INTEGER NOT NULL DEFAULT 0 CHECK (failures >= 0),
+        last_failed_at TEXT NOT NULL
     );
 
 -- table memory_tombstones on memory_tombstones
@@ -377,14 +400,27 @@ CREATE TABLE run_resumes (
     );
 
 -- table runs on runs
-CREATE TABLE runs (
+CREATE TABLE "runs" (
         id TEXT PRIMARY KEY,
-        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        conversation_id TEXT REFERENCES conversations(id),
         status TEXT NOT NULL,
         created_at TEXT NOT NULL,
-        finished_at TEXT
-    , approval_mode TEXT NOT NULL DEFAULT 'full_auto'
-        CHECK (approval_mode IN ('full_auto', 'ask_risky')), provider TEXT, schedule_id TEXT, chat_started INTEGER NOT NULL DEFAULT 0, prompt_version INTEGER CHECK (prompt_version >= 1), steered_into TEXT REFERENCES runs(id), activity_title TEXT, activity_outcome TEXT, activity_narrative TEXT);
+        finished_at TEXT,
+        approval_mode TEXT NOT NULL DEFAULT 'full_auto'
+            CHECK (approval_mode IN ('full_auto', 'ask_risky')),
+        provider TEXT,
+        schedule_id TEXT,
+        chat_started INTEGER NOT NULL DEFAULT 0,
+        prompt_version INTEGER CHECK (prompt_version >= 1),
+        steered_into TEXT REFERENCES "runs"(id),
+        activity_title TEXT,
+        activity_outcome TEXT,
+        activity_narrative TEXT,
+        kind TEXT NOT NULL DEFAULT 'chat' CHECK (kind IN (
+            'chat', 'scheduled', 'tidy', 'text_job',
+            'memory_reflection', 'memory_review'
+        ))
+    );
 
 -- table saved_skills on saved_skills
 CREATE TABLE saved_skills (
@@ -540,20 +576,21 @@ CREATE TABLE vault_entries (
 
 -- trigger skill_release_retired_body on runs
 CREATE TRIGGER skill_release_retired_body
-AFTER UPDATE OF status ON runs
-WHEN OLD.status IN ('queued', 'running') AND NEW.status NOT IN ('queued', 'running')
-     AND EXISTS (SELECT 1 FROM skill_invocations WHERE run_id = NEW.id)
-BEGIN
-    DELETE FROM skill_revisions
-    WHERE (skill_id, revision) = (
-        SELECT skill_id, revision FROM skill_invocations WHERE run_id = NEW.id
-    )
-    AND EXISTS (
-        SELECT 1 FROM saved_skills WHERE id = skill_revisions.skill_id AND retired_at IS NOT NULL
-    )
-    AND NOT EXISTS (
-        SELECT 1 FROM skill_invocations i JOIN runs r ON r.id = i.run_id
-        WHERE i.skill_id = skill_revisions.skill_id AND i.revision = skill_revisions.revision
-            AND r.status IN ('queued', 'running')
-    );
-END;
+    AFTER UPDATE OF status ON runs
+    WHEN OLD.status IN ('queued', 'running') AND NEW.status NOT IN ('queued', 'running')
+         AND EXISTS (SELECT 1 FROM skill_invocations WHERE run_id = NEW.id)
+    BEGIN
+        DELETE FROM skill_revisions
+        WHERE (skill_id, revision) = (
+            SELECT skill_id, revision FROM skill_invocations WHERE run_id = NEW.id
+        )
+        AND EXISTS (
+            SELECT 1 FROM saved_skills
+            WHERE id = skill_revisions.skill_id AND retired_at IS NOT NULL
+        )
+        AND NOT EXISTS (
+            SELECT 1 FROM skill_invocations i JOIN runs r ON r.id = i.run_id
+            WHERE i.skill_id = skill_revisions.skill_id AND i.revision = skill_revisions.revision
+                AND r.status IN ('queued', 'running')
+        );
+    END;

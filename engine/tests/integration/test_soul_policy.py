@@ -49,7 +49,7 @@ class _Fixture:
             MessageRun(conversation.id, "fixture", "claude-subscription", "full_auto", None),
         )
         assert record is not None
-        run = RunContext(record.id, "full_auto", None, record.conversation_id)
+        run = RunContext(record.id, "full_auto", None, record.require_conversation_id())
         _ = self.tokens.mint(run)
         return run
 

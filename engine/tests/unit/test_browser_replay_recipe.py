@@ -82,7 +82,7 @@ def test_the_tool_digest_keeps_replay_values_out_too(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
     conversation = ConversationStore(settings.database_path).create_conversation("replay")
     record = RunStore(settings.database_path).create_run(conversation.id)
-    run = RunContext(record.id, "ask_risky", None, record.conversation_id)
+    run = RunContext(record.id, "ask_risky", None, record.require_conversation_id())
     plan = RunPlan(
         prompt=lambda: ProviderPrompt([ChatMessage("user", "Replay it")], "system"),
         access=None,

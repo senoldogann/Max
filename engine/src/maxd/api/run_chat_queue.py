@@ -163,11 +163,15 @@ class ChatQueue:
 
     def hold(self, run: Run) -> None:
         """Remember a waiting run whose stop everything end write failed."""
+        if run.conversation_id is None:
+            return  # A reflection run waits in no chat.
         held = self._held_waiting.setdefault(run.conversation_id, [])
         if run.id not in held:
             held.append(run.id)
 
     def forget_held(self, run: Run) -> None:
+        if run.conversation_id is None:
+            return
         held = self._held_waiting.get(run.conversation_id)
         if held is not None and run.id in held:
             held.remove(run.id)
@@ -252,7 +256,8 @@ class ChatQueue:
         try:
             self._start_queued_chat(run)
         except Exception as error:
-            self._advances.end_failed_start(run.id, run.conversation_id)
+            if run.conversation_id is not None:
+                self._advances.end_failed_start(run.id, run.conversation_id)
             raise QueuedStartFailed from error
 
     def end_failed_start(self, run_id: str) -> None:
@@ -278,6 +283,8 @@ class ChatQueue:
             self._start_schedule(run)
             return
         settings = self._settings
+        if run.conversation_id is None:
+            raise ValueError("a queued chat run has no conversation")
         history = chat_history(
             settings.database_path, settings.attachments_dir, run.conversation_id, run.id
         )
@@ -343,6 +350,8 @@ class ChatQueue:
             settings.database_path, run_id, cut_off.note, settings.provider
         )
         if new_run_id is None:
+            return "not_resumable", None
+        if cut_off.run.conversation_id is None:
             return "not_resumable", None
         # The owner's resume un-holds the chat, as an owner message does.
         self._advances.release(cut_off.run.conversation_id)
