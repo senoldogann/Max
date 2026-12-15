@@ -102,6 +102,7 @@ def test_every_registered_tool_is_classified() -> None:
         ("mail_search", "app_read"),
         ("mail_read", "app_read"),
         ("mail_draft", "app_act"),
+        ("contacts_lookup", "app_read"),
         ("memory_recall", "memory_search"),
         ("memory_append", "memory_write"),
         ("goal_list", "goal_read"),
@@ -284,6 +285,7 @@ def test_an_app_value_that_is_not_a_name_gives_none(value: object) -> None:
         ("schedule_create", {"prompt": "secret prompt"}, None),
         ("calendar_events", {"from": "2026-12-14", "to": "2026-12-15"}, None),
         ("reminders_list", {}, None),
+        ("contacts_lookup", {"name": "Fixture Person", "field": "email"}, None),
         ("present_items", {"items": [{"title": "Secret card"}]}, None),
         ("ask_owner", {"question": "Secret question?"}, None),
         # The extension folder and id, and the secret card's copy, are

@@ -551,6 +551,12 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// The library listing: `GET /v1/library`, the files the owner sent
     /// and Max wrote, behind the Library tab (task 572).
     case library = "library"
+    /// What waits on the owner: `GET /v1/needs-you`, behind the Needs you
+    /// list (task 334).
+    case needsYou = "needs_you"
+    /// The Privacy screen's Chrome history tick and manual import:
+    /// the `…/privacy/chrome-history` routes (task 678).
+    case chromeHistory = "chrome_history"
 }
 
 /// The engine health check.

@@ -352,3 +352,48 @@ def test_normalizing_a_tail_less_line_backs_up(tmp_path: Path) -> None:
     assert outcome.applied.rows
     assert len(list((tmp_path / "backups").glob("MEMORY-*.md"))) == 1
     assert f"· {key}_" in files.read().memory
+
+
+def test_before_land_refusal_lands_nothing_and_writes_no_history(tmp_path: Path) -> None:
+    from maxd.memory.entries import Applied
+    from maxd.memory.review_accounting import before_land_check
+
+    files, _, writer = _setup(tmp_path)
+    seen: list[tuple[int, str]] = []
+    op = Op(
+        kind="update",
+        key="home-city",
+        text="In Helsinki.",
+        source="said",
+        bases=(("home-city", line_hash("Lives in Helsinki.")),),
+    )
+
+    def refuse(applied: Applied, ops: tuple[Op, ...]) -> bool:
+        seen.append((len(applied.rows), applied.before_text))
+        return False
+
+    outcome = writer.apply((op,), actor="review", owner_messages=(), copy_keys=None,
+                           before_land=refuse)  # fmt: skip
+    assert outcome.refused and outcome.applied.rows == () and seen == [(1, MEMORY)]
+    assert [drop.reason for drop in outcome.applied.dropped] == ["fact_accounting"]
+    assert outcome.applied.text == MEMORY and "Lives in Helsinki." in files.read().memory
+    assert _rows(tmp_path) == [] and list((tmp_path / "backups").glob("MEMORY-*.md")) == []
+    landed = writer.apply((op,), actor="review", owner_messages=(), copy_keys=None,
+                          before_land=before_land_check)  # fmt: skip
+    assert landed.applied.rows and "In Helsinki." in files.read().memory
+    assert [row[0] for row in _rows(tmp_path)] == ["committed"]
+
+
+def test_before_land_not_called_when_nothing_would_land(tmp_path: Path) -> None:
+    _, _, writer = _setup(tmp_path)
+    calls: list[int] = []
+    op = Op(kind="update", key="home-city", text="Lives in Helsinki.", source="said",
+            bases=(("home-city", line_hash("Lives in Helsinki.")),))  # fmt: skip
+    outcome = writer.apply(
+        (op,),
+        actor="review",
+        owner_messages=(),
+        copy_keys=None,
+        before_land=lambda applied, ops: calls.append(1) or True,
+    )
+    assert calls == [] and [drop.reason for drop in outcome.applied.dropped] == ["unchanged"]

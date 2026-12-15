@@ -74,6 +74,7 @@ _BASE_PARTS: tuple[str, ...] = (
     work.FINAL_ANSWER_ONLY_RULE,
     work.OWNER_MESSAGE_RULE,
     work.RECALL_RULE,
+    work.CONTACTS_RULE,
     work.SCHEDULE_RULE,
     work.MAIL_RULE,
     work.REMIND_RULE,

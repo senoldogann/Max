@@ -77,9 +77,12 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "browser_viewport": "page_act",
     "browser_wait_text": "page_read",
     "calendar_events": "calendar_read",
+    # Record that Contacts was read, never the queried name or result.
+    "contacts_lookup": "app_read",
     "desktop_act": "app_act",
     "desktop_apps": "app_read",
     "desktop_look": "app_read",
+    "desktop_point": "app_read",
     "desktop_search": "app_read",
     # A vault fill types into a field on the page as browser_act does; its
     # target stays None, so neither the entry nor the field names a step.
@@ -354,7 +357,7 @@ def _ask_target(tool: str, target: ToolTarget) -> str | None:
             return host_target(target.url)
         case "browser_history" | "browser_tabs" if target.action == "navigate":
             return host_target(target.url)
-        case "desktop_look" | "desktop_search":
+        case "desktop_look" | "desktop_search" | "desktop_point":
             return app_target(target.app_bundle_id)
         case "flight_search":
             # The card names the fixed endpoint host alone (task 616).
