@@ -179,6 +179,9 @@ function run(argv) {
     const tab = w.tabs[index - 1];
     const url = String(tab.url() || "");
     if (argv[3] !== "" && url !== argv[3]) return JSON.stringify({ moved: true, url: url });
+    if (argv.length > 5 && argv[5] !== "" && w.tabs.length !== Number(argv[5])) {
+      return JSON.stringify({ lost: true, url: url });
+    }
     const out = safari.doJavaScript(argv[4], { in: tab });
     return JSON.stringify({ url: url, tabs: urls(w), out: out === undefined || out === null ? "" : String(out) });
   }

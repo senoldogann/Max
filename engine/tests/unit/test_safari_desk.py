@@ -84,6 +84,9 @@ class FakeSafari:
         tab = self.tabs[index - 1]
         if argv[3] and tab.url != argv[3]:
             return json.dumps({"moved": True, "url": tab.url})
+        count = argv[5:6]
+        if count and count[0] and len(self.tabs) != int(count[0]):
+            return json.dumps({"lost": True, "url": tab.url})
         command = json.loads(argv[4][_PREFIX + 1 : -1])
         urls = [one.url for one in self.tabs]
         if tab.mark != command["tab"] and command["adopt"] is not True:

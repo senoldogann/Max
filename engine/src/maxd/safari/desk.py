@@ -10,13 +10,9 @@ Events". Without either, a call says which and where, and nothing is changed.
 """
 
 import asyncio
-import hashlib
-import json
-import secrets
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import NoReturn
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
@@ -31,8 +27,15 @@ from maxd.safari.osascript import (
     safari_error,
 )
 from maxd.safari.page_script import page_command
+from maxd.safari.tab_checks import (
+    new_token,
+    no_page,
+    own_address_allowed,
+    parsed_reply,
+    says_foreign,
+    tab_layout,
+)
 from maxd.safari.types import (
-    ForeignReply,
     PageRead,
     PlaceReply,
     ReadReply,
@@ -59,22 +62,6 @@ TAB_LOST = (
 )
 
 
-def _token() -> str:
-    """A new marker for a run's tab."""
-    return secrets.token_hex(16)
-
-
-def _layout(tab: int, tabs: tuple[str, ...]) -> str:
-    """A digest of where a run's tab stands among its window's other tabs.
-
-    Closing, adding or moving a tab before it, or anything that shifts
-    its index, changes it. Kept as a digest, so the addresses of the
-    owner's other tabs are never kept.
-    """
-    others = [url for index, url in enumerate(tabs, start=1) if index != tab]
-    return hashlib.sha256(json.dumps([tab, len(tabs), others]).encode()).hexdigest()
-
-
 class _Answer(BaseModel):
     """Safari's answer to the script above, before the page's answer is read."""
 
@@ -87,10 +74,13 @@ class _Answer(BaseModel):
     gone: bool = False
     moved: bool = False
     out: str | None = None
-    #: The addresses of every tab of the window, for :func:`_layout`.
+    #: The addresses of every tab of the window, for :func:`tab_layout`.
     tabs: tuple[str, ...] = ()
     #: ``open`` loaded the run's own tab again, so it keeps its marker.
     same: bool = False
+    #: The window no longer holds the tabs a takeover expected, so the page
+    #: script was not run (recheck-634-r3).
+    lost: bool = False
 
 
 @dataclass
@@ -157,8 +147,8 @@ class SafariDesk:
             window=answer.window,
             tab=answer.tab,
             url=answer.url,
-            token=_token(),
-            layout=_layout(answer.tab, answer.tabs),
+            token=new_token(),
+            layout=tab_layout(answer.tab, answer.tabs),
         )
         self._keep(run_id, _Run(pin=pin, read=None))
         return pin
@@ -196,8 +186,9 @@ class SafariDesk:
             tab=answer.tab,
             url=url,
             opened=True,
-            token=pin.token if answer.same and pin is not None else _token(),
-            layout=_layout(answer.tab, answer.tabs),
+            marked=answer.same,
+            token=pin.token if answer.same and pin is not None else new_token(),
+            layout=tab_layout(answer.tab, answer.tabs),
         )
         self._keep(run_id, _Run(pin=opened, read=None))
         await self._loaded(run_id, rule)
@@ -220,30 +211,38 @@ class SafariDesk:
         that lost its marker and is taken on again is never loaded over
         by ``open``, which opens a new one instead, since a twin of the
         owner's on the same address looks the same (recheck-634-r2).
+
+        The takeover call runs the page script, which marks the tab, only
+        while the window holds as many tabs as it did; one refused after
+        that leaves the run a new token, so a marker it left in a tab of
+        the owner's is never taken as the run's (recheck-634-r3).
         """
         pin = await self.front(run_id)
         expected = pin.url
-        adopt = False
+        adopt, count = False, ""
         for _attempt in range(MOVES + 1):
             if not expected:
-                _no_page()
-            _own_address_allowed(expected, rule)
+                no_page()
+            own_address_allowed(expected, rule)
             marked: JsonObject = {**command, "tab": pin.token, "adopt": adopt}
             answer = await self._call(
-                ("js", str(pin.window), str(pin.tab), expected, page_command(marked))
+                ("js", str(pin.window), str(pin.tab), expected, page_command(marked), count)
             )
+            if answer.lost:
+                raise SafariError(TAB_LOST, "tab_lost")
             if answer.gone:
                 self._runs.pop(run_id, None)
             _refuse_gone_or_moved(answer, strict)
             if answer.moved:
-                expected, adopt = answer.url, False
+                expected, adopt, count = answer.url, False, ""
                 continue
             if not answer.out:
                 raise SafariError(JAVASCRIPT_SETTING, "javascript_off")
-            layout = _layout(pin.tab, answer.tabs)
+            layout = tab_layout(pin.tab, answer.tabs)
             if adopt and layout != pin.layout:
+                self._drop_token(run_id, pin)
                 raise SafariError(TAB_LOST, "tab_lost")
-            if _foreign(answer.out):
+            if says_foreign(answer.out):
                 if strict:
                     raise SafariError(
                         "The Safari tab changed since you last read it: safari_read "
@@ -252,25 +251,32 @@ class SafariDesk:
                     )
                 if adopt or layout != pin.layout:
                     raise SafariError(TAB_LOST, "tab_lost")
-                adopt = True
+                adopt, count = True, str(len(answer.tabs))
                 continue
             kept = _reached(pin, answer.url, layout, adopt)
             self._keep(run_id, _Run(pin=kept, read=self.last_read(run_id)))
             return answer.out, answer.url
         raise SafariError("The Safari tab kept going to other pages: read it again.", "page_moved")
 
+    def _drop_token(self, run_id: str, pin: TabPin) -> None:
+        """Give the run a new marker, so no tab carries the one it had."""
+        self._keep(
+            run_id,
+            _Run(pin=pin.model_copy(update={"token": new_token()}), read=self.last_read(run_id)),
+        )
+
     async def read(self, run_id: str, limit: int, text_chars: int, rule: PageRule) -> PageRead:
         """The elements and the visible text of the run's tab."""
         said, address = await self._page(
             run_id, {"op": "read", "limit": limit, "text_chars": text_chars}, rule, False
         )
-        reply = _parsed(ReadReply, said)
+        reply = parsed_reply(ReadReply, said)
         if not reply.ok or reply.page is None:
             raise SafariError(
                 "The page did not let Max read it: its own script stood in the way.",
                 "page_refused",
             )
-        _own_address_allowed(reply.page.url, rule)
+        own_address_allowed(reply.page.url, rule)
         pin = await self.front(run_id)
         read = reply.page
         self._keep(
@@ -282,7 +288,7 @@ class SafariDesk:
     async def step(self, run_id: str, command: JsonObject, rule: PageRule) -> StepAnswer:
         """One step in the run's tab, which still shows the page it was read on."""
         said, _ = await self._page(run_id, {"op": "step", "step": command}, rule, True)
-        reply = _parsed(StepReply, said)
+        reply = parsed_reply(StepReply, said)
         if not reply.ok or reply.step is None:
             raise SafariError(
                 "The page did not take the step: its own script stood in the way.",
@@ -293,13 +299,13 @@ class SafariDesk:
     async def place(self, run_id: str, text_chars: int, rule: PageRule) -> PlaceReply:
         """Where the run's tab is now."""
         said, _ = await self._page(run_id, {"op": "where", "text_chars": text_chars}, rule, False)
-        reply = _parsed(PlaceReply, said)
+        reply = parsed_reply(PlaceReply, said)
         if not reply.ok:
             raise SafariError(
                 "The page did not say where it is: its own script stood in the way.",
                 "page_refused",
             )
-        _own_address_allowed(reply.url, rule)
+        own_address_allowed(reply.url, rule)
         return reply
 
     async def settle(self, run_id: str, text_chars: int, rule: PageRule) -> PlaceReply:
@@ -348,44 +354,6 @@ def _refuse_gone_or_moved(answer: _Answer, strict: bool) -> None:
             "safari_read it again before acting.",
             "page_moved",
         )
-
-
-def _no_page() -> NoReturn:
-    raise SafariError(
-        "Max does not read or act on the page of this Safari tab (the tab shows "
-        "no page): open another with safari_open.",
-        "refused_page",
-    )
-
-
-def _foreign(said: str) -> bool:
-    """Whether the page script said the tab does not carry the run's marker."""
-    try:
-        return ForeignReply.model_validate(json.loads(said)).foreign
-    except (ValueError, ValidationError):
-        return False
-
-
-def _own_address_allowed(url: str, rule: PageRule) -> None:
-    """Refuse what a document says of itself when its own address is not allowed."""
-    refusal = rule(url)
-    if refusal is not None:
-        raise SafariError(
-            f"Max does not read or act on the page of this Safari tab ({refusal}): "
-            "open another with safari_open.",
-            "refused_page",
-        )
-
-
-def _parsed[Reply: BaseModel](model: type[Reply], said: str) -> Reply:
-    """The page script's answer as ``model``; one that is not is an error."""
-    try:
-        return model.model_validate(json.loads(said))
-    except (ValueError, ValidationError) as error:
-        raise SafariError(
-            "The page answered Max's script with something it could not read.",
-            "unreadable",
-        ) from error
 
 
 __all__ = [
