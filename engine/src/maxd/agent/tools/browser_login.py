@@ -127,7 +127,7 @@ class BrowserLoginTools:
                 "when the form has one, its repeat field ref.",
                 True,
             )
-        view = self._browser.view(run.run_id)
+        view = self._browser.view(run.run_id, run.activity.redact)
         password = view.issued_ref(args.password_field)
         repeat = view.issued_ref(args.repeat_field) if args.repeat_field is not None else None
         if password is None or (args.repeat_field is not None and repeat is None):
