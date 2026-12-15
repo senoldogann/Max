@@ -204,8 +204,8 @@ def _stored(fixture: PolicyFixture, run_id: str, conversation_id: str) -> dict[s
 def _golden(
     tmp_path: Path,
     blocked: bool,
-    intent: InstantIntent | None = None,
-    front: str = "com.apple.TextEdit",
+    intent: InstantIntent | None,
+    front: str,
 ) -> list[str]:
     applied: list[str] = []
 
@@ -264,7 +264,7 @@ def _golden(
                             keep=keep_event,
                             choice=fixture.settings.claude_choice,
                             keep_tool_digest=True,
-                            instant=(intent or InstantIntent("open", "TextEdit", None))
+                            instant=(intent or InstantIntent("open", "TextEdit", None, None))
                             if instant
                             else None,
                         )
@@ -305,18 +305,18 @@ def _english_replies(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_instant_open_matches_scripted_cli(tmp_path: Path) -> None:
-    _golden(tmp_path, blocked=False)
+    _golden(tmp_path, blocked=False, intent=None, front="com.apple.TextEdit")
 
 
 def test_instant_open_blocked_matches_scripted_cli(tmp_path: Path) -> None:
-    _golden(tmp_path, blocked=True)
+    _golden(tmp_path, blocked=True, intent=None, front="com.apple.TextEdit")
 
 
 def test_instant_chord_acts_on_the_front_app_and_names_it(tmp_path: Path) -> None:
     applied = _golden(
         tmp_path,
         blocked=False,
-        intent=InstantIntent("next_tab", None, ("control", "tab")),
+        intent=InstantIntent("next_tab", None, ("control", "tab"), None),
         front="com.apple.Safari",
     )
     assert applied == ["ctrl+tab in com.apple.Safari"]
@@ -326,7 +326,7 @@ def test_instant_chord_refuses_a_terminal_front_app(tmp_path: Path) -> None:
     applied = _golden(
         tmp_path,
         blocked=False,
-        intent=InstantIntent("next_tab", None, ("control", "tab")),
+        intent=InstantIntent("next_tab", None, ("control", "tab"), None),
         front="com.apple.Terminal",
     )
     assert applied == []

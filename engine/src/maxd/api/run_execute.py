@@ -235,11 +235,15 @@ async def _run_outcome(
         return RunOutcome(Error("unavailable", "This run cannot use OpenCode Go.")), None
     try:
         if plan.instant is not None:
-            # No model turn (task 691): no prompt is built, so SOUL.md
-            # and MEMORY.md standing rules never reach this run; the
-            # instant provider makes the same tool call the CLI would.
-            prompt = ProviderPrompt([], "")
-            instant = InstantProvider(plan.instant, system_locale())
+            # No model turn (task 691): the instant provider makes the
+            # same tool call the CLI would. An element command (task
+            # 697) may miss before any instant step and fall back to
+            # the model, so only it gets the built prompt and provider;
+            # every other kind builds no prompt, so SOUL.md and
+            # MEMORY.md standing rules never reach it.
+            element = plan.instant.kind in ("click", "fill", "scroll_down", "scroll_up")
+            prompt = plan.prompt() if element else ProviderPrompt([], "")
+            instant = InstantProvider(plan.instant, system_locale(), provider if element else None)
             return await _stream_with_lease(settings, instant, broker, run, plan, prompt, scheduled)
         prompt = plan.prompt()
         return await _stream_with_lease(settings, provider, broker, run, plan, prompt, scheduled)

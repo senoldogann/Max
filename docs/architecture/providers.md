@@ -39,6 +39,8 @@
 - **A run without a model (task 691):** the instant provider implements the provider stream
   contract with no model at all for an admitted owner command, calling `desktop_act` over the
   run's own MCP connection. It is not a configured provider and never substitutes for one: a
-  refusal or failure ends the run, and the CLI is not started in the same run. SOUL.md and
+  refusal or failure ends the run, and the CLI is not started in the same run — except an
+  element command that names no unique element (task 697), which falls back to the CLI
+  provider before any instant step runs. SOUL.md and
   MEMORY.md standing rules reach only the model, so they do not constrain this path; the
   `instant_commands` setting (default on) is its switch.

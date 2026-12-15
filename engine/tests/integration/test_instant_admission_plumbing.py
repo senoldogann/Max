@@ -49,7 +49,7 @@ def test_the_owner_branch_admits_only_the_owners_own_source(
 ) -> None:
     launcher, plans = _launcher(tmp_path, monkeypatch)
     store = ConversationStore(launcher.settings.database_path)
-    admitted = InstantIntent("open", "Safari", None)
+    admitted = InstantIntent("open", "Safari", None, None)
     cases: list[tuple[MessageSource | None, InstantIntent | None]] = [
         ("composer", admitted), ("dictation", admitted), ("voice", None),
         ("intent", None), ("share", None), (None, None),

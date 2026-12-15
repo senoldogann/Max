@@ -50,6 +50,21 @@ CASES: list[Case] = [
     ("cmd+t'ye bas", "new_tab", None, ("cmd", "t")),
     ("ctrl+tab'a bas", "next_tab", None, ("control", "tab")),
 ]
+# Element commands (task 697): (phrase, kind, element name, typed value).
+ELEMENT_CASES: list[tuple[str, Kind, str | None, str | None]] = [
+    ("click Send", "click", "Send", None),
+    ("click the second Save button", "click", "second Save button", None),
+    ("click Sign in", "click", "Sign in", None),
+    ("Gönder'e tıkla", "click", "Gönder", None),
+    ("ikinci Kaydet düğmesine tıkla", "click", "ikinci Kaydet düğmesine", None),
+    ("type 'hello Anna' into Search", "fill", "Search", "hello Anna"),
+    ('write "merhaba" in the Name field', "fill", "Name field", "merhaba"),
+    ("Arama alanına 'merhaba' yaz", "fill", "Arama alanına", "merhaba"),
+    ("scroll down", "scroll_down", None, None),
+    ("scroll up a little", "scroll_up", None, None),
+    ("aşağı kaydır", "scroll_down", None, None),
+    ("yukarı kaydır biraz", "scroll_up", None, None),
+]
 
 # Every chord outside the five-chord allowlist, and every single key, is None
 # in both languages: Return/Enter, Delete/Backspace, Cmd+Q, Cmd+W, Ctrl+J/M/O,
@@ -65,6 +80,7 @@ FORBIDDEN_CHORDS = ([f"press {k}" for k in FORBIDDEN_KEYS]
 NEAR_MISS_EN: dict[str, Sequence[str]] = {
     "negative": """\
 don't open Safari
+don't click Send
 do not open Safari
 never open Safari
 don't press cmd+t
@@ -108,11 +124,12 @@ open the settings and turn on dark mode
 open the file in Safari
 open it
 open Safari and Mail
-scroll down
-scroll up a little
+scroll down to the bottom
+scroll the page up
 again
 a little more
-type "hello Anna"
+click Send, then close it
+type hello Anna into Search
 type a reply to Anna
 zoom in on the photo
 next tab and close this one
@@ -121,6 +138,7 @@ next tab and close this one
 NEAR_MISS_TR: dict[str, Sequence[str]] = {
     "negative": """\
 Safari'yi açma
+Gönder'e tıklama
 cmd+t'ye basma
 Safari'ye odaklanma
 yakınlaştırma
@@ -165,11 +183,12 @@ Safari'yi aç ve maili kontrol et
 ayarları açıp koyu modu aç
 dosyayı Safari'de aç
 onu aç
-aşağı kaydır
+aşağı kaydır 2
 yukarı kaydır 2
 tekrar
 biraz daha
 "merhaba Anna" yaz
+Gönder düğmesine tıklama
 Anna'ya cevap yaz
 yakınlaştır fotoğrafı
 sonraki sekme ve kapat
@@ -181,7 +200,13 @@ BUCKETS = {"negative", "past", "question", "conditional", "reported", "general"}
 @pytest.mark.parametrize("case", CASES)
 def test_matches(case: Case) -> None:
     phrase, kind, text, keys = case
-    assert match(phrase) == InstantIntent(kind, text, keys)
+    assert match(phrase) == InstantIntent(kind, text, keys, None)
+
+
+@pytest.mark.parametrize("case", ELEMENT_CASES)
+def test_element_matches(case: tuple[str, Kind, str | None, str | None]) -> None:
+    phrase, kind, text, value = case
+    assert match(phrase) == InstantIntent(kind, text, None, value)
 
 
 @pytest.mark.parametrize("phrase", FORBIDDEN_CHORDS)

@@ -6,11 +6,16 @@ MIT License; see maxd/LICENSE-freefall.txt.
 Only these kinds exist, in both languages: open <app> | <app>'yi aç; focus
 <app> | <app>'ye odaklan (also "switch to <app>", "<app>'ye geç"); next/
 previous tab | sonraki/önceki sekme; new tab | yeni sekme; zoom in|out |
-yakınlaştır/uzaklaştır. The chord forms are a fixed allowlist, not a chord
+yakınlaştır/uzaklaştır; click <element> | <element>'e tıkla; type '<text>'
+into <element> | <element>'e '<text>' yaz (the text must be quoted, so an
+unquoted "type a reply to Anna" is the model's); scroll down|up |
+aşağı|yukarı kaydır. The chord forms are a fixed allowlist, not a chord
 grammar: ctrl+tab, ctrl+shift+tab, cmd+t ("press cmd+t", "cmd+t'ye bas"),
 cmd+= and cmd+- are the only chords. Every other chord, every single key
-(Return, Enter, Delete, Backspace included), typing text, scrolling and
-"again" return None.
+(Return, Enter, Delete, Backspace included) and "again" return None.
+Element names keep any role or ordinal words ("the second Save button");
+``resolve.py`` reads those and refuses anything it cannot name uniquely,
+which sends the message to the model instead.
 
 A polite question is a request: "can you open Safari?" and "Safari'yi açar
 mısın?" match. A genuine question ("did you open Safari?", "Safari'yi açtın
@@ -23,7 +28,8 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
-Kind = Literal["open", "focus", "next_tab", "previous_tab", "new_tab", "zoom_in", "zoom_out"]
+Kind = Literal["open", "focus", "next_tab", "previous_tab", "new_tab", "zoom_in", "zoom_out",
+               "click", "fill", "scroll_down", "scroll_up"]  # fmt: skip
 _MAX_PHRASE, _MAX_NAME = 120, 60
 # The whole chord allowlist: canonical keys -> kind. Aliases fold onto these.
 _CHORDS: dict[tuple[str, ...], Kind] = {
@@ -60,6 +66,14 @@ _OPEN_TR = _rx(rf"^(.+?){_SUFFIX}\s+aç$")
 _FOCUS_TR = _rx(rf"^(.+?){_SUFFIX}\s+(?:odaklan|geç)$")
 _PRESS_EN = _rx(r"^press\s+(.+)$")
 _PRESS_TR = _rx(rf"^(.+?){_SUFFIX}\s+(?:tuşuna\s+|tuşlarına\s+)?bas$")
+_SCROLL = _rx(r"^(?:scroll\s+(down|up)(?:\s+a\s+little)?|(aşağı|yukarı)\s+kaydır"
+              r"(?:\s+biraz)?)$")  # fmt: skip
+_CLICK_EN = _rx(r"^click(?:\s+on)?\s+(.+)$")
+_CLICK_TR = _rx(rf"^(.+?){_SUFFIX}\s+tıkla$")
+_QUOTE = "['\"\u2018\u2019\u201c\u201d]"
+_QUOTED = _QUOTE + "([^" + _QUOTE[1:] + "+)" + _QUOTE
+_FILL_EN = _rx(rf"^(?:type|write|enter)\s+{_QUOTED}\s+(?:into|in)\s+(.+)$")
+_FILL_TR = _rx(rf"^(.+?){_SUFFIX}\s+{_QUOTED}\s+yaz$")
 _NOT_APPS = {"tab", "window", "it", "this", "that", "sekme", "pencere", "onu", "bunu", "şunu",
              "yeni sekme", "yeni pencere", "next tab", "previous tab", "new tab"}  # fmt: skip
 
@@ -71,6 +85,7 @@ class InstantIntent:
     kind: Kind
     text: str | None
     keys: tuple[str, ...] | None
+    value: str | None
 
 
 def _fold(text: str) -> str:
@@ -103,7 +118,19 @@ def _app_intent(kind: Kind, name: str, turkish: bool) -> InstantIntent | None:
     bad = (not name or len(name) > _MAX_NAME or len(name.split()) > 4 or not _NAME.match(name)
            or _ARTICLE.match(name) or tasky.search(_fold(name) if turkish else name)
            or _fold(name) in _NOT_APPS)  # fmt: skip
-    return None if bad else InstantIntent(kind, name, None)
+    return None if bad else InstantIntent(kind, name, None, None)
+
+
+def _element_intent(kind: Kind, name: str, value: str | None) -> InstantIntent | None:
+    """A click/fill target name, kept whole for ``resolve.py`` to judge."""
+    name = re.sub(r"^(the|my)\s+", "", name.strip(), flags=re.I).strip()
+    # No tasky-word check: "Sign in" is a real button, and a name that
+    # matches nothing uniquely is refused by resolve.py to the model.
+    bad = (not name or len(name) > _MAX_NAME or len(name.split()) > 6
+           or not _NAME.match(name) or _fold(name) in _NOT_APPS)  # fmt: skip
+    if value is not None and (not value.strip() or len(value) > 200):
+        return None
+    return None if bad else InstantIntent(kind, name, None, value)
 
 
 def _chord_intent(raw: str) -> InstantIntent | None:
@@ -112,11 +139,11 @@ def _chord_intent(raw: str) -> InstantIntent | None:
                    flags=re.I).strip()  # fmt: skip
     words = tuple(_ALIASES.get(w, w) for w in re.split(r"[+\s]+", chord.lower()) if w)
     kind = _CHORDS.get(words)
-    return InstantIntent(kind, None, words) if kind else None
+    return InstantIntent(kind, None, words, None) if kind else None
 
 
 def _chord_kind(kind: Kind) -> InstantIntent:
-    return InstantIntent(kind, None, next(k for k, v in _CHORDS.items() if v == kind))
+    return InstantIntent(kind, None, next(k for k, v in _CHORDS.items() if v == kind), None)
 
 
 def match(text: str) -> InstantIntent | None:
@@ -137,6 +164,15 @@ def match(text: str) -> InstantIntent | None:
                            else "zoom_out")  # fmt: skip
     if m := _PRESS_EN.match(s) or _PRESS_TR.match(s):
         return _chord_intent(m.group(1))
+    if m := _SCROLL.match(low):
+        down = m.group(1) == "down" or m.group(2) == "aşağı"
+        return InstantIntent("scroll_down" if down else "scroll_up", None, None, None)
+    if m := _FILL_EN.match(s):
+        return _element_intent("fill", m.group(2), m.group(1))
+    if m := _FILL_TR.match(s):
+        return _element_intent("fill", m.group(1), m.group(2))
+    if m := _CLICK_EN.match(s) or _CLICK_TR.match(s):
+        return _element_intent("click", m.group(1), None)
     app_patterns: tuple[tuple[re.Pattern[str], Kind, bool], ...] = (
         (_OPEN_EN, "open", False), (_FOCUS_EN, "focus", False),
         (_OPEN_TR, "open", True), (_FOCUS_TR, "focus", True))  # fmt: skip

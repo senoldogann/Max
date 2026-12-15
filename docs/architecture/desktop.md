@@ -139,5 +139,8 @@
   calls the CLI would make, so the gate, taint, tool steps and refusals are identical. A chord
   looks at the live front app in the same run first and acts only on that app, never on another
   run's snapshot; Max itself, terminals, script editors and code editors are refused, and the
-  reply names the app. SOUL.md and MEMORY.md standing rules reach only the model, so they do not
+  reply names the app. A click, fill or scroll by element name (task 697) searches the full
+  window in the same run and acts only on the one element named uniquely — whole folded
+  tokens on title, label or description, never value, and a shared folded name (a hidden or
+  aria-label decoy) refuses; that miss, before any instant step, goes to the model instead. SOUL.md and MEMORY.md standing rules reach only the model, so they do not
   reach this path; the `instant_commands` setting (default on) turns it off.
