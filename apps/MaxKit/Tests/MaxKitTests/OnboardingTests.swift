@@ -47,6 +47,20 @@ final class OnboardingTests: XCTestCase {
         XCTAssertEqual(steps[1].detail, permissionDetail(for: .screenRecording))
     }
 
+    /// Full Disk Access only reads Messages, so Done never waits for it (task 611).
+    func testFullDiskAccessIsAnOptionalStep() {
+        let steps = onboardingSteps(
+            permissions: Permissions(
+                accessibility: .granted, screenRecording: .granted, automation: [],
+                fullDiskAccess: .denied
+            ),
+            appNames: [:]
+        )
+        XCTAssertEqual(steps.map(\.pane), [.accessibility, .screenRecording, .fullDiskAccess])
+        XCTAssertEqual(steps.map(\.requirement), [.required, .required, .optional])
+        XCTAssertTrue(onboardingIsComplete(steps))
+    }
+
     /// Done waits only for the two grants Max needs: an Automation row
     /// macOS has not asked about yet can never block it.
     func testOnboardingIsCompleteWhenTheRequiredGrantsAreGranted() {

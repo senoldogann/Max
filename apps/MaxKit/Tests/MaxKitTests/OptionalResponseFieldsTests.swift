@@ -88,9 +88,11 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 return row == MessageFailureOut(code: .interrupted, message: "Stopped", errorDetail: nil)
             }
         case "GET /v1/activity response 200[].can_resume",
-            "GET /v1/activity response 200[].refusal":
-            // ActivityItem decodes can_resume as false and refusal as nil
-            // when the installed engine does not send them.
+            "GET /v1/activity response 200[].refusal",
+            "GET /v1/activity response 200[].outcome",
+            "GET /v1/activity response 200[].narrative":
+            // ActivityItem decodes can_resume as false and refusal, outcome
+            // and narrative as nil when the installed engine does not send them.
             return {
                 let json =
                     #"[{"id":"activity-1","conversation_id":"conversation-1","kind":"chat","#
@@ -100,6 +102,7 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 let rows = try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
                 return rows.count == 1 && rows.first?.id == "activity-1"
                     && rows.first?.canResume == false && rows.first?.refusal == nil
+                    && rows.first?.outcome == nil && rows.first?.narrative == nil
             }
         case "GET /v1/schedules response 200[].hook_enabled",
             "GET /v1/schedules/{schedule_id} response 200.hook_enabled",

@@ -20,6 +20,7 @@ ActivityActionKind = Literal[
     "updated_goals",
     "read_memory",
     "updated_memory",
+    "started_subagent",
     "replied",
 ]
 
@@ -45,10 +46,16 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "browser_console": "browsed_web",
     "browser_network": "browsed_web",
     "browser_extract": "browsed_web",
+    "browser_history": "browsed_web",
+    "browser_links": "browsed_web",
+    "browser_viewport": "browsed_web",
+    "browser_tabs": "browsed_web",
+    "browser_wait_text": "browsed_web",
     "web_fetch": "browsed_web",
     # Reading a video's captions is reading the web, like web_fetch.
     "watch_video": "browsed_web",
     "desktop_look": "used_mac",
+    "desktop_search": "used_mac",
     "desktop_act": "used_mac",
     "goal_list": "read_goals",
     "goal_create": "updated_goals",
@@ -61,6 +68,10 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "memory_edit": "updated_memory",
     "calendar_events": "used_mac",
     "reminders_list": "used_mac",
+    # Messages are the Mac's own app, read and sent through it (task 611).
+    "messages_read": "used_mac",
+    "messages_send": "used_mac",
+    "one_time_code": "used_mac",
     # Shell work reads as using the Mac until the apps grow a dedicated
     # kind with its own catalog words (task 321).
     "shell_run": "used_mac",
@@ -68,6 +79,9 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "shell_kill": "used_mac",
     # Cards and a question are part of the answer itself, so a run that
     # shows them replied.
+    # A sub-agent start (task 539); its own calls name their kinds too.
+    "Task": "started_subagent",
+    "Agent": "started_subagent",
     "present_items": "replied",
     "present_page": "replied",
     "ask_owner": "replied",

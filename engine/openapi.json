@@ -1900,6 +1900,45 @@
         }
       }
     },
+    "/v1/runs/{run_id}/steps": {
+      "get": {
+        "summary": "List Run Steps",
+        "operationId": "list_run_steps_v1_runs__run_id__steps_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunStepsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/feed": {
       "get": {
         "summary": "Feed",
@@ -3117,6 +3156,7 @@
                 "updated_goals",
                 "read_memory",
                 "updated_memory",
+                "started_subagent",
                 "replied"
               ]
             },
@@ -3152,6 +3192,28 @@
                 "type": "null"
               }
             ]
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "narrative": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrative"
           }
         },
         "type": "object",
@@ -3174,7 +3236,9 @@
           "conversation_title",
           "is_main_chat",
           "can_resume",
-          "refusal"
+          "refusal",
+          "outcome",
+          "narrative"
         ],
         "title": "ActivityItemOut",
         "description": "One activity timeline row: what Max did in a run, or is doing.\n\n``approval_id`` names the approval a waiting or running run asked for\nand has not had answered, so the apps can open it; every other row\ncarries ``None``.\n\n``state`` says what the row is: ``waiting`` while the approval is\npending, ``running`` while the run is still in flight (only with\n``include_running=true``), then ``finished``, ``failed`` or\n``interrupted`` once the run ends.\n``approval_summary`` carries the raw approval summary without the\nEnglish prefix in ``detail``, so the apps can format their own\nlocalized prefix around it; every other row carries ``None``.\n``detail`` keeps the English sentence for older clients.\n\n``title_kind`` says what ``title`` is: the run's prompt, or one of\nthe engine's own fallbacks (``scheduled`` and ``chat`` when no prompt\nis left, ``restarted`` when a restart cut the run short,\n``memory_tidy`` for the memory tidy run). The apps format the\nfallbacks from their catalog; ``title`` keeps the English text for\nolder clients.\n\n``actions`` says what Max did, one kind per kind of tool the run used,\nin the order it used them; the apps localize the kinds, so no raw tool\nid reaches the screen. It is empty for a waiting, failed or\ninterrupted row. ``detail`` keeps the raw tool ids for older clients.\n\n``conversation_title`` is the side chat's own title and\n``is_main_chat`` says the run belongs to the owner's main chat, so a\nrow named by what was asked can still say which chat it came from.\nOlder clients ignore both keys."
@@ -5443,6 +5507,10 @@
           },
           "reminders": {
             "$ref": "#/components/schemas/EventGrant"
+          },
+          "full_disk_access": {
+            "$ref": "#/components/schemas/Grant",
+            "default": "denied"
           }
         },
         "type": "object",
@@ -5777,6 +5845,50 @@
           "configured_provider"
         ],
         "title": "RunErrorDetail"
+      },
+      "RunStepGroupOut": {
+        "properties": {
+          "agent": {
+            "type": "integer",
+            "title": "Agent"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ToolStepOut"
+            },
+            "type": "array",
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "agent",
+          "steps"
+        ],
+        "title": "RunStepGroupOut",
+        "description": "One agent's steps: agent 0 is MAIN, 1.. are SUBAGENT 01.. in\nstart order."
+      },
+      "RunStepsOut": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/RunStepGroupOut"
+            },
+            "type": "array",
+            "title": "Groups"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "groups"
+        ],
+        "title": "RunStepsOut",
+        "description": "A run's steps, grouped by agent (task 539)."
       },
       "ScheduleBlocked": {
         "properties": {
@@ -7032,6 +7144,63 @@
         "title": "ToolStepCountsEvent",
         "description": "How much a step touched, where the call itself said so."
       },
+      "ToolStepCountsOut": {
+        "properties": {
+          "results": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Results"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files"
+          },
+          "tabs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tabs"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "results",
+          "files",
+          "tabs",
+          "items"
+        ],
+        "title": "ToolStepCountsOut",
+        "description": "How much a step touched, where the call itself said so."
+      },
       "ToolStepEventOut": {
         "properties": {
           "type": {
@@ -7150,6 +7319,87 @@
           "approval_ask",
           "subagent_start"
         ]
+      },
+      "ToolStepOut": {
+        "properties": {
+          "call_id": {
+            "type": "string",
+            "title": "Call Id"
+          },
+          "agent": {
+            "type": "integer",
+            "title": "Agent"
+          },
+          "depth": {
+            "type": "integer",
+            "title": "Depth"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ToolStepKind"
+          },
+          "tool": {
+            "type": "string",
+            "title": "Tool"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ToolStepOutcome"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolStepReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ToolStepCountsOut"
+          },
+          "started_at": {
+            "type": "string",
+            "title": "Started At"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "call_id",
+          "agent",
+          "depth",
+          "kind",
+          "tool",
+          "target",
+          "outcome",
+          "reason",
+          "counts",
+          "started_at",
+          "duration_ms"
+        ],
+        "title": "ToolStepOut",
+        "description": "One recorded step: an account plus technical details, never\nraw arguments, secrets or page text (tasks 548 and 539)."
       },
       "ToolStepOutcome": {
         "type": "string",

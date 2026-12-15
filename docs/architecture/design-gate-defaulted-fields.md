@@ -273,6 +273,9 @@ nothing else was loosened.
   `step_refused` run event (moved to `api/approval_events.py` beside the approval events, keeping
   `api/responses.py` under the line limit) derive from `ResponseModel`; the event is a new union
   member, which the old app skips.
+- **`outcome` and `narrative`** (task 539), on `ActivityItemOut` (`GET /v1/activity`), both optional
+  strings added after `stable-20261214`. MaxKit's `ActivityItem` reads both with `decodeIfPresent` and
+  gets nil from an older engine; the activity check decodes a row without them and finds both nil.
 - **`title_args.entry` and `title_args.username`** (#516), on the same three approval answers as
   `details[].kind`. MaxKit's `ApprovalTitleArgs` has no property for either and its decoder reads only
   the keys it knows, so one check decodes title arguments without them and compares the value.

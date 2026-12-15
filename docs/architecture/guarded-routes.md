@@ -55,7 +55,8 @@ gate, so a typo cannot pass as a guard.
 
 Today the list names `GET` and `PUT /v1/schedules/hold` (`scheduler_hold`) and the five browser-teach
 routes (`browser_teach`, listed only when teaching is enabled), which HEAD adds over `stable-20261214`;
-`POST /v1/runs/{run_id}/resume` is added too and is in `NOT_CALLED`. Routes from before the list (`message_edit`, `attachments`, `conversation_change`) are
+`POST /v1/runs/{run_id}/resume` is added too and is in `NOT_CALLED`. `GET /v1/runs/{run_id}/steps` (`activity_run_steps`, task 539) is listed for the
+Activity tab's run sheet. Routes from before the list (`message_edit`, `attachments`, `conversation_change`) are
 already in the baseline tag, so the gate does not ask for entries, and their guards still live in the
 sessions rather than in the client methods.
 

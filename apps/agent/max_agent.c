@@ -60,12 +60,44 @@
 #include <unistd.h>
 
 static const int HANDED_ON[] = {SIGTERM, SIGINT, SIGHUP, SIGQUIT, SIGUSR1, SIGUSR2};
-static volatile pid_t child = 0;
+/* Darwin's pid_t fits in sig_atomic_t; the handler sees an atomic value. */
+_Static_assert(sizeof(pid_t) <= sizeof(sig_atomic_t), "child PID fits in signal state");
+static volatile sig_atomic_t child = 0;
 
 static void hand_on(int signal_number) {
-  if (child > 0) {
-    kill(child, signal_number);
+  int previous_errno = errno;
+  pid_t target = (pid_t)child;
+  if (target > 0) {
+    (void)kill(target, signal_number);
   }
+  errno = previous_errno;
+}
+
+/* Return with no signal forwarding possible after reaping. First observe
+ * the exit without releasing the process ID, while signals can still be
+ * handed to our child. Disarm forwarding before waitpid releases it. */
+static int reap_child(pid_t started, const sigset_t *handed, int *status) {
+  siginfo_t info;
+  int observed;
+  do {
+    observed = waitid(P_PID, (id_t)started, &info, WEXITED | WNOWAIT);
+  } while (observed < 0 && errno == EINTR);
+  int wait_error = observed < 0 ? errno : 0;
+
+  int blocked = sigprocmask(SIG_BLOCK, handed, NULL);
+  child = 0;
+  if (blocked < 0) {
+    return -1;
+  }
+  if (wait_error != 0) {
+    errno = wait_error;
+    return -1;
+  }
+  pid_t reaped;
+  do {
+    reaped = waitpid(started, status, 0);
+  } while (reaped < 0 && errno == EINTR);
+  return reaped < 0 ? -1 : 0;
 }
 
 /* One mkdir of a path that may already exist; false, with the reason on the
@@ -259,13 +291,26 @@ int main(void) {
    * until child is set and it can be handed on. hand_on never runs while
    * child is 0, so no signal is caught and dropped. maxd starts with the
    * signal mask this program started with and the default actions. */
-  sigprocmask(SIG_BLOCK, &handed, &before);
+  if (sigprocmask(SIG_BLOCK, &handed, &before) < 0) {
+    fprintf(stderr, "MaxAgent: cannot block launcher signals: %s\n", strerror(errno));
+    return 71;
+  }
   struct sigaction action;
   memset(&action, 0, sizeof action);
-  action.sa_handler = hand_on;
   sigemptyset(&action.sa_mask);
+  /* Ignored SIGCHLD can survive exec and auto-reap a child, defeating the
+   * PID lifetime guarantee. Restore explicit reaping before spawning. */
+  action.sa_handler = SIG_DFL;
+  if (sigaction(SIGCHLD, &action, NULL) < 0) {
+    fprintf(stderr, "MaxAgent: cannot prepare child wait: %s\n", strerror(errno));
+    return 71;
+  }
+  action.sa_handler = hand_on;
   for (size_t index = 0; index < sizeof HANDED_ON / sizeof HANDED_ON[0]; index++) {
-    sigaction(HANDED_ON[index], &action, NULL);
+    if (sigaction(HANDED_ON[index], &action, NULL) < 0) {
+      fprintf(stderr, "MaxAgent: cannot install signal forwarding: %s\n", strerror(errno));
+      return 71;
+    }
   }
   posix_spawnattr_t attributes;
   posix_spawnattr_init(&attributes);
@@ -279,20 +324,22 @@ int main(void) {
     fprintf(stderr, "MaxAgent: cannot start %s: %s\n", program, strerror(failed));
     return 71;
   }
-  child = started;
+  child = (sig_atomic_t)started;
   sigprocmask(SIG_SETMASK, &before, NULL);
   int status = 0;
-  while (waitpid(started, &status, 0) < 0) {
-    if (errno != EINTR) {
-      fprintf(stderr, "MaxAgent: cannot wait for %s: %s\n", program, strerror(errno));
-      return 71;
-    }
+  if (reap_child(started, &handed, &status) < 0) {
+    fprintf(stderr, "MaxAgent: cannot wait for %s: %s\n", program, strerror(errno));
+    return 71;
   }
   close(engine_lock);
   if (WIFSIGNALED(status)) {
-    signal(WTERMSIG(status), SIG_DFL);
-    sigprocmask(SIG_SETMASK, &before, NULL);
-    raise(WTERMSIG(status));
+    int terminating = WTERMSIG(status);
+    signal(terminating, SIG_DFL);
+    sigset_t signal_to_raise;
+    sigemptyset(&signal_to_raise);
+    sigaddset(&signal_to_raise, terminating);
+    sigprocmask(SIG_UNBLOCK, &signal_to_raise, NULL);
+    raise(terminating);
   }
   return WIFEXITED(status) ? WEXITSTATUS(status) : 70;
 }

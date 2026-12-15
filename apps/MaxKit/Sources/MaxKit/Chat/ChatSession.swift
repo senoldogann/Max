@@ -13,10 +13,6 @@ import os
 @Observable
 public final class ChatSession {
     public internal(set) var transcript = ChatTranscript.idle(messages: [])
-    public internal(set) var isConnected = false
-    /// The transcript is cached history because maxd is unreachable: the composer
-    /// is disabled and the screen says so.
-    public internal(set) var isReadOnly = false
     /// When the history on screen was captured, for the line under the
     /// composer: the cache's saved time after a cold start, now when the
     /// chat goes read-only mid-conversation.
@@ -40,10 +36,17 @@ public final class ChatSession {
     public internal(set) var approvalMode: ApprovalMode?
     /// Why the last approval-mode change failed, shown by the switch that set it.
     public internal(set) var approvalModeError: String?
+    /// The connection as one value: reachability and the flags the
+    /// screen reads derive from it (task 430), so they cannot disagree.
+    var connection: ChatSessionConnection = .starting
     /// Whether the chat can reach maxd, as the connection watch observes
     /// it. The roots watch this to move the app to its offline state and
     /// to reconnect with a fresh client when the token is rejected.
-    public internal(set) var connectionState: ChatConnectionState = .live
+    public var connectionState: ChatConnectionState { connection.reachability }
+    public var isConnected: Bool { connection.isConnected }
+    /// The transcript is cached history because maxd is unreachable: the composer
+    /// is disabled and the screen says so.
+    public var isReadOnly: Bool { connection.isReadOnly }
     /// The last connection error's words, for the offline reason the roots
     /// show. Nil while live.
     public internal(set) var lastConnectionError: String?
@@ -60,8 +63,11 @@ public final class ChatSession {
     /// the drawer or the feed. The screen shows a spinner instead of an
     /// empty transcript.
     public internal(set) var isLoading = false
-    /// A stop request for the running reply is in flight, so a second tap sends no second one.
-    var isStoppingRun = false
+    /// The run a stop request is in flight for, so a second tap on the
+    /// same run sends no second one and another run's stop is never
+    /// blocked by it (task 430).
+    var stoppingRunID: String?
+    var isStoppingRun: Bool { stoppingRunID != nil }
     /// The pending cards the transcript currently shows on screen, as
     /// the chat screen reports them. The waiting caption hides while
     /// the transcript's pending card is among them (decision 3317: one
@@ -83,8 +89,6 @@ public final class ChatSession {
     @ObservationIgnored var pendingReply = ChatPendingReply.empty
     /// The last cache write, which the next one waits for so writes land in order.
     @ObservationIgnored var cacheWrite: Task<Void, Never>?
-    /// Set by `shutDown()`: the session writes no cache after it.
-    @ObservationIgnored var isShutDown = false
     /// The chat cache on disk, or nil when the Caches directory is unavailable.
     let cacheStore: ChatCacheStore?
     /// Where the last time maxd answered is kept, or nil in tests and on the
@@ -119,10 +123,17 @@ public final class ChatSession {
     /// The watch polling the engine while the chat is open, or nil before
     /// the first start and after `stopWatching()`.
     var watchTask: Task<Void, Never>?
+    /// The session's lifecycle as one value (task 430): whether the root
+    /// replaced it, whether it still accepts posts and whether it may
+    /// still write the cache derive from it.
+    var lifecycle: ChatSessionLifecycle = .active
     /// The root replaced this session: `stopWatching()` was called. It
     /// never watches, follows a reply or posts again, and every load still
     /// in flight is stale; see `applies(_:)`.
-    var isDiscarded = false
+    var isDiscarded: Bool { lifecycle != .active }
+    var acceptsPosts: Bool { lifecycle == .active }
+    /// Set by `shutDown()`: the session writes no cache after it.
+    var isShutDown: Bool { lifecycle == .shutDown }
     /// Chats this device's drawer is deleting or deleted. A 404 for one of
     /// them is this device's own delete, so it shows no notice and keeps
     /// nothing of the chat.
@@ -163,7 +174,8 @@ public final class ChatSession {
     var posts: [PendingChatSend] = []
     var pendingStore: PendingChatStore?
     var loadedPendingPosts = false
-    var acceptsPosts = true
+    /// Queued notification replies shown in this chat (task 461).
+    @ObservationIgnored var shownNotificationReplyIDs: Set<UUID> = []
     var retryPost: PendingChatSend?
     var spokenRuns: [String: String] = [:]
     var engineHasQueue: Bool?
@@ -382,8 +394,7 @@ public final class ChatSession {
         approvalModeError = nil
         transcript = .idle(messages: [])
         if connectionState == .live {
-            isConnected = true
-            isReadOnly = false
+            connection = .live
             cacheSavedAt = nil
             lastConnectionError = nil
             lastUnreachableReason = nil
@@ -474,10 +485,12 @@ public final class ChatSession {
     ///
     /// Nil when another chat was selected while the conversation was being
     /// created: it belongs to the new chat no longer open, so it is not
-    /// adopted, and a failure then is logged instead of shown. A session
-    /// the root discarded meanwhile still keeps the chat it created: maxd
-    /// has that chat, and the session replacing this one puts the carried
-    /// draft into it (task 379), so the discard alone never drops the id.
+    /// adopted, and a failure then is logged instead of shown. The created
+    /// conversation is deleted on maxd then, so no empty chat the owner
+    /// never sent in stays in the drawer (task 356). A session the root
+    /// discarded meanwhile still keeps the chat it created: maxd has that
+    /// chat, and the session replacing this one puts the carried draft
+    /// into it (task 379), so the discard alone never drops the id.
     func ensureConversationID() async throws -> String? {
         if let conversationID { return conversationID }
         let ticket = continuingTicket()
@@ -518,6 +531,7 @@ public final class ChatSession {
         // it takes the id instead of reading it as another chat opening.
         guard ticket.generation == selectionGeneration else {
             dropStaleLoad("conversation creation", failure: nil)
+            await deleteOrphanConversation(id: conversation.id)
             return nil
         }
         if let conversationID { return conversationID }

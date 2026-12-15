@@ -54,10 +54,15 @@ def event_to_dict(event: RunEvent) -> JsonObject:
             if starts_turn:
                 delta["starts_turn"] = True
             return delta
-        case ToolCall(id=call_id, name=name, arguments_json=arguments_json):
+        case ToolCall(
+            id=call_id, name=name, arguments_json=arguments_json, agent=agent, depth=depth
+        ):
             data: JsonObject = {"type": "tool_call", "id": call_id, "name": name}
             if arguments_json is not None:
                 data["arguments_json"] = arguments_json
+            if agent:
+                data["agent"] = agent
+                data["depth"] = depth
             return data
         case Usage(input_tokens=input_tokens, output_tokens=output_tokens):
             return {
@@ -242,10 +247,14 @@ def event_from_dict(data: JsonObject) -> RunEvent:
             arguments = data.get("arguments_json")
             if arguments is not None and not isinstance(arguments, str):
                 raise ValueError("event field 'arguments_json' must be a string")
+            agent = data.get("agent")
+            depth = data.get("depth")
             return ToolCall(
                 id=_require_string(data, "id"),
                 name=_require_string(data, "name"),
                 arguments_json=arguments,
+                agent=agent if isinstance(agent, int) and not isinstance(agent, bool) else 0,
+                depth=depth if isinstance(depth, int) and not isinstance(depth, bool) else 0,
             )
         case "usage":
             return Usage(

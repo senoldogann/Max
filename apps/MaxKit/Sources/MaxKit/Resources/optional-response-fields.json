@@ -48,6 +48,14 @@
     "type": "ActivityItem.refusal"
   },
   {
+    "field": "GET /v1/activity response 200[].outcome",
+    "type": "ActivityItem.outcome"
+  },
+  {
+    "field": "GET /v1/activity response 200[].narrative",
+    "type": "ActivityItem.narrative"
+  },
+  {
     "field": "GET /v1/schedules response 200[].hook_enabled",
     "type": "Schedule (not read)"
   },

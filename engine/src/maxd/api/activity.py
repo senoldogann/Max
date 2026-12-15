@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 
 from maxd.activity import (
     ActivityActionKind,
@@ -18,6 +18,15 @@ from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.step_refused import RefusalReason
 from maxd.store.activity import ActivityStore
 from maxd.store.conversations import EngineTitleKind
+from maxd.store.runs import RunStore
+from maxd.tool_steps import (
+    ToolStepCounts,
+    ToolStepEvent,
+    ToolStepKind,
+    ToolStepOutcome,
+    ToolStepReason,
+    group_steps,
+)
 
 
 class ActivityRefusalOut(ResponseModel):
@@ -89,10 +98,74 @@ class ActivityItemOut(ResponseModel):
     can_resume: bool = False
     #: The last pre-card refusal in the run (task 387); additive.
     refusal: ActivityRefusalOut | None = None
+    #: The stored outcome line and narrative (task 539), optional so
+    #: older apps ignore them; ``None`` before they were recorded.
+    outcome: str | None = None
+    narrative: str | None = None
 
 
-def register_activity(router: APIRouter, store: ActivityStore) -> None:
-    """Register ``GET /v1/activity`` on the protected router."""
+class ToolStepCountsOut(ResponseModel):
+    """How much a step touched, where the call itself said so."""
+
+    results: int | None = None
+    files: int | None = None
+    tabs: int | None = None
+    items: int | None = None
+
+
+class ToolStepOut(ResponseModel):
+    """One recorded step: an account plus technical details, never
+    raw arguments, secrets or page text (tasks 548 and 539)."""
+
+    call_id: str
+    agent: int
+    depth: int
+    kind: ToolStepKind
+    tool: str
+    target: str | None
+    outcome: ToolStepOutcome
+    reason: ToolStepReason | None
+    counts: ToolStepCountsOut
+    started_at: str
+    duration_ms: int | None
+
+
+class RunStepGroupOut(ResponseModel):
+    """One agent's steps: agent 0 is MAIN, 1.. are SUBAGENT 01.. in
+    start order."""
+
+    agent: int
+    steps: list[ToolStepOut]
+
+
+class RunStepsOut(ResponseModel):
+    """A run's steps, grouped by agent (task 539)."""
+
+    run_id: str
+    groups: list[RunStepGroupOut]
+
+
+def _step_out(step: ToolStepEvent) -> ToolStepOut:
+    counts: ToolStepCounts = step.counts
+    return ToolStepOut(
+        call_id=step.call_id,
+        agent=step.agent,
+        depth=step.depth,
+        kind=step.kind,
+        tool=step.tool,
+        target=step.target,
+        outcome=step.outcome,
+        reason=step.reason,
+        counts=ToolStepCountsOut(
+            results=counts.results, files=counts.files, tabs=counts.tabs, items=counts.items
+        ),
+        started_at=step.started_at,
+        duration_ms=step.duration_ms,
+    )
+
+
+def register_activity(router: APIRouter, store: ActivityStore, run_store: RunStore) -> None:
+    """Register ``GET /v1/activity`` and the run-steps route."""
 
     @router.get("/v1/activity")
     def list_activity(
@@ -133,6 +206,23 @@ def register_activity(router: APIRouter, store: ActivityStore) -> None:
                     if item.refusal is not None
                     else None
                 ),
+                outcome=item.outcome,
+                narrative=item.narrative,
             )
             for item in items
         ]
+
+    @router.get("/v1/runs/{run_id}/steps")
+    def list_run_steps(run_id: str) -> RunStepsOut:
+        # Behind the activity_run_steps feature: an app asks only
+        # when the engine lists it, so older engines keep working.
+        steps = run_store.list_tool_steps(run_id)
+        if steps is None:
+            raise HTTPException(status_code=404, detail="run not found")
+        return RunStepsOut(
+            run_id=run_id,
+            groups=[
+                RunStepGroupOut(agent=agent, steps=[_step_out(step) for step in group])
+                for agent, group in group_steps(steps)
+            ],
+        )
