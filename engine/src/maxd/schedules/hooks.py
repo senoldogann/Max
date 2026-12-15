@@ -186,6 +186,15 @@ class HookRateLimiter:
         self._hits[schedule_id] = hits
         return None
 
+    def full_for(self, schedule_id: str) -> bool:
+        """Whether ``take`` refuses ``schedule_id`` only because other ids fill the cap.
+
+        Asked right after a refused ``take``: then ``True`` means a known
+        id would have been admitted, so only this refusal is worth a look
+        at whether the id is real (review-624 finding 4).
+        """
+        return schedule_id not in self._hits and len(self._hits) >= self._max_ids
+
     def give_back(self, schedule_id: str, now: datetime) -> None:
         """Return the place ``take`` spent at ``now`` for this id."""
         hits = self._hits.get(schedule_id)

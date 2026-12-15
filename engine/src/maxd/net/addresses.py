@@ -81,6 +81,18 @@ def is_public_address(text: str) -> bool:
     return public_address_problem(text) is None
 
 
+def ascii_host(host: str) -> str:
+    """``host`` in its ASCII (punycode) form, the one name every later rule judges.
+
+    IDNA folds what a browser folds too: fullwidth letters and digits, circled
+    digits and the ideographic full stop, so a fullwidth spelling of
+    ``127.0.0.1`` is ``127.0.0.1`` here. Raises :class:`UnicodeError` when
+    ``host`` has no ASCII form (an empty or overlong label); a caller treats
+    that as no valid address.
+    """
+    return host.encode("idna").decode("ascii")
+
+
 def host_name_problem(host: str) -> str | None:
     """Why a host may not be reached, by rule, without a lookup.
 

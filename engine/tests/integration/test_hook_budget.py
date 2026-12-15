@@ -17,6 +17,8 @@ from fastapi.testclient import TestClient
 from starlette.types import ASGIApp
 
 from maxd.schedules.hooks import HOOK_REJECTED_LIMIT, hook_signature
+from maxd.schedules.models import ScheduleOut
+from maxd.store.goals import ScheduleStore
 from support.hook_fixture import HookFixture, call_hook, hook_fixture, wait_done
 from support.waits import HANG_GUARD_SECONDS
 
@@ -87,6 +89,28 @@ def test_a_flood_of_unknown_ids_does_not_lock_out_a_real_schedule(
         admitted = call_hook(fixture, b"real event", at=at)
         assert admitted.status_code == 202, admitted.text
         wait_done(fixture, cast(str, admitted.json()["run_id"]))
+
+
+def test_a_throttled_call_does_not_read_the_schedule_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """review-624 finding 4: every call looked its schedule up before the budget, so
+    the cheap 429 path opened an SQLite connection too. Only a new id refused at a
+    full limiter needs to know whether it is real."""
+    reads: list[str] = []
+    real_get = ScheduleStore.get
+
+    def counting_get(store: ScheduleStore, schedule_id: str) -> ScheduleOut | None:
+        reads.append(schedule_id)
+        return real_get(store, schedule_id)
+
+    monkeypatch.setattr(ScheduleStore, "get", counting_get)
+    with hook_fixture(tmp_path) as fixture:
+        for _ in range(HOOK_REJECTED_LIMIT):
+            assert call_hook(fixture, b"x", secret="wrong-secret").status_code == 401
+        reads.clear()
+        assert call_hook(fixture, b"x", secret="wrong-secret").status_code == 429
+        assert reads == []
 
 
 def test_accepted_calls_give_their_place_back(tmp_path: Path) -> None:

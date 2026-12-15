@@ -1,6 +1,7 @@
 """DuckDuckGo lite result pages read into hits (task 351)."""
 
 from pathlib import Path
+from urllib.parse import quote
 
 from maxd.web.search import (
     MAX_HITS,
@@ -127,3 +128,41 @@ def test_an_address_with_an_invisible_formatting_character_is_dropped() -> None:
             result_address(f"//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.example%2F{raw}x") is None
         ), raw
     assert result_address("https://a.example/\u202ex") is None
+
+
+def test_a_unicode_spelling_of_a_local_host_is_dropped() -> None:
+    """review-624 finding 1: the host was checked as written, but web_fetch and a
+    browser fold it to ASCII first, so a fullwidth, circled or ideographic-dot
+    spelling of a loopback or local name reached the model as a search hit."""
+    for href in (
+        "http://127\u30020.0.1/",
+        "http://\uff11\uff12\uff17.\uff10.\uff10.\uff11/",
+        "http://\u2460\u2461\u2466.0.0.1/",
+        "http://foo.\uff4c\uff4f\uff43\uff41\uff4c/",
+        "http://\uff4c\uff4f\uff43\uff41\uff4c\uff48\uff4f\uff53\uff54"
+        ".\uff4c\uff4f\uff43\uff41\uff4c\uff48\uff4f\uff53\uff54/",
+    ):
+        assert result_address(href) is None, href
+        assert result_address(f"//duckduckgo.com/l/?uddg={quote(href, safe='')}") is None, href
+    assert result_address("https://\u4f8b\u3048.jp/") == "https://\u4f8b\u3048.jp/"
+
+
+def test_a_host_that_cannot_be_folded_to_ascii_is_dropped() -> None:
+    """review-624 finding 1: a host web_fetch refuses as no valid address (an empty
+    label) must not be listed either."""
+    assert result_address("http://a..example.com/") is None
+
+
+def test_an_address_with_a_password_or_a_backslash_is_dropped() -> None:
+    """review-624 finding 2: a browser reads a backslash as a slash, so these lead to
+    127.0.0.1 while the check read evil.com; web_fetch refuses a username too."""
+    for href in (
+        "http://127.0.0.1\\@evil.com/",
+        "http://127.0.0.1\\.evil.com/",
+        "http://169.254.169.254\\@a.com/",
+        "http://user@example.com/",
+        "http://user:pw@example.com/",
+        "https://example.com/a\\b",
+    ):
+        assert result_address(href) is None, href
+        assert result_address(f"//duckduckgo.com/l/?uddg={quote(href, safe='')}") is None, href

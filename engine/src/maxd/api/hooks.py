@@ -40,7 +40,7 @@ from maxd.schedules.hooks import (
     check_hook_headers,
     hook_signature_matches,
 )
-from maxd.schedules.models import schedule_blocked
+from maxd.schedules.models import ScheduleOut, schedule_blocked
 from maxd.schedules.scheduler import Clock
 from maxd.settings import ProviderName as EngineProviderName
 from maxd.store.goals import ScheduleStore
@@ -138,19 +138,7 @@ class _HookRoute:
         )
         if isinstance(checked, str):
             raise _unauthorized(schedule_id, checked)
-        # The budget is keyed by the path id and spent before the
-        # secret read, so an unknown id turns to 429 exactly like a real
-        # one (review-511-r1 finding 4). The schedule is looked up first
-        # only to tell a real id from an invented one at the cap: a real
-        # schedule is still admitted when a flood filled the limiter
-        # (review-525-r2 finding 4). The place is given back only once
-        # the call proves itself, so concurrent bad calls cannot all pass
-        # a check before any of them counts, and a failed Keychain read
-        # counts too (review-511-r2 finding 1).
-        schedule = self._schedules.get(schedule_id)
-        retry = self._rejected.take(schedule_id, now, known=schedule is not None)
-        if retry is not None:
-            raise self._rate_limited(schedule_id, retry)
+        schedule = self._spend_place(schedule_id, now)
         signature = request.headers.get(SIGNATURE_HEADER, "")
         if schedule is None:
             # Spend the same HMAC an unknown id would cost if it were
@@ -177,6 +165,32 @@ class _HookRoute:
                 "This schedule cannot run on the configured provider.",
             )
         return self._admit(schedule_id, payload, checked, signature, now)
+
+    def _spend_place(self, schedule_id: str, now: datetime) -> ScheduleOut | None:
+        """Spend one rejected-call place for ``schedule_id`` and return its schedule.
+
+        The budget is keyed by the path id and spent before the secret
+        read, so an unknown id turns to 429 exactly like a real one
+        (review-511-r1 finding 4). The place is given back only once the
+        call proves itself, so concurrent bad calls cannot all pass a
+        check before any of them counts, and a failed Keychain read counts
+        too (review-511-r2 finding 1). A real schedule is still admitted
+        when a flood of invented ids filled the limiter (review-525-r2
+        finding 4), so only that refusal looks the schedule up before
+        answering; any other 429 touches no database (review-624 finding 4).
+        Nothing here awaits, so the take stays atomic with its check.
+        """
+        retry = self._rejected.take(schedule_id, now)
+        if retry is None:
+            return self._schedules.get(schedule_id)
+        schedule = (
+            self._schedules.get(schedule_id) if self._rejected.full_for(schedule_id) else None
+        )
+        if schedule is not None:
+            retry = self._rejected.take(schedule_id, now, known=True)
+        if retry is not None:
+            raise self._rate_limited(schedule_id, retry)
+        return schedule
 
     async def _secret(self, schedule_id: str) -> str | None:
         try:
