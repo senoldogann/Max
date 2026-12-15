@@ -306,7 +306,7 @@ struct DictationInstallButton: View {
 func setupIsWaitingForEngine(_ stage: EngineInstallStage) -> Bool {
     switch stage {
     case .idle, .preparing, .starting, .awaitingApproval: return true
-    case .ready, .development, .restored, .failed: return false
+    case .ready, .development, .restored, .failed, .recoveryBlocked: return false
     }
 }
 
