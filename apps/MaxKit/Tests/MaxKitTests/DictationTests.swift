@@ -109,7 +109,7 @@ final class DictationTests: XCTestCase {
         XCTAssertTrue(DictationError.stopFailed("boom").localizedDescription.contains("boom"))
         XCTAssertEqual(
             DictationError.noAudioFormat.localizedDescription,
-            String(localized: "Max could not find an audio format for this dictation model.", bundle: .module)
+            String(localized: "Max could not find an audio format for this dictation model.", table: "Dictation", bundle: .module)
         )
     }
 
@@ -118,16 +118,21 @@ final class DictationTests: XCTestCase {
     /// machine's locale, so this test pins the key's English value.
     func testNoAudioFormatErrorIsEnglishInEnglishLocale() {
         XCTAssertEqual(
-            englishString("Max could not find an audio format for this dictation model."),
+            englishString("Max could not find an audio format for this dictation model.", table: "Dictation"),
             "Max could not find an audio format for this dictation model."
         )
     }
 
     // MARK: - Stored setting
 
+    /// Found in the merge queue of PR #647: the suite name was fixed, so two
+    /// MaxKit test runs on one Mac shared one persistent domain and one run's
+    /// reset could land between the other's write and read. The suite is now
+    /// unique per test and removed when the test ends.
     func testStoredDictationLocaleKeepsTheStoredLanguage() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "DictationTests"))
-        defaults.removeObject(forKey: dictationLocaleDefaultsKey)
+        let suite = "DictationTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         XCTAssertEqual(
             storedDictationLocaleIdentifier(defaults: defaults, fallback: "en-US"), "en-US"
         )
@@ -135,12 +140,11 @@ final class DictationTests: XCTestCase {
         XCTAssertEqual(
             storedDictationLocaleIdentifier(defaults: defaults, fallback: "en-US"), "de-DE"
         )
-        defaults.removeObject(forKey: dictationLocaleDefaultsKey)
     }
 }
 
 /// The catalog's English value for a key, so a test can pin the key's
 /// English copy without depending on the machine's locale.
-private func englishString(_ key: String.LocalizationValue) -> String {
-    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
+private func englishString(_ key: String.LocalizationValue, table: String) -> String {
+    String(localized: LocalizedStringResource(key, table: table, locale: Locale(identifier: "en_US"), bundle: .module))
 }

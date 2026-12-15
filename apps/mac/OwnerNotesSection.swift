@@ -21,7 +21,7 @@ struct OwnerNotesSection: View {
                     asksAddressForm: asksAddressForm, onSubmit: save
                 )
                 if let issue = session.issue {
-                    MaxTheme.verbatim(issue, style: .caption, color: .destructive)
+                    MaxTheme.verbatim(issue, style: .caption, color: .destructiveText)
                 }
                 HStack {
                     Spacer()
@@ -35,7 +35,9 @@ struct OwnerNotesSection: View {
             } header: {
                 Text("What should I call you?")
             } footer: {
-                Text("Max keeps this in Memory. You can change it there any time.")
+                MaxTheme.text(
+                    "Max keeps this in Memory. You can change it there any time.", style: .caption
+                )
             }
         }
     }

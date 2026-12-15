@@ -154,7 +154,7 @@ public struct SchedulerHold: Codable, Equatable, Sendable {
     }
 }
 
-/// The glyph for a schedule's kind, per `docs/design.md`: recurring is the
+/// The glyph for a schedule's kind, per `docs/design/profile.md`: recurring is the
 /// clock, one-off is the calendar (the row adds its yellow clock badge), and
 /// a kind this build does not know reads as the clock.
 public func scheduleGlyph(_ schedule: Schedule) -> MaxIcon {
@@ -176,7 +176,7 @@ public func scheduleBlockedLine(_ blocked: ScheduleBlocked?, locale: Locale) -> 
     let current = scheduleProviderName(blocked.configuredProvider)
     return String(
         localized: LocalizedStringResource(
-            "Made for \(made), but Max now uses \(current). It runs again when you switch back.",
+            "Made for \(made), but Max now uses \(current). It runs again when you switch back.", table: "Schedules",
             locale: locale, bundle: .module
         )
     )
@@ -259,21 +259,21 @@ public func scheduleErrorMessage(for error: Error, locale: Locale = .current) ->
         case "cron_too_frequent":
             return String(
                 localized: LocalizedStringResource(
-                    "Schedules need at least 15 minutes between runs.",
+                    "Schedules need at least 15 minutes between runs.", table: "Schedules",
                     locale: locale, bundle: .module
                 )
             )
         case "too_many_enabled_schedules":
             return String(
                 localized: LocalizedStringResource(
-                    "You can have at most 20 schedules on at once. Turn one off first.",
+                    "You can have at most 20 schedules on at once. Turn one off first.", table: "Schedules",
                     locale: locale, bundle: .module
                 )
             )
         default:
             return String(
                 localized: LocalizedStringResource(
-                    "Max couldn’t save this schedule. Check it and try again.",
+                    "Max couldn’t save this schedule. Check it and try again.", table: "Schedules",
                     locale: locale, bundle: .module
                 )
             )
@@ -303,7 +303,7 @@ private func scheduleRefusalCode(in body: String) -> String? {
 /// the time in the locale's own clock.
 private func onceSubtitle(_ schedule: Schedule, calendar: Calendar, locale: Locale) -> String {
     guard let runAt = schedule.runAt, let date = parseISO8601(runAt) else {
-        return String(localized: LocalizedStringResource("Once", locale: locale, bundle: .module))
+        return String(localized: LocalizedStringResource("Once", table: "Schedules", locale: locale, bundle: .module))
     }
     var calendar = calendar
     if let timeZone = TimeZone(identifier: schedule.timezone) {
@@ -313,7 +313,7 @@ private func onceSubtitle(_ schedule: Schedule, calendar: Calendar, locale: Loca
     let timeText = date.formatted(localeTimeStyle(calendar: calendar, locale: locale))
     return String(
         localized: LocalizedStringResource(
-            "Once · \(dateText) at \(timeText)", locale: locale, bundle: .module
+            "Once · \(dateText) at \(timeText)", table: "Schedules", locale: locale, bundle: .module
         )
     )
 }

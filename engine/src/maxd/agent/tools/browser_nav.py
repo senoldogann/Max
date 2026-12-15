@@ -140,7 +140,7 @@ class BrowserNavigationTools:
         """Judge ``target``, then run ``go`` while the run's view is still the one judged."""
         decision = await self._gate.check(run, tool, target)
         async with self._browser.actions(run.run_id):
-            view = self._browser.view(run.run_id)
+            view = self._browser.view(run.run_id, run.activity.redact)
             if view.changed_since(previous):
                 return changed()
             try:
@@ -173,7 +173,7 @@ class BrowserNavigationTools:
             return ToolResult("browser_history takes only forward (true or false).", True)
         step = 1 if forward else -1
         async with self._browser.actions(run.run_id):
-            view = self._browser.view(run.run_id)
+            view = self._browser.view(run.run_id, run.activity.redact)
             previous = view.token()
             url = await view.history_entry(step)
         if url is None or not valid_page_url(url):
@@ -253,7 +253,7 @@ class BrowserNavigationTools:
         if refused := self._opens(url):
             return refused
         async with self._browser.actions(run.run_id):
-            previous = self._browser.view(run.run_id).token()
+            previous = self._browser.view(run.run_id, run.activity.redact).token()
         return await self._gated(
             run,
             "browser_tabs",
@@ -266,7 +266,7 @@ class BrowserNavigationTools:
         self, run: RunContext, action: Literal["switch", "close"], number: int
     ) -> ToolResult:
         async with self._browser.actions(run.run_id):
-            view = self._browser.view(run.run_id)
+            view = self._browser.view(run.run_id, run.activity.redact)
             previous = view.token()
             address = await view.tab_address(number)
         if address is None:
