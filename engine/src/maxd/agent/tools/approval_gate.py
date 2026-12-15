@@ -26,12 +26,10 @@ from maxd.agent.tools.gate_categories import (
     applicable_categories,
     blocked_reason,
     blocking_category,
-    desktop_risks,
     line_category,
     never_asks,
     refuses_instead_of_asking,
-    risk_category,
-    shell_categories,
+    risk_categories,
 )
 from maxd.agent.tools.gate_outcome import GateOutcome, hard_deny_text, unopened_card_outcome
 from maxd.agent.tools.gate_refusals import RunLiveness, live_check, step_refusal
@@ -98,19 +96,8 @@ class ApprovalGate:
         batches run whole, except a tainted ``web_fetch`` (task 358). A Block or an unreadable
         policy is not an ask: ``check`` refuses that step.
         """
-        # A shell line's union can ask on a non-primary kind (r4):
-        # delete=Allow with send=Ask still asks. A desktop gesture with a
-        # second control asks on either control's risk (task 610).
         tainted = effective_taint(run, tool)
-        if tool == "shell_run":
-            risks = shell_categories(target)
-        elif tool == "desktop_act":
-            risks = desktop_risks(target)
-        elif tool == "web_fetch" and tainted:
-            risks = ("send",)
-        else:
-            risk = risk_category(tool, target)
-            risks = (risk,) if risk is not None else ()
+        risks = risk_categories(tool, target, tainted)
         if not risks:
             return False
         categories, _ = applicable_categories(tool, target, tainted)

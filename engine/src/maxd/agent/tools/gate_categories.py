@@ -203,6 +203,23 @@ def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
     return _RISK_CATEGORIES.get(classify(classifier_target(tool, target)).category)
 
 
+def risk_categories(tool: str, target: ToolTarget, tainted: bool) -> tuple[CategoryId, ...]:
+    """Every risk category a check on ``target`` can ask on.
+
+    A shell line's union can ask on a non-primary kind (r4): delete=Allow with send=Ask still
+    asks. A desktop gesture with a second control asks on either control's risk (task 610). A
+    ``web_fetch`` in a tainted conversation is a send (task 358).
+    """
+    if tool == "shell_run":
+        return shell_categories(target)
+    if tool == "desktop_act":
+        return desktop_risks(target)
+    if tool == "web_fetch" and tainted:
+        return ("send",)
+    risk = risk_category(tool, target)
+    return (risk,) if risk is not None else ()
+
+
 def applicable_categories(
     tool: str, target: ToolTarget, tainted: bool
 ) -> tuple[tuple[CategoryId, ...], CategoryId | None]:
