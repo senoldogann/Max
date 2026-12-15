@@ -258,7 +258,7 @@ public func approvalNotificationAllowPermitted(titleKeyRawValue: String?) -> Boo
 /// value, words for an action id, and any other value verbatim. The App
 /// row keeps the exact bundle id: a name guessed from it can be wrong, so
 /// only the title uses the guess and this row stays the real identity.
-private func approvalDetailValue(_ detail: ApprovalDetail, locale: Locale) -> String {
+func approvalDetailValue(_ detail: ApprovalDetail, locale: Locale) -> String {
     if detail.sensitive {
         return "••••••••"
     }
