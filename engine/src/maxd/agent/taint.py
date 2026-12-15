@@ -13,6 +13,9 @@ Block still refuses them (task 611, review 528 r1 M1):
 - ``messages_read`` and ``one_time_code``: they bring other people's words
   and codes into the chat, and nothing yet makes the later ``web_fetch`` or
   browser steps ask, so the read itself is the owner's decision.
+- ``mail_search``, ``mail_read`` and ``mail_draft`` (task 612): a page read
+  earlier in the chat could otherwise have Max search, read and draft mail
+  with no card (review-522-r1), and the reads bring other people's words in.
 
 Landing taint narrows the reads to a tainted-chat rule.
 """
@@ -22,10 +25,12 @@ from typing import Literal
 from maxd.agent.run_context import RunContext
 
 #: The tools that bring other people's words into a chat through this seam.
-type TaintSource = Literal["messages_read", "one_time_code"]
+type TaintSource = Literal["messages_read", "one_time_code", "mail_search", "mail_read"]
 
 #: The calls that ask in every mode until conversation taint lands.
-_ASK_UNTIL_TAINT = frozenset({"messages_read", "messages_send", "one_time_code"})
+_ASK_UNTIL_TAINT = frozenset(
+    {"messages_read", "messages_send", "one_time_code", "mail_search", "mail_read", "mail_draft"}
+)
 
 
 def note_untrusted_read(run: RunContext, source: TaintSource) -> None:

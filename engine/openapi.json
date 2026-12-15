@@ -635,7 +635,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MessageText"
+                "$ref": "#/components/schemas/PutMessageBody"
               }
             }
           }
@@ -2110,6 +2110,52 @@
             }
           }
         }
+      }
+    },
+    "/v1/library": {
+      "get": {
+        "summary": "Get Library",
+        "operationId": "get_library_v1_library_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LibraryItemOut"
+                  },
+                  "title": "Response Get Library V1 Library Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-max-requires-capability": "library"
       }
     },
     "/v1/ideas": {
@@ -4070,6 +4116,12 @@
             "title": "Price",
             "default": ""
           },
+          "original_price": {
+            "type": "string",
+            "maxLength": 24,
+            "title": "Original Price",
+            "default": ""
+          },
           "url": {
             "type": "string",
             "maxLength": 2048,
@@ -4093,11 +4145,12 @@
           "title",
           "subtitle",
           "price",
+          "original_price",
           "url",
           "image"
         ],
         "title": "Card",
-        "description": "One result card. ``url`` opens in the system browser, never a WebView."
+        "description": "One result card. A tap opens its detail sheet; links open inside the app."
       },
       "CardImage": {
         "properties": {
@@ -4443,6 +4496,16 @@
             "type": "array",
             "maxItems": 5,
             "title": "Attachment Ids"
+          },
+          "reply_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyToBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -4731,7 +4794,8 @@
               "unavailable",
               "interrupted",
               "timed_out",
-              "too_late"
+              "too_late",
+              "no_progress"
             ],
             "title": "Code"
           },
@@ -5324,6 +5388,190 @@
         ],
         "title": "IdeaOut"
       },
+      "LibraryItemOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "file",
+              "media"
+            ],
+            "title": "Kind"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "you",
+              "max",
+              "web"
+            ],
+            "title": "Source"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "content_type": {
+            "type": "string",
+            "title": "Content Type"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "source",
+          "name",
+          "content_type",
+          "size",
+          "created_at",
+          "conversation_id"
+        ],
+        "title": "LibraryItemOut",
+        "description": "One library item: what it is, where it came from, when it landed."
+      },
+      "MailDraftItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "const": "mail_draft",
+            "title": "Type"
+          },
+          "fallback": {
+            "type": "string",
+            "maxLength": 8192,
+            "title": "Fallback",
+            "default": ""
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Subject",
+            "default": ""
+          },
+          "to": {
+            "items": {
+              "type": "string",
+              "maxLength": 320
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "To"
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 280,
+            "title": "Preview",
+            "default": ""
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 998,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "fallback",
+          "subject",
+          "to",
+          "preview",
+          "message_id"
+        ],
+        "title": "MailDraftItem",
+        "description": "One entry of the stored array: a draft Max saved in Apple Mail (task 612).\n\nThe draft sits in the owner's own Drafts; Max never sends it. The app\nopens it in Mail by ``message_id`` (``message://<id>``), or opens Mail\nwhen the id is unknown. ``preview`` is the start of Max's own text."
+      },
+      "MailReplyItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "const": "mail_reply",
+            "title": "Type"
+          },
+          "fallback": {
+            "type": "string",
+            "maxLength": 8192,
+            "title": "Fallback",
+            "default": ""
+          },
+          "sender": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Sender",
+            "default": ""
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Subject",
+            "default": ""
+          },
+          "message_id": {
+            "type": "string",
+            "maxLength": 998,
+            "minLength": 1,
+            "title": "Message Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "fallback",
+          "sender",
+          "subject",
+          "message_id"
+        ],
+        "title": "MailReplyItem",
+        "description": "One entry of the stored array: a reply to a draft Max saved (task 612).\n\nPosted into the chat that drafted it; the app opens the reply in Mail.\n``sender`` and ``subject`` are the reply's own header words, bounded."
+      },
       "MemoryDocumentOut": {
         "properties": {
           "file": {
@@ -5448,7 +5696,8 @@
               "unavailable",
               "interrupted",
               "timed_out",
-              "too_late"
+              "too_late",
+              "no_progress"
             ],
             "title": "Code"
           },
@@ -5593,12 +5842,20 @@
                     },
                     {
                       "$ref": "#/components/schemas/PageItem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MailDraftItem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MailReplyItem"
                     }
                   ],
                   "discriminator": {
                     "propertyName": "type",
                     "mapping": {
                       "cards": "#/components/schemas/CardsItem",
+                      "mail_draft": "#/components/schemas/MailDraftItem",
+                      "mail_reply": "#/components/schemas/MailReplyItem",
                       "page": "#/components/schemas/PageItem",
                       "question": "#/components/schemas/QuestionItem"
                     }
@@ -5635,6 +5892,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/SkillProposalCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reply_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyToOut"
               },
               {
                 "type": "null"
@@ -6033,6 +6300,33 @@
         ],
         "title": "PushTokenBody"
       },
+      "PutMessageBody": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 100000,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "reply_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyToBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "PutMessageBody",
+        "description": "Body of the idempotent message PUT: the text and what it replies to.\n\nA retry compares ``reply_to`` as well as ``text``: the same message id\nwith a different target is a conflict (task 641)."
+      },
       "QuestionItem": {
         "properties": {
           "id": {
@@ -6143,6 +6437,230 @@
           "active"
         ]
       },
+      "ReplyItemOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "card",
+              "question",
+              "page"
+            ],
+            "title": "Type"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "original_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Price"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardImage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
+          "option": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyOptionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "type"
+        ],
+        "title": "ReplyItemOut",
+        "description": "The one card, question or page a reply names; each field only where it applies."
+      },
+      "ReplyOptionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "ReplyOptionOut",
+        "description": "The chosen option of a question a reply names."
+      },
+      "ReplyToBody": {
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Message Id"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "option_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[1-9][0-9]?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "message_id"
+        ],
+        "title": "ReplyToBody",
+        "description": "The message, and optionally the one item and choice in it, a message replies to.\n\n``option_id`` is the chosen option of a question, or the card's 1-based\nplace in a card list (needed unless the list holds one card); it names\nnothing without ``item_id``. Unknown fields are refused, so a typo is a\n422 instead of a reply sent without its target."
+      },
+      "ReplyToOut": {
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "title": "Message Id"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "owner",
+                  "max",
+                  "schedule",
+                  "idea"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "snippet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snippet"
+          },
+          "item": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyItemOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deleted": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "const": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message_id"
+        ],
+        "title": "ReplyToOut",
+        "description": "What a message replies to, resolved; ``deleted`` when the target is gone."
+      },
       "RunErrorDetail": {
         "properties": {
           "kind": {
@@ -6159,7 +6677,8 @@
               "timed_out_chat",
               "timed_out_scheduled",
               "timed_out_tidy",
-              "timed_out_text_job"
+              "timed_out_text_job",
+              "timed_out_silent"
             ],
             "title": "Kind"
           },
@@ -8030,6 +8549,11 @@
             "type": "boolean",
             "title": "Goal Hierarchy",
             "default": true
+          },
+          "reply_to": {
+            "type": "boolean",
+            "title": "Reply To",
+            "default": true
           }
         },
         "type": "object",
@@ -8040,7 +8564,8 @@
           "chat_queue",
           "push_available",
           "attachment_limits",
-          "goal_hierarchy"
+          "goal_hierarchy",
+          "reply_to"
         ],
         "title": "VersionOut",
         "description": "The engine and API versions.\n\n``engine_build`` identifies the exact installed engine source; it is null in a\ndevelopment checkout, which has no build id. ``push_available`` is whether\nthis Mac is configured for APNs (key id, team id and topic set); the key\nitself is checked once at startup, and a bad key still logs\n``push_disabled``. The apps ask for notification permission only when it\nis true, so a Mac that sends no pushes says so instead of asking. The\nengine always sends it; the field carries a schema default only so that\nadding it is compatible with an app built against an engine without it.\n``features`` names the optional route families this engine has, so an app\nreaches one of those routes only when its name is listed and hides the\naction on a Mac that has not updated; an engine that predates it omits it.\n``attachment_limits`` is set when ``features`` lists ``attachments``.\n``conversation_change`` there says the engine serves\n``GET /v1/conversations/{id}/change``, so a device polls it only when the\nname is listed and never reads an older engine's unknown route as a\ndeleted chat."

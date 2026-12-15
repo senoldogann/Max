@@ -211,6 +211,19 @@ final class FeedIdeasTests: XCTestCase {
         )
     }
 
+    // MARK: - Idea starter catalog
+
+    func testStarterCatalogHasUniqueIDsAndAStarterInEveryCategory() {
+        let categories = IdeaStarterCatalog.categories
+        let starters = categories.flatMap(\.starters)
+        XCTAssertFalse(categories.isEmpty)
+        for category in categories {
+            XCTAssertFalse(category.starters.isEmpty, "\(category.id) has no starters")
+        }
+        XCTAssertEqual(Set(categories.map(\.id)).count, categories.count)
+        XCTAssertEqual(Set(starters.map(\.id)).count, starters.count)
+    }
+
     // MARK: - Fixtures
 
     private static var utcCalendar: Calendar {
