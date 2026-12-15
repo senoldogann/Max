@@ -134,7 +134,7 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
     /// Sends a decision made from a notification's Allow or Deny action,
     /// through the live connection or, when the app has none yet (a
     /// background launch from the action), one made from the stored
-    /// pairing. The send itself is main's: `DeviceProofFlow.live` decides
+    /// pairing. `DeviceProofFlow.live` decides
     /// through `deciding(...)`, so an allow from a device with a proof
     /// key asks for Face ID when maxd answers 403 `needs_device_proof`
     /// and a deny never does. The queue sits on top of that send: an
@@ -151,6 +151,9 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
     /// refusal drops the entry and posts that notice, except a 409
     /// (already decided, run ended), which is final and silent: the run
     /// is not waiting on this answer, and any stale notice comes down.
+    /// An allow is sent only when the approval offers it
+    /// (`notificationAllowDecision`, checked in `send`, so a queued
+    /// allow is checked again when it flushes).
     private func decide(id: String, allow: Bool, summary: String?) async {
         let decision = QueuedApprovalDecision(approvalID: id, allow: allow, summary: summary)
         do {
@@ -273,6 +276,15 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
     ) async throws -> SendAttempt {
         let flow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
         do {
+            // An allow goes out only when the approval offers it; a
+            // refusal is final (the entry drops, Approvals opens), and
+            // a failed lookup throws into the outcome below, so it
+            // queues or notices like any other unreachable send and
+            // never counts as offering Allow.
+            if decision.allow {
+                guard try await allowIsOffered(id: decision.approvalID, client: client)
+                else { return SendAttempt(outcome: .refused, notice: nil) }
+            }
             _ = try await flow.deciding(
                 approvalID: decision.approvalID,
                 allow: decision.allow,
@@ -294,6 +306,26 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
                 outcome: approvalDecisionSendOutcome(for: error),
                 notice: approvalDecisionFailureNotice(for: error)
             )
+        }
+    }
+
+    /// Reads the pending approvals and decides whether a push's Allow may go
+    /// out. A refusal sends nothing and opens Approvals, where the card
+    /// offers Deny only. A failed read throws, so the caller's failure notice
+    /// tells the owner the answer did not go; it never counts as offering Allow.
+    private func allowIsOffered(id: String, client: MaxClient) async throws -> Bool {
+        let pending = try await client.listApprovals(
+            status: .pending, limit: notificationAllowLookupLimit
+        )
+        switch notificationAllowDecision(approvalID: id, pending: pending) {
+        case .send:
+            return true
+        case .refuse(let unknownCategories):
+            logger.warning(
+                "allowing approval \(id, privacy: .public) from a push refused, unknown categories: \(unknownCategories.joined(separator: ","), privacy: .public)"
+            )
+            self.open(.approvals)
+            return false
         }
     }
 
