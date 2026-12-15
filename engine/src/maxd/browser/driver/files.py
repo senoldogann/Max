@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 from playwright.async_api import Download, ElementHandle, FileChooser, FilePayload, Locator, Page
 from playwright.async_api import Error as PlaywrightError
 
+from maxd.browser.cdp import cdp_on
 from maxd.browser.driver.act import resolve_ref
 from maxd.browser.driver.drop import PageDrops
 from maxd.browser.driver.files_logic import (
@@ -187,8 +188,8 @@ class RunFiles:
                 cancel = asyncio.ensure_future(send("Browser.cancelDownload", {"guid": guid}))
                 cancel.add_done_callback(_logged)
 
-        cdp.on("Page.downloadWillBegin", begin)
-        cdp.on("Page.downloadProgress", progress)
+        cdp_on(cdp, "Page.downloadWillBegin", begin)
+        cdp_on(cdp, "Page.downloadProgress", progress)
 
     def track_later(self, run_id: str, page: Page) -> None:
         """``track`` from a synchronous event handler."""

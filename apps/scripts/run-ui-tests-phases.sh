@@ -142,6 +142,17 @@ mac_bubbles() {
   unset TEST_RUNNER_MAX_E2E_BUBBLES
 }
 
+# The attachments phase: a fresh chat-fixture maxd, because
+# seeding the image message consumes one scripted turn and leaves a
+# chat behind (task 574).
+mac_attachments() {
+  TEST_RUNNER_MAX_E2E_ATTACHMENTS=1
+  export TEST_RUNNER_MAX_E2E_ATTACHMENTS
+  ui_test MaxMac 'platform=macOS' \
+    -only-testing:MaxMacUITests/MaxMacAttachmentUITests
+  unset TEST_RUNNER_MAX_E2E_ATTACHMENTS
+}
+
 # The pictures phase: a fresh chat-fixture maxd, because the test
 # seeds a chat carrying a picture over the API and that consumes a
 # scripted turn (task 623).
@@ -308,6 +319,15 @@ ios_bubbles() {
   unset TEST_RUNNER_MAX_E2E_BUBBLES
 }
 
+# The attachments phase on the Simulator, on its own fresh maxd.
+ios_attachments() {
+  TEST_RUNNER_MAX_E2E_ATTACHMENTS=1
+  export TEST_RUNNER_MAX_E2E_ATTACHMENTS
+  ui_test MaxIOS "$ios_destination" \
+    -only-testing:MaxIOSUITests/MaxIOSAttachmentUITests
+  unset TEST_RUNNER_MAX_E2E_ATTACHMENTS
+}
+
 # The pictures phase on the Simulator, on its own fresh maxd.
 ios_pictures() {
   TEST_RUNNER_MAX_E2E_PICTURES=1
@@ -365,6 +385,8 @@ run_mac_phases() {
     run_phase "$apps_dir/uitests/fixtures/ideas.json" mac_ideas
   run_recorded_phase "$phase_results" "$blocker" mac-bubbles \
     run_phase "$apps_dir/uitests/fixtures/long-reply.json" mac_bubbles
+  run_recorded_phase "$phase_results" "$blocker" mac-attachments \
+    run_phase "$chat" mac_attachments
   run_recorded_phase "$phase_results" "$blocker" mac-pictures \
     run_phase "$chat" mac_pictures
   run_recorded_phase "$phase_results" "$blocker" mac-permissions run_phase "$chat" mac_permissions
@@ -405,6 +427,8 @@ run_ios_phases() {
     run_phase "$apps_dir/uitests/fixtures/ideas.json" ios_ideas
   run_recorded_phase "$phase_results" "$blocker" ios-bubbles \
     run_phase "$apps_dir/uitests/fixtures/long-reply.json" ios_bubbles
+  run_recorded_phase "$phase_results" "$blocker" ios-attachments \
+    run_phase "$chat" ios_attachments
   run_recorded_phase "$phase_results" "$blocker" ios-pictures \
     run_phase "$chat" ios_pictures
   run_recorded_phase "$phase_results" "$blocker" ios-permissions run_phase "$chat" ios_permissions

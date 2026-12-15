@@ -37,24 +37,27 @@ mutate engine state:
 4. The bubbles fixture (`fixtures/long-reply.json`, `MAX_E2E_BUBBLES=1`) per
    platform: one ~1,800-character reply, counted as two or three part bubbles by
    accessibility identifier (task 575).
-5. The pictures phase per platform (`MAX_E2E_PICTURES=1`) on the chat
+5. The attachments phase per platform (`MAX_E2E_ATTACHMENTS=1`): a fresh
+   maxd on the chat fixture each, because seeding the image message
+   consumes one scripted turn and leaves a chat behind (task 574).
+6. The pictures phase per platform (`MAX_E2E_PICTURES=1`) on the chat
    fixture: the test seeds a chat carrying a picture over the API
    (consuming a scripted turn), then opens the bubble picture large
    and closes it, by accessibility identifier (task 623). The seeded
    picture is the owner's own upload, since the scripted provider cannot
    run `generate_image`; a drawn picture in Max's reply goes through
    the same shared bubble view and viewer.
-6. The permissions phase per platform:
+7. The permissions phase per platform:
    a fresh maxd per platform, because the policy is engine state and the
    test expects revision 1 before it tightens Send to Block.
-7. The pairing phase (see below).
-8. The Mac offline phase: a prime test (`MAX_E2E_OFFLINE_PRIME=1`)
+8. The pairing phase (see below).
+9. The Mac offline phase: a prime test (`MAX_E2E_OFFLINE_PRIME=1`)
    caches the history, the script kills maxd through the pid file
    `e2e-maxd.sh` writes in the data directory (the Mac test runner may not
    be allowed to signal another process), and the offline test
    (`MAX_E2E_OFFLINE=1`) relaunches onto the cache, where the
    existing chat's composer stays writable.
-9. The Mac live-offline phase: one test
+10. The Mac live-offline phase: one test
    (`MAX_E2E_OFFLINE_LIVE=1`), one `xcodebuild` invocation. The test
    sends one turn against the live maxd, POSTs `offline-live-ready`
    to the script's one-shot signal listener on 127.0.0.1:8772 (the
@@ -64,14 +67,14 @@ mutate engine state:
    within 10 s of the signal. Two invocations cannot work: the first
    invocation's app quits when the session ends, so no attach test can
    join it.
-10. The Mac stopped phase: no
+11. The Mac stopped phase: no
    maxd at all first. The script proves 8770/8771 are free (it never
    kills a maxd it did not start), hands the test an empty data
    directory, and runs it through the same `run_signalled_test`
    helper; the test POSTs `stopped-ready` to the signal listener,
    the script starts maxd on that directory, and the test recovers
    in the same app instance.
-11. Last, the recover phases: one test per platform
+12. Last, the recover phases: one test per platform
    (`MAX_E2E_OFFLINE_RECOVER=1`), one `xcodebuild` invocation each,
    on the chat fixture. The test sends one turn, types a draft,
    signals the kill and waits for the not-reachable line, sends the
@@ -463,6 +466,23 @@ passes `-onboardingDismissed YES` so the first-launch window stays closed,
 and `-ApplePersistenceIgnoreState YES` so macOS restores no window of an
 earlier launch; every launch then fails unless the main window is the only
 one (`E2EHarness.assertOnlyMainWindow`).
+
+Image attachment (`MaxMacAttachmentUITests` and
+`MaxIOSAttachmentUITests`, shared flow in `shared/AttachmentFlow.swift`,
+seeding in `shared/AttachmentAPI.swift`, guarded by
+`MAX_E2E_ATTACHMENTS=1`, task 574): the test seeds a chat through the API
+as an app sends one — create the conversation, `PUT` a PNG to
+`/v1/attachments/{id}`, `POST` the message with `attachment_ids` — then
+launches onto that chat, asserts the bubble's picture
+(`chat-message-picture`, drawn once: no `chat-message-image` beside it)
+and the composer's attach button (`chat-composer-attach`); the pictures
+phase opens and closes the same shared viewer. Seeding consumes one scripted turn and leaves a chat behind,
+so the phase needs a fresh maxd on the chat fixture per platform;
+`run-ui-tests.sh` arranges that (the `mac-attachments` and
+`ios-attachments` phases, after bubbles). By hand: start maxd with
+`fixtures/chat-reply.json`, pass
+`TEST_RUNNER_MAX_DATA_DIR` and `TEST_RUNNER_MAX_E2E_ATTACHMENTS=1`, with
+`-only-testing:MaxMacUITests/MaxMacAttachmentUITests` (or the iOS class).
 
 ## Known limits
 

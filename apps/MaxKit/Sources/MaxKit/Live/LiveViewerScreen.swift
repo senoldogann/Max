@@ -247,9 +247,9 @@ struct LiveViewerScreen<Content: View>: View {
                 .contentShape(Circle())
         }
         .buttonStyle(MaxPressedOpacityStyle())
-        .accessibilityLabel(Text(localized("Close full screen", table: "Live")))
+        .accessibilityLabel(Text(localized("Close full screen", table: "Shared")))
         #if os(macOS)
-            .help(Text(localized("Close full screen", table: "Live")))
+            .help(Text(localized("Close full screen", table: "Shared")))
         #endif
     }
 

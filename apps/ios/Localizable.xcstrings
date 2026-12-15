@@ -1089,6 +1089,16 @@
         }
       }
     },
+    "Max is working" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max çalışıyor"
+          }
+        }
+      }
+    },
     "Max isn’t available" : {
       "localizations" : {
         "en" : {
@@ -1355,6 +1365,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aç"
+          }
+        }
+      }
+    },
+    "Open Max to see it." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Görmek için Max’i aç."
           }
         }
       }
@@ -1949,6 +1969,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ruh ve Hafıza"
+          }
+        }
+      }
+    },
+    "Soul, memory and avatar background" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soul, memory and avatar background"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruh, hafıza ve avatar arka planı"
           }
         }
       }
