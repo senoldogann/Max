@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from maxd.agent.prompt_claude import SUB_AGENT_TYPE
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tool_effect import tool_effect
 from maxd.agent.tools.find_help import with_find_help
@@ -37,7 +37,7 @@ def test_help_ranks_exact_names_limits_results_and_omits_unknowns() -> None:
     specs.append(_entry("calendar_events", "List upcoming calendar events."))
     specs.append(_entry("text_search", "Find text passages."))
     registry = with_find_help(ToolRegistry([(spec, _never_call) for spec in specs]))
-    run = RunContext("fixture", "full_auto", None, "chat")
+    run = RunContext("fixture", "full_auto", None, "chat", ConversationTaint(False))
     result = asyncio.run(registry.call(run, "find_help", {"need": "calendar_events"}))
     assert not result.is_error
     lines = result.text.splitlines()
@@ -57,7 +57,11 @@ def test_help_ranks_exact_names_limits_results_and_omits_unknowns() -> None:
 def test_bad_arguments_are_refused(arguments: JsonObject) -> None:
     registry = with_find_help(ToolRegistry(()))
     result = asyncio.run(
-        registry.call(RunContext("fixture", "full_auto", None, "chat"), "find_help", arguments)
+        registry.call(
+            RunContext("fixture", "full_auto", None, "chat", ConversationTaint(False)),
+            "find_help",
+            arguments,
+        )
     )
     assert result.is_error
 
@@ -74,7 +78,7 @@ async def _help_over_mcp(tmp_path: Path) -> None:
         BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
     )
     tokens = RunTokens()
-    run = RunContext("fixture", "full_auto", None, "chat")
+    run = RunContext("fixture", "full_auto", None, "chat", ConversationTaint(False))
     run.activity.sub_agents = True
     run.activity.note_call_agent("main", 0, 0)
     run.activity.note_call_agent("worker", 1, 1, SUB_AGENT_TYPE)
