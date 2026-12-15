@@ -78,6 +78,7 @@ def _stub_engine(monkeypatch: pytest.MonkeyPatch, survived: list[bool]) -> None:
     monkeypatch.setattr(module, "connect_args", _answer(client))
     monkeypatch.setattr(module, "snapshot", _answer(_manifest()))
     monkeypatch.setattr(module, "snapshot_run_history", _answer(empty_history()))
+    monkeypatch.setattr(module, "verify_identity", _answer(Check("IDENTITY.md", True, "")))
     monkeypatch.setattr(module, "paired_token_authenticates", _answer(Check("paired", True, "")))
 
     def report_survived(client: object, before: Manifest) -> object:

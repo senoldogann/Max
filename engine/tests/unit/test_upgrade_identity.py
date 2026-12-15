@@ -24,6 +24,7 @@ def _load(name: str) -> ModuleType:
 upgrade_identity = _load("upgrade_identity")
 
 from upgrade_manifest import Manifest  # noqa: E402
+from upgrade_runs import empty_history  # noqa: E402
 
 _TEMPLATE = b"# IDENTITY.md\n\n- **Name:** Max\n"
 
@@ -44,6 +45,7 @@ def _manifest(memory: dict[str, str]) -> Manifest:
         report_body=None,
         report_row=None,
         report_screenshot_sha256=None,
+        run_history=empty_history(),
         skips=[],
     )
 

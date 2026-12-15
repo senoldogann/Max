@@ -101,7 +101,7 @@ public struct MemoryDocumentEditor: View {
                 .overlay { Circle().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1) }
                 .contentShape(Circle())
         }
-        .accessibilityLabel(Text(localized("More", table: "Memory")))
+        .accessibilityLabel(Text(localized("More", table: "Shared")))
     }
 
     /// "About this file", then what the file holds, both quiet and italic
