@@ -62,4 +62,5 @@ class LookBase:
 @dataclass(frozen=True, slots=True)
 class PreparedControl:
     identity: ActionIdentity
-    act: Callable[[], None]
+    #: Sends the step; returns its path note (task 609), or ``None``.
+    act: Callable[[], str | None]

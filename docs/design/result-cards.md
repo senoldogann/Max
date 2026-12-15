@@ -11,5 +11,8 @@ Part of [Max design language](../design.md).
   next card peeks past the trailing edge, the phone settles on one card when the drag ends, and the Mac shows
   a chrome circle arrow at each side on hover and scrolls with the trackpad. A single card keeps the full-width
   row: a 64 pt letter tile, the title, the site, the price and a chevron. Every card is one button that opens
-  its link in the system browser; the row announces "Cards, N" and VoiceOver reads each card as title, site,
-  price, "Open browser". The row's identifiers are `chat-cards-row` and `chat-card-<index>`.
+  the product detail (task 642: full screen on the phone with page dots, a sheet on the Mac); the row
+  announces "Cards, N" and VoiceOver reads each card as title, site, price, "Show details", with "Reply to
+  this card" as a custom action and in the context menu. The row's identifiers are `chat-cards-row` and
+  `chat-card-<index>`. The detail, the reply chip and the in-app browser are specified in
+  `docs/rich-replies.md`, "Rendering"; `docs/mockups/product-cards.html` shows both platforms.

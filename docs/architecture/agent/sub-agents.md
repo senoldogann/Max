@@ -52,7 +52,8 @@ Part of [Max architecture: agent and approvals](../agent.md).
   (found in review 529 r2). A sub-agent cannot show cards,
   ask the owner or request a secret: `present_items`, `present_page`, `ask_owner` and `request_secret`
   refuse a call the stream names as a sub-agent's, so nothing reaches the owner without the main agent's
-  review. It cannot change memory either: `memory_edit`, `memory_append` and `memory_write` (the SOUL.md
+  review. Nor can a worker attach a generated image: only Max may call `generate_image` (task 638).
+  It cannot change memory either: `memory_edit`, `memory_append` and `memory_write` (the SOUL.md
   writer) are refused for every sub-agent, and its report is the only way a finding reaches Max (found in
   review 529 r2); so the rule on what memory may hold is in Max's prompt only. Nor can it set work for later
   runs: `schedule_create`, `goal_create`, `goal_update_progress` and `browser_action_save` are refused for

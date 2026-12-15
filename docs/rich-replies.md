@@ -165,11 +165,13 @@ newer type. Update Max." The app never shows raw JSON and never draws an empty b
 | `title` | 1 to 120 characters; Markdown is not interpreted |
 | `subtitle` | 0 to 160 characters; store, source or a one-line detail |
 | `price` | 0 to 24 characters, kept as written (`$1,299`, `from €49`) |
+| `original_price` | optional (task 641), the price before a discount, kept as written; the apps decode it as optional and draw it struck through |
 | `url` | `https` only, absolute, no userinfo, at most 2,048 characters |
 | `image` | `{"kind":"media","id"}` when the engine has the image, else null |
 
-A card is one button. A tap opens `url` in the system browser; Max does not open a WebView. A card
-without an image draws a tile with the first letter of `subtitle`.
+A card is one button. A tap opens the product detail (task 642, "Rendering"); the detail's Open
+button and every `https` link in a reply open in Max's in-app browser, never by leaving the app. A
+card without an image draws a tile with the first letter of `subtitle`.
 
 ### Images: fetched by the engine, read from the engine
 
@@ -229,6 +231,44 @@ the Mac the row's arrows read "Previous card" and "Next card"; the arrow keys an
 one card and stop at the first card and at the last card that can reach the leading edge. A
 card without an image draws the site's initial, so no card is a silent rectangle.
 The row carries the identifiers `chat-cards-row` and `chat-card-<index>`.
+
+**Product detail (task 642).** A tap on a card opens the detail at that card instead of its link.
+It pages through every card of that reply with page dots under it (`card-detail-dots`, read as
+"Card 2 of 5"): the large picture (the engine's copy by media id, as on the card; the site's
+initial on `surfaceMuted` until the app reads one), the subtitle as the brand or store in
+`rowSubtitle`, the title in `profileName`, the price in `rowTitle` with `original_price` struck
+through beside it in `caption` when present, then the actions: "Buy with Max" as the one primary
+capsule, "Open page" as a secondary capsule, a Reply circle and a `…` menu with Copy link and
+Share, and a close circle at the top. The iPhone shows it full screen and pages with a swipe
+(a paging `TabView`); the Mac shows it as a sheet and pages with the arrow keys and two chrome
+arrows (`docs/mac-design.md`, "Product detail"). Identifiers: `card-detail`,
+`card-detail-page-<index>`, `card-detail-buy`, `card-detail-open`, `card-detail-reply`,
+`card-detail-more`, `card-detail-close`, and on the Mac `card-detail-previous` and
+`card-detail-next`.
+
+**Reply to a card.** The detail's Reply, a card's context menu item "Reply to this card" and the
+same VoiceOver custom action set the reply target and show the chip above the composer
+(`reply-chip`): the card's thumbnail, "Replying to Max", the card's title and price, and an ×
+(`reply-chip-clear`, "Clear reply"; Escape on the Mac). Sending carries
+`reply_to: {message_id, item_id}`, `item_id` being the card entry's id, as "API" below says; with
+no target the field is left out. A target belongs to its chat and is never sent with a message in
+another one. The owner bubble draws `MessageOut.reply_to` as a quote above its text
+(`chat-reply-quote`): sender, thumbnail, the card's title and price, or "Original message was
+deleted".
+
+**Buy with Max.** The detail's primary button sets the card as the reply target and sends the
+localized "Buy this for me" ("Bunu benim için satın al") at once. When the composer holds the
+owner's own text, or a message under edit or review, the request goes into the composer instead,
+so nothing the owner wrote is replaced. Any payment goes through the engine's approval gate; the
+apps add no payment screen.
+
+**In-app links.** One environment `OpenURLAction` in MaxKit (`opensLinksInApp()`, the
+`LinkRoute` rule) decides for every Markdown link and every card: an `https` link with a host
+opens inside Max, anything else (`http`, `mailto`, `tel`, an app's scheme) keeps the system's
+behavior. The iPhone presents `SFSafariViewController` as a sheet; the Mac presents a sheet
+with a `WKWebView` on a non-persistent data store with no script message handlers, and a toolbar
+with back, forward, reload, the host name and "Open in browser" (`docs/mac-design.md`,
+"In-app browser"). The detail view applies the same rule again, so its browser stacks over it.
 
 ## Question cards
 
@@ -501,7 +541,9 @@ runs after its target is stored.
 
 - No HTML anywhere: not stored, not parsed, not rendered. There is no WebView in a bubble.
 - Only the two item types exist. An unknown type is drawn as its fallback words, never interpreted.
-- Links and card URLs are `https` only and open in the system browser after a tap. `javascript:`,
+- Links and card URLs are `https` only and open in Max's in-app browser after a tap (task 642):
+  Safari's view controller on the iPhone, a `WKWebView` with a non-persistent data store and no
+  script message handlers on the Mac, so a page shares no cookies with Max and cannot call it. `javascript:`,
   `file:`, `data:` and custom schemes are dropped at store time.
 - Media comes from the engine with a device token: no remote image, icon or page is loaded by an
   app. The guard above refuses private, loopback and link-local addresses after DNS and on every
