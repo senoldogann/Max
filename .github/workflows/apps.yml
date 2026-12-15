@@ -326,6 +326,26 @@ jobs:
           UI_TEST_ARTIFACTS_DIR: ${{ runner.temp }}/max-ui-artifacts
         run: apps/scripts/run-ui-tests.sh ios
 
+      # The screen tour of every iOS screen, light and dark, tr and en, the
+      # mirror of the Mac tour above: it runs even when a phase failed, its
+      # PNGs are exported pass or fail, and it is not part of the pass/fail
+      # set; the findings are read from the artifact.
+      - name: iOS screen tour (every screen, light and dark, tr and en)
+        if: always()
+        continue-on-error: true
+        env:
+          UI_TEST_ARTIFACTS_DIR: ${{ runner.temp }}/max-ui-artifacts
+        run: apps/scripts/ios-screen-tour.sh
+
+      - name: Keep the iOS screen tour
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-screen-tour
+          path: ${{ runner.temp }}/max-ui-artifacts/ios-screen-tour
+          if-no-files-found: warn
+          retention-days: 14
+
       # See the Mac job: only a failed or cancelled phase leaves anything to
       # upload, and a re-run gets its own artifact name.
       - name: Keep what a failed UI test phase wrote (iOS)
