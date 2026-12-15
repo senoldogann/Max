@@ -28,6 +28,7 @@ from maxd.agent.tools.gate_categories import (
     blocking_category,
     desktop_risks,
     never_asks,
+    refuses_instead_of_asking,
     risk_category,
     shell_categories,
 )
@@ -210,6 +211,14 @@ class ApprovalGate:
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
             return refused(blocked_reason(blocking), "blocked_by_policy", "block")
+        if "ask" in results.values() and refuses_instead_of_asking(tool):
+            # No card, no step refusal: the caller (a card picture
+            # fetch) simply goes without, and the tool call itself
+            # still succeeds (task 626 review). The outcome carries no
+            # reason, so ``check`` notes no step refusal for it.
+            return GateOutcome(
+                GateDecision(False, "Not fetched: this needs the owner's approval first.")
+            )
         # Offered only on a sole Mac-control Ask from policy/mode (task 392).
         offered = not forced and categories == ("desktop_control",) and results[primary] == "ask"
         granted = offered and self.broker.has_run_grant(run.run_id, state.policy.revision)

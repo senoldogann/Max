@@ -87,8 +87,8 @@ ActiveRunState = Literal["queued", "running"]
 class MessageAttachmentOut(BaseModel):
     """One stored file a message carries.
 
-    ``width`` and ``height`` are set for an image and null for a PDF or a
-    text file, which have no dimensions to show.
+    ``width`` and ``height`` are set for an image and null for a PDF, a text
+    file or a video (task 574), which have no dimensions the engine reads.
     """
 
     id: str
@@ -169,7 +169,7 @@ class StoppedRunsOut(BaseModel):
     stopped: list[str]
 
 
-class AttachmentLimitsOut(BaseModel):
+class AttachmentLimitsOut(ResponseModel):
     """The composer attachment limits this engine enforces.
 
     The apps read these instead of keeping their own copy, so a limit changes
@@ -178,6 +178,8 @@ class AttachmentLimitsOut(BaseModel):
     """
 
     max_per_message: int
+    #: The non-video files of one message, together; videos total apart
+    #: against ``video_max_bytes`` (task 574).
     max_message_bytes: int
     max_message_pdf_pages: int
     max_upload_bytes: int
@@ -188,6 +190,11 @@ class AttachmentLimitsOut(BaseModel):
     pdf_max_pages: int
     text_max_bytes: int
     text_suffixes: list[str]
+    #: A video's size, and the media types one is stored as (task 574).
+    #: The defaults keep the fields additive: an app built against an
+    #: engine without them reads no video support instead of failing.
+    video_max_bytes: int = 0
+    video_media_types: list[str] = Field(default_factory=list)
 
 
 class VersionOut(ResponseModel):
