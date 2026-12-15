@@ -52,7 +52,7 @@ struct CardDetailPage: View {
                             .monospacedDigit()
                             .strikethrough()
                             .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
-                            .accessibilityLabel(Text(localized("Was \(original)")))
+                            .accessibilityLabel(Text(localized("Was \(original)", table: "Chat")))
                             .accessibilityIdentifier("card-detail-original-price")
                     }
                 }
@@ -66,7 +66,7 @@ struct CardDetailPage: View {
         VStack(spacing: 12) {
             Button(action: onBuy) {
                 Label {
-                    Text(localized("Buy with Max"))
+                    Text(localized("Buy with Max", table: "Chat"))
                 } icon: {
                     MaxIcon.shoppingBag.view(size: 20)
                 }
@@ -79,7 +79,7 @@ struct CardDetailPage: View {
                     openURL(card.url)
                 } label: {
                     Label {
-                        Text(localized("Open page"))
+                        Text(localized("Open page", table: "Chat"))
                     } icon: {
                         MaxIcon.externalLink.view(size: 20)
                     }
@@ -87,7 +87,7 @@ struct CardDetailPage: View {
                 }
                 .buttonStyle(MaxSecondaryCapsuleStyle())
                 .accessibilityIdentifier("card-detail-open")
-                CardDetailRoundButton(icon: .reply, label: localized("Reply"), action: onReply)
+                CardDetailRoundButton(icon: .reply, label: localized("Reply", table: "Push"), action: onReply)
                     .accessibilityIdentifier("card-detail-reply")
                 CardDetailMoreMenu(card: card)
             }
@@ -143,11 +143,11 @@ private struct CardDetailMoreMenu: View {
             Button {
                 copyToClipboard(card.url.absoluteString)
             } label: {
-                Label { Text(localized("Copy link")) } icon: { MaxIcon.copy.image }
+                Label { Text(localized("Copy link", table: "Chat")) } icon: { MaxIcon.copy.image }
             }
             .accessibilityIdentifier("card-detail-copy-link")
             ShareLink(item: card.url, message: Text(verbatim: card.title)) {
-                Label { Text(localized("Share")) } icon: { MaxIcon.share.image }
+                Label { Text(localized("Share", table: "Chat")) } icon: { MaxIcon.share.image }
             }
             .accessibilityIdentifier("card-detail-share")
         } label: {
@@ -160,7 +160,7 @@ private struct CardDetailMoreMenu: View {
         .menuStyle(.button)
         .buttonStyle(MaxPressedOpacityStyle())
         .menuIndicator(.hidden)
-        .accessibilityLabel(Text(localized("More")))
+        .accessibilityLabel(Text(localized("More", table: "Chat")))
         .accessibilityIdentifier("card-detail-more")
     }
 }

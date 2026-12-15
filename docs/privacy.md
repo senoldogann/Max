@@ -93,7 +93,7 @@ the engine, in this order:
    as this commits, not after the files,
 4. deletes the rows in `secret_requests`, `run_resumes`, `skill_proposals`, `skill_invocations`,
    `skill_revisions`, `saved_skills`, `memory_changes`, `memory_tombstones`, `approvals`,
-   `permission_site_rules`, `policy_challenges`, `problem_report_admissions`, `problem_reports`, `run_events`, `run_artifacts`, `attachments`,
+   `permission_site_rules`, `policy_challenges`, `problem_report_admissions`, `problem_reports`, `run_events`, `run_artifacts`, `attachments`, `mail_draft_replies`, `mail_drafts`, `mail_reply_mark`,
    `messages`, `runs`, `conversations`, `schedules` and `goals` — a sub-goal before its parent — in that
    order, in the same transaction, under `secure_delete`, and resets the permission policy to Inherit in
    every category and bumps its revision, so an older app's stale `If-Match` is refused rather than
@@ -138,7 +138,10 @@ pairing on its own.
 The vault (`docs/vault.md`) is not part of the erase yet: it has no route and nothing writes to it today.
 When its routes land, its `vault_entries` rows and the Keychain items behind them join this erase; deleting
 only the rows would leave the owner's passwords in the Keychain with no way left to reach or remove them,
-which is why the erase does not half-do it.
+which is why the erase does not half-do it. A vault read that began before an erase is refused after it
+all the same: `fill_secret` captures the erase generation before the gate wait and the store rechecks it
+around the helper read, so a fill approved across an erase fills nothing and the saved logins must be
+listed again.
 
 The answer is 200 with what was removed:
 

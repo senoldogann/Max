@@ -1,4 +1,4 @@
--- user_version 38
+-- user_version 39
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -34,6 +34,12 @@ CREATE INDEX conversations_kind_title_kind
 
 -- index goals_parent_id on goals
 CREATE INDEX goals_parent_id ON goals(parent_id);
+
+-- index mail_draft_replies_draft on mail_draft_replies
+CREATE INDEX mail_draft_replies_draft ON mail_draft_replies(draft_id);
+
+-- index mail_drafts_created on mail_drafts
+CREATE INDEX mail_drafts_created ON mail_drafts(created_at);
 
 -- index memory_changes_key on memory_changes
 CREATE INDEX memory_changes_key ON memory_changes(key_hash, id);
@@ -114,6 +120,15 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- (implicit);
 
 -- index sqlite_autoindex_goals_1 on goals
+-- (implicit);
+
+-- index sqlite_autoindex_mail_draft_replies_1 on mail_draft_replies
+-- (implicit);
+
+-- index sqlite_autoindex_mail_drafts_1 on mail_drafts
+-- (implicit);
+
+-- index sqlite_autoindex_mail_drafts_2 on mail_drafts
 -- (implicit);
 
 -- index sqlite_autoindex_messages_1 on messages
@@ -258,6 +273,31 @@ CREATE TABLE goals (
         CHECK (parent_id IS NULL OR parent_id <> id), previous_status TEXT
         CHECK (previous_status IN ('tracking', 'active')));
 
+-- table keyed_migrations on keyed_migrations
+CREATE TABLE keyed_migrations (id TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
+
+-- table mail_draft_replies on mail_draft_replies
+CREATE TABLE mail_draft_replies (
+        reply_message_id TEXT PRIMARY KEY NOT NULL,
+        draft_id TEXT NOT NULL REFERENCES mail_drafts(id),
+        created_at TEXT NOT NULL
+    );
+
+-- table mail_drafts on mail_drafts
+CREATE TABLE mail_drafts (
+        id TEXT PRIMARY KEY NOT NULL,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        message_id TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL
+    );
+
+-- table mail_reply_mark on mail_reply_mark
+CREATE TABLE mail_reply_mark (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        last_sweep_at TEXT NOT NULL
+    );
+
 -- table memory_changes on memory_changes
 CREATE TABLE memory_changes (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -323,12 +363,12 @@ CREATE TABLE permission_policy (
 
 -- table permission_site_rules on permission_site_rules
 CREATE TABLE permission_site_rules (
-        category TEXT NOT NULL CHECK (category = 'web_browsing'),
-        scheme TEXT NOT NULL CHECK (scheme IN ('http', 'https')),
-        host TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        PRIMARY KEY (category, scheme, host)
-    );
+    category TEXT NOT NULL CHECK (category = 'web_browsing'),
+    scheme TEXT NOT NULL CHECK (scheme IN ('http', 'https')),
+    host TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (category, scheme, host)
+);
 
 -- table policy_challenges on policy_challenges
 CREATE TABLE policy_challenges (
