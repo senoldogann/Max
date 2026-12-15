@@ -1311,6 +1311,16 @@
         }
       }
     },
+    "Not running" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalışmıyor"
+          }
+        }
+      }
+    },
     "Nothing finished yet" : {
       "localizations" : {
         "en" : {

@@ -190,9 +190,8 @@ segmented control with icon tabs, in this order:
    shared streams, the panel's only expand path (the picture opens no sheet of its own); the
    viewer starts the picked stream at once. While this panel shows, the in-chat live card hides,
    so the picture never shows twice. The segments carry VoiceOver labels and ⌥⌘1–4 shortcuts.
-4. **Soul and Memory** (`fingerprint`): the SOUL and MEMORY image cards from the iOS profile,
-   stacked, opening the document viewer sheet. This replaces the plain two-row list in today's
-   `MemoryInspector`.
+4. **Soul and Memory** (`fingerprint`): the same two compact document rows as the iOS
+   profile, opening the document viewer sheet. The rose and olive colors are confined to the glyphs' tiles.
 
 The segment choice is remembered per window. The inspector is also where a run's live view
 appears when the owner asks from the menu bar, unchanged.
