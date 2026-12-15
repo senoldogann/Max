@@ -105,18 +105,15 @@ def test_a_tainted_conversation_asks_in_a_real_second_run(tmp_path: Path) -> Non
         broker = ApprovalBroker(ApprovalStore(settings.database_path), 30)
         tokens = RunTokens()
         gate = ApprovalGate(broker, tokens, PolicyStore(settings.database_path))
-        tools = MemoryTools(files, gate, tmp_path / "memory-backups").registry()
+        tools = MemoryTools(
+            files, gate, tmp_path / "memory-backups", settings.database_path
+        ).registry()
         provider = _AppendingProvider(tools, tokens)
         launcher = RunLauncher(
             settings,
             provider,
             lambda: None,
-            RunToolAccess(
-                "http://127.0.0.1:1/mcp",
-                tokens,
-                web_search=True,
-                policy=PolicyStore(settings.database_path),
-            ),
+            RunToolAccess("http://127.0.0.1:1/mcp", tokens),
             broker,
             _limits(),
             SystemClock().now,

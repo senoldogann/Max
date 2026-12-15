@@ -23,24 +23,39 @@ public enum LiveStreamChoice: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// The Browser / Desktop picker. Merely choosing a surface doesn't start
-/// its stream. A current chat can lend its browser frame without another
-/// subscription. Leaving an explicitly opened stream removes its owner.
+/// its stream, except in the full viewer, which is opened to watch. A
+/// current chat can lend its browser frame without another subscription.
+/// Leaving an explicitly opened stream removes its owner. The selection is
+/// the caller's (`LivePanelSelection`), so the Mac inspector's status line
+/// and buttons under the panel name the picture it shows.
 public struct LivePanelView: View {
     private let browser: LiveViewModel
     private let desktop: DesktopLiveViewModel
     private let chatBrowser: LiveViewModel?
-    @State private var selection: LivePanelSelection
+    @Binding private var selection: LivePanelSelection
+    /// False where the caller draws its own status line and control
+    /// buttons under the panel (the Mac inspector).
+    private let showsCaptionAndControls: Bool
+    /// The one expand path, where the caller offers a separate viewer
+    /// window (the Mac inspector's "Expand"): the picture's double click
+    /// and its expand control call it instead of opening a sheet, so the
+    /// Mac never has two viewers for one picture (`docs/mac-design.md`).
+    private let onExpand: (() -> Void)?
 
     public init(
         browser: LiveViewModel,
         desktop: DesktopLiveViewModel,
-        choice: LiveStreamChoice,
-        chatBrowser: LiveViewModel? = nil
+        selection: Binding<LivePanelSelection>,
+        chatBrowser: LiveViewModel? = nil,
+        showsCaptionAndControls: Bool = true,
+        onExpand: (() -> Void)? = nil
     ) {
         self.browser = browser
         self.desktop = desktop
+        self._selection = selection
         self.chatBrowser = chatBrowser
-        self._selection = State(initialValue: LivePanelSelection(choice: choice))
+        self.showsCaptionAndControls = showsCaptionAndControls
+        self.onExpand = onExpand
     }
 
     public var body: some View {
@@ -61,21 +76,30 @@ public struct LivePanelView: View {
             case .preview:
                 openButton
             case .browser:
-                LiveBrowserView(model: browser)
-                    .frame(maxWidth: .infinity)
+                LiveBrowserView(
+                    model: browser, showsCaptionAndControls: showsCaptionAndControls,
+                    onExpand: onExpand
+                )
+                .frame(maxWidth: .infinity)
             case .chatBrowser:
                 if let chatBrowser {
-                    LiveBrowserView(model: chatBrowser, managesStream: false)
-                        .frame(maxWidth: .infinity)
+                    LiveBrowserView(
+                        model: chatBrowser, managesStream: false,
+                        showsCaptionAndControls: showsCaptionAndControls, onExpand: onExpand
+                    )
+                    .frame(maxWidth: .infinity)
                 }
                 openButton
             case .desktop:
-                LiveDesktopView(model: desktop)
+                LiveDesktopView(
+                    model: desktop, showsCaption: showsCaptionAndControls, onExpand: onExpand
+                )
             }
         }
-        // The inspector proposes its full height: fill it so the picker
-        // and the frame sit at the top instead of floating in the middle.
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // No height of its own: the caller decides what sits under the
+        // picture (the inspector's status line and buttons, the viewer's
+        // empty space) instead of the panel floating in the middle.
+        .frame(maxWidth: .infinity, alignment: .top)
     }
 
     private var openButton: some View {

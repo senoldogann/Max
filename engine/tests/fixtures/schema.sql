@@ -1,4 +1,4 @@
--- user_version 31
+-- user_version 38
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -18,6 +18,9 @@ CREATE INDEX attachment_admissions_expiry ON attachment_admissions(received_at);
 -- index attachments_conversation on attachments
 CREATE INDEX attachments_conversation ON attachments(conversation_id);
 
+-- index attachments_drawn on attachments
+CREATE INDEX attachments_drawn ON attachments(run_id) WHERE run_id IS NOT NULL;
+
 -- index attachments_message on attachments
 CREATE INDEX attachments_message ON attachments(message_id);
 
@@ -31,6 +34,15 @@ CREATE INDEX conversations_kind_title_kind
 
 -- index goals_parent_id on goals
 CREATE INDEX goals_parent_id ON goals(parent_id);
+
+-- index memory_changes_key on memory_changes
+CREATE INDEX memory_changes_key ON memory_changes(key_hash, id);
+
+-- index memory_changes_state on memory_changes
+CREATE INDEX memory_changes_state ON memory_changes(state, id);
+
+-- index memory_tombstones_key on memory_tombstones
+CREATE INDEX memory_tombstones_key ON memory_tombstones(key_hash, id);
 
 -- index messages_conversation_created on messages
 CREATE INDEX messages_conversation_created
@@ -53,6 +65,9 @@ CREATE INDEX problem_report_admissions_expiry ON problem_report_admissions(recei
 -- index problem_reports_status_received on problem_reports
 CREATE INDEX problem_reports_status_received ON problem_reports(status, received_at);
 
+-- index run_artifacts_run_id on run_artifacts
+CREATE INDEX run_artifacts_run_id ON run_artifacts(run_id);
+
 -- index run_events_run_id on run_events
 CREATE INDEX run_events_run_id ON run_events(run_id, id);
 
@@ -61,6 +76,9 @@ CREATE INDEX runs_conversation_created ON runs(conversation_id, created_at);
 
 -- index runs_status_conversation on runs
 CREATE INDEX runs_status_conversation ON runs(status, conversation_id);
+
+-- index schedules_created_by on schedules
+CREATE INDEX schedules_created_by ON schedules(created_by);
 
 -- index schedules_goal_id on schedules
 CREATE INDEX schedules_goal_id ON schedules(goal_id);
@@ -72,6 +90,16 @@ CREATE UNIQUE INDEX secret_request_once_pending
 -- index secret_requests_status_created on secret_requests
 CREATE INDEX secret_requests_status_created
         ON secret_requests(status, created_at);
+
+-- index skill_invocations_revision on skill_invocations
+CREATE INDEX skill_invocations_revision ON skill_invocations(skill_id, revision);
+
+-- index skill_proposals_conversation on skill_proposals
+CREATE INDEX skill_proposals_conversation ON skill_proposals(conversation_id);
+
+-- index skill_proposals_pending_expiry on skill_proposals
+CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
+    WHERE status = 'pending';
 
 -- index sqlite_autoindex_approvals_1 on approvals
 -- (implicit);
@@ -97,13 +125,40 @@ CREATE INDEX secret_requests_status_created
 -- index sqlite_autoindex_problem_reports_1 on problem_reports
 -- (implicit);
 
+-- index sqlite_autoindex_run_artifacts_1 on run_artifacts
+-- (implicit);
+
+-- index sqlite_autoindex_run_resumes_1 on run_resumes
+-- (implicit);
+
+-- index sqlite_autoindex_run_resumes_2 on run_resumes
+-- (implicit);
+
 -- index sqlite_autoindex_runs_1 on runs
+-- (implicit);
+
+-- index sqlite_autoindex_saved_skills_1 on saved_skills
+-- (implicit);
+
+-- index sqlite_autoindex_saved_skills_2 on saved_skills
 -- (implicit);
 
 -- index sqlite_autoindex_schedules_1 on schedules
 -- (implicit);
 
 -- index sqlite_autoindex_secret_requests_1 on secret_requests
+-- (implicit);
+
+-- index sqlite_autoindex_skill_invocations_1 on skill_invocations
+-- (implicit);
+
+-- index sqlite_autoindex_skill_proposals_1 on skill_proposals
+-- (implicit);
+
+-- index sqlite_autoindex_skill_proposals_2 on skill_proposals
+-- (implicit);
+
+-- index sqlite_autoindex_skill_revisions_1 on skill_revisions
 -- (implicit);
 
 -- index sqlite_autoindex_vault_entries_1 on vault_entries
@@ -162,7 +217,7 @@ CREATE TABLE attachments (
         width INTEGER CHECK (width IS NULL OR width > 0),
         height INTEGER CHECK (height IS NULL OR height > 0),
         page_count INTEGER CHECK (page_count IS NULL OR page_count > 0),
-        created_at TEXT NOT NULL,
+        created_at TEXT NOT NULL, run_id TEXT,
         CHECK ((kind = 'image') = (width IS NOT NULL)),
         CHECK ((kind = 'image') = (height IS NOT NULL)),
         CHECK ((kind = 'pdf') = (page_count IS NOT NULL))
@@ -201,6 +256,39 @@ CREATE TABLE goals (
     , parent_id TEXT REFERENCES goals(id) ON DELETE RESTRICT
         CHECK (parent_id IS NULL OR parent_id <> id), previous_status TEXT
         CHECK (previous_status IN ('tracking', 'active')));
+
+-- table memory_changes on memory_changes
+CREATE TABLE memory_changes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        batch_id TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('pending', 'committed')),
+        actor TEXT NOT NULL,
+        op TEXT NOT NULL,
+        key_hash TEXT NOT NULL,
+        section TEXT,
+        section_before TEXT,
+        before_text TEXT,
+        after_text TEXT,
+        source TEXT,
+        reason TEXT,
+        evidence_at TEXT,
+        file_before_sha256 TEXT NOT NULL,
+        file_after_sha256 TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        committed_at TEXT
+    );
+
+-- table memory_tombstones on memory_tombstones
+CREATE TABLE memory_tombstones (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        key_hash TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('forget', 'undo')),
+        text_hash TEXT,
+        key_only INTEGER NOT NULL DEFAULT 0 CHECK (key_only IN (0, 1)),
+        state TEXT NOT NULL CHECK (state IN ('pending', 'committed')),
+        batch_id TEXT NOT NULL,
+        forgotten_at TEXT NOT NULL
+    );
 
 -- table messages on messages
 CREATE TABLE messages (
@@ -265,6 +353,15 @@ CREATE TABLE problem_reports (
         CHECK (status = 'open' OR has_screenshot = 0)
     );
 
+-- table run_artifacts on run_artifacts
+CREATE TABLE run_artifacts (
+        id TEXT PRIMARY KEY NOT NULL,
+        run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('downloads', 'outputs')),
+        name TEXT NOT NULL,
+        identity TEXT NOT NULL
+    );
+
 -- table run_events on run_events
 CREATE TABLE run_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -272,6 +369,17 @@ CREATE TABLE run_events (
         type TEXT NOT NULL,
         data TEXT NOT NULL,
         created_at TEXT NOT NULL
+    );
+
+-- table run_resumes on run_resumes
+CREATE TABLE run_resumes (
+        original_run_id TEXT PRIMARY KEY REFERENCES runs(id),
+        new_run_id TEXT UNIQUE REFERENCES runs(id),
+        kind TEXT NOT NULL CHECK (kind IN ('manual', 'scheduled_retry')),
+        note TEXT NOT NULL,
+        due_at TEXT,
+        created_at TEXT NOT NULL,
+        skipped TEXT CHECK (skipped IN ('chat_moved_on'))
     );
 
 -- table runs on runs
@@ -282,7 +390,15 @@ CREATE TABLE runs (
         created_at TEXT NOT NULL,
         finished_at TEXT
     , approval_mode TEXT NOT NULL DEFAULT 'full_auto'
-        CHECK (approval_mode IN ('full_auto', 'ask_risky')), provider TEXT, schedule_id TEXT, chat_started INTEGER NOT NULL DEFAULT 0, prompt_version INTEGER CHECK (prompt_version >= 1), steered_into TEXT REFERENCES runs(id));
+        CHECK (approval_mode IN ('full_auto', 'ask_risky')), provider TEXT, schedule_id TEXT, chat_started INTEGER NOT NULL DEFAULT 0, prompt_version INTEGER CHECK (prompt_version >= 1), steered_into TEXT REFERENCES runs(id), activity_title TEXT, activity_outcome TEXT, activity_narrative TEXT);
+
+-- table saved_skills on saved_skills
+CREATE TABLE saved_skills (
+    id TEXT PRIMARY KEY NOT NULL,
+    slug TEXT NOT NULL UNIQUE,
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    retired_at REAL
+);
 
 -- table scheduler_state on scheduler_state
 CREATE TABLE scheduler_state (
@@ -310,6 +426,8 @@ CREATE TABLE schedules (
         CHECK (consecutive_failures >= 0), model TEXT
         CHECK (model IS NULL OR length(model) <= 100), effort TEXT
         CHECK (effort IS NULL OR effort IN ('default', 'low', 'medium', 'high')), conversation_id TEXT
+        REFERENCES conversations(id) ON DELETE SET NULL, created_by TEXT NOT NULL DEFAULT 'owner'
+        CHECK (created_by IN ('owner', 'agent')), source_conversation_id TEXT
         REFERENCES conversations(id) ON DELETE SET NULL,
         CHECK (
             (kind = 'cron' AND cron IS NOT NULL AND run_at IS NULL)
@@ -335,6 +453,47 @@ CREATE TABLE secret_requests (
             CHECK (decided_credential_kind IN ('bearer', 'device_proof')),
         CHECK ((status = 'saved') = (entry_ref IS NOT NULL))
     );
+
+-- table skill_invocations on skill_invocations
+CREATE TABLE skill_invocations (
+    run_id TEXT PRIMARY KEY NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    skill_id TEXT NOT NULL REFERENCES saved_skills(id),
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    request_digest TEXT NOT NULL
+);
+
+-- table skill_proposals on skill_proposals
+CREATE TABLE skill_proposals (
+    id TEXT PRIMARY KEY NOT NULL,
+    run_id TEXT NOT NULL UNIQUE REFERENCES runs(id) ON DELETE CASCADE,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    slug TEXT,
+    title TEXT,
+    instructions TEXT,
+    digest TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'declined', 'expired')),
+    created_at REAL NOT NULL,
+    expires_at REAL NOT NULL,
+    decided_at REAL,
+    skill_id TEXT REFERENCES saved_skills(id),
+    CHECK (
+        (status IN ('pending', 'approved') AND slug IS NOT NULL AND title IS NOT NULL
+            AND instructions IS NOT NULL)
+        OR (status IN ('declined', 'expired') AND slug IS NULL AND title IS NULL
+            AND instructions IS NULL)
+    ),
+    CHECK ((status = 'approved') = (skill_id IS NOT NULL)),
+    CHECK ((status = 'pending') = (decided_at IS NULL))
+);
+
+-- table skill_revisions on skill_revisions
+CREATE TABLE skill_revisions (
+    skill_id TEXT NOT NULL REFERENCES saved_skills(id),
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    title TEXT NOT NULL,
+    instructions TEXT NOT NULL,
+    PRIMARY KEY (skill_id, revision)
+);
 
 -- table sqlite_sequence on sqlite_sequence
 CREATE TABLE sqlite_sequence(name,seq);
@@ -386,3 +545,23 @@ CREATE TABLE vault_entries (
             OR (length(card_last4) = 4 AND card_last4 NOT GLOB '*[^0-9]*')
         )
     );
+
+-- trigger skill_release_retired_body on runs
+CREATE TRIGGER skill_release_retired_body
+AFTER UPDATE OF status ON runs
+WHEN OLD.status IN ('queued', 'running') AND NEW.status NOT IN ('queued', 'running')
+     AND EXISTS (SELECT 1 FROM skill_invocations WHERE run_id = NEW.id)
+BEGIN
+    DELETE FROM skill_revisions
+    WHERE (skill_id, revision) = (
+        SELECT skill_id, revision FROM skill_invocations WHERE run_id = NEW.id
+    )
+    AND EXISTS (
+        SELECT 1 FROM saved_skills WHERE id = skill_revisions.skill_id AND retired_at IS NOT NULL
+    )
+    AND NOT EXISTS (
+        SELECT 1 FROM skill_invocations i JOIN runs r ON r.id = i.run_id
+        WHERE i.skill_id = skill_revisions.skill_id AND i.revision = skill_revisions.revision
+            AND r.status IN ('queued', 'running')
+    );
+END;

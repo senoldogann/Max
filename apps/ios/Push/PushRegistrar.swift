@@ -13,11 +13,11 @@ import os
 /// connection the root view shows a short explanation row, and only its
 /// button raises the system prompt. Every usable connection calls `start`,
 /// which sends the hex token to maxd; it goes again whenever iOS hands over
-/// a new one. The APPROVAL category's Allow and Deny actions decide the
-/// approval in the background (`PushRegistrar+Responses.swift`); the
-/// APPROVAL_OPEN category offers Open and Deny only, for an approval
-/// whose card shows the whole stored text the owner approves (task 319
-/// round 2); tapping
+/// a new one. The APPROVAL category's Allow and Deny actions, and the
+/// APPROVAL_DENY_ONLY category's Deny action, decide the approval in the
+/// background (`PushRegistrar+Responses.swift`); the APPROVAL_OPEN category
+/// has no action, for an approval whose card shows the whole stored text
+/// the owner approves (task 319 round 2): a tap opens the card; tapping
 /// the body asks the root view to open the matching screen.
 @MainActor
 @Observable
@@ -52,6 +52,10 @@ final class PushRegistrar: NSObject {
     /// process and sent on the next usable connection. Internal, not
     /// private: the response handling in its own file queues into it.
     let decisionQueue: ApprovalDecisionQueue
+    /// Sends the answers typed on a finished-run notification (task 461)
+    /// and keeps the ones that could not be sent yet, in MaxKit, the same
+    /// steps as the Mac's. Internal for the responses file and the root.
+    let replies: NotificationReplySender
     /// Guards the queued-decision flush against a second one starting
     /// while the first is awaiting maxd, which would send an answer
     /// twice. Internal for the flush in the responses file.
@@ -62,19 +66,25 @@ final class PushRegistrar: NSObject {
 
     /// The category maxd puts in `aps.category` for an approval push.
     static let categoryID = "APPROVAL"
-    /// Open and Deny only, no Allow (task 319 round 2). An older build
-    /// that never registered this category shows such a push with no
-    /// action buttons, which is the safe side.
+    /// The category maxd puts in `aps.category` instead when the approval
+    /// covers a category the oldest supported app cannot describe
+    /// (docs/architecture/agent.md): Deny only, so the lock screen never
+    /// offers Allow for it. Its Deny is the same action as APPROVAL's.
+    static let denyOnlyCategoryID = "APPROVAL_DENY_ONLY"
+    /// The category maxd puts in `aps.category` for an approval whose
+    /// card has a Command row: no actions, so a tap opens the full
+    /// card instead of offering Allow for a command the push cannot
+    /// show whole (review-424-r2).
     static let openCategoryID = "APPROVAL_OPEN"
     static let allowActionID = "APPROVAL_ALLOW"
-    static let openActionID = "APPROVAL_OPEN_ACTION"
     static let denyActionID = "APPROVAL_DENY"
     /// The category of the local notification saying an Allow or Deny from
     /// a notification did not reach maxd.
     static let failedCategoryID = "APPROVAL_FAILED"
     /// The categories maxd puts in `aps.category` for a finished and a
-    /// blocked run. Neither has actions: their placeholder hides the
-    /// reply and the usage message on the lock screen.
+    /// blocked run. Their placeholder hides the reply and the usage
+    /// message on the lock screen; the finished one carries the reply
+    /// text input (task 461), the blocked one has no actions.
     static let finishedCategoryID = "RUN_FINISHED"
     static let blockedCategoryID = "RUN_BLOCKED"
     /// The table with the push strings the app writes itself.
@@ -86,16 +96,19 @@ final class PushRegistrar: NSObject {
     init(defaults: UserDefaults) {
         self.defaults = defaults
         decisionQueue = ApprovalDecisionQueue(defaults: defaults)
+        replies = NotificationReplySender(notices: SystemNotificationReplyNotices())
         super.init()
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         center.setNotificationCategories(Self.categories())
     }
 
-    /// The approval category with its Allow and Deny actions, and the
-    /// category of the failure notice. With previews hidden on the lock
-    /// screen, each shows its fixed title and a placeholder instead of the
-    /// body, which carries what Max wants to do.
+    /// The approval category with its Allow and Deny actions, the
+    /// Deny-only and open-only approval categories, the category of the
+    /// failure notice, and the finished-run category with its reply and
+    /// the blocked-run one. With previews hidden on the lock screen, each
+    /// shows its fixed title and a placeholder instead of the body, which
+    /// carries what Max wants to do.
     private static func categories() -> Set<UNNotificationCategory> {
         let allow = UNNotificationAction(
             identifier: allowActionID,
@@ -117,6 +130,20 @@ final class PushRegistrar: NSObject {
             hiddenPreviewsBodyPlaceholder: String(localized: "An approval request", table: table),
             options: [.hiddenPreviewsShowTitle]
         )
+        let denyOnly = UNNotificationCategory(
+            identifier: denyOnlyCategoryID,
+            actions: [deny],
+            intentIdentifiers: [],
+            hiddenPreviewsBodyPlaceholder: String(localized: "An approval request", table: table),
+            options: [.hiddenPreviewsShowTitle]
+        )
+        let approvalOpen = UNNotificationCategory(
+            identifier: openCategoryID,
+            actions: [],
+            intentIdentifiers: [],
+            hiddenPreviewsBodyPlaceholder: String(localized: "An approval request", table: table),
+            options: [.hiddenPreviewsShowTitle]
+        )
         let failed = UNNotificationCategory(
             identifier: failedCategoryID,
             actions: [],
@@ -124,20 +151,10 @@ final class PushRegistrar: NSObject {
             hiddenPreviewsBodyPlaceholder: String(localized: "An answer that didn’t reach your Mac", table: table),
             options: [.hiddenPreviewsShowTitle]
         )
-        let open = UNNotificationAction(
-            identifier: Self.openActionID,
-            title: String(localized: "Open"),
-            options: [.foreground]
-        )
-        let openCategory = UNNotificationCategory(
-            identifier: Self.openCategoryID,
-            actions: [open, deny],
-            intentIdentifiers: [],
-            options: []
-        )
         let finishedCategory = UNNotificationCategory(
             identifier: finishedCategoryID,
-            actions: [],
+            // The reply needs an unlocked device, as Allow and Deny do.
+            actions: [notificationReplyAction()],
             intentIdentifiers: [],
             hiddenPreviewsBodyPlaceholder: String(
                 localized: "Max finished a task for you"
@@ -153,7 +170,7 @@ final class PushRegistrar: NSObject {
             ),
             options: []
         )
-        return [approval, openCategory, failed, finishedCategory, blockedCategory]
+        return [approval, denyOnly, approvalOpen, failed, finishedCategory, blockedCategory]
     }
 
     /// The usable connection to decide approvals and store the token
@@ -174,6 +191,7 @@ final class PushRegistrar: NSObject {
         // Answers tapped while no connection could take them go out
         // first, before anything else this connection does.
         await flushQueuedDecisions(client: client)
+        await drainReplies(client: client)
         await sendPendingToken()
         // The token still goes up when pushes are off: if the Mac gains
         // APNs later, the stored token makes pushes work without asking.
@@ -189,23 +207,34 @@ final class PushRegistrar: NSObject {
         }
     }
 
+    /// Pairing finished: answers an earlier pairing queued must not go
+    /// out through the new one, so both queues start empty.
+    func clearQueuedDecisions() {
+        decisionQueue.clear()
+        NotificationReplyStore.removeAll()
+    }
+
     /// This iPhone unpaired itself: no more registration, no decisions
     /// through the revoked token, and no queued answer goes out through
     /// a later pairing.
-    /// Pairing finished: answers an earlier pairing queued must not go
-    /// out through the new one, so the queue starts empty.
-    func clearQueuedDecisions() {
-        decisionQueue.clear()
-    }
-
     func stop() {
         client = nil
         isPaired = false
         decisionQueue.clear()
+        NotificationReplyStore.removeAll()
         showsExplanation = false
         showsPushUnavailable = false
         pendingHexToken = nil
         UIApplication.shared.unregisterForRemoteNotifications()
+    }
+
+    /// Max came to the front: send the queued replies through the live
+    /// connection without waiting for a reconnect, which an app whose
+    /// connection never dropped would not get (task 461). The sender's
+    /// guard keeps this from overlapping the drain in `start`.
+    func drainQueuedReplies() {
+        guard let client, isPaired else { return }
+        Task { await drainReplies(client: client) }
     }
 
     /// The explanation row's button: raise the system prompt, once.

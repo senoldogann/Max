@@ -60,6 +60,7 @@ def test_goal_tools_update_note_only_and_list_stored_data(tmp_path: Path) -> Non
             "goal_update_progress",
             "schedule_list",
             "schedule_create",
+            "schedule_delete",
         }
         bad = await tools.call(_RUN, "goal_update_progress", {"goal_id": goal.id, "note": "a\nb"})
         assert bad.is_error
@@ -101,7 +102,9 @@ def test_goal_create_stores_the_goal(tmp_path: Path) -> None:
     asyncio.run(scenario())
 
 
-def test_schedule_create_starts_switched_off(tmp_path: Path) -> None:
+def test_schedule_create_starts_on_as_the_agents(tmp_path: Path) -> None:
+    """Task 326: the owner approves an agent schedule on its card, so it
+    starts on; before, it started off for the owner to switch on."""
     store, schedules, tools = _tools(tmp_path, FullAutoGate())
     goal = store.create(GoalSpec(title="Trip", category="Life"))
 
@@ -114,23 +117,22 @@ def test_schedule_create_starts_switched_off(tmp_path: Path) -> None:
                 "kind": "cron",
                 "cron": "0 9 * * 1",
                 "goal_id": goal.id,
-                # The tool has no enabled/approval_mode/provider input:
-                # asking for them is refused, never honored.
             },
         )
         assert not result.is_error
         stored = schedules.list(None)
         assert len(stored) == 1
-        assert stored[0].enabled is False
+        assert stored[0].enabled is True
         assert stored[0].approval_mode == "ask_risky"
         assert stored[0].provider == "opencode-go"
         assert stored[0].timezone == "Europe/Helsinki"
         assert stored[0].goal_id == goal.id
-        assert "switched off" in result.text
+        assert stored[0].created_by == "agent"
+        assert "switched on" in result.text
 
         for arguments in (
-            {"prompt": "x", "kind": "cron", "cron": "0 9 * * 1", "enabled": True},
-            {"prompt": "x", "kind": "cron", "cron": "0 9 * * 1", "approval_mode": "full_auto"},
+            {"prompt": "x", "kind": "cron", "cron": "0 9 * * 1", "enabled": False},
+            {"prompt": "x", "kind": "cron", "cron": "0 9 * * 1", "provider": "claude-api"},
             {"prompt": "x", "kind": "cron"},
             {"prompt": "x", "kind": "once", "run_at": "2026-12-11T09:00:00+00:00"},
             {"prompt": "x", "kind": "cron", "cron": "*/5 * * * *"},
@@ -138,7 +140,35 @@ def test_schedule_create_starts_switched_off(tmp_path: Path) -> None:
         ):
             refused = await tools.call(_RUN, "schedule_create", cast(JsonObject, arguments))
             assert refused.is_error, arguments
+        ask_run = RunContext("fixture", "ask_risky", None, "fixture-chat", ConversationTaint(False))
+        freer = await tools.call(
+            ask_run,
+            "schedule_create",
+            {"prompt": "x", "kind": "cron", "cron": "0 9 * * 1", "approval_mode": "full_auto"},
+        )
+        assert freer.is_error
+        assert "ask_risky" in freer.text
         assert len(schedules.list(None)) == 1
+
+    asyncio.run(scenario())
+
+
+def test_schedule_delete_removes_one_schedule(tmp_path: Path) -> None:
+    _store, schedules, tools = _tools(tmp_path, FullAutoGate())
+
+    async def scenario() -> None:
+        await tools.call(
+            _RUN, "schedule_create", {"prompt": "A", "kind": "cron", "cron": "0 9 * * 1"}
+        )
+        await tools.call(
+            _RUN, "schedule_create", {"prompt": "B", "kind": "cron", "cron": "0 9 * * 2"}
+        )
+        first, second = schedules.list(None)
+        missing = await tools.call(_RUN, "schedule_delete", {"schedule_id": "missing"})
+        assert missing.is_error
+        deleted = await tools.call(_RUN, "schedule_delete", {"schedule_id": first.id})
+        assert not deleted.is_error
+        assert schedules.list(None) == [second]
 
     asyncio.run(scenario())
 

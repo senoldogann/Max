@@ -68,8 +68,8 @@ class RecallTools:
         decision = await self._gate.check(
             run, "memory_recall", ToolTarget("", "memory_recall", name=args.query[:100])
         )
-        if denied := decision.refusal("Memory access denied."):
-            return ToolResult(denied, True)
+        if denied := decision.refused_result("Memory access denied."):
+            return denied
         hits = await asyncio.to_thread(recall, self._database_path, args.query, run.run_id)
         if not hits:
             return ToolResult("No past conversation matched.", False)

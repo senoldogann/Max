@@ -306,13 +306,19 @@ public struct Schedule: Codable, Equatable, Sendable, Identifiable {
     /// Absent from an older engine and when the home was deleted, so
     /// the editor offers no chat to open then.
     public var conversationID: String?
+    /// `agent` when Max created it from a chat (task 326), `owner` otherwise.
+    /// Read openly and optional, so an older engine or a newer value decodes.
+    public var createdBy: String?
+
+    /// Whether Max created this schedule itself; its row says so.
+    public var createdByMax: Bool { createdBy == "agent" }
 
     public init(
         id: String, goalID: String?, prompt: String, kind: ScheduleKind, cron: String?,
         runAt: String?, timezone: String, needsDesktop: Bool, approvalMode: ApprovalMode,
         provider: ProviderName, enabled: Bool, lastSlot: String?, createdAt: String,
         blocked: ScheduleBlocked?, consecutiveFailures: Int? = nil,
-        conversationID: String? = nil
+        conversationID: String? = nil, createdBy: String? = nil
     ) {
         self.id = id
         self.goalID = goalID
@@ -330,6 +336,7 @@ public struct Schedule: Codable, Equatable, Sendable, Identifiable {
         self.blocked = blocked
         self.consecutiveFailures = consecutiveFailures
         self.conversationID = conversationID
+        self.createdBy = createdBy
     }
 
     enum CodingKeys: String, CodingKey {
@@ -349,5 +356,6 @@ public struct Schedule: Codable, Equatable, Sendable, Identifiable {
         case blocked
         case consecutiveFailures = "consecutive_failures"
         case conversationID = "conversation_id"
+        case createdBy = "created_by"
     }
 }

@@ -2,10 +2,9 @@ import Foundation
 
 /// Whether the chat can reach maxd, as the connection watch observes it.
 ///
-/// This is reachability, not the chat's UI state: `isConnected` and
-/// `isReadOnly` on the session are what the screen shows, and `start()` sets
-/// those from the cold connect. The watch only moves this state, and the
-/// session applies the flags when it changes.
+/// This is reachability alone, for the roots: the session's own state is
+/// `ChatSessionConnection`, which also says whether the chat on screen is
+/// connected or read-only, and this is derived from it.
 public enum ChatConnectionState: Equatable, Sendable {
     /// maxd answered an authenticated call.
     case live
@@ -20,6 +19,51 @@ public enum ChatConnectionState: Equatable, Sendable {
     /// version gate shows at connect, naming the side to update. The
     /// roots leave the chat for that state; nothing retries into it.
     case updateNeeded(UpdateSide)
+}
+
+/// The chat session's connection as one value (task 430): reachability
+/// and what the screen shows derive from it, so the stuck combination
+/// the audit found — live reachability beside a disconnected, writable
+/// chat no poll could move — cannot be built. A start maxd answered
+/// with an error is `.failed`, not live: the watch's next reachable
+/// poll is a real transition out of it and connects the chat.
+enum ChatSessionConnection: Equatable {
+    /// No start has finished yet.
+    case starting
+    /// maxd answered and the chat on screen is its live chat.
+    case live
+    /// maxd answered with an error, or an answer the app could not
+    /// read: the failure shows, the chat is not read-only, and it is
+    /// not connected either.
+    case failed
+    /// maxd did not answer. Read-only when the transcript on screen is
+    /// cached history; a start with no cache to show keeps its failure
+    /// writable until the watch confirms the loss.
+    case lost(readOnly: Bool)
+    /// maxd rejected the device token: read-only, as `ChatConnectionState.staleToken`.
+    case staleToken
+    /// Another API version: read-only, as `ChatConnectionState.updateNeeded`.
+    case updateNeeded(UpdateSide)
+
+    /// The reachability the roots route on.
+    var reachability: ChatConnectionState {
+        switch self {
+        case .starting, .live, .failed: .live
+        case .lost: .lost
+        case .staleToken: .staleToken
+        case .updateNeeded(let side): .updateNeeded(side)
+        }
+    }
+
+    var isConnected: Bool { self == .live }
+
+    var isReadOnly: Bool {
+        switch self {
+        case .lost(let readOnly): readOnly
+        case .staleToken, .updateNeeded: true
+        case .starting, .live, .failed: false
+        }
+    }
 }
 
 /// What one probe of maxd found.
@@ -76,6 +120,8 @@ public enum ConnectionAttemptOutcome: Equatable, Sendable {
     case connectionError
     /// maxd answered 401: it is up, but this token is no longer accepted.
     case tokenRejected
+    /// The bearer is still waiting for the Mac owner's pairing decision.
+    case waitingForPairing
     /// maxd answered 426: it no longer speaks this build's API version,
     /// so the side it names must update.
     case updateNeeded(UpdateSide)
@@ -99,6 +145,7 @@ public enum ConnectionAttemptTransition: Equatable, Sendable {
     case openChat
     case openOffline
     case unavailableTokenRejected
+    case waitingForPairing
     case unavailableHTTPError(statusCode: Int)
     case unavailableOtherError
     case unavailableUpdateNeeded(UpdateSide)
@@ -118,6 +165,8 @@ public func resolveConnectionAttempt(
         return .openOffline
     case .tokenRejected:
         return .unavailableTokenRejected
+    case .waitingForPairing:
+        return .waitingForPairing
     case .updateNeeded(let side):
         return .unavailableUpdateNeeded(side)
     case .tailnetUnreachable:
@@ -157,7 +206,7 @@ public func unavailableAction(
         // After updating Max on the Mac the owner tries again here; an
         // app update relaunches the app anyway.
         return .tryAgain
-    case .openChat:
+    case .openChat, .waitingForPairing:
         return nil
     }
 }
@@ -172,6 +221,7 @@ public func connectionAttemptOutcome(for error: Error) -> ConnectionAttemptOutco
     if let clientError = error as? MaxClientError, case .tailnetUnreachable = clientError {
         return .tailnetUnreachable
     }
+    if isWaitingForApproval(error) { return .waitingForPairing }
     if isConnectionError(error) {
         return .connectionError
     }
@@ -181,10 +231,9 @@ public func connectionAttemptOutcome(for error: Error) -> ConnectionAttemptOutco
             return .updateNeeded(
                 updateNeededSide(body: body, client: .current)
             )
+        case .deviceTokenRejected:
+            return .tokenRejected
         case .http(let statusCode, let body):
-            if statusCode == 401 {
-                return .tokenRejected
-            }
             if statusCode == 426 {
                 return .updateNeeded(
                     updateNeededSide(body: body, client: .current)

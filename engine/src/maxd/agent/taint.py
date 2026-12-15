@@ -44,10 +44,22 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "browser_extension_load": "untrusted",
     "browser_extension_list": "untrusted",
     "browser_extension_remove": "untrusted",
+    # History and link rows, tab titles, the viewport's look and a text
+    # wait all carry the page's own words.
+    "browser_history": "untrusted",
+    "browser_links": "untrusted",
+    "browser_tabs": "untrusted",
+    "browser_viewport": "untrusted",
+    "browser_wait_text": "untrusted",
     "web_search": "untrusted",
     # The text of any page or PDF on the web, read without a browser.
     "web_fetch": "untrusted",
+    # A video's captions are its owner's words (task 331); Kiwi.com's
+    # quotes are another service's text (task 616).
+    "watch_video": "untrusted",
+    "flight_search": "untrusted",
     "desktop_look": "untrusted",
+    "desktop_search": "untrusted",
     # It returns the app's view after its steps, the same text as a look.
     "desktop_act": "untrusted",
     # Their results may carry other people's words (an invite's title, a
@@ -62,8 +74,10 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "goal_update_progress": "trusted",
     "schedule_list": "trusted",
     "schedule_create": "trusted",
+    "schedule_delete": "trusted",
     "memory_write": "trusted",
     "memory_append": "trusted",
+    "memory_edit": "trusted",
     "memory_recall": "conditional",
     "present_items": "trusted",
     # A page from Max's own workspace, like present_items: the result
@@ -80,6 +94,23 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # The owner's own card outcome (saved, cancelled, expired); the value
     # never reaches the model, and the card itself is the owner's consent.
     "request_secret": "trusted",
+    # Task 611: another person's words and codes read from Messages come
+    # into the chat; a send's result is a fixed outcome.
+    "messages_read": "untrusted",
+    "one_time_code": "untrusted",
+    "messages_send": "trusted",
+    # The result is a picture's path and a fixed outcome line.
+    "generate_image": "trusted",
+    # The running apps' names with paths withheld (task 323); the owner's
+    # own installed software, not text anyone wrote for the model.
+    "desktop_apps": "trusted",
+    # Task 321: shell output is not a taint source in the design
+    # (docs/architecture/hands.md, Sources): a clean chat runs only
+    # read-only commands without a card, in a sandbox, and every other
+    # command asks first, so the owner decides what the output can carry.
+    "shell_run": "trusted",
+    "shell_poll": "trusted",
+    "shell_kill": "trusted",
 }
 
 #: The conditional tools, each with its rule and the test that pins it.
@@ -116,6 +147,7 @@ TAINTED_CARD_REFUSAL = (
 _ASK_WHEN_TAINTED: frozenset[str] = frozenset(
     {
         "memory_append",
+        "memory_edit",
         "memory_write",
         "goal_create",
         "goal_update_progress",
@@ -139,3 +171,17 @@ def asks_when_tainted(tool: str, tainted: bool) -> bool:
     An Allow or Full Auto cannot relax this below Ask; a Block still refuses.
     """
     return tainted and tool in _ASK_WHEN_TAINTED
+
+
+#: The Messages calls that ask in every mode, Full Auto included, and that
+#: a Block still refuses (task 611, review 528 r1 M1): a chat can hold
+#: someone else's words telling Max to send, and a read brings other
+#: people's words and codes into it. Narrowing them to a tainted-chat rule
+#: is a separate owner decision; until it is made they stay as strict as
+#: they were before taint existed.
+_ASK_IN_EVERY_MODE: frozenset[str] = frozenset({"messages_read", "messages_send", "one_time_code"})
+
+
+def asks_in_every_mode(tool: str) -> bool:
+    """Whether ``tool`` asks in every approval mode whatever the taint."""
+    return tool in _ASK_IN_EVERY_MODE

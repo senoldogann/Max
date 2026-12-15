@@ -1,4 +1,4 @@
-"""Migration 30: the conversation taint column and its backfill (task 319)."""
+"""The conversation taint migration: its column and its backfill (task 319)."""
 
 import json
 import sqlite3
@@ -13,8 +13,13 @@ from maxd.store.conversation_taint import (
     ConversationTaintStore,
     RunMissingError,
 )
+from maxd.store.skills_migration import SKILLS_SCHEMA
 
-_TAINT_MIGRATION = 30
+#: The taint migration's 1-based number, found by its column so a migration
+#: that lands before it on main renumbers it without touching this test.
+_TAINT_MIGRATION = 1 + next(
+    index for index, sql in enumerate(migrations.MIGRATIONS) if "ADD COLUMN tainted" in sql
+)
 
 
 def _tainted(path: Path) -> dict[str, int]:
@@ -157,7 +162,10 @@ def test_marking_never_clears_and_an_unknown_run_raises(tmp_path: Path) -> None:
         store.is_tainted("missing")
 
 
-def test_the_first_migrations_tuple_never_grows() -> None:
-    # New migrations go in migrations_hands.py: appending to the first
-    # tuple would renumber shipped migrations (task 319 review).
-    assert len(migrations.FIRST_MIGRATIONS) == 20
+def test_the_taint_migration_follows_every_migration_main_shipped() -> None:
+    # Migrations land in order: appending is the only change, so the skills
+    # and memory-history migrations main already shipped keep their numbers
+    # and taint comes after them (task 319 review, renumbered at the merge).
+    shipped = migrations.MIGRATIONS
+    assert shipped.index(SKILLS_SCHEMA) < _TAINT_MIGRATION - 1
+    assert "run_commands" in shipped[_TAINT_MIGRATION]

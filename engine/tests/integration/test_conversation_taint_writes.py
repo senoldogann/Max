@@ -56,10 +56,12 @@ def test_a_tainted_schedule_write_asks_as_memory_with_the_prompt_on_the_card(
                 await asyncio.sleep(0.01)
         [card] = pending
         assert card.tool == "schedule_create"
-        assert card.category == "memory" and card.categories == ("memory",)
-        assert card.title_key == "schedule_create"
+        # A schedule is run_commands (task 320); tainted, it also carries
+        # Memory, so a Memory Block refuses it (task 319).
+        assert card.category == "run_commands"
+        assert card.categories == ("memory", "run_commands")
         rows = {detail.label: detail.value for detail in card.details}
-        assert rows["Prompt"] == prompt
+        assert rows["Schedule"] == prompt
         assert fixture.broker.decide(card.id, True, fixture.device_id, None) is not None
         assert not (await task).is_error
 
@@ -164,13 +166,22 @@ def test_a_tainted_write_that_does_not_fit_the_card_is_refused_before_the_gate(
 
 def test_untainted_goal_and_schedule_writes_keep_no_category(tmp_path: Path) -> None:
     async def scenario() -> None:
-        fixture = PolicyFixture(tmp_path, 3)
+        fixture = PolicyFixture(tmp_path, 30)
         # Even a Memory Block does not govern them untainted, and a long
-        # prompt is stored as today: the limit is taint-only.
+        # prompt is stored as today: the limit is taint-only. A schedule
+        # still asks on its own card in every mode (task 326), under Run
+        # commands, never Memory.
         fixture.set_policy("memory", "block")
         run = fixture.run("full_auto")
         tools = _goal_tools(fixture)
-        schedule = await tools.call(run, "schedule_create", _schedule_args("P" * 2000))
+        task = asyncio.create_task(tools.call(run, "schedule_create", _schedule_args("P" * 2000)))
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            while not (pending := fixture.store.list(["pending"], 10)):
+                await asyncio.sleep(0.01)
+        [card] = pending
+        assert card.categories == ("run_commands",)
+        assert fixture.broker.decide(card.id, True, fixture.device_id, None) is not None
+        schedule = await task
         assert not schedule.is_error, schedule.text
         goal = await tools.call(run, "goal_create", {"title": "Pay\u200bnow", "category": "money"})
         assert not goal.is_error, goal.text
@@ -226,7 +237,9 @@ def _memory_tools(fixture: PolicyFixture, tmp_path: Path) -> ToolRegistry:
 
     files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
     files.ensure_seeded()
-    return MemoryTools(files, fixture.gate, tmp_path / "memory-backups").registry()
+    return MemoryTools(
+        files, fixture.gate, tmp_path / "memory-backups", fixture.settings.database_path
+    ).registry()
 
 
 def test_a_tainted_memory_append_that_does_not_fit_is_refused(tmp_path: Path) -> None:
@@ -238,9 +251,10 @@ def test_a_tainted_memory_append_that_does_not_fit_is_refused(tmp_path: Path) ->
             result = await tools.call(run, "memory_append", {"text": text})
             assert result.is_error and "280 characters" in result.text, text
         assert fixture.store.list(["pending"], 10) == []
-        # Untainted, the same long append is stored as today.
+        # Untainted, the same hidden-character append is stored as today:
+        # the card-fit limit is taint-only.
         clean = fixture.run("full_auto")
-        assert not (await tools.call(clean, "memory_append", {"text": "x" * 2000})).is_error
+        assert not (await tools.call(clean, "memory_append", {"text": "likes tea"})).is_error
 
     asyncio.run(scenario())
 
@@ -253,12 +267,12 @@ def test_a_tainted_memory_write_change_must_fit_the_card(tmp_path: Path) -> None
         run = _tainted_run(fixture)
         tools = _memory_tools(fixture, tmp_path)
         files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
-        revision = files.snapshot("memory").revision
-        current = files.read().memory
+        revision = files.snapshot("soul").revision
+        current = files.read().soul
         result = await tools.call(
             run,
             "memory_write",
-            {"file": "memory", "revision": revision, "content": current + "x" * 281 + "\n"},
+            {"file": "soul", "revision": revision, "content": current + "x" * 281 + "\n"},
         )
         assert result.is_error and "280 characters" in result.text
         assert fixture.store.list(["pending"], 10) == []

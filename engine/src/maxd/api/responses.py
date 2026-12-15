@@ -10,17 +10,17 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from maxd.approvals.types import (
-    ApprovalCategory,
-    ApprovalIcon,
-    ApprovalResolution,
-    ApprovalTitleKey,
+from maxd.api.approval_events import (
+    ApprovalRequestedEvent,
+    ApprovalResolvedEvent,
+    StepRefusedEvent,
 )
 from maxd.attachments.records import AttachmentKind
 from maxd.engine_message_copy import EngineMessageKind
 from maxd.json_types import JsonObject
 from maxd.providers.base import ErrorCode
-from maxd.rich_items import MessageItem
+from maxd.response_model import ResponseModel
+from maxd.rich_items import MessageItem, SkillProposalCard
 from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.schedules.models import ApprovalMode
 from maxd.secret_requests.types import SecretKind, SecretResolution
@@ -65,12 +65,18 @@ class ConversationChangeOut(BaseModel):
     change_token: str
 
 
-class MessageFailureOut(BaseModel):
-    """The error that ended the run a user message started, when it left no reply."""
+class MessageFailureOut(ResponseModel):
+    """The error that ended the run a user message started, when it left no reply.
+
+    ``can_resume`` says the run was cut off and the owner may resume it
+    through ``POST /v1/runs/{run_id}/resume`` (task 333); additive, and
+    false for every failure an older engine would have shown.
+    """
 
     code: ErrorCode
     message: str
     error_detail: RunErrorDetail | None = None
+    can_resume: bool = False
 
 
 ChatRunState = Literal["queued", "running", "done", "error"]
@@ -92,7 +98,7 @@ class MessageAttachmentOut(BaseModel):
     height: int | None
 
 
-class MessageOut(BaseModel):
+class MessageOut(ResponseModel):
     """One message, as returned by the message routes.
 
     ``failure`` is set on a user message whose run ended in error before an
@@ -124,6 +130,11 @@ class MessageOut(BaseModel):
     #: ``schedule_home_chat`` version feature, like
     #: ``ScheduleOut.conversation_id``.
     kind: Literal["scheduled_event"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    #: Additive, so it leaves the legacy items discriminator untouched. Only
+    #: the owner message for a run with an active proposal carries this card.
+    skill_proposal: SkillProposalCard | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
 
@@ -175,7 +186,7 @@ class AttachmentLimitsOut(BaseModel):
     text_suffixes: list[str]
 
 
-class VersionOut(BaseModel):
+class VersionOut(ResponseModel):
     """The engine and API versions.
 
     ``engine_build`` identifies the exact installed engine source; it is null in a
@@ -234,14 +245,25 @@ class ToolCallEvent(BaseModel):
     id: str
     name: str
     arguments_json: str | None = None
+    #: The sub-agent that made the call (1, 2, ... by start order) and its
+    #: nesting (task 547); absent for the main agent's calls.
+    agent: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    depth: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class UsageEvent(BaseModel):
-    """Token usage for the run so far; either count may be unknown."""
+    """Token usage; either count may be unknown.
+
+    Without ``agent`` it is the run's usage so far, every agent counted.
+    With ``agent`` it is what that one sub-agent used, reported when it
+    handed back (task 547); the run's total already includes it.
+    """
 
     type: Literal["usage"]
     input_tokens: int | None
     output_tokens: int | None
+    agent: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    depth: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class DoneEvent(BaseModel):
@@ -250,7 +272,7 @@ class DoneEvent(BaseModel):
     type: Literal["done"]
 
 
-class ErrorEvent(BaseModel):
+class ErrorEvent(ResponseModel):
     """The run failed; no more events follow.
 
     ``resets_at`` is the epoch second a used-up usage window resets, when
@@ -262,45 +284,6 @@ class ErrorEvent(BaseModel):
     message: str
     resets_at: int | None = Field(default=None, exclude_if=lambda value: value is None)
     error_detail: RunErrorDetail | None = None
-
-
-class ApprovalDetailEvent(BaseModel):
-    label: str
-    value: str
-    sensitive: bool = False
-
-
-class ApprovalTitleArgsEvent(BaseModel):
-    """The typed values a card title may name; empty means unnamed."""
-
-    site: str = ""
-    app: str = ""
-    control: str = ""
-    goal: str = ""
-    file: str = ""
-
-
-class ApprovalRequestedEvent(BaseModel):
-    type: Literal["approval_requested"]
-    approval_id: str
-    category: ApprovalCategory
-    #: Every applicable category, catalog order; ``category`` is the
-    #: most specific one, kept for older readers.
-    categories: list[ApprovalCategory] = Field(min_length=1)
-    summary: str
-    #: Card presentation, additive: a closed title kind plus typed
-    #: arguments the apps word in the owner's language. Generic on
-    #: events stored before it existed.
-    title_key: ApprovalTitleKey = "generic"
-    title_args: ApprovalTitleArgsEvent = ApprovalTitleArgsEvent()
-    icon: ApprovalIcon = "generic"
-    details: list[ApprovalDetailEvent] = []
-
-
-class ApprovalResolvedEvent(BaseModel):
-    type: Literal["approval_resolved"]
-    approval_id: str
-    status: ApprovalResolution
 
 
 class VaultFillEvent(BaseModel):
@@ -361,7 +344,7 @@ class SecretRequestedEvent(BaseModel):
     kind: SecretKind
 
 
-class SecretResolvedEvent(BaseModel):
+class SecretResolvedEvent(ResponseModel):
     type: Literal["secret_resolved"]
     request_id: str
     status: SecretResolution
@@ -383,6 +366,7 @@ RunEventOut = Annotated[
     | ApprovalResolvedEvent
     | VaultFillEvent
     | ToolStepEventOut
+    | StepRefusedEvent
     | SecretRequestedEvent
     | SecretResolvedEvent
     | StartedEvent,

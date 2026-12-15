@@ -34,6 +34,14 @@ struct MacInspector: View {
     let onOpenApproval: (String) -> Void
     let onOpenConversation: (String) -> Void
     let onOpenSchedules: () -> Void
+    /// Where "Expand" hands the streams for the separate viewer window.
+    let viewerState: LiveViewerWindowState
+
+    @Environment(\.openWindow) private var openWindow
+    /// Which stream the live panel shows and whether the owner asked
+    /// for it; the status line and buttons under it name this one, and
+    /// the viewer window opens on it.
+    @State private var liveSelection = LivePanelSelection(choice: .browser)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -127,24 +135,150 @@ struct MacInspector: View {
             }
         case .live:
             if isShown {
-                LivePanelView(
-                    browser: live, desktop: desktop, choice: .browser,
-                    chatBrowser: showsLiveBrowserCard(chatSession.transcript)
-                        ? chatSession.liveBrowserModel : nil
-                )
-                    .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-                    .padding(.bottom, MaxTheme.Spacing.screenMargin)
-                    .accessibilityIdentifier("inspector-live")
-                    // The inspector's live view controls the run the
-                    // open chat is following, like the chat card does.
-                    .task(id: chatSession.runningRunID) {
-                        chatSession.syncLiveControl(to: live)
-                    }
+                livePanel
             }
         case .memory:
             MemoryInspector(client: client)
         }
     }
+
+    /// The "Live view" panel: the picture, its status line under it
+    /// ("Live · HD · example.com", or "You have control" while the owner
+    /// holds the run), then the control capsule and "Expand", then the
+    /// browser lesson controls. A double click on the picture expands too. While this panel shows, the
+    /// in-chat live card hides, so the picture never shows twice.
+    private var livePanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            LivePanelView(
+                browser: live, desktop: desktop, selection: $liveSelection,
+                chatBrowser: chatBrowser,
+                showsCaptionAndControls: false, onExpand: expand
+            )
+            // Before the owner asks for a picture there is nothing live
+            // to describe or hold: the panel's own button asks for it.
+            if livePresentation != .preview {
+                MaxTheme.verbatim(liveStatusText, style: .caption)
+                    .accessibilityIdentifier("live-status-line")
+                HStack(spacing: 8) {
+                    controlButton
+                    Button("Expand") { expand() }
+                        .buttonStyle(MacSecondaryButtonStyle())
+                        .accessibilityIdentifier("live-expand")
+                    Spacer(minLength: 0)
+                }
+                if let error = shownBrowser.controlErrorMessage {
+                    MaxTheme.verbatim(error, style: .caption)
+                        .accessibilityIdentifier("live-control-error")
+                }
+            }
+            // Teaching is an explicit action in its own tab; entering Live
+            // or changing its picker must not subscribe to a browser stream.
+            if liveSelection.choice == .browser {
+                BrowserTeachView(client: client)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+        .padding(.bottom, MaxTheme.Spacing.screenMargin)
+        .accessibilityIdentifier("inspector-live")
+        // The inspector's live view controls the run the
+        // open chat is following, like the chat card does.
+        .task(id: chatSession.runningRunID) {
+            chatSession.syncLiveControl(to: live)
+        }
+        // Leaving Live view stops any stream the inspector opened; coming
+        // back starts nothing until the owner asks again.
+        .onDisappear { liveSelection.close() }
+    }
+
+    /// The open chat's browser, lent to the panel while its run browses:
+    /// the chat already owns that stream, so the panel adds no viewer.
+    private var chatBrowser: LiveViewModel? {
+        showsLiveBrowserCard(chatSession.transcript) ? chatSession.liveBrowserModel : nil
+    }
+
+    /// What the panel shows now: nothing yet, the inspector's own browser
+    /// stream, the chat's lent one, or the desktop.
+    private var livePresentation: LivePanelSelection.Presentation {
+        liveSelection.presentation(hasChatBrowser: chatBrowser != nil)
+    }
+
+    /// The browser model behind the picture: the chat's while it lends
+    /// one, so the status line and the control name the frame on screen.
+    private var shownBrowser: LiveViewModel {
+        livePresentation == .chatBrowser ? chatBrowser ?? live : live
+    }
+
+    /// The status line's words for the picked stream, from its real
+    /// state: "Live" only while frames arrive, otherwise what the stream
+    /// is doing (waiting, idle, ended, failed). The desktop has no site
+    /// and no owner control; its line is the live picture's alone.
+    private var liveStatusText: String {
+        switch liveSelection.choice {
+        case .browser:
+            let browser = shownBrowser
+            let state = browserPictureState(
+                display: browser.browserState.display, failed: browser.errorMessage != nil
+            )
+            return liveStatusLine(
+                state: state,
+                live: String(localized: "Live"),
+                stateText: livePictureStateText(state, choice: .browser),
+                frameWidth: browser.latestFrame?.width,
+                site: chatSession.transcript.browserHost,
+                youHaveControl: browser.canSendInput
+                    ? String(localized: "You have control") : nil
+            )
+        case .desktop:
+            let state = desktopPictureState(
+                failed: desktop.errorMessage != nil, isReconnecting: desktop.isReconnecting,
+                isStreaming: desktop.isStreaming,
+                hasFrame: desktop.latestFrameDate != nil, viewerCount: desktop.viewerCount
+            )
+            return liveStatusLine(
+                state: state,
+                live: String(localized: "Live"),
+                stateText: livePictureStateText(state, choice: .desktop),
+                frameWidth: desktop.streamSize.map { Int($0.width) },
+                site: nil,
+                youHaveControl: nil
+            )
+        }
+    }
+
+    /// "Take control" / "Hand back" as the 28 pt accent capsule, while the
+    /// browser stream is picked and the engine takes the owner's input.
+    /// Nothing when there is no run to hold: the status line already says
+    /// what the picture is.
+    @ViewBuilder
+    private var controlButton: some View {
+        let browser = shownBrowser
+        if liveSelection.choice == .browser, browser.canTakeControl {
+            Button("Take control") {
+                Task { await browser.takeControl(finishStep: false) }
+            }
+            .buttonStyle(MacPrimaryButtonStyle())
+            .accessibilityIdentifier("live-take-control")
+        } else if liveSelection.choice == .browser, browser.canSendInput {
+            Button("Hand back") {
+                Task { await browser.handBack() }
+            }
+            .buttonStyle(MacPrimaryButtonStyle())
+            .accessibilityIdentifier("live-hand-back")
+        }
+    }
+
+    /// Opens the separate viewer window on the stream being watched: the
+    /// chat's lent browser when that is the picture, so no second
+    /// subscription opens for the same frame.
+    private func expand() {
+        viewerState.present(
+            browser: shownBrowser, desktop: desktop, chatSession: chatSession,
+            choice: liveSelection.choice
+        )
+        openWindow(id: LiveViewerWindowState.windowID)
+    }
+
 }
 
 extension MacConnectionState {

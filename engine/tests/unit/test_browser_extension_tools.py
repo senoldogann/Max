@@ -216,7 +216,7 @@ def test_remove_refuses_a_denied_call_and_an_unknown_id() -> None:
 def test_both_extension_cards_always_ask() -> None:
     """A grant that lasts is asked in every mode, Full Auto included, as a
     SOUL.md write and a file the run did not download are (task 560)."""
-    from maxd.agent.tools.approval_gate import _always_asks  # pyright: ignore[reportPrivateUsage]
+    from maxd.agent.tools.gate_categories import always_asks as _always_asks
 
     folder = "/tmp/demo"
     for action in ("install", "persistence"):

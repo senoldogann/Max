@@ -10,12 +10,12 @@ from typing import cast
 from uuid import uuid4
 
 from maxd.schedules.due import TOO_LATE_CODE, TOO_LATE_MESSAGE, DueSlot
-from maxd.schedules.models import ApprovalMode
+from maxd.schedules.models import ApprovalMode, ScheduleOut
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
-from maxd.store.goals import schedule_from_row
 from maxd.store.runs import Run
 from maxd.store.schedule_home import resolve_home
+from maxd.store.schedule_insert import schedule_from_row
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +25,9 @@ class MessageRun:
     provider: str
     approval_mode: ApprovalMode
     due: DueSlot | None
+    #: Set instead of ``due`` for a signed hook call: the schedule it
+    #: starts now, without claiming any slot of it.
+    hook_schedule: ScheduleOut | None = None
 
 
 def enqueue(path: Path, message: MessageRun) -> Run | None:
@@ -34,18 +37,25 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
     a ``queued`` run behind whatever that chat is doing, its prompt
     stored as a ``scheduled_event`` user turn linked to the run; the
     slot is consumed when the row is stored, so the slot starts at
-    most once. An ordinary run (an engine job) starts ``running`` in
-    its chat as before. Return None if the target chat vanished or
+    most once. A hook run starts ``running`` in a fresh chat of its
+    own, never the home chat: its payload is untrusted, and one call
+    must not taint the chat every later slot appends to. An ordinary
+    run (an engine job) starts ``running`` in its chat as before.
+    Return None if the target chat vanished or
     another writer changed/claimed the schedule after the scheduler
     read it; then nothing is stored and the slot is not consumed.
     """
     stamp = datetime.now(UTC).isoformat()
     due = message.due
-    schedule_id = due.schedule.id if due else None
+    hook = message.hook_schedule
+    schedule_id = due.schedule.id if due else hook.id if hook else None
     with closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         if due is not None:
             conversation_id = _claim_schedule(db, due, stamp)
+            mode = message.approval_mode
+        elif hook is not None:
+            conversation_id = _open_hook_conversation(db, hook, message.approval_mode, stamp)
             mode = message.approval_mode
         else:
             conversation_id = message.conversation_id
@@ -74,6 +84,64 @@ def _claim_schedule(db: sqlite3.Connection, due: DueSlot, stamp: str) -> str | N
     return resolve_home(db, current, stamp)
 
 
+def _insert_conversation(db: sqlite3.Connection, stamp: str, mode: ApprovalMode) -> str:
+    conversation_id = uuid4().hex
+    db.execute(
+        "INSERT INTO conversations (id, title, created_at, approval_mode) VALUES (?, ?, ?, ?)",
+        (conversation_id, None, stamp, mode),
+    )
+    return conversation_id
+
+
+def _open_hook_conversation(
+    db: sqlite3.Connection, schedule: ScheduleOut, mode: ApprovalMode, stamp: str
+) -> str | None:
+    """Open a hook run's chat at ``mode``; None when the schedule moved on.
+
+    ``mode`` is the run's, not the schedule's: a hook run is Ask Risky
+    whatever its schedule's mode until conversation taint lands.
+
+    No slot is claimed: ``last_slot`` stays exactly as it was, so the
+    schedule's own next slot still fires. The fields that shape the
+    run (prompt, provider, approval mode, desktop need, zone) must
+    still match the snapshot the launcher read, and the schedule must
+    still be on; a hook call that waited in the queue while the owner
+    paused or tightened the schedule does not start. Bookkeeping a
+    concurrent slot changes (``last_slot``, the failure streak) does
+    not refuse it.
+    """
+    db.row_factory = sqlite3.Row
+    current = schedule_from_row(
+        db.execute("SELECT * FROM schedules WHERE id=?", (schedule.id,)).fetchone()
+    )
+    if current is None or not current.enabled:
+        return None
+    shaped = (current.prompt, current.provider, current.approval_mode)
+    shaped += (current.needs_desktop, current.timezone)
+    snapshot = (schedule.prompt, schedule.provider, schedule.approval_mode)
+    snapshot += (schedule.needs_desktop, schedule.timezone)
+    if shaped != snapshot:
+        return None
+    conversation_id = _insert_conversation(db, stamp, mode)
+    mark_hook_conversation_tainted(db, conversation_id, schedule.id)
+    return conversation_id
+
+
+def mark_hook_conversation_tainted(
+    db: sqlite3.Connection, conversation_id: str, schedule_id: str
+) -> None:
+    """Mark a hook run's conversation as holding untrusted content.
+
+    The hook payload is outside text, so its conversation starts tainted
+    (task 319, docs/architecture/hands.md): the flag is set inside the same
+    transaction that creates the conversation, so no run can start
+    untainted by racing it. The payload is also fenced and labelled as
+    untrusted data in the stored turn.
+    """
+    _ = schedule_id
+    db.execute("UPDATE conversations SET tainted = 1 WHERE id = ?", (conversation_id,))
+
+
 def _conversation_mode(db: sqlite3.Connection, conversation_id: str | None) -> ApprovalMode | None:
     """The chat's own approval mode; None when the chat vanished."""
     row = cast(
@@ -96,7 +164,9 @@ def _insert_message_and_run(
     run = Run(
         uuid4().hex,
         conversation_id,
-        "queued" if schedule_id is not None else "running",
+        # Only a due slot queues in its home chat; a hook run spawns
+        # at once in its own fresh chat, so it starts running.
+        "queued" if message.due is not None else "running",
         stamp,
         None,
         mode,

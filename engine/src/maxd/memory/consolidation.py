@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import os
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -13,10 +12,10 @@ from typing import TYPE_CHECKING
 
 from maxd.engine_closing import EngineClosing
 from maxd.hidden_text import strip_hidden_characters
+from maxd.memory.backups import BACKUP_DAILY_DAYS, BACKUP_DIR_NAME, BACKUP_LIMIT, back_up
 from maxd.memory.files import (
     MEMORY_BUDGET_BYTES,
     MemoryChangedError,
-    MemoryFile,
     MemoryFiles,
     normalize_trailing_newline,
 )
@@ -25,7 +24,9 @@ from maxd.providers.base import ChatMessage, StreamEvent, TextDelta, ToolCall
 if TYPE_CHECKING:
     # Runtime import would cycle: store -> conversations ->
     # engine_message_copy -> this module. The one runtime use imports
-    # lazily in _memory_blocked.
+    # lazily in _memory_blocked. The writer imports this module's
+    # backups through memory.backups, so it is type-only here too.
+    from maxd.memory.writer import MemoryWriter
     from maxd.store.policy import PolicyStore
 
 TITLE = "Tidy up memory"
@@ -41,12 +42,23 @@ SYSTEM_PROMPT = (
     "Do not quote it in your response."
 )
 COOLDOWN = timedelta(minutes=10)
-#: Private copies kept per file in ``BACKUP_DIR_NAME`` under the data dir.
-BACKUP_LIMIT = 10
-BACKUP_DIR_NAME = "memory-backups"
-_BACKUP_STEM: dict[MemoryFile, str] = {"soul": "SOUL", "memory": "MEMORY"}
 
 _LOG = logging.getLogger(__name__)
+
+__all__ = [
+    "BACKUP_DAILY_DAYS",
+    "BACKUP_DIR_NAME",
+    "BACKUP_LIMIT",
+    "COOLDOWN",
+    "PROMPT",
+    "SYSTEM_PROMPT",
+    "TITLE",
+    "MemoryConsolidation",
+    "back_up",
+    "should_consolidate",
+    "tidy_event",
+    "tidy_history",
+]
 
 type Launch = Callable[[str], asyncio.Task[None]]
 
@@ -107,41 +119,6 @@ def tidy_event(event: StreamEvent) -> StreamEvent | None:
     return event
 
 
-def back_up(directory: Path, file: MemoryFile, snapshot: bytes, now: datetime) -> None:
-    """Keep a private copy of one file's ``snapshot``; only the latest
-    ``BACKUP_LIMIT`` copies of that file stay.
-
-    A snapshot equal to the newest copy is not copied again, so repeated
-    writes cannot rotate distinct older copies out with duplicates. Two
-    copies in the same microsecond take the next free name, so a quick second
-    write is never refused for its backup's name.
-    """
-    directory.mkdir(mode=0o700, exist_ok=True)
-    stem = _BACKUP_STEM[file]
-    existing = sorted(directory.glob(f"{stem}-????????T??????.??????Z.md"))
-    if existing and existing[-1].read_bytes() == snapshot:
-        return
-    stamp = now.astimezone(UTC)
-    while True:
-        destination = directory / f"{stem}-{stamp.strftime('%Y%m%dT%H%M%S.%fZ')}.md"
-        try:
-            descriptor = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            break
-        except FileExistsError:
-            stamp += timedelta(microseconds=1)
-    try:
-        with os.fdopen(descriptor, "wb") as handle:
-            _ = handle.write(snapshot)
-            handle.flush()
-            os.fsync(handle.fileno())
-    except BaseException:
-        destination.unlink(missing_ok=True)
-        raise
-    backups = sorted(directory.glob(f"{stem}-????????T??????.??????Z.md"))
-    for old in backups[:-BACKUP_LIMIT]:
-        old.unlink()
-
-
 class MemoryConsolidation:
     """Starts at most one tidy run at a time and accepts its single rewrite."""
 
@@ -151,11 +128,13 @@ class MemoryConsolidation:
         files: MemoryFiles,
         policy: "PolicyStore",
         cooldown: timedelta,
+        writer: "MemoryWriter",
     ) -> None:
         self._data_dir = data_dir
         self._files = files
         self._policy = policy
         self._cooldown = cooldown
+        self._writer = writer
         self._tidy: _TidyInFlight | None = None
         self._starter: _Starter | None = None
         self._last_finished: datetime | None = None
@@ -217,10 +196,14 @@ class MemoryConsolidation:
             # refused during shutdown leaves no copy behind (and rotates
             # no older copy out for one).
             starter.refuse()
-            snapshot = self._files.snapshot("memory").data
-            if len(snapshot) <= MEMORY_BUDGET_BYTES:
-                return
-            back_up(self._data_dir / BACKUP_DIR_NAME, "memory", snapshot, now)
+            # Snapshot and backup under the write lock, so a chat forget
+            # (scrub, then replace) cannot land between them and leave a
+            # backup holding the forgotten line.
+            with self._files.locked():
+                snapshot = self._files.snapshot("memory").data
+                if len(snapshot) <= MEMORY_BUDGET_BYTES:
+                    return
+                back_up(self._data_dir / BACKUP_DIR_NAME, "memory", snapshot, now)
             task = starter.launch(snapshot.decode("utf-8"))
             # Register the finish before publishing the tidy, so a
             # failure here cannot leave an in-flight value with no exit.
@@ -281,10 +264,15 @@ class MemoryConsolidation:
             return "There is no memory rewrite waiting for this write."
         if len(normalize_trailing_newline(content).encode("utf-8")) > MEMORY_BUDGET_BYTES:
             return f"The rewrite still exceeds the {MEMORY_BUDGET_BYTES}-byte memory budget."
+        # Through the one write path: reconcile first (a deferred
+        # forget commit settles instead of being dropped by this
+        # rewrite), the tombstone check, a history row, then replace.
         try:
-            _ = self._files.write_if_current("memory", content, sha256(tidy.snapshot).hexdigest())
+            refusal = self._writer.tidy_rewrite(content, sha256(tidy.snapshot).hexdigest())
         except MemoryChangedError:
             return "MEMORY.md changed during consolidation. No memory was overwritten."
+        if refusal is not None:
+            return refusal
         if self._tidy is tidy:
             self._tidy = replace(tidy, wrote=True)
         return None

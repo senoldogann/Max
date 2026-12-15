@@ -318,7 +318,17 @@ def test_fill_secret_goes_through_the_gate_before_the_browser(tmp_path: Path) ->
         tools = VaultTools(store, service, runs, recording)
         result = await tools.fill_secret(run_context, {"ref": entry.id, "field": "e5"})
         assert not result.is_error
-        expected = ToolTarget(f"https://{_HOST}/login", "fill_secret", "textbox", "Password")
+        # The gate target names the saved login for the card (task 359):
+        # entry label, username and field ref, never the secret.
+        expected = ToolTarget(
+            f"https://{_HOST}/login",
+            "fill_secret",
+            "textbox",
+            "Password",
+            fill_entry_label="Shop login",
+            fill_username="ada",
+            fill_field_ref="e5",
+        )
         assert recording.calls == [("fill_secret", expected)]
         refusing = VaultTools(store, service, runs, _RefusingGate())
         session.fills.clear()

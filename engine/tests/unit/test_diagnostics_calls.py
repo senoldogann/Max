@@ -16,8 +16,8 @@ import pytest
 from starlette.routing import Route
 from starlette.types import Scope
 
-from maxd.agent.tools.approval_gate import _line_category
 from maxd.agent.tools.gate import ToolTarget
+from maxd.agent.tools.gate_categories import line_category as _line_category
 from maxd.api import routes
 from maxd.api.listeners import _log_response
 from maxd.diagnostics.current import request_id_of, set_sink, write_line
@@ -168,17 +168,17 @@ def test_a_tool_with_no_category_writes_a_gate_line_without_one(
 ) -> None:
     """A goal tool has no category, so its gate line names none instead of failing."""
     goal = ToolTarget("", "goal_list")
-    assert _line_category("goal_list", goal, False) is None
-    assert _line_category(
-        "browser_navigate", ToolTarget("https://example.test/", "navigate"), False
-    ) == ("web_browsing")
+    assert _line_category("goal_list", goal) is None
+    assert _line_category("browser_navigate", ToolTarget("https://example.test/", "navigate")) == (
+        "web_browsing"
+    )
     write_line(
         GateDecision(
             "run-4",
             None,
             "goal_list",
             "allowed",
-            _line_category("goal_list", goal, False),
+            _line_category("goal_list", goal),
             None,
             None,
         )

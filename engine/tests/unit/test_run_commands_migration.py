@@ -1,4 +1,4 @@
-"""Migration 31: the run_commands policy column and the approvals rebuild (task 320)."""
+"""The run_commands migration: the policy column and the approvals rebuild (task 320)."""
 
 import sqlite3
 from pathlib import Path
@@ -9,7 +9,11 @@ from maxd.approvals.types import categories_of, category_of
 from maxd.store import db, migrations
 from maxd.store.policy import PolicyStore
 
-_RUN_COMMANDS_MIGRATION = 31
+#: The run_commands migration's 1-based number, found by its column so a
+#: migration that lands before it on main renumbers it without touching this test.
+_RUN_COMMANDS_MIGRATION = 1 + next(
+    index for index, sql in enumerate(migrations.MIGRATIONS) if 'ADD COLUMN "run_commands"' in sql
+)
 
 
 def test_a_fresh_store_inherits_and_checks_the_new_column(tmp_path: Path) -> None:

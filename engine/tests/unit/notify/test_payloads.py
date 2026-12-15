@@ -4,14 +4,21 @@ from typing import cast
 
 import pytest
 
+from maxd.approvals.types import (
+    APPROVAL_CATEGORIES,
+    CATEGORIES_KNOWN_TO_SUPPORTED_APPS,
+    CATEGORIES_NOT_YET_KNOWN_TO_SUPPORTED_APPS,
+)
 from maxd.json_types import JsonObject
 from maxd.notify.payloads import (
     APPROVAL_CATEGORY,
+    APPROVAL_DENY_ONLY_CATEGORY,
     APPROVAL_OPEN_CATEGORY,
     BLOCKED_CATEGORY,
     FINISHED_CATEGORY,
     MAX_PAYLOAD_BYTES,
     approval_payload,
+    approval_push_category,
     blocked_payload,
     cut_on_word,
     disabled_payload,
@@ -42,7 +49,12 @@ def test_a_single_long_word_is_cut_at_the_limit() -> None:
 
 def test_an_approval_matches_the_contract_exactly() -> None:
     payload = approval_payload(
-        "approval-1", "Send: Send reply to Ada", "browser_submit_form", "run-1", "conv-1"
+        "approval-1",
+        "Send: Send reply to Ada",
+        "browser_submit_form",
+        "run-1",
+        "conv-1",
+        ("send",),
     )
     assert payload == {
         "aps": {
@@ -76,7 +88,12 @@ def test_an_approval_matches_the_contract_exactly() -> None:
 
 def test_a_long_summary_is_cut_and_stays_inside_the_size_limit() -> None:
     payload = approval_payload(
-        "approval-1", "çok uzun bir özet " * 500, "browser_submit_form", "run-1", "conv-1"
+        "approval-1",
+        "çok uzun bir özet " * 500,
+        "browser_submit_form",
+        "run-1",
+        "conv-1",
+        ("send",),
     )
     body = _alert(payload)["body"]
     assert isinstance(body, str) and body.endswith("…")
@@ -206,7 +223,9 @@ def test_a_stored_text_approval_push_has_no_allow_category(title_key: str) -> No
     # approval whose card promises the whole stored text (and any title
     # key this engine does not know) opens the card instead of offering
     # Allow from the notification.
-    payload = approval_payload("approval-1", "Memory: memory_append", title_key, "run-1", "conv-1")
+    payload = approval_payload(
+        "approval-1", "Memory: memory_append", title_key, "run-1", "conv-1", ("memory",)
+    )
     assert _aps(payload)["category"] == APPROVAL_OPEN_CATEGORY
 
 
@@ -225,6 +244,35 @@ def test_a_stored_text_approval_push_has_no_allow_category(title_key: str) -> No
 )
 def test_an_ordinary_approval_push_keeps_the_allow_category(title_key: str) -> None:
     payload = approval_payload(
-        "approval-1", "Send: Send reply to Ada", title_key, "run-1", "conv-1"
+        "approval-1", "Send: Send reply to Ada", title_key, "run-1", "conv-1", ("send",)
     )
     assert _aps(payload)["category"] == APPROVAL_CATEGORY
+
+
+def test_an_approval_covering_a_newer_category_pushes_deny_only() -> None:
+    """Found by the task 507 review (task 528): an app that does not know
+    a newer category must not be offered Allow on the lock screen."""
+    payload = approval_payload(
+        "approval-1", "Run: ls", "browser_submit_form", "run-1", "conv-1", ("run_commands",)
+    )
+    assert _aps(payload)["category"] == APPROVAL_DENY_ONLY_CATEGORY
+    mixed = approval_payload(
+        "approval-1",
+        "Run and send",
+        "browser_submit_form",
+        "run-1",
+        "conv-1",
+        ("send", "run_commands"),
+    )
+    assert _aps(mixed)["category"] == APPROVAL_DENY_ONLY_CATEGORY
+    assert approval_push_category(("send", "payment"), "browser_submit_form") == APPROVAL_CATEGORY
+    assert approval_push_category((), "browser_submit_form") == APPROVAL_DENY_ONLY_CATEGORY
+
+
+def test_every_category_is_placed_in_or_out_of_the_known_set() -> None:
+    """Task 528: adding a category without deciding whether every
+    supported app knows it must fail here, not on a lock screen."""
+    known = CATEGORIES_KNOWN_TO_SUPPORTED_APPS
+    not_yet = CATEGORIES_NOT_YET_KNOWN_TO_SUPPORTED_APPS
+    assert not known & not_yet
+    assert known | not_yet == set(APPROVAL_CATEGORIES)

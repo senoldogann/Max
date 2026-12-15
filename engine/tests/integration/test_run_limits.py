@@ -36,7 +36,6 @@ from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore, connect
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
-from maxd.store.policy import PolicyStore
 from support.turns import owner_text
 from support.waits import HANG_GUARD_SECONDS
 
@@ -121,8 +120,6 @@ def _launcher_with(
         RunToolAccess(
             "http://127.0.0.1:1/mcp",
             tokens,
-            web_search=True,
-            policy=PolicyStore(settings.database_path),
         ),
         broker,
         limits,
@@ -322,8 +319,6 @@ def _start(launcher: RunLauncher, settings: Settings, kind: RunKind) -> str:
             access = RunToolAccess(
                 "http://127.0.0.1:1/memory-mcp",
                 RunTokens(),
-                web_search=False,
-                policy=PolicyStore(settings.database_path),
             )
             _ = launcher.consolidate(access, "a long memory")
             run_id = _only_run(settings)

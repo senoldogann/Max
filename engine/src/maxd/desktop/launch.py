@@ -136,6 +136,15 @@ def _log_unreadable(paths: Sequence[str], home: Path) -> None:
         _LOG.warning("desktop_app_plist_unreadable", extra={"root": root, "count": count})
 
 
+def running_apps() -> tuple[AppInfo, ...]:
+    """Every registered app, live: NSWorkspace goes stale without a run loop."""
+    done = _run([_LSAPPINFO, "list"], LSAPPINFO_TIMEOUT_SECONDS)
+    if done.returncode != 0:
+        _LOG.warning("desktop_lsappinfo_failed", extra={"returncode": done.returncode})
+        raise DesktopError("The running Mac apps could not be read.")
+    return parse_lsappinfo(done.stdout)
+
+
 class LaunchServices:
     """The running list, resolving, launching, and the accessibility raise."""
 
@@ -146,11 +155,7 @@ class LaunchServices:
 
     def running(self) -> tuple[AppInfo, ...]:
         """Every registered app, live: NSWorkspace goes stale without a run loop."""
-        done = _run([_LSAPPINFO, "list"], LSAPPINFO_TIMEOUT_SECONDS)
-        if done.returncode != 0:
-            _LOG.warning("desktop_lsappinfo_failed", extra={"returncode": done.returncode})
-            raise DesktopError("The running Mac apps could not be read.")
-        return parse_lsappinfo(done.stdout)
+        return running_apps()
 
     def installed(self, selector: str) -> tuple[InstalledApp, ...]:
         """Every installed copy ``selector`` names, launching nothing.
@@ -297,6 +302,7 @@ class Front(Protocol):
     def front_pid(self) -> int | None: ...
     def frontmost_app(self) -> AppInfo | None: ...
     def has_window(self, pid: int) -> bool: ...
+    def window_frame(self, pid: int) -> tuple[int, tuple[float, float, float, float]] | None: ...
 
 
 def activate(

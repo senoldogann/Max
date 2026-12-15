@@ -25,29 +25,6 @@ private func decodeJPEG(_ data: Data) -> CGImage? {
     return CGImageSourceCreateImageAtIndex(source, 0, options)
 }
 
-/// How many views own a live stream: the chat card, the full sheet, or both.
-/// Pure, so the rule that the stream stops only when the last owner leaves
-/// is a unit test, not a hope.
-public struct LiveStreamOwners: Sendable, Equatable {
-    public private(set) var count = 0
-
-    public init() {}
-
-    /// One more owner; true when the stream must start (the first owner).
-    public mutating func acquire() -> Bool {
-        count += 1
-        return count == 1
-    }
-
-    /// One fewer owner; true when the stream must stop (the last owner left).
-    /// An extra release with no owners stops nothing.
-    public mutating func release() -> Bool {
-        guard count > 0 else { return false }
-        count -= 1
-        return count == 0
-    }
-}
-
 /// The live browser view: subscribes to maxd's live stream and shows the
 /// newest JPEG frame, scaled to fit.
 ///
@@ -146,7 +123,8 @@ public final class LiveViewModel: Identifiable {
         errorMessage = nil
         // A fresh stream starts from no frame: a retry never shows the
         // frozen frame of the stream that just ended, and never waits on
-        // a decode of the old stream's frame.
+        // a decode of the old stream's frame. The previous stream's
+        // ended or reconnecting state must not carry over either.
         browserState = LiveBrowserStreamState()
         controlErrorMessage = nil
         inputBatcher = LiveInputBatcher()
@@ -158,7 +136,8 @@ public final class LiveViewModel: Identifiable {
         // One generation per stream: a stop cancels the task but does not
         // wait for it, so the old task can still be winding down when the
         // next stream starts. Its exit must not clear the new stream's
-        // task, and its error must not show over the new stream's picture.
+        // task, and its error or ended state must not show over the new
+        // stream's picture.
         streamGeneration += 1
         let generation = streamGeneration
         streamTask = Task {
@@ -247,17 +226,47 @@ public final class LiveViewModel: Identifiable {
 /// same stream.
 public struct LiveBrowserView: View {
     @Bindable private var model: LiveViewModel
+    /// False where a chat's run already owns the stream (the Mac's
+    /// chat card, the inspector lending the chat's frame): this view
+    /// then draws the frame without starting or stopping it.
     private let managesStream: Bool
+    /// False where the surrounding panel draws its own status line and
+    /// control buttons under the picture (the Mac inspector), so neither
+    /// shows twice.
+    private let showsCaptionAndControls: Bool
+    /// Where the caller owns the one expand path (the Mac inspector's
+    /// viewer window): a double click on the picture and the expand
+    /// control call it, and this view never opens a viewer of its own.
+    private let onExpand: (() -> Void)?
     @State private var isViewerOpen = false
 
-    public init(model: LiveViewModel, managesStream: Bool = true) {
+    public init(
+        model: LiveViewModel, managesStream: Bool = true, showsCaptionAndControls: Bool = true,
+        onExpand: (() -> Void)? = nil
+    ) {
         self.model = model
         self.managesStream = managesStream
+        self.showsCaptionAndControls = showsCaptionAndControls
+        self.onExpand = onExpand
     }
 
     public var body: some View {
         Group {
-            if let error = model.errorMessage {
+            if case .ended(let error) = model.browserState.display {
+                // The stream finished: the error (or the end) is what the
+                // owner reads, never a stale "Reconnecting…". maxd closes
+                // the stream cleanly only when it shuts down, so a clean
+                // end is said with a way back once it is up again.
+                LiveStreamNotice(
+                    kind: .failed(error ?? String(localized: "The live view ended.", bundle: .module)),
+                    retry: retry
+                )
+            } else if model.browserState.display == .reconnecting {
+                // The socket dropped and the client is retrying: the
+                // stale frame stays hidden, so a frozen picture never
+                // reads as live while the reconnect runs.
+                LiveStreamNotice(kind: .waiting(localized("Reconnecting…")), retry: retry)
+            } else if let error = model.errorMessage {
                 LiveStreamNotice(kind: .failed(error), retry: retry)
             } else if let image = model.latestFrameImage, let frame = model.latestFrame,
                 model.browserState.display == .live
@@ -276,24 +285,19 @@ public struct LiveBrowserView: View {
                             .contentShape(Rectangle())
                             // While the owner holds the run, a tap goes to the
                             // page through the capture overlay, not the viewer.
-                            .onTapGesture {
-                                if !model.canSendInput { isViewerOpen = true }
+                            .onTapGesture(count: liveExpandTapCount(callerExpands: onExpand != nil)) {
+                                if !model.canSendInput { expand() }
                             }
                         if !isViewerOpen {
-                            LiveExpandButton { isViewerOpen = true }
+                            LiveExpandButton { expand() }
                                 .padding(8)
                         }
                     }
-                    caption(frame: frame)
-                    LiveControlControls(model: model)
+                    if showsCaptionAndControls {
+                        caption(frame: frame)
+                        LiveControlControls(model: model)
+                    }
                 }
-            } else if model.browserState.display == .ended {
-                // maxd closes the stream cleanly only when it shuts down, so
-                // the end is said with a way back once it is up again.
-                LiveStreamNotice(
-                    kind: .failed(String(localized: "The live view ended.", bundle: .module)),
-                    retry: retry
-                )
             } else if model.browserState.display == .idle {
                 idleState
             } else {
@@ -324,6 +328,11 @@ public struct LiveBrowserView: View {
         MaxStateAction(title: localized("Try again"), isRunning: false) {
             Task { await model.retry() }
         }
+    }
+
+    /// The caller's expand path when it has one, else this view's own viewer.
+    private func expand() {
+        if let onExpand { onExpand() } else { isViewerOpen = true }
     }
 
     /// The idle state: an icon and one line, and no Live caption. The

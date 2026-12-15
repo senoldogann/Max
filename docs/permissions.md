@@ -25,14 +25,14 @@ under the rows says what Default means in each chat mode.
 
 | ID | English / Turkish | Covered operations |
 | --- | --- | --- |
-| `web_browsing` | Web browsing / Web’de gezinme | All agent browser tools, including reading and navigation, and `web_fetch`, which reads a page over plain HTTP (in a tainted conversation a fetch is Sending too, below); Block also turns off the provider's own web search for runs that start after it. The owner opening a browser is not an agent action. |
-| `desktop_control` | Mac control / Mac’i kontrol etme | All `desktop_look` and `desktop_act` variants. The owner's native live view is separate. |
+| `web_browsing` | Web browsing / Web’de gezinme | All agent browser tools, including reading and navigation, `web_fetch`, which reads a page over plain HTTP (in a tainted conversation a fetch is Sending too, below), and `web_search`, Max's own web search (task 351); the provider's own search is never offered. The owner opening a browser is not an agent action. |
+| `desktop_control` | Mac control / Mac’i kontrol etme | All `desktop_look`, `desktop_search` and `desktop_act` variants, and the Messages tools (`messages_read`, `messages_send`, `one_time_code`; task 611). The owner's native live view is separate. |
 | `memory` | Memory / Hafıza | `memory_edit`, `memory_write` and `memory_append`, including SOUL.md writes and the background reflection and review passes. |
 | `payment` | Payments / Ödemeler | A resolved payment commit or payment credential field. Merely viewing a checkout does not pay. |
-| `send` | Sending / Gönderim | A `web_fetch` in a tainted conversation, whose whole address the called server reads; a resolved send or publish control or shortcut, or a Confirm, Submit or Sign in a form with a non-search field or in a messaging app or page; giving a page's file chooser any file but one the run downloaded itself. Viewing and draft typing are not sending. |
+| `send` | Sending / Gönderim | A `web_fetch` in a tainted conversation, whose whole address the called server reads; a resolved send or publish control or shortcut, or a Confirm, Submit or Sign in a form with a non-search field or in a messaging app or page; giving a page any file but a download going back to the origin it came from — a download given to another origin, or one whose origin is unknown, is a send and always asks, Full Auto included. `messages_send` asks in every mode (task 611). Viewing and draft typing are not sending. |
 | `delete` | Deleting / Silme işlemleri | A resolved destructive control or deletion shortcut. Editing text with Backspace is not deleting a file. |
 | `system_settings` | System settings / Sistem ayarları | A resolved mutation in System Settings; also Return in a terminal, or Run or Cmd+R in a script app, which runs code; opening or reading a browser page on the owner's own network (loopback, private, link-local or tailnet addresses, `localhost` and `.local` names); and a SOUL.md write, which changes standing behavior; it is Memory too, so a Block on either refuses it. A SOUL.md write asks in every mode, Full Auto included; Allow cannot relax it below Ask. |
-| `run_commands` | Run commands / Komut çalıştırma | Reserved for the shell and file writes outside the Max workspace ([Hands](architecture/hands.md), tasks 321 and 322); no tool resolves to it yet. Ask Risky asks; Full Auto allows unless the conversation is tainted, where it asks even under Allow. Deletes stay `delete` and network sends stay `send`. The API version stays 3 (task 514): the stable app does not mis-act on the new category value, so nothing old breaks. |
+| `run_commands` | Run commands / Komut çalıştırma | The shell (`shell_run`, task 321) for a command outside the read-only allowlist, the agent's `schedule_create` (task 326), and later file writes outside the Max workspace ([Hands](architecture/hands.md), tasks 321 and 322). Ask Risky asks; Full Auto allows unless the conversation is tainted, where it asks even under Allow. Deletes stay `delete` and network sends stay `send`. The API version stays 3 (task 514): the stable app does not mis-act on the new category value, so nothing old breaks. |
 
 The choice labels are “Default” / “Varsayılan” (Inherit), “Allow” / “İzin ver,”
 “Ask” / “Sor,” and “Block” / “Engelle.” Inherit uses the saved mode: Ask Risky
@@ -47,13 +47,14 @@ unknown potentially committing actions must not be silently treated as safe.
 
 In a tainted conversation (untrusted text has entered it; see [Hands](architecture/hands.md#taint-task-319)),
 `memory_write`, `memory_append`, `goal_create`, `goal_update_progress` and `schedule_create` ask in every
-mode, like a SOUL.md write: Allow cannot relax them below Ask, and Block still refuses. A `web_fetch` in a
+mode, like a SOUL.md write: Allow cannot relax them below Ask, and Block still refuses. (The agent's
+`schedule_create` and `schedule_delete` ask in every mode, clean chats included, task 326.) A `web_fetch` in a
 tainted conversation asks in every mode too, classified as Sending beside Web browsing, because the server
 it calls reads the whole address, path and query included, so an injected instruction could carry data out
 in the query (task 358): an Allow on either category cannot relax it below Ask, and a Block on either
 refuses it. Its card shows the host first and then the full address, the query in full (a long address
-continues on the next rows), and its notification offers Open and Deny only, never Allow from the summary,
-which names only the host. The taint that counts is the one from before the fetch: a clean conversation's
+continues on the next rows), and its notification offers no Allow, only a tap that opens the card, because the summary
+names only the host. The taint that counts is the one from before the fetch: a clean conversation's
 first fetch stays passive Web browsing as before, and taints the conversation for the next one. A tainted goal or
 schedule write carries the Memory category for that check (only while tainted; untainted, those tools keep
 no category of their own), so a Memory Block refuses it. Their card shows the full text that will be stored
@@ -61,8 +62,8 @@ no category of their own), so a Memory Block refuses it. Their card shows the fu
 to save; a tainted write whose text does not fit the card whole (280 characters per field, one line with
 single spaces, no hidden or control characters) is refused before any card, memory writes included; a
 whole-file memory write is held to that line by line, its removed lines to the length only. Such
-an approval can be allowed only where the whole text is shown: its notification offers Open and Deny only,
-never Allow from the summary alone, and the approvals lists a notification opens show the card's detail
+an approval can be allowed only where the whole text is shown: its notification offers no Allow,
+only a tap that opens the card, and the approvals lists a notification opens show the card's detail
 rows in full before their Allow.
 Full Auto's Default therefore does
 not allow everything in a chat that has read outside content; the permissions footnote in the apps says so.
@@ -180,6 +181,16 @@ Store an additive policy revision and the seven validated overrides. Existing
 modes are not rewritten. Corrupt policy or a newer schema fails closed for
 affected tools, never silently restores Allow. Recovery must be deliberate on
 the Mac; keep accounts, OS grants, saved modes and history unchanged.
+
+## Erase
+
+An erase started from the iPhone leaves three things on the Mac until the Mac app
+catches up: the Mac window's live chat still shows the erased transcript, the chat
+cache (`~/Library/Caches/Max/chat-cache.json`) keeps its copy, and the Spotlight
+entries for the erased chats stay. The Mac clears its live chat and cache itself only
+when the erase is started on the Mac; Spotlight is cleared only when the window
+reconnects and reloads the chat list. [Privacy](privacy.md) lists everything an erase
+removes and keeps.
 
 ## Acceptance
 

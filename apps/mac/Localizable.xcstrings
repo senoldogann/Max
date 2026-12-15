@@ -1,6 +1,86 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Max stopped the engine to protect your data." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, verilerini korumak için motoru durdurdu."
+          }
+        }
+      }
+    },
+    "Max could not find the database backup needed for recovery." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, kurtarma için gereken veritabanı yedeğini bulamadı."
+          }
+        }
+      }
+    },
+    "Max could not verify the restored database. Your recovery files were kept." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, geri yüklenen veritabanını doğrulayamadı. Kurtarma dosyaların korundu."
+          }
+        }
+      }
+    },
+    "Max could not identify which database belongs to the previous engine." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, hangi veritabanının önceki motora ait olduğunu belirleyemedi."
+          }
+        }
+      }
+    },
+    "Max could not read its recovery record. Your recovery files were kept." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, kurtarma kaydını okuyamadı. Kurtarma dosyaların korundu."
+          }
+        }
+      }
+    },
+    "Max could not finish engine recovery. Check the engine logs before trying again." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, motoru kurtaramadı. Tekrar denemeden önce motor günlüklerini kontrol et."
+          }
+        }
+      }
+    },
+    "Open Recovery Folder" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kurtarma klasörünü aç"
+          }
+        }
+      }
+    },
+    "Try again after repair" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onardıktan sonra tekrar dene"
+          }
+        }
+      }
+    },
     "Scheduled work: %@" : {
       "localizations" : {
         "en" : {
@@ -3713,6 +3793,76 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Shift tek başına yazı yazmaktır. Command, Option veya Control ekle."
+          }
+        }
+      }
+    },
+    "Live" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canlı"
+          }
+        }
+      }
+    },
+    "You have control" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontrol sende"
+          }
+        }
+      }
+    },
+    "Take control" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontrolü al"
+          }
+        }
+      }
+    },
+    "Hand back" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’e bırak"
+          }
+        }
+      }
+    },
+    "Expand" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Büyüt"
+          }
+        }
+      }
+    },
+    "Open desktop" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masaüstünü aç"
+          }
+        }
+      }
+    },
+    "Open the live view from the inspector." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canlı görünümü panelden aç."
           }
         }
       }

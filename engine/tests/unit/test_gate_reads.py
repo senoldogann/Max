@@ -163,3 +163,31 @@ def test_gate_over_two_databases_keeps_separate_reads(tmp_path: Path) -> None:
         assert decision.live is not None and decision.live()
 
     asyncio.run(scenario())
+
+
+def test_drag_preserves_block_on_either_endpoint_and_asks_if_unclassified(tmp_path: Path) -> None:
+    """Task 610: a drag may not bypass a permission that blocks one of its endpoints."""
+    gate, run, database = _gate(tmp_path)
+    policy = PolicyStore(database)
+    policy.patch("delete", "block", policy.read().revision)
+
+    async def scenario() -> None:
+        decision = await gate.check(
+            run,
+            "desktop_act",
+            ToolTarget(
+                "",
+                "drag",
+                "AXButton",
+                "Delete item",
+                desktop_destination=("AXButton", "Send document"),
+            ),
+        )
+        assert not decision.allowed and "delete" in decision.reason
+        policy.patch("send", "ask", policy.read().revision)
+        unknown = ToolTarget(
+            "", "drag", "AXRow", "item", desktop_destination=("AXRow", "destination")
+        )
+        assert gate.asks_for_risk(run, "desktop_act", unknown)
+
+    asyncio.run(scenario())

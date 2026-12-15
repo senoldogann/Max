@@ -25,6 +25,9 @@ class _FakeSession:
     async def close_page(self, run_id: str) -> None:
         self.closed.append(run_id)
 
+    async def hide_cursor(self, run_id: str) -> None:
+        return None
+
     async def close(self) -> None:
         self.all_closed = True
 
@@ -97,5 +100,28 @@ def test_late_hold_does_not_resurrect_a_closed_run() -> None:
         service.hold_for_owner("run-a")
         await service.close_run("run-a")
         assert service.handoff_count == 0
+
+    asyncio.run(run())
+
+
+def test_a_reset_closes_chrome_and_held_tabs_and_stays_usable() -> None:
+    """review-386 finding 4: the owner erase removed the profile under a running
+    Chrome; the reset it now awaits first must close Chrome, forget a tab held
+    for the owner, and leave the service open for the next run."""
+
+    async def run() -> None:
+        fake = _FakeSession()
+        service = _service(fake, 60.0)
+        _ = service.view("run-a")
+        service.hold_for_owner("run-a")
+        await service.close_run("run-a")
+        await service.reset()
+        assert fake.all_closed
+        fake.all_closed = False
+        service.hold_for_owner("run-b")
+        await service.close_run("run-b")
+        # Still open: a new hold is kept, as it was before the reset.
+        assert service.has_tab("run-b")
+        assert fake.closed == []
 
     asyncio.run(run())
