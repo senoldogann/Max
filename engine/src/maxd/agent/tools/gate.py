@@ -13,6 +13,17 @@ from maxd.step_refused import StepRefusal
 
 
 @dataclass(frozen=True, slots=True)
+class ScheduleFacts:
+    """What a schedule card shows (task 326): the whole prompt, when it
+    runs, as the stored cron or one-off time with its zone, and how its
+    risky actions run."""
+
+    when: str
+    approval_mode: str
+    prompt: str = field(default="", repr=False)
+
+
+@dataclass(frozen=True, slots=True)
 class ToolTarget:
     url: str
     action: str
@@ -44,6 +55,8 @@ class ToolTarget:
     #: accessible name, for the card's Control row. Its presence is what
     #: makes the card read "drop" instead of "upload".
     drop_target: str | None = None
+    #: The schedule a schedule_create or schedule_delete card is about.
+    schedule: ScheduleFacts | None = None
     #: Second desktop control on the same approved operation: (role, label).
     desktop_destination: tuple[str, str] | None = None
     #: The saved login a fill_secret fills (task 359): the entry label,

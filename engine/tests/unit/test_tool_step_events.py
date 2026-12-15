@@ -194,3 +194,21 @@ def test_the_wire_model_omits_empty_counts() -> None:
     assert isinstance(event, ToolStepEventOut)
     assert event.model_dump()["counts"] == {}
     assert event.model_dump()["duration_ms"] is None
+
+
+def test_a_flight_search_approval_step_names_the_kiwi_host() -> None:
+    """Found in review-563 (task 616): the Ask step of a flight search had no
+    target, while the contract says its steps name mcp.kiwi.com."""
+    run = RunContext("run-1", "full_auto", None, "fixture-chat", ConversationTaint(False))
+    steps: list[ToolStepEvent] = []
+    run.activity.step_sink = steps.append
+    record_approval_step(
+        run,
+        "flight_search",
+        ToolTarget("https://mcp.kiwi.com", "look"),
+        "allowed",
+        "2026-12-14T00:00:00+00:00",
+        0.0,
+    )
+    [step] = steps
+    assert (step.kind, step.tool, step.target) == ("approval_ask", "flight_search", "mcp.kiwi.com")

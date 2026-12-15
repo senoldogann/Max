@@ -74,7 +74,7 @@ fails closed through the same path as any other failed run, so a scheduled run s
 failure streak and pushes. While the latch is set, `memory_append`, `memory_write`, `goal_create`,
 `goal_update_progress` and `schedule_create` ask in every mode: an Allow or Full Auto cannot relax them
 below Ask, and a Block still refuses; a tainted goal or schedule write carries the Memory category for that
-check, and a tainted write whose stored text does not fit the card whole (280 characters per field, one
+check (a schedule write keeps its System settings category too), and a tainted write whose stored text does not fit the card whole (280 characters per field, one
 line with single spaces, no hidden or control characters) is refused before the gate. The conversation routes carry
 `tainted: bool`, defaulted in the schema to `false` so a newer app reading an older engine's response reads it as
 absent and untainted; maxd always sends it.
@@ -135,6 +135,8 @@ resolves to it until the shell lands. Under taint it asks in every mode, Full Au
 - The approvals category CHECK is rebuilt.
 - The Swift `ApprovalCategory` gains the case. The API version stays 3: the stable app does not mis-act on the new category or title-key fields, so nothing old breaks; the open-response rows count from the next stable tag that carries them, and this PR lands after that tag.
 - Deletes still use `delete`, and network sends use `send`.
+- The agent's `schedule_create` moves here from its stand-in, System settings (task 326), and its
+  always-ask narrows to tainted chats once task 319 lands.
 
 ## `shell_run`, `shell_poll`, `shell_kill` (task 321, landed engine-side)
 

@@ -10,16 +10,20 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from maxd.desktop.app_id import NOT_AN_APP, is_app_identifier, is_bundle_id
 from maxd.desktop.apps import (
     AppInfo,
     InstalledApp,
+    choose_installed,
     find_running,
     in_allowed_roots,
     is_running,
+    names_max,
+    refusal_message,
     same_bundle,
 )
 from maxd.desktop.launch import Apps, Front, activate, still_running, wait_running
-from maxd.desktop.service import DesktopError
+from maxd.desktop.service import SELF_CONTROL_DENIED, DesktopError, DesktopRefusal, hard_denied
 
 _LOG = logging.getLogger(__name__)
 #: Added to the failure when the give-back itself failed: the owner's app
@@ -27,6 +31,22 @@ _LOG = logging.getLogger(__name__)
 RESTORE_UNCONFIRMED_NOTE = " The app you had in front may not have been brought back."
 #: A Stop or a cancel seen between two polls of an open (review of task 323).
 OPEN_STOPPED = "This run has ended, so the app was not brought forward."
+
+
+def resolve_installed(apps: Apps, app: str, home: Path) -> InstalledApp:
+    """The one installed app ``app`` may open; refusals run on its real ID.
+
+    Moved from ``MacDriver`` unchanged (merge of main into task 609, line limit).
+    """
+    if not is_app_identifier(app):
+        raise DesktopError(NOT_AN_APP)
+    if names_max(app):
+        raise DesktopRefusal(SELF_CONTROL_DENIED, hard_denied())
+    if is_bundle_id(app) and (refusal := refusal_message(app)) is not None:
+        # A refused ID is refused even when no copy is installed, so
+        # the answer stays "do not retry", never "not installed".
+        raise DesktopRefusal(refusal, hard_denied(app))
+    return choose_installed(app, apps.installed(app), home)
 
 
 def checked_sleep(

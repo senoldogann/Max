@@ -26,6 +26,7 @@ from maxd.approvals.fill_card import fill_secret_card
 from maxd.approvals.message_card import message_presentation, messages_read_presentation
 from maxd.approvals.presentation_wire import presentation_from_json as presentation_from_json
 from maxd.approvals.presentation_wire import presentation_json as presentation_json
+from maxd.approvals.schedule_card import schedule_card
 from maxd.approvals.summary import clean_label, punycode_host, site_origin, visible_command
 from maxd.approvals.types import (
     ApprovalCategory,
@@ -307,13 +308,12 @@ def approval_presentation(
             return _goal(category, target, "goal_read")
         case "goal_create" | "goal_update_progress":
             return _goal(category, target, "goal_update")
-        case "schedule_create":
-            # The apps do not know this key yet: they read it as the
-            # generic title for the category, Allow included. Their
-            # wording is a follow-up (task 319).
-            return _goal(category, target, "schedule_create")
         case "shell_run":
             return _shell(category, target)
+        case "schedule_create" | "schedule_delete":
+            card = schedule_card(target)
+            rows = (*card.rows, _category(category))
+            return ApprovalPresentation(card.title_key, card.title_args, "goal", rows)
         case "messages_send":
             return message_presentation(_category(category), target)
         case "messages_read" | "one_time_code":

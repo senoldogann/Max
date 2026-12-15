@@ -73,7 +73,10 @@ def test_tainted_goal_and_schedule_card_refusals_record_unshowable(tmp_path: Pat
             ("goal_create", "unshowable"),
             ("schedule_create", "unshowable"),
         ]
-        assert all(event.refusal.categories == ("memory",) for event in events)
+        goal_event, schedule_event = events
+        assert goal_event.refusal.categories == ("memory",)
+        # A schedule write keeps its own System settings category (task 326).
+        assert schedule_event.refusal.categories == ("memory", "system_settings")
         # The goal title is owner or page text: never in the event.
         assert all(event.refusal.title_args.goal == "" for event in events)
         assert fixture.store.list(["pending"], 10) == []

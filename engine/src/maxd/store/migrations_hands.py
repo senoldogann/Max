@@ -253,6 +253,18 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
     );
     CREATE INDEX run_artifacts_run_id ON run_artifacts(run_id);
     """,
+    # Task 326: who created a schedule. The agent's own
+    # schedule_create marks its rows 'agent' and names the chat it was
+    # created from (deleting that chat nulls the pointer); every other
+    # row, older ones included, reads as the owner's. The index serves
+    # the cap on the agent's active schedules. Additive only.
+    """
+    ALTER TABLE schedules ADD COLUMN created_by TEXT NOT NULL DEFAULT 'owner'
+        CHECK (created_by IN ('owner', 'agent'));
+    ALTER TABLE schedules ADD COLUMN source_conversation_id TEXT
+        REFERENCES conversations(id) ON DELETE SET NULL;
+    CREATE INDEX schedules_created_by ON schedules(created_by);
+    """,
     # No reserved migration numbers and no placeholder migrations, ever
     # (postoffice msg 3786): a migration takes the next free number when
     # its PR lands, so a store never records a version whose real
@@ -276,7 +288,7 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
         SELECT r.conversation_id FROM runs r JOIN run_events e ON e.run_id = r.id
         WHERE e.type = 'tool_call' AND (
             CASE WHEN json_valid(e.data) THEN json_extract(e.data, '$.name') END
-                IN ('web_search', 'web_fetch', 'watch_video', 'desktop_look',
+                IN ('web_search', 'flight_search', 'web_fetch', 'watch_video', 'desktop_look',
                     'desktop_act', 'desktop_search', 'desktop_apps',
                     'calendar_events',
                     'reminders_list', 'messages_read', 'one_time_code',

@@ -61,6 +61,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "browser_extension_remove": "untrusted",
     # Max's own search (task 351): titles and snippets strangers wrote.
     "web_search": "untrusted",
+    # Kiwi.com's quotes, baggage lines and links (task 616): a travel
+    # site's own words, marked by the tool itself like web_search.
+    "flight_search": "untrusted",
     # The text of any page or PDF on the web, read without a browser.
     "web_fetch": "untrusted",
     # A video's captions (task 331): the video owner's words.

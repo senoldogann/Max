@@ -3881,7 +3881,6 @@
           "memory_edit",
           "goal_read",
           "goal_update",
-          "schedule_create",
           "generic"
         ]
       },
@@ -6286,6 +6285,13 @@
         "title": "ScheduleCreate",
         "description": "The create body: a Full Auto schedule carries a device proof.\n\nCreating in ``full_auto`` is a loosening (``docs/device-proof.md``\nsection 4): the proof rides beside the spec, never inside the\nstored row, so ``ScheduleOut`` does not carry it back."
       },
+      "ScheduleCreator": {
+        "type": "string",
+        "enum": [
+          "owner",
+          "agent"
+        ]
+      },
       "ScheduleKind": {
         "type": "string",
         "enum": [
@@ -6442,6 +6448,21 @@
             "type": "boolean",
             "title": "Hook Enabled",
             "default": false
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/ScheduleCreator",
+            "default": "owner"
+          },
+          "source_conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Conversation Id"
           }
         },
         "additionalProperties": false,
@@ -6464,7 +6485,8 @@
           "created_at",
           "consecutive_failures",
           "blocked",
-          "hook_enabled"
+          "hook_enabled",
+          "created_by"
         ],
         "title": "ScheduleOut"
       },
