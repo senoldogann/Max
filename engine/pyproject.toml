@@ -8,6 +8,7 @@ dependencies = [
     "cryptography>=51.0.1",
     "fastapi>=0.135",
     "httpx[http2]>=0.28",
+    "idna>=3.10",
     "mcp>=1.26,<2",
     "playwright>=1.49",
     "publicsuffixlist>=1.0",
