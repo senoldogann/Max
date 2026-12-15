@@ -194,6 +194,7 @@ class _FillBrowser:
         secret: str,
         expected_url: str,
         live: Callable[[], bool],
+        field_tokens: frozenset[str] | None = None,
     ) -> FillSecretResult:
         return FillSecretResult(True, None, len(secret))
 

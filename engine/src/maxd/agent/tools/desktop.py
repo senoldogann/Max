@@ -10,12 +10,15 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED
 from maxd.agent.run_context import RunContext
+from maxd.agent.taint import asks_when_tainted
+from maxd.agent.tools.desktop_approval_pointer import check_with_approval_pointer
 from maxd.agent.tools.desktop_notes import (
     finish_shielded,
     focus_note,
     join_notes,
     safe_path_note,
 )
+from maxd.agent.tools.desktop_point import desktop_point_entry
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget, refused_result_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
@@ -92,6 +95,7 @@ class DesktopTools:
                     ),
                     self.search,
                 ),
+                desktop_point_entry(self._desktop, self._gate),
                 (
                     _spec(
                         "desktop_act",
@@ -259,7 +263,9 @@ class DesktopTools:
                     for target, step, decision in zip(targets, steps, decisions, strict=True):
                         applied += 1
                         await self._show_pointer(target, step)
-                        outcome = await self._desktop.apply_checked(target, step, decision.live)
+                        outcome = await self._desktop.apply_checked(
+                            target, step, decision.live, tainted=run.taint.is_set()
+                        )
                         completed += 1
                         if outcome.focused is not None:
                             focused = outcome.focused
@@ -356,6 +362,8 @@ class DesktopTools:
             steps = _Act.model_validate(arguments).steps
             if len(steps) > 1 and any(step.action in APP_STEPS for step in steps):
                 raise DesktopError("Open or focus an app on its own before using its references.")
+            if len(steps) > 1 and asks_when_tainted("desktop_act", run.taint.is_set()):
+                raise DesktopError(RISKY_BATCH)
             if sum(step.seconds or 0 for step in steps) > 6:
                 raise DesktopError("A desktop batch can wait at most six seconds total.")
             targets = await self._targets(run, steps)
@@ -365,8 +373,10 @@ class DesktopTools:
             if await asyncio.to_thread(risky_batch, self._gate, run, "desktop_act", approvals):
                 raise DesktopError(RISKY_BATCH)
             decisions: list[GateDecision] = []
-            for approval in approvals:
-                decision = await self._gate.check(run, "desktop_act", approval)
+            for approval, target, step in zip(approvals, targets, steps, strict=True):
+                decision = await check_with_approval_pointer(
+                    self._desktop.pointer, self._gate, run, target, step, approval
+                )
                 if denied := await refused_result_off_loop(
                     decision, "Desktop action was not approved."
                 ):
@@ -400,7 +410,14 @@ def gate_target(target: Target, step: Step) -> ToolTarget:
     if step.action == "key_combo":
         return ToolTarget("", "press", app_bundle_id=target.app, key=step.key)
     if step.action == "menu" and step.path is not None:
-        return ToolTarget("", "menu", "AXMenuItem", step.path[-1], app_bundle_id=target.app)
+        return ToolTarget(
+            "",
+            "menu",
+            "AXMenuItem",
+            step.path[-1],
+            app_bundle_id=target.app,
+            menu_path=tuple(step.path),
+        )
     name = node.label if node else target.name
     if step.action == "select" and step.option is not None:
         name = f"{name}: {step.option}" if name else step.option

@@ -28,6 +28,10 @@
     "capability": "browser_teach"
   },
   {
+    "route": "GET /v1/media/{media_id}",
+    "capability": "card_media"
+  },
+  {
     "route": "POST /v1/runs/{run_id}/resume",
     "capability": "run_resume"
   },
@@ -48,7 +52,27 @@
     "capability": "activity_run_steps"
   },
   {
+    "route": "POST /v1/permissions/request",
+    "capability": "permission_request"
+  },
+  {
     "route": "GET /v1/library",
     "capability": "library"
+  },
+  {
+    "route": "GET /v1/needs-you",
+    "capability": "needs_you"
+  },
+  {
+    "route": "GET /v1/privacy/chrome-history",
+    "capability": "chrome_history"
+  },
+  {
+    "route": "PUT /v1/privacy/chrome-history/consent",
+    "capability": "chrome_history"
+  },
+  {
+    "route": "POST /v1/privacy/chrome-history/import",
+    "capability": "chrome_history"
   }
 ]

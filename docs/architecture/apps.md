@@ -16,6 +16,7 @@ One file per area; a feature changes only its own file.
 - [Notification reply](apps/notification-reply.md): answering a finished run from its notification.
 - [Latest chat wins](apps/latest-chat.md): chat selection order.
 - [Pairing](apps/pairing.md): pairing and tailnet exposure.
+- [Background updates](apps/background-updates.md): keeping the phone current while the app is closed (draft).
 
 ## Apps
 

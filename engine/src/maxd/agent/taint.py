@@ -84,6 +84,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "desktop_act": "untrusted",
     # Element names from the app's own view, like a look (task 354).
     "desktop_search": "untrusted",
+    # Only Max's own fixed sentence comes back (task 692): the pointer
+    # moves to a ref from an earlier look, which already marked the chat.
+    "desktop_point": "trusted",
     # The owner's own Safari is a page like any other (task 634).
     "safari_open": "untrusted",
     "safari_read": "untrusted",
@@ -110,6 +113,8 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "shell_run": "untrusted",
     "shell_poll": "untrusted",
     "shell_kill": "untrusted",
+    # Contact names and addresses may come from a shared address book.
+    "contacts_lookup": "untrusted",
     # The owner's own stored rows and write confirmations. A goal or
     # schedule written while tainted was approved by the owner on a card
     # showing its full text, so reading it back does not taint.
@@ -129,6 +134,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # A page from Max's own workspace, like present_items: the result
     # names the page and its beside-files, nothing from outside.
     "present_page": "trusted",
+    # Task 619: returns only names and descriptions of Max's own registered
+    # tools, matched against the owner's need; no outside text reaches it.
+    "find_help": "trusted",
     # The owner's own saved-login metadata, and a fill whose result is a
     # fixed outcome code: no page text and no secret value reaches the
     # model through either.
@@ -140,6 +148,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # The owner's own card outcome (saved, cancelled, expired); the value
     # never reaches the model, and the card itself is the owner's consent.
     "request_secret": "trusted",
+    # The owner finishing a login, CAPTCHA or payment step (task 249); the
+    # result is a fixed sentence, and no page text reaches the model.
+    "request_owner_help": "trusted",
     # A fixed confirmation naming the recipient the run itself gave
     # (task 611); no message text comes back. Sending still asks in
     # every mode (asks_until_taint), because the chat may already
@@ -177,6 +188,8 @@ TAINTED_CARD_REFUSAL = (
 #: Tools that ask the owner while the conversation is tainted, in every
 #: approval mode: an injected page must not write itself into memory, a
 #: goal or a schedule (a schedule prompt is a standing instruction).
+#: Generic desktop input can change state even when its label does not
+#: describe the effect. Ask for the input without interpreting app UI.
 _ASK_WHEN_TAINTED: frozenset[str] = frozenset(
     {
         "desktop_clipboard_write",
@@ -186,6 +199,8 @@ _ASK_WHEN_TAINTED: frozenset[str] = frozenset(
         "goal_create",
         "goal_update_progress",
         "schedule_create",
+        "desktop_act",
+        "browser_extension_remove",
     }
 )
 

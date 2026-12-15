@@ -50,7 +50,7 @@ def _chat_run(settings: Settings, tainted: bool) -> tuple[str, RunContext]:
     if tainted:
         ConversationTaintStore(settings.database_path).mark_run(record.id)
     return chat.id, RunContext(
-        record.id, "full_auto", None, record.conversation_id, ConversationTaint(tainted)
+        record.id, "full_auto", None, record.require_conversation_id(), ConversationTaint(tainted)
     )
 
 
