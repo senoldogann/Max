@@ -1,8 +1,8 @@
 """Device-authenticated list of everything that waits on the owner (task 334).
 
-The route is additive and reads only the store: the app's Needs you screen
-calls it once the apps slice lands, so until then it is listed in the
-decode-fixture table's ``NOT_CALLED`` routes.
+The route is additive and reads only the store. It sits behind the
+``needs_you`` version feature and is listed in MaxKit's guarded-routes.json,
+so an engine that predates it is never probed with a 404.
 """
 
 from pathlib import Path
@@ -35,7 +35,7 @@ class NeedsYouOut(ResponseModel):
 def register_needs_you(router: APIRouter, database_path: Path) -> None:
     """Register ``GET /v1/needs-you`` on a protected router."""
 
-    @router.get("/v1/needs-you")
+    @router.get("/v1/needs-you", openapi_extra={"x-max-requires-capability": "needs_you"})
     def needs_you() -> NeedsYouOut:
         listed = read_needs_you(database_path)
         return NeedsYouOut(
