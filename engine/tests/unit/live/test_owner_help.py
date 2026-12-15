@@ -6,7 +6,7 @@ from typing import cast
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.owner_help import RequestOwnerHelp
 from maxd.agent.tools.registry import ToolResult
 from maxd.live.handoff import Holder, OwnerControl, holder, owner_refusal
@@ -16,7 +16,7 @@ from maxd.notify.notifier import PushNotifier
 from maxd.notify.payloads import help_payload
 from maxd.providers.events import event_from_dict, event_to_dict
 
-RUN = RunContext("r1", "ask_risky", None, "c1")
+RUN = RunContext("r1", "ask_risky", None, "c1", ConversationTaint(False))
 
 
 class _Pushes:
