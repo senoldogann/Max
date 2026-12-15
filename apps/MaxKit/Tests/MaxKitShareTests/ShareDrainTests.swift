@@ -36,7 +36,7 @@ final class ShareDrainTests: XCTestCase {
         XCTAssertEqual(state.messageID, payload.id)
         XCTAssertEqual(state.attachmentIDs.count, 2)
         XCTAssertEqual(Set(state.attachmentIDs).count, 2)
-        state.refusal = ShareRefusal(reason: "Too large.", retryable: false)
+        state.refusal = ShareRefusal(code: .tooLarge, retryable: false)
         try inbox.saveDrainState(state, for: payload)
         XCTAssertEqual(try inbox.drainState(for: payload), state)
         // The payload still reads as pending beside its drain state.

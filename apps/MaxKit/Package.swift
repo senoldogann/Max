@@ -17,6 +17,8 @@ let package = Package(
     targets: [
         .target(
             name: "MaxKit",
+            // The drain reads the extensions' inbox (task 444).
+            dependencies: ["MaxKitShare"],
             resources: [.process("Resources")]
         ),
         .target(
@@ -25,7 +27,7 @@ let package = Package(
         ),
         .testTarget(
             name: "MaxKitTests",
-            dependencies: ["MaxKit"],
+            dependencies: ["MaxKit", "MaxKitShare"],
             // Read from disk by path: the engine's pytest parses the
             // same fixture file, so it is not a bundle resource.
             exclude: ["Fixtures"]
