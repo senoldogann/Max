@@ -87,7 +87,7 @@ def provider_call(
     run_id: str,
     duration_ms: float,
     code: ErrorCode | None,
-    ttft_ms: int | None = None,
+    ttft_ms: int | None,
 ) -> ProviderCall:
     """The line for one provider stream.
 
