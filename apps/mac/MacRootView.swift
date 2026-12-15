@@ -326,8 +326,9 @@ struct MacRootView: View {
             return
         }
         guard eraseGeneration == erasedAt else {
-            // An erase ran meanwhile; this chat may carry the erased one (recheck-386-r2).
-            await next.session?.shutDown()
+            // An erase ran meanwhile; this chat may have loaded and cached the erased one
+            // (recheck-386-r2), so its cached transcript is deleted too (recheck-386-r3).
+            await next.session?.forgetAfterOwnerErase()
             return
         }
         switch next {
