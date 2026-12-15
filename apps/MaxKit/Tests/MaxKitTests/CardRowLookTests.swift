@@ -3,7 +3,7 @@ import XCTest
 @testable import MaxKit
 
 /// Result cards draw as one full-width row or as a sideways row
-/// (`docs/design.md`, "Result cards"; task 627).
+/// (`docs/design/result-cards.md`, "Result cards"; task 627).
 final class CardRowLookTests: XCTestCase {
 
     func testOneCardKeepsTheFullWidthRow() {

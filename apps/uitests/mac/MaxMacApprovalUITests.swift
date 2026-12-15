@@ -213,7 +213,7 @@ final class MaxMacApprovalUITests: XCTestCase {
     }
 
     /// The composer takes text while maxd is unreachable in a chat that
-    /// exists (#402, `docs/architecture/apps.md` "Writing while Max is
+    /// exists (#402, `docs/architecture/apps/offline-composer.md` "Writing while Max is
     /// unreachable"): enabled, and typed text lands in it.
     @MainActor
     private func assertComposerWritableOffline(in app: XCUIApplication) {

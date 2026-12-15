@@ -5,7 +5,7 @@ import SwiftUI
 /// editor, and the plus at the top right opens the same editor empty. It is
 /// the only way to add one (task 596): the list no longer ends with a create
 /// row, and the empty state no longer carries its own button. With no
-/// schedules the screen says what schedules are for. See `docs/design.md`,
+/// schedules the screen says what schedules are for. See `docs/design/profile.md`,
 /// "Screens and components → Profile sheet".
 public struct SchedulesScreen: View {
     /// Whether the screen names itself. A host that already names it

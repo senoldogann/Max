@@ -2,7 +2,7 @@ import Foundation
 import MaxKit
 import SwiftUI
 
-/// The four icon-only tabs from `docs/design.md`, with the drawer, the profile and settings.
+/// The four icon-only tabs from `docs/design/spacing.md`, with the drawer, the profile and settings.
 ///
 /// Chat, Feed, Ideas and Goals run on the connection's client; without a
 /// connection they show why.

@@ -116,7 +116,7 @@ run of `e2e-maxd.sh` does not check them.
 ## The screen tour
 
 `apps/scripts/mac-screen-tour.sh` saves one screenshot of every Mac page, so the
-Mac can be compared with `docs/design.md` (macOS) and the Mac mockup without
+Mac can be compared with `docs/design/macos.md` (macOS) and the Mac mockup without
 launching it. A plain `xcodebuild test` skips the tour; `MAX_E2E_TOUR` picks its
 pass:
 

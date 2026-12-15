@@ -1,7 +1,7 @@
 # Design: the contract gate sees a response field added with a default (task 530)
 
 Status: landed. Reviewed once (accept with changes); every change was taken, see
-"After the review" at the end. The contract is in `engine-api.md` (Versions).
+"After the review" at the end. The contract is in `engine-api/versions.md` (Versions).
 
 ## Problem
 
@@ -183,7 +183,7 @@ After the change, 324 of 392 properties are required.
   gate with the 134 lines.
 
 Not in the prototype: the MaxKit list and its Swift test (no Swift toolchain on this host), and the
-contract text in `engine-api.md`.
+contract text in `engine-api/versions.md`.
 
 ## Risks
 

@@ -19,7 +19,7 @@ enum DrawerChatsAvailability: Equatable {
 /// The drawer behind the menu button: the assistant's name, the tabs, the
 /// side chats, and the footer with settings, search and compose.
 ///
-/// See `docs/design.md`, "Drawer (menu)". The drawer slides over the chat from the left.
+/// See `docs/design/drawer.md`, "Drawer (menu)". The drawer slides over the chat from the left.
 struct DrawerView: View {
 
     let tabs: [DrawerTab]

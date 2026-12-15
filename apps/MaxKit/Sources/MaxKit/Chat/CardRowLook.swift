@@ -1,6 +1,6 @@
 import Foundation
 
-/// How one `cards` list draws (`docs/design.md`, "Result cards").
+/// How one `cards` list draws (`docs/design/result-cards.md`, "Result cards").
 ///
 /// v1 drew every card as a full-width row, one under another. A single card
 /// keeps that row: it reads as one result, and a sideways row would hide it.
