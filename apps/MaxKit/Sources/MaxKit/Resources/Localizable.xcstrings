@@ -1,216 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "The conversation has an unknown title kind: %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The conversation has an unknown title kind: %@."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu sohbetin başlık türü tanınmıyor: %@."
-          }
-        }
-      }
-    },
-    "Watch live" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Canlı izle"
-          }
-        }
-      }
-    },
-    "Expand" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Büyüt"
-          }
-        }
-      }
-    },
-    "Open desktop" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Masaüstünü aç"
-          }
-        }
-      }
-    },
-    "Allow Max to continue?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Allow Max to continue?"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max devam etsin mi?"
-          }
-        }
-      }
-    },
-    "Dictation model" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dictation model"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dikte modeli"
-          }
-        }
-      }
-    },
-    "English" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "English"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "English"
-          }
-        }
-      }
-    },
-    "Interrupted" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Interrupted"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kesintiye uğradı"
-          }
-        }
-      }
-    },
-    "Turkish" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Turkish"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Türkçe"
-          }
-        }
-      }
-    },
-    "Unknown message role: %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unknown message role: %@."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bilinmeyen mesaj rolü: %@."
-          }
-        }
-      }
-    },
-    "the activity feed returned an unknown icon: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "the activity feed returned an unknown icon: %@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "etkinlik akışı bilinmeyen bir simge döndürdü: %@"
-          }
-        }
-      }
-    },
-    "the activity feed returned an unknown kind: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "the activity feed returned an unknown kind: %@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "etkinlik akışı bilinmeyen bir tür döndürdü: %@"
-          }
-        }
-      }
-    },
-    "the activity feed returned an unknown state: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "the activity feed returned an unknown state: %@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "etkinlik akışı bilinmeyen bir durum döndürdü: %@"
-          }
-        }
-      }
-    },
-    "the feed returned an unknown status: %@" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "akış bilinmeyen bir durum döndürdü: %@"
-          }
-        }
-      }
-    },
-    "the ideas list returned an unknown kind: %@" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "fikir listesi bilinmeyen bir tür döndürdü: %@"
-          }
-        }
-      }
-    },
     "%@ of %@" : {
       "localizations" : {
         "en" : {
@@ -379,6 +169,22 @@
         }
       }
     },
+    "Allow Max to continue?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Max to continue?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max devam etsin mi?"
+          }
+        }
+      }
+    },
     "App lock" : {
       "localizations" : {
         "en" : {
@@ -391,6 +197,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Uygulama kilidi"
+          }
+        }
+      }
+    },
+    "Can’t reach Max on your Mac. Showing the chat saved %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can’t reach Max on your Mac. Showing the chat saved %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac’teki Max’e ulaşılamıyor. %@ kaydedilen sohbet gösteriliyor."
           }
         }
       }
@@ -459,6 +281,22 @@
         }
       }
     },
+    "Current chat" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Current chat"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geçerli sohbet"
+          }
+        }
+      }
+    },
     "Data controls" : {
       "localizations" : {
         "en" : {
@@ -475,6 +313,48 @@
         }
       }
     },
+    "Dictation model" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation model"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dikte modeli"
+          }
+        }
+      }
+    },
+    "English" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "English"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "English"
+          }
+        }
+      }
+    },
+    "Expand" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Büyüt"
+          }
+        }
+      }
+    },
     "Finder" : {
       "localizations" : {
         "en" : {
@@ -487,6 +367,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Finder"
+          }
+        }
+      }
+    },
+    "Interrupted" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interrupted"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kesintiye uğradı"
           }
         }
       }
@@ -523,6 +419,22 @@
         }
       }
     },
+    "Max could not keep this share. Open Max, then try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max could not keep this share. Open Max, then try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu paylaşımı saklayamadı. Max’i açıp tekrar dene."
+          }
+        }
+      }
+    },
     "Max is not using the browser" : {
       "localizations" : {
         "en" : {
@@ -551,6 +463,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bildirimler"
+          }
+        }
+      }
+    },
+    "Open desktop" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masaüstünü aç"
           }
         }
       }
@@ -635,6 +557,70 @@
         }
       }
     },
+    "Show the full summary" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show the full summary"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Özetin tamamını göster"
+          }
+        }
+      }
+    },
+    "The conversation has an unknown title kind: %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The conversation has an unknown title kind: %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbetin başlık türü tanınmıyor: %@."
+          }
+        }
+      }
+    },
+    "Turkish" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turkish"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Türkçe"
+          }
+        }
+      }
+    },
+    "Unknown message role: %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown message role: %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilinmeyen mesaj rolü: %@."
+          }
+        }
+      }
+    },
     "Used the Mac" : {
       "localizations" : {
         "en" : {
@@ -715,66 +701,12 @@
         }
       }
     },
-    "Working in the browser" : {
+    "Watch live" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Working in the browser"
-          }
-        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tarayıcıda çalışılıyor"
-          }
-        }
-      }
-    },
-    "Can’t reach Max on your Mac. Showing the chat saved %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Can’t reach Max on your Mac. Showing the chat saved %@."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mac’teki Max’e ulaşılamıyor. %@ kaydedilen sohbet gösteriliyor."
-          }
-        }
-      }
-    },
-    "Show the full summary" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show the full summary"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Özetin tamamını göster"
-          }
-        }
-      }
-    },
-    "Current chat" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Current chat"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Geçerli sohbet"
+            "value" : "Canlı izle"
           }
         }
       }
@@ -795,18 +727,86 @@
         }
       }
     },
-    "Max could not keep this share. Open Max, then try again." : {
+    "Working in the browser" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max could not keep this share. Open Max, then try again."
+            "value" : "Working in the browser"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max bu paylaşımı saklayamadı. Max'i açıp tekrar dene."
+            "value" : "Tarayıcıda çalışılıyor"
+          }
+        }
+      }
+    },
+    "the activity feed returned an unknown icon: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the activity feed returned an unknown icon: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "etkinlik akışı bilinmeyen bir simge döndürdü: %@"
+          }
+        }
+      }
+    },
+    "the activity feed returned an unknown kind: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the activity feed returned an unknown kind: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "etkinlik akışı bilinmeyen bir tür döndürdü: %@"
+          }
+        }
+      }
+    },
+    "the activity feed returned an unknown state: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the activity feed returned an unknown state: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "etkinlik akışı bilinmeyen bir durum döndürdü: %@"
+          }
+        }
+      }
+    },
+    "the feed returned an unknown status: %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "akış bilinmeyen bir durum döndürdü: %@"
+          }
+        }
+      }
+    },
+    "the ideas list returned an unknown kind: %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fikir listesi bilinmeyen bir tür döndürdü: %@"
           }
         }
       }
