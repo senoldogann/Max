@@ -86,7 +86,7 @@ final class ApprovalAllowRuleTests: ApprovalTestCase {
 
     func testUnknownPrimaryCategoryOffersOnlyDeny() {
         let unknown = approval(
-            id: "a1", category: .unknown(raw: "run_commands"), categories: [.unknown(raw: "run_commands")]
+            id: "a1", category: .unknown(raw: "future_category"), categories: [.unknown(raw: "future_category")]
         )
         XCTAssertFalse(approvalOffersAllow(unknown))
     }
@@ -94,14 +94,14 @@ final class ApprovalAllowRuleTests: ApprovalTestCase {
     /// The primary category counts even when the array lists only known
     /// ones, so an inconsistent payload fails closed.
     func testUnknownPrimaryWithKnownArrayOffersOnlyDeny() {
-        let unknown = approval(id: "a1", category: .unknown(raw: "run_commands"), categories: [.send])
+        let unknown = approval(id: "a1", category: .unknown(raw: "future_category"), categories: [.send])
         XCTAssertFalse(approvalOffersAllow(unknown))
     }
 
     func testUnknownCategoryAmongKnownOnesOffersOnlyDeny() {
         let mixed = approval(
             id: "a1", category: .send,
-            categories: [.desktopControl, .unknown(raw: "run_commands"), .send]
+            categories: [.desktopControl, .unknown(raw: "future_category"), .send]
         )
         XCTAssertFalse(approvalOffersAllow(mixed))
     }
@@ -111,10 +111,10 @@ final class ApprovalAllowRuleTests: ApprovalTestCase {
     func testEmptyCategoriesReadAsThePrimaryCategory() throws {
         let row = #"{"id":"a1","run_id":"r1","tool":"t","category":"%@","categories":[],"summary":"S","status":"pending","created_at":"2026-12-13T08:00:00+00:00"}"#
         let known = try decoded(row.replacingOccurrences(of: "%@", with: "send"))
-        let unknown = try decoded(row.replacingOccurrences(of: "%@", with: "run_commands"))
+        let unknown = try decoded(row.replacingOccurrences(of: "%@", with: "future_category"))
         XCTAssertEqual(known.categories, [.send])
         XCTAssertTrue(approvalOffersAllow(known))
-        XCTAssertEqual(unknown.categories, [.unknown(raw: "run_commands")])
+        XCTAssertEqual(unknown.categories, [.unknown(raw: "future_category")])
         XCTAssertFalse(approvalOffersAllow(unknown))
         XCTAssertFalse(approvalOffersAllow(approval(id: "a1", category: .unknown(raw: "x"), categories: [])))
     }
@@ -128,7 +128,7 @@ final class ApprovalAllowRuleTests: ApprovalTestCase {
             )
         }
         XCTAssertTrue(approvalOffersAllow(card([.send])))
-        XCTAssertFalse(approvalOffersAllow(card([.send, .unknown(raw: "run_commands")])))
+        XCTAssertFalse(approvalOffersAllow(card([.send, .unknown(raw: "future_category")])))
     }
 
     func testNotificationAllowIsSentWhenPendingAndOffered() {
@@ -140,13 +140,13 @@ final class ApprovalAllowRuleTests: ApprovalTestCase {
         let pending = [
             approval(id: "a0", category: .send, categories: [.send]),
             approval(
-                id: "a1", category: .unknown(raw: "run_commands"),
-                categories: [.desktopControl, .unknown(raw: "run_commands"), .unknown(raw: "teleport")]
+                id: "a1", category: .unknown(raw: "future_category"),
+                categories: [.desktopControl, .unknown(raw: "future_category"), .unknown(raw: "teleport")]
             ),
         ]
         XCTAssertEqual(
             notificationAllowDecision(approvalID: "a1", pending: pending),
-            .refuse(unknownCategories: ["run_commands", "teleport"])
+            .refuse(unknownCategories: ["future_category", "teleport"])
         )
         XCTAssertEqual(notificationAllowDecision(approvalID: "a0", pending: pending), .send)
     }
@@ -154,7 +154,7 @@ final class ApprovalAllowRuleTests: ApprovalTestCase {
     /// An approval no longer pending is sent: maxd answers that it was
     /// already decided, as before.
     func testNotificationAllowIsSentWhenNotInThePendingList() {
-        let pending = [approval(id: "a2", category: .unknown(raw: "run_commands"), categories: [])]
+        let pending = [approval(id: "a2", category: .unknown(raw: "future_category"), categories: [])]
         XCTAssertEqual(notificationAllowDecision(approvalID: "a1", pending: pending), .send)
     }
 
