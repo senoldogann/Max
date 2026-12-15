@@ -144,10 +144,10 @@ newer type. Update Max." The app never shows raw JSON and never draws an empty b
 
 ### The tool
 
-`present_items(items: [{title, subtitle?, price?, image_url?, url}])`, one typed tool in
+`present_items(items: [{title, subtitle?, price?, original_price?, image_url?, url}])`, one typed tool in
 `engine/src/maxd/agent/tools/present.py`.
 
-- `title` and `url` are required; `subtitle`, `price` and `image_url` are optional. One call
+- `title` and `url` are required; `subtitle`, `price`, `original_price` and `image_url` are optional. One call
   carries 1 to 8 cards; a reply stores at most 20 across calls.
 - The handler resolves a picture for each card and returns a short receipt to the model ("8 cards
   presented"). It keeps the cards on the run context; each card's picture is stored in the media
@@ -401,7 +401,7 @@ a prompt. The card's only action is the link itself.
 
 ### Data model
 
-One migration appends two nullable columns to `messages`:
+One migration appends three nullable columns to `messages`:
 
 ```sql
 ALTER TABLE messages ADD COLUMN reply_to_message_id TEXT;
@@ -409,10 +409,11 @@ ALTER TABLE messages ADD COLUMN reply_to_item_id TEXT;
 ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
 ```
 
-- Both are null for a message that is not a reply, so every existing row is unchanged.
+- All three are null for a message that is not a reply, so every existing row is unchanged.
 - `reply_to_item_id` is null unless the reply targets one entry; it is that entry's `id`, the tool
-  call that drew it. `reply_to_option_id` is set only on a `question` target and holds the chosen
-  option. No index is stored: a dropped entry would shift every index after it, and the id survives
+  call that drew it. `reply_to_option_id` holds the chosen option on a `question` target and, on a
+  `cards` target, the card's 1-based place in that entry, so a reply names one card; it may be left
+  out only when the entry holds a single card (task 641). A `page` target takes none. No index is stored: a dropped entry would shift every index after it, and the id survives
   a live draw, a relaunch and a reorder by the app.
 - The columns live on the message, not on the run: the transcript read never joins for a quote. The
   quoted text is copied into the prompt at claim time, not stored twice.
@@ -432,15 +433,18 @@ ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
 ```
 
 - Omitted when absent, so an old app sends the same bytes as today.
+- `GET /v1/version` answers `reply_to: true` on an engine that takes the field. An app sends
+  `reply_to` only then: an older engine refuses unknown fields with a 422 (task 641).
 - `extra="forbid"` on the body makes a typo a 422 instead of a silent ignore. #145 proposes the
   same rule, and both land in the same body model.
 - The route passes `reply_to` to `accept_chat_message`, which writes it in the transaction that
   already writes the message and its queued run.
 - The `PUT` compares `reply_to` as well as `text`: the same message id with a different target is a
   409; the same target returns the original run.
-- `MessageOut` gains an optional `reply_to` with the resolved target: `message_id`, `author`,
-  `snippet` (160 characters), `item` (title, subtitle, price, image id, or the question with the
-  chosen option) when `item_id` is set, and `deleted: true` when the target row is gone. An app that
+- `MessageOut` gains an optional `reply_to` with the resolved target: `message_id`, `author`
+  (`owner`, `max`, `schedule` or `idea`; `idea` is the prompt of an accepted idea's chat),
+  `snippet` (160 characters), `item` (title, subtitle, price, original price, image id, or the
+  question with the chosen option) when `item_id` is set, and `deleted: true` when the target row is gone. An app that
   never loaded the original still draws the quote.
 
 ### The prompt
@@ -451,8 +455,12 @@ text:
 - Sender and snippet, 2,000 characters at most, cut on a line boundary; with `item_id`, the card's
   fields or the chosen option follow, so "the second one" has a referent.
 - The quote is fenced as untrusted, like a web page: owner text, Max text and page text are all
-  data. A quoted engine message is model output, not an instruction.
+  data. A quoted engine message is model output, not an instruction. The fence is
+  `<quoted_message nonce="…" author="owner|max|schedule|idea">`, a closing tag inside the quote is broken, and
+  the system prompt says only the nonce tag ends it.
 - The quote is not stored again and does not become a separate history message.
+- A reply sent while a run is working and steered into it (task 340) carries the same block,
+  inside its `<owner_message>` steering fence, so the running reply knows what it answers.
 
 ### Accessibility
 

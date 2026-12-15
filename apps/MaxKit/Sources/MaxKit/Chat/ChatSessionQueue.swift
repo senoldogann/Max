@@ -254,8 +254,8 @@ extension ChatSession {
         // Attachment posts flush without a queue answer.
         let picked = posts.lazy.compactMap { post in
             flushablePendingChatRoute(
-                post, held: heldRecoveredIDs, queueSupported: engineHasQueue,
-                skillsSupported: engineHasSkills, attachmentsSupported: engineHasAttachments
+                post, held: self.heldRecoveredIDs, queueSupported: self.engineHasQueue,
+                skillsSupported: self.engineHasSkills, attachmentsSupported: self.engineHasAttachments
             ).map { (post, $0) }
         }.first
         guard let (post, route) = picked else { return }
@@ -304,8 +304,8 @@ extension ChatSession {
         guard acceptsPosts, isForegroundActive, !isReadOnly,
               let post = posts.first(where: { $0.id == picked.id }),
               let route = flushablePendingChatRoute(
-                post, held: heldRecoveredIDs, queueSupported: engineHasQueue,
-                skillsSupported: engineHasSkills, attachmentsSupported: engineHasAttachments
+                post, held: self.heldRecoveredIDs, queueSupported: self.engineHasQueue,
+                skillsSupported: self.engineHasSkills, attachmentsSupported: self.engineHasAttachments
               )
         else { return }
         var attempt = post

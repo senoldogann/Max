@@ -35,7 +35,8 @@ DESCRIPTION = (
     "a link. Use it for a list of results instead of repeating the links in prose. Call it only "
     "after the results are in hand: if another tool call is still running in the same step, the "
     "call is refused. One call carries 1 to 8 cards; a reply holds at most 20. When a page shows "
-    "a product picture address, pass it as image_url; otherwise Max finds the page's own picture."
+    "a product picture address, pass it as image_url; otherwise Max finds the page's own picture. "
+    "Set original_price only for a discount: the list price, struck through beside price."
 )
 
 
@@ -53,6 +54,8 @@ class _CardIn(BaseModel):
     title: str = Field(min_length=1, max_length=MAX_TITLE)
     subtitle: str = Field(default="", max_length=MAX_SUBTITLE)
     price: str = Field(default="", max_length=MAX_PRICE)
+    #: The list price before a discount, as written; omit it without one.
+    original_price: str = Field(default="", max_length=MAX_PRICE)
     url: str = Field(min_length=1, max_length=MAX_URL)
     #: The page's own picture address, when the model has it; otherwise the
     #: card's page is read for one (task 626).
@@ -82,6 +85,7 @@ def _card(payload: _CardIn, image: CardImage | None) -> Card:
         title=payload.title,
         subtitle=payload.subtitle,
         price=payload.price,
+        original_price=payload.original_price,
         url=payload.url,
         image=image,
     )

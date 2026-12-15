@@ -135,7 +135,7 @@ extension ChatSession {
         attachmentConversationID = nil
         guard deleteUploaded else { return }
         for id in attachmentIDsToDelete(
-            chips: chips, journalReferenced: journalReferencedAttachmentIDs
+            chips: chips, journalReferenced: journalReferencedIDs
         ) {
             deleteUploadedAttachment(id: id)
         }
@@ -172,7 +172,7 @@ extension ChatSession {
         return true
     }
 
-    var journalReferencedAttachmentIDs: Set<String> {
+    var journalReferencedIDs: Set<String> {
         journalReferencedAttachmentIDs(posts: posts, retryPost: retryPost)
     }
 
@@ -198,7 +198,7 @@ extension ChatSession {
             }
             for id in attachmentIDsToDelete(
                 chips: handover.pendingAttachments,
-                journalReferenced: journalReferencedAttachmentIDs,
+                journalReferenced: journalReferencedIDs,
                 alreadyHeld: Set(pendingAttachments.map(\.id))
             ) {
                 deleteUploadedAttachment(id: id)
@@ -390,7 +390,7 @@ extension ChatSession {
     /// Deletes one stored upload best effort; a journal claim only
     /// on explicit chip removal (`force`).
     private func deleteUploadedAttachment(id: UUID, force: Bool = false) {
-        if !force, journalReferencedAttachmentIDs.contains(id.uuidString.lowercased()) {
+        if !force, journalReferencedIDs.contains(id.uuidString.lowercased()) {
             return
         }
         let client = self.client

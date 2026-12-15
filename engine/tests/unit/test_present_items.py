@@ -150,3 +150,14 @@ def test_the_reply_path_stores_the_items_with_the_reply(tmp_path: Path) -> None:
     assert message.text == "One option."
     assert message.items_schema == ITEMS_SCHEMA
     assert decode_items(message.items_json, message.items_schema) == [item]
+
+
+def test_a_card_keeps_its_list_price_as_written_and_caps_it() -> None:
+    """Task 641: the app strikes ``original_price`` through beside ``price``."""
+    run = _run()
+    result = _call(run, {"items": [{**_card(), "original_price": "14.999 TL"}]})
+    assert result.is_error is False
+    item = run.activity.items()[0]
+    assert isinstance(item, CardsItem)
+    assert item.cards[0].original_price == "14.999 TL"
+    assert _call(run, {"items": [{**_card(), "original_price": "x" * 25}]}).is_error is True

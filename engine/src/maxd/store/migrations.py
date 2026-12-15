@@ -610,12 +610,27 @@ MIGRATIONS: tuple[str, ...] = (
         REFERENCES conversations(id) ON DELETE SET NULL;
     CREATE INDEX schedules_created_by ON schedules(created_by);
     """,
+    # Task 641: replying to a message or to one result card. The target is
+    # the message id, the item entry's id (the tool call that drew it) and,
+    # on a question, the chosen option or, on a card list, the card's
+    # 1-based place in that entry. No foreign key: a deleted target leaves
+    # the reply's columns and the API answers ``deleted: true``. Nullable,
+    # so every existing row reads as no reply. Placed after task 452's
+    # entry. ``origin`` is ``idea`` on the prompt of
+    # an accepted idea's chat, so a quote never calls it the owner's words;
+    # every other row keeps NULL. Additive only.
+    """
+    ALTER TABLE messages ADD COLUMN reply_to_message_id TEXT;
+    ALTER TABLE messages ADD COLUMN reply_to_item_id TEXT;
+    ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
+    ALTER TABLE messages ADD COLUMN origin TEXT CHECK (origin IS NULL OR origin = 'idea');
+    """,
     # Task 626: a picture the engine fetched for a card.
     # The id is random and the address is kept only as its hash, so the
     # app never sees the third-party address; the file name is random
     # and the row names it. Only successes are stored, so no status
     # column: a failed fetch leaves no row to remember. Additive only.
-    # Placed after main's entries at the merge, after task 326's schedule columns.
+    # Placed after main's entries at the merge, after task 641's reply columns.
     """
     CREATE TABLE media (
         id TEXT PRIMARY KEY,
