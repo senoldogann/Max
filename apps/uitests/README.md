@@ -442,11 +442,13 @@ Settings → Permissions from the drawer (`settings-row-permissions`).
 
 iOS problem report (`MaxIOSReportUITests`): Settings → Report a
 problem (`settings-row-report-problem`, the entry XCUITest can reach —
-it cannot shake), type a unique note, Send, and the shared
-`ReportStore` helper (`shared/ReportStore.swift`, agreed with the Mac
-report test) polls the test maxd's `maxd.sqlite3` until the
-`problem_reports` table holds that note. No guard: it runs in the
-shared chat phase and the unique note keeps it independent.
+it cannot shake), type a unique note through the shared
+`NoteTyping.typeNote` helper (`shared/NoteTyping.swift`, which reads the
+field back until it holds the note; agreed with the Mac report test),
+Send, and the shared `ReportStore` helper (`shared/ReportStore.swift`)
+polls the test maxd's `maxd.sqlite3` until the `problem_reports` table
+holds that note. No guard: it runs in the shared chat phase and the
+unique note keeps it independent.
 
 iOS ideas and feed (`MaxIOSIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
 the same two tests as Mac, with iOS differences — Hide is in a row's

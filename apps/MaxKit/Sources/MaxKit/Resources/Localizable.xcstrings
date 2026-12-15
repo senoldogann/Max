@@ -11722,6 +11722,230 @@
         }
       }
     },
+    "Health and Fitness" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Health and Fitness"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sağlık ve Fitness"
+          }
+        }
+      }
+    },
+    "Home" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Home"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ev"
+          }
+        }
+      }
+    },
+    "Shopping" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shopping"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alışveriş"
+          }
+        }
+      }
+    },
+    "Morning brief" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Morning brief"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sabah özeti"
+          }
+        }
+      }
+    },
+    "Weekly goal review" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weekly goal review"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haftalık hedef değerlendirmesi"
+          }
+        }
+      }
+    },
+    "Price watch" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Price watch"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fiyat takibi"
+          }
+        }
+      }
+    },
+    "Import what another AI knows about me" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import what another AI knows about me"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başka bir yapay zekânın benim hakkımda bildiklerini içe aktar"
+          }
+        }
+      }
+    },
+    "Weekly activity check-in" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weekly activity check-in"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haftalık hareket değerlendirmesi"
+          }
+        }
+      }
+    },
+    "Give me a morning brief with my deadlines, the weather, and my goals for today." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Give me a morning brief with my deadlines, the weather, and my goals for today."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yaklaşan son teslim tarihlerimi, hava durumunu ve bugünkü hedeflerimi içeren bir sabah özeti hazırla."
+          }
+        }
+      }
+    },
+    "Review my goals for this week. Summarize my progress, what’s left, and what I should focus on next." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review my goals for this week. Summarize my progress, what’s left, and what I should focus on next."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu haftaki hedeflerimi gözden geçir. İlerlememi, kalan işleri ve bundan sonra neye odaklanmam gerektiğini özetle."
+          }
+        }
+      }
+    },
+    "Check the price of the product on this page: [paste a product page link]. Find its current price and any available price history, then tell me whether it looks like a good deal." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the price of the product on this page: [paste a product page link]. Find its current price and any available price history, then tell me whether it looks like a good deal."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Şu sayfadaki ürünün fiyatını kontrol et: [ürün sayfasının bağlantısını yapıştır]. Güncel fiyatını ve varsa fiyat geçmişini bul, sonra uygun bir fırsat olup olmadığını bana söyle."
+          }
+        }
+      }
+    },
+    "Help me check in on my activity this week. Ask what movement or exercise I did, summarize the pattern, and suggest one realistic goal for next week." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Help me check in on my activity this week. Ask what movement or exercise I did, summarize the pattern, and suggest one realistic goal for next week."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu haftaki hareketliliğimi değerlendirmeme yardım et. Bu hafta yaptığım hareket ve egzersizleri bana sor, genel durumu özetle ve gelecek hafta için gerçekçi bir hedef öner."
+          }
+        }
+      }
+    },
+    "Ask me to paste an export of what another AI knows about me. Read the export and save the useful, lasting facts to memory with your memory tool. Tell me what you saved." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask me to paste an export of what another AI knows about me. Read the export and save the useful, lasting facts to memory with your memory tool. Tell me what you saved."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Benden başka bir yapay zekânın benim hakkımda bildiklerini içeren dışa aktarım metnini yapıştırmamı iste. Metni oku ve kalıcı, işe yarar bilgileri hafıza aracınla hafızaya kaydet. Neleri kaydettiğini bana söyle."
+          }
+        }
+      }
+    },
+    "Opens a new chat with this prompt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens a new chat with this prompt"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu metinle yeni bir sohbet açar"
+          }
+        }
+      }
+    },
     "Your answer didn’t reach Max" : {
       "localizations" : {
         "en" : {
