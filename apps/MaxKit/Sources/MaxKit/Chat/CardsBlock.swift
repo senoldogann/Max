@@ -106,18 +106,14 @@ public struct CardsBlock: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(cardFill, in: cardShape)
-        // The bubble behind the card uses the same fill, so a hairline outline
-        // is what shows where one card ends and the next begins.
-        .overlay(cardShape.stroke(MaxTheme.ColorToken.controlStroke.color, lineWidth: 1))
-        .contentShape(cardShape)
+        .chatCardSurface()
     }
 
     /// The v1 letter tile: the site's initial until the card carries an image
     /// (the engine writes no media id yet, `docs/rich-replies.md`).
     private func tile(_ card: RichCard) -> some View {
         RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-            .fill(MaxTheme.ColorToken.assistantBubble.color)
+            .fill(MaxTheme.ColorToken.surfaceMuted.color)
             .overlay(
                 Text(card.initial)
                     .font(MaxTheme.TextStyle.rowTitle.font)
@@ -226,10 +222,8 @@ public struct CardsBlock: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(width: cardWidth, alignment: .leading)
-        .background(cardFill, in: cardShape)
+        .chatCardSurface()
         .clipShape(cardShape)
-        .overlay(cardShape.stroke(MaxTheme.ColorToken.controlStroke.color, lineWidth: 1))
-        .contentShape(cardShape)
     }
 
     /// The picture area. The engine keeps a card's image as a media id, and
@@ -245,10 +239,6 @@ public struct CardsBlock: View {
         }
         .frame(height: cardWidth * CardRowMetrics.pictureRatio)
         .accessibilityHidden(true)
-    }
-
-    private var cardFill: Color {
-        MaxTheme.ColorToken.assistantBubble.color
     }
 
     private var cardShape: RoundedRectangle {

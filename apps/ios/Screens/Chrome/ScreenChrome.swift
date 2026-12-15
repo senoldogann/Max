@@ -241,8 +241,6 @@ struct TopBarIdentity: View {
     let onCaptionTap: (() -> Void)?
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
 
-    /// The widest the pill may grow, so it stays between the two circles.
-    private static let pillMaxWidth: CGFloat = 240
 
     var body: some View {
         VStack(spacing: -MaxTheme.Spacing.namePillOverlap) {
@@ -252,7 +250,7 @@ struct TopBarIdentity: View {
                 .overlay(alignment: .top) {
                     pill(status: statusLine)
                         .fixedSize(horizontal: false, vertical: true)
-                        .frame(width: Self.pillMaxWidth, alignment: .top)
+                        .frame(width: MaxTheme.Spacing.phoneStatusPillMaxWidth, alignment: .top)
                 }
         }
         .fixedSize()

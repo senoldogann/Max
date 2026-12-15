@@ -320,6 +320,12 @@ Dark mode follows the appearance setting with the existing dark pairs. New Mac t
 | `Radius.bubbleMac` | 18 | Mac chat bubbles (iOS keeps 22) |
 | `Radius.panel` | 24 | chat list panel, grouped cards (existing `card`) |
 | `Radius.modal` | 28 | settings and onboarding cards |
+| `Spacing.macStatusPillMaxWidth` | 320 | status pill cap, middle-truncated (iPhone 240) |
+| `Spacing.chatListPanelMin/MaxHeight` | 200 / 440 | chat list panel fits its rows |
+| `Spacing.railAvatarMinSize` | 44 | rail avatar floor under the 56 cap |
+| `Spacing.macTranscriptTopInset` | 60 | first transcript row clears the floating pills |
+| `Radius.composerMax` | 24 | composer corners cap as the draft grows |
+| `Radius.questionRow` | 12 | question choice rows on `ChatCardSurface` |
 | `Shadow.pill*` | opacity 0.08, radius 12, y 4 | floating pills and panels (softer than `Shadow.circle*`) |
 | `Shadow.modal*` | opacity 0.18, radius 32, y 12 | settings card over the scrim |
 | scrim | black 0.32 | behind modal cards and the overlay inspector |

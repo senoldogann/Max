@@ -71,10 +71,13 @@ public struct Composer: View {
         #endif
     }
 
-    /// The surface's corners: half the one-line height, so one line draws as a capsule.
-    /// They stay this size as the draft grows. A capsule's corners grow with its height,
-    /// and at four lines they cut the first and the last line off the surface.
-    private static let cornerRadius: CGFloat = oneLineHeight / 2
+    /// The surface's corners: half the one-line height, capped at the card
+    /// radius (task 669), so the Mac pill's 64 pt height does not leave a
+    /// 32 pt radius on a grown draft. They stay this size as the draft
+    /// grows; a capsule's corners would cut the first and last lines off.
+    private static let cornerRadius: CGFloat = min(
+        oneLineHeight / 2, MaxTheme.Radius.composerMax
+    )
 
     /// The room above and below the draft's text. With one line of body text the field
     /// is as tall as a touch target, so the first line keeps its place as lines are added
