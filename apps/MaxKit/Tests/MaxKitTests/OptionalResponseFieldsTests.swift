@@ -135,6 +135,15 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 let row = try JSONDecoder().decode(Schedule.self, from: Data(json.utf8))
                 return row.id == "schedule-1" && row.kind == .cron && row.enabled
             }
+        case "GET /v1/version response 200.identity_file":
+            // Task 540: an engine before IDENTITY.md never sends the flag;
+            // VersionOut reads it as nil and the apps never ask that engine
+            // for the identity document.
+            return {
+                let json = #"{"api_version":3,"engine_version":"0.1.0","chat_queue":true}"#
+                let row = try JSONDecoder().decode(VersionOut.self, from: Data(json.utf8))
+                return row.apiVersion == 3 && row.identityFile == nil
+            }
         default:
             return nil
         }
