@@ -124,7 +124,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esc ile durdurma bu Mac'te kullanılamıyor."
+            "value" : "Esc ile durdurma bu Mac’te kullanılamıyor."
           }
         }
       }
@@ -332,7 +332,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max Mac'ini kontrol ederken durdurmak için Esc'ye iki kez bas."
+            "value" : "Max Mac’ini kontrol ederken durdurmak için Esc’ye iki kez bas."
           }
         }
       }
@@ -348,7 +348,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max'i durdurmak için Esc'ye iki kez bas. Açmak için Giriş İzleme'de MaxAgent'a izin ver."
+            "value" : "Max’i durdurmak için Esc’ye iki kez bas. Açmak için Giriş İzleme’de MaxAgent’a izin ver."
           }
         }
       }
