@@ -16,7 +16,15 @@ when those tools exist.
 
 #: The tools, by name, whose results are untrusted text.
 TAINT_SOURCE_TOOLS: frozenset[str] = frozenset(
-    {"web_search", "web_fetch", "watch_video", "desktop_look", "desktop_search", "desktop_act"}
+    {
+        "web_search",
+        "web_fetch",
+        "watch_video",
+        "desktop_look",
+        "desktop_search",
+        "desktop_act",
+        "flight_search",
+    }
 )
 
 
