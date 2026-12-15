@@ -5,6 +5,7 @@ import logging
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager, suppress
+from functools import partial
 
 from fastapi import FastAPI
 
@@ -62,6 +63,8 @@ def engine_lifespan(
     teach: TeachService,
     attachments: AttachmentStore,
     background: tuple[BackgroundLoop, ...] = (),
+    *,
+    esc_enabled: bool,
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
@@ -73,6 +76,10 @@ def engine_lifespan(
             for mcp in mcps:
                 await stack.enter_async_context(mcp.sessions.run())
             stack.push_async_callback(timed_step("runs", runs.close))
+            if esc_enabled:
+                await stack.enter_async_context(
+                    browser.escape_stop.running(partial(runs.stop, reason="esc_stop"))
+                )
             stack.callback(pairing.close)
             pairing.resume()
             runs.resume_queue()

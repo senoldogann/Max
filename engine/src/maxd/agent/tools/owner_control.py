@@ -281,7 +281,7 @@ def controlled_tools(
         .combined(BrowserTabTools(browser, controlled).registry())
         .combined(BrowserNavigationTools(browser, controlled).registry())
         .combined(BrowserExtensionTools.on_this_mac(browser, controlled).registry())
-        .combined(DesktopTools(desktop, controlled).registry())
+        .combined(DesktopTools(desktop, controlled, browser.escape_stop).registry())
         # The owner's own Safari, one tab per run (task 634).
         .combined(
             SafariTools(

@@ -313,6 +313,7 @@ def _build_parts(
             seconds=LESSON_SECONDS,
         ),
         mcp is not None and settings.provider == "claude-subscription",
+        browser.escape_stop,
         shell_tools.kill_chat_jobs if shell_tools is not None else None,
         browser.reset,
         shell_tools.kill_all_jobs if shell_tools is not None else None,
@@ -347,6 +348,7 @@ def _build_surfaces(
             parts.teach,
             parts.attachments,
             background_loops(settings, mcp, parts.launcher),
+            esc_enabled=mcp is not None and not settings.test_mode,
         ),
     )
     tailnet = FastAPI(title="Max tailnet API", docs_url=None, redoc_url=None, openapi_url=None)

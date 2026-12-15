@@ -288,7 +288,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
         w.protected, w.parts.ideas, w.parts.schedules, w.parts.schedules_changed
     ),
     lambda w: register_memory(w.protected, w.parts.files, w.parts.memory_writer),
-    lambda w: register_permissions(w.protected),
+    lambda w: register_permissions(w.protected, w.parts.escape_stop),
     lambda w: register_policy(
         w.protected, PolicyStore(w.settings.database_path), w.parts.approval_broker
     ),

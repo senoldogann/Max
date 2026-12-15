@@ -234,8 +234,12 @@ class RunLauncher:
             finally:
                 self._keep_awake.run_ended()
 
-    async def stop(self, run_id: str) -> StopOutcome:
+    async def stop(self, run_id: str, *, reason: str = "owner") -> StopOutcome:
         """Stop one in-flight run at the owner's request."""
+        if reason == "esc_stop":
+            if run_id not in self._run_tasks:
+                return "finished"
+            logger.info("run_stopped", extra={"reason": "esc_stop", "run_id": run_id})
         return await self._end(run_id, Error(code="interrupted", message=STOPPED_MESSAGE))
 
     async def _end(self, run_id: str, event: Error) -> StopOutcome:

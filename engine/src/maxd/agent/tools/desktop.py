@@ -20,6 +20,7 @@ from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget, refused_result
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
 from maxd.desktop.app_id import NOT_AN_APP
+from maxd.desktop.escape_stop import EscapeStop, bind_input
 from maxd.desktop.input import OBSERVE_STEPS, Step
 from maxd.desktop.pointer import command_for_step, thinking_command
 from maxd.desktop.service import (
@@ -62,7 +63,10 @@ def _spec(name: str, description: str, model: type[BaseModel]) -> ToolSpec:
 
 
 class DesktopTools:
-    def __init__(self, desktop: DesktopService, gate: Gate) -> None:
+    def __init__(
+        self, desktop: DesktopService, gate: Gate, escape: EscapeStop | None = None
+    ) -> None:
+        self._escape = escape
         self._desktop = desktop
         self._gate = gate
 
@@ -256,8 +260,9 @@ class DesktopTools:
                     await self._check_expectations(targets, steps, decisions)
                     for target, step, decision in zip(targets, steps, decisions, strict=True):
                         applied += 1
-                        await self._show_pointer(target, step)
-                        outcome = await self._desktop.apply_checked(target, step, decision.live)
+                        with bind_input(self._escape, run.run_id):
+                            await self._show_pointer(target, step)
+                            outcome = await self._desktop.apply_checked(target, step, decision.live)
                         completed += 1
                         if outcome.focused is not None:
                             focused = outcome.focused
@@ -295,7 +300,8 @@ class DesktopTools:
                 if not restored and applied:
                     await finish_shielded(self._restore_focus(applied, focused))
                 raise
-        await self._thinking_pointer()
+        with bind_input(self._escape, run.run_id):
+            await self._thinking_pointer()
         notes = [*path_notes, *([focus] if focus else [])]
         return ToolResult("\n".join([*notes, view]) if notes else view, False)
 

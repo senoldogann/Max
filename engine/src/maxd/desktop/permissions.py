@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import Literal, Protocol, cast
 
+from maxd.desktop.stop_tap import Readiness
+
 type Grant = Literal["granted", "denied"]
 type AutomationGrant = Literal["granted", "denied", "not_asked"]
 #: Calendar and Reminders, like Automation, can be never asked. Restricted
@@ -39,6 +41,7 @@ class Permissions:
     reminders: EventGrant
     #: Full Disk Access lets Max read the Messages database (task 611).
     full_disk_access: Grant
+    esc_stop: Readiness
 
 
 #: The one app Max scripts through Apple Events: Messages, to send (task 611).
@@ -70,6 +73,7 @@ def permission_report(
         calendar,
         reminders,
         full_disk_access,
+        "unavailable",
     )
 
 

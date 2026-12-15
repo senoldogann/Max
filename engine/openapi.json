@@ -5979,6 +5979,9 @@
           },
           "full_disk_access": {
             "$ref": "#/components/schemas/Grant"
+          },
+          "esc_stop": {
+            "$ref": "#/components/schemas/Readiness"
           }
         },
         "type": "object",
@@ -5988,7 +5991,8 @@
           "automation",
           "calendar",
           "reminders",
-          "full_disk_access"
+          "full_disk_access",
+          "esc_stop"
         ],
         "title": "Permissions"
       },
@@ -6287,6 +6291,14 @@
         ],
         "title": "QuestionOption",
         "description": "One answer of a question. ``id`` is the number the owner taps."
+      },
+      "Readiness": {
+        "type": "string",
+        "enum": [
+          "ready",
+          "needs_input_monitoring",
+          "unavailable"
+        ]
       },
       "RefusalReason": {
         "type": "string",
