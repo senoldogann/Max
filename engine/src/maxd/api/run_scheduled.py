@@ -400,10 +400,11 @@ class ScheduledRuns:
             logger.info("run_now_dropped", extra={"schedule_id": call.schedule_id})
             return None
         self._queue.track(run.id, schedule_id=schedule.id)
-        self._advances.advance(run.conversation_id)
+        conversation_id = run.require_conversation_id()
+        self._advances.advance(conversation_id)
         call.outcome = "started"
         call.run_id = run.id
-        call.conversation_id = run.conversation_id
+        call.conversation_id = conversation_id
         return run.id
 
     def _hook_plan(

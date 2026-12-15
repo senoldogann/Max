@@ -211,7 +211,7 @@ class RunStore:
                 "list[RunRow]",
                 connection.execute(
                     "SELECT id, conversation_id, status, created_at, finished_at"
-                    " , approval_mode, provider, schedule_id, steered_into"
+                    " , approval_mode, provider, schedule_id, steered_into, kind"
                     " FROM runs WHERE schedule_id = ?"
                     " ORDER BY created_at DESC, rowid DESC LIMIT ?",
                     (schedule_id, limit),
