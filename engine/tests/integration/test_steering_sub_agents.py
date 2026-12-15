@@ -17,6 +17,7 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.dispatch import FOREIGN_AGENT_REFUSAL, UNTRACED_AGENT_REFUSAL
 from maxd.agent.tools.mcp_server import MCP_PATH, PROVIDER_CALL_ID_META, LocalMcp
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
+from maxd.api.run_stream import RunToolAccess
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.store import ConversationStore, RunStore
@@ -132,16 +133,19 @@ def test_a_refused_sub_agent_or_untraced_call_does_not_claim_owner_steering(
     asyncio.run(_refused_calls(tmp_path))
 
 
-async def _id_less_call(tmp_path: Path) -> None:
+async def _id_less_call(tmp_path: Path, sub_agents: bool) -> tuple[list[str], bool]:
+    """One call with no ``_meta`` under the run's real tool lease, which sets the run's
+    sub-agent flag before minting its token; the result, with the steering checked."""
     path = tmp_path / "max.db"
     run, steered = _busy_run(path)
-    run.activity.sub_agents = True
     tokens = RunTokens()
-    token = tokens.mint(run)
+    access = RunToolAccess("http://127.0.0.1:8770/mcp", tokens, sub_agents=sub_agents)
     mcp = _server(tmp_path, tokens)
-    async with mcp.sessions.run(), asyncio.timeout(HANG_GUARD_SECONDS):
-        assert await _call(mcp, token, None) == ([UNTRACED_AGENT_REFUSAL], True)
-    assert _queued(path, steered)
+    with access.lease(run) as connection:
+        async with mcp.sessions.run(), asyncio.timeout(HANG_GUARD_SECONDS):
+            answer = await _call(mcp, connection.token, None)
+    assert _queued(path, steered) is sub_agents
+    return answer
 
 
 def test_an_id_less_call_in_a_sub_agent_run_is_refused_and_leaves_steering(
@@ -149,6 +153,14 @@ def test_an_id_less_call_in_a_sub_agent_run_is_refused_and_leaves_steering(
 ) -> None:
     """Found in review 529 r4 (M1): an MCP call with no ``claudecode/toolUseId`` counted
     as the main agent's, so if the CLI stopped sending the id a worker's call would run
-    with the main agent's power and claim the owner's steering. In a run that may start
-    sub-agents it is refused and the owner's message stays queued."""
-    asyncio.run(_id_less_call(tmp_path))
+    with the main agent's power and claim the owner's steering. In a run whose lease
+    may start sub-agents it is refused and the owner's message stays queued (the
+    lease's flag itself found unchecked in the review of the r5 fix)."""
+    answer = asyncio.run(_id_less_call(tmp_path, sub_agents=True))
+    assert answer == ([UNTRACED_AGENT_REFUSAL], True)
+
+
+def test_an_id_less_call_in_a_run_without_sub_agents_runs_and_steers(tmp_path: Path) -> None:
+    """A run that starts no sub-agents has only the main agent, so its id-less call runs."""
+    texts, is_error = asyncio.run(_id_less_call(tmp_path, sub_agents=False))
+    assert not is_error and texts[0] == "tool result" and _NOTE in texts[1]

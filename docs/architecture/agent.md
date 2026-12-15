@@ -91,7 +91,8 @@
   review 529 r2); so the rule on what memory may hold is in Max's prompt only. Nor can it set work for later
   runs: `schedule_create`, `goal_create`, `goal_update_progress` and `browser_action_save` are refused for
   every sub-agent, because a schedule's prompt later runs as the main agent and the others are stored for
-  later runs (lead decision, review 529 r3; the last two from review 529 r4). Each of these refusals, and an untraced or
+  later runs (lead decision, review 529 r3; the last two from review 529 r4). `browser_extension_load`
+  and `browser_extension_remove` stay open to a worker: loading asks the owner twice. Each of these refusals, and an untraced or
   foreign-type call's, records as a refused step: a `denied`/`hard_denied` `tool_step` and one
   `step_refused` event per distinct refusal in the run (task 387), as the gate's refusals do; dispatch and
   the registry wrapper share the run's key set, so a key records once whichever refused it. Owner steering reaches only the main agent's calls: a sub-agent's call, or one with an

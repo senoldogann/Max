@@ -130,7 +130,8 @@ def _record_step(
 async def _call_agent(run: RunContext, call_id: str | None) -> tuple[int, int, str | None] | None:
     """The agent the stream named for ``call_id``, or ``None`` when it named none.
 
-    A call with no provider id is not a CLI call: it stays the main agent's. A call with
+    A call with no provider id names no agent: the caller lets it run as the main
+    agent's only in a run that starts no sub-agents (review 529 r4, M1). A call with
     an id waits for the stream to name it; a stream that ended, or passed the cap,
     without naming it leaves ``None``, and the caller refuses the call (review 529 r2).
     """
@@ -187,7 +188,9 @@ async def _call(
     for but the stream never named is refused (review 529 r2), and a sub-agent's call is
     refused where only Max may act: a card, question or secret request (review 529 r1),
     a memory write, or any tool when its type is not ``max-worker`` (review 529 r2), or
-    a new schedule or goal (review 529 r3). Each of those records as a refused step.
+    a new schedule or goal (review 529 r3), or a goal's progress note or a saved browser
+    action (review 529 r4). A call without an id in a run that may start sub-agents is
+    refused too (review 529 r4). Each of those records as a refused step.
     """
     # First, so the call's step names its agent whatever refuses it (review 529 r3).
     record = await _call_agent(run, call_id)
