@@ -1,4 +1,4 @@
--- user_version 43
+-- user_version 44
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -144,6 +144,9 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- (implicit);
 
 -- index sqlite_autoindex_messages_1 on messages
+-- (implicit);
+
+-- index sqlite_autoindex_permission_site_rules_1 on permission_site_rules
 -- (implicit);
 
 -- index sqlite_autoindex_policy_challenges_1 on policy_challenges
@@ -391,6 +394,15 @@ CREATE TABLE permission_policy (
             CHECK ("system_settings" IN ('inherit', 'allow', 'ask', 'block'))
     , "run_commands" TEXT NOT NULL DEFAULT 'inherit'
         CHECK ("run_commands" IN ('inherit', 'allow', 'ask', 'block')));
+
+-- table permission_site_rules on permission_site_rules
+CREATE TABLE permission_site_rules (
+    category TEXT NOT NULL CHECK (category = 'web_browsing'),
+    scheme TEXT NOT NULL CHECK (scheme IN ('http', 'https')),
+    host TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (category, scheme, host)
+);
 
 -- table policy_challenges on policy_challenges
 CREATE TABLE policy_challenges (
