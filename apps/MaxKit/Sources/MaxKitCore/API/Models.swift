@@ -130,10 +130,6 @@ public struct ConversationChangeOut: Codable, Equatable, Sendable {
     }
 }
 
-/// One message, as returned by the message routes.
-///
-/// `failure` is set on the owner's message when its run ended in error before
-/// an assistant message was stored.
 /// One result card on a rich reply (docs/rich-replies.md).
 public struct CardOut: Codable, Equatable, Sendable {
     public var title: String
@@ -143,7 +139,10 @@ public struct CardOut: Codable, Equatable, Sendable {
     /// The price before a discount, drawn struck through (task 641). Absent
     /// from an older engine and from a card without a discount.
     public var originalPrice: String?
-    /// The engine's copy of the card's image, when it has one.
+    /// The card's fetched picture, or nil when none could be had; an
+    /// older engine sends no field at all. Open and optional: a
+    /// malformed image degrades to the letter tile, never to a failed
+    /// transcript.
     public var image: CardImageOut?
 
     public init(
@@ -162,6 +161,16 @@ public struct CardOut: Codable, Equatable, Sendable {
         case title, subtitle, price, url, image
         case originalPrice = "original_price"
     }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        title = try container.decode(String.self, forKey: .title)
+        subtitle = try container.decode(String.self, forKey: .subtitle)
+        price = try container.decode(String.self, forKey: .price)
+        url = try container.decode(String.self, forKey: .url)
+        originalPrice = try container.decodeIfPresent(String.self, forKey: .originalPrice)
+        image = try? container.decodeIfPresent(CardImageOut.self, forKey: .image)
+    }
 }
 
 /// One choice of a question item.
@@ -179,7 +188,7 @@ public struct QuestionOptionOut: Codable, Equatable, Sendable {
     }
 }
 
-/// One typed item on a message. v1 carries card lists and a question; a later
+/// One typed item on a message. v1 carries card lists, a question and mail cards; a later
 /// type joins this model with its own optional payload, and an unknown type
 /// decodes to an item with no payload and is dropped by the mapper.
 public struct MessageItemOut: Codable, Equatable, Sendable {
@@ -189,6 +198,17 @@ public struct MessageItemOut: Codable, Equatable, Sendable {
     public var cards: [CardOut]?
     public var question: String?
     public var options: [QuestionOptionOut]?
+    /// `mail_draft` and `mail_reply` (task 612): the mail's subject.
+    public var subject: String?
+    /// `mail_draft`: the draft's recipients.
+    public var to: [String]?
+    /// `mail_draft`: the start of the draft's text.
+    public var preview: String?
+    /// `mail_reply`: who sent the reply.
+    public var sender: String?
+    /// `mail_draft` and `mail_reply`: the mail's Message-ID, without angle
+    /// brackets; absent on a draft Mail did not list in time.
+    public var messageID: String?
 
     public init(
         id: String,
@@ -196,7 +216,12 @@ public struct MessageItemOut: Codable, Equatable, Sendable {
         fallback: String,
         cards: [CardOut]? = nil,
         question: String? = nil,
-        options: [QuestionOptionOut]? = nil
+        options: [QuestionOptionOut]? = nil,
+        subject: String? = nil,
+        to: [String]? = nil,
+        preview: String? = nil,
+        sender: String? = nil,
+        messageID: String? = nil
     ) {
         self.id = id
         self.type = type
@@ -204,6 +229,16 @@ public struct MessageItemOut: Codable, Equatable, Sendable {
         self.cards = cards
         self.question = question
         self.options = options
+        self.subject = subject
+        self.to = to
+        self.preview = preview
+        self.sender = sender
+        self.messageID = messageID
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, type, fallback, cards, question, options, subject, to, preview, sender
+        case messageID = "message_id"
     }
 }
 
@@ -216,6 +251,10 @@ public struct SkillProposalReferenceOut: Codable, Equatable, Sendable {
     }
 }
 
+/// One message, as returned by the message routes.
+///
+/// `failure` is set on the owner's message when its run ended in error before
+/// an assistant message was stored.
 public struct MessageOut: Codable, Equatable, Sendable {
     public var id: String
     public var conversationID: String
@@ -230,18 +269,18 @@ public struct MessageOut: Codable, Equatable, Sendable {
     public var itemsSchema: Int?
     public var items: [MessageItemOut]?
     public var skillProposal: SkillProposalReferenceOut?
-    /// The files the message carries: the owner's uploads, and the
-    /// pictures Max drew for a reply (task 623). Optional, because an
-    /// engine before attachments omits it and a chat cache written by
-    /// an older build has none; either way the message is its text.
-    /// The bytes are fetched only when the engine lists the
-    /// `attachments` version feature.
-    public var attachments: [MessageAttachmentOut]?
     /// `scheduled_event` on a scheduled run's user turn in its home chat
     /// (task 567), absent on every other message and from an older engine.
     /// An open field: a kind this build does not know decodes as
     /// `.unknown` and the message reads as it does today.
     public var kind: MessageKind?
+    /// The files this message carries: the owner's uploads (task 574)
+    /// and the pictures Max drew for a reply (task 623). Absent from
+    /// an older engine, which decodes as none; a malformed element is
+    /// dropped rather than failing the message, so one bad file
+    /// never hides the words beside it. Always encoded, so the chat
+    /// cache round-trips them.
+    public var attachments: [MessageAttachmentOut] = []
     /// What the owner replied to (`docs/rich-replies.md`, "API"), resolved
     /// by the engine; absent on a message that is not a reply and from an
     /// engine without replies.
@@ -253,7 +292,8 @@ public struct MessageOut: Codable, Equatable, Sendable {
         role: String,
         text: String,
         createdAt: String,
-        failure: MessageFailureOut?
+        failure: MessageFailureOut?,
+        attachments: [MessageAttachmentOut] = []
     ) {
         self.id = id
         self.conversationID = conversationID
@@ -261,6 +301,7 @@ public struct MessageOut: Codable, Equatable, Sendable {
         self.text = text
         self.createdAt = createdAt
         self.failure = failure
+        self.attachments = attachments
     }
 
     enum CodingKeys: String, CodingKey {
@@ -276,9 +317,50 @@ public struct MessageOut: Codable, Equatable, Sendable {
         case itemsSchema = "items_schema"
         case items
         case skillProposal = "skill_proposal"
-        case attachments
         case kind
+        case attachments
         case replyTo = "reply_to"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        conversationID = try container.decode(String.self, forKey: .conversationID)
+        role = try container.decode(String.self, forKey: .role)
+        text = try container.decode(String.self, forKey: .text)
+        createdAt = try container.decode(String.self, forKey: .createdAt)
+        failure = try container.decodeIfPresent(MessageFailureOut.self, forKey: .failure)
+        textKind = try container.decodeIfPresent(EngineMessageKind.self, forKey: .textKind)
+        runID = try container.decodeIfPresent(String.self, forKey: .runID)
+        runState = try container.decodeIfPresent(ChatRunState.self, forKey: .runState)
+        itemsSchema = try container.decodeIfPresent(Int.self, forKey: .itemsSchema)
+        items = try container.decodeIfPresent([MessageItemOut].self, forKey: .items)
+        skillProposal = try container.decodeIfPresent(
+            SkillProposalReferenceOut.self, forKey: .skillProposal
+        )
+        kind = try container.decodeIfPresent(MessageKind.self, forKey: .kind)
+        replyTo = try container.decodeIfPresent(ReplyToOut.self, forKey: .replyTo)
+        // Lossy on purpose: an absent field is no attachments, and a
+        // malformed element (or a field that is not a list at all)
+        // drops out instead of failing the whole message.
+        if let lossy = try? container.decodeIfPresent(
+            [LossyMessageAttachment].self, forKey: .attachments
+        ) {
+            attachments = lossy.compactMap(\.value)
+        } else {
+            attachments = []
+        }
+    }
+}
+
+/// One attachment element read lossily: nil when the element does
+/// not decode, so its message still does. The wrapper never throws,
+/// which is what lets the enclosing list move past a bad element.
+private struct LossyMessageAttachment: Decodable {
+    var value: MessageAttachmentOut?
+
+    init(from decoder: Decoder) {
+        value = try? MessageAttachmentOut(from: decoder)
     }
 }
 
@@ -358,11 +440,33 @@ public struct VersionOut: Codable, Equatable, Sendable {
     /// The optional route families this engine has, in its own words. Absent
     /// from an engine that predates the list, where every one of them is off.
     public var features: [String]?
+    /// The composer attachment limits, set when `features` lists
+    /// `attachments` (task 574); nil from an engine without them.
+    public var attachmentLimits: AttachmentLimitsOut?
     public var goalHierarchy: Bool?
 
     public init(apiVersion: Int, engineVersion: String) {
         self.apiVersion = apiVersion
         self.engineVersion = engineVersion
+    }
+
+    /// Decoded by hand for one field: `attachmentLimits` is lossy,
+    /// so a malformed limits object from a newer or broken engine
+    /// reads as nil (the composer falls back to its own limits)
+    /// instead of failing the whole version answer, which every
+    /// connect depends on. Encoding stays synthesized.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        apiVersion = try container.decode(Int.self, forKey: .apiVersion)
+        engineVersion = try container.decode(String.self, forKey: .engineVersion)
+        engineBuild = try container.decodeIfPresent(String.self, forKey: .engineBuild)
+        chatQueue = try container.decodeIfPresent(Bool.self, forKey: .chatQueue)
+        pushAvailable = try container.decodeIfPresent(Bool.self, forKey: .pushAvailable)
+        features = try container.decodeIfPresent([String].self, forKey: .features)
+        attachmentLimits = try? container.decodeIfPresent(
+            AttachmentLimitsOut.self, forKey: .attachmentLimits
+        )
+        goalHierarchy = try container.decodeIfPresent(Bool.self, forKey: .goalHierarchy)
     }
 
     /// Whether the engine lists one optional capability.
@@ -377,6 +481,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
         case chatQueue = "chat_queue"
         case pushAvailable = "push_available"
         case features
+        case attachmentLimits = "attachment_limits"
         case goalHierarchy = "goal_hierarchy"
     }
 }
@@ -390,10 +495,12 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// Editing a sent message and asking for another answer: the
     /// `…/messages/{id}/edit` and `…/regenerate` routes.
     case messageEdit = "message_edit"
-    /// Stored message attachments: the `…/attachments/{id}` routes, and
-    /// the `attachments` rows a message carries, drawn pictures
-    /// included. The chat fetches a picture's bytes only when this
-    /// name is listed (task 623).
+    /// Stored message attachments: the `PUT`/`GET`/`DELETE
+    /// …/attachments/{id}` routes, `attachment_ids` on a posted message,
+    /// and the `attachments` rows a message carries, drawn pictures
+    /// included. The chat fetches a picture's bytes (task 623) and the
+    /// composer offers attaching (task 574) only when this name is
+    /// listed; the version answer then carries the limits.
     case attachments = "attachments"
     /// Polling `GET /v1/conversations/{id}/change` for messages posted from
     /// another device; absent from older engines, which the live-update
@@ -426,8 +533,16 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// stop, discard and save posts. Listed only when the engine enables
     /// teaching, so the panel and every request wait for it (PR #530).
     case browserTeach = "browser_teach"
+    /// A card's fetched picture: `GET /v1/media/{media_id}`. The app
+    /// asks for a picture only when the engine lists it, so a card
+    /// from a newer engine draws its letter tile on an older one
+    /// (task 626).
+    case cardMedia = "card_media"
     /// The run sheet's steps: `GET /v1/runs/{id}/steps` (task 539).
     case activityRunSteps = "activity_run_steps"
+    /// The library listing: `GET /v1/library`, the files the owner sent
+    /// and Max wrote, behind the Library tab (task 572).
+    case library = "library"
 }
 
 /// The engine health check.

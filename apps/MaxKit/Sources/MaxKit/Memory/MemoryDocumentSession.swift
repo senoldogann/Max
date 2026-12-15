@@ -75,7 +75,7 @@ public final class MemoryDocumentSession: Identifiable {
         } catch {
             if !Task.isCancelled, editing == editingAtStart, draft == draftAtStart {
                 issue = conflict && editing
-                    ? String(localized: "Couldn’t load the new version. Your draft is still here.", bundle: .module)
+                    ? String(localized: "Couldn’t load the new version. Your draft is still here.", table: "Memory", bundle: .module)
                     : ownerFacingErrorText(for: error)
             }
         }
@@ -103,16 +103,16 @@ public final class MemoryDocumentSession: Identifiable {
             switch status {
             case 409:
                 conflict = true
-                issue = String(localized: "Max changed this file while you were editing.", bundle: .module)
+                issue = String(localized: "Max changed this file while you were editing.", table: "Memory", bundle: .module)
             case 413:
-                issue = String(localized: "This file is over 64 KB. Shorten it before saving.", bundle: .module)
+                issue = String(localized: "This file is over 64 KB. Shorten it before saving.", table: "Memory", bundle: .module)
             case 422 where file == .soul:
-                issue = String(localized: "Soul can’t be empty.", bundle: .module)
+                issue = String(localized: "Soul can’t be empty.", table: "Memory", bundle: .module)
             default:
-                issue = String(localized: "Couldn’t save. Your draft is still here.", bundle: .module)
+                issue = String(localized: "Couldn’t save. Your draft is still here.", table: "Memory", bundle: .module)
             }
         } catch {
-            issue = String(localized: "Couldn’t save. Your draft is still here.", bundle: .module)
+            issue = String(localized: "Couldn’t save. Your draft is still here.", table: "Memory", bundle: .module)
         }
     }
 }

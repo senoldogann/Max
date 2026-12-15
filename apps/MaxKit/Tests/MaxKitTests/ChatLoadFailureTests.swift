@@ -95,11 +95,11 @@ final class ChatLoadFailureTests: XCTestCase {
 
     func testTheDeletedChatNoticeReadsInTurkish() {
         let resource = LocalizedStringResource(
-            "This chat was deleted on another device.", locale: Locale(identifier: "tr"), bundle: .module
+            "This chat was deleted on another device.", table: "Chat", locale: Locale(identifier: "tr"), bundle: .module
         )
         XCTAssertEqual(String(localized: resource), "Bu sohbet başka bir cihazda silindi.")
         let withText = LocalizedStringResource(
-            "This chat was deleted on another device. Your unsent text is in the message field.",
+            "This chat was deleted on another device. Your unsent text is in the message field.", table: "Chat",
             locale: Locale(identifier: "tr"), bundle: .module
         )
         XCTAssertEqual(

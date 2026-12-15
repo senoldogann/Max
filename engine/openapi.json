@@ -2688,6 +2688,52 @@
         }
       }
     },
+    "/v1/media/{media_id}": {
+      "get": {
+        "summary": "Get Media",
+        "operationId": "get_media_v1_media__media_id__get",
+        "parameters": [
+          {
+            "name": "media_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Media Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No picture with that id"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/devices": {
       "get": {
         "summary": "Devices",
@@ -3461,7 +3507,8 @@
           "payment",
           "send",
           "delete",
-          "system_settings"
+          "system_settings",
+          "run_commands"
         ]
       },
       "ApprovalDetailEvent": {
@@ -3980,6 +4027,18 @@
             },
             "type": "array",
             "title": "Text Suffixes"
+          },
+          "video_max_bytes": {
+            "type": "integer",
+            "title": "Video Max Bytes",
+            "default": 0
+          },
+          "video_media_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Video Media Types"
           }
         },
         "type": "object",
@@ -3994,7 +4053,9 @@
           "pdf_max_bytes",
           "pdf_max_pages",
           "text_max_bytes",
-          "text_suffixes"
+          "text_suffixes",
+          "video_max_bytes",
+          "video_media_types"
         ],
         "title": "AttachmentLimitsOut",
         "description": "The composer attachment limits this engine enforces.\n\nThe apps read these instead of keeping their own copy, so a limit changes\nwith the engine alone (docs/composer-attachments.md, \"Limits\"). Sizes are\nbytes; ``text_suffixes`` are lowercased with their dot."
@@ -4150,7 +4211,8 @@
           "payment",
           "send",
           "delete",
-          "system_settings"
+          "system_settings",
+          "run_commands"
         ]
       },
       "ChallengeOut": {
@@ -4305,6 +4367,11 @@
             ],
             "title": "Title Kind"
           },
+          "tainted": {
+            "type": "boolean",
+            "title": "Tainted",
+            "default": false
+          },
           "preview_kind": {
             "anyOf": [
               {
@@ -4332,7 +4399,8 @@
           "preview",
           "approval_mode",
           "origin",
-          "title_kind"
+          "title_kind",
+          "tainted"
         ],
         "title": "ConversationOut",
         "description": "One conversation, as returned by the conversation routes."
@@ -5327,6 +5395,125 @@
         "title": "LibraryItemOut",
         "description": "One library item: what it is, where it came from, when it landed."
       },
+      "MailDraftItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "const": "mail_draft",
+            "title": "Type"
+          },
+          "fallback": {
+            "type": "string",
+            "maxLength": 8192,
+            "title": "Fallback",
+            "default": ""
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Subject",
+            "default": ""
+          },
+          "to": {
+            "items": {
+              "type": "string",
+              "maxLength": 320
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "To"
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 280,
+            "title": "Preview",
+            "default": ""
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 998,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "fallback",
+          "subject",
+          "to",
+          "preview",
+          "message_id"
+        ],
+        "title": "MailDraftItem",
+        "description": "One entry of the stored array: a draft Max saved in Apple Mail (task 612).\n\nThe draft sits in the owner's own Drafts; Max never sends it. The app\nopens it in Mail by ``message_id`` (``message://<id>``), or opens Mail\nwhen the id is unknown. ``preview`` is the start of Max's own text."
+      },
+      "MailReplyItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "const": "mail_reply",
+            "title": "Type"
+          },
+          "fallback": {
+            "type": "string",
+            "maxLength": 8192,
+            "title": "Fallback",
+            "default": ""
+          },
+          "sender": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Sender",
+            "default": ""
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Subject",
+            "default": ""
+          },
+          "message_id": {
+            "type": "string",
+            "maxLength": 998,
+            "minLength": 1,
+            "title": "Message Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "fallback",
+          "sender",
+          "subject",
+          "message_id"
+        ],
+        "title": "MailReplyItem",
+        "description": "One entry of the stored array: a reply to a draft Max saved (task 612).\n\nPosted into the chat that drafted it; the app opens the reply in Mail.\n``sender`` and ``subject`` are the reply's own header words, bounded."
+      },
       "MemoryDocumentOut": {
         "properties": {
           "file": {
@@ -5390,7 +5577,8 @@
             "enum": [
               "image",
               "pdf",
-              "text"
+              "text",
+              "video"
             ],
             "title": "Kind"
           },
@@ -5435,7 +5623,7 @@
           "height"
         ],
         "title": "MessageAttachmentOut",
-        "description": "One stored file a message carries.\n\n``width`` and ``height`` are set for an image and null for a PDF or a\ntext file, which have no dimensions to show."
+        "description": "One stored file a message carries.\n\n``width`` and ``height`` are set for an image and null for a PDF, a text\nfile or a video (task 574), which have no dimensions the engine reads."
       },
       "MessageFailureOut": {
         "properties": {
@@ -5597,12 +5785,20 @@
                     },
                     {
                       "$ref": "#/components/schemas/PageItem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MailDraftItem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MailReplyItem"
                     }
                   ],
                   "discriminator": {
                     "propertyName": "type",
                     "mapping": {
                       "cards": "#/components/schemas/CardsItem",
+                      "mail_draft": "#/components/schemas/MailDraftItem",
+                      "mail_reply": "#/components/schemas/MailReplyItem",
                       "page": "#/components/schemas/PageItem",
                       "question": "#/components/schemas/QuestionItem"
                     }

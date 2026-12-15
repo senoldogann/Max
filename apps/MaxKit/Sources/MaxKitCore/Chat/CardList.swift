@@ -14,7 +14,8 @@ public struct RichCard: Identifiable, Hashable, Sendable {
     public let url: URL
     /// The price before a discount, struck through beside `price` (task 641).
     public let originalPrice: String?
-    /// The engine media id of the card's image, when the engine has one.
+    /// The engine media id of the card's fetched picture, or nil when
+    /// the card draws its letter tile.
     public let imageID: String?
 
     public init(
@@ -76,7 +77,7 @@ package func cardLists(from message: MessageOut) -> [CardList] {
                 price: card.price,
                 url: url,
                 originalPrice: card.originalPrice.flatMap { $0.isEmpty ? nil : $0 },
-                imageID: card.image?.id
+                imageID: cardImageID(card.image)
             )
         }
         return rich.isEmpty
@@ -103,4 +104,14 @@ package func textWithoutItemFallback(_ text: String, fallbacks: [String]) -> Str
         return String(text.dropLast(lines.count + 2))
     }
     return text
+}
+
+/// The media id a card's image names, or nil when it names none this
+/// build can load: only the `media` kind, and an id that is a UUID,
+/// the shape the engine mints, since the id goes into a request
+/// path. The canonical lowercase form is what the engine stored.
+func cardImageID(_ image: CardImageOut?) -> String? {
+    guard let image, image.kind == "media", let uuid = UUID(uuidString: image.id)
+    else { return nil }
+    return uuid.uuidString.lowercased()
 }
