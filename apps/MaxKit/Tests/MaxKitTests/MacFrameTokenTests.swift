@@ -33,6 +33,21 @@ final class MacFrameTokenTests: XCTestCase {
         XCTAssertEqual(MaxTheme.Shadow.modalScrimOpacity, 0.32)
     }
 
+    /// Task 670 (design pass 536 #12): the Mac styles keep their base
+    /// sizes at the default Dynamic Type size and scale relative to the
+    /// closest system style; the shared styles are system styles and
+    /// carry no fixed base.
+    func testMacTypeBaseSizesAndScalingStyles() {
+        XCTAssertEqual(MaxTheme.TextStyle.macPageTitle.baseSize, 34)
+        XCTAssertEqual(MaxTheme.TextStyle.macPageTitle.scalingStyle, .largeTitle)
+        XCTAssertEqual(MaxTheme.TextStyle.macChatBody.baseSize, 16)
+        XCTAssertEqual(MaxTheme.TextStyle.macChatBody.scalingStyle, .body)
+        XCTAssertNil(MaxTheme.TextStyle.body.baseSize)
+        XCTAssertNil(MaxTheme.TextStyle.body.scalingStyle)
+        XCTAssertNil(MaxTheme.TextStyle.screenTitle.baseSize)
+        XCTAssertNil(MaxTheme.TextStyle.screenTitle.scalingStyle)
+    }
+
     /// Step 2 (chat dress): `macChatBody` is 16 pt at 1.45 line height,
     /// carried as spacing over SF Pro's own ~19.8 pt leading at that size;
     /// the shared body style keeps the chat's 1 pt.

@@ -54,8 +54,26 @@ struct MarkdownRowsView: View {
     var textStyle = MaxTheme.TextStyle.body
 
     @ScaledMetric(relativeTo: .body) private var lineSpacing: CGFloat = 1
+    /// The Mac chat size and its line spacing, scaling with Dynamic
+    /// Type from `macChatBody`'s 16 pt / 3.4 pt base, so the 1.45 line
+    /// height holds; the `body` style ignores both and scales itself.
+    @ScaledMetric(relativeTo: .body) private var macChatSize: CGFloat = 16
+    @ScaledMetric(relativeTo: .body) private var macLineSpacing: CGFloat = 3.4
     @ScaledMetric(relativeTo: .body) private var indentStep: CGFloat = 16
     @ScaledMetric(relativeTo: .body) private var checkboxSize: CGFloat = 16
+
+    /// The paragraph font at the current Dynamic Type size.
+    private var textFont: Font {
+        textStyle.font(atScaledSize: macChatSize)
+    }
+
+    private var resolvedLineSpacing: CGFloat {
+        switch textStyle {
+        case .body: return lineSpacing
+        case .macChatBody: return macLineSpacing
+        default: return textStyle.lineSpacing
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -73,7 +91,7 @@ struct MarkdownRowsView: View {
             inlineText(text, font: headingFont(level: level))
                 .accessibilityAddTraits(.isHeader)
         case .paragraph(let text):
-            inlineText(text, font: textStyle.font)
+            inlineText(text, font: textFont)
         case .bullet(let text, let indent):
             listRow(text: text, indent: indent) { markerText("•") }
         case .numbered(let number, let text, let indent):
@@ -101,7 +119,7 @@ struct MarkdownRowsView: View {
             // The bubble's own text size, semibold: on iOS that is the
             // `rowTitle` size, and on the Mac it tracks `macChatBody`
             // instead of shrinking under it.
-            return textStyle.font.weight(.semibold)
+            return textFont.weight(.semibold)
         case .document:
             return level == 1 ? MaxTheme.TextStyle.profileName.font : MaxTheme.TextStyle.rowTitle.font
         }
@@ -109,7 +127,7 @@ struct MarkdownRowsView: View {
 
     private func markerText(_ marker: String) -> some View {
         Text(verbatim: marker)
-            .font(textStyle.font)
+            .font(textFont)
             .foregroundStyle(foreground)
     }
 
@@ -118,7 +136,7 @@ struct MarkdownRowsView: View {
     ) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             marker()
-            inlineText(text, font: textStyle.font)
+            inlineText(text, font: textFont)
         }
         .padding(.leading, indentStep * CGFloat(indent))
     }
@@ -168,10 +186,10 @@ struct MarkdownRowsView: View {
         Text(text)
             .font(font)
             .foregroundStyle(foreground)
-            // The scaled 1 pt is the body chat spacing; a style with its
-            // own line height (`macChatBody`) carries it unscaled, as its
-            // size is fixed too.
-            .lineSpacing(textStyle == .body ? lineSpacing : textStyle.lineSpacing)
+            // The scaled 1 pt is the body chat spacing; `macChatBody`
+            // carries its own spacing, scaled with its size so the 1.45
+            // line height holds at every Dynamic Type size.
+            .lineSpacing(resolvedLineSpacing)
     }
 }
 
