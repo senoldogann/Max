@@ -385,6 +385,16 @@
         }
       }
     },
+    "Chats only for now · ↑↓ move · Return opens · Esc closes" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Şimdilik yalnızca sohbetler · ↑↓ gezin · Return açar · Esc kapatır"
+          }
+        }
+      }
+    },
     "Chats you start show up here." : {
       "localizations" : {
         "tr" : {
@@ -503,6 +513,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aramayı temizle"
+          }
+        }
+      }
+    },
+    "Close settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close settings"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayarları kapat"
           }
         }
       }
@@ -2117,6 +2143,22 @@
         }
       }
     },
+    "Open" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aç"
+          }
+        }
+      }
+    },
     "Open Max" : {
       "localizations" : {
         "en" : {
@@ -2591,6 +2633,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Düşünme çabası"
+          }
+        }
+      }
+    },
+    "Recents" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son sohbetler"
           }
         }
       }
@@ -3137,6 +3189,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ruh ve Hafıza"
+          }
+        }
+      }
+    },
+    "Soul, memory and avatar background" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soul, memory and avatar background"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruh, hafıza ve avatar arka planı"
           }
         }
       }

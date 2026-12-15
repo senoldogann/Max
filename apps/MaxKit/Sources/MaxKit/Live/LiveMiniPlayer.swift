@@ -28,6 +28,10 @@ public struct LiveMiniPlayer: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    /// The open drawer covers the player; its leaf buttons leave the
+    /// accessibility tree one by one, not only with the overlay around
+    /// them (task 656).
+    @Environment(\.maxIsBehindDrawer) private var isBehindDrawer
     /// Folded to the pill, remembered per device like the position.
     @AppStorage("liveMiniFolded") private var folded = false
     /// Where the owner dropped it, as fractions of the bounds so a rotation
@@ -260,6 +264,9 @@ public struct LiveMiniPlayer: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(localized("Hide the live picture", table: "Live")))
+        .accessibilityHidden(
+            DrawerCoveredControl.liveMiniFold.isCovered(drawerOpen: isBehindDrawer)
+        )
         .accessibilityIdentifier("live-mini-fold")
     }
 
@@ -279,6 +286,9 @@ public struct LiveMiniPlayer: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(localized("Open full screen", table: "Live")))
+        .accessibilityHidden(
+            DrawerCoveredControl.liveMiniMaximize.isCovered(drawerOpen: isBehindDrawer)
+        )
         .accessibilityIdentifier("live-mini-maximize")
     }
 
@@ -310,6 +320,9 @@ public struct LiveMiniPlayer: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(localized("Show the live picture", table: "Live")))
         .accessibilityAddTraits(.isButton)
+        .accessibilityHidden(
+            DrawerCoveredControl.liveMiniPill.isCovered(drawerOpen: isBehindDrawer)
+        )
         .accessibilityIdentifier("live-mini-pill")
     }
 
