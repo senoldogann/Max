@@ -10,6 +10,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED
 from maxd.agent.run_context import RunContext
+from maxd.agent.tools.desktop_notes import (
+    finish_shielded,
+    focus_note,
+    join_notes,
+    safe_path_note,
+)
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget, refused_result_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
@@ -241,44 +247,56 @@ class DesktopTools:
         applied = 0
         completed = 0
         focused: str | None = None
+        path_notes: list[str] = []
+        restored = False
         async with self._desktop.actions:
             try:
-                await self._check_expectations(targets, steps, decisions)
-                for target, step, decision in zip(targets, steps, decisions, strict=True):
-                    applied += 1
-                    moved = await self._desktop.apply_checked(target, step, decision.live)
-                    completed += 1
-                    if moved is not None:
-                        focused = moved
-            except Exception as error:
-                failed = _failed(error, completed, await self._restore_focus(applied, focused))
-                if failed.refusal is None:
-                    # Stopped mid-batch: a Block or the owner taking
-                    # control after the gate answered records its event
-                    # (task 387); a run that ended records none.
-                    for decision in decisions:
-                        if (refusal := decision.dispatch_refusal()) is not None:
-                            return replace(failed, refusal=refusal)
-                return failed
-            note = await self._restore_focus(applied, focused)
-            try:
-                # An open step may name the app; its bundle is what was opened.
-                view = await self._desktop.look(
-                    focused or targets[-1].app, run.run_id, run.activity.redact
-                )
-            except Exception as error:
-                return _failed(error, completed, note)
-        return ToolResult(f"{note}\n{view}" if note else view, False)
+                try:
+                    await self._check_expectations(targets, steps, decisions)
+                    for target, step, decision in zip(targets, steps, decisions, strict=True):
+                        applied += 1
+                        outcome = await self._desktop.apply_checked(target, step, decision.live)
+                        completed += 1
+                        if outcome.focused is not None:
+                            focused = outcome.focused
+                        # Distinct consecutive paths only: a batch on one path
+                        # says so once, a path change mid-batch says both.
+                        if outcome.path_note:
+                            note = safe_path_note(outcome.path_note)
+                            if not path_notes or path_notes[-1] != note:
+                                path_notes.append(note)
+                except Exception as error:
+                    focus = await self._restore_focus(applied, focused)
+                    restored = True
+                    failed = _failed(error, completed, join_notes(path_notes, focus))
+                    if failed.refusal is None:
+                        # Stopped mid-batch: a Block or the owner taking
+                        # control after the gate answered records its event
+                        # (task 387); a run that ended records none.
+                        for decision in decisions:
+                            if (refusal := decision.dispatch_refusal()) is not None:
+                                return replace(failed, refusal=refusal)
+                    return failed
+                focus = await self._restore_focus(applied, focused)
+                restored = True
+                try:
+                    # An open step may name the app; its bundle is what was opened.
+                    view = await self._desktop.look(
+                        focused or targets[-1].app, run.run_id, run.activity.redact
+                    )
+                except Exception as error:
+                    return _failed(error, completed, join_notes(path_notes, focus))
+            except asyncio.CancelledError:
+                if not restored and applied:
+                    await finish_shielded(self._restore_focus(applied, focused))
+                raise
+        notes = [*path_notes, *([focus] if focus else [])]
+        return ToolResult("\n".join([*notes, view]) if notes else view, False)
 
     async def _targets(self, run: RunContext, steps: list[Step]) -> list[Target]:
-        """Each step's target, app steps resolved to a real bundle ID.
-
-        An open selector (bundle ID or name) resolves to the installed
-        app it names and a focus selector to the running app's bundle,
-        so the gate and its refusals run on that ID, never on the raw
-        string Launch Services would resolve case-insensitively or by
-        name (task 323). Resolution launches nothing.
-        """
+        """Each step's target, app steps resolved to a real bundle ID, so
+        the gate runs on that ID, never the raw selector (task 323).
+        Resolution launches nothing."""
         targets: list[Target] = []
         async with self._desktop.actions:
             for step in steps:
@@ -362,20 +380,6 @@ def gate_target(target: Target, step: Step) -> ToolTarget:
         text=step.text if step.action != "expect_text" else None,
         desktop_destination=destination,
     )
-
-
-def focus_note(focused: str | None, restored: str | None) -> str | None:
-    """What a batch did to the front app, for the model.
-
-    ``focused`` is the app a focus step brought forward; ``restored`` the
-    app put back in front afterwards, also after input that brought its
-    target forward while Max was in front (task 208).
-    """
-    if focused is None:
-        return None if restored is None else f"Focus: {restored} is in front again."
-    if restored is None:
-        return f"Focus: {focused} is in front now."
-    return f"Focus: {focused} came to the front for this step; {restored} is in front again."
 
 
 def _failed(error: Exception, completed: int, note: str | None) -> ToolResult:

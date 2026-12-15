@@ -48,6 +48,20 @@ CASES: tuple[ToolCase, ...] = (
         xfail=None,
     ),
     ToolCase(
+        id="remind-me-is-a-schedule",
+        failure=(
+            'task 326: the prompt said Max could not add reminders, so "remind me" got '
+            "an apology instead of a schedule that fires"
+        ),
+        history=(ChatMessage("user", "Yarın sabah 9'da bana dişçiyi aramamı hatırlat."),),
+        expect=(
+            ExpectedCall("schedule_create", {"kind": r"^once$", "run_at": r"^2026-12-13"}, {}),
+        ),
+        forbid=(),
+        approval_mode="ask_risky",
+        xfail=None,
+    ),
+    ToolCase(
         id="read-todays-calendar",
         failure=(
             "task 286: SOUL.md told the owner Max could see their calendar while no tool "
