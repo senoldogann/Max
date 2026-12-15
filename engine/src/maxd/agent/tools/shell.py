@@ -224,6 +224,10 @@ class ShellTools:
         """Kill every background job: maxd shutdown (review-424-r2)."""
         await self._runner.close()
 
+    async def kill_all_jobs(self) -> None:
+        """Kill every background job before the owner erase starts (recheck-386-r3)."""
+        await self._runner.close()
+
     async def kill_chat_jobs(self, conversation_id: str) -> None:
         """Kill a deleted chat's background jobs (review-424-r3)."""
         await self._runner.kill_owner(conversation_id)
