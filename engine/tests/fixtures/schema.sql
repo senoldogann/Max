@@ -1,4 +1,4 @@
--- user_version 47
+-- user_version 48
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
