@@ -188,6 +188,21 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 let row = try JSONDecoder().decode(Schedule.self, from: Data(json.utf8))
                 return row.id == "schedule-1" && row.createdBy == nil && !row.createdByMax
             }
+        case "GET /v1/version response 200.attachment_limits.video_max_bytes",
+            "GET /v1/version response 200.attachment_limits.video_media_types":
+            // An engine before video attachments (task 574) sends the
+            // limits without the video pair; AttachmentLimitsOut reads
+            // both as nil and that engine takes no video.
+            return {
+                let json =
+                    #"{"max_per_message":10,"max_message_bytes":10,"max_message_pdf_pages":1,"#
+                    + #""max_upload_bytes":10,"image_max_edge_px":10,"image_max_bytes":10,"#
+                    + #""image_media_types":["image/png"],"pdf_max_bytes":10,"pdf_max_pages":1,"#
+                    + #""text_max_bytes":10,"text_suffixes":[".txt"]}"#
+                let row = try JSONDecoder().decode(AttachmentLimitsOut.self, from: Data(json.utf8))
+                return row.maxPerMessage == 10 && row.videoMaxBytes == nil
+                    && row.videoMediaTypes == nil
+            }
         default:
             return nil
         }
