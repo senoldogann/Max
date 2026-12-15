@@ -675,6 +675,12 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
     _capture_json_get(client, capture, "settings", "/v1/settings")
     capture.synthesise_body("settings-save", {"restart_follows": True, "path": "settings.json"})
     capture.synthesise_body("settings-claude", {"status": 200})
+    # The switch read is the running value; saving it stops the engine
+    # for its restart, so both fixtures are synthesised (task 698).
+    capture.synthesise_body("settings-instant-commands", {"instant_commands": 1})
+    capture.synthesise_body(
+        "settings-instant-commands-save", {"restart_follows": True, "path": "settings.json"}
+    )
     capture.synthesise_body(
         "privacy",
         {

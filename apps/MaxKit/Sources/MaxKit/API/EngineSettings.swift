@@ -80,6 +80,7 @@ public enum EngineSettingKey: String, CaseIterable, Sendable {
     case apnsKeyID = "apns_key_id"
     case apnsTeamID = "apns_team_id"
     case apnsTopic = "apns_topic"
+    case instantCommands = "instant_commands"
 }
 
 /// The provider `provider` may hold. `scripted` exists only under
@@ -165,17 +166,21 @@ public struct EngineSettingsDraft: Equatable, Sendable {
     public var publicURL: String
     /// The port Tailscale forwards the phone's traffic to, as typed.
     public var tailnetPortText: String
+    /// Simple commands run at once without the model (task 698).
+    public var instantCommands: Bool
 
     public init(
         provider: EngineProvider = EngineSettingDefaults.provider,
         opencodeModel: String = "",
         publicURL: String = "",
-        tailnetPortText: String = String(EngineSettingDefaults.tailnetPort)
+        tailnetPortText: String = String(EngineSettingDefaults.tailnetPort),
+        instantCommands: Bool = true
     ) {
         self.provider = provider
         self.opencodeModel = opencodeModel
         self.publicURL = publicURL
         self.tailnetPortText = tailnetPortText
+        self.instantCommands = instantCommands
     }
 
     /// What the pane shows for the engine's current values.
@@ -187,7 +192,9 @@ public struct EngineSettingsDraft: Equatable, Sendable {
             publicURL: snapshot.text(.publicURL),
             tailnetPortText: String(
                 snapshot.integer(.tailnetPort) ?? EngineSettingDefaults.tailnetPort
-            )
+            ),
+            // Absent on an engine before the switch: its default is on.
+            instantCommands: snapshot.integer(.instantCommands) != 0
         )
     }
 
@@ -245,6 +252,12 @@ public struct EngineSettingsDraft: Equatable, Sendable {
         if let port, port != snapshot?.integer(.tailnetPort) {
             request.tailnetPort = port
         }
+        // Only an engine that reports the switch takes the field: an
+        // older one's settings body refuses unknown keys (task 698).
+        if let reported = snapshot?.integer(.instantCommands),
+           instantCommands != (reported != 0) {
+            request.instantCommands = instantCommands ? 1 : 0
+        }
         return request.isEmpty ? nil : request
     }
 }
@@ -256,6 +269,7 @@ public struct EngineSettingsRequest: Encodable, Equatable, Sendable {
     public var opencodeGoModel: String?
     public var publicURL: String?
     public var tailnetPort: Int?
+    public var instantCommands: Int?
     /// Restart even while a task runs; the task stops.
     public var restartNow: Bool
 
@@ -264,23 +278,26 @@ public struct EngineSettingsRequest: Encodable, Equatable, Sendable {
         case opencodeGoModel = "opencode_go_model"
         case publicURL = "public_url"
         case tailnetPort = "tailnet_port"
+        case instantCommands = "instant_commands"
         case restartNow = "restart_now"
     }
 
     public init(
         provider: String? = nil, opencodeGoModel: String? = nil, publicURL: String? = nil,
-        tailnetPort: Int? = nil, restartNow: Bool = false
+        tailnetPort: Int? = nil, instantCommands: Int? = nil, restartNow: Bool = false
     ) {
         self.provider = provider
         self.opencodeGoModel = opencodeGoModel
         self.publicURL = publicURL
         self.tailnetPort = tailnetPort
+        self.instantCommands = instantCommands
         self.restartNow = restartNow
     }
 
     /// True when no setting changes, so there is nothing to save.
     public var isEmpty: Bool {
         provider == nil && opencodeGoModel == nil && publicURL == nil && tailnetPort == nil
+            && instantCommands == nil
     }
 }
 

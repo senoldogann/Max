@@ -25,4 +25,13 @@ extension VersionOut {
             throw EngineCapabilityMissing(capability: feature.rawValue)
         }
     }
+
+    /// Throws unless this version answer reports `message_source`
+    /// (task 691), the boolean capability the instant-commands routes
+    /// are guarded by (task 698).
+    package func requireMessageSource() throws {
+        guard messageSource == true else {
+            throw EngineCapabilityMissing(capability: "message_source")
+        }
+    }
 }

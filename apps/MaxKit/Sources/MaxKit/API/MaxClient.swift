@@ -5,21 +5,26 @@ private struct CreateConversationRequest: Encodable {
     var title: String?
 }
 
-/// The create-message body. `reply_to` is left out when nil, so a message
-/// that replies to nothing sends the same bytes as before replies existed.
+/// The create-message body. `reply_to` and `source` are left out when
+/// nil: a message that replies to nothing, or one sent to an engine
+/// whose version answer does not report `message_source` (task 691),
+/// sends the same bytes as before either field existed.
 struct CreateMessageRequest: Encodable, Equatable {
     var text: String
     var replyTo: ReplyToIn? = nil
+    var source: MessageSource? = nil
 
     enum CodingKeys: String, CodingKey {
         case text
         case replyTo = "reply_to"
+        case source
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(text, forKey: .text)
         try container.encodeIfPresent(replyTo, forKey: .replyTo)
+        try container.encodeIfPresent(source, forKey: .source)
     }
 }
 
@@ -259,20 +264,22 @@ public actor MaxClient {
     }
 
     public func sendMessage(
-        conversationID: String, text: String, replyTo: ReplyToIn? = nil
+        conversationID: String, text: String, replyTo: ReplyToIn? = nil,
+        source: MessageSource? = nil
     ) async throws -> CreatedRun {
         try await perform(
             .post, path: "v1/conversations/\(conversationID)/messages",
-            body: CreateMessageRequest(text: text, replyTo: replyTo)
+            body: CreateMessageRequest(text: text, replyTo: replyTo, source: source)
         )
     }
 
     func sendQueuedMessage(
-        conversationID: String, text: String, messageID: UUID, replyTo: ReplyToIn? = nil
+        conversationID: String, text: String, messageID: UUID, replyTo: ReplyToIn? = nil,
+        source: MessageSource? = nil
     ) async throws -> CreatedRun {
         try await perform(
             .put, path: "v1/conversations/\(conversationID)/messages/\(messageID.uuidString)",
-            body: CreateMessageRequest(text: text, replyTo: replyTo)
+            body: CreateMessageRequest(text: text, replyTo: replyTo, source: source)
         )
     }
 

@@ -109,7 +109,7 @@
   },
   {
     "field": "GET /v1/version response 200.message_source",
-    "type": "VersionOut (not read)"
+    "type": "VersionOut.messageSource"
   },
   {
     "field": "GET /v1/schedules response 200[].created_by",

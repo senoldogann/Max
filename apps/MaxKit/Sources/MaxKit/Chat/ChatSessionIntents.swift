@@ -14,7 +14,8 @@ extension ChatSession {
         guard sendsAtOnce else { return }
         await send(
             spoken: false,
-            language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
+            language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main),
+            source: .intent
         )
     }
 }

@@ -50,5 +50,13 @@
   {
     "route": "GET /v1/library",
     "capability": "library"
+  },
+  {
+    "route": "GET /v1/settings/instant-commands",
+    "capability": "message_source"
+  },
+  {
+    "route": "PUT /v1/settings/instant-commands",
+    "capability": "message_source"
   }
 ]

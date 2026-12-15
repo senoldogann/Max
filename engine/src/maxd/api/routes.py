@@ -50,7 +50,7 @@ from maxd.api.run_events import register_run_events
 from maxd.api.run_launch import RunLauncher
 from maxd.api.run_resume import register_run_resume
 from maxd.api.secret_requests import register_secret_requests
-from maxd.api.settings import RestartSignal, register_settings
+from maxd.api.settings import RestartSignal, register_instant_commands, register_settings
 from maxd.api.skills import register_skills
 from maxd.build import ENGINE_BUILD_FILE, read_engine_build
 from maxd.settings import Settings
@@ -298,6 +298,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     lambda w: register_privacy(w.protected, w.settings, w.parts),
     lambda w: register_attachments(w.protected, w.parts.attachments),
     lambda w: register_devices(w.protected, w.parts.sessions, w.parts.pairing),
+    lambda w: register_instant_commands(w.protected, w.settings, w.parts.run_store, w.restart),
     _include_routers,
     lambda w: register_local_pairing(w.app.router, w.parts.pairing, w.settings.public_url),
     lambda w: register_settings(w.app.router, w.settings, w.parts.run_store, w.restart),

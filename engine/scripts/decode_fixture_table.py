@@ -179,6 +179,20 @@ ROUTES: tuple[Route, ...] = (
     _route("settings", "GET", "/v1/settings", "EngineSettingsOut", "json"),
     _route("settings-save", "PUT", "/v1/settings", "EngineSettingsSaved", "json"),
     _route("settings-claude", "PUT", "/v1/settings/claude", "Void", "void"),
+    _route(
+        "settings-instant-commands",
+        "GET",
+        "/v1/settings/instant-commands",
+        "InstantCommands",
+        "json",
+    ),
+    _route(
+        "settings-instant-commands-save",
+        "PUT",
+        "/v1/settings/instant-commands",
+        "EngineSettingsSaved",
+        "json",
+    ),
 )
 
 #: Routes in the schema MaxKit does not call. Each needs its reason;

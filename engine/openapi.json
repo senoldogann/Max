@@ -2782,6 +2782,60 @@
         }
       }
     },
+    "/v1/settings/instant-commands": {
+      "get": {
+        "summary": "Get Instant Commands",
+        "operationId": "get_instant_commands_v1_settings_instant_commands_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstantCommandsOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Put Instant Commands",
+        "operationId": "put_instant_commands_v1_settings_instant_commands_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstantCommandsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsPutOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/pairing": {
       "post": {
         "summary": "Create Code",
@@ -5280,6 +5334,35 @@
         ],
         "title": "IdeaOut"
       },
+      "InstantCommandsBody": {
+        "properties": {
+          "instant_commands": {
+            "type": "integer",
+            "title": "Instant Commands"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "instant_commands"
+        ],
+        "title": "InstantCommandsBody",
+        "description": "The instant-commands switch: 1 on, 0 off (task 698)."
+      },
+      "InstantCommandsOut": {
+        "properties": {
+          "instant_commands": {
+            "type": "integer",
+            "title": "Instant Commands"
+          }
+        },
+        "type": "object",
+        "required": [
+          "instant_commands"
+        ],
+        "title": "InstantCommandsOut",
+        "description": "The switch as the running engine resolved it: 1 on, 0 off."
+      },
       "LibraryItemOut": {
         "properties": {
           "id": {
@@ -7509,6 +7592,17 @@
               }
             ],
             "title": "Apns Topic"
+          },
+          "instant_commands": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instant Commands"
           },
           "restart_now": {
             "type": "boolean",

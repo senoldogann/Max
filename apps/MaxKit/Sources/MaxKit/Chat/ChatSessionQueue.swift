@@ -33,7 +33,9 @@ extension ChatSession {
     ///
     /// A new chat has no conversation yet: the first send creates it, so a
     /// chat the owner never sends in never reaches maxd or the drawer.
-    public func send(spoken: Bool, language: String) async {
+    public func send(
+        spoken: Bool, language: String, source: MessageSource? = nil
+    ) async {
         let parsed = SkillSlashDraft(draft)
         if editingMessageID != nil {
             guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -51,11 +53,15 @@ extension ChatSession {
             skillIssue = .unavailable
             return
         }
-        await queueDraft(spoken: spoken, language: language, slash: nil, replaceReviewed: false)
+        await queueDraft(
+            spoken: spoken, language: language, slash: nil, replaceReviewed: false,
+            source: source
+        )
     }
 
     func queueDraft(
-        spoken: Bool, language: String, slash: PendingSlashSend?, replaceReviewed: Bool = true
+        spoken: Bool, language: String, slash: PendingSlashSend?, replaceReviewed: Bool = true,
+        source: MessageSource? = nil
     ) async {
         let captured = draft
         let text = slash == nil ? captured.trimmingCharacters(in: .whitespacesAndNewlines) : captured
@@ -92,7 +98,7 @@ extension ChatSession {
         let target = sendingReplyTarget(conversationID: conversationID, slash: slash)
         let post = pendingPost(
             conversationID: conversationID, text: text, slash: slash, target: target,
-            retry: retry, spokenLanguage: spoken ? language : nil
+            retry: retry, spokenLanguage: spoken ? language : nil, source: source
         )
         do {
             try pendingStore?.save(post)
@@ -130,17 +136,22 @@ extension ChatSession {
     /// route answers with the original run.
     private func pendingPost(
         conversationID: String, text: String, slash: PendingSlashSend?, target: ChatReplyTarget?,
-        retry: PendingChatSend?, spokenLanguage: String?
+        retry: PendingChatSend?, spokenLanguage: String?, source: MessageSource?
     ) -> PendingChatSend {
+        // The composer is the default source: dictated text the owner
+        // then sends is `dictation`, typed text is `composer`. A caller
+        // that knows better (an intent ask) names its own.
+        let declared = source ?? (draftIsDictated ? .dictation : .composer)
         let repeats = retry?.repeats(
-            conversationID: conversationID, text: text, slash: slash, replyTo: target?.reply
+            conversationID: conversationID, text: text, slash: slash, replyTo: target?.reply,
+            source: declared
         ) == true
         return PendingChatSend(
             id: repeats ? (retry?.id ?? UUID()) : UUID(),
             conversationID: conversationID, text: text,
             date: retry?.date ?? orderedJournalDate(now: .now, after: posts.map(\.date).max()),
             spokenLanguage: spokenLanguage, dictated: draftIsDictated, slash: slash,
-            replyTarget: target
+            replyTarget: target, source: declared
         )
     }
 
@@ -296,28 +307,6 @@ extension ChatSession {
         }
         followQueuedReplies()
         writeCache()
-    }
-
-    private func dispatch(_ post: PendingChatSend, route: PendingChatRoute) async throws -> CreatedRun {
-        switch route {
-        case .skill(let invocation):
-            try await client.invokeSkill(
-                conversationID: post.conversationID, messageID: post.id, skillID: invocation.skillID,
-                revision: invocation.revision, text: invocation.arguments
-            )
-        case .literal:
-            try await client.sendLiteralSkillText(conversationID: post.conversationID, messageID: post.id, text: post.text)
-        case .queued:
-            try await client.sendQueuedMessage(
-                conversationID: post.conversationID, text: post.text, messageID: post.id,
-                replyTo: replyToField(target: post.replyTarget, conversationID: post.conversationID)
-            )
-        case .legacy:
-            try await client.sendMessage(
-                conversationID: post.conversationID, text: post.text,
-                replyTo: replyToField(target: post.replyTarget, conversationID: post.conversationID)
-            )
-        }
     }
 
     func acknowledgePending(_ id: UUID) {

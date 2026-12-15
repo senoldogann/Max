@@ -385,6 +385,10 @@ public struct VersionOut: Codable, Equatable, Sendable {
     /// from an engine that predates the list, where every one of them is off.
     public var features: [String]?
     public var goalHierarchy: Bool?
+    /// Whether the message POST and PUT take `source` (task 691). Nil
+    /// from an older engine, which refuses the field, so a send then
+    /// leaves it out.
+    public var messageSource: Bool?
 
     public init(apiVersion: Int, engineVersion: String) {
         self.apiVersion = apiVersion
@@ -404,6 +408,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
         case pushAvailable = "push_available"
         case features
         case goalHierarchy = "goal_hierarchy"
+        case messageSource = "message_source"
     }
 }
 
