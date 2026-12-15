@@ -2407,6 +2407,82 @@
         }
       }
     },
+    "/v1/browser/import-chrome": {
+      "post": {
+        "summary": "Import Chrome",
+        "operationId": "import_chrome_v1_browser_import_chrome_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportChromeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChromeImportOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/browser/sign-in-window": {
+      "post": {
+        "summary": "Sign In Window",
+        "operationId": "sign_in_window_v1_browser_sign_in_window_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInWindowBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInWindowOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/attachments/{attachment_id}": {
       "put": {
         "summary": "Put Attachment",
@@ -3957,6 +4033,49 @@
           "block"
         ]
       },
+      "ChromeImportOut": {
+        "properties": {
+          "source_profile": {
+            "type": "string",
+            "title": "Source Profile"
+          },
+          "readable_cookies": {
+            "type": "integer",
+            "title": "Readable Cookies"
+          },
+          "local_storage_bytes": {
+            "type": "integer",
+            "title": "Local Storage Bytes"
+          },
+          "copied": {
+            "items": {
+              "$ref": "#/components/schemas/CopiedFileOut"
+            },
+            "type": "array",
+            "title": "Copied"
+          },
+          "staging_left": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Staging Left"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_profile",
+          "readable_cookies",
+          "local_storage_bytes",
+          "copied"
+        ],
+        "title": "ChromeImportOut",
+        "description": "What importing the owner's Chrome sign-ins did.\n\n``readable_cookies`` is how many cookies Max's Chrome could read\nback from the profile after the copy \u2014 the check that ends the\nimport. Cookie values are never part of it."
+      },
       "ClaudeSettingsBody": {
         "properties": {
           "claude_model": {
@@ -4147,6 +4266,25 @@
         "type": "object",
         "title": "ConversationPatchBody",
         "description": "Body of PATCH /v1/conversations/{id}: a new name, a new approval mode, or both.\n\nThe name is trimmed before its length is checked. Ask Risky to Full\nAuto is a loosening (``docs/device-proof.md`` section 4): it carries\na proof and no other change."
+      },
+      "CopiedFileOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "byte_size": {
+            "type": "integer",
+            "title": "Byte Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "byte_size"
+        ],
+        "title": "CopiedFileOut",
+        "description": "One file a sign-in import copied: its name and size, never contents."
       },
       "CreateConversationBody": {
         "properties": {
@@ -4953,6 +5091,19 @@
           "created_at"
         ],
         "title": "IdeaOut"
+      },
+      "ImportChromeBody": {
+        "properties": {
+          "source_profile": {
+            "type": "string",
+            "maxLength": 128,
+            "title": "Source Profile",
+            "default": "Default"
+          }
+        },
+        "type": "object",
+        "title": "ImportChromeBody",
+        "description": "Body of POST /v1/browser/import-chrome."
       },
       "MemoryDocumentOut": {
         "properties": {
@@ -6728,6 +6879,39 @@
         ],
         "title": "SettingsPutOut",
         "description": "The saved file. The engine stops after this response and starts again."
+      },
+      "SignInWindowBody": {
+        "properties": {
+          "url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "title": "SignInWindowBody",
+        "description": "Body of POST /v1/browser/sign-in-window."
+      },
+      "SignInWindowOut": {
+        "properties": {
+          "opened": {
+            "type": "boolean",
+            "title": "Opened"
+          }
+        },
+        "type": "object",
+        "required": [
+          "opened"
+        ],
+        "title": "SignInWindowOut",
+        "description": "The ordinary Chrome sign-in window was opened on Max's profile."
       },
       "SkillProposalCard": {
         "properties": {

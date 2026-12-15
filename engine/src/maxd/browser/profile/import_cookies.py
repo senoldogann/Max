@@ -1,14 +1,17 @@
-"""Adapter that seeds the Max Chrome profile with the owner's cookies.
+"""Adapter that seeds the Max Chrome profile with the owner's sign-ins.
 
-The cookie files are copied as files and never decrypted: Max's Chrome
-is launched without Playwright's ``--use-mock-keychain`` and
-``--password-store=basic`` default switches (see
-``browser/driver/launch.py``), so Max's profile runs under the same real
-macOS Keychain key (``Chrome Safe Storage``) as the owner's Chrome and
-Chrome can read the copies as they are. Chrome must be
-quit for the copy, which the ``SingletonLock`` symlink in the source user
-data directory proves or disproves. Cookie contents are never logged; the
-report carries file names and byte sizes only.
+The owner's Chrome profile cannot be driven itself (Chrome locks a profile
+while it runs), so the two things a signed-in site needs — the cookies and
+the local storage — are copied as files into Max's profile while the
+owner's Chrome is quit, and Max's profile is marked as written with the
+system keychain (see ``profile/keychain.py``): the copies stay encrypted
+with the real macOS Keychain key they were written with, and nothing is
+decrypted or read. Cookie contents are never logged; the report carries
+file names and byte sizes only.
+
+Ported from Dot's ``browser/chrome_import.py`` (c72dfdb3e): the copy is
+staged beside the profile and swapped in all or nothing, and the staging
+folder never stays behind unreported.
 """
 
 import contextlib
@@ -17,36 +20,30 @@ import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar
 
+from maxd.browser.profile.errors import (
+    CookieImportError,
+    CookiesNotFoundError,
+    ImportStagingLeftError,
+    InvalidSourceProfileError,
+)
+from maxd.browser.profile.holder import (
+    refuse_while_chrome_runs,
+    refuse_while_max_profile_held,
+)
+from maxd.browser.profile.keychain import marker_path, write_keychain_mode
 from maxd.browser.profile.layout import (
-    COOKIES_JOURNAL_NAME,
+    COOKIE_FILE_NAMES,
     COOKIES_NAME,
+    LOCAL_STORAGE_NAME,
     MaxProfileLayout,
     cookie_files_to_copy,
     layout_for_user_data_dir,
     minimal_local_state,
 )
+from maxd.browser.profile.preferences import keep_session_cookies
 
-SINGLETON_LOCK_NAME = "SingletonLock"
-
-
-class CookieImportError(Exception):
-    """A cookie import failure with a stable machine-readable code."""
-
-    code: ClassVar[str] = "cookie_import_error"
-
-
-class ChromeRunningError(CookieImportError):
-    """Chrome still holds the source profile, so cookies cannot be copied."""
-
-    code: ClassVar[str] = "chrome_running"
-
-
-class CookiesNotFoundError(CookieImportError):
-    """The source profile has no ``Cookies`` file to import."""
-
-    code: ClassVar[str] = "cookies_not_found"
+_STAGING_NAME, _ASIDE_NAME, _REPLACED_NAME = ".max-import-staging", "previous", "replaced"
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,67 +56,40 @@ class CopiedFile:
 
 @dataclass(frozen=True, slots=True)
 class ImportReport:
-    """What a cookie import copied, and where it landed."""
+    """What a sign-in import copied, and where it landed.
+
+    ``staging_left`` names a staging folder that could not be removed
+    after a made import: a plain local-storage copy to delete by hand.
+    """
 
     source_profile: str
     destination_profile_dir: Path
     copied: tuple[CopiedFile, ...]
     local_state_written: bool
+    local_storage_bytes: int = 0
+    staging_left: str | None = None
 
 
-def _lock_pid(source_user_data_dir: Path) -> int | None:
-    """The pid a ``SingletonLock`` symlink points at, if it can be read.
+def validate_source_profile(source_profile: str) -> str:
+    """``source_profile`` when it is one plain path component, else refuse.
 
-    Chrome points the symlink at ``<hostname>-<pid>``. ``None`` means there
-    is no lock; a lock whose pid cannot be parsed cannot prove Chrome quit,
-    so it raises :class:`ChromeRunningError` instead.
+    Anything with a separator or a dot component could point the copy
+    outside the owner's Chrome data directory.
     """
-    lock = source_user_data_dir / SINGLETON_LOCK_NAME
-    if not lock.is_symlink():
-        if lock.exists():
-            raise ChromeRunningError(
-                "Chrome may be running: SingletonLock is not a symlink, "
-                "so its owner cannot be checked; quit Chrome and retry"
-            )
-        return None
-    target = os.readlink(lock)
-    _, separator, tail = target.rpartition("-")
-    pid_text = tail if separator else target
-    if not pid_text.isdigit():
-        raise ChromeRunningError(
-            "Chrome may be running: SingletonLock does not name a pid, "
-            "so its owner cannot be checked; quit Chrome and retry"
-        )
-    return int(pid_text)
-
-
-def _pid_is_live(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OverflowError:
-        return False
-    return True
-
-
-def _refuse_while_chrome_runs(source_user_data_dir: Path) -> None:
-    pid = _lock_pid(source_user_data_dir)
-    if pid is not None and _pid_is_live(pid):
-        raise ChromeRunningError(
-            f"Chrome is running (pid {pid}) and holds the source profile; "
-            "quit Chrome before importing cookies"
-        )
+    if (
+        not source_profile
+        or source_profile in {".", ".."}
+        or "/" in source_profile
+        or "\\" in source_profile
+        or "\x00" in source_profile
+    ):
+        raise InvalidSourceProfileError(f"{source_profile!r} is not a Chrome profile name")
+    return source_profile
 
 
 def ensure_max_profile(max_user_data_dir: Path) -> tuple[MaxProfileLayout, bool]:
-    """Create the Max profile layout, writing a minimal ``Local State``.
-
-    An existing ``Local State`` is left untouched. Returns the layout and
-    whether the file was written.
-    """
+    """Create the Max profile layout, writing a minimal ``Local State``
+    when there is none. Returns the layout and whether it was written."""
     layout = layout_for_user_data_dir(max_user_data_dir)
     layout.profile_dir.mkdir(parents=True, exist_ok=True)
     if layout.local_state_path.exists():
@@ -149,20 +119,153 @@ def _copy_atomically(source: Path, destination: Path) -> int:
     return byte_size
 
 
+def _tree_bytes(directory: Path) -> int:
+    return sum(
+        entry.stat().st_size
+        for entry in directory.rglob("*")
+        if entry.is_file() and not entry.is_symlink()
+    )
+
+
+def _stage_local_storage(source: Path, staged: Path) -> int:
+    """Copy the local storage tree into staging; 0 when there is none."""
+    if not source.is_dir():
+        return 0
+    shutil.copytree(source, staged)
+    for entry in [staged, *staged.rglob("*")]:
+        if entry.is_dir() and not entry.is_symlink():
+            entry.chmod(0o700)
+        elif entry.is_file() and not entry.is_symlink():
+            entry.chmod(0o600)
+    return _tree_bytes(staged)
+
+
+def _discard(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
+
+
+def _put_back(held: list[tuple[Path, Path]], put_in: list[Path]) -> list[Path]:
+    """Undo a failed swap; the paths that could not be put right."""
+    stranded: list[Path] = []
+    for path in put_in:
+        try:
+            _discard(path)
+        except OSError:
+            stranded.append(path)
+    for aside, original in held:
+        try:
+            os.replace(aside, original)
+        except OSError:
+            stranded.append(aside)
+    return stranded
+
+
+def _remove_staging(staging: Path) -> Path | None:
+    """Remove the staging folder; the folder when it could not be removed."""
+    try:
+        shutil.rmtree(staging)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return staging
+    return None
+
+
+def _swap_in(staging: Path, layout: MaxProfileLayout) -> Path | None:
+    """Move the staged sign-ins into the profile, all or nothing.
+
+    What the profile held goes aside first and comes back when a step
+    fails: cookies under a marker naming the wrong key are cookies
+    Chrome cannot decrypt, and it deletes them as it starts. Returns
+    the staging folder when it could not be removed after a made import.
+    """
+    aside = staging / _ASIDE_NAME
+    aside.mkdir(parents=True, exist_ok=True)
+    steps = [
+        *((staging / name, layout.profile_dir / name) for name in COOKIE_FILE_NAMES),
+        (staging / LOCAL_STORAGE_NAME, layout.profile_dir / LOCAL_STORAGE_NAME),
+    ]
+    marker = marker_path(layout.user_data_dir)
+    held: list[tuple[Path, Path]] = []
+    put_in: list[Path] = []
+    try:
+        for staged, destination in steps:
+            if destination.exists() or destination.is_symlink():
+                os.replace(destination, aside / destination.name)
+                held.append((aside / destination.name, destination))
+            if staged.exists():
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(staged, destination)
+                put_in.append(destination)
+        if marker.exists():
+            os.replace(marker, aside / marker.name)
+            held.append((aside / marker.name, marker))
+        write_keychain_mode(layout.user_data_dir, "system")
+        put_in.append(marker)
+        # Last, so a failed import leaves the preferences as they were:
+        # imported session cookies are deleted by Chrome's first start
+        # on them unless the last run is said to have crashed.
+        keep_session_cookies(layout.user_data_dir, create=True)
+    except BaseException as error:
+        stranded = _put_back(held, put_in)
+        if stranded and isinstance(error, Exception):
+            raise CookieImportError(
+                "the import failed and could not put the profile back as it was; "
+                f"the files that are not back are kept in {staging} and the new "
+                "ones named here are still in the profile: "
+                + ", ".join(str(path) for path in stranded)
+            ) from error
+        if not stranded:
+            _remove_staging(staging)
+        raise
+    # Renamed first, so ``previous`` only ever means a failed import's.
+    try:
+        os.replace(aside, staging / _REPLACED_NAME)
+    except OSError:
+        return aside
+    left = _remove_staging(staging / _REPLACED_NAME)
+    return left if left is not None else _remove_staging(staging)
+
+
+def _prepare_staging(max_user_data_dir: Path) -> Path:
+    staging = max_user_data_dir / _STAGING_NAME
+    aside = staging / _ASIDE_NAME
+    if aside.is_dir() and any(aside.iterdir()):
+        raise ImportStagingLeftError(
+            "an earlier import left files of this profile in its staging "
+            f"folder {staging}: if that import failed and could not put the "
+            "profile back, move them back by hand; if it was made, they are "
+            "what the profile held before it and the folder can be deleted; "
+            "then import again"
+        )
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True)
+    staging.chmod(0o700)
+    return staging
+
+
 def import_cookies(
     source_user_data_dir: Path,
     source_profile: str,
     max_user_data_dir: Path,
 ) -> ImportReport:
-    """Copy ``source_profile``'s cookies into the Max profile.
+    """Copy ``source_profile``'s sign-ins into the Max profile.
 
-    ``source_profile`` is a profile directory name such as ``Default``.
-    Refuses with :class:`ChromeRunningError` while Chrome holds the source
-    profile and with :class:`CookiesNotFoundError` when there is no
-    ``Cookies`` file. A re-import replaces the previous cookies, including
-    dropping a stale ``Cookies-journal`` the source no longer has.
+    Copies the cookie files (with SQLite sidecars) and the ``Local
+    Storage`` tree, and marks Max's profile ``system``. Refuses while
+    Chrome holds the source profile or a Chrome holds Max's, and when
+    there is no ``Cookies`` file. A re-import replaces the previous
+    sign-ins, dropping stale sidecars and local storage.
     """
-    _refuse_while_chrome_runs(source_user_data_dir)
+    validate_source_profile(source_profile)
+    if source_user_data_dir.resolve() == max_user_data_dir.resolve():
+        raise InvalidSourceProfileError("the source is Max's own browser profile")
+    refuse_while_chrome_runs(source_user_data_dir)
+    refuse_while_max_profile_held(max_user_data_dir)
     source_profile_dir = source_user_data_dir / source_profile
     available: set[str] = (
         {entry.name for entry in source_profile_dir.iterdir()}
@@ -173,19 +276,27 @@ def import_cookies(
     if COOKIES_NAME not in names:
         raise CookiesNotFoundError(f"no Cookies file in source profile {source_profile!r}")
     layout, local_state_written = ensure_max_profile(max_user_data_dir)
-    copied = tuple(
-        CopiedFile(
-            name=name,
-            byte_size=_copy_atomically(source_profile_dir / name, layout.profile_dir / name),
+    staging = _prepare_staging(max_user_data_dir)
+    try:
+        copied = tuple(
+            CopiedFile(
+                name=name,
+                byte_size=_copy_atomically(source_profile_dir / name, staging / name),
+            )
+            for name in names
         )
-        for name in names
-    )
-    if COOKIES_JOURNAL_NAME not in names:
-        with contextlib.suppress(FileNotFoundError):
-            (layout.profile_dir / COOKIES_JOURNAL_NAME).unlink()
+        local_storage_bytes = _stage_local_storage(
+            source_profile_dir / LOCAL_STORAGE_NAME, staging / LOCAL_STORAGE_NAME
+        )
+    except BaseException:
+        _remove_staging(staging)
+        raise
+    left = _swap_in(staging, layout)
     return ImportReport(
         source_profile=source_profile,
         destination_profile_dir=layout.profile_dir,
         copied=copied,
         local_state_written=local_state_written,
+        local_storage_bytes=local_storage_bytes,
+        staging_left=None if left is None else str(left),
     )

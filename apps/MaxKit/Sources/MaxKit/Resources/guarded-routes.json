@@ -34,5 +34,13 @@
   {
     "route": "GET /v1/runs/{run_id}/steps",
     "capability": "activity_run_steps"
+  },
+  {
+    "route": "POST /v1/browser/import-chrome",
+    "capability": "chrome_sign_in_import"
+  },
+  {
+    "route": "POST /v1/browser/sign-in-window",
+    "capability": "chrome_sign_in_import"
   }
 ]

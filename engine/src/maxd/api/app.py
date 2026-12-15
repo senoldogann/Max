@@ -301,6 +301,7 @@ def _build_parts(
         ideas,
         mcps,
         AttachmentStore(settings.database_path, settings.attachments_dir),
+        browser,
         browser.owner_control,
         RunWatchers(),
         TeachService(

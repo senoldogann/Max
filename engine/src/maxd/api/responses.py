@@ -219,6 +219,34 @@ class HealthOut(BaseModel):
     status: str
 
 
+class CopiedFileOut(BaseModel):
+    """One file a sign-in import copied: its name and size, never contents."""
+
+    name: str
+    byte_size: int
+
+
+class ChromeImportOut(BaseModel):
+    """What importing the owner's Chrome sign-ins did.
+
+    ``readable_cookies`` is how many cookies Max's Chrome could read
+    back from the profile after the copy — the check that ends the
+    import. Cookie values are never part of it.
+    """
+
+    source_profile: str
+    readable_cookies: int
+    local_storage_bytes: int
+    copied: list[CopiedFileOut]
+    staging_left: str | None = None
+
+
+class SignInWindowOut(BaseModel):
+    """The ordinary Chrome sign-in window was opened on Max's profile."""
+
+    opened: bool
+
+
 class TextDeltaEvent(BaseModel):
     """A piece of the assistant reply text."""
 

@@ -1,18 +1,194 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "Scheduled work: %@" : {
+    "Browser" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scheduled work: %@"
+            "value" : "Browser"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zamanlanmış iş: %@"
+            "value" : "Tarayıcı"
+          }
+        }
+      }
+    },
+    "Update Max to import your Chrome sign-ins." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Max to import your Chrome sign-ins."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome oturumlarını içe aktarmak için Max’i güncelle."
+          }
+        }
+      }
+    },
+    "Import sign-ins from Chrome" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import sign-ins from Chrome"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome’dan oturumları içe aktar"
+          }
+        }
+      }
+    },
+    "Copies the cookies and local storage of your Chrome profile into Max's. Quit Chrome first." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copies the cookies and local storage of your Chrome profile into Max's. Quit Chrome first."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome profilindeki çerezleri ve yerel depolamayı Max’inkine kopyalar. Önce Chrome’u kapat."
+          }
+        }
+      }
+    },
+    "Import" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçe aktar"
+          }
+        }
+      }
+    },
+    "Sign in in a Chrome window" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in in a Chrome window"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome penceresinde oturum aç"
+          }
+        }
+      }
+    },
+    "Opens Max's profile in an ordinary Chrome window. Sign in there, quit the window, and Max uses that sign-in." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens Max's profile in an ordinary Chrome window. Sign in there, quit the window, and Max uses that sign-in."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in profilini sıradan bir Chrome penceresinde açar. Orada oturum aç, pencereyi kapat; Max o oturumu kullanır."
+          }
+        }
+      }
+    },
+    "Open sign-in window" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open sign-in window"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oturum açma penceresini aç"
+          }
+        }
+      }
+    },
+    "Max browses in its own Chrome profile. Your passwords and history stay in your Chrome." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max browses in its own Chrome profile. Your passwords and history stay in your Chrome."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max kendi Chrome profilinde gezinir. Parolaların ve geçmişin Chrome’unda kalır."
+          }
+        }
+      }
+    },
+    "Imported your Chrome sign-ins. Max can read %lld cookies." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imported your Chrome sign-ins. Max can read %lld cookies."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome oturumların içe aktarıldı. Max %lld çerezi okuyabiliyor."
+          }
+        }
+      }
+    },
+    "Delete this leftover folder: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this leftover folder: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kalan bu klasörü sil: %@"
+          }
+        }
+      }
+    },
+    "Sign in in the Chrome window, then quit it. Max will use that sign-in." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in in the Chrome window, then quit it. Max will use that sign-in."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome penceresinde oturum aç, sonra pencereyi kapat. Max o oturumu kullanacak."
           }
         }
       }
@@ -1259,22 +1435,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kurulum"
-          }
-        }
-      }
-    },
-    "Settings" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Settings"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ayarlar"
           }
         }
       }
@@ -2605,6 +2765,32 @@
         }
       }
     },
+    "Scrolls to the card" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Karta kaydırır"
+          }
+        }
+      }
+    },
+    "Max needs a secret from you" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max needs a secret from you"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max senden gizli bir bilgi istiyor"
+          }
+        }
+      }
+    },
     "What should I call you?" : {
       "localizations" : {
         "en" : {
@@ -2839,28 +3025,34 @@
         }
       }
     },
-    "Scrolls to the card" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Karta kaydırır"
-          }
-        }
-      }
-    },
-    "Max needs a secret from you" : {
+    "Scheduled work: %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max needs a secret from you"
+            "value" : "Scheduled work: %@"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max senden gizli bir bilgi istiyor"
+            "value" : "Zamanlanmış iş: %@"
+          }
+        }
+      }
+    },
+    "Settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settings"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayarlar"
           }
         }
       }

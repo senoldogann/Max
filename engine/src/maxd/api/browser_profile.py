@@ -1,0 +1,182 @@
+"""Owner-started browser profile routes: import sign-ins, sign-in window.
+
+Both routes sit on the protected router (device token), so only the
+owner's own app can start them; no run or tool reaches them. Each
+closes the runs' idle browser session first — Chrome holds Max's
+profile while it runs — and answers 409 while a run is using the
+browser, so no run loses its page under it; the next browser action
+relaunches the session on the profile as the route left it. Cookie
+values never appear in a
+response or a log line: the import answers names, sizes and the count
+of cookies Max's Chrome could read back.
+"""
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from maxd.api.responses import ChromeImportOut, CopiedFileOut, SignInWindowOut
+from maxd.browser.profile.errors import (
+    BrowserInUseError,
+    ChromeRunningError,
+    CookieImportError,
+    CookiesNotFoundError,
+    InvalidSourceProfileError,
+    MaxProfileHeldError,
+)
+from maxd.browser.profile.import_cookies import ImportReport, import_cookies
+from maxd.browser.profile.keychain import KeychainMarkerError
+from maxd.browser.profile.login import (
+    ChromeNotInstalledError,
+    InvalidSignInURLError,
+    SignInWindowError,
+    open_sign_in_window,
+    validate_sign_in_url,
+)
+from maxd.browser.profile.readable import readable_cookie_count
+from maxd.browser.service import BrowserService
+
+logger = logging.getLogger(__name__)
+
+#: Where the owner's Chrome keeps its profiles on macOS.
+DEFAULT_CHROME_SOURCE_DIR = Path.home() / "Library/Application Support/Google/Chrome"
+DEFAULT_SOURCE_PROFILE = "Default"
+
+
+class ImportChromeBody(BaseModel):
+    """Body of POST /v1/browser/import-chrome."""
+
+    source_profile: str = Field(default=DEFAULT_SOURCE_PROFILE, max_length=128)
+
+
+class SignInWindowBody(BaseModel):
+    """Body of POST /v1/browser/sign-in-window."""
+
+    url: str | None = Field(default=None, max_length=2048)
+
+
+type CookieCounter = Callable[[Path], Awaitable[int]]
+type SignInOpener = Callable[[Path, str | None], int]
+type Importer = Callable[[Path, str, Path], ImportReport]
+
+
+@dataclass(frozen=True, slots=True)
+class BrowserProfileActions:
+    """The profile work behind the routes, injectable for tests."""
+
+    browser: BrowserService
+    max_user_data_dir: Path
+    source_user_data_dir: Path = field(default=DEFAULT_CHROME_SOURCE_DIR)
+    counter: CookieCounter = field(default=readable_cookie_count)
+    opener: SignInOpener = field(default=open_sign_in_window)
+    importer: Importer = field(default=import_cookies)
+
+
+def _refusal(status_code: int, error: Exception) -> HTTPException:
+    """The refusal as the app reads it: a stable code and the reason."""
+    code = getattr(error, "code", "browser_profile_error")
+    return HTTPException(status_code=status_code, detail={"code": code, "error": str(error)})
+
+
+def _import_refusal(error: CookieImportError) -> HTTPException:
+    if isinstance(error, (ChromeRunningError, MaxProfileHeldError)):
+        return _refusal(409, error)
+    if isinstance(error, CookiesNotFoundError):
+        return _refusal(404, error)
+    if isinstance(error, InvalidSourceProfileError):
+        return _refusal(422, error)
+    return _refusal(409, error)
+
+
+async def _import_chrome(actions: BrowserProfileActions, body: ImportChromeBody) -> ChromeImportOut:
+    try:
+        return await _import_chrome_idle(actions, body)
+    except BrowserInUseError as error:
+        raise _refusal(409, error) from error
+
+
+async def _import_chrome_idle(
+    actions: BrowserProfileActions, body: ImportChromeBody
+) -> ChromeImportOut:
+    async with actions.browser.profile_work():
+        try:
+            report = await asyncio.to_thread(
+                actions.importer,
+                actions.source_user_data_dir,
+                body.source_profile,
+                actions.max_user_data_dir,
+            )
+        except CookieImportError as error:
+            raise _import_refusal(error) from error
+        try:
+            readable = await actions.counter(actions.max_user_data_dir)
+        except Exception as error:
+            logger.warning("chrome_import_count_failed", extra={"error": str(error)})
+            raise HTTPException(
+                status_code=500,
+                detail={
+                    "code": "readable_count_failed",
+                    "error": "the sign-ins were imported, but Max's Chrome could not "
+                    f"be opened to count the cookies it can read: {error}",
+                },
+            ) from error
+    logger.info(
+        "chrome_import_done",
+        extra={
+            "source_profile": report.source_profile,
+            "readable_cookies": readable,
+            "local_storage_bytes": report.local_storage_bytes,
+        },
+    )
+    return ChromeImportOut(
+        source_profile=report.source_profile,
+        readable_cookies=readable,
+        local_storage_bytes=report.local_storage_bytes,
+        copied=[CopiedFileOut(name=file.name, byte_size=file.byte_size) for file in report.copied],
+        staging_left=report.staging_left,
+    )
+
+
+async def _open_sign_in_window(
+    actions: BrowserProfileActions, body: SignInWindowBody
+) -> SignInWindowOut:
+    try:
+        url = validate_sign_in_url(body.url)
+    except InvalidSignInURLError as error:
+        raise _refusal(422, error) from error
+    try:
+        async with actions.browser.profile_work():
+            await _open_sign_in_window_idle(actions, url)
+    except BrowserInUseError as error:
+        raise _refusal(409, error) from error
+    return SignInWindowOut(opened=True)
+
+
+async def _open_sign_in_window_idle(actions: BrowserProfileActions, url: str | None) -> None:
+    try:
+        await asyncio.to_thread(actions.opener, actions.max_user_data_dir, url)
+    except InvalidSignInURLError as error:
+        raise _refusal(422, error) from error
+    except MaxProfileHeldError as error:
+        raise _refusal(409, error) from error
+    except ChromeNotInstalledError as error:
+        raise _refusal(503, error) from error
+    except (SignInWindowError, KeychainMarkerError) as error:
+        raise _refusal(409, error) from error
+
+
+def register_browser_profile(protected: APIRouter, actions: BrowserProfileActions) -> None:
+    """Register the owner-started browser profile routes."""
+
+    @protected.post("/v1/browser/import-chrome")
+    async def import_chrome(body: ImportChromeBody) -> ChromeImportOut:
+        return await _import_chrome(actions, body)
+
+    @protected.post("/v1/browser/sign-in-window")
+    async def sign_in_window(body: SignInWindowBody) -> SignInWindowOut:
+        return await _open_sign_in_window(actions, body)

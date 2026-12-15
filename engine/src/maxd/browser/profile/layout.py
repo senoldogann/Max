@@ -11,10 +11,14 @@ CHROME_PROFILE_DIR_NAME = "chrome-profile"
 MAX_PROFILE_DIR_NAME = "Default"
 COOKIES_NAME = "Cookies"
 COOKIES_JOURNAL_NAME = "Cookies-journal"
+LOCAL_STORAGE_NAME = "Local Storage"
 
-# Only the cookie store and its journal are ever copied. Passwords, history,
-# extensions and everything else in the source profile stay behind.
-COOKIE_FILE_NAMES = (COOKIES_NAME, COOKIES_JOURNAL_NAME)
+# Only the cookie store, the sidecars SQLite keeps beside it and the local
+# storage tree are ever copied (Dot's ``browser/chrome_import.py`` copies the
+# same set). Passwords, history, extensions and everything else in the
+# source profile stay behind.
+COOKIE_SIDECAR_SUFFIXES = ("-journal", "-wal", "-shm")
+COOKIE_FILE_NAMES = (COOKIES_NAME, *(COOKIES_NAME + suffix for suffix in COOKIE_SIDECAR_SUFFIXES))
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,7 +52,7 @@ def layout_for_user_data_dir(max_user_data_dir: Path) -> MaxProfileLayout:
 def cookie_files_to_copy(available_names: Collection[str]) -> tuple[str, ...]:
     """Choose which files a cookie import copies from a source profile.
 
-    ``Cookies`` always, ``Cookies-journal`` only when present, nothing else.
+    ``Cookies`` always, its SQLite sidecars only when present, nothing else.
     """
     return tuple(name for name in COOKIE_FILE_NAMES if name in available_names)
 

@@ -13,6 +13,7 @@ from maxd.api.activity import register_activity
 from maxd.api.approvals import register_approvals
 from maxd.api.attachments import register_attachments
 from maxd.api.auth import API_VERSION, require_api_version, require_device_token
+from maxd.api.browser_profile import BrowserProfileActions, register_browser_profile
 from maxd.api.browser_teach import TEACH_FEATURE, register_browser_teach
 from maxd.api.conversations import register_conversations
 from maxd.api.devices import register_proof_key, register_push_token
@@ -78,6 +79,8 @@ CHAT_BUSY = "This chat has a reply in flight. Stop it first, then change a messa
 #: ``live_remote_input``: the live socket takes the owner's
 #: pointer, wheel and key batches for a held run, and the finish-step
 #: take-over. An app sends them only when this name is listed.
+#: ``chrome_sign_in_import``: importing the owner's Chrome sign-ins into
+#: Max's own profile, and the sign-in window (task 555).
 #: ``run_resume``: ``POST /v1/runs/{run_id}/resume`` resumes a cut-off
 #: run; the chat's Resume button shows only when this name is listed
 #: and the failure says ``can_resume`` (task 346).
@@ -88,6 +91,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "schedule_home_chat",
     "claude_model_choice",
     "live_remote_input",
+    "chrome_sign_in_import",
     "scheduler_hold",
     "run_resume",
     "activity_run_steps",
@@ -446,6 +450,9 @@ def register_routes(
     register_push_token(protected, parts.token_store)
     register_proof_key(protected, parts.token_store)
     register_reports(protected, settings)
+    register_browser_profile(
+        protected, BrowserProfileActions(parts.browser, settings.chrome_profile_dir)
+    )
     register_attachments(protected, attachments)
 
     register_devices(protected, parts.sessions, parts.pairing)
