@@ -26,7 +26,7 @@ CREATE INDEX attachments_message ON attachments(message_id);
 
 -- index attachments_unclaimed_created on attachments
 CREATE INDEX attachments_unclaimed_created
-        ON attachments(created_at) WHERE message_id IS NULL;
+    ON attachments(created_at) WHERE message_id IS NULL;
 
 -- index conversations_kind_title_kind on conversations
 CREATE INDEX conversations_kind_title_kind
@@ -232,23 +232,23 @@ CREATE TABLE attachment_admissions (
 
 -- table attachments on attachments
 CREATE TABLE "attachments" (
-        id TEXT PRIMARY KEY NOT NULL,
-        conversation_id TEXT NOT NULL REFERENCES conversations(id),
-        message_id TEXT REFERENCES messages(id),
-        kind TEXT NOT NULL CHECK (kind IN ('image', 'pdf', 'text', 'video')),
-        name TEXT NOT NULL,
-        media_type TEXT NOT NULL,
-        byte_size INTEGER NOT NULL CHECK (byte_size BETWEEN 1 AND 209715200),
-        sha256 TEXT NOT NULL,
-        width INTEGER CHECK (width IS NULL OR width > 0),
-        height INTEGER CHECK (height IS NULL OR height > 0),
-        page_count INTEGER CHECK (page_count IS NULL OR page_count > 0),
-        created_at TEXT NOT NULL,
-        run_id TEXT,
-        CHECK ((kind = 'image') = (width IS NOT NULL)),
-        CHECK ((kind = 'image') = (height IS NOT NULL)),
-        CHECK ((kind = 'pdf') = (page_count IS NOT NULL))
-    );
+    id TEXT PRIMARY KEY NOT NULL,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    message_id TEXT REFERENCES messages(id),
+    kind TEXT NOT NULL CHECK (kind IN ('image', 'pdf', 'text', 'video')),
+    name TEXT NOT NULL,
+    media_type TEXT NOT NULL,
+    byte_size INTEGER NOT NULL CHECK (byte_size BETWEEN 1 AND 209715200),
+    sha256 TEXT NOT NULL,
+    width INTEGER CHECK (width IS NULL OR width > 0),
+    height INTEGER CHECK (height IS NULL OR height > 0),
+    page_count INTEGER CHECK (page_count IS NULL OR page_count > 0),
+    created_at TEXT NOT NULL,
+    run_id TEXT,
+    CHECK ((kind = 'image') = (width IS NOT NULL)),
+    CHECK ((kind = 'image') = (height IS NOT NULL)),
+    CHECK ((kind = 'pdf') = (page_count IS NOT NULL))
+);
 
 -- table conversations on conversations
 CREATE TABLE conversations (
@@ -283,6 +283,9 @@ CREATE TABLE goals (
         CHECK (parent_id IS NULL OR parent_id <> id), previous_status TEXT
         CHECK (previous_status IN ('tracking', 'active')));
 
+-- table keyed_migrations on keyed_migrations
+CREATE TABLE keyed_migrations (id TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
+
 -- table mail_draft_replies on mail_draft_replies
 CREATE TABLE mail_draft_replies (
         reply_message_id TEXT PRIMARY KEY NOT NULL,
@@ -307,14 +310,14 @@ CREATE TABLE mail_reply_mark (
 
 -- table media on media
 CREATE TABLE media (
-        id TEXT PRIMARY KEY,
-        url_hash TEXT NOT NULL UNIQUE,
-        file TEXT NOT NULL UNIQUE,
-        media_type TEXT NOT NULL,
-        byte_size INTEGER NOT NULL CHECK (byte_size > 0),
-        sha256 TEXT NOT NULL,
-        fetched_at TEXT NOT NULL
-    );
+    id TEXT PRIMARY KEY,
+    url_hash TEXT NOT NULL UNIQUE,
+    file TEXT NOT NULL UNIQUE,
+    media_type TEXT NOT NULL,
+    byte_size INTEGER NOT NULL CHECK (byte_size > 0),
+    sha256 TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+);
 
 -- table memory_changes on memory_changes
 CREATE TABLE memory_changes (

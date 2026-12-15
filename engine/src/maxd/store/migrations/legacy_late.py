@@ -300,7 +300,7 @@ LATE: tuple[str, ...] = (
     ALTER TABLE attachments ADD COLUMN run_id TEXT;
     CREATE INDEX attachments_drawn ON attachments(run_id) WHERE run_id IS NOT NULL;
     """,
-    # Migration 34 (task 539): the activity tab lists runs, not chats.
+    # Task 539: the activity tab lists runs, not chats.
     # Each finished run stores the title, one-line outcome and narrative
     # written when it ended, so the tab never recomputes them on read.
     # Nullable and default-less; older runs keep NULL and the apps fall
@@ -341,7 +341,7 @@ LATE: tuple[str, ...] = (
     # 1-based place in that entry. No foreign key: a deleted target leaves
     # the reply's columns and the API answers ``deleted: true``. Nullable,
     # so every existing row reads as no reply. Placed after task 452's
-    # entry. ``origin`` is ``idea`` on the prompt of
+    # entry at the merge with main. ``origin`` is ``idea`` on the prompt of
     # an accepted idea's chat, so a quote never calls it the owner's words;
     # every other row keeps NULL. Additive only.
     """
@@ -376,65 +376,5 @@ LATE: tuple[str, ...] = (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         last_sweep_at TEXT NOT NULL
     );
-    """,
-    # Task 626: a picture the engine fetched for a card.
-    # The id is random and the address is kept only as its hash, so the
-    # app never sees the third-party address; the file name is random
-    # and the row names it. Only successes are stored, so no status
-    # column: a failed fetch leaves no row to remember. Additive only.
-    # Placed after main's entries at the merge, after task 641's reply columns.
-    """
-    CREATE TABLE media (
-        id TEXT PRIMARY KEY,
-        url_hash TEXT NOT NULL UNIQUE,
-        file TEXT NOT NULL UNIQUE,
-        media_type TEXT NOT NULL,
-        byte_size INTEGER NOT NULL CHECK (byte_size > 0),
-        sha256 TEXT NOT NULL,
-        fetched_at TEXT NOT NULL
-    );
-    CREATE INDEX media_fetched ON media(fetched_at);
-    """,
-    # Task 574: video attachments, placed after task 626's media table at
-    # the merge. The kind CHECK gains 'video' and the size bound rises
-    # from the old largest file (20 MiB) to a video's (200 MiB), so the
-    # table is rebuilt in SQLite's documented order
-    # (foreign_keys off in migrate, copy, drop, rename, recreate the
-    # indexes, foreign_key_check before commit). Every column the later
-    # migrations added (run_id) and every row carries over unchanged; a
-    # video row has no dimensions and no page count, like a text file.
-    """
-    CREATE TABLE attachments_new (
-        id TEXT PRIMARY KEY NOT NULL,
-        conversation_id TEXT NOT NULL REFERENCES conversations(id),
-        message_id TEXT REFERENCES messages(id),
-        kind TEXT NOT NULL CHECK (kind IN ('image', 'pdf', 'text', 'video')),
-        name TEXT NOT NULL,
-        media_type TEXT NOT NULL,
-        byte_size INTEGER NOT NULL CHECK (byte_size BETWEEN 1 AND 209715200),
-        sha256 TEXT NOT NULL,
-        width INTEGER CHECK (width IS NULL OR width > 0),
-        height INTEGER CHECK (height IS NULL OR height > 0),
-        page_count INTEGER CHECK (page_count IS NULL OR page_count > 0),
-        created_at TEXT NOT NULL,
-        run_id TEXT,
-        CHECK ((kind = 'image') = (width IS NOT NULL)),
-        CHECK ((kind = 'image') = (height IS NOT NULL)),
-        CHECK ((kind = 'pdf') = (page_count IS NOT NULL))
-    );
-    INSERT INTO attachments_new (
-        id, conversation_id, message_id, kind, name, media_type, byte_size,
-        sha256, width, height, page_count, created_at, run_id
-    )
-    SELECT id, conversation_id, message_id, kind, name, media_type, byte_size,
-        sha256, width, height, page_count, created_at, run_id
-    FROM attachments;
-    DROP TABLE attachments;
-    ALTER TABLE attachments_new RENAME TO attachments;
-    CREATE INDEX attachments_message ON attachments(message_id);
-    CREATE INDEX attachments_conversation ON attachments(conversation_id);
-    CREATE INDEX attachments_unclaimed_created
-        ON attachments(created_at) WHERE message_id IS NULL;
-    CREATE INDEX attachments_drawn ON attachments(run_id) WHERE run_id IS NOT NULL;
     """,
 )
