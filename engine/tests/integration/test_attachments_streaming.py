@@ -8,15 +8,18 @@ back — and every other kind is refused by its own size limit from the
 streamed byte count, before any whole-body read.
 """
 
+import threading
 from pathlib import Path
 from uuid import uuid4
 
+import httpx
 import pytest
 
 from maxd.settings import Settings
 from maxd.store.attachment_files import StagedUpload
 from support.attachments import jpeg, pdf, video
 from support.attachments_api import RecordingProvider, client_for, conversation, put_upload
+from support.waits import HANG_GUARD_SECONDS
 
 
 def _never_read_whole(self: StagedUpload) -> bytes:
@@ -98,3 +101,108 @@ def test_a_video_refused_by_the_quota_leaves_no_staged_file(
         assert refused.status_code == 507
         root = tmp_path / "attachments"
         assert (list(root.glob("*")) if root.is_dir() else []) == []
+
+
+class _BlockingWrites:
+    """Staged writes that hold the first ``holds`` uploads mid-body.
+
+    An upload is held once it has staged ``block_at`` bytes, so the
+    test sees it in flight with that much on disk however the body
+    was chunked; ``release`` lets every held upload finish.
+    """
+
+    def __init__(self, holds: int, block_at: int) -> None:
+        self.release = threading.Event()
+        self.started = [threading.Event() for _ in range(holds)]
+        self._holds = holds
+        self._block_at = block_at
+        self._lock = threading.Lock()
+        self._seen: dict[int, tuple[int, int]] = {}
+        self._original = StagedUpload.write
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(StagedUpload, "write", lambda upload, chunk: self._write(upload, chunk))
+
+    def _write(self, upload: StagedUpload, chunk: bytes) -> None:
+        self._original(upload, chunk)
+        with self._lock:
+            index, written = self._seen.get(id(upload), (len(self._seen), 0))
+            written += len(chunk)
+            self._seen[id(upload)] = (index, written)
+            hold = index < self._holds and written >= self._block_at
+            if hold:
+                self.started[index].set()
+        if hold:
+            assert self.release.wait(HANG_GUARD_SECONDS)
+
+
+def _upload_in_thread(
+    client: httpx.Client, chat: str, clip: bytes, results: dict[int, httpx.Response], index: int
+) -> threading.Thread:
+    thread = threading.Thread(
+        target=lambda: results.__setitem__(
+            index, put_upload(client, chat, clip, "clip.mp4", uuid4())
+        )
+    )
+    thread.start()
+    return thread
+
+
+def test_parallel_uploads_over_the_device_bound_answer_429(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 646: admission had no concurrency bound, so a device could
+    stage a whole video per parallel upload before any quota check.
+    Two in flight is the bound; the third answers 429, and the places
+    come back as the held uploads settle."""
+    writes = _BlockingWrites(holds=2, block_at=1)
+    writes.install(monkeypatch)
+    client = client_for(Settings(data_dir=tmp_path), RecordingProvider())
+    clip = video() + b"\x00" * 200
+    with client:
+        chat = conversation(client)
+        results: dict[int, httpx.Response] = {}
+        threads = [_upload_in_thread(client, chat, clip, results, i) for i in range(2)]
+        try:
+            for started in writes.started:
+                assert started.wait(HANG_GUARD_SECONDS)
+            over = put_upload(client, chat, clip, "clip.mp4", uuid4())
+            assert over.status_code == 429
+        finally:
+            writes.release.set()
+        for thread in threads:
+            thread.join(HANG_GUARD_SECONDS)
+        assert [results[i].status_code for i in range(2)] == [201, 201]
+        assert put_upload(client, chat, clip, "clip.mp4", uuid4()).status_code == 201
+
+
+def test_staged_bytes_count_toward_the_quota_while_streaming(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 646: the quota counted stored bytes only, so a second
+    upload streamed in beside a staged 2.5 MiB and only the create
+    step noticed. Staged bytes count now: the second upload answers
+    507 mid-body, leaves no file, and the held one still stores."""
+    mib = 1024 * 1024
+    monkeypatch.setattr("maxd.store.attachments.MAX_STORED_BYTES", 3 * mib)
+    writes = _BlockingWrites(holds=1, block_at=5 * mib // 2)
+    writes.install(monkeypatch)
+    client = client_for(Settings(data_dir=tmp_path), RecordingProvider())
+    held_clip = video() + b"\x00" * (5 * mib // 2 - len(video()))
+    with client:
+        chat = conversation(client)
+        results: dict[int, httpx.Response] = {}
+        thread = _upload_in_thread(client, chat, held_clip, results, 0)
+        try:
+            assert writes.started[0].wait(HANG_GUARD_SECONDS)
+            second = put_upload(
+                client, chat, video() + b"\x00" * (mib - len(video())), "clip.mp4", uuid4()
+            )
+            assert second.status_code == 507
+            assert second.json()["detail"]["limit_bytes"] == 3 * mib
+        finally:
+            writes.release.set()
+        thread.join(HANG_GUARD_SECONDS)
+        assert results[0].status_code == 201
+        root = tmp_path / "attachments"
+        assert len(list(root.glob("*"))) == 1
