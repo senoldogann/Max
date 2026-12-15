@@ -49,22 +49,6 @@
         }
       }
     },
-    "Notifications" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notifications"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bildirimler"
-          }
-        }
-      }
-    },
     "This setting applies on all your devices." : {
       "localizations" : {
         "en" : {
@@ -81,5 +65,6 @@
         }
       }
     }
-  }
+  },
+  "version" : "1.0"
 }

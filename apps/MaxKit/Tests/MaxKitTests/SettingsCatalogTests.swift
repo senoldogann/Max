@@ -15,7 +15,7 @@ final class SettingsCatalogTests: XCTestCase {
                 String(localized: "Devices", table: "Navigation", bundle: .module),
                 String(localized: "Permissions", table: "Navigation", bundle: .module),
                 String(localized: "Approvals", table: "Navigation", bundle: .module),
-                String(localized: "Notifications", table: "Notifications", bundle: .module),
+                String(localized: "Notifications", bundle: .module),
                 String(localized: "Appearance", table: "Navigation", bundle: .module),
                 String(localized: "Dictation", table: "Navigation", bundle: .module),
                 String(localized: "About", table: "Navigation", bundle: .module),

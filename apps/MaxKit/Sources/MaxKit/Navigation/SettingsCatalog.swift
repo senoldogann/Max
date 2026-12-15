@@ -50,7 +50,7 @@ public enum SettingsCatalog {
     ]
 
     public static let notificationsItem = SettingsItem(
-        id: "Notifications", title: String(localized: "Notifications", table: "Notifications", bundle: .module),
+        id: "Notifications", title: String(localized: "Notifications", bundle: .module),
         icon: .bell, feature: .dailyIdeaNotifications
     )
 
