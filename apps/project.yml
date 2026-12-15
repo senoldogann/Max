@@ -250,3 +250,5 @@ schemes:
             - "MaxIconTests/testEveryIconResolvesToAnAsset()"
             - "ReportTests/testReportDecodingRefusesUnknownKeys()"
             - "ReportTests/testSharedFixtureDecodesAndReencodes()"
+        # The Foundation-only half of MaxKit, which also runs on Linux (task 651).
+        - package: MaxKit/MaxKitCoreTests

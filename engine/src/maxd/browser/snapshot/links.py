@@ -17,13 +17,14 @@ scroll before it sees it. Only http and https targets are listed;
 ``javascript:``, ``mailto:`` and the like are not web pages to open.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import urljoin, urlsplit
 
 from maxd.browser.snapshot.nodes import Box, SnapshotLine, frame_owners, intersects, parents
 from maxd.browser.snapshot.render import link_targets
+from maxd.vault.redaction import clip
 
 type Placement = Literal["in_view", "off_view", "hidden"]
 
@@ -133,12 +134,17 @@ def _aria_hidden(
     return False
 
 
-def _label(line: SnapshotLine) -> str:
-    label = " ".join(line.name.split()) or "(no text)"
-    return label if len(label) <= _MAX_LABEL_CHARS else f"{label[: _MAX_LABEL_CHARS - 1]}…"
+def _label(line: SnapshotLine, redact: Callable[[str], str]) -> str:
+    return clip(line.name, _MAX_LABEL_CHARS, redact) or "(no text)"
 
 
-def _web_url(base_url: str, href: str) -> str | None:
+def _web_url(base_url: str, href: str, redact: Callable[[str], str]) -> str | None:
+    """The absolute web address of ``href``, redacted whole before it is cut.
+
+    A relative ``href`` takes the page's own address, which the snapshot's
+    redaction never saw, so the joined address is redacted here before the
+    cut (recheck of PR #565: a cut first showed most of an encoded value).
+    """
     try:
         target = urljoin(base_url, href)
         scheme = urlsplit(target).scheme
@@ -146,13 +152,21 @@ def _web_url(base_url: str, href: str) -> str | None:
         return None
     if scheme not in ("http", "https"):
         return None
-    return target if len(target) <= _MAX_URL_CHARS else f"{target[: _MAX_URL_CHARS - 1]}…"
+    return clip(target, _MAX_URL_CHARS, redact)
 
 
 def page_links(
-    lines: Sequence[SnapshotLine], base_url: str, viewport: Viewport, limit: int
+    lines: Sequence[SnapshotLine],
+    base_url: str,
+    viewport: Viewport,
+    limit: int,
+    redact: Callable[[str], str],
 ) -> PageLinks:
-    """At most ``limit`` web links of the whole page, in page order, and the hidden count."""
+    """At most ``limit`` web links of the whole page, in page order, and the hidden count.
+
+    ``redact`` (the run's filled values) runs on each label and address
+    before it is cut.
+    """
     targets = link_targets(lines)
     placed = placements(lines, viewport)
     listed: list[PageLink] = []
@@ -162,7 +176,7 @@ def page_links(
         href = targets.get(index)
         if line.role != "link" or line.ref is None or href is None:
             continue
-        url = _web_url(base_url, href)
+        url = _web_url(base_url, href, redact)
         if url is None:
             continue
         if placed[index] == "hidden":
@@ -170,5 +184,5 @@ def page_links(
             continue
         total += 1
         if len(listed) < limit:
-            listed.append(PageLink(line.ref, _label(line), url, placed[index] == "in_view"))
+            listed.append(PageLink(line.ref, _label(line, redact), url, placed[index] == "in_view"))
     return PageLinks(tuple(listed), total, hidden)

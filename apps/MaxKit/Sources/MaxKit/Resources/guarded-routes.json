@@ -48,6 +48,10 @@
     "capability": "activity_run_steps"
   },
   {
+    "route": "GET /v1/library",
+    "capability": "library"
+  },
+  {
     "route": "GET /v1/turn-location",
     "capability": "turn_location"
   },

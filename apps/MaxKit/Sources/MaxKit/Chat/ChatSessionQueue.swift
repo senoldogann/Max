@@ -41,7 +41,7 @@ extension ChatSession {
             // The edit route exists on engines without the slash envelope.
             // Unlike Send as text, it cannot fail closed when maxd rolls back.
             guard !parsed.isSlashLeading else {
-                transcript.failure = String(localized: "Send slash-leading text as a new message.", bundle: .module)
+                transcript.failure = String(localized: "Send slash-leading text as a new message.", table: "Chat", bundle: .module)
                 return
             }
             await sendEdit(spoken: spoken, language: language)
@@ -90,13 +90,10 @@ extension ChatSession {
         let retry = retryPost.flatMap {
             $0.conversationID == conversationID && (replaceReviewed || $0.slash == nil) ? $0 : nil
         }
-        let post = PendingChatSend(
-            id: retry?.repeats(conversationID: conversationID, text: text, slash: slash) == true
-                ? (retry?.id ?? UUID()) : UUID(),
-            conversationID: conversationID, text: text,
-            date: retry?.date ?? orderedJournalDate(now: .now, after: posts.map(\.date).max()),
-            spokenLanguage: spoken ? language : nil, dictated: draftIsDictated, slash: slash,
-            location: location
+        let target = sendingReplyTarget(conversationID: conversationID, slash: slash)
+        let post = pendingPost(
+            conversationID: conversationID, text: text, slash: slash, target: target,
+            retry: retry, spokenLanguage: spoken ? language : nil, location: location
         )
         do {
             try pendingStore?.save(post)
@@ -113,11 +110,40 @@ extension ChatSession {
             retryPost = nil
         }
         restoreDraft("", dictated: false)
+        if target != nil, replyTarget == target { replyTarget = nil }
         transcript = queuingOwnerMessage(
-            id: post.id, text: text, at: post.date, location: post.location, in: transcript
+            id: post.id, text: text, at: post.date, location: post.location, in: transcript,
+            quote: target?.quote
         )
         posts.append(post)
         flushPendingPosts()
+    }
+
+    /// The chip's card when this send carries it: a skill run replies to
+    /// nothing, and a target from another chat never rides along.
+    private func sendingReplyTarget(conversationID: String, slash: PendingSlashSend?) -> ChatReplyTarget? {
+        guard slash == nil, replyToField(target: replyTarget, conversationID: conversationID) != nil
+        else { return nil }
+        return replyTarget
+    }
+
+    /// The journal entry for a send. A resend of the reviewed entry with the
+    /// same text, skill and target keeps its id, so the engine's idempotent
+    /// route answers with the original run.
+    private func pendingPost(
+        conversationID: String, text: String, slash: PendingSlashSend?, target: ChatReplyTarget?,
+        retry: PendingChatSend?, spokenLanguage: String?, location: TurnLocation?
+    ) -> PendingChatSend {
+        let repeats = retry?.repeats(
+            conversationID: conversationID, text: text, slash: slash, replyTo: target?.reply
+        ) == true
+        return PendingChatSend(
+            id: repeats ? (retry?.id ?? UUID()) : UUID(),
+            conversationID: conversationID, text: text,
+            date: retry?.date ?? orderedJournalDate(now: .now, after: posts.map(\.date).max()),
+            spokenLanguage: spokenLanguage, dictated: draftIsDictated, slash: slash,
+            replyTarget: target, location: location
+        )
     }
 
     func restorePendingBubbles() {
@@ -129,7 +155,7 @@ extension ChatSession {
             if !transcript.messages.contains(where: { $0.id == post.id }) {
                 transcript = queuingOwnerMessage(
                     id: post.id, text: post.text, at: post.date, location: post.location,
-                    in: transcript
+                    in: transcript, quote: post.replyTarget?.quote
                 )
             }
             if post.phase == .review || (post.slash != nil ? engineHasSkills == false
@@ -157,6 +183,8 @@ extension ChatSession {
               let post = posts.first(where: { $0.id == id && $0.conversationID == conversationID })
         else { return }
         restoreDraft(post.text, dictated: post.dictated)
+        // The same target goes back on the chip, so a resend keeps its id.
+        if let target = post.replyTarget { replyTarget = target }
         retryPost = post
         if let issue = post.skillIssue { skillIssue = issue }
         if post.slash != nil { invalidateSkillCatalog() }
@@ -282,6 +310,9 @@ extension ChatSession {
         case .literal:
             try await client.sendLiteralSkillText(conversationID: post.conversationID, messageID: post.id, text: post.text)
         case .queued:
+            let replyTo = replyToField(
+                target: post.replyTarget, conversationID: post.conversationID
+            )
             // A located send takes its own guarded route (task 460).
             // An engine that no longer lists the feature gets the plain
             // send: the message is never stranded for its location.
@@ -289,15 +320,19 @@ extension ChatSession {
                engine.supports(.turnLocation) {
                 try await client.sendLocatedMessage(
                     conversationID: post.conversationID, text: post.text, messageID: post.id,
-                    location: location, engine: engine
+                    location: location, replyTo: replyTo, engine: engine
                 )
             } else {
                 try await client.sendQueuedMessage(
-                    conversationID: post.conversationID, text: post.text, messageID: post.id
+                    conversationID: post.conversationID, text: post.text, messageID: post.id,
+                    replyTo: replyTo
                 )
             }
         case .legacy:
-            try await client.sendMessage(conversationID: post.conversationID, text: post.text)
+            try await client.sendMessage(
+                conversationID: post.conversationID, text: post.text,
+                replyTo: replyToField(target: post.replyTarget, conversationID: post.conversationID)
+            )
         }
     }
 
@@ -329,7 +364,7 @@ extension ChatSession {
         else { return }
         transcript.messages[index].runState = nil
         transcript.messages[index].failure = post.skillIssue?.ownerText
-            ?? String(localized: "Check this message before resending.", bundle: .module)
+            ?? String(localized: "Check this message before resending.", table: "Chat", bundle: .module)
         transcript.messages[index].needsSendReview = true
     }
 
@@ -361,7 +396,7 @@ func mayPostNow(_ post: PendingChatSend, held: Set<UUID>, queueSupported: Bool) 
 }
 
 private func pendingSaveError() -> String {
-    String(localized: "Max couldn’t save this message. Your draft is still here.", bundle: .module)
+    String(localized: "Max couldn’t save this message. Your draft is still here.", table: "Chat", bundle: .module)
 }
 
 /// The transcript after the reply stream dropped with the engine: nothing

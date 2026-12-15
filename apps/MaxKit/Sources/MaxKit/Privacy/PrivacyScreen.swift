@@ -66,7 +66,7 @@ public struct PrivacyScreen: View {
             .alert(
                 privacySentence("Erase Max?", locale: locale), isPresented: $isConfirmingErase
             ) {
-                Button(privacySentence("Cancel", locale: locale), role: .cancel) {}
+                Button(privacySentence("Cancel", table: "Shared", locale: locale), role: .cancel) {}
                 Button(privacySentence("Erase Max", locale: locale), role: .destructive) {
                     Task { await erase() }
                 }
@@ -230,11 +230,11 @@ public struct PrivacyScreen: View {
                 value: "\(summary.messages)"
             ),
             CountRow(
-                id: "goals", label: privacySentence("Goals", locale: locale),
+                id: "goals", label: privacySentence("Goals", table: "Shared", locale: locale),
                 value: "\(summary.goals)"
             ),
             CountRow(
-                id: "schedules", label: privacySentence("Scheduled work", locale: locale),
+                id: "schedules", label: privacySentence("Scheduled work", table: "Shared", locale: locale),
                 value: "\(summary.schedules)"
             ),
             CountRow(
@@ -242,7 +242,7 @@ public struct PrivacyScreen: View {
                 value: "\(summary.pairedDevices)"
             ),
             CountRow(
-                id: "memory", label: privacySentence("Memory", locale: locale),
+                id: "memory", label: privacySentence("Memory", table: "Shared", locale: locale),
                 value: privacyBytesText(summary.memoryBytes)
             ),
         ]

@@ -32,13 +32,20 @@ struct PendingChatSend: Codable, Equatable, Sendable {
 
     var slash: PendingSlashSend?
     var skillIssue: SkillDraftIssue?
+    /// The card this message replies to, sent as `reply_to`; a journal
+    /// written before replies decodes as nil.
+    var replyTarget: ChatReplyTarget? = nil
     /// The approximate location captured when the owner sent this
     /// (task 460), so a queued send attaches where it was written, not
     /// where the queue drains. A journal written before it decodes nil.
-    var location: TurnLocation?
+    var location: TurnLocation? = nil
 
-    func repeats(conversationID: String, text: String, slash: PendingSlashSend?) -> Bool {
-        guard self.conversationID == conversationID, self.slash == slash else { return false }
+    func repeats(
+        conversationID: String, text: String, slash: PendingSlashSend?, replyTo: ReplyToIn? = nil
+    ) -> Bool {
+        // The engine answers 409 for the same message id with another target.
+        guard self.conversationID == conversationID, self.slash == slash,
+              replyTarget?.reply == replyTo else { return false }
         // The engine compares the pinned ID, revision and transmitted words;
         // editor whitespace around those words is not part of the request.
         if case .skill? = slash { return true }

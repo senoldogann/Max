@@ -3,6 +3,12 @@ import Foundation
 private struct LocatedMessageRequest: Encodable {
     var text: String
     var location: TurnLocation
+    var replyTo: ReplyToIn?
+
+    enum CodingKeys: String, CodingKey {
+        case text, location
+        case replyTo = "reply_to"
+    }
 }
 
 /// The location opt-in as the engine stores it (task 460): whether the
@@ -39,13 +45,13 @@ extension MaxClient {
     /// `engine` does not list `turn_location`.
     func sendLocatedMessage(
         conversationID: String, text: String, messageID: UUID,
-        location: TurnLocation, engine: VersionOut
+        location: TurnLocation, replyTo: ReplyToIn?, engine: VersionOut
     ) async throws -> CreatedRun {
         try engine.require(.turnLocation)
         return try await perform(
             .put,
             path: "v1/conversations/\(conversationID)/located-messages/\(messageID.uuidString)",
-            body: LocatedMessageRequest(text: text, location: location)
+            body: LocatedMessageRequest(text: text, location: location, replyTo: replyTo)
         )
     }
 

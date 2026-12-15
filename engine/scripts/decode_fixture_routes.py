@@ -222,6 +222,9 @@ def capture_scripted(client: Client, capture: Capture) -> None:
     _capture_goals_ideas(client, capture)
     call(client, "activity", "/v1/activity?limit=200", None, {})
     call(client, "feed", "/v1/feed?limit=200", None, {})
+    # After the attachment upload: the listing then carries at least one
+    # live row, and the enum slots' other values are synthesised.
+    call(client, "library", "/v1/library?limit=200", None, {})
     memory = as_object(call(client, "memory", "/v1/memory/soul", None, {}))
     call(
         client,

@@ -81,6 +81,10 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: "GET /v1/runs/run-old/steps") { client, engine in
                 _ = try await client.listRunSteps(runID: "run-old", engine: engine)
             }
+        case "GET /v1/library":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.library(limit: 1, engine: engine)
+            }
         case "GET /v1/turn-location":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.turnLocationSetting(engine: engine)
@@ -98,7 +102,7 @@ final class GuardedRoutesTests: XCTestCase {
                     conversationID: "chat-old", text: "Hi",
                     messageID: UUID(uuidString: "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA")!,
                     location: TurnLocation(latitude: 65.01, longitude: 25.47),
-                    engine: engine
+                    replyTo: nil, engine: engine
                 )
             }
         default:
