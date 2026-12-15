@@ -417,6 +417,22 @@
         }
       }
     },
+    "You held control for an hour, so Max ended this run. Resume to continue." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You held control for an hour, so Max ended this run. Resume to continue."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontrolü bir saat sende tuttun, Max bu çalışmayı bitirdi. Devam etmek için sürdür."
+          }
+        }
+      }
+    },
     "Your model provider reset the run. Try again." : {
       "localizations" : {
         "en" : {

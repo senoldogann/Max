@@ -79,6 +79,10 @@ ASK_OWNER_RULE = """\
   short question and 2 to 4 numbered answers. It ends the reply: call it last, with no text after.
 """
 
+REQUEST_OWNER_HELP_RULE = """\
+- At a login, CAPTCHA or payment step, call `request_owner_help`; never pass it yourself.
+"""
+
 REQUEST_SECRET_RULE = (
     """\
 - When you need a password, an API key or a code from the owner, call `request_secret`:
@@ -133,8 +137,8 @@ WEB_FETCH_RULE = """\
 
 SHELL_RULE = """\
 - To run a command on the Mac, call shell_run, for files, tests, builds and git. The shell
-  has no network until the taint signal lands. Every command asks the owner first,
-  read-only ones included. A run lasts at most 100 seconds:
+  cannot use the network. Each shell call asks under Run commands unless blocked.
+  A run lasts at most 100 seconds:
   longer work goes to background=true, then shell_poll reads it and shell_kill stops it.
   Filter output with grep/head/tail instead of printing whole files.
 """
