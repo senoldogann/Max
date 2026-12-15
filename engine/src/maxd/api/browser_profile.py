@@ -39,7 +39,7 @@ from maxd.browser.profile.login import (
     validate_sign_in_url,
 )
 from maxd.browser.profile.readable import readable_cookie_count
-from maxd.browser.service import BrowserService
+from maxd.browser.service import BrowserErasing, BrowserService
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +96,7 @@ def _import_refusal(error: CookieImportError) -> HTTPException:
 async def _import_chrome(actions: BrowserProfileActions, body: ImportChromeBody) -> ChromeImportOut:
     try:
         return await _import_chrome_idle(actions, body)
-    except BrowserInUseError as error:
+    except (BrowserInUseError, BrowserErasing) as error:
         raise _refusal(409, error) from error
 
 
@@ -152,7 +152,7 @@ async def _open_sign_in_window(
     try:
         async with actions.browser.profile_work():
             await _open_sign_in_window_idle(actions, url)
-    except BrowserInUseError as error:
+    except (BrowserInUseError, BrowserErasing) as error:
         raise _refusal(409, error) from error
     return SignInWindowOut(opened=True)
 

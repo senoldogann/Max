@@ -38,6 +38,8 @@ class BrowserServiceClosed(RuntimeError):
 class BrowserErasing(BrowserServiceClosed):
     """The owner's erase runs: Chrome is not launched on the profile about to go."""
 
+    code = "browser_erasing"
+
 
 class BrowserService:
     def __init__(
@@ -178,6 +180,10 @@ class BrowserService:
         async with self._lifecycle:
             if self._closed:
                 raise BrowserServiceClosed("Max browser service is closed")
+            if self.erase_gate.up:
+                # No import or sign-in window writes or opens the profile
+                # the erase is removing (PR #418 review).
+                raise BrowserErasing("Max is erasing its data; try again when it is done")
             if self._run_in_browser():
                 raise BrowserInUseError(
                     "Max is using the browser for a task; stop it or wait, then try again"

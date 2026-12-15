@@ -94,6 +94,7 @@ def _client(
         ),
     )
     app.include_router(router)
+    app.state.browser = browser
     return cast(httpx.Client, TestClient(app)), session, opened
 
 
@@ -210,3 +211,25 @@ def test_sign_in_window_refuses_while_a_run_uses_the_browser(tmp_path: Path) -> 
     assert "using the browser for a task" in response.json()["detail"]["error"]
     assert session.closed == 0
     assert opened == []
+
+
+def test_profile_work_refuses_while_the_owner_erase_runs(tmp_path: Path) -> None:
+    """Found in the PR #418 security review, after merging main's erase
+    (recheck-386-r2): ``session()`` refused to launch Chrome while the erase
+    gate was up, but the import and the sign-in window did not, so either
+    could write the owner's Chrome sign-ins into the profile the erase was
+    removing, or open a detached Chrome on it.
+    """
+    client, session, opened = _client(tmp_path, _source(tmp_path))
+    browser = cast(BrowserService, client.app.state.browser)  # pyright: ignore[reportAttributeAccessIssue,reportUnknownMemberType]
+
+    with browser.erase_gate.held():
+        imported = client.post("/v1/browser/import-chrome", json={})
+        window = client.post("/v1/browser/sign-in-window", json={})
+
+    for response in (imported, window):
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "browser_erasing"
+    assert session.closed == 0
+    assert opened == []
+    assert not (tmp_path / "data" / "chrome-profile" / "Default" / "Cookies").exists()
