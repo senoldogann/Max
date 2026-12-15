@@ -129,18 +129,66 @@
         }
       }
     },
-    "Copies the cookies and local storage of your Chrome profile into Max's. Quit Chrome first." : {
+    "Copies only the cookies of your Chrome profile into Max's, so Max's browser is signed in as you on those sites. Quit Chrome first. If macOS asks for the Chrome Safe Storage key, click Allow, never Always Allow." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Copies the cookies and local storage of your Chrome profile into Max's. Quit Chrome first."
+            "value" : "Copies only the cookies of your Chrome profile into Max's, so Max's browser is signed in as you on those sites. Quit Chrome first. If macOS asks for the Chrome Safe Storage key, click Allow, never Always Allow."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chrome profilindeki çerezleri ve yerel depolamayı Max’inkine kopyalar. Önce Chrome’u kapat."
+            "value" : "Chrome profilindeki yalnızca çerezleri Max’inkine kopyalar; böylece Max’in tarayıcısı bu sitelerde senin adınla oturum açmış olur. Önce Chrome’u kapat. macOS Chrome Safe Storage anahtarını sorarsa İzin Ver’i (Allow) tıkla, asla Her Zaman İzin Ver’i (Always Allow) değil."
+          }
+        }
+      }
+    },
+    "Import your Chrome sign-ins?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import your Chrome sign-ins?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome oturumların içe aktarılsın mı?"
+          }
+        }
+      }
+    },
+    "Import sign-ins" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import sign-ins"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oturumları içe aktar"
+          }
+        }
+      }
+    },
+    "Max copies your Chrome cookies into its own browser, so Max's browser will be signed in as you on those sites and can act there for you. macOS may ask for the Chrome Safe Storage key: click Allow, never Always Allow. Quit Chrome first." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max copies your Chrome cookies into its own browser, so Max's browser will be signed in as you on those sites and can act there for you. macOS may ask for the Chrome Safe Storage key: click Allow, never Always Allow. Quit Chrome first."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, Chrome çerezlerini kendi tarayıcısına kopyalar; böylece Max’in tarayıcısı bu sitelerde senin adınla oturum açmış olur ve orada senin yerine işlem yapabilir. macOS Chrome Safe Storage anahtarını sorabilir: İzin Ver’i (Allow) tıkla, asla Her Zaman İzin Ver’i (Always Allow) değil. Önce Chrome’u kapat."
           }
         }
       }
