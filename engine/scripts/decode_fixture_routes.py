@@ -14,6 +14,8 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+from decode_fixture_attachments import capture_attachments
+from decode_fixture_card_picture import capture_card_picture
 from decode_fixture_synth import Entry
 from decode_fixture_table import ROUTES, Route
 from upgrade_client import ApiError, Client, http_json, http_status_json
@@ -212,18 +214,23 @@ def _pair_throwaway(client: Client, capture: Capture, name: str) -> int:
     return integer(exchanged, "device_id")
 
 
-def capture_scripted(client: Client, capture: Capture) -> None:
+def capture_scripted(client: Client, capture: Capture, data_dir: Path) -> None:
     """Every route except the schedule routes, on the seeded engine."""
     call = capture.call
     call(client, "health", "/v1/health", None, {})
     call(client, "version", "/v1/version", None, {})
-    call(client, "permissions", "/v1/permissions", None, {})
+    report = call(client, "permissions", "/v1/permissions", None, {})
+    # The ask route is Mac-listener only and raises a system dialog, so the
+    # seeded engine is never asked; the app decodes the same report (task 440).
+    capture.synthesise_body("permission-request", report, 200)
     conversations = call(client, "conversations", "/v1/conversations", None, {})
     conversation_id = text(_first(conversations, "conversation"), "id")
     call(client, "conversation", f"/v1/conversations/{conversation_id}", None, {})
     _capture_conversation_change(client, capture, conversation_id)
     call(client, "messages", f"/v1/conversations/{conversation_id}/messages", None, {})
     _capture_attachment(client, capture, conversation_id)
+    capture_attachments(client, capture, conversation_id)
+    capture_card_picture(client, capture, data_dir)
     _capture_chat(client, capture)
     _capture_approvals(client, capture)
     _capture_goals_ideas(client, capture)
@@ -687,6 +694,27 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
         },
     )
     capture.synthesise_body("privacy-export", {"status": 200})
+    # The tick starts off and an import needs the owner's Chrome closed,
+    # so the history answers are synthesised, never called.
+    capture.synthesise_body(
+        "chrome-history", {"consent": False, "imported_count": 0, "imported_at": None}
+    )
+    capture.synthesise_body(
+        "chrome-history-consent",
+        {"consent": True, "imported_count": 2, "imported_at": "2026-01-02T03:04:05Z"},
+    )
+    capture.synthesise_body(
+        "chrome-history-import",
+        {
+            "imported": 2,
+            "skipped_non_web": 1,
+            "skipped_too_old": 0,
+            "skipped_over_cap": 0,
+            "earliest_visited_at": "2026-01-01T03:04:05Z",
+            "latest_visited_at": "2026-01-02T03:04:05Z",
+            "imported_at": "2026-01-02T03:04:05Z",
+        },
+    )
     # An erase would wipe the seeded engine the capture reads, so its
     # answer is synthesised, never called.
     capture.synthesise_body(

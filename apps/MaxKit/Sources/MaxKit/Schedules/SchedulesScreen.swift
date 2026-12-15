@@ -256,7 +256,7 @@ public struct SchedulesScreen: View {
                     .fixedSize(horizontal: false, vertical: true)
                 }
                 if let failure = session.holdFailure {
-                    MaxTheme.verbatim(failure, style: .caption, color: .destructive)
+                    MaxTheme.verbatim(failure, style: .caption, color: .destructiveText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

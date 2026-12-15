@@ -162,11 +162,13 @@ struct SkillExactText: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(verbatim: "/\(slug)").font(.subheadline.monospaced())
-                .accessibilityIdentifier("skill-exact-slug")
-            Text(verbatim: title).font(.headline)
-                .accessibilityIdentifier("skill-exact-title")
-            Text(verbatim: instructions)
+            VStack(alignment: .leading, spacing: 2) {
+                MaxTheme.verbatim(title, style: .rowTitle)
+                    .accessibilityIdentifier("skill-exact-title")
+                MaxTheme.verbatim("/\(slug)", style: .caption)
+                    .accessibilityIdentifier("skill-exact-slug")
+            }
+            MaxTheme.verbatim(instructions, style: .body)
                 .accessibilityIdentifier("skill-exact-instructions")
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -180,8 +182,7 @@ struct SkillInlineNotice: View {
     let id: String
 
     var body: some View {
-        Text(resource)
-            .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+        MaxTheme.text(resource, style: .caption, color: .textPrimary)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier(id)
     }
