@@ -27,6 +27,7 @@ from pathlib import Path
 
 from maxd.erase_generation import ERASE_GENERATION
 from maxd.memory.files import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.nightly_health import HEALTH_REPORT_LOCK
 from maxd.privacy.erase_files import erase_files
 from maxd.settings import Settings
 from maxd.store.db import connect
@@ -54,6 +55,7 @@ ERASE_TABLES: tuple[str, ...] = (
     "memory_changes",
     "memory_tombstones",
     "approvals",
+    "permission_site_rules",
     "policy_challenges",
     "problem_report_admissions",
     "problem_reports",
@@ -296,6 +298,7 @@ def erase_max(
         stack.enter_context(files.locked())
         for lock in held:
             stack.enter_context(lock)
+        stack.enter_context(HEALTH_REPORT_LOCK)
         stack.callback(ERASE_GENERATION.advance)
         erased = _erase_rows(settings.database_path)
         _tell_committed(on_committed, erased.revoked)

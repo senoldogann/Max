@@ -42,6 +42,7 @@ REGISTERED_TOOLS: tuple[str, ...] = (
     "desktop_look",
     "desktop_search",
     "fill_secret",
+    "find_help",
     "flight_search",
     "generate_image",
     "goal_create",
