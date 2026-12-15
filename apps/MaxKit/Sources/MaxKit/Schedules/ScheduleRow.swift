@@ -46,6 +46,9 @@ struct ScheduleRow: View {
             if let status = scheduleStatusText(schedule, now: now, calendar: .current, locale: .current) {
                 MaxTheme.verbatim(status, style: .caption)
             }
+            if scheduleIsHighToken(schedule) {
+                ScheduleHighTokenLabel()
+            }
             if schedule.createdByMax {
                 MaxTheme.text(localized("Max created this"), style: .caption)
                     .accessibilityIdentifier("schedule.createdByMax")
@@ -143,5 +146,30 @@ struct ScheduleRow: View {
             }
             .frame(width: MaxTheme.Spacing.rowIconColumn)
             .accessibilityHidden(true)
+    }
+}
+
+/// The high-token mark a schedule row and its editor share: the alert
+/// glyph in `destructive` beside the words in `caption`, so the mark
+/// reads as a warning without painting the row red. VoiceOver reads
+/// the words; the glyph is decorative.
+struct ScheduleHighTokenLabel: View {
+    /// The row's id by default; the editor passes its own so a UI
+    /// test can tell the two marks apart.
+    var accessibilityIdentifier = "schedule.highToken"
+
+    var body: some View {
+        HStack(spacing: 4) {
+            MaxIcon.alert.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 14, height: 14)
+                .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                .accessibilityHidden(true)
+            MaxTheme.text(localized("High-token task"), style: .caption)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(accessibilityIdentifier)
     }
 }

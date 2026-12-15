@@ -11545,6 +11545,38 @@
           }
         }
       }
+    },
+    "High-token task" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High-token task"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çok jeton kullanan görev"
+          }
+        }
+      }
+    },
+    "It runs more often than once an hour, so it can use a lot of tokens." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It runs more often than once an hour, so it can use a lot of tokens."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saatte birden sık çalışır, bu yüzden çok jeton kullanabilir."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
