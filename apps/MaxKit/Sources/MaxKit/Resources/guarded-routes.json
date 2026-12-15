@@ -32,6 +32,10 @@
     "capability": "run_resume"
   },
   {
+    "route": "POST /v1/diagnostics/export",
+    "capability": "diagnostics_export"
+  },
+  {
     "route": "GET /v1/privacy",
     "capability": "data_export"
   },

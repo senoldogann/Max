@@ -15,6 +15,11 @@ import Foundation
 /// a query or the token.
 extension MaxClient {
 
+    enum ResponseMode: Equatable {
+        case regular
+        case diagnosticZIP
+    }
+
     enum Method: String {
         case get = "GET"
         case post = "POST"
@@ -119,7 +124,9 @@ extension MaxClient {
     /// a successful version poll as a `poll` event the ring folds, every
     /// other call as an `http` event. A cancelled call records nothing:
     /// the owner navigated away, the engine did nothing worth a trail.
-    func send(_ request: URLRequest, path: String) async throws -> Data {
+    func send(
+        _ request: URLRequest, path: String, mode: ResponseMode = .regular
+    ) async throws -> Data {
         var request = request
         let requestID = UUID()
         request.setValue(
@@ -129,9 +136,7 @@ extension MaxClient {
         let method = request.httpMethod ?? "GET"
         let started = ContinuousClock.now
         do {
-            let (data, response) = try await session.data(
-                for: request, delegate: DeviceEndpointRedirectGuard()
-            )
+            let (data, response) = try await readRESTResponse(for: request, mode: mode)
             let milliseconds = Self.milliseconds(since: started)
             guard let http = response as? HTTPURLResponse else {
                 await recordHTTP(
@@ -155,9 +160,18 @@ extension MaxClient {
             guard http.url == request.url else { throw MaxClientError.invalidResponse }
             try check(response: response, body: data, requestedURL: request.url)
             return data
+        } catch is CancellationError {
+            throw CancellationError()
         } catch let error as URLError where error.code == .cancelled {
             throw error
         } catch let error as MaxClientError {
+            if mode == .diagnosticZIP, error == .invalidResponse {
+                await recordHTTP(
+                    method: method, route: route, status: 0,
+                    milliseconds: Self.milliseconds(since: started),
+                    errorCode: "invalid_response", requestID: requestID
+                )
+            }
             throw error
         } catch {
             await recordHTTP(
@@ -176,6 +190,34 @@ extension MaxClient {
             {
                 throw failure
             }
+            throw error
+        }
+    }
+
+    private func readRESTResponse(
+        for request: URLRequest, mode: ResponseMode
+    ) async throws -> (Data, URLResponse) {
+        let guardRedirect = DeviceEndpointRedirectGuard()
+        guard mode == .diagnosticZIP else {
+            return try await session.data(for: request, delegate: guardRedirect)
+        }
+        let (bytes, response) = try await session.bytes(for: request, delegate: guardRedirect)
+        do {
+            guard let http = response as? HTTPURLResponse, http.url == request.url else {
+                throw MaxClientError.invalidResponse
+            }
+            guard (200..<300).contains(http.statusCode) else {
+                let body = try await DiagnosticArchiveBody.collect(
+                    bytes, limit: DiagnosticArchiveBody.maximumErrorLength
+                )
+                return (body, response)
+            }
+            let size = try DiagnosticArchiveBody.declaredLength(http)
+            let data = try await DiagnosticArchiveBody.collect(bytes, limit: size)
+            try DiagnosticArchiveBody.requireArchive(data, declaredLength: size)
+            return (data, response)
+        } catch {
+            bytes.task.cancel()
             throw error
         }
     }

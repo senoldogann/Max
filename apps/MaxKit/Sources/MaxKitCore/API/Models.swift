@@ -417,6 +417,8 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// The owner's data: Settings → Privacy's `GET /v1/privacy`,
     /// `GET /v1/privacy/export` and `POST /v1/privacy/erase` routes.
     case dataExport = "data_export"
+    /// Bounded diagnostic archive, separate from the owner-data export.
+    case diagnosticsExport = "diagnostics_export"
     /// Resuming a cut-off run: `POST /v1/runs/{run_id}/resume`, behind
     /// the chat's Resume button. An engine before it lists no
     /// `run_resume`, so the button never shows and the route is never

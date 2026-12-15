@@ -714,6 +714,8 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
         },
     )
     capture.synthesise_body("privacy-export", {"status": 200})
+    # As with the privacy export, the decode fixture never captures an archive.
+    capture.synthesise_body("diagnostics-export", {"status": 200})
     # An erase would wipe the seeded engine the capture reads, so its
     # answer is synthesised, never called.
     capture.synthesise_body(

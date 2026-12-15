@@ -65,6 +65,10 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: "POST /v1/runs/run-old/resume") { client, engine in
                 _ = try await client.resumeRun(id: "run-old", engine: engine)
             }
+        case "POST /v1/diagnostics/export":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.exportDiagnostics(engine: engine)
+            }
         case "GET /v1/privacy":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.privacySummary(engine: engine)
