@@ -8485,6 +8485,7 @@
           "policy_blocked",
           "policy_unreadable",
           "hard_denied",
+          "unshowable",
           "owner_control",
           "run_ended",
           "cancelled",

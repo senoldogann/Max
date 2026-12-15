@@ -52,16 +52,26 @@ A conversation is **tainted** once untrusted text has entered it.
   - `web_fetch` asks as a send, on a card showing the host first and the full address, query in full,
     because the called server reads the whole address and an injected instruction could carry data out
     in the query (task 358).
-  - every step in the `system_settings` category asks, even in full_auto or under an explicit Allow. The
-    classifier puts there the desktop steps it recognizes as running code (a submit key such as Return in a
-    terminal, Cmd+R or a Run menu item in a script editor), opening a local page and changing a setting, so
-    those steps cannot type a command into Terminal and write Max's database or memory files around the
-    cards above (fix-312-r4 review). **Not closed:** desktop routes the classifier does not recognize still
-    run code, send or delete with no card in a tainted chat, Ask Risky included: Ctrl+J, Ctrl+M or Ctrl+O
-    in a terminal, an invisible character inside a menu path, a risky menu command's keyboard shortcut
-    (Mail's Cmd+Shift+D, Finder's Cmd+Delete), the built-in terminal of an editor such as VS Code, and a
-    Save panel overwriting a protected file (recheck-312-r4 findings 1 to 5). They predate taint and are a
-    follow-up task.
+  - steps classified as `system_settings` ask after taint, including accessing a known
+    local network destination. A permission Block still refuses instead of asking.
+  - every generic Mac input step asks before dispatch in every mode, even when the target's
+    visible label cannot describe its effect; desktop observation still follows its normal policy.
+    This covers app and menu actions, shortcuts, editing controls, and activity in a different
+    app through the desktop, without guessing from keys, labels or app names. A decision made before
+    taint cannot dispatch after taint. Existing explicit Blocks still refuse.
+  - Mac approval cards remove invisible characters from display labels, show reviewable typed text
+    with known secrets redacted, and require opening the card rather than allowing from a push
+    summary. Overlong text is left to the owner. The native driver refuses protected startup
+    documents and leaves app dialogs without a verified destination to the owner; it never
+    treats a label as a path. Unrecognized custom surfaces still require a card; they do not
+    imply that Max knows what an arbitrary control will do.
+    Browser-owned interactions are still classified from the resolved control and the applicable
+    policy. An approved site or page does not make every application-defined control observable;
+    Max cannot infer all shortcut or custom application effects from a label. Use browser control
+    restrictions or finish sensitive actions yourself. Card redaction recognizes known secrets,
+    not arbitrary sensitive text the model has never registered.
+  - removing a browser extension asks in a tainted conversation and names the exact extension
+    identifier. Untainted extension removal follows its existing policy.
   - uploading a file the run did not download itself always asks, even in full_auto: the upload
     happens after the run read a web page, so the instruction may have come from the page, and a
     file that leaves the Mac cannot be taken back (task 327).

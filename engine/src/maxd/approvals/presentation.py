@@ -150,6 +150,10 @@ def _desktop(category: ApprovalCategory, target: ToolTarget, look: bool) -> Appr
     key: ApprovalTitleKey = "desktop_read_app" if look else "desktop_control_app"
     if not look and icon == "settings":
         key = "settings_change"
+    if not look and target.tainted:
+        # Only the card shows the full resolved input. The generic kind offers
+        # Open/Deny rather than approval from a notification summary.
+        key = "generic"
     # An open or focus step names an app, not a control: the card shows
     # the app's name beside its bundle ID, and the title names no control
     # (task 323 rounds 2 and 3).
@@ -161,7 +165,7 @@ def _desktop(category: ApprovalCategory, target: ToolTarget, look: bool) -> Appr
         _rows(
             _row("App", f"{name} ({bundle})" if app_step else bundle),
             _row("Action", action),
-            _row("Control", "" if app_step else name),
+            _row("Control", "" if app_step else target.reviewed_menu or name),
             _row(
                 "Target",
                 clean_label(target.desktop_destination[1], 100)
@@ -169,7 +173,10 @@ def _desktop(category: ApprovalCategory, target: ToolTarget, look: bool) -> Appr
                 else "",
             ),
             _row("Key", clean_label(target.key, 40)),
-            _typed_text(target),
+            _typed_text(target)
+            if target.reviewed_text is None
+            else _row("Typed text", target.reviewed_text),
+            _row("Status", "Known secrets are hidden.") if target.text_was_redacted else None,
             _category(category),
         ),
     )

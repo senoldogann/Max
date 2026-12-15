@@ -186,6 +186,8 @@ TAINTED_CARD_REFUSAL = (
 #: tainted fetch as a send). For ``web_fetch`` the taint that counts is
 #: the one from before the call: the fetch's own mark, landed before its
 #: handler runs, must not make a clean conversation's first fetch ask.
+#: Generic desktop input can change state even when its label does not
+#: describe the effect. Ask for the input without interpreting app UI.
 _ASK_WHEN_TAINTED: frozenset[str] = frozenset(
     {
         "memory_append",
@@ -195,6 +197,8 @@ _ASK_WHEN_TAINTED: frozenset[str] = frozenset(
         "goal_update_progress",
         "schedule_create",
         "web_fetch",
+        "desktop_act",
+        "browser_extension_remove",
     }
 )
 
