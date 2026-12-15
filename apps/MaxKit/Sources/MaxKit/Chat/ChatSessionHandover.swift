@@ -19,6 +19,13 @@ public struct ChatSessionHandover: Equatable, Sendable {
     let draftRecoveredIDs: Set<UUID>
     let acknowledgedRecoveredIDs: Set<UUID>
     let conversationsDeletedHere: Set<String>
+    /// The composer's attachment chips and the bytes behind them,
+    /// with the conversation they belong to: the replacing session
+    /// adopts them when it lands on that conversation, so a
+    /// reconnect never loses a picked file (task 574).
+    let pendingAttachments: [PendingAttachment]
+    let attachmentWork: [UUID: AttachmentWork]
+    let attachmentConversationID: String?
 }
 
 extension ChatSession {
@@ -32,7 +39,9 @@ extension ChatSession {
             openConversationID: conversationID,
             isOnNewConversation: conversationID == nil && landedOnNewConversation,
             draftRecoveredIDs: draftRecoveredIDs, acknowledgedRecoveredIDs: acknowledgedRecoveredIDs,
-            conversationsDeletedHere: conversationsDeletedHere
+            conversationsDeletedHere: conversationsDeletedHere,
+            pendingAttachments: pendingAttachments, attachmentWork: attachmentWork,
+            attachmentConversationID: attachmentConversationID
         )
     }
 
@@ -111,6 +120,9 @@ extension ChatSession {
         draftRecoveredIDs.formUnion(handover.draftRecoveredIDs)
         handedOverRecoveredIDs = []
         notice = ownNotice ?? handover.notice
+        // After any new-chat move above, so the chips are judged
+        // against the conversation this session finally shows.
+        adoptHandoverAttachments(handover)
     }
 
     /// The old draft first, then this session's own draft without the

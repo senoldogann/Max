@@ -8,8 +8,9 @@ Part of [Max architecture: agent and approvals](../agent.md).
   knows (`CATEGORIES_KNOWN_TO_SUPPORTED_APPS` in `approvals/types.py`); an approval covering a newer category
   carries `APPROVAL_DENY_ONLY` (Deny only), and an app too old to have registered that category shows no action,
   so the lock screen never offers Allow for an approval the app cannot describe. A category moves into the known
-  set when the API version that introduced it becomes the oldest supported. An approval whose card has a Command
-  row carries `APPROVAL_OPEN` (no action, a tap opens the card) whatever its categories. Each device stores the
+  set when the API version that introduced it becomes the oldest supported; Run Commands is still outside it. An
+  approval whose card has a Command row, or whose title key does not name the whole action (a memory, goal or
+  schedule write, the generic card), carries `APPROVAL_OPEN` (Open and Deny, no Allow) whatever its categories. Each device stores the
   APNs environment of its build with its push token. Approval and blocked-run pushes are Time Sensitive when
   iOS permits it; every other push stays Active. Pushes with a known chat group by its opaque ID, never by
   preview text or run ID. Signed iPhone builds require the Time Sensitive Notifications capability and matching

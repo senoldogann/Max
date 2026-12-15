@@ -12,7 +12,7 @@ from pathlib import Path
 
 import httpx
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.dispatch import FOREIGN_AGENT_REFUSAL, UNTRACED_AGENT_REFUSAL
 from maxd.agent.tools.mcp_server import MCP_PATH, PROVIDER_CALL_ID_META, LocalMcp
@@ -41,7 +41,7 @@ def _busy_run(path: Path) -> tuple[RunContext, str]:
     assert first is not None and steered is not None
     running = claim_next_chat_message(path, chat.id)
     assert running is not None and running.id == first
-    return RunContext(first, "full_auto", None, chat.id), steered
+    return RunContext(first, "full_auto", None, chat.id, ConversationTaint(False)), steered
 
 
 def _queued(path: Path, run_id: str) -> bool:
