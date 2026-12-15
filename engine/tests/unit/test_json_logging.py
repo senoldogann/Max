@@ -5,7 +5,13 @@ import logging
 from pathlib import Path
 from typing import cast
 
-from maxd.json_logging import JsonFormatter, log_file_config, redact_secret_fields
+from maxd.json_logging import (
+    MCP_CLIENT_LOGGER,
+    JsonFormatter,
+    configure_logging,
+    log_file_config,
+    redact_secret_fields,
+)
 
 
 def _record_with_fields(fields: dict[str, object]) -> logging.LogRecord:
@@ -71,3 +77,26 @@ def test_log_file_config(tmp_path: Path) -> None:
     assert config.path == tmp_path / "maxd.log"
     assert config.when == "midnight"
     assert config.backup_count == 14
+
+
+def test_the_mcp_client_logger_never_writes_provider_text(tmp_path: Path) -> None:
+    """Found in review-563: on an answer it cannot parse, the MCP SDK's HTTP
+    client logged Kiwi.com's raw text ("Raw result: …", a pydantic input) at
+    warning and error, so provider words reached agent.log."""
+    root = logging.getLogger()
+    saved = (root.handlers[:], root.level)
+    loggers = [logging.getLogger(name) for name in ("mcp", MCP_CLIENT_LOGGER)]
+    levels = [logger.level for logger in loggers]
+    try:
+        configure_logging(logging.INFO, tmp_path)
+        client = logging.getLogger(MCP_CLIENT_LOGGER)
+        assert not client.isEnabledFor(logging.ERROR)
+        assert client.isEnabledFor(logging.CRITICAL)
+        assert logging.getLogger("mcp").isEnabledFor(logging.WARNING)
+    finally:
+        for handler in root.handlers:
+            if handler not in saved[0]:
+                handler.close()
+        root.handlers, root.level = saved
+        for logger, level in zip(loggers, levels, strict=True):
+            logger.setLevel(level)
