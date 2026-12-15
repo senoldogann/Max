@@ -79,3 +79,74 @@ public func agentStatus(rawValue: Int) -> AgentStatus {
     default: return .notFound
     }
 }
+
+/// What a launch does about the MaxAgent LaunchAgent registration, decided
+/// from the status macOS reports and the durable record: whether a launch
+/// has handled registration (`attempted`), the digest of the plist launchd
+/// was last given (`registeredDigest`), this bundle's plist digest, and the
+/// digest a changed-plist re-register set out to apply
+/// (`reregisterDigest`, recorded before unregistering).
+public enum AgentRegistrationAction: Equatable, Sendable {
+    /// Register now: the first launch, a retry of a first registration that
+    /// never took, or finishing a re-register that was cut off after
+    /// unregistering.
+    case register
+    /// The agent is already on at the first launch; record that and
+    /// register nothing, so turning it off later is never undone.
+    case markHandled
+    /// The agent is enabled on an older plist: record the intent, then
+    /// unregister and register so launchd runs this bundle's plist.
+    case reregisterPlist
+    /// A re-register took (or its intent is stale) and only clearing the
+    /// recorded intent was lost.
+    case finishReregister
+    /// Nothing: registered as this bundle ships it, waiting for approval,
+    /// or turned off by the owner after a handled launch.
+    case none
+}
+
+/// The attempted flag is written only once the agent reads on, never before
+/// registering: a failed first registration is retried at the next launch
+/// instead of being spent. An owner who turns the agent off after a handled
+/// launch is not fought — that state has no recorded re-register intent.
+public func agentRegistrationAction(
+    status: AgentStatus, attempted: Bool, registeredDigest: String?,
+    bundledDigest: String?, reregisterDigest: String?
+) -> AgentRegistrationAction {
+    if !attempted {
+        return status.canRegister ? .register : .markHandled
+    }
+    if reregisterDigest != nil {
+        if status.canRegister { return .register }
+        if registeredDigest == reregisterDigest || registeredDigest == bundledDigest {
+            return .finishReregister
+        }
+    }
+    if status == .enabled, let bundledDigest, registeredDigest != bundledDigest {
+        return .reregisterPlist
+    }
+    return .none
+}
+
+/// What `register()` writes to the durable record once
+/// `SMAppService.register()` has returned or thrown.
+public enum AgentRegistrationRecord: Equatable, Sendable {
+    /// Registering threw: nothing is written, so the next launch retries.
+    case nothing
+    /// Registered, but the agent does not read on yet: only the plist
+    /// digest launchd was given. The first registration stays unhandled.
+    case digest
+    /// Registered and the agent reads on: the digest, the attempted flag,
+    /// and any re-register intent cleared.
+    case handled
+}
+
+/// The attempted flag and the cleared intent are written only after a
+/// registration that succeeded and reads on afterwards, never before
+/// registering and never after a throw.
+public func agentRegistrationRecord(
+    registered: Bool, statusAfter: AgentStatus
+) -> AgentRegistrationRecord {
+    guard registered else { return .nothing }
+    return statusAfter.canRegister ? .digest : .handled
+}

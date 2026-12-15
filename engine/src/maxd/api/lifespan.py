@@ -5,9 +5,11 @@ import logging
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager, suppress
+from datetime import datetime
 
 from fastapi import FastAPI
 
+from maxd.agent.local_time import system_zone
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import RunLauncher
@@ -17,6 +19,7 @@ from maxd.browser.service import BrowserService
 from maxd.browser.teach_service import TeachService
 from maxd.live import BrowserLiveHub
 from maxd.live.desktop import DesktopLiveHub
+from maxd.nightly_health import NightlyHealth
 from maxd.pairing.state import Pairing
 from maxd.schedules.scheduler import FAILURE_BACKOFF_SECONDS, Clock, Scheduler
 from maxd.store.attachments import AttachmentStore
@@ -86,12 +89,17 @@ def engine_lifespan(
             stack.callback(pairing.close)
             pairing.resume()
             runs.resume_queue()
+            nightly = NightlyHealth(runs.settings, runs.erase_gate, system_zone)
+
+            async def check_builtin(now: datetime) -> None:
+                await asyncio.gather(ideas.daily(now), nightly.check(now))
+
             scheduler = Scheduler(
                 schedules,
                 runs.scheduled,
                 clock,
                 schedules_changed,
-                ideas.daily,
+                check_builtin,
                 FAILURE_BACKOFF_SECONDS,
             )
             sweeper = asyncio.create_task(
