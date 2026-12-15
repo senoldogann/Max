@@ -23,6 +23,7 @@ from maxd.tool_steps import (
     clear_step_refusal,
     note_step_call,
     note_step_refusal,
+    step_call_id,
     take_step_refusal,
     utc_now_iso,
 )
@@ -165,6 +166,15 @@ def _agent_refusal(record: tuple[int, int, str | None], name: str) -> ToolResult
     if kind != SUB_AGENT_TYPE:
         return ToolResult(FOREIGN_AGENT_REFUSAL, True)
     return None
+
+
+def visible_tool_metadata(run: RunContext, name: str) -> bool:
+    """A listed tool is visible to help only when the caller can reach dispatch."""
+    call_id = step_call_id()
+    if run.activity.made_by_main_agent(call_id):
+        return True
+    record = run.activity.agent_record(call_id) if call_id is not None else None
+    return record is not None and record[0] > 0 and _agent_refusal(record, name) is None
 
 
 async def _refused(
