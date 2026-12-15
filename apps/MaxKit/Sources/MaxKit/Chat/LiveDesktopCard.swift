@@ -54,7 +54,7 @@ public struct LiveDesktopCard: View {
                 .background(MaxTheme.ColorToken.link.color.opacity(0.15), in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.text(localized("Desktop"), style: .rowTitle)
+                MaxTheme.text(localized("Desktop", table: "Shared"), style: .rowTitle)
                 MaxTheme.verbatim(stepText, style: .rowSubtitle)
                     .lineLimit(1)
             }
@@ -65,6 +65,6 @@ public struct LiveDesktopCard: View {
 
     /// The card's title as VoiceOver reads it, resolved once for the label.
     private var desktopTitle: String {
-        String(localized: localized("Desktop"))
+        String(localized: localized("Desktop", table: "Shared"))
     }
 }

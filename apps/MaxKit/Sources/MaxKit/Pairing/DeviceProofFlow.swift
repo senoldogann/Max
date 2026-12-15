@@ -3,7 +3,7 @@ import Foundation
 /// The biometric prompt's reason for saving a secret (task 576).
 public func secretSaveReason() -> String {
     String(
-        localized: LocalizedStringResource("Save this secret to your vault", bundle: .module)
+        localized: LocalizedStringResource("Save this secret to your vault", table: "Pairing", bundle: .module)
     )
 }
 
@@ -15,11 +15,11 @@ public func secretSaveReason() -> String {
 public func approvalDecisionReason(summary: String? = nil) -> String {
     guard let summary, !summary.isEmpty else {
         return String(
-            localized: LocalizedStringResource("Approve this action", bundle: .module)
+            localized: LocalizedStringResource("Approve this action", table: "Pairing", bundle: .module)
         )
     }
     return String(
-        localized: LocalizedStringResource("Approve: \(summary)", bundle: .module)
+        localized: LocalizedStringResource("Approve: \(summary)", table: "Pairing", bundle: .module)
     )
 }
 
