@@ -257,6 +257,11 @@ case "$platform" in
 esac
 
 ios_destination=""
+if [ "$run_ios" -eq 1 ] && [ "${MAX_E2E_REPLY_TIMING:-0}" = 1 ] &&
+   [ -z "${MAX_UI_TEST_SIMULATOR:-}" ]; then
+  echo "reply timing needs MAX_UI_TEST_SIMULATOR to pin the iPhone destination" >&2
+  exit 2
+fi
 if [ "$run_ios" -eq 1 ]; then
   # The newest available iPhone simulator, so the script does not depend on
   # one device name being installed, unless MAX_UI_TEST_SIMULATOR names one.
@@ -388,6 +393,17 @@ run_pairing() {
 . "$apps_dir/scripts/run-ui-tests-phases.sh"
 
 planned_phases=0
+if [ "${MAX_E2E_REPLY_TIMING:-0}" = 1 ]; then
+  . "$apps_dir/scripts/run-ui-tests-reply-timing.sh"
+  if [ "$run_mac" -eq 1 ]; then
+    run_reply_timing_phases mac
+  fi
+  if [ "$run_ios" -eq 1 ]; then
+    run_reply_timing_phases ios
+  fi
+  summarise_phases "$phase_results" "$planned_phases"
+  exit $?
+fi
 if [ "$run_mac" -eq 1 ]; then
   run_mac_phases
   planned_phases=$((planned_phases + MAC_PHASE_COUNT))

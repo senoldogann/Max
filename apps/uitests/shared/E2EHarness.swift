@@ -253,7 +253,7 @@ enum E2EHarness {
             activate(row)
         }
 
-        /// Opens the Settings window from the Settings icon at the foot of
+        /// Opens the settings card from the Settings icon at the foot of
         /// the rail (`MacRail`), the app's one entry point beside the app
         /// menu's Settings item.
         static func openSettings(in app: XCUIApplication) throws {
