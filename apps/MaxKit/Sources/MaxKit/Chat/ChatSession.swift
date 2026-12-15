@@ -399,6 +399,19 @@ public final class ChatSession {
         showsChatEmptyState(transcript) && !isReadOnly
     }
 
+    /// Takes over the shared browser stream of the session this one
+    /// replaces when maxd is back after a short restart, so an open
+    /// browser sheet keeps its stream; returns the model taken over, for
+    /// the caller to resume. Only on the same maxd and token; a session
+    /// that already has a model keeps its own.
+    public func adoptLiveBrowserModel(from previous: ChatSession) -> LiveViewModel? {
+        guard liveBrowserModel == nil, let model = previous.liveBrowserModel,
+            client.servesSameEndpoint(as: previous.client)
+        else { return nil }
+        liveBrowserModel = model
+        return model
+    }
+
     /// Whether the ask-first switch can change the mode: in a known
     /// conversation, or in a new chat that gets its conversation on the tap.
     public var canSetApprovalMode: Bool { approvalMode != nil || conversationID == nil }
