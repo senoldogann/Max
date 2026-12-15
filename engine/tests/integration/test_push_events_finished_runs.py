@@ -1,6 +1,7 @@
 """Pushes for runs that ended with a reply, a failure or a lost streak."""
 
 import asyncio
+import json
 from datetime import timedelta
 from pathlib import Path
 from typing import cast
@@ -131,6 +132,35 @@ def test_a_no_progress_or_silent_failure_pushes_no_engine_reason(tmp_path: Path)
                 "body-loc-key": "This scheduled run failed.",
             }
             assert error.message not in str(payload)
+
+    asyncio.run(scenario())
+
+
+def test_a_chat_the_watchdog_stopped_pushes_a_fixed_body_without_the_tool(
+    tmp_path: Path,
+) -> None:
+    """Task 339 review of 3c0a36fe: a chat run stopped as ``no_progress``
+    pushed its English reason as the body, naming the tool it repeated
+    ("Stopped: shell_poll has now returned the identical result 5 times in
+    a row"). The push now carries a fixed key the phone words in en and tr,
+    while other chat failures keep their own diagnostic."""
+
+    async def scenario() -> None:
+        fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
+        reason = (
+            "Stopped: shell_poll has now returned the identical result 5 times in a row, "
+            "after a warning and a request to ask the owner."
+        )
+        record = Run("run-np", "conv-1", "error", NOW.isoformat(), None)
+        await fixture.notifier.run_ended(record, Error("no_progress", reason), "", True)
+        await settle(fixture)
+        await wait_sends(fixture.sender, 1)
+        [(_, _, _, payload)] = fixture.sender.sent
+        assert payload["kind"] == "run_finished"
+        assert alert(payload) == {
+            "body-loc-key": "Stopped: Max kept repeating the same step without getting further."
+        }
+        assert "shell_poll" not in json.dumps(payload)
 
     asyncio.run(scenario())
 

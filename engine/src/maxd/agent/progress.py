@@ -26,6 +26,13 @@ something) and for results that count (the file name of a
 browser_screenshot, the revision of a memory_append). For those calls the
 rules catch a call that keeps failing and a streak of failures; calls that
 succeed and change nothing are left to the run's time limit.
+
+A pending result (a ``shell_poll`` of a job that still runs, a
+``one_time_code`` before the text arrives) is waiting, not looping: the
+tool marks it on its ``ToolResult``, and it never counts toward a repeat or
+a cycle, however often it comes back the same. It still breaks a failure
+streak like any success. An identical result that is not pending still
+counts, so a real loop still stops.
 """
 
 import json
@@ -61,6 +68,8 @@ class ObservedResult:
 
     text: str
     is_error: bool
+    #: The tool is still waiting on something outside the run; see the module.
+    pending: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +84,7 @@ class HistoryEntry:
     signature: str
     is_error: bool
     result_digest: str
+    pending: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +107,7 @@ def history_entry(call: ObservedCall, result: ObservedResult) -> HistoryEntry:
         signature=f"{call.name}\x00{arguments}",
         is_error=result.is_error,
         result_digest=sha256(result.text.encode("utf-8")).hexdigest(),
+        pending=result.pending,
     )
 
 
@@ -138,6 +149,8 @@ def _repeat(entries: tuple[HistoryEntry, ...]) -> Verdict:
     last = entries[-1]
     streak = 0
     for entry in reversed(entries):
+        if entry.pending:
+            break
         if entry.signature != last.signature or entry.is_error != last.is_error:
             break
         if not entry.is_error and entry.result_digest != last.result_digest:
@@ -166,6 +179,8 @@ def _cycle(entries: tuple[HistoryEntry, ...]) -> Verdict:
     length = 0
     for index in range(len(entries) - 1, -1, -1):
         expected = second if (len(entries) - 1 - index) % 2 == 0 else first
+        if entries[index].pending:
+            break
         if (entries[index].signature, entries[index].result_digest) != expected:
             break
         length += 1

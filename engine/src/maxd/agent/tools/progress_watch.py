@@ -29,7 +29,7 @@ def observed_result(
     """``result`` judged by the watchdog, with any verdict text appended."""
     verdict = run.activity.observe(
         ObservedCall(name, cast(WatchdogArguments, arguments)),
-        ObservedResult(result.text, result.is_error),
+        ObservedResult(result.text, result.is_error, result.pending),
     )
     if verdict.kind == "ok":
         return result
