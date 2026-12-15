@@ -283,6 +283,12 @@ CREATE TABLE mail_drafts (
         created_at TEXT NOT NULL
     );
 
+-- table mail_reply_mark on mail_reply_mark
+CREATE TABLE mail_reply_mark (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        last_sweep_at TEXT NOT NULL
+    );
+
 -- table memory_changes on memory_changes
 CREATE TABLE memory_changes (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

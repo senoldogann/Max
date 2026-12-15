@@ -251,7 +251,10 @@ def test_a_reply_draft_keeps_the_strangers_subject_and_address_out_of_the_chat_t
     saved = json.dumps(
         {"ok": True, "message_id": "<draft-2@mac>", "subject": injected, "to": ["s@x.example"]}
     )
-    tools = MailTools(FullAutoGate(), AppleMail(FakeRunner(saved)), MailDraftStore(database))
+    # The reply's recipients are looked up first for the card (task 632).
+    recipients = json.dumps({"found": True, "sender": "s@x.example", "reply_to": "", "cc": []})
+    runner = FakeRunner(recipients, saved)
+    tools = MailTools(FullAutoGate(), AppleMail(runner), MailDraftStore(database))
     run = RunContext(run_id, "full_auto", None, chat)
     ref = encode_ref(MailRef("inbox", "orig@x"))
     result = _call(tools, run, "mail_draft", {"reply_to": ref, "body": "Yes"})

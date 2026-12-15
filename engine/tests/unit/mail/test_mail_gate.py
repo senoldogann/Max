@@ -66,9 +66,9 @@ class _RecordingBroker(ApprovalBroker):
         super().__init__(store, 30)
         self.requests: list[ApprovalRequest] = []
 
-    async def request(self, request: ApprovalRequest) -> ApprovalResolution | ApprovalOpenRefusal:
+    async def request(self, request: ApprovalRequest) -> ApprovalAnswer:
         self.requests.append(request)
-        return "denied"
+        return ApprovalAnswer("denied")
 
 
 def _chat(tmp_path: Path) -> tuple[Path, str]:
