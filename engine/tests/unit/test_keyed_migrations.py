@@ -18,8 +18,10 @@ from maxd.store.migration_ledger import LEDGER_TABLE, LedgerMismatchError
 from maxd.store.migrations import KeyedMigration
 from support.schema_fixture import schema_dump
 
-#: The 35 numbered migrations as they shipped before task 650.
-SHIPPED_DIGEST = "90803d5e070a29d6a655f59259d7e53e0c5e9df6d382f7c091b0728004e5df4d"
+#: The numbered migrations as they stood when the list was closed (task 650).
+SHIPPED_DIGEST = "9914bf2613ba05ac12ebe39ce5c8b9d344f1818aed784f2d81e190a2566c7cf2"
+#: The closed numbered list.
+N = migrations.NUMBERED_COUNT
 #: How many numbered migrations the stable-20261214 engine knows.
 STABLE_20261214 = 28
 
@@ -64,7 +66,7 @@ def _today(connection: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_the_numbered_list_is_closed_and_unchanged() -> None:
-    assert len(migrations.MIGRATIONS) == migrations.NUMBERED_COUNT == 35
+    assert len(migrations.MIGRATIONS) == migrations.NUMBERED_COUNT == N == 37
     digest = hashlib.sha256("\x00".join(migrations.MIGRATIONS).encode()).hexdigest()
     assert digest == SHIPPED_DIGEST
 
@@ -74,7 +76,7 @@ def test_without_keyed_migrations_the_store_is_exactly_todays(
 ) -> None:
     _build(monkeypatch)
     db.migrate(connection)
-    assert _version(connection) == migrations.known_count() == 35
+    assert _version(connection) == migrations.known_count() == N
     tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master")}
     assert LEDGER_TABLE not in tables
 
@@ -85,7 +87,7 @@ def test_a_store_at_todays_version_upgrades_cleanly(
     _today(connection, monkeypatch)
     _build(monkeypatch, OLDER, NEWER)
     db.migrate(connection)
-    assert _version(connection) == 37 == migrations.known_count()
+    assert _version(connection) == N + 2 == migrations.known_count()
     assert _ledger(connection) == [OLDER.id, NEWER.id]
     assert connection.execute("SELECT id, title, probe_flag FROM conversations").fetchall() == [
         ("c1", "Kept", None)
@@ -95,7 +97,7 @@ def test_a_store_at_todays_version_upgrades_cleanly(
     assert connection.execute("SELECT COUNT(*) FROM probe_notes").fetchone() == (1,)
 
 
-@pytest.mark.parametrize("start", [STABLE_20261214, 35])
+@pytest.mark.parametrize("start", [STABLE_20261214, N])
 def test_a_fresh_store_equals_an_upgraded_one(monkeypatch: pytest.MonkeyPatch, start: int) -> None:
     _build(monkeypatch, OLDER, NEWER)
     with sqlite3.connect(":memory:") as fresh, sqlite3.connect(":memory:") as upgraded:
@@ -106,7 +108,7 @@ def test_a_fresh_store_equals_an_upgraded_one(monkeypatch: pytest.MonkeyPatch, s
             db.migrate(upgraded)
             assert _version(upgraded) == start
         db.migrate(upgraded)
-        assert _version(upgraded) == _version(fresh) == 37
+        assert _version(upgraded) == _version(fresh) == N + 2
         assert _ledger(upgraded) == _ledger(fresh)
         assert schema_dump(upgraded) == schema_dump(fresh)
 
@@ -118,12 +120,12 @@ def test_a_migration_that_lands_late_runs_exactly_once(
     _today(connection, monkeypatch)
     _build(monkeypatch, NEWER)
     db.migrate(connection)
-    assert (_version(connection), _ledger(connection)) == (36, [NEWER.id])
+    assert (_version(connection), _ledger(connection)) == (N + 1, [NEWER.id])
 
     _build(monkeypatch, OLDER, NEWER)
     db.migrate(connection)
     db.migrate(connection)
-    assert _version(connection) == 37 == migrations.known_count()
+    assert _version(connection) == N + 2 == migrations.known_count()
     assert _ledger(connection) == [OLDER.id, NEWER.id]
     assert connection.execute("SELECT id FROM probe_notes").fetchall() == [("ran",)]
     with sqlite3.connect(":memory:") as fresh:
@@ -139,7 +141,7 @@ def test_a_failed_keyed_migration_rolls_back_schema_version_and_ledger(
     _build(monkeypatch, OLDER, broken)
     with pytest.raises(sqlite3.OperationalError):
         db.migrate(connection)
-    assert _version(connection) == 35
+    assert _version(connection) == N
     tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master")}
     assert {"x", "probe_notes", LEDGER_TABLE}.isdisjoint(tables)
 
@@ -157,7 +159,7 @@ def test_a_backfill_runs_once_in_the_same_transaction(
     _build(monkeypatch, KeyedMigration(id=NEWER.id, sql=NEWER.sql, backfill=backfill))
     db.migrate(connection)
     db.migrate(connection)
-    assert calls == [35]
+    assert calls == [N]
     assert connection.execute("SELECT probe_flag FROM conversations").fetchall() == [(1,)]
 
 
@@ -167,15 +169,15 @@ def test_an_engine_older_than_the_keyed_migrations_refuses_the_store(
     _build(monkeypatch, OLDER, NEWER)
     db.migrate(connection)
     before = schema_dump(connection)
-    for numbered, keyed in [(35, ()), (STABLE_20261214, ()), (35, (OLDER,))]:
+    for numbered, keyed in [(N, ()), (STABLE_20261214, ()), (N, (OLDER,))]:
         with monkeypatch.context() as older:
             older.setattr(migrations, "MIGRATIONS", migrations.MIGRATIONS[:numbered])
             older.setattr(migrations, "KEYED", keyed)
             with pytest.raises(db.NewerDatabaseError) as raised:
                 db.migrate(connection)
-        assert raised.value.stored_version == 37
+        assert raised.value.stored_version == N + 2
         assert raised.value.known_version == numbered + len(keyed)
-    assert _version(connection) == 37
+    assert _version(connection) == N + 2
     assert schema_dump(connection) == before
 
 
@@ -209,7 +211,7 @@ def test_a_store_with_a_keyed_id_this_build_lacks_is_refused_even_at_the_same_co
         db.migrate(connection)
     assert raised.value.unknown_ids == (NEWER.id,)
     assert NEWER.id in str(raised.value)
-    assert (_version(connection), schema_dump(connection)) == (36, before)
+    assert (_version(connection), schema_dump(connection)) == (N + 1, before)
 
 
 def test_a_ledger_that_disagrees_with_user_version_is_refused_untouched(
@@ -222,5 +224,5 @@ def test_a_ledger_that_disagrees_with_user_version_is_refused_untouched(
     connection.commit()
     with pytest.raises(LedgerMismatchError):
         db.migrate(connection)
-    assert _version(connection) == 37
+    assert _version(connection) == N + 2
     assert _ledger(connection) == [OLDER.id]

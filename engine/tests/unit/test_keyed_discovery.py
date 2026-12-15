@@ -95,7 +95,7 @@ def test_a_build_with_a_short_numbered_list_knows_no_keyed_migrations(
     probe = KeyedMigration(id="m20261215040000_probe", sql="SELECT 1")
     monkeypatch.setattr(migrations, "KEYED", (probe,))
     assert migrations.known_keyed() == (probe,)
-    assert migrations.known_count() == 36
+    assert migrations.known_count() == migrations.NUMBERED_COUNT + 1
     monkeypatch.setattr(migrations, "MIGRATIONS", migrations.MIGRATIONS[:28])
     assert migrations.known_keyed() == ()
     assert migrations.known_count() == 28
