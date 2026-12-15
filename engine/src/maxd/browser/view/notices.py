@@ -11,15 +11,17 @@ are never read.
 from maxd.browser.driver import RawSnapshot
 from maxd.browser.driver.read import MOVED_TO_LOCAL
 from maxd.browser.snapshot import fence_untrusted
-from maxd.local_network import is_engine_url, is_local_address, is_local_url
+from maxd.local_network import is_engine_url, served_locally
 
 ENGINE_PAGE = "error [engine_page]: Max does not open or read its own engine's pages"
 
 
 def page_is_local(snapshot: RawSnapshot) -> bool:
-    """Whether the page sits on the owner's network, by its URL or its server's address."""
-    served = snapshot.served_from
-    return is_local_url(snapshot.url) or (served is not None and is_local_address(served))
+    """Whether the page sits on the owner's network, by its URL or its server's address.
+
+    A web page whose server Max does not know counts as local.
+    """
+    return served_locally(snapshot.url, snapshot.served_from)
 
 
 def withheld(snapshot: RawSnapshot, gate_saw_local: bool, engine_ports: frozenset[int]) -> str:

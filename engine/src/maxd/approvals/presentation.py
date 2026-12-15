@@ -269,7 +269,19 @@ def approval_presentation(
     match tool:
         case "browser_navigate":
             return _browser(category, target, "browser_open_site")
-        case "browser_look" | "browser_find" | "browser_screenshot":
+        case "browser_history" | "browser_tabs" if target.action == "navigate":
+            # Going back or forward, or opening a tab, opens the address shown.
+            return _browser(category, target, "browser_open_site")
+        case (
+            "browser_look"
+            | "browser_find"
+            | "browser_screenshot"
+            | "browser_links"
+            | "browser_viewport"
+            | "browser_wait_text"
+        ):
+            return _browser(category, target, "browser_read_site")
+        case "browser_tabs" if target.action == "look":
             return _browser(category, target, "browser_read_site")
         case "browser_upload":
             return _upload(category, target)
