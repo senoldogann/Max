@@ -65,6 +65,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "web_fetch": "untrusted",
     # A video's captions (task 331): the video owner's words.
     "watch_video": "untrusted",
+    # Flight offers from Kiwi's public MCP (task 563): carriers' and
+    # resellers' words, read from outside the Mac.
+    "flight_search": "untrusted",
     "desktop_look": "untrusted",
     "desktop_clipboard_read": "untrusted",
     "desktop_clipboard_write": "trusted",
@@ -96,6 +99,8 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "goal_update_progress": "trusted",
     "schedule_list": "trusted",
     "schedule_create": "trusted",
+    # Its result is only whether the row went (task 326); it always asks.
+    "schedule_delete": "trusted",
     "memory_write": "trusted",
     "memory_append": "trusted",
     "memory_edit": "trusted",

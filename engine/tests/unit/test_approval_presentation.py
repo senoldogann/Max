@@ -2,7 +2,7 @@
 
 import pytest
 
-from maxd.agent.tools.gate import ToolTarget
+from maxd.agent.tools.gate import ScheduleFacts, ToolTarget
 from maxd.approvals.card_fit import change_fits_card, stored_text_fits_card
 from maxd.approvals.presentation import (
     approval_presentation,
@@ -194,22 +194,22 @@ def test_goal_and_schedule_cards_show_each_stored_field() -> None:
     )
     assert goal["Title"] == title
     assert goal["Progress note"] == note
+    # A schedule takes task 326's card from main (merged into PR #517):
+    # the prompt whole, plus the goal and desktop rows PR #312's review
+    # asked for, each as stored.
+    facts = ScheduleFacts("0 9 * * * · UTC", "ask_risky", prompt, "goal\u200b1", True)
     schedule = approval_presentation(
         "schedule_create",
         "memory",
-        ToolTarget(
-            "",
-            "schedule_create",
-            name=prompt[:100],
-            stored=(("Prompt", prompt), ("When", "cron: 0 9 * * *")),
-        ),
+        ToolTarget("", "schedule_create", name=prompt[:100], schedule=facts),
     )
-    assert schedule.title_key == "schedule_create"
+    assert schedule.title_key == "generic"
     rows = {d.label: d.value for d in schedule.details}
-    assert rows["Prompt"] == prompt
+    assert rows["Schedule"] == prompt
+    assert rows["Goal ID"] == "goal\\u200b1" and rows["Needs desktop"] == "true"
     stored: JsonObject = {"presentation": presentation_json(schedule)}
     read_back = presentation_from_stored("schedule_create", "memory", stored)
-    assert {d.label: d.value for d in read_back.details}["Prompt"] == prompt
+    assert {d.label: d.value for d in read_back.details}["Schedule"] == prompt
 
 
 def test_stored_text_fits_card_only_whole_and_unhidden() -> None:

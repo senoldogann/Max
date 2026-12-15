@@ -174,6 +174,16 @@ modes are not rewritten. Corrupt policy or a newer schema fails closed for
 affected tools, never silently restores Allow. Recovery must be deliberate on
 the Mac; keep accounts, OS grants, saved modes and history unchanged.
 
+## Erase
+
+An erase started from the iPhone leaves three things on the Mac until the Mac app
+catches up: the Mac window's live chat still shows the erased transcript, the chat
+cache (`~/Library/Caches/Max/chat-cache.json`) keeps its copy, and the Spotlight
+entries for the erased chats stay. The Mac clears its live chat and cache itself only
+when the erase is started on the Mac; Spotlight is cleared only when the window
+reconnects and reloads the chat list. [Privacy](privacy.md) lists everything an erase
+removes and keeps.
+
 ## Acceptance
 
 - Exercise real LocalMcp requests on an isolated store. Block a desktop action and

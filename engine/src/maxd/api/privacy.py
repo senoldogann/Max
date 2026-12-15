@@ -102,14 +102,27 @@ def _check_owner(settings: Settings, device: Device, body: EraseBody) -> None:
     consume_erase_proof(settings, proof)
 
 
+async def _kill_shell_jobs(parts: EngineParts) -> None:
+    """Kill every background shell job before the erase starts, so none is left
+    running while its workspace goes (recheck-386-r3)."""
+    if parts.kill_shell_jobs is None:
+        return
+    try:
+        await parts.kill_shell_jobs()
+    except Exception:
+        logger.exception("erase_shell_jobs_failed")
+
+
 async def _quiet(parts: EngineParts) -> tuple[str, ...]:
-    """Stop every run, end a teach lesson and close Chrome before the rows and
-    the profile go, so nothing in flight writes them back (review-386).
+    """Stop every run, kill every background shell job, end a teach lesson and
+    close Chrome before the rows and the profile go, so nothing in flight writes
+    them back (review-386).
 
     Names the profile when Chrome did not close in time: it may write the
     profile back after the erase removes it (recheck-386-r2, F2).
     """
     await parts.launcher.stop_all()
+    await _kill_shell_jobs(parts)
     await parts.teach.end_lesson()
     if parts.reset_browser is not None and not await parts.reset_browser():
         return (CHROME_PROFILE,)
@@ -128,22 +141,45 @@ def _revoke_now(parts: EngineParts) -> Callable[[tuple[int, ...]], None]:
     return revoke
 
 
+async def _run_erase(settings: Settings, parts: EngineParts) -> EraseResult:
+    """Stop, erase and settle; runs under the gate ``_erase`` holds."""
+    unclosed = await _quiet(parts)
+    # Off the event loop: the erase does SQLite, VACUUM and file work.
+    result = await asyncio.to_thread(
+        erase_max, settings, (parts.ideas.store.locked(),), _revoke_now(parts)
+    )
+    if unclosed:
+        logger.warning("erase_chrome_still_open")
+        failed = (*result.failed_paths, *(n for n in unclosed if n not in result.failed_paths))
+        result = replace(result, failed_paths=failed)
+    await _settle(parts, result)
+    return result
+
+
 async def _erase(settings: Settings, parts: EngineParts) -> EraseResult:
     """Stop, erase and settle with the erase gate up, so no run, scheduled
     fire, retry, browser action or lesson starts until the erase is settled
-    (recheck-386-r2, fix 1)."""
+    (recheck-386-r2, fix 1).
+
+    The gate stays up until the erase finishes or fails, even when shutdown
+    cancels the request: the work runs in its own task, and a cancelled
+    caller waits for that task before the gate lowers (recheck-386-r3)."""
     with parts.launcher.erase_gate.held():
-        unclosed = await _quiet(parts)
-        # Off the event loop: the erase does SQLite, VACUUM and file work.
-        result = await asyncio.to_thread(
-            erase_max, settings, (parts.ideas.store.locked(),), _revoke_now(parts)
-        )
-        if unclosed:
-            logger.warning("erase_chrome_still_open")
-            failed = (*result.failed_paths, *(n for n in unclosed if n not in result.failed_paths))
-            result = replace(result, failed_paths=failed)
-        await _settle(parts, result)
-    return result
+        erasing = asyncio.create_task(_run_erase(settings, parts))
+        try:
+            return await asyncio.shield(erasing)
+        except asyncio.CancelledError:
+            while not erasing.done():
+                try:
+                    await asyncio.shield(erasing)
+                except asyncio.CancelledError:
+                    continue
+                except Exception:
+                    logger.exception("erase_failed_during_shutdown")
+                    break
+            if erasing.done() and not erasing.cancelled():
+                _ = erasing.exception()
+            raise
 
 
 async def _settle(parts: EngineParts, result: EraseResult) -> None:

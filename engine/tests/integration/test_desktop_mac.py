@@ -415,3 +415,11 @@ def test_replace_textedit_value_and_verify_new_text_in_the_same_window(tmp_path:
         asyncio.run(scenario())
     finally:
         _end_textedit(pid)
+
+
+# Public names for the background-input Mac test in its own file.
+TEXTEDIT_BUNDLE = _BUNDLE
+editor_ref = _editor_ref
+end_textedit = _end_textedit
+grants_missing = _grants_missing
+open_own_textedit = _open_own_textedit

@@ -1,8 +1,13 @@
 """Tainted goal, schedule and memory writes (task 319 review, item 4).
 
 While a conversation is tainted these writes ask as Memory, on a card
-showing the stored text whole; a write whose text does not fit the card
-is refused before the gate. Untainted, nothing changes.
+showing the stored text whole; a goal write whose text does not fit the
+card is refused before the gate. Untainted, a goal write is unchanged.
+
+A schedule write takes task 326's card from main (merged into PR #517):
+it asks in every chat under System settings, Memory added while tainted,
+with the prompt whole in chunked rows and the goal and desktop rows PR
+#312's review asked for, so no field the owner approves is cut.
 """
 
 import asyncio
@@ -41,14 +46,22 @@ def _schedule_args(prompt: str) -> JsonObject:
     return {"prompt": prompt, "kind": "cron", "cron": "0 9 * * *", "timezone": "Europe/Helsinki"}
 
 
+def _prompt_rows(rows: list[tuple[str, str]]) -> str:
+    """The schedule prompt as the card's chunked rows show it."""
+    return "".join(value for label, value in rows if label.startswith("Schedule"))
+
+
 def test_a_tainted_schedule_write_asks_as_memory_with_the_prompt_on_the_card(
     tmp_path: Path,
 ) -> None:
+    """A Memory Allow cannot skip the card, and the 281-character prompt
+    PR #312 refused is shown whole across rows instead."""
+
     async def scenario() -> None:
         fixture = PolicyFixture(tmp_path, 30)
         fixture.set_policy("memory", "allow")
         run = _tainted_run(fixture)
-        prompt = "P" * 280
+        prompt = "P" * 281
         task = asyncio.create_task(
             _goal_tools(fixture).call(run, "schedule_create", _schedule_args(prompt))
         )
@@ -57,10 +70,9 @@ def test_a_tainted_schedule_write_asks_as_memory_with_the_prompt_on_the_card(
                 await asyncio.sleep(0.01)
         [card] = pending
         assert card.tool == "schedule_create"
-        assert card.category == "memory" and card.categories == ("memory",)
-        assert card.title_key == "schedule_create"
-        rows = {detail.label: detail.value for detail in card.details}
-        assert rows["Prompt"] == prompt
+        assert card.category == "system_settings"
+        assert set(card.categories) == {"memory", "system_settings"}
+        assert _prompt_rows([(d.label, d.value) for d in card.details]) == prompt
         assert fixture.broker.decide(card.id, True, fixture.device_id, None) is not None
         assert not (await task).is_error
 
@@ -119,19 +131,27 @@ def test_the_schedule_card_shows_goal_and_desktop_as_saved(tmp_path: Path) -> No
     asyncio.run(scenario())
 
 
-def test_a_schedule_field_that_does_not_fit_the_card_is_refused(tmp_path: Path) -> None:
-    """Astra's PR #312 review: the whole displayed tuple is validated.
-
-    A clean prompt does not carry a goal_id the card cannot show whole:
-    the write is refused before the gate and no card is created.
+def test_a_schedule_field_with_a_hidden_character_is_shown_escaped(tmp_path: Path) -> None:
+    """Astra's PR #312 review: a clean prompt cannot carry a goal_id the
+    card does not show as stored. Since the merge with task 326's card the
+    goal row escapes the hidden character instead of refusing; a denial
+    saves nothing.
     """
 
     async def scenario() -> None:
-        fixture = PolicyFixture(tmp_path, 3)
+        fixture = PolicyFixture(tmp_path, 30)
         args = _schedule_args("Clean prompt") | {"goal_id": "goal\u200b1"}
-        result = await _goal_tools(fixture).call(_tainted_run(fixture), "schedule_create", args)
-        assert result.is_error and "280 characters" in result.text
-        assert fixture.store.list(["pending"], 10) == []
+        task = asyncio.create_task(
+            _goal_tools(fixture).call(_tainted_run(fixture), "schedule_create", args)
+        )
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            while not (pending := fixture.store.list(["pending"], 10)):
+                await asyncio.sleep(0.01)
+        [card] = pending
+        rows = {detail.label: detail.value for detail in card.details}
+        assert rows["Goal ID"] == "goal\\u200b1"
+        assert fixture.broker.decide(card.id, False, fixture.device_id, None) is not None
+        assert (await task).is_error
         assert ScheduleStore(fixture.settings.database_path).list(None) == []
 
     asyncio.run(scenario())
@@ -144,8 +164,6 @@ def test_a_tainted_write_that_does_not_fit_the_card_is_refused_before_the_gate(
         fixture = PolicyFixture(tmp_path, 3)
         run = _tainted_run(fixture)
         tools = _goal_tools(fixture)
-        long_prompt = await tools.call(run, "schedule_create", _schedule_args("P" * 281))
-        assert long_prompt.is_error and "280 characters" in long_prompt.text
         hidden_goal = await tools.call(
             run, "goal_create", {"title": "Pay\u200bnow", "category": "money"}
         )
@@ -163,16 +181,16 @@ def test_a_tainted_write_that_does_not_fit_the_card_is_refused_before_the_gate(
     asyncio.run(scenario())
 
 
-def test_untainted_goal_and_schedule_writes_keep_no_category(tmp_path: Path) -> None:
+def test_untainted_goal_writes_keep_no_category(tmp_path: Path) -> None:
+    """An untainted schedule write asks under task 326's rule, tested there."""
+
     async def scenario() -> None:
         fixture = PolicyFixture(tmp_path, 3)
-        # Even a Memory Block does not govern them untainted, and a long
-        # prompt is stored as today: the limit is taint-only.
+        # Even a Memory Block does not govern them untainted, and a hidden
+        # character is stored as today: the card rule is taint-only.
         fixture.set_policy("memory", "block")
         run = fixture.run("full_auto")
         tools = _goal_tools(fixture)
-        schedule = await tools.call(run, "schedule_create", _schedule_args("P" * 2000))
-        assert not schedule.is_error, schedule.text
         goal = await tools.call(run, "goal_create", {"title": "Pay\u200bnow", "category": "money"})
         assert not goal.is_error, goal.text
         assert fixture.store.list(["pending"], 10) == []

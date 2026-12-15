@@ -17,7 +17,7 @@ from pathlib import Path
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.refusal_recording import recording_refusals
-from maxd.agent.tools.registry import JsonObject, ToolRegistry
+from maxd.agent.tools.registry import ToolRegistry
 from maxd.step_refused import StepRefused
 from maxd.store.goals import GoalStore, ScheduleStore
 from support.policy_fixture import PolicyFixture
@@ -57,21 +57,17 @@ def _memory_tools(fixture: PolicyFixture, tmp_path: Path) -> ToolRegistry:
     ).registry()
 
 
-def _schedule_args(prompt: str) -> JsonObject:
-    return {"prompt": prompt, "kind": "cron", "cron": "0 9 * * *", "timezone": "Europe/Helsinki"}
-
-
 def test_tainted_goal_and_schedule_card_refusals_record_unshowable(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = PolicyFixture(tmp_path, 3)
         tools, events = _recorded(_goal_tools(fixture))
         run = _tainted_run(fixture)
         goal = await tools.call(run, "goal_create", {"title": "Tidy\u200bup", "category": "home"})
-        schedule = await tools.call(run, "schedule_create", _schedule_args("P" * 281))
-        assert goal.is_error and schedule.is_error
+        assert goal.is_error
+        # A schedule write is never unshowable since the merge with task
+        # 326's card, which shows every field whole (PR #517).
         assert [(event.tool, event.refusal.reason) for event in events] == [
             ("goal_create", "unshowable"),
-            ("schedule_create", "unshowable"),
         ]
         assert all(event.refusal.categories == ("memory",) for event in events)
         # The goal title is owner or page text: never in the event.

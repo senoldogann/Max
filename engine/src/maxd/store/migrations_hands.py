@@ -253,6 +253,19 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
     );
     CREATE INDEX run_artifacts_run_id ON run_artifacts(run_id);
     """,
+    # Task 326: who created a schedule. The agent's own
+    # schedule_create marks its rows 'agent' and names the chat it was
+    # created from (deleting that chat nulls the pointer); every other
+    # row, older ones included, reads as the owner's. The index serves
+    # the cap on the agent's active schedules. Additive only. Placed after main's
+    # migrations at the merge.
+    """
+    ALTER TABLE schedules ADD COLUMN created_by TEXT NOT NULL DEFAULT 'owner'
+        CHECK (created_by IN ('owner', 'agent'));
+    ALTER TABLE schedules ADD COLUMN source_conversation_id TEXT
+        REFERENCES conversations(id) ON DELETE SET NULL;
+    CREATE INDEX schedules_created_by ON schedules(created_by);
+    """,
     # No reserved migration numbers and no placeholder migrations, ever
     # (postoffice msg 3786): a migration takes the next free number when
     # its PR lands, so a store never records a version whose real
@@ -268,7 +281,8 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
     # caller starts tainted conservatively even though new recalls mark
     # only on a tainted hit. A row whose data is not JSON is skipped,
     # never fails the migration. Edited in place before shipping (PR #312
-    # review): this migration has reached no install yet.
+    # review): this migration has reached no install yet. flight_search
+    # joined at the merge of main's task 563 into PR #517.
     """
     ALTER TABLE conversations ADD COLUMN tainted INTEGER NOT NULL DEFAULT 0
         CHECK (tainted IN (0, 1));
@@ -276,7 +290,7 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
         SELECT r.conversation_id FROM runs r JOIN run_events e ON e.run_id = r.id
         WHERE e.type = 'tool_call' AND (
             CASE WHEN json_valid(e.data) THEN json_extract(e.data, '$.name') END
-                IN ('web_search', 'web_fetch', 'watch_video', 'desktop_look',
+                IN ('web_search', 'web_fetch', 'watch_video', 'flight_search', 'desktop_look',
                     'desktop_act', 'desktop_search', 'desktop_apps',
                     'calendar_events',
                     'reminders_list', 'messages_read', 'one_time_code',

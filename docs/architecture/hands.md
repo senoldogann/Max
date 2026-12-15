@@ -135,6 +135,8 @@ resolves to it until the shell lands. Under taint it asks in every mode, Full Au
 - The approvals category CHECK is rebuilt.
 - The Swift `ApprovalCategory` gains the case. The API version stays 3: the stable app does not mis-act on the new category or title-key fields, so nothing old breaks; the open-response rows count from the next stable tag that carries them, and this PR lands after that tag.
 - Deletes still use `delete`, and network sends use `send`.
+- The agent's `schedule_create` moves here from its stand-in, System settings (task 326), and its
+  always-ask narrows to tainted chats once task 319 lands.
 
 ## `shell_run`, `shell_poll`, `shell_kill` (task 321, landed engine-side)
 

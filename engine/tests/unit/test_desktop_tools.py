@@ -35,6 +35,9 @@ class Driver:
         self.restore_to: str | None = None
         #: The bundle an open step resolves a name to.
         self.opens_as: dict[str, str] = {}
+        #: Path notes the prepared steps return, in order (task 609).
+        self.path_notes: list[str | None] = []
+        self.fail_after: int | None = None
         self.reads: list[str | None] = []
 
     def identify(self, app: str | None) -> str:
@@ -76,10 +79,13 @@ class Driver:
     def prepare(
         self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
     ) -> PreparedControl:
-        return PreparedControl(
-            ActionIdentity(self.front, "AXButton", self.title, ()),
-            lambda: self.applied.append(step.action),
-        )
+        def act() -> str | None:
+            if self.fail_after is not None and len(self.applied) >= self.fail_after:
+                raise DesktopError("the step failed")
+            self.applied.append(step.action)
+            return self.path_notes.pop(0) if self.path_notes else None
+
+        return PreparedControl(ActionIdentity(self.front, "AXButton", self.title, ()), act)
 
 
 class DenySend:

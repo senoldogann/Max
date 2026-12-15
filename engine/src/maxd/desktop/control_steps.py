@@ -3,11 +3,14 @@
 import time
 from collections.abc import Callable
 from functools import partial
+from typing import cast
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED
 from maxd.desktop.ax import AX, attribute
+from maxd.desktop.background import AX_NOTE
 from maxd.desktop.input import Step, modifier_flags
 from maxd.desktop.input_guard import guard_control
+from maxd.desktop.native_input import Events, paste_text
 from maxd.desktop.pointer_gestures import (
     Endpoint,
     PointerEvents,
@@ -19,7 +22,13 @@ from maxd.desktop.pointer_gestures import (
 from maxd.desktop.service import DesktopError
 from maxd.desktop.view import AxNode, label_of
 
-EXTRA_CONTROLS = frozenset({"double_click", "right_click", "hover", "drag", "set_value"})
+EXTRA_CONTROLS = frozenset({"double_click", "right_click", "hover", "drag", "set_value", "paste"})
+#: The path note of a ref-bound gesture (merge of main into task 609):
+#: pid-targeted events after the target is in front, as before the
+#: background paths; set_value and paste are accessibility writes. Paste
+#: is here so it never reaches the key-event or background driver paths
+#: (task 631): a field that refuses AXSelectedText refuses the paste.
+GESTURE_NOTE = "Path: pid (ref-bound gesture)"
 
 
 def _children(ax: AX, source: object) -> tuple[object, ...]:
@@ -99,6 +108,33 @@ def bound_endpoint(
     return item, actual
 
 
+def send_extra(
+    ax: AX,
+    events: Events,
+    root: object,
+    pid: int,
+    step: Step,
+    check_window: Callable[[], None],
+    live: Callable[[], bool],
+    source: NativeTarget,
+    destination: NativeTarget | None,
+) -> str:
+    """Dispatch a ref-bound gesture, each endpoint re-bound and re-guarded
+    (window, protected document, control) right before it is used; its
+    path note."""
+    dispatch_extra(
+        ax,
+        cast(PointerEvents, events),
+        root,
+        pid,
+        step,
+        partial(bound_endpoint, ax, root, check_window, live),
+        source,
+        destination,
+    )
+    return AX_NOTE if step.action in {"set_value", "paste"} else GESTURE_NOTE
+
+
 def dispatch_extra(
     ax: AX,
     events: PointerEvents,
@@ -149,5 +185,10 @@ def extra_control(
             drag(ax, events, pid, source, destination)
         case "set_value" if step.text is not None:
             set_value(ax, root, source, step.text)
+        case "paste" if step.text is not None:
+            # The endpoint re-binds and re-guards the field, then the
+            # focus is checked again right before the write.
+            element, node = source()
+            paste_text(ax, root, element, node, step.text)
         case _:
             raise DesktopError("The desktop gesture is missing its approved target.")

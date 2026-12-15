@@ -19,8 +19,8 @@ from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget, refusal_off_loop
-from maxd.approvals.broker import ApprovalBroker
-from maxd.approvals.types import ApprovalRequest, ApprovalResolution
+from maxd.approvals.broker import ApprovalAnswer, ApprovalBroker
+from maxd.approvals.types import ApprovalRequest
 from maxd.store import ConversationStore, initialize_database
 from maxd.store.approvals import ApprovalStore
 from maxd.store.policy import CategoryId, PolicyStore
@@ -173,9 +173,9 @@ def test_clipboard_read_asks_in_full_auto_and_write_rechecks_taint(
     gate, run, _ = _gate(tmp_path)
     seen: list[ApprovalRequest] = []
 
-    async def allow(_broker: ApprovalBroker, request: ApprovalRequest) -> ApprovalResolution:
+    async def allow(_broker: ApprovalBroker, request: ApprovalRequest) -> ApprovalAnswer:
         seen.append(request)
-        return "allowed"
+        return ApprovalAnswer("allowed")
 
     monkeypatch.setattr(ApprovalBroker, "request", allow)
     target = ToolTarget("", "clipboard access")
