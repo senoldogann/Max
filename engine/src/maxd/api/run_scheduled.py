@@ -149,9 +149,11 @@ class ScheduledRuns:
         A timeout (``timed_out``) and a progress stop (``no_progress``,
         task 370) both end the run here, outside ``execute_run``; without
         this the run would neither count toward the failure rule nor push.
-        The cancelled task cannot finalize, so nothing counts twice, and
-        an owner stop (``interrupted``) never reaches here. The push goes
-        out at most once, and only when the watchdog won,
+        An owner hold past its ceiling (``owner_hold_expired``, task 597)
+        comes through here too: it never counts as a failure, but the owner
+        still gets the push. The cancelled task cannot finalize, so nothing
+        counts twice, and an owner stop (``interrupted``) never reaches
+        here. The push goes out at most once, and only when the watchdog won,
         because only that finalization reaches here. Notifier methods
         only queue a delivery; they never wait on the network, so
         awaiting the push here delays neither a joined stop nor

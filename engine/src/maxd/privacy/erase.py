@@ -94,6 +94,9 @@ KEPT_TABLES: dict[str, str] = {
     "would run every keyed migration again",
     "vault_entries": "rows and Keychain items join the erase together, since deleting rows "
     "alone would orphan the passwords; reads begun before an erase are refused by generation",
+    "vault_pending_ops": "the vault's cross-store intent journal (task 427): Keychain account ids "
+    "and the put or delete intent, no values or owner text; the next start replays it so a "
+    "crash never orphans a Keychain item",
 }
 #: The word either app asks the owner to type before an erase can run.
 ERASE_CONFIRMATION = "erase"
