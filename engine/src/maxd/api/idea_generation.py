@@ -15,6 +15,7 @@ from maxd.api.text_job import TextJob
 from maxd.engine_closing import EngineClosing
 from maxd.engine_message_copy import IDEAS_PROMPT, IDEAS_READY
 from maxd.erase_generation import ERASE_GENERATION
+from maxd.hidden_text import strip_hidden_characters
 from maxd.ideas.models import parse_ideas
 from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS, has_morning_summary, morning_summary_idea
 from maxd.ideas.store import MAX_OPEN_IDEAS, IdeaStore
@@ -104,7 +105,9 @@ class IdeaGeneration:
         memory yet", not a failed job.
         """
         try:
-            return self.files.snapshot("memory").data.decode("utf-8")
+            # Hidden characters are stripped (task 319 round 3), so a
+            # payload in MEMORY.md does not reach the ideas prompt raw.
+            return strip_hidden_characters(self.files.snapshot("memory").data.decode("utf-8"))
         except FileNotFoundError:
             return ""
 
