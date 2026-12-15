@@ -27,6 +27,7 @@ from maxd.api.hooks import delete_hook_secret_quietly, register_hooks
 from maxd.api.ideas import register_ideas
 from maxd.api.library import register_library
 from maxd.api.live import register_live_route
+from maxd.api.media import register_media
 from maxd.api.memory import register_memory
 from maxd.api.message_attachments import (
     attachment_limits,
@@ -56,6 +57,7 @@ from maxd.build import ENGINE_BUILD_FILE, read_engine_build
 from maxd.settings import Settings
 from maxd.store import RunStore
 from maxd.store.activity import ActivityStore
+from maxd.store.media import MediaStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_resume import provider_supports_resume
 from maxd.store.skills import SkillStore
@@ -82,6 +84,9 @@ VERSION_FEATURES: tuple[str, ...] = (
     "claude_model_choice",
     "live_remote_input",
     "scheduler_hold",
+    # ``card_media``: ``GET /v1/media/{media_id}`` serves a card's
+    # fetched picture; the app asks only when this name is listed.
+    "card_media",
     "data_export",
     "run_resume",
     "activity_run_steps",
@@ -178,6 +183,7 @@ def _conversations(w: RouteWiring) -> None:
         chat_deleted=w.parts.chat_deleted,
         resume_supported=w.resume_supported,
         pending_skills=w.skills.pending_references if w.skills is not None else None,
+        media_root=w.settings.media_dir,
         erase_gate=w.parts.launcher.erase_gate,
     )
 
@@ -302,6 +308,9 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     lambda w: register_reports(w.protected, w.settings),
     lambda w: register_privacy(w.protected, w.settings, w.parts),
     lambda w: register_attachments(w.protected, w.parts.attachments),
+    lambda w: register_media(
+        w.protected, MediaStore(w.settings.database_path, w.settings.media_dir)
+    ),
     lambda w: register_devices(w.protected, w.parts.sessions, w.parts.pairing),
     _include_routers,
     lambda w: register_local_pairing(w.app.router, w.parts.pairing, w.settings.public_url),
