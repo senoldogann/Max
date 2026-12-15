@@ -13,6 +13,39 @@ if [[ "$(uname -s)" != Darwin ]]; then
     printf '%s\n' '#include <stdint.h>' >"$scratch/include/mach-o/dyld.h"
     include=(-I "$scratch/include")
 fi
+
+real_startup() {
+    local shared_flags=()
+    local libraries=()
+    local library
+    if [[ "$(uname -s)" == Darwin ]]; then
+        shared_flags=(-dynamiclib)
+        library="$scratch/startup-timing.dylib"
+    else
+        shared_flags=(-shared -fPIC)
+        libraries=(-ldl)
+        library="$scratch/startup-timing.so"
+        printf '%s\n' '#include <stdint.h>' 'int _NSGetExecutablePath(char *, uint32_t *);' \
+            >"$scratch/include/mach-o/dyld.h"
+    fi
+    local fixtures="$root/apps/scripts/tests"
+    local flags=(-std=c17 -D_POSIX_C_SOURCE=200809L -D_DARWIN_C_SOURCE -Wall -Wextra -Werror)
+    "${CC:-cc}" "${flags[@]}" "${shared_flags[@]}" "$fixtures/max_agent_test_timing.c" ${libraries[@]+"${libraries[@]}"} -o "$library"
+    "${CC:-cc}" "${flags[@]}" "$fixtures/max_agent_fake_maxd.c" -o "$scratch/fake-maxd"
+    "${CC:-cc}" "${flags[@]}" ${include[@]+"${include[@]}"} -Dgetpwuid=fixture_getpwuid \
+        "$root/apps/agent/max_agent.c" "$fixtures/max_agent_test_account.c" -o "$scratch/scratch-launcher"
+    nm -u "$scratch/scratch-launcher" >"$scratch/undefined-symbols"
+    if grep -Eq '(^|[[:space:]])_?getpwuid([$@].*)?([[:space:]]|$)' "$scratch/undefined-symbols"; then
+        echo "error: refusing to run a launcher that still imports getpwuid" >&2
+        return 2
+    fi
+    python3 -I "$fixtures/max_agent_startup.py" "$scratch"
+}
+
+if [[ "$#" == 1 && "$1" == integration ]]; then
+    real_startup
+    exit
+fi
 "${CC:-cc}" -std=c17 -D_POSIX_C_SOURCE=200809L -D_DARWIN_C_SOURCE \
     -Wall -Wextra -Werror ${include[@]+"${include[@]}"} \
     "$root/apps/scripts/tests/max_agent_signals.c" -o "$scratch/launcher-signals"
@@ -48,4 +81,7 @@ for test_case in "${cases[@]}"; do
         result=1
     fi
 done
+if [[ "$result" == 0 && "$#" == 0 ]]; then
+    real_startup
+fi
 exit "$result"
