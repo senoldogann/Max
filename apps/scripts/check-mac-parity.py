@@ -35,7 +35,7 @@ REQUIRED = [
     "Library",
 ]
 
-HEADER = ["iPhone feature", "Mac counterpart", "design.md macOS", "Gap"]
+HEADER = ["iPhone feature", "Mac counterpart", "design/macos.md", "Gap"]
 
 
 def rows_of(lines):
@@ -99,7 +99,7 @@ def main(argv):
                 if not os.path.isfile(os.path.join(root, path)):
                     problems.append(f"{name}: {path} does not exist")
         if not design:
-            problems.append(f"{name}: no design.md macOS reference")
+            problems.append(f"{name}: no design/macos.md reference")
         if not gap:
             problems.append(f"{name}: no gap line")
     for name in REQUIRED:

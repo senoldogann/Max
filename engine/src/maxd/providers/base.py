@@ -4,7 +4,7 @@ A provider streams typed events for a run: text deltas, tool calls, token
 usage, a terminal ``done`` event, or a terminal ``error`` event. Error codes
 are protocol-level categories (``auth``, ``entitlement``, ``quota``,
 ``reset``, ``transient``, ``malformed``, ``unavailable``, ``interrupted``,
-``timed_out``);
+``timed_out``, ``no_progress``);
 provider response bodies are never logged or surfaced, only the code and a
 short message.
 """
@@ -33,6 +33,7 @@ ErrorCode = Literal[
     "interrupted",
     "timed_out",
     "too_late",
+    "no_progress",
 ]
 
 ERROR_CODES: tuple[str, ...] = (
@@ -46,6 +47,7 @@ ERROR_CODES: tuple[str, ...] = (
     "interrupted",
     "timed_out",
     "too_late",
+    "no_progress",
 )
 
 

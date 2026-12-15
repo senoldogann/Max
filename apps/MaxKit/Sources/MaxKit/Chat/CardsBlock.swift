@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The result cards under a reply (`docs/design.md`, "Result cards").
+/// The result cards under a reply (`docs/design/result-cards.md`, "Result cards").
 ///
 /// One card keeps the full-width row v1 drew: a letter tile, the title, the
 /// site, the price and a chevron. Two or more cards draw side by side in one
@@ -311,16 +311,16 @@ public struct CardsBlock: View {
     // MARK: - Spoken text
 
     private var containerLabel: String {
-        String(localized: "Cards, \(list.cards.count)", bundle: .module)
+        String(localized: "Cards, \(list.cards.count)", table: "Chat", bundle: .module)
     }
 
     #if os(macOS)
         private var previousLabel: String {
-            String(localized: "Previous card", bundle: .module)
+            String(localized: "Previous card", table: "Chat", bundle: .module)
         }
 
         private var nextLabel: String {
-            String(localized: "Next card", bundle: .module)
+            String(localized: "Next card", table: "Chat", bundle: .module)
         }
     #endif
 
@@ -331,8 +331,8 @@ public struct CardsBlock: View {
         if !card.price.isEmpty { parts.append(card.price) }
         parts.append(
             actions == nil
-                ? String(localized: "Open browser", bundle: .module)
-                : String(localized: "Show details", bundle: .module)
+                ? String(localized: "Open browser", table: "Shared", bundle: .module)
+                : String(localized: "Show details", table: "Chat", bundle: .module)
         )
         return parts.joined(separator: ", ")
     }

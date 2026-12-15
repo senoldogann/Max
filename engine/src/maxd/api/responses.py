@@ -15,6 +15,7 @@ from maxd.api.approval_events import (
     ApprovalResolvedEvent,
     StepRefusedEvent,
 )
+from maxd.api.reply_out import ReplyToOut
 from maxd.attachments.records import AttachmentKind
 from maxd.engine_message_copy import EngineMessageKind
 from maxd.json_types import JsonObject
@@ -132,6 +133,9 @@ class MessageOut(ResponseModel):
     skill_proposal: SkillProposalCard | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    #: The message, card or option this owner message replies to, resolved
+    #: (task 641); omitted unless the message is a reply.
+    reply_to: ReplyToOut | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CreatedRun(BaseModel):
@@ -210,6 +214,9 @@ class VersionOut(ResponseModel):
     features: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
     attachment_limits: AttachmentLimitsOut | None = None
     goal_hierarchy: bool = True
+    #: The message POST and PUT take ``reply_to`` (task 641). An app sends
+    #: it only when this is true: an older engine refuses unknown fields.
+    reply_to: bool = True
 
 
 class HealthOut(BaseModel):
