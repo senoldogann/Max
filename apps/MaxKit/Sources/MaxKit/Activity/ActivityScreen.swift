@@ -275,7 +275,7 @@ private struct ActivityRow: View {
     }
 }
 
-/// The measures of one activity row, from `docs/design.md` "Profile sheet".
+/// The measures of one activity row, from `docs/design/profile.md` "Profile sheet".
 private enum ActivityRowMetrics {
     static let circle: CGFloat = 44
     static let glyph: CGFloat = 22

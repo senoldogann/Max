@@ -22,7 +22,7 @@ public enum MaxTheme {
         }
     }
 
-    /// Every color token in `docs/design.md`.
+    /// Every color token in `docs/design/color.md`.
     public enum ColorToken: String, CaseIterable, Sendable {
         case background
         case surface
@@ -116,7 +116,7 @@ public enum MaxTheme {
         }
     }
 
-    /// Every text style in the type-scale table of `docs/design.md`.
+    /// Every text style in the type-scale table of `docs/design/type.md`.
     public enum TextStyle: String, CaseIterable, Sendable {
         case screenTitle
         case profileName
@@ -305,7 +305,7 @@ public enum MaxTheme {
         return styled.tracking(tracking)
     }
 
-    /// One chat theme swatch from `docs/design.md`, "Chat themes": the owner's bubble,
+    /// One chat theme swatch from `docs/design/themes.md`, "Chat themes": the owner's bubble,
     /// the text on it, the accent (send button, links, selection) and the glyph on the
     /// accent. `.ink` is the original look, so it is the default.
     ///

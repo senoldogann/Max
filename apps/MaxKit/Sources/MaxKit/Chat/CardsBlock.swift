@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The result cards under a reply (`docs/design.md`, "Result cards").
+/// The result cards under a reply (`docs/design/result-cards.md`, "Result cards").
 ///
 /// One card keeps the full-width row v1 drew: a letter tile, the title, the
 /// site, the price and a chevron. Two or more cards draw side by side in one

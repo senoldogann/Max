@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The size of the avatar in the chat header, from Appearance settings.
 ///
-/// `.medium` is the original 80 pt header avatar from `docs/design.md`.
+/// `.medium` is the original 80 pt header avatar from `docs/design/themes.md`.
 public enum AvatarSizeChoice: String, CaseIterable, Codable, Sendable {
     case small
     case medium

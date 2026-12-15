@@ -3,7 +3,7 @@ import SwiftUI
 /// The appearance the owner picked in Settings, stored by raw value.
 ///
 /// `.system` follows the device; `.light` and `.dark` pin Max to one side
-/// of the `docs/design.md` tokens whatever the device does.
+/// of the `docs/design/color.md` tokens whatever the device does.
 public enum AppearanceChoice: String, CaseIterable, Codable, Sendable {
     case system
     case light

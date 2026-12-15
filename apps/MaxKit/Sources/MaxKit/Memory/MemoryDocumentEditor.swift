@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// The Soul and Memory document viewer, per `docs/design.md` "Document
+/// The Soul and Memory document viewer, per `docs/design/documents.md` "Document
 /// viewer": a collapse control on the left, the file's title centered, an
 /// Edit capsule on the right, the italic "About this file" note, and the
 /// rendered Markdown. Editing opens `MemoryDocumentEditPage` in its own

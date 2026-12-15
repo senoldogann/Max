@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The Goals screen: the "Tracking" and "Goals" sections from maxd, the
 /// checkbox rows, the collapsed "Completed" section, and "Create a goal" with
-/// its category rows, each section closed by a divider. See `docs/design.md`,
+/// its category rows, each section closed by a divider. See `docs/design/goals.md`,
 /// "Screens and components → Goals".
 public struct GoalsScreen: View {
     @Bindable private var session: GoalsSession
