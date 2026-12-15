@@ -47,6 +47,11 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "browser_console": "browsed_web",
     "browser_network": "browsed_web",
     "browser_extract": "browsed_web",
+    "browser_history": "browsed_web",
+    "browser_links": "browsed_web",
+    "browser_viewport": "browsed_web",
+    "browser_tabs": "browsed_web",
+    "browser_wait_text": "browsed_web",
     "web_fetch": "browsed_web",
     # Reading a video's captions is reading the web, like web_fetch.
     "watch_video": "browsed_web",

@@ -54,7 +54,7 @@ class _FailingView:
     async def current_url(self) -> str:
         raise BrowserDriverError("the tab is gone")
 
-    async def served_locally(self) -> bool:
+    async def served_locally(self, url: str) -> bool:
         raise BrowserDriverError("the tab is gone")
 
 
@@ -125,7 +125,7 @@ class _FillView:
     async def current_url(self) -> str:
         return self.url
 
-    async def served_locally(self) -> bool:
+    async def served_locally(self, url: str) -> bool:
         return False
 
     def issued_ref(self, ref: str) -> ElementRef | None:
@@ -149,7 +149,10 @@ class _FillSession:
         return self._view.url
 
     async def approved_snapshot(self, run_id: str, approved: object) -> SimpleNamespace:
-        return SimpleNamespace(url=self._view.url, served_from=None, secret_refs=frozenset({"e5"}))
+        # A public server, as ``served_locally`` says: an unknown one counts as local.
+        return SimpleNamespace(
+            url=self._view.url, served_from="93.184.216.34", secret_refs=frozenset({"e5"})
+        )
 
 
 class _FillBrowser:

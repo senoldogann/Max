@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import cast
 
@@ -86,6 +87,52 @@ def _result_content(result: ToolResult) -> list[types.ContentBlock]:
     return content
 
 
+def _tool_server(
+    registry: ToolRegistry,
+    steering_note: Callable[[RunContext], Awaitable[str | None]],
+) -> Server:
+    """The MCP server listing and calling the registry's tools."""
+    server: Server = Server("max")
+
+    @server.list_tools()
+    async def list_tools() -> list[types.Tool]:
+        return [
+            types.Tool(
+                name=spec.name,
+                description=spec.description,
+                inputSchema=spec.input_schema,
+                # Claude Code reads this _meta key: a core tool loads upfront,
+                # the rest stay deferred until ToolSearch loads them. A client
+                # that does not know the key simply ignores it.
+                _meta=({"anthropic/alwaysLoad": True} if spec.name in CORE_TOOLS else None),
+            )
+            for spec in registry.specs
+        ]
+
+    @server.call_tool(validate_input=False)
+    async def call_tool(name: str, arguments: dict[str, object]) -> types.CallToolResult:
+        request = server.request_context.request
+        run = request.scope.get("state", {}).get(_RUN_STATE) if request is not None else None
+        if not isinstance(run, RunContext):
+            return types.CallToolResult(
+                content=[types.TextContent(type="text", text="Run authentication is required.")],
+                isError=True,
+            )
+        call_id = _provider_call_id(server)
+        result = await dispatch_tool(run, registry, name, cast(JsonObject, arguments), call_id)
+        content = _result_content(result)
+        # Dispatch has waited for the stream to name the call's agent, so the
+        # ledger is settled: only the main agent's calls take owner steering
+        # (review 529 r3, N2); a sub-agent's leaves it queued for the main agent.
+        main = run.activity.made_by_main_agent(call_id)
+        note = await steering_note(run) if main else None
+        if note is not None:
+            content.append(types.TextContent(type="text", text=note))
+        return types.CallToolResult(content=content, isError=result.is_error)
+
+    return server
+
+
 class LocalMcp:
     def __init__(
         self,
@@ -104,48 +151,8 @@ class LocalMcp:
         self.browser = browser
         self.tokens = tokens
         self.steering_database = steering_database
-        server: Server = Server("max")
-
-        @server.list_tools()
-        async def list_tools() -> list[types.Tool]:
-            return [
-                types.Tool(
-                    name=spec.name,
-                    description=spec.description,
-                    inputSchema=spec.input_schema,
-                    # Claude Code reads this _meta key: a core tool loads upfront,
-                    # the rest stay deferred until ToolSearch loads them. A client
-                    # that does not know the key simply ignores it.
-                    _meta=({"anthropic/alwaysLoad": True} if spec.name in CORE_TOOLS else None),
-                )
-                for spec in registry.specs
-            ]
-
-        @server.call_tool(validate_input=False)
-        async def call_tool(name: str, arguments: dict[str, object]) -> types.CallToolResult:
-            request = server.request_context.request
-            run = request.scope.get("state", {}).get(_RUN_STATE) if request is not None else None
-            if not isinstance(run, RunContext):
-                return types.CallToolResult(
-                    content=[
-                        types.TextContent(type="text", text="Run authentication is required.")
-                    ],
-                    isError=True,
-                )
-            call_id = _provider_call_id(server)
-            result = await dispatch_tool(run, registry, name, cast(JsonObject, arguments), call_id)
-            content = _result_content(result)
-            # Dispatch has waited for the stream to name the call's agent, so the
-            # ledger is settled: only the main agent's calls take owner steering
-            # (review 529 r3, N2); a sub-agent's leaves it queued for the main agent.
-            main = run.activity.made_by_main_agent(call_id)
-            note = await self._steering_note(run) if main else None
-            if note is not None:
-                content.append(types.TextContent(type="text", text=note))
-            return types.CallToolResult(content=content, isError=result.is_error)
-
         self.sessions = StreamableHTTPSessionManager(
-            app=server,
+            app=_tool_server(registry, self._steering_note),
             json_response=True,
             stateless=True,
             max_request_body_size=256 * 1024,

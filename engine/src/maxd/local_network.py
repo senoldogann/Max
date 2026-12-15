@@ -136,3 +136,20 @@ def is_engine_url(url: str, engine_ports: frozenset[int]) -> bool:
     except ValueError:
         return False
     return port in engine_ports and is_local_url(url)
+
+
+def served_locally(url: str, served_from: str | None) -> bool:
+    """Whether a page at ``url``, served from ``served_from``, is on the owner's network.
+
+    A web page whose server address Max never saw counts as local: a tab a
+    page opened by itself commits its first document before Max can listen
+    to it, and a public name may resolve to a router (review-523-r1).
+    """
+    if is_local_url(url):
+        return True
+    if served_from is None:
+        try:
+            return urlsplit(url).scheme in _DEFAULT_PORTS
+        except ValueError:
+            return True
+    return is_local_address(served_from)
