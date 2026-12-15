@@ -114,7 +114,7 @@ class ScheduledRuns:
         through record_schedule_outcome, which logs a store failure
         instead of raising: the store may be the thing that is
         failing, and that must not break the done callback's cleanup.
-        The push mirrors timed_out_schedule; notifier methods only
+        The push mirrors watchdog_ended_schedule; notifier methods only
         queue a delivery, so the queued task never waits on the
         network.
         """
@@ -143,16 +143,15 @@ class ScheduledRuns:
         except Exception as error:
             logger.warning("push_hook_failed", extra={"error": type(error).__name__}, exc_info=True)
 
-    async def timed_out_schedule(self, run: Run, event: Error) -> None:
-        """Feed a scheduled run's timeout to its failure streak and push.
+    async def watchdog_ended_schedule(self, run: Run, event: Error) -> None:
+        """Feed a watchdog-ended scheduled run to its streak and push.
 
-        The watchdog ends the run here, outside ``execute_run``, so
-        without this a timed-out scheduled run would neither count
-        toward the failure rule nor push. The cancelled run task
-        cannot finalize, so nothing counts twice. An owner stop
-        (``interrupted``) never reaches here.
-
-        The push goes out at most once, and only when the timeout won,
+        A timeout (``timed_out``) and a progress stop (``no_progress``,
+        task 370) both end the run here, outside ``execute_run``; without
+        this the run would neither count toward the failure rule nor push.
+        The cancelled task cannot finalize, so nothing counts twice, and
+        an owner stop (``interrupted``) never reaches here. The push goes
+        out at most once, and only when the watchdog won,
         because only that finalization reaches here. Notifier methods
         only queue a delivery; they never wait on the network, so
         awaiting the push here delays neither a joined stop nor

@@ -5,19 +5,23 @@ import base64
 import logging
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import cast
+from typing import Annotated, cast
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from fastapi import Depends, FastAPI, Response
 from fastapi.testclient import TestClient
 from starlette.types import ASGIApp
 
 from maxd.api import create_app
+from maxd.api.auth import require_device
+from maxd.api.diagnostic_reports import DiagnosticsListener, select_diagnostic_report
 from maxd.api.listeners import Listeners
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from maxd.store.reports import ReportStore
+from maxd.store.tokens import Device
 
 
 def report() -> dict[str, object]:
@@ -344,3 +348,47 @@ def test_report_preserves_the_visible_panel_name(
     stored = ReportStore(settings.database_path, settings.data_dir / "reports").show(key)
     assert stored is not None
     assert stored.as_json()["screen"] == screen
+
+
+def test_named_export_scope_is_bound_to_the_actual_listener(tmp_path: Path) -> None:
+    """A local identity on the tailnet remains restricted to its own reports (task 658)."""
+    app, settings, local, paired = service(tmp_path)
+    store = ReportStore(settings.database_path, settings.data_dir / "reports")
+    own, other = report(), report()
+
+    def register(surface: ASGIApp, listener: DiagnosticsListener) -> None:
+        assert isinstance(surface, FastAPI)
+
+        @surface.get("/test-diagnostic-selection/{key}")
+        def select(key: UUID, device: Annotated[Device, Depends(require_device)]) -> Response:
+            picked = select_diagnostic_report(store, key, device, listener)
+            return Response(status_code=204 if picked is not None else 404)
+
+    register(app.local, "mac")
+    register(app.tailnet, "tailnet")
+
+    async def scenario() -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with (
+            httpx.AsyncClient(
+                transport=transport, base_url=f"http://127.0.0.1:{settings.port}"
+            ) as mac,
+            httpx.AsyncClient(
+                transport=transport, base_url=f"http://127.0.0.1:{settings.tailnet_port}"
+            ) as tail,
+        ):
+            assert (
+                await mac.put(f"/v1/reports/{own['id']}", headers=local, json=own)
+            ).status_code == 201
+            assert (
+                await tail.put(f"/v1/reports/{other['id']}", headers=paired, json=other)
+            ).status_code == 201
+            own_route = f"/test-diagnostic-selection/{own['id']}"
+            other_route = f"/test-diagnostic-selection/{other['id']}"
+            assert (await tail.get(own_route, headers=local)).status_code == 204
+            assert (await tail.get(other_route, headers=local)).status_code == 404
+            assert (await mac.get(other_route, headers=local)).status_code == 204
+            assert (await mac.get(own_route, headers=paired)).status_code == 404
+            assert (await tail.get(other_route, headers=paired)).status_code == 204
+
+    asyncio.run(scenario())

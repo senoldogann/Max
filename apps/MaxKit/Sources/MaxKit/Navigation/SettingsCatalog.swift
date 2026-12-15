@@ -31,12 +31,13 @@ public struct SettingsItem: Identifiable, Hashable, Sendable {
 /// The rows are data, not layout, so a test can hold the order.
 public enum SettingsCatalog {
 
-    /// The one card of the settings sheet: Devices, Permissions, Appearance,
-    /// Dictation, About, Privacy.
+    /// The one card of the settings sheet: Devices, Permissions, Approvals,
+    /// Appearance, Dictation, About, Privacy.
     public static let groups: [[SettingsItem]] = [
         [
             SettingsItem(id: "Devices", title: String(localized: "Devices", table: "Navigation", bundle: .module), icon: .smartphone),
             SettingsItem(id: "Permissions", title: String(localized: "Permissions", table: "Navigation", bundle: .module), icon: .hand),
+            SettingsItem(id: "Approvals", title: String(localized: "Approvals", table: "Navigation", bundle: .module), icon: .shieldCheck),
             SettingsItem(id: "Appearance", title: String(localized: "Appearance", table: "Navigation", bundle: .module), icon: .brush),
             SettingsItem(id: "Dictation", title: String(localized: "Dictation", table: "Navigation", bundle: .module), icon: .microphone),
             SettingsItem(id: "About", title: String(localized: "About", table: "Navigation", bundle: .module), icon: .info),

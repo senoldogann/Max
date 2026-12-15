@@ -11,7 +11,7 @@ from typing import cast
 import pytest
 
 from maxd.activity.actions import action_kind
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser_nav import BrowserNavigationTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.owner_control import INPUT_TOOLS, VIEWS, tool_refusal
@@ -24,7 +24,7 @@ from maxd.browser.view.navigation import render_tabs
 from maxd.live.handoff import RunControl
 from maxd.tool_step_targets import step_kind, step_target
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _URL = "https://shop.example/"
 
 

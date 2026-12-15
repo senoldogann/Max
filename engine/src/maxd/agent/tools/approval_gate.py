@@ -4,10 +4,12 @@ The gate reads the policy fresh on every check (docs/permissions.md): the applic
 the tool's own category plus the resolved risk category, and Block beats Ask, which beats Allow,
 across them. An explicit Ask or Block applies in Full Auto too; Inherit keeps the run's saved mode
 deciding. A SOUL.md write, giving a page a file the run did not download, and a run download going
-to another site (task 398) always ask unless blocked. An unreadable policy fails closed for
-categorized tools, and ``live`` re-reads the policy so a mid-run Block refuses the next step of a
-multi-step act. Each check and each ``live`` reads the policy and the run state in one statement on
-one connection, off the event loop, so a locked database never blocks the loop (task 397).
+to another site (task 398) always ask unless blocked, and so does a memory, goal or schedule write
+in a tainted conversation, which then carries the Memory category for that check (task 319). An
+unreadable policy fails closed for categorized tools, and ``live`` re-reads the policy so a mid-run
+Block refuses the next step of a multi-step act. Each check and each ``live`` reads the policy and
+the run state in one statement on one connection, off the event loop, so a locked database never
+blocks the loop (task 397).
 """
 
 import asyncio
@@ -15,6 +17,7 @@ from collections.abc import Callable
 from time import perf_counter
 
 from maxd.agent.run_context import RunContext
+from maxd.agent.taint import asks_when_tainted
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.gate_card import ApprovalCard, build_card
 from maxd.agent.tools.gate_categories import (
@@ -25,6 +28,7 @@ from maxd.agent.tools.gate_categories import (
     desktop_risks,
     line_category,
     never_asks,
+    refuses_instead_of_asking,
     risk_category,
     shell_categories,
 )
@@ -42,7 +46,7 @@ from maxd.store.policy import (
     EffectiveResult,
     PolicyCorruptError,
     PolicyStore,
-    effective_result,
+    gate_result,
 )
 from maxd.tool_step_targets import record_approval_step, record_cancelled_approval_step
 from maxd.tool_steps import ToolStepReason, note_step_refusal, utc_now_iso
@@ -103,13 +107,15 @@ class ApprovalGate:
             risks = (risk,) if risk is not None else ()
         if not risks:
             return False
-        categories, _ = applicable_categories(tool, target)
+        categories, _ = applicable_categories(tool, target, run.taint.is_set())
         try:
             policy = self.policy.read()
         except PolicyCorruptError:
             return False
         results = {
-            category: effective_result(category, policy.choice_for(category), run.approval_mode)
+            category: gate_result(
+                category, policy.choice_for(category), run.approval_mode, run.taint.is_set()
+            )
             for category in categories
         }
         return any(results.get(risk) == "ask" for risk in risks) and "block" not in results.values()
@@ -123,6 +129,7 @@ class ApprovalGate:
         answer when the card was already decided, ``expired`` when it was
         still open, and reason ``ended`` either way.
         """
+        tainted = run.taint.is_set()
         try:
             outcome = await self._decide(run, tool, target)
         except asyncio.CancelledError:
@@ -131,6 +138,7 @@ class ApprovalGate:
                 run,
                 tool,
                 target,
+                tainted,
                 GateOutcome(
                     GateDecision(False, _ENDED),
                     asked=answer is not None,
@@ -142,7 +150,7 @@ class ApprovalGate:
             raise
         if not outcome.decision.allowed and outcome.reason is not None:
             note_step_refusal(_STEP_REASONS[outcome.reason])
-        self._write_line(run, tool, target, outcome)
+        self._write_line(run, tool, target, tainted, outcome)
         return outcome.decision
 
     async def precheck(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
@@ -155,11 +163,16 @@ class ApprovalGate:
         outcome = await self._decide(run, tool, target, ask=False)
         if not outcome.decision.allowed and outcome.reason is not None:
             note_step_refusal(_STEP_REASONS[outcome.reason])
-            self._write_line(run, tool, target, outcome)
+            self._write_line(run, tool, target, run.taint.is_set(), outcome)
         return outcome.decision
 
     def _write_line(
-        self, run: RunContext, tool: str, target: ToolTarget, outcome: GateOutcome
+        self,
+        run: RunContext,
+        tool: str,
+        target: ToolTarget,
+        tainted: bool,
+        outcome: GateOutcome,
     ) -> None:
         """The sink's gate line, from what this check decided."""
         allowed = outcome.decision.allowed
@@ -169,7 +182,7 @@ class ApprovalGate:
                 outcome.request_id,
                 tool,
                 "asked" if outcome.asked else ("allowed" if allowed else "refused"),
-                line_category(tool, target),
+                line_category(tool, target, tainted),
                 outcome.resolution,
                 outcome.reason,
             )
@@ -178,12 +191,11 @@ class ApprovalGate:
     async def _decide(
         self, run: RunContext, tool: str, target: ToolTarget, *, ask: bool = True
     ) -> GateOutcome:
-        categories, primary = applicable_categories(tool, target)
+        tainted = run.taint.is_set()
+        categories: tuple[CategoryId, ...]
+        primary: CategoryId | None
+        categories, primary = applicable_categories(tool, target, tainted)
         mode = run.approval_mode
-        live, live_refusal = live_check(
-            self.tokens, self._snapshot, run, tool, categories, primary, target, mode
-        )
-        allowed = GateOutcome(GateDecision(True, live=live, live_refusal=live_refusal))
 
         def refused(text: str, reason: RefusalReason, line: GateReason) -> GateOutcome:
             refusal = step_refusal(reason, run, tool, categories, primary, target)
@@ -193,6 +205,17 @@ class ApprovalGate:
             return GateOutcome(GateDecision(False, _ENDED), reason="ended")
         if (denied := hard_deny_text(tool, target)) is not None:
             return refused(denied, "hard_denied", "hard_deny")
+        forced = always_asks(tool, target) or asks_when_tainted(tool, tainted)
+        if primary is None and forced:
+            # A tainted-ask tool with no category of its own still asks
+            # (task 319 round 2): it carries Memory for that check, like
+            # the goal and schedule writes, so it can never skip the card.
+            memory: CategoryId = "memory"
+            categories, primary = (memory,), memory
+        live, live_refusal = live_check(
+            self.tokens, self._snapshot, run, tool, categories, primary, target, mode
+        )
+        allowed = GateOutcome(GateDecision(True, live=live, live_refusal=live_refusal))
         if primary is None:
             return allowed
         # One snapshot, off the loop: the policy and the run state the
@@ -207,13 +230,21 @@ class ApprovalGate:
                 "policy_unreadable",
             )
         results: dict[CategoryId, EffectiveResult] = {
-            category: effective_result(category, state.policy.choice_for(category), mode)
+            category: gate_result(category, state.policy.choice_for(category), mode, tainted)
             for category in categories
         }
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
             return refused(blocked_reason(blocking), "blocked_by_policy", "block")
-        if ("ask" not in results.values() or never_asks(tool)) and not always_asks(tool, target):
+        if "ask" in results.values() and refuses_instead_of_asking(tool):
+            # No card, no step refusal: the caller (a card picture
+            # fetch) simply goes without, and the tool call itself
+            # still succeeds (task 626 review). The outcome carries no
+            # reason, so ``check`` notes no step refusal for it.
+            return GateOutcome(
+                GateDecision(False, "Not fetched: this needs the owner's approval first.")
+            )
+        if not forced and ("ask" not in results.values() or never_asks(tool)):
             if not self.tokens.is_live(run) or not state.running:
                 return GateOutcome(GateDecision(False, _ENDED), reason="ended")
             return allowed

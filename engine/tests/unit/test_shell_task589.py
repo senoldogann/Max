@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.shell import ShellTools
 from maxd.shell import responsible as responsible_module
 from maxd.shell import runner as runner_module
@@ -261,7 +261,7 @@ def test_a_safe_command_reads_no_startup_file_and_a_pinned_path(
     owner's startup files and PATH, so ``~/.zshenv`` or a ``~/bin/ls``
     stood in for the reader the classification allowed."""
     tools = _shell_tools(tmp_path)
-    run = RunContext("current-run", "full_auto", None, "fixture-chat")
+    run = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
     result = asyncio.run(tools.registry().call(run, "shell_run", {"command": command}))
     assert f"args={args}" in result.text
     assert f"path={path.format(tmp=tmp_path)}" in result.text
