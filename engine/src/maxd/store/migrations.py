@@ -616,8 +616,9 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE INDEX media_fetched ON media(fetched_at);
     """,
     # Task 574: video attachments, placed after task 626's media table at
-    # the merge. The kind CHECK gains 'video' and the size bound rises from the old largest file (20 MiB) to a video's
-    # (200 MiB), so the table is rebuilt in SQLite's documented order
+    # the merge. The kind CHECK gains 'video' and the size bound rises
+    # from the old largest file (20 MiB) to a video's (200 MiB), so the
+    # table is rebuilt in SQLite's documented order
     # (foreign_keys off in migrate, copy, drop, rename, recreate the
     # indexes, foreign_key_check before commit). Every column the later
     # migrations added (run_id) and every row carries over unchanged; a
