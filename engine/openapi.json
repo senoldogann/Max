@@ -1899,6 +1899,45 @@
         }
       }
     },
+    "/v1/runs/{run_id}/steps": {
+      "get": {
+        "summary": "List Run Steps",
+        "operationId": "list_run_steps_v1_runs__run_id__steps_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunStepsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/feed": {
       "get": {
         "summary": "Feed",
@@ -2352,6 +2391,76 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/privacy": {
+      "get": {
+        "summary": "Privacy Summary",
+        "operationId": "privacy_summary_v1_privacy_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacySummaryOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/privacy/export": {
+      "get": {
+        "summary": "Export Data",
+        "operationId": "export_data_v1_privacy_export_get",
+        "responses": {
+          "200": {
+            "description": "One zip archive of the owner's data.",
+            "content": {
+              "application/zip": {}
+            }
+          }
+        }
+      }
+    },
+    "/v1/privacy/erase": {
+      "post": {
+        "summary": "Erase Data",
+        "operationId": "erase_data_v1_privacy_erase_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EraseBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EraseOut"
+                }
               }
             }
           },
@@ -3116,6 +3225,7 @@
                 "updated_goals",
                 "read_memory",
                 "updated_memory",
+                "started_subagent",
                 "replied"
               ]
             },
@@ -3137,6 +3247,11 @@
             "type": "boolean",
             "title": "Is Main Chat"
           },
+          "subagents": {
+            "type": "integer",
+            "title": "Subagents",
+            "default": 0
+          },
           "can_resume": {
             "type": "boolean",
             "title": "Can Resume",
@@ -3151,6 +3266,28 @@
                 "type": "null"
               }
             ]
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "narrative": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrative"
           }
         },
         "type": "object",
@@ -3174,7 +3311,7 @@
           "is_main_chat"
         ],
         "title": "ActivityItemOut",
-        "description": "One activity timeline row: what Max did in a run, or is doing.\n\n``approval_id`` names the approval a waiting or running run asked for\nand has not had answered, so the apps can open it; every other row\ncarries ``None``.\n\n``state`` says what the row is: ``waiting`` while the approval is\npending, ``running`` while the run is still in flight (only with\n``include_running=true``), then ``finished``, ``failed`` or\n``interrupted`` once the run ends.\n``approval_summary`` carries the raw approval summary without the\nEnglish prefix in ``detail``, so the apps can format their own\nlocalized prefix around it; every other row carries ``None``.\n``detail`` keeps the English sentence for older clients.\n\n``title_kind`` says what ``title`` is: the run's prompt, or one of\nthe engine's own fallbacks (``scheduled`` and ``chat`` when no prompt\nis left, ``restarted`` when a restart cut the run short,\n``memory_tidy`` for the memory tidy run). The apps format the\nfallbacks from their catalog; ``title`` keeps the English text for\nolder clients.\n\n``actions`` says what Max did, one kind per kind of tool the run used,\nin the order it used them; the apps localize the kinds, so no raw tool\nid reaches the screen. It is empty for a waiting, failed or\ninterrupted row. ``detail`` keeps the raw tool ids for older clients.\n\n``conversation_title`` is the side chat's own title and\n``is_main_chat`` says the run belongs to the owner's main chat, so a\nrow named by what was asked can still say which chat it came from.\nOlder clients ignore both keys."
+        "description": "One activity timeline row: what Max did in a run, or is doing.\n\n``approval_id`` names the approval a waiting or running run asked for\nand has not had answered, so the apps can open it; every other row\ncarries ``None``.\n\n``state`` says what the row is: ``waiting`` while the approval is\npending, ``running`` while the run is still in flight (only with\n``include_running=true``), then ``finished``, ``failed`` or\n``interrupted`` once the run ends.\n``approval_summary`` carries the raw approval summary without the\nEnglish prefix in ``detail``, so the apps can format their own\nlocalized prefix around it; every other row carries ``None``.\n``detail`` keeps the English sentence for older clients.\n\n``title_kind`` says what ``title`` is: the run's prompt, or one of\nthe engine's own fallbacks (``scheduled`` and ``chat`` when no prompt\nis left, ``restarted`` when a restart cut the run short,\n``memory_tidy`` for the memory tidy run). The apps format the\nfallbacks from their catalog; ``title`` keeps the English text for\nolder clients.\n\n``actions`` says what Max did, one kind per kind of tool the run used,\nin the order it used them; the apps localize the kinds, so no raw tool\nid reaches the screen. It is empty for a waiting, failed or\ninterrupted row. ``detail`` keeps the raw tool ids for older clients.\n\n``conversation_title`` is the side chat's own title and\n``is_main_chat`` says the run belongs to the owner's main chat, so a\nrow named by what was asked can still say which chat it came from.\nOlder clients ignore both keys.\n\n``subagents`` counts the sub-agents the run started (task 547); their\nwork shows in ``actions``. Older clients ignore the key."
       },
       "ActivityRefusalOut": {
         "properties": {
@@ -4339,6 +4476,68 @@
           "high"
         ]
       },
+      "EraseBody": {
+        "properties": {
+          "confirm": {
+            "type": "string",
+            "title": "Confirm"
+          },
+          "proof": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProofBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "confirm"
+        ],
+        "title": "EraseBody",
+        "description": "The typed confirmation, plus the proof a paired device must sign."
+      },
+      "EraseOut": {
+        "properties": {
+          "erased": {
+            "type": "boolean",
+            "title": "Erased"
+          },
+          "removed_rows": {
+            "type": "integer",
+            "title": "Removed Rows"
+          },
+          "removed_paths": {
+            "type": "integer",
+            "title": "Removed Paths"
+          },
+          "unpaired_devices": {
+            "type": "integer",
+            "title": "Unpaired Devices"
+          },
+          "failed_paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Failed Paths"
+          }
+        },
+        "type": "object",
+        "required": [
+          "erased",
+          "removed_rows",
+          "removed_paths",
+          "unpaired_devices",
+          "failed_paths"
+        ],
+        "title": "EraseOut",
+        "description": "What the erase removed; ``failed_paths`` are named to the owner."
+      },
       "ErrorEvent": {
         "properties": {
           "type": {
@@ -5391,6 +5590,10 @@
           },
           "reminders": {
             "$ref": "#/components/schemas/EventGrant"
+          },
+          "full_disk_access": {
+            "$ref": "#/components/schemas/Grant",
+            "default": "denied"
           }
         },
         "type": "object",
@@ -5470,6 +5673,45 @@
         ],
         "title": "PolicyPatchBody",
         "description": "One complete category choice; partial or extra fields are refused."
+      },
+      "PrivacySummaryOut": {
+        "properties": {
+          "conversations": {
+            "type": "integer",
+            "title": "Conversations"
+          },
+          "messages": {
+            "type": "integer",
+            "title": "Messages"
+          },
+          "goals": {
+            "type": "integer",
+            "title": "Goals"
+          },
+          "schedules": {
+            "type": "integer",
+            "title": "Schedules"
+          },
+          "paired_devices": {
+            "type": "integer",
+            "title": "Paired Devices"
+          },
+          "memory_bytes": {
+            "type": "integer",
+            "title": "Memory Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "conversations",
+          "messages",
+          "goals",
+          "schedules",
+          "paired_devices",
+          "memory_bytes"
+        ],
+        "title": "PrivacySummaryOut",
+        "description": "What Max keeps on this Mac, as counts and a size."
       },
       "ProofBody": {
         "properties": {
@@ -5723,6 +5965,50 @@
           "configured_provider"
         ],
         "title": "RunErrorDetail"
+      },
+      "RunStepGroupOut": {
+        "properties": {
+          "agent": {
+            "type": "integer",
+            "title": "Agent"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ToolStepOut"
+            },
+            "type": "array",
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "agent",
+          "steps"
+        ],
+        "title": "RunStepGroupOut",
+        "description": "One agent's steps: agent 0 is MAIN, 1.. are SUBAGENT 01.. in\nstart order."
+      },
+      "RunStepsOut": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/RunStepGroupOut"
+            },
+            "type": "array",
+            "title": "Groups"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "groups"
+        ],
+        "title": "RunStepsOut",
+        "description": "A run's steps, grouped by agent (task 539)."
       },
       "ScheduleBlocked": {
         "properties": {
@@ -6890,6 +7176,28 @@
               }
             ],
             "title": "Arguments Json"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "depth": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth"
           }
         },
         "type": "object",
@@ -6951,6 +7259,57 @@
         },
         "type": "object",
         "title": "ToolStepCountsEvent",
+        "description": "How much a step touched, where the call itself said so."
+      },
+      "ToolStepCountsOut": {
+        "properties": {
+          "results": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Results"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files"
+          },
+          "tabs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tabs"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "title": "ToolStepCountsOut",
         "description": "How much a step touched, where the call itself said so."
       },
       "ToolStepEventOut": {
@@ -7072,6 +7431,87 @@
           "subagent_start"
         ]
       },
+      "ToolStepOut": {
+        "properties": {
+          "call_id": {
+            "type": "string",
+            "title": "Call Id"
+          },
+          "agent": {
+            "type": "integer",
+            "title": "Agent"
+          },
+          "depth": {
+            "type": "integer",
+            "title": "Depth"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ToolStepKind"
+          },
+          "tool": {
+            "type": "string",
+            "title": "Tool"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ToolStepOutcome"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolStepReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ToolStepCountsOut"
+          },
+          "started_at": {
+            "type": "string",
+            "title": "Started At"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "call_id",
+          "agent",
+          "depth",
+          "kind",
+          "tool",
+          "target",
+          "outcome",
+          "reason",
+          "counts",
+          "started_at",
+          "duration_ms"
+        ],
+        "title": "ToolStepOut",
+        "description": "One recorded step: an account plus technical details, never\nraw arguments, secrets or page text (tasks 548 and 539)."
+      },
       "ToolStepOutcome": {
         "type": "string",
         "enum": [
@@ -7126,6 +7566,28 @@
               }
             ],
             "title": "Output Tokens"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "depth": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth"
           }
         },
         "type": "object",
@@ -7135,7 +7597,7 @@
           "output_tokens"
         ],
         "title": "UsageEvent",
-        "description": "Token usage for the run so far; either count may be unknown."
+        "description": "Token usage; either count may be unknown.\n\nWithout ``agent`` it is the run's usage so far, every agent counted.\nWith ``agent`` it is what that one sub-agent used, reported when it\nhanded back (task 547); the run's total already includes it."
       },
       "ValidationError": {
         "properties": {

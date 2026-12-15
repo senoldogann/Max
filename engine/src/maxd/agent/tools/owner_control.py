@@ -22,6 +22,7 @@ from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_actions import BrowserActionTools
 from maxd.agent.tools.browser_extensions import BrowserExtensionTools
 from maxd.agent.tools.browser_files import BrowserFileTools
+from maxd.agent.tools.browser_nav import BrowserNavigationTools
 from maxd.agent.tools.browser_tab import BrowserTabTools
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.desktop_apps import DesktopApps
@@ -55,6 +56,11 @@ INPUT_TOOLS = frozenset(
         "fill_secret",
         "browser_extension_load",
         "browser_extension_remove",
+        # Going back or forward and opening a tab open a page; switching or
+        # closing a tab and resizing change what the owner's view shows.
+        "browser_history",
+        "browser_tabs",
+        "browser_viewport",
     }
 )
 
@@ -76,9 +82,19 @@ VIEWS: Mapping[str, Surface] = {
     "browser_find": Surface.BROWSER,
     "browser_act": Surface.BROWSER,
     "browser_screenshot": Surface.BROWSER,
+    "browser_history": Surface.BROWSER,
+    "browser_links": Surface.BROWSER,
+    "browser_viewport": Surface.BROWSER,
+    "browser_wait_text": Surface.BROWSER,
     "desktop_look": Surface.DESKTOP,
+    "desktop_search": Surface.DESKTOP,
     "desktop_act": Surface.DESKTOP,
 }
+
+#: Browser tools a saved action cannot replay: a sequence that used one is not saved.
+_BREAKS_REPLAY = frozenset(
+    {"browser_upload", "browser_check", "browser_history", "browser_tabs", "browser_viewport"}
+)
 
 _CHANGED_DURING = (
     "Note: the owner took control of this run's live view while this action ran. "
@@ -157,7 +173,7 @@ def _discard_trail(
     if not name.startswith("browser_") or REPLAY_BATCH.get() is not None:
         return
     if (
-        name in {"browser_upload", "browser_check"}
+        name in _BREAKS_REPLAY
         or (name == "browser_act" and result.is_error)
         or before.releases
         or after.releases
@@ -257,6 +273,7 @@ def controlled_tools(
         BrowserFileTools.on_this_mac(browser, controlled, home, data_dir)
         .registry()
         .combined(BrowserTabTools(browser, controlled).registry())
+        .combined(BrowserNavigationTools(browser, controlled).registry())
         .combined(BrowserExtensionTools.on_this_mac(browser, controlled).registry())
         .combined(DesktopTools(desktop, controlled).registry())
         .combined(DesktopApps(controlled).registry())

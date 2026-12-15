@@ -27,6 +27,7 @@ from maxd.desktop.view import (
     build_view,
     expand_presentation,
     present,
+    search_presentation,
 )
 from maxd.desktop.view.fence import LOOK_MAX_CHARS as LOOK_MAX_CHARS
 from maxd.desktop.view.fence import fenced_view, presentation_budget
@@ -197,6 +198,29 @@ class DesktopService:
             presentation.skeleton_presented,
             self._clock(),
         )
+        return fenced_view(snapshot.app, presentation, view.truncated)
+
+    async def search(
+        self, app: str, run_id: str | None, query: str, redact: Callable[[str], str]
+    ) -> str:
+        """Read an app and search the full captured view for ``query``
+        (task 354): the same capture path as :meth:`look`, so the refs
+        shown are current and actable for ``run_id``, and elements a
+        skeleton left out are found. Only the shown hits are issued. A
+        search is not a look: it leaves no diff base and nothing
+        expandable, so the next look presents the window whole instead
+        of diffing against a view the model never saw. ``redact`` is the
+        run's secret redaction, applied before matching so the hit count is
+        no oracle on a filled value."""
+        self.invalidate()
+        snapshot = await self._call(lambda: self._driver.read(app))
+        limits = ViewLimits(max_chars=presentation_budget(snapshot.app))
+        view, refs = build_view(snapshot.root, limits, self._refs)
+        self._refs = RefTable({n.key: n.ref for n in view.nodes}, refs.next_ref)
+        view = replace(view, truncated=view.truncated or snapshot.truncated)
+        presentation = search_presentation(view, query, redact)
+        self._snapshot, self._view = snapshot, view
+        self._issued = dict.fromkeys(presentation.issued, run_id)
         return fenced_view(snapshot.app, presentation, view.truncated)
 
     async def expand(self, app: str | None, run_id: str | None, ref: str) -> str:

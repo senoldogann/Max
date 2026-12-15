@@ -10,6 +10,7 @@ covers, which of them is most specific, and the calls that always ask.
 from dataclasses import replace
 
 from maxd.agent.gate.classifier import RiskCategory, classify
+from maxd.agent.taint import asks_until_taint
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.targets import classifier_target
 from maxd.schedules.models import ApprovalMode
@@ -56,7 +57,15 @@ def tool_category(tool: str) -> CategoryId | None:
         return "desktop_control"
     if tool.startswith("memory_"):
         return "memory"
+    if tool in _MESSAGES_TOOLS:
+        # Max reads and sends through the Mac's Messages app (task 611), so
+        # Mac control governs it: a Block refuses every Messages call
+        # (review 528 r1, L4), like the Mail tools.
+        return "desktop_control"
     return None
+
+
+_MESSAGES_TOOLS = frozenset({"messages_read", "messages_send", "one_time_code"})
 
 
 def _kind_category(kind: str, tainted: bool) -> CategoryId | None:
@@ -150,6 +159,9 @@ def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
     if tool == "desktop_act":
         risks = desktop_risks(target)
         return risks[0] if risks else None
+    if tool == "messages_send":
+        # An iMessage is a send by what the tool is, not by a control's label.
+        return "send"
     return _RISK_CATEGORIES.get(classify(classifier_target(tool, target)).category)
 
 
@@ -193,6 +205,8 @@ def always_asks(tool: str, target: ToolTarget) -> bool:
     gate as ``upload``; only a download going back to its own origin
     reaches it as ``upload_run_file``."""
     if tool == "memory_write" and target.name == "soul":
+        return True
+    if asks_until_taint(tool):
         return True
     if tool == "shell_run":
         # osascript always asks, and so does every command in a tainted

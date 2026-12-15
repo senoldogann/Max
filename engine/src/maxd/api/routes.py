@@ -28,10 +28,12 @@ from maxd.api.message_attachments import (
     refuse_unsendable,
     too_large_for_one_message,
 )
+from maxd.api.not_started import not_started
 from maxd.api.pairing import register_devices, register_exchange, register_local_pairing
 from maxd.api.parts import EngineParts
 from maxd.api.permissions import register_permissions
 from maxd.api.policy import register_policy
+from maxd.api.privacy import register_privacy
 from maxd.api.reports import register_reports
 from maxd.api.responses import (
     ActiveRunOut,
@@ -89,7 +91,9 @@ VERSION_FEATURES: tuple[str, ...] = (
     "claude_model_choice",
     "live_remote_input",
     "scheduler_hold",
+    "data_export",
     "run_resume",
+    "activity_run_steps",
 )
 
 
@@ -198,8 +202,8 @@ def _admit_message(
             message.attachment_ids,
             literal=literal,
         )
-    except EngineClosing:
-        raise HTTPException(status_code=503, detail="engine is stopping") from None
+    except EngineClosing as error:
+        raise not_started(error) from None
     except MessageIDConflict:
         raise HTTPException(status_code=409, detail="message id already used") from None
     except AttachmentUnavailable:
@@ -223,8 +227,8 @@ def _revised_message(
     """
     try:
         run_id = launcher.revise(conversation_id, message_id.hex, text)
-    except EngineClosing:
-        raise HTTPException(status_code=503, detail="engine is stopping") from None
+    except EngineClosing as error:
+        raise not_started(error) from None
     except ChatBusy:
         raise HTTPException(status_code=409, detail=CHAT_BUSY) from None
     except NotRevisable as error:
@@ -395,6 +399,7 @@ def register_routes(
         chat_deleted=parts.chat_deleted,
         resume_supported=resume_supported,
         pending_skills=skills.pending_references if skills is not None else None,
+        erase_gate=parts.launcher.erase_gate,
     )
     _register_message_route(protected, parts.launcher, attachments)
     if skills is not None:
@@ -432,7 +437,11 @@ def register_routes(
         settings.provider,
         hook_lock,
     )
-    register_activity(protected, ActivityStore(settings.database_path, resume_supported))
+    register_activity(
+        protected,
+        ActivityStore(settings.database_path, resume_supported),
+        RunStore(settings.database_path),
+    )
     register_feed(protected, settings.database_path)
     register_ideas(protected, parts.ideas, parts.schedules, parts.schedules_changed)
     register_memory(protected, parts.files, parts.memory_writer)
@@ -441,6 +450,7 @@ def register_routes(
     register_push_token(protected, parts.token_store)
     register_proof_key(protected, parts.token_store)
     register_reports(protected, settings)
+    register_privacy(protected, settings, parts)
     register_attachments(protected, attachments)
 
     register_devices(protected, parts.sessions, parts.pairing)

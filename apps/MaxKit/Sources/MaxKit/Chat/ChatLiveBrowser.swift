@@ -30,11 +30,12 @@ public func actionKind(forTool name: String) -> ActivityActionKind? {
     switch bareToolName(name) {
     case "web_search", "browser_navigate", "browser_look", "browser_find", "browser_act", "browser_check":
         return .browsedWeb
-    case "desktop_look", "desktop_act": return .usedMac
+    case "desktop_look", "desktop_search", "desktop_act": return .usedMac
     case "goal_list": return .readGoals
     case "goal_update_progress": return .updatedGoals
     case "memory_recall": return .readMemory
     case "memory_write", "memory_append": return .updatedMemory
+    case "subagent": return .startedSubagent
     default: return nil
     }
 }
@@ -70,6 +71,7 @@ public func liveActionText(for kind: ActivityActionKind, host: String?, locale: 
     case .updatedGoals: return word("Updating your goals")
     case .readMemory: return word("Looking at past chats")
     case .updatedMemory: return word("Updating its memory")
+    case .startedSubagent: return word("Starting a helper")
     case .replied: return nil
     case .unknown: return nil
     }

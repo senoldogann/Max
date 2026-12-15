@@ -39,6 +39,9 @@ _LOG = logging.getLogger(__name__)
 #: a SOUL.md write is a ``soul_write``, not a memory write.
 TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "web_search": "web_search",
+    # The CLI's sub-agent start (task 547), named by its parser; its step comes
+    # from the stream (``stream_step``), since it never reaches the MCP server.
+    "subagent": "subagent_start",
     "browser_navigate": "page_open",
     "browser_look": "page_read",
     "browser_find": "page_search",
@@ -49,6 +52,13 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "browser_console": "page_read",
     "browser_network": "page_read",
     "browser_extract": "page_read",
+    # Going back or forward opens the page there; a tab's kind follows its
+    # action in ``step_kind`` (list reads, open opens, switch and close act).
+    "browser_history": "page_open",
+    "browser_links": "page_read",
+    "browser_viewport": "page_act",
+    "browser_tabs": "page_read",
+    "browser_wait_text": "page_read",
     # An extension list reads the browser's loaded code; loading and
     # removing change it. The folder path and the extension id are
     # never a step's target.
@@ -74,11 +84,17 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "watch_video": "web_fetch",
     "desktop_look": "app_read",
     "desktop_apps": "app_read",
+    "desktop_search": "app_read",
     "desktop_act": "app_act",
     "calendar_events": "calendar_read",
     # Reminders have no read kind of their own; the list reads the same
     # Mac store the calendar does, so it shares the kind.
     "reminders_list": "calendar_read",
+    # Messages is a Mac app: reading chats or a code reads it, a send acts
+    # in it. No recipient, chat or code ever names a step (task 611).
+    "messages_read": "app_read",
+    "one_time_code": "app_read",
+    "messages_send": "app_act",
     "memory_recall": "memory_search",
     "memory_write": "memory_write",
     "memory_append": "memory_write",
@@ -114,6 +130,14 @@ def step_kind(tool: str, arguments: Mapping[str, object]) -> ToolStepKind | None
     kind = TOOL_STEP_TOOLS[tool]
     if tool == "memory_write" and arguments.get("file") == "soul":
         return "soul_write"
+    if tool == "browser_tabs":
+        match arguments.get("action"):
+            case "open":
+                return "page_open"
+            case "switch" | "close":
+                return "page_act"
+            case _:
+                return kind
     return kind
 
 
@@ -200,7 +224,9 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
     match tool:
         case "browser_navigate" | "web_fetch" | "watch_video":
             return host_target(arguments.get("url"))
-        case "desktop_look":
+        case "browser_tabs" if arguments.get("action") == "open":
+            return host_target(arguments.get("url"))
+        case "desktop_look" | "desktop_search":
             return app_target(arguments.get("app"))
         case "browser_upload":
             files = arguments.get("files")
@@ -288,7 +314,9 @@ def _ask_target(tool: str, target: ToolTarget) -> str | None:
     match tool:
         case "browser_navigate" | "web_fetch" | "watch_video":
             return host_target(target.url)
-        case "desktop_look":
+        case "browser_history" | "browser_tabs" if target.action == "navigate":
+            return host_target(target.url)
+        case "desktop_look" | "desktop_search":
             return app_target(target.app_bundle_id)
         case "memory_write":
             return {"soul": "SOUL.md", "memory": "MEMORY.md"}.get(target.name or "")

@@ -12,6 +12,8 @@ fails on the unmapped one, so a new tool has to choose its words.
 from collections.abc import Iterable
 from typing import Literal
 
+from maxd.store.runs import RunEvent
+
 #: What an activity row can say Max did. The apps localize each kind.
 ActivityActionKind = Literal[
     "browsed_web",
@@ -20,6 +22,10 @@ ActivityActionKind = Literal[
     "updated_goals",
     "read_memory",
     "updated_memory",
+    # Named by task 539's apps; no tool maps to it, since a sub-agent start
+    # is no action of its own (``NON_ACTION_TOOLS``) and a row counts it in
+    # ``subagents`` instead (task 547).
+    "started_subagent",
     "replied",
 ]
 
@@ -45,11 +51,17 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "browser_console": "browsed_web",
     "browser_network": "browsed_web",
     "browser_extract": "browsed_web",
+    "browser_history": "browsed_web",
+    "browser_links": "browsed_web",
+    "browser_viewport": "browsed_web",
+    "browser_tabs": "browsed_web",
+    "browser_wait_text": "browsed_web",
     "web_fetch": "browsed_web",
     # Reading a video's captions is reading the web, like web_fetch.
     "watch_video": "browsed_web",
     "desktop_look": "used_mac",
     "desktop_apps": "used_mac",
+    "desktop_search": "used_mac",
     "desktop_act": "used_mac",
     "goal_list": "read_goals",
     "goal_create": "updated_goals",
@@ -62,6 +74,10 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "memory_edit": "updated_memory",
     "calendar_events": "used_mac",
     "reminders_list": "used_mac",
+    # Messages are the Mac's own app, read and sent through it (task 611).
+    "messages_read": "used_mac",
+    "messages_send": "used_mac",
+    "one_time_code": "used_mac",
     # Shell work reads as using the Mac until the apps grow a dedicated
     # kind with its own catalog words (task 321).
     "shell_run": "used_mac",
@@ -79,6 +95,11 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
 }
 
 
+#: Tools that are no action of their own: a sub-agent start (task 547), whose
+#: work the row already shows through the tools the sub-agent used.
+NON_ACTION_TOOLS = frozenset({"subagent"})
+
+
 def action_kind(tool_name: str) -> ActivityActionKind:
     """The action kind of one tool; a tool with no kind raises ``KeyError``."""
     return TOOL_ACTION_KINDS[tool_name]
@@ -92,11 +113,33 @@ def unmapped_tools(tool_names: Iterable[str]) -> set[str]:
 def action_kinds(tool_names: Iterable[str]) -> tuple[ActivityActionKind, ...]:
     """The row's action kinds, first use first and each once.
 
-    A run that ran no tool answered the owner, so it reports ``replied``.
+    A run that ran no tool answered the owner, so it reports ``replied``. A stored name
+    with no kind (a tool Max never offered) is skipped, never raised on: one such row
+    must not fail the whole feed (found in review 529 r1).
     """
     kinds: list[ActivityActionKind] = []
     for name in tool_names:
-        kind = action_kind(name)
-        if kind not in kinds:
+        kind = None if name in NON_ACTION_TOOLS else TOOL_ACTION_KINDS.get(name)
+        if kind is not None and kind not in kinds:
             kinds.append(kind)
     return tuple(kinds) if kinds else ("replied",)
+
+
+def tool_names(events: Iterable[RunEvent]) -> list[str]:
+    """The distinct tools a run called, in first-call order."""
+    names: list[str] = []
+    for event in events:
+        if event.type != "tool_call":
+            continue
+        name = event.data.get("name")
+        # A sub-agent start is no tool of its own (task 547); its tools are.
+        if isinstance(name, str) and name and name not in names and name not in NON_ACTION_TOOLS:
+            names.append(name)
+    return names
+
+
+def subagent_count(events: Iterable[RunEvent]) -> int:
+    """How many sub-agents a run started (task 547): its ``subagent`` tool calls."""
+    return sum(
+        event.type == "tool_call" and event.data.get("name") == "subagent" for event in events
+    )

@@ -1,0 +1,62 @@
+import Foundation
+
+/// The privacy page's words and the small pure rules behind it. The copy
+/// lives in its own String Catalog (`Privacy.xcstrings`), like the
+/// Permissions screen, so a page that talks to the owner directly never
+/// borrows a settings label.
+
+let privacyTable = "Privacy"
+
+/// The word the owner types before an erase; the engine takes it in any case.
+public let privacyConfirmationWord = "erase"
+
+/// One sentence of the privacy page, in the caller's language.
+public func privacySentence(_ key: String.LocalizationValue, locale: Locale) -> String {
+    String(
+        localized: LocalizedStringResource(
+            key, table: privacyTable, locale: locale, bundle: .module
+        )
+    )
+}
+
+/// The same sentence as a resource, for a shared view that resolves the
+/// words itself, such as `MaxStateView`.
+public func privacyResource(_ key: String.LocalizationValue) -> LocalizedStringResource {
+    LocalizedStringResource(key, table: privacyTable, bundle: .module)
+}
+
+/// Whether the typed text is the confirmation word. Trimmed and
+/// case-insensitive, the same rule the engine applies, so the button
+/// enables exactly when the request would be accepted.
+public func privacyConfirmationMatches(_ typed: String) -> Bool {
+    typed.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == privacyConfirmationWord
+}
+
+/// The local file name of a downloaded archive: the engine's own naming
+/// scheme, so a file saved from the phone and one saved from the Mac read
+/// the same. The engine also names the download; this is the name a share
+/// sheet or a save panel starts with.
+public func privacyArchiveFileName(at date: Date) -> String {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.timeZone = TimeZone(identifier: "UTC")
+    formatter.dateFormat = "yyyyMMdd-HHmmss"
+    return "max-export-\(formatter.string(from: date)).zip"
+}
+
+/// A byte count in the page's words: `0 B`, `512 B`, `12 KB`, `1.4 MB`.
+/// Binary units, because the numbers are file sizes the Mac reports.
+public func privacyBytesText(_ bytes: Int) -> String {
+    let units = ["B", "KB", "MB", "GB"]
+    guard bytes >= 1024 else { return "\(bytes) B" }
+    var value = Double(bytes)
+    var unit = 0
+    while value >= 1024, unit < units.count - 1 {
+        value /= 1024
+        unit += 1
+    }
+    let rounded = (value * 10).rounded() / 10
+    let number = rounded == rounded.rounded()
+        ? String(Int(rounded)) : String(format: "%.1f", rounded)
+    return "\(number) \(units[unit])"
+}

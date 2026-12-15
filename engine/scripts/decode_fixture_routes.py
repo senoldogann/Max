@@ -321,7 +321,18 @@ def _capture_chat(client: Client, capture: Capture) -> None:
     )
     _wait_state(client, throwaway, text(queued, "run_id"), ("done", "error"))
     _events(client, capture, text(sent, "run_id"))
+    _capture_run_steps(client, capture, text(sent, "run_id"))
     call(client, "conversation-delete", f"/v1/conversations/{throwaway}", None, {})
+
+
+def _capture_run_steps(client: Client, capture: Capture, run_id: str) -> None:
+    """A finished run's steps (task 539), behind ``activity_run_steps``;
+    an older baseline has no such route, so its fixture is built here."""
+    features = as_object(capture.bodies["version"]).get("features")
+    if isinstance(features, list) and "activity_run_steps" in features:
+        capture.call(client, "run-steps", f"/v1/runs/{run_id}/steps", None, {})
+    else:
+        capture.synthesise_body("run-steps", {"run_id": run_id, "groups": []})
 
 
 def _capture_revisions(client: Client, capture: Capture) -> None:
@@ -618,3 +629,27 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
     )
     capture.synthesise_body("settings-save", {"restart_follows": True, "path": "settings.json"})
     capture.synthesise_body("settings-claude", {"status": 200})
+    capture.synthesise_body(
+        "privacy",
+        {
+            "conversations": 1,
+            "messages": 2,
+            "goals": 0,
+            "schedules": 0,
+            "paired_devices": 1,
+            "memory_bytes": 128,
+        },
+    )
+    capture.synthesise_body("privacy-export", {"status": 200})
+    # An erase would wipe the seeded engine the capture reads, so its
+    # answer is synthesised, never called.
+    capture.synthesise_body(
+        "privacy-erase",
+        {
+            "erased": True,
+            "removed_rows": 3,
+            "removed_paths": 12,
+            "unpaired_devices": 1,
+            "failed_paths": [],
+        },
+    )
