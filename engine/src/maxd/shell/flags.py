@@ -21,6 +21,8 @@ _DENIED_LONG_FLAGS: dict[str, tuple[str, ...]] = {
     "xxd": ("--revert",),
     "file": ("--compile",),
     "tree": ("--output", "--recursive"),
+    # macOS 26 accepts the long output option, its prefixes, and =FILE.
+    "mdls": ("--plist",),
 }
 _DENIED_SHORT_FLAGS: dict[str, frozenset[str]] = {
     "rg": frozenset("z"),

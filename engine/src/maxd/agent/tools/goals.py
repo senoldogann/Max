@@ -12,6 +12,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from maxd.agent.run_context import RunContext
+from maxd.agent.tools.card_refusal import tainted_card_refusal
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.agent.tools.schedules import ScheduleTools
@@ -82,8 +83,16 @@ class GoalTools:
             ).registry()
         )
 
-    async def _authorize(self, run: RunContext, tool: str, name: str | None) -> ToolResult | None:
-        decision = await self._gate.check(run, tool, ToolTarget("", tool, name=name))
+    async def _authorize(
+        self,
+        run: RunContext,
+        tool: str,
+        name: str | None,
+        stored: tuple[tuple[str, str], ...],
+    ) -> ToolResult | None:
+        # ``stored`` is the full text the write will save: while the
+        # conversation is tainted the card shows it whole (task 319).
+        decision = await self._gate.check(run, tool, ToolTarget("", tool, name=name, stored=stored))
         return decision.refused_result("Goal access denied.")
 
     async def list(self, run: RunContext, arguments: JsonObject) -> ToolResult:
@@ -91,7 +100,7 @@ class GoalTools:
             _List.model_validate(arguments)
         except ValidationError:
             return ToolResult("Listing goals takes no arguments.", True)
-        if denied := await self._authorize(run, "goal_list", None):
+        if denied := await self._authorize(run, "goal_list", None, ()):
             return denied
         goals = await asyncio.to_thread(self._store.list)
         payload = [goal.model_dump(mode="json") for goal in goals]
@@ -106,7 +115,15 @@ class GoalTools:
                 "(tracking, active or done) and an optional progress note.",
                 True,
             )
-        if denied := await self._authorize(run, "goal_create", args.title):
+        stored = (
+            ("Title", args.title),
+            ("Goal category", args.category),
+            ("Status", args.status),
+            ("Progress note", args.progress_note),
+        )
+        if refused := tainted_card_refusal(run, "goal_create", args.title, stored):
+            return refused
+        if denied := await self._authorize(run, "goal_create", args.title, stored):
             return denied
         # The tool creates top-level goals only; nesting is an owner action in the app.
         spec = GoalSpec.model_validate(args.model_dump() | {"parent_id": None})
@@ -120,7 +137,10 @@ class GoalTools:
             return ToolResult(
                 "Give a goal ID and a one-line progress note of up to 300 characters.", True
             )
-        if denied := await self._authorize(run, "goal_update_progress", args.goal_id):
+        stored = (("Progress note", args.note),)
+        if refused := tainted_card_refusal(run, "goal_update_progress", args.goal_id, stored):
+            return refused
+        if denied := await self._authorize(run, "goal_update_progress", args.goal_id, stored):
             return denied
         updated = await asyncio.to_thread(self._store.set_progress, args.goal_id, args.note)
         return ToolResult("Progress updated." if updated else "Goal not found.", not updated)
