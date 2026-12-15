@@ -408,6 +408,8 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     case browserTeach = "browser_teach"
     /// The run sheet's steps: `GET /v1/runs/{id}/steps` (task 539).
     case activityRunSteps = "activity_run_steps"
+    /// Live Activity token routes (task 617).
+    case liveActivity = "live_activity"
 }
 
 /// The engine health check.

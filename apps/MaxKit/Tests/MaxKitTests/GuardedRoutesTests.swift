@@ -77,6 +77,20 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.eraseAllData(confirm: "erase", proof: nil, engine: engine)
             }
+        case "PUT /v1/devices/me/live-activity-start-token":
+            return GuardedCall(request: route) { client, engine in
+                try await client.registerLiveActivityStartToken(
+                    hexToken: "ab", environment: .sandbox, engine: engine)
+            }
+        case "DELETE /v1/devices/me/live-activity-start-token":
+            return GuardedCall(request: route) { client, engine in
+                try await client.clearLiveActivityStartToken(engine: engine)
+            }
+        case "PUT /v1/runs/{run_id}/live-activity-token":
+            return GuardedCall(request: "PUT /v1/runs/run-old/live-activity-token") { client, engine in
+                try await client.registerLiveActivityToken(
+                    runID: "run-old", hexToken: "ab", environment: .sandbox, engine: engine)
+            }
         case "GET /v1/runs/{run_id}/steps":
             return GuardedCall(request: "GET /v1/runs/run-old/steps") { client, engine in
                 _ = try await client.listRunSteps(runID: "run-old", engine: engine)

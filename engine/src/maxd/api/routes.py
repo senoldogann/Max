@@ -15,7 +15,11 @@ from maxd.api.attachments import register_attachments
 from maxd.api.auth import API_VERSION, require_api_version, require_device_token
 from maxd.api.browser_teach import TEACH_FEATURE, register_browser_teach
 from maxd.api.conversations import register_conversations
-from maxd.api.devices import register_proof_key, register_push_token
+from maxd.api.devices import (
+    register_live_activity_tokens,
+    register_proof_key,
+    register_push_token,
+)
 from maxd.api.feed import register_feed
 from maxd.api.goals import register_goals, register_local_claude_schedule, register_schedules
 from maxd.api.hooks import delete_hook_secret_quietly, register_hooks
@@ -62,6 +66,7 @@ from maxd.store import RunStore
 from maxd.store.activity import ActivityStore
 from maxd.store.attachments import AttachmentStore, AttachmentUnavailable
 from maxd.store.chat_queue import MessageIDConflict, existing_message_run, message_id_taken
+from maxd.store.live_activity_tokens import LiveActivityTokenStore
 from maxd.store.message_revise import ChatBusy, MessageNotFound, NotRevisable
 from maxd.store.policy import PolicyStore
 from maxd.store.run_resume import provider_supports_resume
@@ -96,6 +101,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "run_resume",
     "activity_run_steps",
     "run_artifacts",
+    "live_activity",
 )
 
 
@@ -451,6 +457,7 @@ def register_routes(
     register_permissions(protected)
     register_policy(protected, PolicyStore(settings.database_path), parts.approval_broker)
     register_push_token(protected, parts.token_store)
+    register_live_activity_tokens(protected, LiveActivityTokenStore(settings.database_path))
     register_proof_key(protected, parts.token_store)
     register_reports(protected, settings)
     register_privacy(protected, settings, parts)

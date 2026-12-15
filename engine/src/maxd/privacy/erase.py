@@ -56,6 +56,7 @@ ERASE_TABLES: tuple[str, ...] = (
     "problem_report_admissions",
     "problem_reports",
     "run_events",
+    "live_activities",
     "run_artifacts",
     "attachments",
     "messages",
@@ -69,7 +70,7 @@ ERASE_TABLES: tuple[str, ...] = (
 #: ERASE_TABLES (review-386 finding 11).
 KEPT_TABLES: dict[str, str] = {
     "devices": "this Mac's own row keeps the app connected; paired rows are revoked and "
-    "lose their name, tailnet login, proof key and push token",
+    "lose their name, tailnet login, proof key and push tokens",
     "permission_policy": "reset to Inherit in place, so its revision only grows",
     "scheduler_state": "the scheduler-wide hold, configuration and no owner text",
     "attachment_admissions": "upload rate-limit counters, no owner text",
@@ -170,7 +171,9 @@ def _revoke_paired_devices(connection: sqlite3.Connection, now: datetime) -> tup
     _ = connection.execute(
         "UPDATE devices SET revoked_at = COALESCE(revoked_at, ?), name = '',"
         " name_set_by_owner = 0, tailscale_login = NULL, proof_public_key = NULL,"
-        " push_token = NULL, push_environment = NULL WHERE kind = 'paired'",
+        " push_token = NULL, push_environment = NULL,"
+        " live_activity_start_token = NULL, live_activity_environment = NULL"
+        " WHERE kind = 'paired'",
         (now.isoformat(),),
     )
     return active
