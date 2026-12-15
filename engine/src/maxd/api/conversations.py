@@ -1,6 +1,8 @@
 """Device-authenticated conversation routes."""
 
+import asyncio
 import logging
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Annotated, Self
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -8,7 +10,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from maxd.api.auth import require_device_token
 from maxd.api.messages import message_responses
+from maxd.api.not_started import erasing_refusal
 from maxd.api.responses import ConversationChangeOut, ConversationOut, MessageOut
+from maxd.erase_gate import EraseGate
 from maxd.schedules.models import ApprovalMode, ProofBody
 from maxd.store import ConversationStore, RunStore
 from maxd.store.attachments import AttachmentStore
@@ -111,11 +115,24 @@ def register_conversations(
     conversations: ConversationStore,
     runs: RunStore,
     attachments: AttachmentStore,
+    chat_deleted: Callable[[str], Awaitable[None]] | None = None,
+    resume_supported: bool = True,
+    *,
+    pending_skills: Callable[[str], Mapping[str, str]] | None = None,
+    erase_gate: EraseGate | None = None,
 ) -> None:
-    """Register conversation and message-listing routes."""
+    """Register conversation and message-listing routes.
+
+    ``resume_supported`` is false under a provider that cannot resume a
+    cut-off run, so no failure offers a resume (task 333). While
+    ``erase_gate`` is up no chat is created, so none survives the erase
+    empty (recheck-386-r2).
+    """
 
     @protected.post("/v1/conversations", status_code=201)
     def create_conversation(body: CreateConversationBody) -> ConversationOut:
+        if erase_gate is not None and erase_gate.up:
+            raise erasing_refusal()
         conversation = conversations.create_conversation(body.title)
         return ConversationOut(
             id=conversation.id,
@@ -163,9 +180,14 @@ def register_conversations(
             409: {"description": "The chat has a queued or running run; stop it first."},
         },
     )
-    def delete_conversation(conversation_id: str) -> Response:
-        result = delete_conversation_rows(
-            conversations.database_path, attachments.root, conversation_id
+    async def delete_conversation(conversation_id: str) -> Response:
+        # The SQLite delete runs in a thread: on the event loop, write-lock
+        # contention could stall the whole daemon (review-424-r4).
+        result = await asyncio.to_thread(
+            delete_conversation_rows,
+            conversations.database_path,
+            attachments.root,
+            conversation_id,
         )
         if result == "missing":
             raise HTTPException(status_code=404, detail="conversation not found")
@@ -174,6 +196,9 @@ def register_conversations(
                 status_code=409,
                 detail="This chat has a run in flight. Stop it first, then delete the chat.",
             )
+        if chat_deleted is not None:
+            # The chat's background shell jobs die with it (review-424-r3).
+            await chat_deleted(conversation_id)
         return Response(status_code=204)
 
     @protected.get("/v1/conversations/{conversation_id}/messages")
@@ -182,5 +207,10 @@ def register_conversations(
         if conversation is None:
             raise HTTPException(status_code=404, detail="conversation not found")
         return message_responses(
-            conversations, runs, conversation, attachments.by_message(conversation_id)
+            conversations,
+            runs,
+            conversation,
+            attachments.by_message(conversation_id),
+            resume_supported,
+            pending_skills=pending_skills,
         )

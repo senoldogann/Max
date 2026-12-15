@@ -160,8 +160,9 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   - Activity rows: `message-circle` (chat), `clock-3` (scheduled work), `circle-alert` (failed and
     interrupted runs). On the Mac, Activity is its own rail icon (`list`).
   - Feed rows: `clock`, tinted by status (green done, destructive failed, badge yellow interrupted).
-    Ideas rows follow Activity: `message-circle` in `textSecondary` for a chat idea, `clock-3` in `statusBlue` for a
-    schedule idea. "New ideas": `refresh-cw`. Goal row options: `ellipsis-vertical`.
+    Ideas rows follow Activity: every kind the engine names draws its own glyph, `message-circle` in
+    `textSecondary` for a chat idea and `clock-3` in `statusBlue` for a schedule idea; a kind this build does not
+    know draws `ellipsis` in `textSecondary`. "New ideas": `refresh-cw`. Goal row options: `ellipsis-vertical`.
   - Menu bar status: `circle-dot` (idle), `zap` (working), `bell` (needs you), `circle-alert` (not running).
     Menu rows: `app-window` (Open Max), `panel-right` (Show live view).
   - Settings: `plug` (connectors), `smartphone` (devices), `vibrate` (shake to report),
@@ -170,7 +171,7 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
     `alarm-clock` (alarms), `user-plus` (invite), `lock` (data controls), `info` (about), `chevron-right`,
     `list-checks` (Mac setup), `chevrons-up-down` (a choice row's pop-up on the phone).
   - Goal categories: `heart`, `users`, `dollar-sign`, `building-2`, `palette`, `laptop`, `circle-dot`.
-  - Chrome: `menu`, `ellipsis`, `x`, `share`, `pencil`, `plus`, `mic`, `camera`, `paperclip`, `circle-play`,
+  - Chrome: `menu`, `ellipsis`, `x`, `share`, `copy` (the Mac bubble hover action), `pencil`, `plus`, `mic`, `camera`, `paperclip`, `circle-play`,
     `settings`, `square-pen`, `sliders-horizontal`, `maximize-2`, `chevron-left` (settings back),
     `chevron-down` (collapse the document viewer),
     `panel-right` (Mac inspector).
@@ -206,13 +207,23 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   home chat scrolled to that run's line. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
   for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply. A
   failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
-  the side of the message it belongs to. An empty chat shows a spinner while it loads and a quiet "Bugün ne
-  yapalım?" in a new chat. Composer is one `surface` shape with the chrome circles' hairline and shadow: a 48 pt
+  the side of the message it belongs to. A step refused before any approval card (a policy block, an unreadable
+  policy, the owner holding control, a hard deny, or a step that cannot be shown safely on a card) is one row where
+  it was refused, drawn like a resolved approval card: the `surface` card, the category's icon tile (the shield when
+  the refusal carries no category), the step named as its card would have named it, and the reason in a `caption`
+  `textSecondary` line under it, where a resolved card says "Denied" — a policy block naming its categories. No
+  buttons: there is nothing to decide. Equal adjacent rows collapse into one. An empty chat shows a spinner while it loads and, in a new chat, the
+  mascot centred above a quiet "Bugün ne yapalım?", bobbing gently while
+  it waits; Reduce Motion holds it still, and the first message takes it
+  away. Composer is one `surface` shape with the chrome circles' hairline and shadow: a 48 pt
   capsule while the draft is one line, growing to five lines with the same 24 pt corners and the text at least
   13 pt inside its top and bottom edges; `plus` on the left, placeholder "Message" ("Çevrimdışı. Max dönünce
   gönderilir." while offline in a chat that exists, where the composer stays writable and the message waits to send;
   "Max çevrimdışı" only where it cannot take text), `mic` on the right, and while Max replies a 36 pt stop circle in
-  the chat accent after the mic; every
+  the chat accent after the mic. While dictation starts or downloads its model, the mic's place shows a spinner
+  (the stop circle still follows it, and a draft with text still shows send); while it finishes, one full still
+  ring. Both are in `textTertiary`, take no tap and name the phase to VoiceOver,
+  so a second tap that does nothing has a reason. Every
   control has a 44 pt touch target. It sits 8 pt under the transcript and 10 pt above the tab bar in a bottom
   safe-area bar with no background of its own, so the transcript scrolls under it and softens at the bottom edge
   the same way it does under the top chrome. While the
@@ -228,11 +239,19 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   Edit moves the message's text into the composer, which says "Editing your message" in a `surfaceMuted` row
   above it, with a "Cancel" capsule that gives the composer back; sending replaces the message and Max answers
   it again.
-  While a run in this chat drives the browser, the transcript's last item is one live browser card: a globe header
-  with the "Browser" title and the current step in a 48 pt tile, the live frame at the stream's aspect ratio, and an
-  "Open browser" `surfaceMuted` capsule that opens the full browser sheet on the same shared stream. The card shows only while the run is active
+  While a run in this chat drives the browser or uses the Mac, the transcript's last item is one live card for the
+  picture it used most recently: a globe or monitor header with the "Browser" or "Desktop" title and the current step
+  in a 48 pt tile, the live frame at the stream's aspect ratio, and an "Open browser" / "Open desktop" `surfaceMuted`
+  capsule that opens the full live viewer on the same shared stream. The card shows only while the run is active
   or waiting on the owner, and goes away when the reply pops in; a run from another chat never shows its card here.
   The card has no animated transitions, and VoiceOver reads its header as "Browser, \<step\>".
+  While such a run is live, the main chrome's right side carries a `circle-play` watch button beside the context
+  circle; it opens the full viewer. When the live card is scrolled out of view, a mini player floats over the chat
+  instead — never both pictures at once: 184 pt wide with a 16 pt radius, a "Live" badge with a `statusGreen` dot,
+  the step as a 13 pt caption. It drags freely anywhere in the safe area above the composer, stays where it is
+  dropped, and remembers the place per device. One tap shows a `maximize-2` button, a double tap opens the viewer,
+  and the `chevron-down` button folds it to a 44 pt "Live" pill that drags the same way and expands on tap. It hides
+  when the run ends, and Reduce Motion stills its animations.
 - **Drawer (menu):** slides in from the left, with the chat at the right edge. Title = assistant name
   (22 semibold, `profileName`), 16 pt below the status bar; the five tabs as 40 pt rows in a 44 pt touch target
   under "TABS", the current one in a `surfaceMuted` capsule that overhangs the row content by 10 pt on both sides
@@ -240,7 +259,9 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   space" with a `textSecondary` paragraph; CHANNELS, which shows nothing until a channel exists; SIDE CHATS, which
   lists the conversations other than the open one, newest activity first: a 20 pt `textSecondary` `message-circle`,
   then `display_title` (or "New chat") in `body` over a one-line `textSecondary` preview, each at least 52 pt tall,
-  its text starting at the 56 pt label inset; a row opens that chat and closes the drawer, a swipe left reveals
+  its text starting at the 56 pt label inset, then a fixed 16 pt trailing slot: a 12 pt `textSecondary` `clock-3`
+  for a schedule's home chat (VoiceOver reads the row as scheduled work), empty for every other row, so every
+  title is cut at the same place; a row opens that chat and closes the drawer, a swipe left reveals
   Delete, and a long press offers Rename (a new title, 1 to 120 characters, saved with `PATCH`) and Delete chat.
   Delete is a `destructive` capsule at the row's trailing end: the row keeps its leading edge and gives up to 88 pt
   to the action, so its one-line text is cut at the trailing end and never clipped at the left, and the capsule's
@@ -289,7 +310,9 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   under "Today", "Yesterday" and date headers (`rowTitle`), each a 44 pt tinted icon circle (chat:
   `surfaceMuted` with a `textPrimary` glyph; scheduled and failed: their color at 15%), a one-line title
   with the `HH:mm` time trailing, and up to two lines saying which side chat or schedule it came from and
-  what Max did — never the main chat, and "Replied" only beside another action; no dividers. Approvals:
+  what Max did — never the main chat, and "Replied" only beside another action; no dividers. A run whose step was
+  refused before any card carries the same refused line as the chat row, in `caption` `textSecondary` under those
+  lines, so a scheduled or goal run nobody watched still says why the step did not happen. Approvals:
   the open chat's ask-first switch, "Waiting for you" cards with equal Deny (`surfaceMuted`) and Allow
   (`userBubble`) capsules, then "Approval history" rows on the background: the localized question, the
   engine's summary in two lines, the source, and a status dot with "status · time". Live view: a Browser
@@ -304,8 +327,12 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   schedule time follows the locale's own clock, as the system time picker does), over the prompt's first line in `rowSubtitle`
   and a `caption` with the next run and a failed last run; an on/off switch, then the 44 pt ellipsis menu
   with the risky-action mode and delete, read by VoiceOver as "Options for \<prompt\>"; tapping the words
-  edits it. With none, a muted clock circle, one
-  sentence and a primary Create capsule. Creating and editing share one large sheet: a navigation bar with
+  edits it. Above the rows, a "Pause all schedules" row — clock glyph, `rowTitle`, a switch on the right
+  with the same track as a row's own — holds every schedule at once; while it is on, a `caption` under the
+  title says that no schedule will start and that tasks already running keep going, and the row is not
+  drawn at all while the engine does not list `scheduler_hold` in its version features. With none, a muted clock circle and one
+  sentence. The one add control is a 44 pt plus (32 pt `surfaceMuted` circle, `textPrimary` glyph) at the
+  trailing end of the title row, or alone on that row where the host names the screen. Creating and editing share one large sheet: a navigation bar with
   Cancel and Create or Save and no title, then the centered `sheetTitle` heading the page (it wraps, never
   truncates, at every Dynamic Type size), then `groupedSurface` cards on `groupedBackground` — the prompt,
   focused on a new schedule, and when: every day, weekdays, weekly with day chips (chosen: `userBubble`
@@ -321,7 +348,10 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   target; a row with a subtitle adds 8 pt above and below), a 24 pt leading outline icon with a 12 pt gap, so labels
   start 52 pt from the card's edge, a `body` label, and a 20 pt `textSecondary` `chevron-right` on rows that push a
   page (a row that opens a sheet has none). Dividers are hairlines inset 16 pt on both sides. A destructive action
-  is its own one-row card a section below, its label in `destructiveText`. Notes about a card are `caption` footers
+  is its own one-row card a section below, its label in `destructiveText`. Settings ends with the report card and,
+  while the engine is connected, that destructive "Stop everything" card: it asks in an alert first, then stops
+  every run and says in a `caption` footer how many tasks it stopped or that nothing was running; schedules keep
+  their own on/off state, so the hold above is what stops future starts. Notes about a card are `caption` footers
   under it, inset 16 pt. The system navigation bar stays hidden on the root and on every pushed page; the same
   header (centered title, one 44 pt circle: close on the root, back on a pushed page) is pinned above the scroll
   view, so the top inset never changes during a push or pop and the header never scrolls away. The header has no
@@ -371,6 +401,11 @@ Live view, Soul and Memory) at the right.
   The chat sits in a centered column at most 720 pt wide (`readableColumn()`), the composer's
   edges level with the bubbles, with a floating "Chats" pill top-left and the status pill
   top-right. Pages carry their own `screenTitle` until the page frame (step 5) lands.
+  Chat dress (step 2): bubbles at radius 18 with 16/12 padding and `macChatBody` text
+  (16 pt, 1.45 line height; iOS keeps radius 22 and `body`), the composer a floating
+  64 pt pill (`surface`, hairline, the pill shadow), hover actions beside a bubble
+  (`copy`, and `ellipsis` for the same items the right-click menu holds; reply joins
+  once replying exists), and date separators centered `caption` in the column.
 - **Rail:** 24 pt `textPrimary` glyphs, no labels, tooltips and accessibility labels with the
   destination names, ⌘1 to ⌘6 in rail order, ⌘K search, ⌘N new chat. The selected icon sits
   on a soft `surfaceMuted` circle (44 pt), never the accent. Search and the "Chats" pill open
@@ -381,6 +416,10 @@ Live view, Soul and Memory) at the right.
   never while typing in search or the composer; deleting the open chat opens the newest
   remaining chat, or a new one. Settings is the one entry at the foot of the rail, below the
   destinations: the `settings` glyph at the rail's metrics, opening the Settings window.
+- **Mascot:** the rail keeps its own mascot (capped at 56 pt) in every
+  state. The large mascot has one place at a time: the inspector header
+  while the panel is open, and the middle of an empty chat while it is
+  closed; a chat with messages shows no large mascot.
 - **Inspector:** the 420 pt panel of `docs/mac-design.md` step 4 — header (avatar, name,
   connection state), then Activity, Approvals, Live view and Soul and Memory as an icon
   capsule bar on `background`, the choice remembered per window. Wide windows push the

@@ -1,0 +1,24 @@
+{
+  "name": "messages_read",
+  "description": "Read the owner's recent iMessage chats, or one chat by id; limit is per chat.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "chat": {
+        "default": "",
+        "maxLength": 240,
+        "title": "Chat",
+        "type": "string"
+      },
+      "limit": {
+        "default": 5,
+        "maximum": 50,
+        "minimum": 1,
+        "title": "Limit",
+        "type": "integer"
+      }
+    },
+    "title": "_Read",
+    "type": "object"
+  }
+}

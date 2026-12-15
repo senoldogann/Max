@@ -1,0 +1,394 @@
+import Foundation
+import MaxKit
+import XCTest
+
+/// Decodes captured engine responses with this build's MaxKit.
+///
+/// The fixtures are captured from a seeded engine by
+/// `engine/scripts/capture_decode_fixtures.py` and named in its
+/// manifest with the type MaxClient decodes each route as. The same
+/// file runs in three pairings: this build against its own engine,
+/// the baseline tag's MaxKit against this engine's fixtures (the
+/// file is copied into a worktree at the tag, so it uses only
+/// MaxKit's public API), and this build against the baseline
+/// engine's fixtures. A value this build reads as a closed enum and
+/// does not know fails the decode, which is the point: the pairing
+/// would break on the owner's devices the same way.
+///
+/// The capture job sets `MAX_DECODE_FIXTURES_DIR` and
+/// `MAX_DECODE_FIXTURES_REQUIRED=1`. Without them the test skips, so
+/// a plain `swift test` needs no captured fixtures; with the
+/// required flag a missing or empty manifest fails instead.
+final class DecodeFixturesTests: XCTestCase {
+
+    private struct Manifest: Decodable {
+        struct Entry: Decodable {
+            let name: String
+            let file: String
+            let route: String
+            let swiftType: String
+            let kind: String
+            let source: String
+            let status: Int
+
+            enum CodingKeys: String, CodingKey {
+                case name, file, route, kind, source, status
+                case swiftType = "swift_type"
+            }
+        }
+
+        let apiVersion: Int
+        let entries: [Entry]
+        let enumCoverage: [String: [String: String]]
+
+        enum CodingKeys: String, CodingKey {
+            case entries
+            case apiVersion = "api_version"
+            case enumCoverage = "enum_coverage"
+        }
+    }
+
+    private struct StoppedRuns: Decodable {
+        let stopped: [String]
+    }
+
+    // The secret-card, settings and conversation-change types
+    // arrived after the baseline tag, and this file is copied into
+    // the baseline worktree, so it decodes their fixtures as mirrors
+    // of the wire shape instead of the MaxKit types. MaxKit's own
+    // tests pin the real decoders.
+    private struct SecretRequestMirror: Decodable {
+        let id: String
+        let runID: String
+        let label: String
+        let reason: String
+        let site: String
+        let kind: String
+        let status: String
+        let entryRef: String?
+        let createdAt: String
+        let decidedAt: String?
+        let decidedByDevice: Int?
+        let decidedCredentialKind: String?
+        let conversationID: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id
+            case runID = "run_id"
+            case label
+            case reason
+            case site
+            case kind
+            case status
+            case entryRef = "entry_ref"
+            case createdAt = "created_at"
+            case decidedAt = "decided_at"
+            case decidedByDevice = "decided_by_device"
+            case decidedCredentialKind = "decided_credential_kind"
+            case conversationID = "conversation_id"
+        }
+    }
+
+    // The test is copied into the stable MaxKit, which predates the Skills pilot.
+    // The head's SkillClientTests exercise the real decoders.
+    private struct SkillMirror: Decodable {
+        let id: String
+        let slug: String
+        let revision: Int
+        let title: String?
+        let instructions: String?
+    }
+
+    private struct SkillProposalMirror: Decodable {
+        let id: String
+        let digest: String
+        let slug: String?
+        let title: String?
+        let instructions: String?
+        let status: String
+        let skillID: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, digest, slug, title, instructions, status
+            case skillID = "skill_id"
+        }
+    }
+
+    private struct EngineSettingsMirror: Decodable {
+        struct Values: Decodable {
+            let claudeModel: String?
+            let claudeEffort: String?
+
+            enum CodingKeys: String, CodingKey {
+                case claudeModel = "claude_model"
+                case claudeEffort = "claude_effort"
+            }
+        }
+
+        let values: Values
+    }
+
+    private struct ConversationChangeMirror: Decodable {
+        let changeToken: String
+
+        enum CodingKeys: String, CodingKey {
+            case changeToken = "change_token"
+        }
+    }
+
+    private struct EngineSettingsSavedMirror: Decodable {
+        let restartFollows: Bool
+        let path: String
+
+        enum CodingKeys: String, CodingKey {
+            case restartFollows = "restart_follows"
+            case path
+        }
+    }
+
+    // The baseline MaxKit predates Teach. Its phase is closed in the current client.
+    private struct BrowserTeachStateMirror: Decodable {
+        enum Phase: String, Decodable {
+            case recording, review, unsupported
+        }
+
+        let phase: Phase?
+        let lessonID: String?
+        let steps: Int
+        let issue: String?
+        let review: [String]
+
+        enum CodingKeys: String, CodingKey {
+            case phase, steps, issue, review
+            case lessonID = "lesson_id"
+        }
+    }
+
+    private struct SchedulerHoldMirror: Decodable {
+        let paused: Bool
+        let updatedAt: String?
+
+        enum CodingKeys: String, CodingKey {
+            case paused
+            case updatedAt = "updated_at"
+        }
+    }
+
+    /// The privacy summary and erase answer, mirrored here because this file
+    /// also compiles against older apps that have no privacy models.
+    private struct PrivacySummaryMirror: Decodable {
+        let conversations: Int
+        let messages: Int
+        let goals: Int
+        let schedules: Int
+        let pairedDevices: Int
+        let memoryBytes: Int
+
+        enum CodingKeys: String, CodingKey {
+            case conversations, messages, goals, schedules
+            case pairedDevices = "paired_devices"
+            case memoryBytes = "memory_bytes"
+        }
+    }
+
+    private struct EraseReportMirror: Decodable {
+        let erased: Bool
+        let removedRows: Int
+        let removedPaths: Int
+        let unpairedDevices: Int
+        let failedPaths: [String]
+
+        enum CodingKeys: String, CodingKey {
+            case erased
+            case removedRows = "removed_rows"
+            case removedPaths = "removed_paths"
+            case unpairedDevices = "unpaired_devices"
+            case failedPaths = "failed_paths"
+        }
+    }
+
+    // The run-steps route (task 539) arrived after the baseline tag;
+    // its steps decode as MaxKit's own ToolStep, which the tag has.
+    private struct RunStepsMirror: Decodable {
+        struct Group: Decodable {
+            let agent: Int
+            let steps: [ToolStep]
+        }
+
+        let runID: String
+        let groups: [Group]
+
+        enum CodingKeys: String, CodingKey {
+            case groups
+            case runID = "run_id"
+        }
+    }
+
+    func testEveryCapturedFixtureDecodes() throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let directory = environment["MAX_DECODE_FIXTURES_DIR"] else {
+            if environment["MAX_DECODE_FIXTURES_REQUIRED"] == "1" {
+                XCTFail("MAX_DECODE_FIXTURES_REQUIRED is set but no fixtures directory is")
+            } else {
+                throw XCTSkip("no captured decode fixtures; the capture job provides them")
+            }
+            return
+        }
+        let root = URL(fileURLWithPath: directory)
+        let manifest = try JSONDecoder().decode(
+            Manifest.self,
+            from: Data(contentsOf: root.appendingPathComponent("manifest.json"))
+        )
+        XCTAssertFalse(manifest.entries.isEmpty, "the fixture manifest is empty")
+        XCTAssertFalse(manifest.enumCoverage.isEmpty, "the manifest names no enum coverage")
+        let names = Set(manifest.entries.map(\.name))
+        for (slot, carried) in manifest.enumCoverage {
+            for (value, fixture) in carried {
+                XCTAssertTrue(
+                    names.contains(fixture),
+                    "\(slot)=\(value) names fixture \(fixture), which the manifest lacks"
+                )
+            }
+        }
+        for entry in manifest.entries {
+            let data = try Data(contentsOf: root.appendingPathComponent(entry.file))
+            do {
+                try check(entry, data)
+            } catch {
+                XCTFail(
+                    "\(entry.name) (\(entry.route), \(entry.source)) does not decode "
+                        + "as \(entry.swiftType): \(error)"
+                )
+            }
+        }
+    }
+
+    /// The update-needed behaviour for a pairing whose API versions
+    /// differ: the app names the side to update instead of decoding
+    /// a contract it does not speak. Active pairings share a version
+    /// and decode every fixture above; this table is what a
+    /// mismatched pairing is checked against.
+    func testAMismatchedPairingAsksForTheRightUpdate() {
+        let current = ClientVersion.current.apiVersion
+        let newer = VersionOut(apiVersion: current + 1, engineVersion: "fixture")
+        let older = VersionOut(apiVersion: current - 1, engineVersion: "fixture")
+        XCTAssertEqual(compatibility(server: newer, client: .current), .updateApp)
+        XCTAssertEqual(updateSide(compatibility(server: newer, client: .current)), .app)
+        XCTAssertEqual(compatibility(server: older, client: .current), .updateMac)
+        XCTAssertEqual(updateSide(compatibility(server: older, client: .current)), .mac)
+        XCTAssertEqual(ownerFacingFailure(forStatus: 426), .updateNeeded)
+    }
+
+    private func check(_ entry: Manifest.Entry, _ data: Data) throws {
+        switch entry.kind {
+        case "json":
+            try decode(entry.swiftType, data)
+        case "void":
+            XCTAssertTrue((200..<300).contains(entry.status), "\(entry.name) answered \(entry.status)")
+        case "sse":
+            try checkEventStream(data)
+        case "event":
+            _ = try JSONDecoder().decode(RunEvent.self, from: data)
+        case "run_error":
+            let failure = try JSONDecoder().decode(MessageFailureOut.self, from: data)
+            let text = runErrorText(for: failure, locale: Locale(identifier: "en"))
+            XCTAssertFalse(text.isEmpty, "\(entry.name) formats as empty text")
+            XCTAssertNotEqual(
+                text, failure.message,
+                "\(entry.name) falls back to the engine text; the app words this pair itself"
+            )
+        case "run_error_decode_only":
+            _ = try JSONDecoder().decode(MessageFailureOut.self, from: data)
+        case "http_error":
+            try checkPolicyError(entry, data)
+        case "update_needed":
+            XCTAssertEqual(entry.status, 426)
+            XCTAssertEqual(ownerFacingFailure(forStatus: entry.status), .updateNeeded)
+        default:
+            XCTFail("\(entry.name) has unknown fixture kind \(entry.kind)")
+        }
+    }
+
+    private func checkEventStream(_ data: Data) throws {
+        let text = String(decoding: data, as: UTF8.self)
+        var decoded = 0
+        for line in text.split(separator: "\n") where line.hasPrefix("data:") {
+            let payload = Data(line.dropFirst("data:".count).utf8)
+            do {
+                _ = try JSONDecoder().decode(RunEvent.self, from: payload)
+                decoded += 1
+            } catch let error as RunEventDecodingError {
+                // An event type this build does not know is skipped
+                // by the stream, as the client skips it.
+                if case .unknownType = error { continue }
+                throw error
+            }
+        }
+        XCTAssertGreaterThan(decoded, 0, "the captured event stream decoded no event")
+    }
+
+    private func checkPolicyError(_ entry: Manifest.Entry, _ data: Data) throws {
+        struct Envelope: Decodable {
+            struct Detail: Decodable {
+                let code: String
+                let error: String
+            }
+            let detail: Detail
+        }
+        let envelope = try JSONDecoder().decode(Envelope.self, from: data)
+        let failure = PolicyFailure(
+            statusCode: entry.status, code: envelope.detail.code,
+            message: envelope.detail.error
+        )
+        XCTAssertNotEqual(
+            failure.reason, .unexpected,
+            "\(entry.name) code \(envelope.detail.code) is not a reason the app formats"
+        )
+    }
+
+    private func decode(_ swiftType: String, _ data: Data) throws {
+        let decoder = JSONDecoder()
+        switch swiftType {
+        case "HealthOut": _ = try decoder.decode(HealthOut.self, from: data)
+        case "VersionOut": _ = try decoder.decode(VersionOut.self, from: data)
+        case "Permissions": _ = try decoder.decode(Permissions.self, from: data)
+        case "ConversationOut": _ = try decoder.decode(ConversationOut.self, from: data)
+        case "[ConversationOut]": _ = try decoder.decode([ConversationOut].self, from: data)
+        case "[MessageOut]": _ = try decoder.decode([MessageOut].self, from: data)
+        case "CreatedRun": _ = try decoder.decode(CreatedRun.self, from: data)
+        case "[Approval]": _ = try decoder.decode([Approval].self, from: data)
+        case "Approval": _ = try decoder.decode(Approval.self, from: data)
+        case "[Goal]": _ = try decoder.decode([Goal].self, from: data)
+        case "Goal": _ = try decoder.decode(Goal.self, from: data)
+        case "[Schedule]": _ = try decoder.decode([Schedule].self, from: data)
+        case "Schedule": _ = try decoder.decode(Schedule.self, from: data)
+        case "[ActivityItem]": _ = try decoder.decode([ActivityItem].self, from: data)
+        case "[FeedItem]": _ = try decoder.decode([FeedItem].self, from: data)
+        case "[Idea]": _ = try decoder.decode([Idea].self, from: data)
+        case "MemoryDocument": _ = try decoder.decode(MemoryDocument.self, from: data)
+        case "[ActiveRun]": _ = try decoder.decode([ActiveRun].self, from: data)
+        case "StoppedRuns": _ = try decoder.decode(StoppedRuns.self, from: data)
+        case "PermissionPolicy": _ = try decoder.decode(PermissionPolicy.self, from: data)
+        case "PolicyChallenge": _ = try decoder.decode(PolicyChallenge.self, from: data)
+        case "PairingCode": _ = try decoder.decode(PairingCode.self, from: data)
+        case "[PendingDevice]": _ = try decoder.decode([PendingDevice].self, from: data)
+        case "[Device]": _ = try decoder.decode([Device].self, from: data)
+        case "[SecretRequest]": _ = try decoder.decode([SecretRequestMirror].self, from: data)
+        case "SecretRequest": _ = try decoder.decode(SecretRequestMirror.self, from: data)
+        case "[SkillSummary]": _ = try decoder.decode([SkillMirror].self, from: data)
+        case "SkillDetails": _ = try decoder.decode(SkillMirror.self, from: data)
+        case "SkillProposal": _ = try decoder.decode(SkillProposalMirror.self, from: data)
+        case "EngineSettingsOut": _ = try decoder.decode(EngineSettingsMirror.self, from: data)
+        case "ConversationChangeOut":
+            _ = try decoder.decode(ConversationChangeMirror.self, from: data)
+        case "EngineSettingsSaved":
+            _ = try decoder.decode(EngineSettingsSavedMirror.self, from: data)
+        case "SchedulerHold": _ = try decoder.decode(SchedulerHoldMirror.self, from: data)
+        case "PrivacySummary": _ = try decoder.decode(PrivacySummaryMirror.self, from: data)
+        case "EraseReport": _ = try decoder.decode(EraseReportMirror.self, from: data)
+        case "RunSteps": _ = try decoder.decode(RunStepsMirror.self, from: data)
+        case "BrowserTeachState": _ = try decoder.decode(BrowserTeachStateMirror.self, from: data)
+        default: XCTFail("no decode case for \(swiftType); add one beside the route table row")
+        }
+    }
+}

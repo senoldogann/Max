@@ -13,6 +13,7 @@ import os
 /// with the connection and screen the report needs.
 struct IOSAppRoot: View {
     @State private var connection: IOSConnection
+    @State private var pendingPairing: PairedCredentials?
     /// The sessions the connection runs, built with it and handed to the
     /// root view, so re-creating that view builds none.
     @State private var sessions: IOSSessions
@@ -31,12 +32,13 @@ struct IOSAppRoot: View {
     var body: some View {
         Group {
             if case .unpaired = connection {
-                PairingScreen(onPaired: { client, token in connect(client, token) })
+                PairingScreen(waitingFor: pendingPairing, onPaired: { client, token in connect(client, token) })
             } else {
                 IOSRootView(
                     connection: connection,
                     sessions: sessions,
                     onUnpaired: { unpaired() },
+                    onWaitingForPairing: { resumePairing($0) },
                     push: push
                 )
             }
@@ -73,8 +75,10 @@ struct IOSAppRoot: View {
     /// earlier pairing left on this device goes first, as from an install
     /// that unpaired before unpairing deleted it.
     private func connect(_ client: MaxClient, _ token: String) {
+        pendingPairing = nil
+        push.clearQueuedDecisions()
         forgetChatHistory()
-        sessions = .make(client: client)
+        sessions = .make(client: client, retainingChat: nil)
         connection = .connected(client, token)
     }
 
@@ -83,8 +87,19 @@ struct IOSAppRoot: View {
     /// pairing screen comes back. The root view has already stopped its
     /// chat, so no late write brings the files back.
     private func unpaired() {
+        pendingPairing = nil
         push.stop()
         forgetChatHistory()
+        sessions = .none
+        reportCenter.connectionLost()
+        connection = .unpaired
+    }
+
+    /// The stored credential is still pending. Show its wait, but keep
+    /// none of the sessions or push registration from the app screen.
+    private func resumePairing(_ credentials: PairedCredentials) {
+        push.stop()
+        pendingPairing = credentials
         sessions = .none
         reportCenter.connectionLost()
         connection = .unpaired

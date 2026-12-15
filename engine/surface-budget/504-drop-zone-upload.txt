@@ -1,0 +1,1 @@
++200 task 504: the drop-zone upload (browser_upload's drop flag and when to use it) joined main's attachments: the run sends 41,883, and the flag's one-line description is what tells the model a drop zone is not a file input.

@@ -2,9 +2,11 @@ import SwiftUI
 
 /// The Schedules screen: the schedules from maxd, each with an on/off switch
 /// and a menu for how risky actions run and delete; a tap opens it in the
-/// editor, and "Create a schedule" opens the same editor empty. With no
-/// schedules it says what schedules are for and offers Create. See
-/// `docs/design.md`, "Screens and components → Profile sheet".
+/// editor, and the plus at the top right opens the same editor empty. It is
+/// the only way to add one (task 596): the list no longer ends with a create
+/// row, and the empty state no longer carries its own button. With no
+/// schedules the screen says what schedules are for. See `docs/design.md`,
+/// "Screens and components → Profile sheet".
 public struct SchedulesScreen: View {
     /// Whether the screen names itself. A host that already names it
     /// (the iOS profile segment bar) embeds it without the title.
@@ -44,12 +46,20 @@ public struct SchedulesScreen: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if title == .shown {
-                    MaxTheme.text(localized("Schedules"), style: .screenTitle)
-                        .accessibilityAddTraits(.isHeader)
-                        .padding(.bottom, MaxTheme.Spacing.sectionGap)
-                }
+                header
                 if let failure = session.failure, !session.schedules.isEmpty {
+                    MaxInlineError(message: failure, action: retry)
+                        .padding(.bottom, 8)
+                }
+                // Only beside rows to hold, or while a hold is on and
+                // there is no other way to release it.
+                if let holdPaused = session.holdPaused, holdPaused || !session.schedules.isEmpty {
+                    holdRow
+                }
+                // A hold that could not be read leaves no switch to show
+                // its reason on, so the reason stands on its own instead
+                // of disappearing with the switch.
+                if let failure = session.holdFailure, session.holdPaused == nil {
                     MaxInlineError(message: failure, action: retry)
                         .padding(.bottom, 8)
                 }
@@ -57,7 +67,9 @@ public struct SchedulesScreen: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-            .padding(.top, title == .shown ? MaxTheme.Spacing.screenMargin : 0)
+            .padding(
+                .top, title == .shown ? MaxTheme.Spacing.screenMargin : MaxTheme.Spacing.listRowVertical
+            )
             .padding(.bottom, MaxTheme.Spacing.sectionGap)
             .readableColumn()
         }
@@ -121,11 +133,93 @@ public struct SchedulesScreen: View {
                 action: retry
             )
         } else if session.schedules.isEmpty {
-            SchedulesEmptyState { editor = .new }
+            SchedulesEmptyState()
         } else {
             rows
-            createRow
         }
+    }
+
+    /// The screen's top line: its title where the host does not name the
+    /// screen, and the one way to add a schedule, a plus at the trailing
+    /// end. The iPhone profile segment and the Mac schedules page draw the
+    /// same line, so both have the add control in the same place.
+    private var header: some View {
+        HStack(alignment: .center, spacing: 12) {
+            if title == .shown {
+                MaxTheme.text(localized("Schedules"), style: .screenTitle)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Spacer(minLength: 8)
+            Button {
+                editor = .new
+            } label: {
+                MaxIcon.plus.view(size: 20)
+                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                    .frame(width: 32, height: 32)
+                    .background(MaxTheme.ColorToken.surfaceMuted.color, in: Circle())
+                    .frame(
+                        width: MaxTheme.Spacing.minTouchTarget,
+                        height: MaxTheme.Spacing.minTouchTarget
+                    )
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(localized("Create a schedule")))
+            .accessibilityIdentifier("schedules-create")
+        }
+        .padding(.bottom, MaxTheme.Spacing.sectionGap)
+    }
+
+    /// "Pause all schedules": the scheduler-wide hold, above the rows it
+    /// holds. On stops new starts only; a task already running keeps
+    /// going (Stop everything is the way to end those).
+    private var holdRow: some View {
+        HStack(alignment: .center, spacing: 12) {
+            MaxIcon.clockThree.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
+                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                .frame(width: MaxTheme.Spacing.rowIconColumn)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                MaxTheme.text(localized("Pause all schedules"), style: .rowTitle)
+                if session.holdPaused == true {
+                    MaxTheme.text(
+                        localized("No schedule will start. Tasks already running keep going."),
+                        style: .caption
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                if let failure = session.holdFailure {
+                    MaxTheme.verbatim(failure, style: .caption, color: .destructive)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Toggle(isOn: holdBinding) {
+                Text(localized("Pause all schedules"))
+            }
+            .toggleStyle(.maxSwitch)
+            .labelsHidden()
+            .disabled(session.isHoldChanging)
+            .accessibilityIdentifier("schedules-pause-all")
+        }
+        .padding(.vertical, MaxTheme.Spacing.listRowVertical)
+    }
+
+    /// The hold switch; flipping it asks the session to pause or resume
+    /// every schedule at once.
+    private var holdBinding: Binding<Bool> {
+        Binding(
+            get: { session.holdPaused ?? false },
+            set: { isOn in
+                if isOn != (session.holdPaused ?? false) {
+                    Task { await session.setHoldPaused(isOn) }
+                }
+            }
+        )
     }
 
     private var rows: some View {
@@ -152,33 +246,6 @@ public struct SchedulesScreen: View {
             Task { await session.load() }
         }
     }
-
-    /// "Create a schedule" as the last row, its plus in the same 40 pt
-    /// icon column as the schedule glyphs above it.
-    private var createRow: some View {
-        Button {
-            editor = .new
-        } label: {
-            HStack(spacing: 12) {
-                MaxIcon.plus.image
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(
-                        width: MaxTheme.Spacing.rowIconSize,
-                        height: MaxTheme.Spacing.rowIconSize
-                    )
-                    .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                    .frame(width: MaxTheme.Spacing.rowIconColumn)
-                MaxTheme.text(localized("Create a schedule"), style: .body)
-                Spacer(minLength: 8)
-            }
-            .padding(.vertical, MaxTheme.Spacing.listRowVertical)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(localized("Create a schedule")))
-    }
 }
 
 /// What the editor sheet opens on: a new schedule or a stored one.
@@ -201,11 +268,10 @@ private enum ScheduleEditorTarget: Identifiable {
     }
 }
 
-/// The screen with no schedules: the clock in a muted circle, one sentence
-/// on what schedules are for, and Create as the one main action.
+/// The screen with no schedules: the clock in a muted circle and one
+/// sentence on what schedules are for. The add control stays the header's
+/// plus, so the empty screen offers one entry point, not two.
 private struct SchedulesEmptyState: View {
-    let create: () -> Void
-
     var body: some View {
         VStack(spacing: 0) {
             MaxIcon.clockThree.image
@@ -221,11 +287,6 @@ private struct SchedulesEmptyState: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 16)
-            Button(action: create) {
-                Text(localized("Create a schedule"))
-            }
-            .buttonStyle(MaxPrimaryCapsuleStyle())
-            .padding(.top, 20)
         }
         .frame(maxWidth: 300)
         .frame(maxWidth: .infinity)

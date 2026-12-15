@@ -49,22 +49,42 @@ public struct ChatScreen: View {
     @State private var revealedPart: ChatReplyPartID?
     /// One body line at the owner's text size, for the reply budget.
     @ScaledMetric(relativeTo: .body) private var bodyLineHeight: CGFloat = 22
-    /// The full browser sheet, on the same shared model as the live card.
+    /// The full live viewer, on the same shared models as the live card.
     // Internal, not private: the sheet is presented from
-    // `ChatScreen+Composer.swift`.
-    @State var showingBrowserSheet = false
+    // `ChatScreen+Composer.swift`, and the mini player in
+    // `ChatScreen+Live.swift` reads it.
+    @State var showingLiveViewer = false
+    /// Which stream the viewer opens on: the picture the run offers.
+    @State var liveViewerChoice: LiveStreamChoice = .browser
+    /// The composer area's top edge in global coordinates, reported by
+    /// `composerArea`, so the mini player floats above it.
+    @State var composerTopY: CGFloat = .infinity
+    /// Whether an empty chat centres the mascot above its prompt. The
+    /// iPhone always does; the Mac stands it down while the inspector
+    /// header shows the large mascot instead (task 537).
+    private let showsEmptyChatMascot: Bool
     /// Whether the composer's field holds the keyboard focus. The Mac number
     /// keys answer a question only while it does not, so typing is never
     /// swallowed by a tap target.
     // Internal, not private: the composer in
     // `ChatScreen+Composer.swift` binds the focus.
     @FocusState var composerFocused: Bool
-    public init(session: ChatSession) {
+    public init(session: ChatSession, showsEmptyChatMascot: Bool = true) {
         self.session = session
+        self.showsEmptyChatMascot = showsEmptyChatMascot
     }
 
     public var body: some View {
         transcript
+            .overlay {
+                liveMiniPlayerOverlay
+                    .opacity(isBehindDrawer ? 0 : 1)
+                    .accessibilityHidden(isBehindDrawer)
+                    .allowsHitTesting(!isBehindDrawer)
+            }
+            // The chrome's watch button asks for the full viewer; the
+            // screen that owns the sheet answers.
+            .onChange(of: session.liveViewerRequests) { _, _ in openLiveViewer() }
             .background(MaxTheme.ColorToken.background.color)
             // The notice travels with the alert, so its sentence stays on
             // screen while the alert closes.
@@ -96,7 +116,7 @@ public struct ChatScreen: View {
                 failureLine(failure, alignment: .leading)
                     .id(ChatTimelineRow.ID.runFailure)
             }
-            liveBrowserCard
+            liveCard
         }
     }
 
@@ -106,8 +126,11 @@ public struct ChatScreen: View {
                 transcriptContent
             }
             .overlay {
-                if showsChatEmptyState(session.transcript) && !session.isReadOnly {
-                    ChatEmptyState(isLoading: session.isLoading)
+                if session.showsEmptyChat {
+                    ChatEmptyState(
+                        isLoading: session.isLoading,
+                        mascotSession: showsEmptyChatMascot ? session : nil
+                    )
                 }
             }
             // Inside the composer bar's safe area, so it floats just above the
@@ -207,6 +230,8 @@ public struct ChatScreen: View {
         case .recoveryStep(let step):
             ChatRecoveryRow(step: step, locale: locale)
                 .frame(maxWidth: .infinity, alignment: .leading)
+        case .refusedStep(let step):
+            ChatRefusedStepRow(step: step)
         case .approval(let approval):
             pendingCardTracked(
                 ApprovalCard(approval: approval) { allow in
@@ -253,7 +278,8 @@ public struct ChatScreen: View {
     }
 
     /// Whether the message is a reply the owner can copy, share or hear.
-    private func offersReplyActions(_ message: ChatMessage) -> Bool {
+    /// Internal: the hover actions in `ChatScreen+HoverActions.swift` read it too.
+    func offersReplyActions(_ message: ChatMessage) -> Bool {
         !message.role.isOwner && !message.text.isEmpty
     }
 
@@ -277,7 +303,8 @@ public struct ChatScreen: View {
             },
             onPartRevealed: { index in
                 revealedPart = ChatReplyPartID(messageID: message.id, index: index)
-            }
+            },
+            hoverActions: hoverActions(for: message)
         )
         .equatable()
         if session.canRevise(message) || offersReplyActions(message) {
@@ -289,8 +316,10 @@ public struct ChatScreen: View {
 
     /// What the owner can do with one message: edit their own text, or ask for
     /// another answer to the turn, from either side of it.
+    /// Internal: the hover `ellipsis` menu in `ChatScreen+HoverActions.swift`
+    /// shows these same items.
     @ViewBuilder
-    private func messageMenu(_ message: ChatMessage) -> some View {
+    func messageMenu(_ message: ChatMessage) -> some View {
         if offersReplyActions(message) {
             Button { copyToClipboard(MarkdownRenderCache.spokenText(for: message.text)) } label: { Text(localized("Copy text")) }
             Button { copyToClipboard(message.text) } label: { Text(localized("Copy Markdown")) }
@@ -344,8 +373,28 @@ public struct ChatScreen: View {
                 messageBubble(message)
             }
             queuedCaptionLine(for: message)
+            if session.supportsSkills, session.isConnected, !session.isReadOnly,
+               let proposalID = message.skillProposalID {
+                skillProposalCard(proposalID)
+            }
             if let failure = message.failure {
                 failureLine(failure, alignment: message.role.isOwner ? .trailing : .leading)
+            }
+            if session.canResume(message) {
+                // The cut-off run's way onward, under its failure on the
+                // owner's side. The capsule is the shared state action:
+                // 44 pt, the label at the owner's text size, a spinner
+                // while the call is in flight so a double tap cannot
+                // send a second resume (task 346).
+                MaxStateButton(
+                    action: MaxStateAction(
+                        title: localized("Resume"),
+                        isRunning: session.resumingMessageID == message.id,
+                        perform: { Task { await session.resumeRun(messageID: message.id) } }
+                    )
+                )
+                .accessibilityIdentifier("chat-message-resume")
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
             if message.needsSendReview {
                 MaxStateButton(
@@ -392,6 +441,38 @@ public struct ChatScreen: View {
         case nil:
             EmptyView()
         }
+    }
+
+    private func skillProposalCard(_ proposalID: String) -> some View {
+        let selection = session.selectionGeneration
+        let scope = session.skillScope
+        return SkillProposalCard(
+            proposalID: proposalID,
+            load: { id in
+                guard canReviewSkill(selection: selection, scope: scope) else { throw CancellationError() }
+                let proposal = try await session.client.skillProposal(id: id)
+                try Task.checkCancellation()
+                guard canReviewSkill(selection: selection, scope: scope) else { throw CancellationError() }
+                return proposal
+            },
+            decide: { id, digest, decision in
+                guard canReviewSkill(selection: selection, scope: scope) else { throw CancellationError() }
+                let outcome = try await session.client.decideSkillProposal(
+                    id: id, digest: digest, decision: decision
+                )
+                if outcome.status == "approved", canReviewSkill(selection: selection, scope: scope) {
+                    session.invalidateSkillCatalog()
+                }
+                return outcome
+            }
+        )
+        .id(proposalID)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func canReviewSkill(selection: UInt64, scope: UUID) -> Bool {
+        session.selectionGeneration == selection && session.skillScope == scope && session.supportsSkills
+            && session.isConnected && !session.isReadOnly && !session.isDiscarded
     }
 
     /// The question the Mac number keys answer: the newest one still waiting.
@@ -468,21 +549,6 @@ public struct ChatScreen: View {
     private func popsIn(_ message: ChatMessage) -> Bool {
         message.id == session.transcript.completedReplyID
             && !poppedReplyIDs.contains(message.id)
-    }
-
-    /// The live card as the transcript's last item: the run's browser, while
-    /// it is still going. Nothing when the run never browsed, or has ended.
-    @ViewBuilder
-    private var liveBrowserCard: some View {
-        if !liveViewShownElsewhere, showsLiveBrowserCard(session.transcript),
-            let model = session.liveBrowserModel,
-            let step = liveBrowserStepText(for: session.transcript, locale: locale)
-        {
-            LiveBrowserCard(model: model, stepText: step) {
-                showingBrowserSheet = true
-            }
-            .id(ChatTimelineRow.ID.liveBrowserCard)
-        }
     }
 
     private var typingIndicator: some View {

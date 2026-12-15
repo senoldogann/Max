@@ -2,13 +2,20 @@
 
 from typing import cast
 
+from maxd.approvals.types import (
+    APPROVAL_CATEGORIES,
+    CATEGORIES_KNOWN_TO_SUPPORTED_APPS,
+    CATEGORIES_NOT_YET_KNOWN_TO_SUPPORTED_APPS,
+)
 from maxd.json_types import JsonObject
 from maxd.notify.payloads import (
     APPROVAL_CATEGORY,
+    APPROVAL_DENY_ONLY_CATEGORY,
     BLOCKED_CATEGORY,
     FINISHED_CATEGORY,
     MAX_PAYLOAD_BYTES,
     approval_payload,
+    approval_push_category,
     blocked_payload,
     cut_on_word,
     disabled_payload,
@@ -38,7 +45,9 @@ def test_a_single_long_word_is_cut_at_the_limit() -> None:
 
 
 def test_an_approval_matches_the_contract_exactly() -> None:
-    payload = approval_payload("approval-1", "Send: Send reply to Ada", "run-1", "conv-1")
+    payload = approval_payload(
+        "approval-1", "Send: Send reply to Ada", "run-1", "conv-1", ("send",)
+    )
     assert payload == {
         "aps": {
             "alert": {
@@ -47,6 +56,8 @@ def test_an_approval_matches_the_contract_exactly() -> None:
             },
             "sound": "default",
             "category": APPROVAL_CATEGORY,
+            "interruption-level": "time-sensitive",
+            "thread-id": "conv-1",
         },
         "kind": "approval",
         "approval_id": "approval-1",
@@ -59,7 +70,9 @@ def test_an_approval_matches_the_contract_exactly() -> None:
 
 
 def test_a_long_summary_is_cut_and_stays_inside_the_size_limit() -> None:
-    payload = approval_payload("approval-1", "çok uzun bir özet " * 500, "run-1", "conv-1")
+    payload = approval_payload(
+        "approval-1", "çok uzun bir özet " * 500, "run-1", "conv-1", ("send",)
+    )
     body = _alert(payload)["body"]
     assert isinstance(body, str) and body.endswith("…")
     assert "\n" not in body
@@ -74,6 +87,8 @@ def test_a_finished_run_matches_the_contract_exactly() -> None:
             "alert": {"title": "Check the inbox", "body": "Checked 3 messages."},
             "sound": "default",
             "category": FINISHED_CATEGORY,
+            "interruption-level": "active",
+            "thread-id": "conv-1",
         },
         "kind": "run_finished",
         "run_id": "run-1",
@@ -106,6 +121,8 @@ def test_a_blocked_run_matches_the_contract_exactly() -> None:
             },
             "sound": "default",
             "category": BLOCKED_CATEGORY,
+            "interruption-level": "time-sensitive",
+            "thread-id": "conv-1",
         },
         "kind": "run_blocked",
         "run_id": "run-1",
@@ -126,7 +143,11 @@ def test_a_blocked_run_carries_the_reset_time_outside_the_body() -> None:
 def test_a_soul_change_has_a_fixed_title_and_no_file_text() -> None:
     payload = soul_changed_payload("run-1")
     assert payload == {
-        "aps": {"alert": {"title-loc-key": "Max changed its SOUL.md"}, "sound": "default"},
+        "aps": {
+            "alert": {"title-loc-key": "Max changed its SOUL.md"},
+            "sound": "default",
+            "interruption-level": "active",
+        },
         "kind": "soul_changed",
         "run_id": "run-1",
     }
@@ -142,6 +163,8 @@ def test_a_failed_run_matches_the_contract_exactly() -> None:
                 "body-loc-key": "This scheduled run failed.",
             },
             "sound": "default",
+            "interruption-level": "active",
+            "thread-id": "conv-1",
         },
         "kind": "run_failed",
         "run_id": "run-1",
@@ -160,3 +183,25 @@ def test_a_disabled_schedule_pushes_the_final_localized_body() -> None:
     assert payload["kind"] == "schedule_disabled"
     assert payload["run_id"] == "run-1" and payload["conversation_id"] == "conv-1"
     assert payload_size(payload) <= MAX_PAYLOAD_BYTES
+
+
+def test_an_approval_covering_a_newer_category_pushes_deny_only() -> None:
+    """Found by the task 507 review (task 528): an app that does not know
+    a newer category must not be offered Allow on the lock screen."""
+    payload = approval_payload("approval-1", "Run: ls", "run-1", "conv-1", ("run_commands",))
+    assert _aps(payload)["category"] == APPROVAL_DENY_ONLY_CATEGORY
+    mixed = approval_payload(
+        "approval-1", "Run and send", "run-1", "conv-1", ("send", "run_commands")
+    )
+    assert _aps(mixed)["category"] == APPROVAL_DENY_ONLY_CATEGORY
+    assert approval_push_category(("send", "payment")) == APPROVAL_CATEGORY
+    assert approval_push_category(()) == APPROVAL_DENY_ONLY_CATEGORY
+
+
+def test_every_category_is_placed_in_or_out_of_the_known_set() -> None:
+    """Task 528: adding a category without deciding whether every
+    supported app knows it must fail here, not on a lock screen."""
+    known = CATEGORIES_KNOWN_TO_SUPPORTED_APPS
+    not_yet = CATEGORIES_NOT_YET_KNOWN_TO_SUPPORTED_APPS
+    assert not known & not_yet
+    assert known | not_yet == set(APPROVAL_CATEGORIES)

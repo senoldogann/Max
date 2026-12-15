@@ -1,18 +1,22 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "Scheduled work: %@" : {
+    "Check again" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scheduled work: %@"
-          }
-        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zamanlanmış iş: %@"
+            "value" : "Tekrar kontrol et"
+          }
+        }
+      }
+    },
+    "Pairing is still unconfirmed." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleme henüz onaylanmadı."
           }
         }
       }
@@ -45,16 +49,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@. %@"
-          }
-        }
-      }
-    },
-    "About" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hakkında"
           }
         }
       }
@@ -351,6 +345,22 @@
         }
       }
     },
+    "Every task in flight will stop. Schedules keep their own on/off state." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every task in flight will stop. Schedules keep their own on/off state."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalışan her görev durur. Zamanlamalar kendi açık/kapalı durumunu korur."
+          }
+        }
+      }
+    },
     "Feed" : {
       "localizations" : {
         "en" : {
@@ -363,6 +373,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Akış"
+          }
+        }
+      }
+    },
+    "Start over" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Baştan başla"
+          }
+        }
+      }
+    },
+    "The pairing changed. Open Max again." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleme değişti. Max’i yeniden aç."
+          }
+        }
+      }
+    },
+    "Privacy" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privacy"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gizlilik"
           }
         }
       }
@@ -641,6 +687,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aramanla eşleşen sohbet yok."
+          }
+        }
+      }
+    },
+    "Nothing was running." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was running."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalışan bir şey yoktu."
           }
         }
       }
@@ -981,6 +1043,78 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yeni sohbet başlat"
+          }
+        }
+      }
+    },
+    "Stop everything" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop everything"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her şeyi durdur"
+          }
+        }
+      }
+    },
+    "Stop everything?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop everything?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her şey durdurulsun mu?"
+          }
+        }
+      }
+    },
+    "Stopped %lld tasks." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Stopped %lld task."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Stopped %lld tasks."
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld görev durduruldu."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld görev durduruldu."
+                }
+              }
+            }
           }
         }
       }
@@ -1969,6 +2103,38 @@
         }
       }
     },
+    "Dictation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dikte"
+          }
+        }
+      }
+    },
+    "Loading languages" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading languages"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diller yükleniyor"
+          }
+        }
+      }
+    },
     "Allow camera access in Settings to scan the code on your Mac." : {
       "localizations" : {
         "en" : {
@@ -2001,34 +2167,28 @@
         }
       }
     },
-    "Dictation" : {
+    "Scheduled work: %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dictation"
+            "value" : "Scheduled work: %@"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dikte"
+            "value" : "Zamanlanmış iş: %@"
           }
         }
       }
     },
-    "Loading languages" : {
+    "About" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Loading languages"
-          }
-        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diller yükleniyor"
+            "value" : "Hakkında"
           }
         }
       }
@@ -2119,6 +2279,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max senden gizli bir bilgi istiyor"
+          }
+        }
+      }
+    },
+    "Skills are not available on this connection." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skills are not available on this connection."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu bağlantıda beceriler kullanılamıyor."
+          }
+        }
+      }
+    },
+    "Max wants to read your Messages." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max wants to read your Messages."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max mesajlarını okumak istiyor."
+          }
+        }
+      }
+    },
+    "Max wants to read a code from Messages for %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max wants to read a code from Messages for %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, %@ için Mesajlar’dan bir kod okumak istiyor."
+          }
+        }
+      }
+    },
+    "Watch live" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canlı izle"
+          }
+        }
+      }
+    },
+    "Open desktop" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masaüstünü aç"
           }
         }
       }

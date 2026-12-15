@@ -11,7 +11,7 @@ extension MaxTheme.Spacing {
     /// The selected rail icon's soft circle.
     public static let railSelectionSize: CGFloat = 44
     /// The Mac avatar in the rail, capped whatever Appearance asks for.
-    public static let railAvatarSize: CGFloat = 48
+    public static let railAvatarSize: CGFloat = 56
     /// The centered Mac chat column: transcript and composer.
     public static let chatColumnWidth: CGFloat = 720
     /// The centered Mac content-page column.
@@ -36,6 +36,17 @@ extension MaxTheme.Shadow {
     public static let modalY: CGFloat = 12
     /// The black dim behind modal cards and the overlay inspector.
     public static let modalScrimOpacity: Double = 0.32
+}
+
+extension MaxTheme.TextStyle {
+    /// Extra line spacing over the font's own leading. `macChatBody` is
+    /// 16 pt at 1.45 line height (`docs/mac-design.md`, "Chat"): a 23.2 pt
+    /// line, where SF Pro's own leading at 16 pt is about 19.8 pt, so the
+    /// spacing that lands on 1.45 is 3.4 pt. Every other style keeps the
+    /// chat's 1 pt (1.3x at the body size).
+    public var lineSpacing: CGFloat {
+        self == .macChatBody ? 3.4 : 1
+    }
 }
 
 extension MaxTheme.Radius {

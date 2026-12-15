@@ -1,8 +1,8 @@
 # Max Mac redesign
 
 The Mac app's look is below the bar. This note is the redesign plan for the desktop app, screen by
-screen, against the owner's reference assistant app on the desktop. Step 1 (tokens and frame)
-is built; the later steps land one task at a time in the order below.
+screen, against the owner's reference assistant app on the desktop. Steps 1 (tokens and frame)
+and 2 (chat dress) are built; the later steps land one task at a time in the order below.
 
 The reference was supplied as screenshots that contain personal data, and this repo is public, so
 the screenshots are described in words and never committed. Max keeps its own avatar, name and
@@ -53,7 +53,7 @@ lights sit in the rail's top area, over the background, as in the reference.
 The rail is 84 pt wide, separated from the content by a hairline (`separator`). From top to
 bottom:
 
-- **Avatar.** Max's round avatar (the appearance setting's size is capped at 48 pt in the rail),
+- **Avatar.** Max's round avatar (the appearance setting's size is capped at 56 pt in the rail),
   centered. Clicking it opens the inspector on its header segment (below). One place per thing
   (the owner's decision, task 262): on the pages where the status pill is not visible (Feed,
   Ideas, Goals, Activity, Schedules) a status dot on its lower-right edge carries connection
@@ -98,8 +98,11 @@ The chat is the home screen and the one the reference leads with.
   is the status line's final home, replacing the sidebar spot `docs/design.md` marked as
   temporary. The Reconnect action lives in this pill's menu when disconnected.
 - **Header.** None on the Mac (the owner's one-place decision, task 262, superseding decision
-  6 below): no large avatar and name pill at the top of the chat; the rail avatar is Max's one
-  identity on the Mac.
+  6 below): no large avatar and name pill at the top of the chat. The rail avatar stays in
+  every state (capped at 56 pt); the large mascot shows in the inspector header while the
+  panel is open and in the middle of an empty chat, above its prompt, while it is closed —
+  bobbing gently, still under Reduce Motion, and gone once a message lands (owner,
+  2026-12-14, task 537).
 - **Column.** The transcript is centered, maximum 720 pt wide. Date separators are centered
   `caption` timestamps between groups, as today.
 - **Bubbles.** Assistant messages are left-aligned `surfaceMuted` bubbles; owner messages are
@@ -154,9 +157,17 @@ segmented control with icon tabs, in this order:
    summary, source and Allow / Deny, then the decided history. This is today's
    `ApprovalsInspector` content at the new width; a waiting-notification click still opens the
    chat with this segment showing and the row highlighted.
-3. **Live view** (`monitor`): the browser / desktop segmented choice and the live frame, as
-   `LivePanelView` draws today, with "Open browser" widening to the full sheet. Closing the
-   inspector still stops both streams; the panel exists only while shown.
+3. **Live view** (`monitor`): the browser / desktop segmented choice. Opening the segment
+   or picking a source does not start capture; use **Open browser** or **Show desktop**.
+   A browsing run in this chat can lend its existing frame without another subscription. Leaving
+   Live view stops any stream the inspector opened, not the one the open chat still owns. Under
+   the picture, its status line ("Live · HD · \<site\>", "You have control" while the owner
+   holds the run, or the stream's real state — waiting, idle, ended, stopped — while no frame is
+   live), then "Take control" / "Hand back" as the 28 pt accent capsule and "Expand".
+   A double click on the picture or "Expand" opens the live viewer in its own window on the same
+   shared streams, the panel's only expand path (the picture opens no sheet of its own); the
+   viewer starts the picked stream at once. While this panel shows, the in-chat live card hides,
+   so the picture never shows twice. The segments carry VoiceOver labels and ⌥⌘1–4 shortcuts.
 4. **Soul and Memory** (`fingerprint`): the SOUL and MEMORY image cards from the iOS profile,
    stacked, opening the document viewer sheet. This replaces the plain two-row list in today's
    `MemoryInspector`.
@@ -191,7 +202,7 @@ screen already has them, `rowTitle` over `rowSubtitle`, hairline dividers, hover
   Interests, Productivity, Something else), each with a chevron. The shared `GoalsScreen`
   keeps its session; the Mac frame supplies the column and title.
 - **Schedules** lists recurring (`clock-3`) and one-off (calendar with the yellow badge) rows
-  with title, detail and next run, create in the title row as a filled pill, and the existing
+  with title, detail and next run, create in the title row as a plus circle, the same control as the iPhone, and the existing
   create sheet restyled as a centered card. It stays a rail page, not only an inspector
   segment, because creating and editing need the width — the same reason it is a sidebar
   destination today.

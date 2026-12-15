@@ -23,17 +23,15 @@ from dataclasses import dataclass
 # first, so any token counts.
 _SECRET_AUTOCOMPLETE = frozenset({"current-password", "new-password", "one-time-code"})
 # Whole words in an accessible name that mark a text field as a secret
-# one. Our own English and Turkish words: a password, a passcode, a
-# one-time code. Card words are not here: card fields are the vault's
+# one. Our own English and Turkish words for a one-time code; password
+# words take more forms and are matched by _SECRET_WORD_FORMS and
+# _SECRET_NAME_STEMS below. Card words are not here: card fields are the vault's
 # payment path, and the classifier already treats them as payment.
 # "token", "secret" and "pin" are not here either: they catch developer
 # fields the owner asks Max to fill, and "pin" also matches "PIN code"
 # on map or delivery pages.
 _SECRET_NAME_WORDS = frozenset(
     {
-        "password",
-        "passwd",
-        "passcode",
         "otp",
         "totp",
         "hotp",
@@ -84,10 +82,8 @@ _TEXT_INPUT_TYPES = frozenset({"", "text", "search", "email", "tel", "url"})
 
 # Word characters except the underscore, so "2fa" stays one word while
 # underscores and camelCase humps split words: "api_token" and
-# "oneTimeCode" both read as words. Only a lowercase letter splits a
-# hump, so "2FA" stays whole.
+# "oneTimeCode" both read as words (see _split_humps).
 _WORDS: re.Pattern[str] = re.compile(r"[^\W_]+")
-_CAMEL: re.Pattern[str] = re.compile(r"(?<=[a-z])(?=[A-Z])")
 
 
 @dataclass(frozen=True)
@@ -125,10 +121,29 @@ def _takes_text(field: FieldFacts) -> bool:
     return field.tag.lower() == "input" and field.input_type.lower() in _TEXT_INPUT_TYPES
 
 
+# A word that is a password word, with a prefix glued on ("newpassword"),
+# a plural or a number after it ("Passwords", "password1"). Group 1 is
+# the plural "s" (review-516-r2).
+_SECRET_WORD_FORMS: re.Pattern[str] = re.compile(r"[a-z]*(?:password|passwd|passcode)(s?)\d*")
+# Turkish glues words and suffixes onto the stem ("Şifreniz",
+# "Kullanıcışifresi", "Yenişifre"), so the stem counts anywhere in a
+# word (security review of #516, review-516-r2) — except in "deşifre",
+# to decipher.
+_SECRET_NAME_STEMS: re.Pattern[str] = re.compile(r"(?<!de)(?:sifre|parola)")
+# Words that make a name a search over many items: there a plural
+# ("Search passwords") names what is searched, not a secret.
+_SEARCH_WORDS = frozenset({"search", "find", "filter", "ara"})
+
+
 def _name_says_secret(name: str) -> bool:
     words = _words(name)
     word_set = set(words)
     if _SECRET_NAME_WORDS & word_set:
+        return True
+    searching = bool(_SEARCH_WORDS & word_set)
+    if any(_is_password_word(word, searching) for word in words):
+        return True
+    if any(_SECRET_NAME_STEMS.search(word) for word in words):
         return True
     if any(_contains(words, phrase) for phrase in _SECRET_NAME_PHRASES):
         return True
@@ -136,8 +151,26 @@ def _name_says_secret(name: str) -> bool:
     return bool(_CODE_COMPANIONS & word_set) and bool(_CODE_WORDS & word_set)
 
 
+def _is_password_word(word: str, searching: bool) -> bool:
+    match = _SECRET_WORD_FORMS.fullmatch(word)
+    return match is not None and not (searching and match.group(1))
+
+
 def _words(name: str) -> list[str]:
-    return _WORDS.findall(_normalize(_CAMEL.sub(" ", name)))
+    return _WORDS.findall(_normalize(_split_humps(name)))
+
+
+def _split_humps(name: str) -> str:
+    """``name`` with a space before every camelCase hump.
+
+    A lowercase letter followed by an uppercase one starts a new word in
+    any script ("yeniŞifre", "oneTimeCode"); an uppercase run stays
+    whole, so "2FA" is one word (review-516-r2).
+    """
+    return "".join(
+        f" {char}" if index and char.isupper() and name[index - 1].islower() else char
+        for index, char in enumerate(name)
+    )
 
 
 def _normalize(name: str) -> str:

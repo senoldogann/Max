@@ -25,7 +25,11 @@
  * put them (~/.local/bin, Homebrew on Apple silicon, Homebrew on Intel),
  * and LANG copied from this process when set. MAX_DATA_DIR is not honoured
  * here; maxd's own default is the same directory, and test setups run
- * maxd directly.
+ * maxd directly. MAX_SHELL_HELPER_PATH names the spawn helper embedded
+ * beside this program in Max.app (Contents/Helpers/MaxShellHelper),
+ * found from this program's own path; when it is not there or not
+ * executable the variable is left unset and maxd's shell is unavailable,
+ * with no fallback (task 321).
  *
  * Stdout and stderr go to ~/Library/Logs/Max/agent.log, which this program
  * opens itself and dup2s onto 1 and 2 before starting maxd, so maxd
@@ -41,6 +45,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <mach-o/dyld.h>
 #include <pwd.h>
 #include <signal.h>
 #include <spawn.h>
@@ -55,12 +60,44 @@
 #include <unistd.h>
 
 static const int HANDED_ON[] = {SIGTERM, SIGINT, SIGHUP, SIGQUIT, SIGUSR1, SIGUSR2};
-static volatile pid_t child = 0;
+/* Darwin's pid_t fits in sig_atomic_t; the handler sees an atomic value. */
+_Static_assert(sizeof(pid_t) <= sizeof(sig_atomic_t), "child PID fits in signal state");
+static volatile sig_atomic_t child = 0;
 
 static void hand_on(int signal_number) {
-  if (child > 0) {
-    kill(child, signal_number);
+  int previous_errno = errno;
+  pid_t target = (pid_t)child;
+  if (target > 0) {
+    (void)kill(target, signal_number);
   }
+  errno = previous_errno;
+}
+
+/* Return with no signal forwarding possible after reaping. First observe
+ * the exit without releasing the process ID, while signals can still be
+ * handed to our child. Disarm forwarding before waitpid releases it. */
+static int reap_child(pid_t started, const sigset_t *handed, int *status) {
+  siginfo_t info;
+  int observed;
+  do {
+    observed = waitid(P_PID, (id_t)started, &info, WEXITED | WNOWAIT);
+  } while (observed < 0 && errno == EINTR);
+  int wait_error = observed < 0 ? errno : 0;
+
+  int blocked = sigprocmask(SIG_BLOCK, handed, NULL);
+  child = 0;
+  if (blocked < 0) {
+    return -1;
+  }
+  if (wait_error != 0) {
+    errno = wait_error;
+    return -1;
+  }
+  pid_t reaped;
+  do {
+    reaped = waitpid(started, status, 0);
+  } while (reaped < 0 && errno == EINTR);
+  return reaped < 0 ? -1 : 0;
 }
 
 /* One mkdir of a path that may already exist; false, with the reason on the
@@ -163,6 +200,33 @@ static int hold_engine_lock(const char *home) {
   return running;
 }
 
+/* The spawn helper's path, from this program's own location:
+ * Max.app/Contents/Library/LoginItems/MaxAgent.app/Contents/MacOS/MaxAgent
+ * sits six components below Max.app/Contents, and the helper is
+ * Contents/Helpers/MaxShellHelper. The expected suffix is checked
+ * before it is trusted, so a MaxAgent run from anywhere else (a build
+ * folder, a copy) leaves the shell unavailable instead of pointing maxd
+ * at whatever sits at the computed path. False when there is no helper
+ * to name. */
+static bool shell_helper_path(char *buffer, size_t size) {
+  static const char suffix[] = "/Library/LoginItems/MaxAgent.app/Contents/MacOS/MaxAgent";
+  char own[PATH_MAX];
+  uint32_t length = sizeof own;
+  if (_NSGetExecutablePath(own, &length) != 0) {
+    return false;
+  }
+  size_t own_length = strlen(own);
+  size_t suffix_length = strlen(suffix);
+  if (own_length <= suffix_length || strcmp(own + own_length - suffix_length, suffix) != 0) {
+    return false;
+  }
+  own[own_length - suffix_length] = '\0';
+  if (snprintf(buffer, size, "%s/Helpers/MaxShellHelper", own) >= (int)size) {
+    return false;
+  }
+  return access(buffer, X_OK) == 0;
+}
+
 int main(void) {
   struct passwd *account = getpwuid(getuid());
   if (account == NULL || account->pw_dir == NULL || account->pw_dir[0] == '\0' ||
@@ -202,11 +266,18 @@ int main(void) {
     fprintf(stderr, "MaxAgent: environment for %s is too long\n", program);
     return 78;
   }
-  char *environment[] = {home, user, logname, path, NULL, NULL};
+  char helper[PATH_MAX];
+  char helper_setting[PATH_MAX];
+  char *environment[] = {home, user, logname, path, NULL, NULL, NULL};
+  int next = 4;
   const char *inherited_lang = getenv("LANG");
   if (inherited_lang != NULL && inherited_lang[0] != '\0' &&
       setting(lang, sizeof lang, "LANG", inherited_lang)) {
-    environment[4] = lang;
+    environment[next++] = lang;
+  }
+  if (shell_helper_path(helper, sizeof helper) &&
+      setting(helper_setting, sizeof helper_setting, "MAX_SHELL_HELPER_PATH", helper)) {
+    environment[next++] = helper_setting;
   }
   char *arguments[] = {program, NULL};
   sigset_t handed;
@@ -220,13 +291,26 @@ int main(void) {
    * until child is set and it can be handed on. hand_on never runs while
    * child is 0, so no signal is caught and dropped. maxd starts with the
    * signal mask this program started with and the default actions. */
-  sigprocmask(SIG_BLOCK, &handed, &before);
+  if (sigprocmask(SIG_BLOCK, &handed, &before) < 0) {
+    fprintf(stderr, "MaxAgent: cannot block launcher signals: %s\n", strerror(errno));
+    return 71;
+  }
   struct sigaction action;
   memset(&action, 0, sizeof action);
-  action.sa_handler = hand_on;
   sigemptyset(&action.sa_mask);
+  /* Ignored SIGCHLD can survive exec and auto-reap a child, defeating the
+   * PID lifetime guarantee. Restore explicit reaping before spawning. */
+  action.sa_handler = SIG_DFL;
+  if (sigaction(SIGCHLD, &action, NULL) < 0) {
+    fprintf(stderr, "MaxAgent: cannot prepare child wait: %s\n", strerror(errno));
+    return 71;
+  }
+  action.sa_handler = hand_on;
   for (size_t index = 0; index < sizeof HANDED_ON / sizeof HANDED_ON[0]; index++) {
-    sigaction(HANDED_ON[index], &action, NULL);
+    if (sigaction(HANDED_ON[index], &action, NULL) < 0) {
+      fprintf(stderr, "MaxAgent: cannot install signal forwarding: %s\n", strerror(errno));
+      return 71;
+    }
   }
   posix_spawnattr_t attributes;
   posix_spawnattr_init(&attributes);
@@ -240,20 +324,22 @@ int main(void) {
     fprintf(stderr, "MaxAgent: cannot start %s: %s\n", program, strerror(failed));
     return 71;
   }
-  child = started;
+  child = (sig_atomic_t)started;
   sigprocmask(SIG_SETMASK, &before, NULL);
   int status = 0;
-  while (waitpid(started, &status, 0) < 0) {
-    if (errno != EINTR) {
-      fprintf(stderr, "MaxAgent: cannot wait for %s: %s\n", program, strerror(errno));
-      return 71;
-    }
+  if (reap_child(started, &handed, &status) < 0) {
+    fprintf(stderr, "MaxAgent: cannot wait for %s: %s\n", program, strerror(errno));
+    return 71;
   }
   close(engine_lock);
   if (WIFSIGNALED(status)) {
-    signal(WTERMSIG(status), SIG_DFL);
-    sigprocmask(SIG_SETMASK, &before, NULL);
-    raise(WTERMSIG(status));
+    int terminating = WTERMSIG(status);
+    signal(terminating, SIG_DFL);
+    sigset_t signal_to_raise;
+    sigemptyset(&signal_to_raise);
+    sigaddset(&signal_to_raise, terminating);
+    sigprocmask(SIG_UNBLOCK, &signal_to_raise, NULL);
+    raise(terminating);
   }
   return WIFEXITED(status) ? WEXITSTATUS(status) : 70;
 }

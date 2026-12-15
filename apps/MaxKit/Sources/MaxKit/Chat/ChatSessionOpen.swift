@@ -24,30 +24,50 @@ extension ChatSession {
     /// update state.
     ///
     /// A chat selected while the start is in flight wins: the start's
-    /// result, or its failure, is then logged and dropped.
+    /// result, or its failure, is then logged and dropped, and the outcome
+    /// says superseded, so a root does not route a dropped version check
+    /// to its offline or unavailable state while the newer selection owns
+    /// the connection (task 356). A superseded success still carries the
+    /// version answer: another API version is an engine fact, whichever
+    /// chat is open, and the root's update gate still applies to it.
     @discardableResult
-    public func start() async -> Result<VersionOut, any Error> {
+    public func start() async -> ChatStartOutcome {
         let ticket = beginSelection()
         isLoading = true
         defer { endLoading(ticket) }
         await loadPendingPosts()
         let startsNew = takeStartOnNewConversation() || recoverUnheldText()
+        // The chat the replaced session had open, unless this start opens a
+        // new chat: one start takes it.
+        let carried = takeCarriedConversationID()
+        let opensCarried = startsNew ? nil : carried
         // On a new chat from here, whatever the start's outcome: a start
         // that ends read-only or failed still hands a new chat over.
         if startsNew { landedOnNewConversation = true }
-        // A new chat paints and opens nothing cached.
-        let cache = startsNew ? LoadedChatCache(load: .none, messages: nil) : await readChatCache()
+        // A new chat paints and opens nothing cached, and neither does a
+        // chat the old session had open: the cache may hold another chat.
+        let cache =
+            startsNew || opensCarried != nil
+            ? LoadedChatCache(load: .none, messages: nil) : await readChatCache()
         if applies(ticket) {
             paintCachedHistory(cache)
         }
-        let round = startsNew
-            ? await fetchNewChatStart(calls: .live(client))
-            : await fetchChatStart(cachedConversationID: cache.load.conversationID, calls: .live(client))
-        if case .success(let info) = round.server {
+        let round: ChatStartRound
+        if startsNew {
+            round = await fetchNewChatStart(calls: .live(client))
+        } else if let opensCarried {
+            round = await fetchCarriedChatStart(id: opensCarried, calls: .live(client))
+        } else {
+            round = await fetchChatStart(
+                cachedConversationID: cache.load.conversationID, calls: .live(client)
+            )
+        }
+        if applies(ticket), case .success(let info) = round.server {
             guard updateSide(compatibility(server: info, client: .current)) == nil else {
-                return round.server
+                return startOutcome(round.server, ticket: ticket)
             }
             engineHasQueue = info.chatQueue == true
+            updateSkillCapability(info.supportsSkills)
             engineServesChangeToken = info.supports(.conversationChange)
             enginePushAvailable = info.pushAvailable
             engineHasMessageEdit = info.features.map { $0.contains(EngineFeature.messageEdit.rawValue) }
@@ -57,13 +77,14 @@ extension ChatSession {
             engineHasLiveRemoteInput = info.features.map {
                 $0.contains(EngineFeature.liveRemoteInput.rawValue)
             }
+            engineInfo = info
             if let liveBrowserModel {
                 syncLiveControl(to: liveBrowserModel)
             }
         }
         guard applies(ticket) else {
             dropStaleLoad("start", failure: staleStartFailure(round))
-            return round.server
+            return .superseded(round.server)
         }
         var opened: OpenedConversation?
         let connection: ChatConnection
@@ -73,6 +94,15 @@ extension ChatSession {
             connection = .connected(try chatMessages(from: opened?.messages ?? []))
         } catch {
             opened = nil
+            if let opensCarried, case .failure(let opening) = round.opened,
+                case .gone = chatLoadFailure(for: opening) {
+                // The chat the owner was reading is gone: leave it as any
+                // deleted chat is left, with its notice and, when it holds
+                // unsent text, that text in the composer of a new chat.
+                conversationID = opensCarried
+                await leaveDeletedChat(id: opensCarried)
+                return .applied(round.server)
+            }
             connection = isConnectionError(error)
                 ? .unreachable(
                     error: ownerFacingErrorText(for: error),
@@ -80,15 +110,28 @@ extension ChatSession {
                 )
                 : .failed(ownerFacingErrorText(for: error))
         }
-        connectionState = switch connection {
-        case .connected, .failed: .live
-        case .unreachable: .lost
+        // The one connection value; `apply` refines a lost start with a
+        // cache to read-only. A failed start is not live, so the watch's
+        // next reachable poll connects the chat (task 430).
+        self.connection = switch connection {
+        case .connected: .live
+        case .failed: .failed
+        case .unreachable: .lost(readOnly: false)
         }
         apply(resolveChatStart(connection: connection, cache: cache.load), opened: opened, cache: cache.load)
         startWatching()
         followQueuedReplies()
         flushPendingPosts()
-        return round.server
+        return .applied(round.server)
+    }
+
+    /// The outcome for a start that ends before its result applies, as
+    /// the update gate's early return does: superseded once a newer
+    /// selection was made, applied while this start is still the latest.
+    private func startOutcome(
+        _ server: Result<VersionOut, any Error>, ticket: ChatLoadTicket
+    ) -> ChatStartOutcome {
+        applies(ticket) ? .applied(server) : .superseded(server)
     }
 
     /// The flags and transcript one start resolution leaves.
@@ -97,13 +140,13 @@ extension ChatSession {
         case .live(let messages):
             detachReply()
             conversationID = opened?.id
+            conversationAllowsSkills = opened == nil || opened?.origin == .chat
             landedOnNewConversation = opened == nil
             transcript = .idle(messages: messages)
             restorePendingBubbles()
             approvalMode = opened?.approvalMode
             approvalModeError = nil
-            isConnected = true
-            isReadOnly = false
+            connection = .live
             cacheSavedAt = nil
             lastConnectionError = nil
             lastUnreachableReason = nil
@@ -117,16 +160,15 @@ extension ChatSession {
             transcript = .idle(messages: messages)
             restorePendingBubbles()
             approvalMode = nil
-            isConnected = false
-            isReadOnly = true
+            connection = .lost(readOnly: true)
             cacheSavedAt = savedAt
             lastConnectionError = error
             lastUnreachableReason = reason
         case .failed(let error):
             transcript = failingRun(with: error, in: transcript)
             approvalMode = nil
-            isConnected = false
-            isReadOnly = false
+            // The connection value `start()` set stands: `.failed`, or
+            // `.lost(readOnly: false)` with no cache to show.
             cacheSavedAt = nil
             lastConnectionError = error
             lastUnreachableReason = nil
@@ -178,6 +220,7 @@ extension ChatSession {
         stopSpeaking()
         editingMessageID = nil
         conversationID = id
+        conversationAllowsSkills = fetched.opened.origin == .chat
         landedOnNewConversation = false
         approvalMode = fetched.opened.approvalMode
         approvalModeError = nil
@@ -187,9 +230,7 @@ extension ChatSession {
             scrollToMessageID = scheduledRunMessageID(in: messages, runID: runID)
             scrollRequestCount += 1
         }
-        connectionState = .live
-        isConnected = true
-        isReadOnly = false
+        connection = .live
         cacheSavedAt = nil
         lastConnectionError = nil
         lastUnreachableReason = nil
@@ -199,49 +240,8 @@ extension ChatSession {
         resumeOpenChat()
     }
 
-    /// What a failed open of `id` leaves, as `open(conversationID:)`
-    /// describes it; nothing once another chat was selected.
-    private func openFailed(_ error: any Error, id: String, ticket: ChatLoadTicket) async {
-        guard applies(ticket) else {
-            dropStaleLoad("chat open", failure: error)
-            return
-        }
-        if chatLoadFailure(for: error) == .gone {
-            await leaveDeletedChat(id: id)
-            await leaveChatDeletedDuringSelection(after: error)
-            return
-        }
-        if isConnectionError(error) {
-            // A deleted chat is not cached again.
-            await applyConnectionSignal(
-                .unreachable, error: error, saveCache: deletedWhileSelecting != conversationID
-            )
-            guard applies(ticket) else {
-                dropStaleLoad("chat open", failure: error)
-                return
-            }
-        }
-        guard await !leaveChatDeletedDuringSelection(after: error) else { return }
-        transcript = failingRun(with: ownerFacingErrorText(for: error), in: transcript)
-        resumeOpenChat()
-    }
-
-    /// Leaves the open chat when it was deleted while a selection was in
-    /// flight and the latest selection just failed, and returns whether it
-    /// did. The record outlives a newer selection and acts only while it
-    /// names the open chat; the reopen after a delete clears it.
-    @discardableResult
-    private func leaveChatDeletedDuringSelection(after error: any Error) async -> Bool {
-        guard let deleted = deletedWhileSelecting, deleted == conversationID else { return false }
-        chatCacheLogger.warning(
-            "Couldn't open the chat selected after the open one was deleted: \(ownerFacingErrorText(for: error), privacy: .public)"
-        )
-        await reopenAfterDelete()
-        return true
-    }
-
     /// The watch, the reply to follow and the queued sends of the chat open now.
-    private func resumeOpenChat() {
+    func resumeOpenChat() {
         startWatching()
         followQueuedReplies()
         flushPendingPosts()
@@ -269,7 +269,7 @@ extension ChatSession {
     /// Leaves the open chat, or the one whose open is in flight, deleted
     /// on maxd: the newest remaining chat opens in its place, or a new
     /// chat when none is left or the list cannot load.
-    private func reopenAfterDelete() async {
+    func reopenAfterDelete() async {
         let ticket = beginSelection()
         // The deleted chat is being left now: an open this reopen starts
         // and that fails must not start the reopen again.

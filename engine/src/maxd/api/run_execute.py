@@ -12,6 +12,7 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.schedule_actions import ScheduleAttempt, ScheduledActions
 from maxd.api.run_crash import FinalWriteFailed
 from maxd.api.run_go_plan import tool_lease, valid_go_plan
+from maxd.api.run_step_sink import step_sink
 from maxd.api.run_stream import RunOutcome, stream_run
 from maxd.api.run_stream import RunPlan as RunPlan
 from maxd.api.run_stream import RunToolAccess as RunToolAccess
@@ -30,7 +31,6 @@ from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
 from maxd.store.goals import ScheduleStore
-from maxd.tool_steps import ToolStepEvent
 
 if TYPE_CHECKING:
     from maxd.notify.notifier import PushNotifier
@@ -73,7 +73,11 @@ def finish_existing_run(
 
 
 def record_schedule_outcome(
-    database_path: Path, record: Run, event: Done | Error, desktop_failure: bool
+    database_path: Path,
+    record: Run,
+    event: Done | Error,
+    desktop_failure: bool,
+    final_write_failed: bool = False,
 ) -> int | None:
     """Feed a scheduled run's outcome to its failure streak.
 
@@ -82,6 +86,11 @@ def record_schedule_outcome(
     switching off at its limit, are the schedule's own rule, not a
     side effect of having an APNs key. A store failure is logged
     and never touches the run's own outcome.
+
+    A final write that failed counts by its cause, not its event
+    code: the event says ``transient`` (uncounted, the network's
+    state), but a result Max itself could not save is Max's own
+    failure, so ``final_write_failed`` overrides the code rule.
     """
     if record.schedule_id is None:
         return None
@@ -90,7 +99,9 @@ def record_schedule_outcome(
         if isinstance(event, Done):
             schedules.record_success(record.schedule_id)
             return None
-        if desktop_failure or not counts_toward_schedule_failure(event.code):
+        if desktop_failure or (
+            not final_write_failed and not counts_toward_schedule_failure(event.code)
+        ):
             return None
         return schedules.record_failure(record.schedule_id)
     except Exception as error:
@@ -147,26 +158,51 @@ async def _stream_with_lease(
         return outcome, attempt
 
 
-def _step_sink(database_path: Path, run_id: str) -> Callable[[ToolStepEvent], None]:
-    """Persist a run's tool steps as they finish, in call order.
+async def _run_outcome(
+    settings: Settings,
+    provider: Provider | None,
+    broker: ApprovalBroker,
+    secret_broker: SecretBroker | None,
+    record: Run,
+    run: RunContext,
+    plan: RunPlan,
+    failure: StartFailure | None,
+) -> tuple[RunOutcome, ScheduleAttempt | None]:
+    """The run's outcome from its provider, or why it never started (task 482).
 
-    The write is synchronous, like the approval store's: a step lands
-    before the tool result returns to the model, so it can never race
-    the terminal event and be dropped after it. A store failure is
-    logged and never fails the call the step accounts for.
+    The broker state ends in the ``finally``, so the terminal commit
+    never publishes while a tool token is still authorized.
     """
-    store = RunStore(database_path)
-
-    def record(step: ToolStepEvent) -> None:
-        try:
-            store.append_event(run_id, step)
-        except Exception as error:
-            logger.warning(
-                "tool_step_persist_failed",
-                extra={"run_id": run_id, "error": type(error).__name__},
-            )
-
-    return record
+    scheduled = plan.access.scheduled_actions if isinstance(plan.access, RunToolAccess) else None
+    if provider is None or failure is not None:
+        reason = failure.message if failure is not None else "no provider is configured"
+        return RunOutcome(Error("unavailable", reason), ""), None
+    if not valid_go_plan(settings, provider, record, plan):
+        return RunOutcome(Error("unavailable", "This run cannot use OpenCode Go.")), None
+    try:
+        prompt = plan.prompt()
+        return await _stream_with_lease(settings, provider, run, plan, prompt, scheduled)
+    except TextJobInvalid as error:
+        logger.warning("text_job_invalid_output", extra={"run_id": run.run_id})
+        return RunOutcome(Error("malformed", str(error)), ""), None
+    except LocalTimeUnavailable as error:
+        # Its message says how to fix the zone; it holds no prompt data.
+        logger.warning("run_local_time_unavailable", extra={"run_id": run.run_id})
+        return RunOutcome(Error("unavailable", str(error)), ""), None
+    except Exception as error:
+        # Provider failures may include prompt data or credentials in their text.
+        kind = type(error).__name__
+        safe = RuntimeError(f"Provider failure: {kind}")
+        logger.error(
+            "run_failed",
+            extra={"run_id": run.run_id, "error": kind},
+            exc_info=(RuntimeError, safe, error.__traceback__),
+        )
+        return RunOutcome(Error("transient", "provider failed"), ""), None
+    finally:
+        broker.end_run(run.run_id)
+        if secret_broker is not None:
+            secret_broker.end_run(run.run_id)
 
 
 async def execute_run(
@@ -188,41 +224,13 @@ async def execute_run(
         conversation_id=record.conversation_id,
         schedule_goal=plan.due.schedule.prompt if plan.due is not None else None,
     )
-    run.activity.step_sink = _step_sink(settings.database_path, record.id)
+    run.activity.step_sink = run.activity.refusal_sink = step_sink(
+        settings.database_path, record.id
+    )
     scheduled = plan.access.scheduled_actions if isinstance(plan.access, RunToolAccess) else None
-    attempt = None
-    if provider is None or failure is not None:
-        reason = failure.message if failure is not None else "no provider is configured"
-        outcome = RunOutcome(Error("unavailable", reason), "")
-    elif not valid_go_plan(settings, provider, record, plan):
-        outcome = RunOutcome(Error("unavailable", "This run cannot use OpenCode Go."))
-    else:
-        try:
-            prompt = plan.prompt()
-            outcome, attempt = await _stream_with_lease(
-                settings, provider, run, plan, prompt, scheduled
-            )
-        except TextJobInvalid as error:
-            logger.warning("text_job_invalid_output", extra={"run_id": run.run_id})
-            outcome = RunOutcome(Error("malformed", str(error)), "")
-        except LocalTimeUnavailable as error:
-            # Its message says how to fix the zone; it holds no prompt data.
-            logger.warning("run_local_time_unavailable", extra={"run_id": run.run_id})
-            outcome = RunOutcome(Error("unavailable", str(error)), "")
-        except Exception as error:
-            # Provider failures may include prompt data or credentials in their text.
-            kind = type(error).__name__
-            safe = RuntimeError(f"Provider failure: {kind}")
-            logger.error(
-                "run_failed",
-                extra={"run_id": run.run_id, "error": kind},
-                exc_info=(RuntimeError, safe, error.__traceback__),
-            )
-            outcome = RunOutcome(Error("transient", "provider failed"), "")
-        finally:
-            broker.end_run(run.run_id)
-            if secret_broker is not None:
-                secret_broker.end_run(run.run_id)
+    outcome, attempt = await _run_outcome(
+        settings, provider, broker, secret_broker, record, run, plan, failure
+    )
     desktop_failure = failure is not None and failure.desktop
     outcome, finalized, schedule_failures = await _commit_shielded(
         settings, record, outcome, plan, finalize, notify, owner_visible, desktop_failure

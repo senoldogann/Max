@@ -13,17 +13,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
-from maxd.diagnostics.current import write_run_end
 from maxd.json_types import JsonObject
 from maxd.providers.base import Done, Error
 from maxd.providers.base import RunEvent as EventPayload
 from maxd.providers.events import event_from_dict, event_to_dict
 from maxd.schedules.models import ApprovalMode
-from maxd.store.approvals import expire_run_approvals
-from maxd.store.conversation_text import search_keys
+from maxd.store import run_terminal
 from maxd.store.db import connect, initialize_database
+from maxd.store.run_errors import terminal_error, terminal_errors
 from maxd.store.run_wake import notify_run_changed
-from maxd.store.secret_requests import expire_run_secret_requests
+from maxd.tool_steps import ToolStepEvent
 
 
 def _utc_now() -> str:
@@ -45,6 +44,11 @@ class Run:
     #: The running chat run that took this run's owner message in at a
     #: tool boundary (task 340); ``None`` for every run that ran itself.
     steered_into: str | None = None
+    #: Written when the run ends (task 539); ``None`` while it runs and
+    #: for runs that ended before migration 30.
+    activity_title: str | None = None
+    activity_outcome: str | None = None
+    activity_narrative: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,44 +163,11 @@ class RunStore:
     def terminal_error(self, run_id: str) -> Error | None:
         """The last ``error`` event of a run, or ``None`` when it has none."""
         self.initialize()
-        with closing(connect(self.database_path)) as connection:
-            row = cast(
-                "tuple[str] | None",
-                connection.execute(
-                    "SELECT data FROM run_events WHERE run_id = ? AND type = 'error'"
-                    " ORDER BY id DESC LIMIT 1",
-                    (run_id,),
-                ).fetchone(),
-            )
-        if row is None:
-            return None
-        event = event_from_dict(cast(JsonObject, json.loads(row[0])))
-        return event if isinstance(event, Error) else None
+        return terminal_error(self.database_path, run_id)
 
     def terminal_errors(self, run_ids: list[str]) -> dict[str, Error]:
-        """The last ``error`` event of each run, in one indexed read.
-
-        The messages route used to ask per failed run, and each ask
-        scanned ``run_events``; the (run_id, id) index serves this.
-        """
-        if not run_ids:
-            return {}
-        placeholders = ", ".join("?" for _ in run_ids)
-        with closing(connect(self.database_path)) as connection:
-            rows = cast(
-                "list[tuple[str, str]]",
-                connection.execute(
-                    "SELECT run_id, data FROM run_events"
-                    f" WHERE run_id IN ({placeholders}) AND type = 'error' ORDER BY id ASC",
-                    run_ids,
-                ).fetchall(),
-            )
-        errors: dict[str, Error] = {}
-        for run_id, data in rows:
-            event = event_from_dict(cast(JsonObject, json.loads(data)))
-            if isinstance(event, Error):
-                errors[run_id] = event
-        return errors
+        """The last ``error`` event of each run, in one indexed read."""
+        return terminal_errors(self.database_path, run_ids)
 
     def append_event(self, run_id: str, event: EventPayload) -> int:
         """Persist one event and return its monotonic event id.
@@ -307,12 +278,8 @@ class RunStore:
     def try_end_run(self, run_id: str, event: Error) -> bool:
         """End an in-flight run with one terminal error event.
 
-        Returns ``False`` when the run is already terminal, so a stop or
-        timeout racing a natural finish never writes a second terminal
-        event. The status update guards the event insert in one
-        transaction, so exactly one writer can win. This is the single
-        place a stopped or timed-out run ends; a later approvals hook
-        belongs here.
+        The write itself is ``run_terminal.try_end_run``; see there for
+        the one-winner rule. ``False`` when the run is already terminal.
         """
         return self._try_end_run(run_id, event, queued_only=False)
 
@@ -328,36 +295,9 @@ class RunStore:
 
     def _try_end_run(self, run_id: str, event: Error, *, queued_only: bool) -> bool:
         self.initialize()
-        data = event_to_dict(event)
-        now = _utc_now()
-        statuses = "('queued')" if queued_only else "('queued', 'running')"
-        with closing(connect(self.database_path)) as connection, connection:
-            cursor = connection.execute(
-                "UPDATE runs SET status = ?, finished_at = ?"
-                f" WHERE id = ? AND status IN {statuses}",
-                ("error", now, run_id),
-            )
-            if cursor.rowcount == 0:
-                return False
-            # The update matched this row, so it is there to read.
-            (created_at,) = cast(
-                "tuple[str]",
-                connection.execute(
-                    "SELECT created_at FROM runs WHERE id = ?", (run_id,)
-                ).fetchone(),
-            )
-            expire_run_approvals(connection, run_id, now)
-            expire_run_secret_requests(connection, run_id, now)
-            connection.execute(
-                "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
-                (run_id, data["type"], json.dumps(data), now),
-            )
-        # Every end state reaches the sink here, once: a stop, the watchdog,
-        # a crashed run and restart recovery. Before the notify, so a notify
-        # that raises after the commit still leaves the run its line.
-        write_run_end(run_id, event, created_at, now)
-        notify_run_changed(self.database_path, run_id)
-        return True
+        return run_terminal.try_end_run(
+            self.database_path, run_id, event, notify_run_changed, queued_only=queued_only
+        )
 
     def finish_existing_run(
         self,
@@ -370,53 +310,48 @@ class RunStore:
     ) -> bool:
         """Commit the reply, terminal event and status as one outcome.
 
-        The scheduled/private counterpart of the chat path's atomic
-        completion: the guarded status update, the assistant message
-        (linked to the run) and the terminal event share one transaction,
-        so a crash cannot leave a reply without its event, or a terminal
-        event on a run recovery would end a second time. Returns ``False``
-        when the run is already terminal and nothing was written.
+        The write itself is ``run_terminal.finish_existing_run``; see
+        there. ``False`` when the run is already terminal.
         """
         self.initialize()
-        data = event_to_dict(event)
-        now = _utc_now()
-        with closing(connect(self.database_path)) as connection, connection:
-            changed = connection.execute(
-                "UPDATE runs SET status = ?, finished_at = ?"
-                " WHERE id = ? AND status IN ('queued', 'running')",
-                ("done" if isinstance(event, Done) else "error", now, run.id),
-            )
-            if changed.rowcount != 1:
-                return False
-            if reply:
-                folded, turkish = search_keys(reply)
+        return run_terminal.finish_existing_run(
+            self.database_path,
+            run.id,
+            run.conversation_id,
+            run.created_at,
+            event,
+            reply,
+            items_json,
+            items_schema,
+            tool_digest,
+            notify_run_changed,
+        )
+
+    def list_tool_steps(self, run_id: str) -> list[ToolStepEvent] | None:
+        """A run's recorded steps in order, or ``None`` for no such run.
+
+        Only ``tool_step`` events: the account the run sheet shows,
+        never raw arguments or page text (task 539).
+        """
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            exists = connection.execute("SELECT 1 FROM runs WHERE id = ?", (run_id,)).fetchone()
+            if exists is None:
+                return None
+            rows = cast(
+                "list[tuple[str]]",
                 connection.execute(
-                    "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
-                    " search_text, search_text_tr, items_json, items_schema, tool_digest)"
-                    " VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        uuid.uuid4().hex,
-                        run.conversation_id,
-                        reply,
-                        now,
-                        run.id,
-                        folded,
-                        turkish,
-                        items_json,
-                        items_schema,
-                        tool_digest,
-                    ),
-                )
-            connection.execute(
-                "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
-                (run.id, data["type"], json.dumps(data), now),
+                    "SELECT data FROM run_events WHERE run_id = ? AND type = 'tool_step'"
+                    " ORDER BY id ASC LIMIT 500",
+                    (run_id,),
+                ).fetchall(),
             )
-        # The natural end of a chat, scheduled or private run: the same single
-        # place a stopped run ends, so a run has exactly one of these lines.
-        # Before the notify, as in try_end_run.
-        write_run_end(run.id, event, run.created_at, now)
-        notify_run_changed(self.database_path, run.id)
-        return True
+        steps: list[ToolStepEvent] = []
+        for (data_json,) in rows:
+            event = event_from_dict(cast(JsonObject, json.loads(data_json)))
+            if isinstance(event, ToolStepEvent):
+                steps.append(event)
+        return steps
 
     def read_event(self, event_id: int) -> EventPayload | None:
         """Read one persisted event back as a typed event, if it exists."""

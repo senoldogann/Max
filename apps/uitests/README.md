@@ -251,6 +251,12 @@ Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
   and the one Settings entry (`rail-settings`) sits at the foot of the
   rail (task 534). The Settings flows below open the window from that
   rail icon (`E2EHarness.openSettings`).
+- `MaxMacMascotUITests` — the large mascot (`mascot-chat-empty`) centres
+  an empty chat while the inspector is closed, stands down for the
+  inspector header's (`mascot-inspector`) while it is open, returns on
+  close, and leaves once a message lands; the rail mascot
+  (`rail-avatar`) stays throughout, in light and dark, with screenshots
+  attached (task 537).
 - `testActivityReloadsOnReappear` — opens Etkinlik, returns to Sohbet,
   opens Etkinlik again, and asserts it loads both times (refresh toolbar
   button plus the empty state or a row; a failed load shows an error line
@@ -380,6 +386,18 @@ phase in `run-ui-tests.sh`, against a fresh maxd started with
 expired-code flow to seconds. The tests read the same values from the
 test process environment (`TEST_RUNNER_MAX_PAIRING_CODE_SECONDS` and
 `TEST_RUNNER_MAX_PAIRING_CONFIRM_SECONDS`), defaulting to 10 and 30.
+
+Mac engine settings (`MaxMacEngineSettingsUITests`, in its own file in `mac/`,
+guarded by `MAX_E2E_PAIRING=1` as well):
+
+- `testEngineSettingsDraftStates` — Settings → Devices → Pair an iPhone shows
+the Tailscale setup text (`pairing-needs-tailscale`); Settings → Engine shows
+the address and port fields (`engine-public-url`, `engine-tailnet-port`);
+the port 443 shows its reason (`engine-draft-problem`) and keeps Save off; a
+valid `ts.net` address and a free port turn Save on; Revert
+(`engine-revert`) turns it off again. Nothing is saved: the engine stops after
+`PUT /v1/settings` and the script does not start the phase's maxd again, so the
+restart itself is covered by the engine's own tests, not here.
 
 iOS (`MaxIOSUITests`, sources in `ios/`):
 

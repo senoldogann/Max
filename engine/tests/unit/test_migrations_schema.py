@@ -1,34 +1,52 @@
-"""A fresh database migrates to exactly the recorded schema.
+"""A fresh database migrates to exactly the generated schema fixture.
 
-The fixture was recorded once from main before the migrations moved out
-of ``store.db`` into ``store.migrations`` (task 289), so the move is
-proven a no-op. A new migration changes the schema on purpose: update
-the fixture in the same PR, which puts the schema diff in review.
+The fixture is written by ``scripts/generate_schema_fixture.py`` and carries
+``-- user_version <N>`` on its first line. A new migration changes the schema
+on purpose: run the generator in the same PR, which puts the schema diff in
+review; ``finish_merge.sh`` regenerates it after a merge.
 """
 
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from maxd.store import db, migrations
+from maxd.store.skills_migration import SKILLS_SCHEMA
+from support.schema_fixture import schema_dump
 
-FIXTURE = Path(__file__).parent.parent / "fixtures" / "schema_migration_28.sql"
-
-
-def _schema_dump(connection: sqlite3.Connection) -> str:
-    rows = connection.execute(
-        "SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name"
-    ).fetchall()
-    lines: list[str] = []
-    for type_, name, table, sql in rows:
-        lines.append(f"-- {type_} {name} on {table}")
-        lines.append((sql or "-- (implicit)") + ";")
-        lines.append("")
-    return "\n".join(lines)
+FIXTURE = Path(__file__).parent.parent / "fixtures" / "schema.sql"
 
 
 def test_fresh_database_matches_the_recorded_schema() -> None:
+    text = FIXTURE.read_text(encoding="utf-8")
+    header, _, body = text.partition("\n")
     with sqlite3.connect(":memory:") as connection:
         db.migrate(connection)
         version = connection.execute("PRAGMA user_version").fetchone()[0]
-        assert version == len(migrations.MIGRATIONS) == 28
-        assert _schema_dump(connection) == FIXTURE.read_text()
+        assert version == len(migrations.MIGRATIONS)
+        assert header == f"-- user_version {len(migrations.MIGRATIONS)}"
+        assert body == schema_dump(connection)
+
+
+def test_skills_upgrade_keeps_the_existing_scheduler_hold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Task 236 merge review: scheduler hold and skills must not share a version."""
+    shipped = migrations.MIGRATIONS
+    prior = shipped[: shipped.index(SKILLS_SCHEMA)]
+    with sqlite3.connect(":memory:") as connection:
+        with monkeypatch.context() as earlier:
+            earlier.setattr(migrations, "MIGRATIONS", prior)
+            db.migrate(connection)
+        connection.execute(
+            "INSERT INTO scheduler_state (id, paused, updated_at) VALUES (1, 1, 'fixture')"
+        )
+        connection.commit()
+        db.migrate(connection)
+        assert connection.execute("PRAGMA user_version").fetchone() == (len(shipped),)
+        assert connection.execute(
+            "SELECT paused, updated_at FROM scheduler_state WHERE id = 1"
+        ).fetchone() == (1, "fixture")
+        assert connection.execute("SELECT COUNT(*) FROM saved_skills").fetchone() == (0,)
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []

@@ -66,6 +66,7 @@ public final class ApprovalsSession {
                 }
             )
             removeApprovalDecisionFailureNotice(approvalID: id)
+            removeQueuedApprovalDecision(approvalID: id)
         } catch {
             failure = approvalDecisionErrorText(for: error)
         }

@@ -177,7 +177,8 @@ extension MacRootView {
                 onClose: { showInspector = false },
                 onOpenApproval: openApprovalFromActivity,
                 onOpenConversation: { openSideChat($0) },
-                onOpenSchedules: { selection = .schedules }
+                onOpenSchedules: { selection = .schedules },
+                viewerState: liveViewerState
             )
             .frame(width: width)
             .frame(maxHeight: .infinity)
@@ -233,8 +234,21 @@ extension MacRootView {
     /// pill at the chat column's trailing edge toggles it in both
     /// states (task 534), and the status pill's menu shares the chat,
     /// so the chat itself carries no toolbar.
+    /// The chat column with the large mascot where the window's state
+    /// puts it: the inspector header while that panel is open, else the
+    /// middle of an empty chat. The rail keeps its own smaller mascot
+    /// either way (task 537).
+    private func chatColumn(session: ChatSession, hasInspector: Bool) -> ChatScreen {
+        let placement = chatMascotPlacement(
+            isChatShown: selection == .chat,
+            inspectorIsOpen: hasInspector && showInspector,
+            showsEmptyChat: session.showsEmptyChat
+        )
+        return ChatScreen(session: session, showsEmptyChatMascot: placement == .emptyChat)
+    }
+
     private func liveChat(session: ChatSession) -> some View {
-        ChatScreen(session: session)
+        chatColumn(session: session, hasInspector: true)
             .onChange(of: session.connectionState) { _, state in
                 switch state {
                 case .lost:
@@ -255,9 +269,10 @@ extension MacRootView {
     /// offers the retry; a retry that reaches maxd turns the session live,
     /// and the root then reconnects fully so Goals and Live come back.
     private func offlineChat(session: ChatSession) -> some View {
-        ChatScreen(session: session)
+        // No inspector here, so an empty chat centres its mascot.
+        chatColumn(session: session, hasInspector: false)
             .onChange(of: session.isConnected) { _, connected in
-                if connected { Task { await connect() } }
+                if connected { Task { await connect(recoveringChat: session) } }
             }
             .onChange(of: session.connectionState) { _, state in
                 if state == .staleToken { Task { await connect() } }

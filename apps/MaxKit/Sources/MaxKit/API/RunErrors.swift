@@ -19,6 +19,18 @@ public struct RunErrorCode: RawRepresentable, Codable, Hashable, Sendable {
     public static let timedOut = Self(rawValue: "timed_out")
     public static let tooLate = Self(rawValue: "too_late")
 
+    /// Whether the engine sent a code this build does not know yet.
+    /// The raw value is kept either way, so the error stays legible.
+    public var isUnknown: Bool {
+        switch self {
+        case .auth, .entitlement, .quota, .reset, .transient, .malformed,
+            .unavailable, .interrupted, .timedOut, .tooLate:
+            return false
+        default:
+            return true
+        }
+    }
+
     // Reserved for a display-only caption in the local chat cache.
     static let cachedCaption = Self(rawValue: "cached_caption")
 
@@ -61,21 +73,48 @@ public struct RunErrorDetail: Codable, Hashable, Sendable {
 }
 
 /// The error that ended the run a user message started, when it left no reply.
+///
+/// `canResume` says the run was cut off and the owner may resume it
+/// through `POST /v1/runs/{run_id}/resume` (task 333); an older engine
+/// sends no such key, which reads as false, so no Resume button shows
+/// against it.
 public struct MessageFailureOut: Codable, Hashable, Sendable {
     public var code: RunErrorCode
     public var message: String
     public var errorDetail: RunErrorDetail?
+    public var canResume: Bool
 
-    public init(code: RunErrorCode, message: String, errorDetail: RunErrorDetail?) {
+    public init(
+        code: RunErrorCode, message: String, errorDetail: RunErrorDetail?,
+        canResume: Bool = false
+    ) {
         self.code = code
         self.message = message
         self.errorDetail = errorDetail
+        self.canResume = canResume
     }
 
     enum CodingKeys: String, CodingKey {
         case code
         case message
         case errorDetail = "error_detail"
+        case canResume = "can_resume"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        code = try container.decode(RunErrorCode.self, forKey: .code)
+        message = try container.decode(String.self, forKey: .message)
+        errorDetail = try container.decodeIfPresent(RunErrorDetail.self, forKey: .errorDetail)
+        canResume = try container.decodeIfPresent(Bool.self, forKey: .canResume) ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(code, forKey: .code)
+        try container.encode(message, forKey: .message)
+        try container.encodeIfPresent(errorDetail, forKey: .errorDetail)
+        try container.encode(canResume, forKey: .canResume)
     }
 }
 

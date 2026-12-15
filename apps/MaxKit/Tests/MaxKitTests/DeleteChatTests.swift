@@ -16,7 +16,7 @@ final class DeleteChatTests: XCTestCase {
 
         let deleted = await list.delete(id: "c-old")
 
-        XCTAssertTrue(deleted)
+        XCTAssertEqual(deleted, .deleted)
         XCTAssertNil(list.failure)
         XCTAssertEqual(list.rows.map(\.id), ["c-newer"])
         XCTAssertTrue(DeleteEngine.requests.contains("DELETE /v1/conversations/c-old"))
@@ -30,7 +30,7 @@ final class DeleteChatTests: XCTestCase {
 
         let deleted = await list.delete(id: "c-old")
 
-        XCTAssertTrue(deleted)
+        XCTAssertEqual(deleted, .deleted)
         XCTAssertNil(list.failure)
         XCTAssertEqual(list.rows.map(\.id), ["c-newer"])
     }
@@ -42,7 +42,7 @@ final class DeleteChatTests: XCTestCase {
 
         let deleted = await list.delete(id: "c-old")
 
-        XCTAssertFalse(deleted)
+        XCTAssertEqual(deleted, .kept)
         XCTAssertEqual(list.failure, workingChatDeleteRefusal())
         XCTAssertNotEqual(list.failure, #"{"detail":"busy"}"#)
         XCTAssertEqual(list.rows.map(\.id), ["c-newer", "c-old"])
@@ -58,7 +58,9 @@ final class DeleteChatTests: XCTestCase {
 
         let deleted = await list.delete(id: "c-old")
 
-        XCTAssertFalse(deleted)
+        // No answer came: maxd may have deleted the chat after all, so the
+        // root keeps its own-delete mark (task 379, item 3).
+        XCTAssertEqual(deleted, .unknown)
         XCTAssertEqual(list.failure, ownerFacingText(for: .deviceOffline))
         XCTAssertEqual(list.rows.map(\.id), ["c-newer", "c-old"])
     }
@@ -140,6 +142,35 @@ final class DeleteChatTests: XCTestCase {
         XCTAssertEqual(session.openConversationID, "c-newer")
         await session.cacheWrite?.value
         XCTAssertEqual(try store.load()?.conversationID, "c-newer")
+    }
+
+    /// Found in recheck-386-r2 (fix 3): after an owner erase the Mac's live
+    /// chat still held the erased transcript, and its next cache write put
+    /// it back in the cache. An erased session forgets the cache and every
+    /// journal, and a later write from it writes nothing.
+    func testAnErasedSessionForgetsItsCacheAndWritesNoneAfter() async throws {
+        DeleteEngine.reset(deleteStatus: 204)
+        let store = try makeCacheStore()
+        let session = ChatSession(
+            client: makeClient(), speaker: DeleteSilentSpeaker(), cacheStore: store,
+            lastReached: nil
+        )
+        addTeardownBlock { @MainActor in session.stopWatching() }
+        await session.open(conversationID: "c-old")
+        await session.cacheWrite?.value
+        XCTAssertEqual(try store.load()?.conversationID, "c-old")
+        let journal = store.pendingDirectory.appendingPathComponent("pairing", isDirectory: true)
+        try FileManager.default.createDirectory(at: journal, withIntermediateDirectories: true)
+
+        await session.forgetAfterOwnerErase()
+        session.writeCache()
+        await session.cacheWrite?.value
+        // A mutation queued now finishes only after every earlier one.
+        await store.enqueueMutation {}.value
+
+        XCTAssertTrue(session.isDiscarded)
+        XCTAssertNil(try store.load())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.pendingDirectory.path))
     }
 
     private func makeClient() -> MaxClient {

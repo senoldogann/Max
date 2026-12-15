@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import MaxKit
 
@@ -57,7 +58,7 @@ struct DevicesSettingsView: View {
                 isPresented: $isUnpairPresented
             ) {
                 Button(String(localized: "Unpair this iPhone"), role: .destructive) {
-                    Task { await run(.unpair) }
+                    Task { await startUnpair() }
                 }
                 Button(String(localized: "Cancel"), role: .cancel) {}
             } message: {
@@ -131,13 +132,17 @@ struct DevicesSettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: MaxTheme.Spacing.settingsSectionGap) {
                 if let stepFailure {
-                    MaxInlineError(
-                        message: stepFailure.message,
-                        action: MaxStateAction(
-                            title: "Try again", isRunning: isRetryingStep,
-                            perform: { Task { await run(stepFailure.step) } }
+                    if let retry = stepFailure.step {
+                        MaxInlineError(
+                            message: stepFailure.message,
+                            action: MaxStateAction(
+                                title: "Try again", isRunning: isRetryingStep,
+                                perform: { Task { await run(retry) } }
+                            )
                         )
-                    )
+                    } else {
+                        MaxTheme.verbatim(stepFailure.message, style: .caption, color: .destructive)
+                    }
                 }
                 SettingsCard {
                     ForEach(devices) { device in
@@ -201,42 +206,87 @@ struct DevicesSettingsView: View {
         Task { await run(.rename(id: device.id, name: name)) }
     }
 
-    /// Runs one step against maxd, keeping the list on screen. A failure
-    /// stays as the inline error, whose Try again runs the same step.
+    /// Capture the exact pairing before making the first request. A retry
+    /// keeps this target even if the device list or connection has changed.
+    private func startUnpair() async {
+        guard let device = currentPairedDevice, case .connected(let client, _) = connection else { return }
+        do {
+            guard let captured = try PairedDeviceStore.load(), captured.deviceID == device.id,
+                client.matchesPairing(captured)
+            else {
+                stepFailure = DeviceStepFailure(step: nil, message: IOSConnection.pairingNotRemovedReason)
+                return
+            }
+            await run(.unpair(captured))
+        } catch {
+            stepFailure = DeviceStepFailure(step: nil, message: ownerFacingErrorText(for: error))
+        }
+    }
+
     private func run(_ step: DeviceStep) async {
-        guard case .connected(let client, _) = connection else { return }
+        guard !isRetryingStep else { return }
         isRetryingStep = true
         defer { isRetryingStep = false }
         do {
             switch step {
             case .rename(let id, let name):
+                guard case .connected(let client, _) = connection else { return }
                 try await client.renameDevice(id: id, name: name)
                 stepFailure = nil
                 await load()
-            case .unpair:
-                guard let device = currentPairedDevice else { return }
-                try await client.revokeDevice(id: device.id)
-                try await forgetPairing()
-            case .forgetPairing:
-                try await forgetPairing()
+            case .unpair(let captured):
+                guard case .connected(let client, _) = connection, client.matchesPairing(captured),
+                    try PairedDeviceStore.load() == captured
+                else {
+                    stepFailure = DeviceStepFailure(step: nil, message: IOSConnection.pairingNotRemovedReason)
+                    return
+                }
+                try await unpair(captured, client: client)
+            case .forgetPairing(let captured):
+                try forgetPairing(captured)
             }
         } catch let failure as ForgetPairingFailure {
-            // maxd already revoked this iPhone; only the Keychain is left.
+            // maxd already refused or removed this credential; retry only local cleanup.
             stepFailure = DeviceStepFailure(
-                step: .forgetPairing, message: ownerFacingErrorText(for: failure.underlying)
+                step: .forgetPairing(failure.captured), message: ownerFacingErrorText(for: failure.underlying)
             )
         } catch {
             stepFailure = DeviceStepFailure(step: step, message: ownerFacingErrorText(for: error))
         }
     }
 
-    /// Clears the Keychain after maxd revoked this iPhone, then hands the
-    /// app back to the pairing screen.
-    private func forgetPairing() async throws {
+    private func unpair(_ captured: PairedCredentials, client: MaxClient) async throws {
+        let error: (any Error)?
         do {
-            try PairedDeviceStore.clear()
+            try await client.revokeDevice(id: captured.deviceID)
+            error = nil
+        } catch let failure {
+            error = failure
+        }
+        let outcome = unpairOutcome(for: error)
+        switch outcome {
+        case .forget:
+            try forgetPairing(captured)
+        case .retry, .failed:
+            if let error {
+                let retry = outcome == .retry ? DeviceStep.unpair(captured) : nil
+                stepFailure = DeviceStepFailure(step: retry, message: ownerFacingErrorText(for: error))
+            }
+        }
+    }
+
+    /// The compare and clear are one store operation. After a partial
+    /// local clear with the token gone it is already safe to leave; a
+    /// complete different pairing must remain untouched.
+    private func forgetPairing(_ captured: PairedCredentials) throws {
+        do {
+            let removed = try PairedDeviceStore.clear(matching: captured)
+            if !removed, try PairedDeviceStore.load() != nil {
+                stepFailure = DeviceStepFailure(step: nil, message: IOSConnection.pairingNotRemovedReason)
+                return
+            }
         } catch {
-            throw ForgetPairingFailure(underlying: error)
+            throw ForgetPairingFailure(captured: captured, underlying: error)
         }
         stepFailure = nil
         onUnpaired()
@@ -247,18 +297,19 @@ struct DevicesSettingsView: View {
 enum DeviceStep: Equatable {
     case rename(id: Int, name: String)
     /// Revoke this iPhone on maxd, then forget the pairing here.
-    case unpair
+    case unpair(PairedCredentials)
     /// maxd revoked this iPhone but the Keychain still holds its pairing.
-    case forgetPairing
+    case forgetPairing(PairedCredentials)
 }
 
 /// A failed step and the owner-facing sentence for it.
 struct DeviceStepFailure: Equatable {
-    let step: DeviceStep
+    let step: DeviceStep?
     let message: String
 }
 
 /// The Keychain refused to forget a pairing maxd already revoked.
 private struct ForgetPairingFailure: Error {
+    let captured: PairedCredentials
     let underlying: any Error
 }

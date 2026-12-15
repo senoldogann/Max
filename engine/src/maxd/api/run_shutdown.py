@@ -1,0 +1,84 @@
+"""Wind down every run the launcher holds when the engine shuts down.
+
+Split out of ``run_launch`` (tasks 328 and 369) so that file stays under
+the size rule; ``RunLauncher.close`` refuses new work, then calls this.
+"""
+
+import asyncio
+from dataclasses import dataclass
+
+from maxd.api.run_stop import RunStopper
+from maxd.api.run_tabs import RunTabCloser
+from maxd.api.run_watchdogs import RunWatchdogs
+from maxd.desktop.keep_awake import KeepAwake
+
+
+@dataclass(frozen=True, slots=True)
+class LauncherWork:
+    """Everything still in flight that shutdown must end or wait for.
+
+    The sets and the map are the launcher's own, read live on every
+    pass, not copies.
+    """
+
+    stopper: RunStopper
+    run_tasks: dict[str, asyncio.Task[None]]
+    watchdogs: RunWatchdogs
+    shutdown_cancelled: set[asyncio.Task[None]]
+    stop_alls: set[asyncio.Task[list[str]]]
+    push_tasks: set[asyncio.Task[None]]
+    tabs: RunTabCloser
+    keep_awake: KeepAwake
+
+
+async def wind_down(work: LauncherWork) -> None:
+    """Cancel or await every run, stop, push and tab, then drop keep-awake.
+
+    A run being finalized is already cancelled once by its
+    finalization; cancelling it again could cut its cleanup short.
+    Wait for the finalization instead, so shutdown returns only
+    after the terminal state is durable. Cancelling a firing
+    watchdog abandons only the watchdog: its finalization is
+    shielded and gathered here directly. A stop that arrives after
+    this list was taken starts a finalization of its own, so keep
+    gathering until none is active; its queue advance is paused
+    while closing, so nothing new starts. Every run task cancelled
+    here is recorded first, so that stop knows shutdown already
+    cancelled it and does not cancel it a second time. A finalization
+    can end without ending its run task (the run had already
+    finished, or the finalization failed), so the next pass takes
+    that task: shutdown never returns with a run task still running.
+    A stop everything still running is gathered too, so its
+    remaining stops finish before shutdown returns; its resume is
+    paused while closing, so it starts nothing.
+    """
+    while True:
+        finalizing = work.stopper.finalizing()
+        run_tasks = tuple(
+            task for run_id, task in work.run_tasks.items() if run_id not in finalizing
+        )
+        watchdogs = work.watchdogs.active()
+        for task in run_tasks:
+            work.shutdown_cancelled.add(task)
+            task.cancel()
+        for task in watchdogs:
+            task.cancel()
+        await asyncio.gather(
+            *run_tasks,
+            *watchdogs,
+            *work.stopper.active(),
+            *work.stop_alls,
+            return_exceptions=True,
+        )
+        if not work.stopper.active() and not work.run_tasks and not work.stop_alls:
+            break
+    # A crashed run's push is a queued delivery, not durable state, and
+    # the notifier method returns before the network is touched, so
+    # shutdown drains it instead of leaving a task pending.
+    if work.push_tasks:
+        await asyncio.gather(*work.push_tasks, return_exceptions=True)
+    await work.tabs.drain()
+    # Done callbacks may not have run yet; release the assertion here
+    # so engine shutdown never leaves it held. Their later run_ended
+    # calls are ignored once keep-awake is closed.
+    await asyncio.to_thread(work.keep_awake.close)
