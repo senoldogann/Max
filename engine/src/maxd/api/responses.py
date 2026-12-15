@@ -247,14 +247,25 @@ class ToolCallEvent(BaseModel):
     id: str
     name: str
     arguments_json: str | None = None
+    #: The sub-agent that made the call (1, 2, ... by start order) and its
+    #: nesting (task 547); absent for the main agent's calls.
+    agent: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    depth: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class UsageEvent(BaseModel):
-    """Token usage for the run so far; either count may be unknown."""
+    """Token usage; either count may be unknown.
+
+    Without ``agent`` it is the run's usage so far, every agent counted.
+    With ``agent`` it is what that one sub-agent used, reported when it
+    handed back (task 547); the run's total already includes it.
+    """
 
     type: Literal["usage"]
     input_tokens: int | None
     output_tokens: int | None
+    agent: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    depth: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class DoneEvent(BaseModel):

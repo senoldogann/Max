@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from maxd.agent.run_context import ConversationTaint, RunContext
+from maxd.agent.run_context import RunContext
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.registry import ToolResult
 from maxd.erase_generation import ERASE_GENERATION
@@ -70,13 +70,7 @@ def test_a_run_soul_write_read_before_the_erase_is_refused_after_it(
             results.append(
                 asyncio.run(
                     tools.call(
-                        RunContext(
-                            "stopped-run",
-                            "full_auto",
-                            None,
-                            "erased-chat",
-                            ConversationTaint(False),
-                        ),
+                        RunContext("stopped-run", "full_auto", None, "erased-chat"),
                         "memory_write",
                         {"file": "soul", "revision": revision, "content": ERASED_SOUL},
                     )

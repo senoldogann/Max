@@ -18,8 +18,9 @@ from datetime import UTC, datetime
 from functools import partial
 from hashlib import sha256
 from pathlib import Path
+from typing import cast
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.taint import TAINTED_CARD_REFUSAL
@@ -33,6 +34,8 @@ from maxd.agent.tools.memory_card import (
 from maxd.agent.tools.memory_edit import (
     MAX_CONTENT_BYTES,
     AppendRequest,
+    EditRequest,
+    WriteRequest,
     alias_op,
     card_change,
     changed_result,
@@ -44,9 +47,8 @@ from maxd.agent.tools.memory_edit import (
     success_result,
     visible_keys,
 )
-from maxd.agent.tools.memory_specs import memory_specs
 from maxd.agent.tools.memory_tidy import consolidation_registry
-from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
+from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.approvals.card_fit import stored_text_fits_card
 from maxd.erase_generation import ERASE_GENERATION
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFile, MemoryFiles
@@ -66,6 +68,10 @@ WRITES_REMEMBERED = 256
 _UNREADABLE = "The memory file could not be read."
 _UNWRITABLE = "The memory file could not be written."
 _STALE = "Memory was not changed: op 1 was refused (stale_base). Nothing was written."
+
+
+def _spec(name: str, description: str, model: type[BaseModel]) -> ToolSpec:
+    return ToolSpec(name, description, cast(JsonObject, model.model_json_schema()))
 
 
 class MemoryTools:
@@ -100,9 +106,45 @@ class MemoryTools:
         self._soul_changed = callback
 
     def registry(self) -> ToolRegistry:
-        write, edit, append = memory_specs()
         return ToolRegistry(
-            ((write, self.memory_write), (edit, self.memory_edit), (append, self.memory_append))
+            (
+                (
+                    _spec(
+                        "memory_write",
+                        "Replace SOUL.md with new nonempty Markdown content, at most "
+                        "64 KB. Pass the revision you last read; if the file changed "
+                        "since, nothing is written and you get its current text to "
+                        "read again. Make one small change per write: the owner must "
+                        "see all of it. For MEMORY.md use memory_edit.",
+                        WriteRequest,
+                    ),
+                    self.memory_write,
+                ),
+                (
+                    _spec(
+                        "memory_edit",
+                        "Change MEMORY.md by keyed ops: at most 5, all-or-nothing. "
+                        "add {section, key, text, source}, update {key, text, "
+                        "source}, move {key, section}, remove {key, reason}. "
+                        "Sections: About you, Preferences, People, Projects, "
+                        "Routines, How-to, Lessons. Text is one line, at most 240 "
+                        "characters, in the owner's language; keys are short "
+                        "readable slugs. Never store secrets, temporary facts, or "
+                        "anything the owner did not say or the work did not verify.",
+                        EditRequest,
+                    ),
+                    self.memory_edit,
+                ),
+                (
+                    _spec(
+                        "memory_append",
+                        "Save one lasting fact or preference the owner told you, in "
+                        "Preferences. Prefer memory_edit; never store secrets.",
+                        AppendRequest,
+                    ),
+                    self.memory_append,
+                ),
+            )
         )
 
     async def memory_write(self, run: RunContext, arguments: JsonObject) -> ToolResult:
@@ -124,7 +166,9 @@ class MemoryTools:
         change = await asyncio.to_thread(line_change, previous, request.content)
         # Tainted, the owner approves the diff itself, so a change the
         # card cannot show whole is refused before the gate (task 319),
-        # and recorded as unshowable (task 387).
+        # and recorded as unshowable (task 387). Untainted, the SOUL.md
+        # card-fit rule main checks with change_fits_card applies, with
+        # the same size refusal and a specific one for hidden characters.
         refusal = (
             await asyncio.to_thread(tainted_write_refusal, previous, request.content, change)
             if run.taint.is_set()

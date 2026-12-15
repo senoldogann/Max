@@ -63,13 +63,13 @@ def tool_category(tool: str, tainted: bool) -> CategoryId | None:
         return "desktop_control"
     if tool.startswith("memory_"):
         return "memory"
-    if tainted and tool in _TAINTED_MEMORY_TOOLS:
-        return "memory"
     if tool in _MESSAGES_TOOLS:
         # Max reads and sends through the Mac's Messages app (task 611), so
         # Mac control governs it: a Block refuses every Messages call
         # (review 528 r1, L4), like the Mail tools.
         return "desktop_control"
+    if tainted and tool in _TAINTED_MEMORY_TOOLS:
+        return "memory"
     return None
 
 

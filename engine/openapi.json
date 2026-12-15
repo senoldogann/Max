@@ -3247,6 +3247,11 @@
             "type": "boolean",
             "title": "Is Main Chat"
           },
+          "subagents": {
+            "type": "integer",
+            "title": "Subagents",
+            "default": 0
+          },
           "can_resume": {
             "type": "boolean",
             "title": "Can Resume",
@@ -3306,7 +3311,7 @@
           "is_main_chat"
         ],
         "title": "ActivityItemOut",
-        "description": "One activity timeline row: what Max did in a run, or is doing.\n\n``approval_id`` names the approval a waiting or running run asked for\nand has not had answered, so the apps can open it; every other row\ncarries ``None``.\n\n``state`` says what the row is: ``waiting`` while the approval is\npending, ``running`` while the run is still in flight (only with\n``include_running=true``), then ``finished``, ``failed`` or\n``interrupted`` once the run ends.\n``approval_summary`` carries the raw approval summary without the\nEnglish prefix in ``detail``, so the apps can format their own\nlocalized prefix around it; every other row carries ``None``.\n``detail`` keeps the English sentence for older clients.\n\n``title_kind`` says what ``title`` is: the run's prompt, or one of\nthe engine's own fallbacks (``scheduled`` and ``chat`` when no prompt\nis left, ``restarted`` when a restart cut the run short,\n``memory_tidy`` for the memory tidy run). The apps format the\nfallbacks from their catalog; ``title`` keeps the English text for\nolder clients.\n\n``actions`` says what Max did, one kind per kind of tool the run used,\nin the order it used them; the apps localize the kinds, so no raw tool\nid reaches the screen. It is empty for a waiting, failed or\ninterrupted row. ``detail`` keeps the raw tool ids for older clients.\n\n``conversation_title`` is the side chat's own title and\n``is_main_chat`` says the run belongs to the owner's main chat, so a\nrow named by what was asked can still say which chat it came from.\nOlder clients ignore both keys."
+        "description": "One activity timeline row: what Max did in a run, or is doing.\n\n``approval_id`` names the approval a waiting or running run asked for\nand has not had answered, so the apps can open it; every other row\ncarries ``None``.\n\n``state`` says what the row is: ``waiting`` while the approval is\npending, ``running`` while the run is still in flight (only with\n``include_running=true``), then ``finished``, ``failed`` or\n``interrupted`` once the run ends.\n``approval_summary`` carries the raw approval summary without the\nEnglish prefix in ``detail``, so the apps can format their own\nlocalized prefix around it; every other row carries ``None``.\n``detail`` keeps the English sentence for older clients.\n\n``title_kind`` says what ``title`` is: the run's prompt, or one of\nthe engine's own fallbacks (``scheduled`` and ``chat`` when no prompt\nis left, ``restarted`` when a restart cut the run short,\n``memory_tidy`` for the memory tidy run). The apps format the\nfallbacks from their catalog; ``title`` keeps the English text for\nolder clients.\n\n``actions`` says what Max did, one kind per kind of tool the run used,\nin the order it used them; the apps localize the kinds, so no raw tool\nid reaches the screen. It is empty for a waiting, failed or\ninterrupted row. ``detail`` keeps the raw tool ids for older clients.\n\n``conversation_title`` is the side chat's own title and\n``is_main_chat`` says the run belongs to the owner's main chat, so a\nrow named by what was asked can still say which chat it came from.\nOlder clients ignore both keys.\n\n``subagents`` counts the sub-agents the run started (task 547); their\nwork shows in ``actions``. Older clients ignore the key."
       },
       "ActivityRefusalOut": {
         "properties": {
@@ -7179,6 +7184,28 @@
               }
             ],
             "title": "Arguments Json"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "depth": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth"
           }
         },
         "type": "object",
@@ -7547,6 +7574,28 @@
               }
             ],
             "title": "Output Tokens"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "depth": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth"
           }
         },
         "type": "object",
@@ -7556,7 +7605,7 @@
           "output_tokens"
         ],
         "title": "UsageEvent",
-        "description": "Token usage for the run so far; either count may be unknown."
+        "description": "Token usage; either count may be unknown.\n\nWithout ``agent`` it is the run's usage so far, every agent counted.\nWith ``agent`` it is what that one sub-agent used, reported when it\nhanded back (task 547); the run's total already includes it."
       },
       "ValidationError": {
         "properties": {

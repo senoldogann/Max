@@ -370,7 +370,7 @@ def test_the_push_body_is_worded_from_the_title_kind() -> None:
     code = approval_payload(
         "a1",
         "summary",
-        "generic",
+        "desktop_control_app",
         "run",
         None,
         ("desktop_control",),
@@ -386,7 +386,7 @@ def test_the_push_body_is_worded_from_the_title_kind() -> None:
     read = approval_payload(
         "a2",
         "summary",
-        "generic",
+        "desktop_control_app",
         "run",
         None,
         ("desktop_control",),

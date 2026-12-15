@@ -298,10 +298,11 @@ class ChatQueue:
         else:
             plan = self._plans.owner_chat_plan(run, history)
         if skill is not None and isinstance(plan.access, RunToolAccess):
-            # Search is Max's own gated web_search tool (task 351), so a skill run keeps it.
+            # Search is Max's own gated web_search tool (task 351), so a skill run keeps it;
+            # it starts no sub-agents (task 547), so the skill's steps stay its own.
             plan = replace(
                 plan,
-                access=replace(plan.access, private_diagnostics=True),
+                access=replace(plan.access, private_diagnostics=True, sub_agents=False),
                 keep_tool_digest=False,
             )
         self._spawn(run, plan, failure, True, self._seams.finalize(), "chat")

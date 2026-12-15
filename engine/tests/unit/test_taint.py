@@ -3,14 +3,7 @@
 import pytest
 
 from maxd.agent.run_context import ConversationTaint, RunContext
-from maxd.agent.taint import (
-    CONDITIONAL_TAINT,
-    TOOL_TRUST,
-    asks_until_taint,
-    asks_when_tainted,
-    note_untrusted_read,
-    taints_conversation,
-)
+from maxd.agent.taint import CONDITIONAL_TAINT, TOOL_TRUST, asks_when_tainted, taints_conversation
 
 
 @pytest.mark.parametrize(
@@ -112,21 +105,3 @@ def test_the_latch_knows_whether_the_flag_is_stored() -> None:
     assert fresh.is_set() and not fresh.is_stored()
     fresh.mark_stored()
     assert fresh.is_stored()
-
-
-def test_a_messages_read_taints_through_the_seam() -> None:
-    """Found merging main's iMessage tools (task 611) into task 319: their
-    taint seam was a no-op, so a chat that read other people's messages
-    stayed untainted. The seam now sets the run's latch, and the wrapper
-    stores the flag because both reads are untrusted."""
-    run = RunContext("run", "full_auto", None, "fixture-chat", ConversationTaint(False))
-    note_untrusted_read(run, "messages_read")
-    assert run.taint.is_set()
-    assert taints_conversation("messages_read")
-    assert taints_conversation("one_time_code")
-    assert taints_conversation("desktop_search")
-    assert not taints_conversation("messages_send")
-    # The Messages tools keep asking in every mode (task 611).
-    assert all(
-        asks_until_taint(tool) for tool in ("messages_read", "messages_send", "one_time_code")
-    )

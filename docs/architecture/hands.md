@@ -23,15 +23,13 @@ A conversation is **tainted** once untrusted text has entered it.
 
 - **Sources:**
   - every `browser_*` tool, Max's own `web_search` (task 351), `web_fetch` and `watch_video` (task 331);
-  - `desktop_look` and `desktop_search` text, and `desktop_act`, whose result ends with a look at the
-    app (task 628);
+  - `desktop_look` and `desktop_search` text, and `desktop_act`, whose result ends with a look at the app (task 628);
   - `calendar_events` and `reminders_list`, whose results may carry other people's words;
   - `shell_run`, `shell_poll` and `shell_kill` output, which can carry any file's text or a fetched page;
-  - `messages_read` and `one_time_code` (task 611): they mark through `note_untrusted_read`, and all three
-    Messages tools still ask in every mode;
+  - `messages_read` and `one_time_code` (task 611; they call the taint seam already);
   - a `memory_recall` excerpt from a conversation that is itself tainted;
   - `file_read` outside the Max workspace (**planned**, with the file tools);
-  - memory written while the conversation is tainted (**planned**);
+  - memory written while the conversation is tainted;
   - a signed hook's payload (task 345): `mark_hook_conversation_tainted` in `store/run_queue.py` sets the
     flag in the transaction that creates the hook run's chat, so the run starts tainted and a goal,
     progress-note or schedule write it makes asks on a Memory card. A hook run also stays Ask Risky

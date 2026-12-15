@@ -65,9 +65,7 @@ def tool_registry(
     (task 387): a step refused before any card records one
     ``step_refused`` run event, in its own transaction, before the
     refusal returns to the model. The sink appends through the run
-    store, which writes nothing once the run is terminal. Inside it,
-    every tool sits in the taint wrapper (task 319): a call whose result
-    is untrusted marks its conversation before the result returns.
+    store, which writes nothing once the run is terminal.
     """
     secrets = secret_broker or SecretBroker(
         SecretRequestStore(settings.database_path),
