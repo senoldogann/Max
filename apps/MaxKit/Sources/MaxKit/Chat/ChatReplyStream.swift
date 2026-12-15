@@ -74,6 +74,7 @@ func discardingProvisionalReply(in transcript: ChatTranscript) -> ChatTranscript
         next.messages.removeAll { $0.id == id }
     }
     next.collectingReplyID = nil
+    next.interruptedReplyID = nil
     next.streamedTextLength = 0
     return next
 }

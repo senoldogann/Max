@@ -84,6 +84,8 @@ public struct ChatTranscript: Equatable, Sendable {
     /// The reply segment still being collected from text deltas. It stays
     /// hidden until the run ends; a tool call drops the provisional text.
     public var collectingReplyID: UUID?
+    /// A disconnected chat can show the unfinished candidate without making it cacheable.
+    var interruptedReplyID: UUID?
     /// The reply segment most recently completed, so its bubble can pop in.
     /// Nil until a segment completes in this transcript.
     public var completedReplyID: UUID?
@@ -295,6 +297,7 @@ func completingReplySegment(in transcript: ChatTranscript) -> ChatTranscript {
     guard let id = transcript.collectingReplyID else { return transcript }
     var next = transcript
     next.collectingReplyID = nil
+    next.interruptedReplyID = nil
     next.completedReplyID = id
     return next
 }

@@ -16,7 +16,7 @@ from support.waits import HANG_GUARD_SECONDS
 
 
 class _Reply:
-    def __init__(self, tail: str) -> None:
+    def __init__(self, tail: TextDelta) -> None:
         self.tail = tail
 
     async def stream(
@@ -30,26 +30,28 @@ class _Reply:
         yield ToolCall("first", "browser_look")
         yield TextDelta("Checking the store. ")
         yield ToolCall("second", "browser_look")
-        yield TextDelta(self.tail)
+        yield self.tail
         yield Done()
 
 
 @pytest.mark.parametrize(
     ("tail", "reply"),
     [
-        ("Size 42 is in stock.", "Size 42 is in stock."),
-        ("", "Looking for size 42. Checking the store. "),
-        (" \n ", "Looking for size 42. Checking the store.  \n "),
+        (TextDelta("Size 42 is in stock."), "Size 42 is in stock."),
+        (TextDelta("\n\n    Size 42", starts_turn=True), "    Size 42"),
+        (TextDelta("\n\n    Size 42"), "\n\n    Size 42"),
+        (TextDelta(""), "Looking for size 42. Checking the store. "),
+        (TextDelta(" \n "), "Looking for size 42. Checking the store.  \n "),
     ],
 )
 def test_chat_commits_only_the_final_text_when_present(
-    tmp_path: Path, tail: str, reply: str
+    tmp_path: Path, tail: TextDelta, reply: str
 ) -> None:
     """A shoe search with two tool rounds stores the answer, not its narration."""
     asyncio.run(_assert_committed_reply(tmp_path, tail, reply))
 
 
-async def _assert_committed_reply(tmp_path: Path, tail: str, reply: str) -> None:
+async def _assert_committed_reply(tmp_path: Path, tail: TextDelta, reply: str) -> None:
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, _Reply(tail))
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
