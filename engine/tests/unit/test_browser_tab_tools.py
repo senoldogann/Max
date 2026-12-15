@@ -8,14 +8,14 @@ served locally. No browser runs: the view is a stand-in.
 import asyncio
 from typing import cast
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser_tab import BrowserTabTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.service import BrowserService
 from maxd.browser.view import BrowserView, ViewToken
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _URL = "https://shop.example/"
 
 
@@ -69,7 +69,7 @@ class _Service:
             self._locks[run_id] = lock
         return lock
 
-    def view(self, run_id: str) -> BrowserView:
+    def view(self, run_id: str, redact: object) -> BrowserView:
         return cast(BrowserView, self.fake_view)
 
     async def session(self) -> None:

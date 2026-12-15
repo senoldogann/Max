@@ -233,7 +233,7 @@ def test_run_download_names_that_together_overflow_the_card_are_refused(
             assert refused.is_error and "smaller groups" in refused.text, refused.text
             assert "rename" not in refused.text
             assert fixture.store.list(["pending"], 10) == []
-            assert "nothing chosen" in await service.view(full_auto.run_id).look()
+            assert "nothing chosen" in await service.view(full_auto.run_id, str).look()
         finally:
             await service.close()
 
@@ -284,7 +284,7 @@ def test_two_files_to_a_one_file_input_are_refused_before_the_card(tmp_path: Pat
             assert "takes one file" in refused.text, refused.text
             assert "may already have" not in refused.text, refused.text
             assert fixture.store.list(["pending"], 10) == []
-            assert "nothing chosen" in await service.view(ask_risky.run_id).look()
+            assert "nothing chosen" in await service.view(ask_risky.run_id, str).look()
         finally:
             await service.close()
 
@@ -313,7 +313,7 @@ def test_two_files_to_a_one_file_chooser_are_refused_before_the_card(tmp_path: P
                 "input.removeAttribute('multiple'); input.click()"
             )
             async with asyncio.timeout(10):
-                while service.view(ask_risky.run_id).chooser() is None:
+                while service.view(ask_risky.run_id, str).chooser() is None:
                     await asyncio.sleep(0.05)
             refused = await asyncio.wait_for(
                 files.upload(ask_risky, {"files": ["one.txt", "two.txt"]}), 10
@@ -322,7 +322,7 @@ def test_two_files_to_a_one_file_chooser_are_refused_before_the_card(tmp_path: P
             assert "takes one file" in refused.text, refused.text
             assert "may already have" not in refused.text, refused.text
             assert fixture.store.list(["pending"], 10) == []
-            assert "nothing chosen" in await service.view(ask_risky.run_id).look()
+            assert "nothing chosen" in await service.view(ask_risky.run_id, str).look()
         finally:
             await service.close()
 

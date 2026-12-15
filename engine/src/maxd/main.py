@@ -40,6 +40,7 @@ from maxd.desktop.mac import MacDriver
 from maxd.desktop.pointer import PointerOverlay
 from maxd.desktop.service import DesktopService
 from maxd.diagnostics.current import set_sink, utc_now
+from maxd.diagnostics.download_files import remove_abandoned_bundles
 from maxd.diagnostics.sink import DiagnosticsSink
 from maxd.health_report import print_health_report
 from maxd.json_logging import configure_logging
@@ -59,7 +60,7 @@ from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.local_token import computer_name, ensure_local_token
-from maxd.store.migrations import MIGRATIONS
+from maxd.store.migrations import known_count
 from maxd.store.policy import PolicyStore
 from maxd.store.secret_requests import SecretRequestStore
 from maxd.tool_wiring import shell_tools_on_this_mac as _shell_tools
@@ -286,7 +287,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     """
     arguments = sys.argv[1:] if argv is None else list(argv)
     if arguments == [SCHEMA_VERSION_FLAG]:
-        print(len(MIGRATIONS))
+        print(known_count())
         return
     if arguments[:1] == ["--health-report"]:
         argparse.ArgumentParser(prog="maxd --health-report").parse_args(arguments[1:])
@@ -312,6 +313,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     if not data_dir_lock.acquire():
         logger.error("data_dir_in_use", extra={"data_dir": str(settings.data_dir)})
         raise SystemExit(1)
+    # With the data-directory lock held, no earlier engine owns these files.
+    try:
+        remove_abandoned_bundles(settings.data_dir)
+    except OSError as error:
+        logger.warning("diagnostic_download_sweep_failed", extra={"errno": error.errno})
     _start(settings)
 
 
@@ -328,6 +334,7 @@ def _start(settings: Settings) -> None:
             extra={
                 "stored_version": error.stored_version,
                 "known_version": error.known_version,
+                "unknown_migrations": list(error.unknown_ids),
                 "database_path": str(settings.database_path),
             },
         )
