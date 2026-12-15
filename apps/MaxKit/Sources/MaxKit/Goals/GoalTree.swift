@@ -84,9 +84,9 @@ public func goalSections(_ goals: [Goal]) -> [GoalSection] {
         groups[goalBranchSection(branch), default: []].append(contentsOf: branch)
     }
     let sections: [GoalSection] = [
-        goalSection(.tracking, title: localized("Tracking"), dot: .statusGreen, rows: groups[.tracking]),
-        goalSection(.goals, title: localized("Goals"), dot: .statusBlue, rows: groups[.goals]),
-        goalSection(.done, title: localized("Completed"), dot: nil, rows: groups[.done]),
+        goalSection(.tracking, title: localized("Tracking", table: "Goals"), dot: .statusGreen, rows: groups[.tracking]),
+        goalSection(.goals, title: localized("Goals", table: "Shared"), dot: .statusBlue, rows: groups[.goals]),
+        goalSection(.done, title: localized("Completed", table: "Goals"), dot: nil, rows: groups[.done]),
     ]
     return sections.filter { $0.kind == .tracking || !$0.goals.isEmpty }
 }
@@ -118,9 +118,9 @@ func goalCreateSpec(
 }
 
 func goalDiscussionDraft(_ goal: Goal) -> String {
-    let topic = String(localized: "Let’s discuss my goal: \(goal.title)", bundle: .module)
+    let topic = String(localized: "Let’s discuss my goal: \(goal.title)", table: "Goals", bundle: .module)
     guard !goal.progressNote.isEmpty else { return topic }
-    let progress = String(localized: "Progress: \(goal.progressNote)", bundle: .module)
+    let progress = String(localized: "Progress: \(goal.progressNote)", table: "Goals", bundle: .module)
     return "\(topic)\n\(progress)"
 }
 

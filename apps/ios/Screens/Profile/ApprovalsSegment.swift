@@ -46,7 +46,17 @@ struct ApprovalsSegment: View {
             if !session.pending.isEmpty {
                 waitingSection
             }
-            historySection
+            if !session.history.isEmpty {
+                historySection
+            } else if session.pending.isEmpty {
+                MaxStateView(
+                    icon: .shieldCheck, title: "No approvals yet",
+                    message: "When Max asks before a risky step, your answer is kept here.",
+                    action: nil
+                )
+                .padding(.top, MaxTheme.Spacing.sectionGap)
+                .accessibilityIdentifier("approvals-empty")
+            }
         }
     }
 
@@ -81,13 +91,8 @@ struct ApprovalsSegment: View {
             // approvals from every chat and scheduled job.
             MaxTheme.text("Approvals from every chat and scheduled job.", style: .caption)
                 .padding(.top, 4)
-            if session.history.isEmpty {
-                MaxTheme.text("No approvals yet.", style: .rowSubtitle)
-                    .padding(.top, 12)
-            } else {
-                ForEach(session.history) { approval in
-                    ApprovalHistoryRow(approval: approval)
-                }
+            ForEach(session.history) { approval in
+                ApprovalHistoryRow(approval: approval)
             }
         }
     }
@@ -121,7 +126,6 @@ private struct AskFirstCard: View {
                     MaxTheme.verbatim(error, style: .caption)
                 }
             }
-            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         }
     }
 
@@ -140,7 +144,9 @@ private struct AskFirstCard: View {
 /// One approval waiting for the owner: what Max asks, the engine's summary,
 /// which chat or scheduled job asked and when, and Deny and Allow as two
 /// equal capsules. An approval in a category this build does not know can
-/// only be denied, the same rule as the chat card.
+/// only be denied, the same rule as the chat card. When the summary alone
+/// does not name the whole action, the card's detail rows stand in full
+/// before Allow (task 319 round 3): a notification's Open lands here.
 private struct PendingApprovalCard: View {
     let approval: Approval
     let isDeciding: Bool
@@ -195,6 +201,7 @@ private struct ApprovalHistoryRow: View {
             ChatCardIcon(icon: approvalRowPresentation(for: approval).icon)
             ApprovalRowText(
                 approval: approval,
+                target: approvalTargetText(for: approval),
                 meta: approvalStatusLine(for: approval, now: .now, calendar: .current, locale: .current),
                 dot: approvalRowPresentation(for: approval).statusColor
             )
@@ -204,18 +211,23 @@ private struct ApprovalHistoryRow: View {
     }
 }
 
-/// The words of one approval row: the localized question, the chat or
-/// scheduled job it came from, and a last caption (the time, or the status
-/// and time) after an optional status dot. The engine's English summary
-/// is never shown.
+/// The words of one approval row: the localized question, the site or
+/// app a decided approval touched, the chat or scheduled job it came
+/// from, and a last caption (the time, or the status and time) after an
+/// optional status dot. The engine's English summary is never shown.
 private struct ApprovalRowText: View {
     let approval: Approval
+    var target: String? = nil
     let meta: String
     let dot: MaxTheme.ColorToken?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             MaxTheme.verbatim(approvalListTitle(for: approval, locale: .current), style: .body)
+            if let target {
+                MaxTheme.verbatim(target, style: .caption)
+                    .lineLimit(1)
+            }
             MaxTheme.verbatim(approvalSourceText(for: approval, locale: .current), style: .caption)
                 .lineLimit(1)
             if !meta.isEmpty {

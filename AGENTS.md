@@ -1,8 +1,8 @@
 # Max
 
 Personal AI assistant for macOS and iOS only. Read `docs/architecture.md` and the
-`docs/architecture/` files it links (the contract) and `docs/design.md` (the design language) before
-any change. Setup, test, lint and run commands are added here as each part lands.
+`docs/architecture/` files it links (the contract) and `docs/design.md` and the `docs/design/` files it
+links (the design language) before any change. Setup, test, lint and run commands are added here as each part lands.
 
 ## Workflow
 
@@ -22,9 +22,12 @@ any change. Setup, test, lint and run commands are added here as each part lands
   `engine/openapi.json`, the prompt surface and the schema fixture. After merging `main` into a branch, run
   `sh engine/scripts/finish_merge.sh`, which regenerates all three from the merged tree and stops while
   conflict markers remain; commit what it stages.
-- Migrations: never run an unmerged branch's migration against the owner's real database. On a migration
-  conflict, main's entries go first and yours after, renumbered; name the task in a migration comment, never
-  the number.
+- Migrations: never run an unmerged branch's migration against the owner's real database. The numbered list
+  in `engine/src/maxd/store/migrations/` is closed; a new migration is its own module there,
+  `m<YYYYMMDDHHMMSS>_<slug>.py` (UTC time of writing, then `SQL` and an optional `backfill(connection)`),
+  with the task named in its docstring. Never rename, edit or delete one that has shipped. Ids order a fresh
+  store; the `keyed_migrations` table makes one that lands late run once on stores that already have newer
+  ones, so a keyed migration must not depend on another branch's unmerged migration.
 
 ## Rules
 
@@ -129,17 +132,19 @@ mockup shows both platforms.
   After a Mac build, run `apps/scripts/install-smoke.sh /path/to/Max.app` to test the bundled uv and relocated
   engine without starting the owner's daemon or using a real provider. Before a release, also run
   `apps/scripts/upgrade-smoke.sh /path/to/OLD.app /path/to/OLD-checkout /path/to/NEW.app` from NEW's
-  checkout. OLD is built from a `stable-YYYYMMDD` tag's own checkout (normally the newest; a build installed on the
-  owner's Mac), OLD-checkout is that same checkout, clean and at the tag, and only `stable-20261211` and
-  later are supported as OLD. OLD is installed by its own installer code compiled from that checkout, seeded
+  checkout. OLD is built from a `stable-YYYYMMDD` tag's own checkout (normally the newest; a build
+  installed on the owner's Mac), OLD-checkout is that same checkout, clean and at the tag, and only
+  `stable-20261211` and later are supported as OLD.
+  OLD is installed by its own installer code compiled from that checkout, seeded
   with real-shaped data through its public API, upgraded by NEW's installer, and afterwards compared field by
   field: conversation and message rows, approvals, the permission policy, goals, ideas, schedules, devices,
-  the values in `settings.json`, both memory files, and the problem report's stored row and screenshot file.
+  the values in `settings.json`, both memory files, the problem report's stored row and screenshot file,
+  and the run history (SQLite rows, event replay, and stable activity fields).
   Before the real upgrade, a planted NEW that fails the health verdict is rolled back as the app does and the
   OLD data afterwards is compared against the same seed, so a failed update is proven to lose nothing and the
   good update still installs after it (task 394).
   What the smoke cannot cover prints as a `skip -` line instead of passing silently: attachments, push
-  tokens and `push_environment`, vault entries, runs and run events, policy challenges, a policy change made
+  tokens and `push_environment`, vault entries, policy challenges, a policy change made
   between the backup and a rollback (lost with the failed engine's writes when the database is restored, kept
   when NEW adds no migration), and the derived
   fields it ignores by name (device `last_seen_at`/`current`, schedule `blocked`, env/default settings). It

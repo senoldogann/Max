@@ -25,6 +25,9 @@ struct MacRootView: View {
     @State var approvalsSession: ApprovalsSession?
     /// Scroll the approvals panel to this request, if any.
     @State var highlightedApprovalID: String?
+    /// The live models kept through an offline spell while the live panel
+    /// was open, so a short engine restart never closes it.
+    @State var heldLive: MacLiveModels?
     /// The app's shared approval notifier.
     let approvalNotifier: ApprovalNotifier
     /// The app's shared finished-run notifier; the root keeps its
@@ -46,7 +49,15 @@ struct MacRootView: View {
     /// Whether New chat can start, for the rail in `MacRootView+Columns.swift`.
     var sideChatListAvailable: Bool { sideChatList != nil }
     @State var chatSearchText = ""
-    @State private var isChatsPanelShown = false
+    /// Internal for `MacRootView+CommandPalette.swift`, as are the two
+    /// palette states below it.
+    @State var isChatsPanelShown = false
+    /// The command palette (`⌘K`, the rail's search icon) and its own
+    /// chat list, made fresh each time it opens so its query never
+    /// narrows the chat list panel's rows. Nil while maxd is not
+    /// running; the palette opens anyway and says so.
+    @State var isCommandPaletteShown = false
+    @State var commandPaletteList: SideChatList?
     @State private var isConfirmingStop = false
     /// Offers the open chat or the current page to the iPhone.
     @State private var handoff = MacHandoff()
@@ -54,6 +65,11 @@ struct MacRootView: View {
     @State private var spotlightIndex = SpotlightChatIndex(sink: CoreSpotlightChatIndex())
     @State var isRetrying = false
     @Binding var showInspector: Bool
+    /// Whether the settings card floats over this window; the app owns
+    /// it so the app menu's `⌘,` and the rail icon agree.
+    @Binding var showSettings: Bool
+    /// The settings panes' dependencies, for the card.
+    let settingsDependencies: MacSettingsDependencies
     /// Bumped by the menu bar's "Show live view": the segment choice
     /// is this window's own, so the menu bar asks instead of setting.
     let liveViewRequestCount: Int
@@ -72,7 +88,12 @@ struct MacRootView: View {
         GeometryReader { geometry in
             windowFrame(width: geometry.size.width)
         }
+        .overlay { commandPaletteOverlay }
+        .animation(
+            reduceMotion ? nil : .easeOut(duration: 0.15), value: isCommandPaletteShown
+        )
         .background(MaxTheme.ColorToken.background.color)
+        .focusedSceneValue(\.maxNewChat, newChatCommand)
         .toolbar(removing: .title)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         // The toolbar shows no title, but the Window menu and Mission
@@ -194,13 +215,6 @@ struct MacRootView: View {
             }
     }
 
-    /// Search from the rail: the chat, with the panel open on its search
-    /// field, after the column has switched and the pill is on screen.
-    func openChatsPanel() {
-        selection = .chat
-        DispatchQueue.main.async { isChatsPanelShown = true }
-    }
-
     /// The connection state the rail dot and the status pill carry.
     var railConnectionState: MacConnectionState {
         switch connection {
@@ -260,6 +274,14 @@ struct MacRootView: View {
         connection.session?.insertIntoComposer(text)
     }
 
+    /// Starts a new chat for a fixed starter, leaving its prompt unsent in
+    /// the composer. The existing insertion path keeps any typed draft.
+    func composeInNewChat(_ text: String) {
+        selection = .chat
+        connection.session?.startNewConversation()
+        connection.session?.insertIntoComposer(text)
+    }
+
     /// Sends the question the quick-ask panel left, in the open chat, once
     /// the chat has a session. Before that (maxd still starting) the
     /// question waits in the store, so it is neither lost nor sent twice.
@@ -278,10 +300,21 @@ struct MacRootView: View {
         }
     }
 
+    private var newChatCommand: MacNewChatCommand {
+        MacNewChatCommand(isEnabled: canUseNewChatCommand) {
+            guard canUseNewChatCommand else { return }
+            startNewChat()
+        }
+    }
+
+    private var canUseNewChatCommand: Bool {
+        guard case .ready = connection else { return false }
+        return sideChatListAvailable
+    }
+
     /// Starts a new chat in the Chat destination and refreshes the list, so
     /// the chat it replaced shows up there once it has a message. The rail
-    /// and the chat list panel are its entry points; there is no toolbar
-    /// button for it.
+    /// and the chat list panel share this action with File → New chat.
     func startNewChat() {
         selection = .chat
         connection.session?.startNewConversation()
@@ -324,9 +357,11 @@ struct MacRootView: View {
     /// the sheet and lose the draft the owner typed while maxd restarted
     /// (task 304). They are rebuilt on the new client when it returns.
     func switchToOffline(session: ChatSession) {
+        heldLive = liveModelsToHold()
         feedSession = nil
         ideasSession = nil
         sideChatList = nil
+        closeCommandPalette()
         connection = .offline(session)
     }
 
@@ -337,6 +372,9 @@ struct MacRootView: View {
         schedulesSession = nil
         approvalsSession = nil
         sideChatList = nil
+        // The palette's rows are the old connection's chats; after an
+        // erase they are chats that no longer exist.
+        closeCommandPalette()
     }
 
     // MARK: - Inspector
@@ -363,6 +401,16 @@ struct MacRootView: View {
         reportCenter: MacReportCenter(),
         ownerErase: OwnerEraseSignal(),
         showInspector: .constant(false),
+        showSettings: .constant(false),
+        settingsDependencies: MacSettingsDependencies(
+            onboarding: OnboardingSession(), agent: AgentRegistration(defaults: .standard),
+            loginItem: LoginItemRegistration(defaults: .standard),
+            engineInstall: EngineInstallSession(), reportCenter: MacReportCenter(),
+            quickAsk: QuickAskController(
+                store: QuickAskShortcutStore(), pending: PendingQuickAskStore()
+            ),
+            ownerErase: OwnerEraseSignal()
+        ),
         liveViewRequestCount: 0,
         liveViewerState: LiveViewerWindowState()
     )

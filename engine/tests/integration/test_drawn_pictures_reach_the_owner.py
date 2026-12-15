@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.generate_image import GenerateImage
 from maxd.agent.tools.registry import JsonObject, ToolResult
 from maxd.attachments.limits import MAX_IMAGE_BYTES, MAX_PER_MESSAGE
@@ -49,7 +49,7 @@ def _draw(tmp_path: Path, run: Run, size: int = 64) -> ToolResult:
         DrawnImageStore(tmp_path / "maxd.sqlite3", tmp_path / "attachments"),
         lambda: _DRAWN_AT,
     )
-    context = RunContext(run.id, "full_auto", None, run.conversation_id)
+    context = RunContext(run.id, "full_auto", None, run.conversation_id, ConversationTaint(False))
     return asyncio.run(tool.draw(context, _ARGUMENTS))
 
 
