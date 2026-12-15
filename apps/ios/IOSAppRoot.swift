@@ -78,7 +78,7 @@ struct IOSAppRoot: View {
         pendingPairing = nil
         push.clearQueuedDecisions()
         forgetChatHistory()
-        sessions = .make(client: client)
+        sessions = .make(client: client, retainingChat: nil)
         connection = .connected(client, token)
     }
 

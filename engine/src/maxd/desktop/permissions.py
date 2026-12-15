@@ -38,7 +38,7 @@ class Permissions:
     calendar: EventGrant
     reminders: EventGrant
     #: Full Disk Access lets Max read the Messages database (task 611).
-    full_disk_access: Grant = "denied"
+    full_disk_access: Grant
 
 
 #: The one app Max scripts through Apple Events: Messages, to send (task 611).
