@@ -60,7 +60,8 @@ public struct MailCardBlock: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            Image(systemName: card.kind == .draft ? "square.and.pencil" : "arrowshape.turn.up.left")
+            (card.kind == .draft ? MaxIcon.squarePen : MaxIcon.reply)
+                .view(size: MaxTheme.Spacing.captionIconSize)
                 .accessibilityHidden(true)
             Text(headerText)
             if card.kind == .draft {
