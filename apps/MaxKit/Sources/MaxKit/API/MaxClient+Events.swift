@@ -115,8 +115,10 @@ extension MaxClient {
         if let lastEventID {
             request.setValue(lastEventID, forHTTPHeaderField: "Last-Event-ID")
         }
-        let (bytes, response) = try await session.bytes(for: request)
-        guard let http = response as? HTTPURLResponse else {
+        let (bytes, response) = try await session.bytes(
+            for: request, delegate: DeviceEndpointRedirectGuard()
+        )
+        guard let http = response as? HTTPURLResponse, http.url == request.url else {
             throw MaxClientError.invalidResponse
         }
         guard (200..<300).contains(http.statusCode) else {

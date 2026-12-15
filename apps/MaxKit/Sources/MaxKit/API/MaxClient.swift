@@ -126,8 +126,7 @@ public actor MaxClient {
     /// journal. The token itself is never stored. Nonisolated: it reads only
     /// constants, so the cache writes can take the name off the main actor.
     nonisolated func pendingChatScope() -> String {
-        let payload = Data("max-chat-outbox-v1\0\(baseURL.absoluteString)".utf8)
-        return SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
+        pairingScope(baseURL: baseURL)
     }
 
     /// The scope older builds kept the journal under: it also hashed the
@@ -403,6 +402,14 @@ public actor MaxClient {
                 URLQueryItem(name: "include_running", value: "true"),
             ]
         )
+    }
+
+    /// One run's recorded steps, grouped by agent (task 539). The route
+    /// is listed in `guarded-routes.json`: throws `EngineCapabilityMissing`
+    /// without a request when `engine` does not list `activity_run_steps`.
+    public func listRunSteps(runID: String, engine: VersionOut) async throws -> RunSteps {
+        try engine.require(.activityRunSteps)
+        return try await perform(.get, path: "v1/runs/\(runID)/steps")
     }
 
     // MARK: - Feed and ideas

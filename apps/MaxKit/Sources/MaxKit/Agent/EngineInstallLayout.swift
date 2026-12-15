@@ -58,21 +58,31 @@ public struct EngineInstallLayout: Sendable {
 
     private var failedReceipt: URL { root.appendingPathComponent(".engine-failed-version") }
 
-    public func activate(_ source: URL) throws {
-        guard !isDevelopment, !isPending else { throw EngineLayoutError.inUse }
-        try removeIfPresent(backup)
-        try removeIfPresent(candidate)
-        try FileManager.default.moveItem(at: source, to: candidate)
-        if FileManager.default.fileExists(atPath: engine.path) {
-            try exchangeEngineDirectories(candidate, engine)
-            // If interrupted here, recoverBackup recognises the files in engine.new.
-            try recoverBackup()
-        } else {
-            try FileManager.default.moveItem(at: candidate, to: engine)
+    /// The caller has stopped the managed launcher. Keep the daemon's own
+    /// lock through any backup and the atomic swap, including when a manually
+    /// launched engine does not hold the launcher's running lock.
+    public func activate(_ source: URL, beforeSwitch: () throws -> Void = {}) throws {
+        try withDataDirectoryLock {
+            guard !isDevelopment, !isPending else { throw EngineLayoutError.inUse }
+            try beforeSwitch()
+            try removeIfPresent(backup)
+            try removeIfPresent(candidate)
+            try FileManager.default.moveItem(at: source, to: candidate)
+            if FileManager.default.fileExists(atPath: engine.path) {
+                try exchangeEngineDirectories(candidate, engine)
+                // If interrupted here, recoverBackup recognises the files in engine.new.
+                try recoverBackupLocked()
+            } else {
+                try FileManager.default.moveItem(at: candidate, to: engine)
+            }
         }
     }
 
     public func recoverBackup() throws {
+        try withDataDirectoryLock { try recoverBackupLocked() }
+    }
+
+    private func recoverBackupLocked() throws {
         if isPending && FileManager.default.fileExists(atPath: candidate.path) {
             try FileManager.default.moveItem(at: candidate, to: backup)
         }
@@ -83,13 +93,57 @@ public struct EngineInstallLayout: Sendable {
         try removeIfPresent(backup)
     }
 
-    public func rollback() throws -> Bool {
-        try recoverBackup()
-        if FileManager.default.fileExists(atPath: backup.path) {
-            try exchangeEngineDirectories(backup, engine)
-            return true
+    public func rollback(
+        beforeRollback: () throws -> Void = {}, restoreDatabase: () -> Void = {}
+    ) throws -> Bool {
+        try withDataDirectoryLock {
+            try beforeRollback()
+            try recoverBackupLocked()
+            if FileManager.default.fileExists(atPath: backup.path) {
+                try exchangeEngineDirectories(backup, engine)
+                restoreDatabase()
+                return true
+            }
+            try removeIfPresent(engine)
+            return false
         }
-        try removeIfPresent(engine)
+    }
+
+    private func withDataDirectoryLock<Result>(_ operation: () throws -> Result) throws -> Result {
+        // Match maxd's DataDirLock. Never remove the file: another process
+        // could otherwise lock a new inode while this one is still locked.
+        let path = root.appendingPathComponent("maxd.lock").path
+        let descriptor = open(path, O_NOFOLLOW | O_CLOEXEC | O_CREAT | O_RDWR, 0o600)
+        guard descriptor >= 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        defer { close(descriptor) }
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+            let code = errno
+            if code == EWOULDBLOCK { throw EngineLayoutError.busy }
+            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
+        return try operation()
+    }
+
+    public func removeAbandonedStages() throws {
+        let cutoff = Date().addingTimeInterval(-86_400)
+        let files = try FileManager.default.contentsOfDirectory(
+            at: root, includingPropertiesForKeys: [.contentModificationDateKey]
+        )
+        for file in files where isAbandonedStageName(file.lastPathComponent) {
+            if let modified = try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+               modified < cutoff
+            {
+                try FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+
+    private func isAbandonedStageName(_ name: String) -> Bool {
+        for prefix in [".engine-prepare-", ".max-db-backup-", ".max-db-restore-"] where name.hasPrefix(prefix) {
+            return UUID(uuidString: String(name.dropFirst(prefix.count))) != nil
+        }
         return false
     }
 
@@ -126,6 +180,7 @@ func exchangeEngineDirectories(_ first: URL, _ second: URL) throws {
 
 public enum EngineLayoutError: Error, Equatable {
     case inUse
+    case busy
     case invalidBackup
 }
 #endif

@@ -38,6 +38,8 @@ public func approvalActionLabel(_ action: String, locale: Locale) -> String {
     case "schedule_delete": key = "Delete a schedule"
     case "upload": key = "Upload a file"
     case "upload_run_file": key = "Upload a downloaded file"
+    case "read": key = "Read"
+    case "send": key = "Send"
     default: key = "Act"
     }
     return String(localized: LocalizedStringResource(key, locale: locale, bundle: .module))

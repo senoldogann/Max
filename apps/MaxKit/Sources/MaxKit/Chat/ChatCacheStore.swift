@@ -10,6 +10,9 @@ public struct ChatCacheStore: Sendable {
 
     private let fileURL: URL
     let pendingDirectory: URL
+    /// Where the answers typed on notifications wait, one folder per
+    /// pairing, beside the pending-message journal (task 461).
+    let notificationRepliesDirectory: URL
 
     public init(directory: URL) {
         self.init(directory: directory, pendingRoot: directory)
@@ -18,6 +21,9 @@ public struct ChatCacheStore: Sendable {
     private init(directory: URL, pendingRoot: URL) {
         self.fileURL = directory.appendingPathComponent(Self.fileName)
         self.pendingDirectory = pendingRoot.appendingPathComponent("PendingChat", isDirectory: true)
+        self.notificationRepliesDirectory = pendingRoot.appendingPathComponent(
+            NotificationReplyStore.folderName, isDirectory: true
+        )
     }
 
     /// The store in a `Max` folder under the user's Caches directory, or nil when
@@ -57,12 +63,12 @@ public struct ChatCacheStore: Sendable {
         try FileManager.default.removeItem(at: fileURL)
     }
 
-    /// Deletes the cache file and every pairing's pending-message journal,
-    /// for an iPhone that forgets its pairing: nothing the old Mac's chat
-    /// left on this device survives. Missing files are not an error; any
-    /// other failure throws.
+    /// Deletes the cache file, every pairing's pending-message journal and
+    /// its unsent notification replies, for an iPhone that forgets its
+    /// pairing: nothing the old Mac's chat left on this device survives.
+    /// Missing files are not an error; any other failure throws.
     public func removeAll() throws {
-        for url in [fileURL, pendingDirectory] where FileManager.default.fileExists(atPath: url.path) {
+        for url in [fileURL, pendingDirectory, notificationRepliesDirectory] where FileManager.default.fileExists(atPath: url.path) {
             try FileManager.default.removeItem(at: url)
         }
     }
