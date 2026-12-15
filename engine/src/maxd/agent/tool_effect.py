@@ -21,6 +21,7 @@ READ_ONLY_TOOLS: frozenset[str] = frozenset(
         "browser_find",
         "browser_screenshot",
         "desktop_look",
+        "desktop_search",
         "goal_list",
         "schedule_list",
         "memory_recall",
