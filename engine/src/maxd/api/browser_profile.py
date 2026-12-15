@@ -1,7 +1,7 @@
 """Owner-started browser profile routes: import sign-ins, sign-in window.
 
 Both routes sit on the protected router behind the Mac's own token
-(``require_local_device``, in ``routes.py``), so only the owner's Mac
+(``require_local_device``, passed in by ``routes.py``), so only the owner's Mac
 app can start them; no paired phone, run or tool reaches them. Each
 closes the runs' idle browser session first — Chrome holds Max's
 profile while it runs — and answers 409 while a run is using the
@@ -14,11 +14,12 @@ of cookies Max's Chrome could read back.
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
+from fastapi.params import Depends
 from pydantic import BaseModel, Field
 
 from maxd.api.responses import ChromeImportOut, CopiedFileOut, SignInWindowOut
@@ -176,13 +177,18 @@ async def _open_sign_in_window_idle(actions: BrowserProfileActions, url: str | N
         raise _refusal(409, error) from error
 
 
-def register_browser_profile(protected: APIRouter, actions: BrowserProfileActions) -> None:
-    """Register the owner-started browser profile routes."""
+def register_browser_profile(
+    protected: APIRouter,
+    actions: BrowserProfileActions,
+    dependencies: Sequence[Depends] = (),
+) -> None:
+    """Register the owner-started browser profile routes behind ``dependencies``."""
+    gates = list(dependencies)
 
-    @protected.post("/v1/browser/import-chrome")
+    @protected.post("/v1/browser/import-chrome", dependencies=gates)
     async def import_chrome(body: ImportChromeBody) -> ChromeImportOut:
         return await _import_chrome(actions, body)
 
-    @protected.post("/v1/browser/sign-in-window")
+    @protected.post("/v1/browser/sign-in-window", dependencies=gates)
     async def sign_in_window(body: SignInWindowBody) -> SignInWindowOut:
         return await _open_sign_in_window(actions, body)

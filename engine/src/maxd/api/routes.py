@@ -464,11 +464,11 @@ def register_routes(
     register_reports(protected, settings)
     # The Mac's own token only, as browser lessons: a paired phone never
     # copies the owner's Chrome sign-ins or opens a window on the Mac.
-    mac_only = APIRouter(dependencies=[Depends(require_local_device)])
     register_browser_profile(
-        mac_only, BrowserProfileActions(parts.browser, settings.chrome_profile_dir)
+        protected,
+        BrowserProfileActions(parts.browser, settings.chrome_profile_dir),
+        dependencies=[Depends(require_local_device)],
     )
-    protected.include_router(mac_only)
     register_privacy(protected, settings, parts)
     register_attachments(protected, attachments)
 

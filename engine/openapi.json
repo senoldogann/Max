@@ -4248,7 +4248,8 @@
           "source_profile",
           "readable_cookies",
           "local_storage_bytes",
-          "copied"
+          "copied",
+          "staging_left"
         ],
         "title": "ChromeImportOut",
         "description": "What importing the owner's Chrome sign-ins did.\n\n``readable_cookies`` is how many cookies Max's Chrome could read\nback from the profile after the copy \u2014 the check that ends the\nimport. Cookie values are never part of it."

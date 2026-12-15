@@ -217,14 +217,14 @@ class HealthOut(BaseModel):
     status: str
 
 
-class CopiedFileOut(BaseModel):
+class CopiedFileOut(ResponseModel):
     """One file a sign-in import copied: its name and size, never contents."""
 
     name: str
     byte_size: int
 
 
-class ChromeImportOut(BaseModel):
+class ChromeImportOut(ResponseModel):
     """What importing the owner's Chrome sign-ins did.
 
     ``readable_cookies`` is how many cookies Max's Chrome could read
@@ -239,7 +239,7 @@ class ChromeImportOut(BaseModel):
     staging_left: str | None = None
 
 
-class SignInWindowOut(BaseModel):
+class SignInWindowOut(ResponseModel):
     """The ordinary Chrome sign-in window was opened on Max's profile."""
 
     opened: bool
