@@ -13,6 +13,7 @@ struct MaxRunLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: MaxRunActivityAttributes.self) { context in
             LockScreenView(state: context.state)
+                .widgetURL(Self.tapURL(context.attributes))
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { PhaseIcon(state: context.state) }
@@ -28,8 +29,21 @@ struct MaxRunLiveActivity: Widget {
             } minimal: {
                 PhaseIcon(state: context.state)
             }
+            .widgetURL(Self.tapURL(context.attributes))
             .accessibilityLabel(context.state.accessibilityText)
         }
+    }
+
+    /// Where a tap lands: the run's chat, scrolled to the run (task 617
+    /// slice 3b parses `max://conversation/<id>?run=<id>` in MaxKit; the
+    /// extension cannot import MaxKit, so the shape is spelled here).
+    private static func tapURL(_ attributes: MaxRunActivityAttributes) -> URL? {
+        var components = URLComponents()
+        components.scheme = "max"
+        components.host = "conversation"
+        components.path = "/\(attributes.conversationID)"
+        components.queryItems = [URLQueryItem(name: "run", value: attributes.runID)]
+        return components.url
     }
 }
 
