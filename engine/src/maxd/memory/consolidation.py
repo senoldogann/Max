@@ -10,7 +10,8 @@ from html import escape
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from maxd.engine_closing import EngineClosing
+from maxd.engine_closing import EngineClosing, EngineErasing
+from maxd.hidden_text import strip_hidden_characters
 from maxd.memory.backups import BACKUP_DAILY_DAYS, BACKUP_DIR_NAME, BACKUP_LIMIT, back_up
 from maxd.memory.files import (
     MEMORY_BUDGET_BYTES,
@@ -101,8 +102,12 @@ def should_consolidate(
 
 
 def tidy_history(snapshot: str) -> list[ChatMessage]:
-    """The one message a tidy run sends: the instructions and the file, escaped as data."""
-    return [ChatMessage("user", f"{PROMPT}\n\n<memory>{escape(snapshot)}</memory>")]
+    """The one message a tidy run sends: the instructions and the file,
+    escaped as data. Hidden characters are stripped (task 319 round 3),
+    so a payload in MEMORY.md neither reaches the tidy prompt nor is
+    written back by the rewrite."""
+    text = escape(strip_hidden_characters(snapshot))
+    return [ChatMessage("user", f"{PROMPT}\n\n<memory>{text}</memory>")]
 
 
 def tidy_event(event: StreamEvent) -> StreamEvent | None:
@@ -171,25 +176,29 @@ class MemoryConsolidation:
         if self._tidy is not None:
             # _finished re-evaluates; no timer needed while one is in flight.
             return
-        if self._memory_blocked():
-            # Memory Block (or an unreadable policy) skips the tidy
-            # before any backup or dispatch; the next memory change
-            # re-evaluates. Ask is honored at the rewrite, via the gate.
-            _LOG.info("memory_consolidation_skipped_by_policy")
-            return
-        if not should_consolidate(
-            size, MEMORY_BUDGET_BYTES, False, self._last_finished, now, self._cooldown
-        ):
-            # Inside the cooldown: recheck when it ends instead of waiting
-            # for another memory change that may never come.
-            assert self._last_finished is not None
-            remaining = (self._last_finished + self._cooldown - now).total_seconds()
-            self._arm_recheck(remaining)
-            return
         try:
-            # The launcher's refusal comes before the backup, so a tidy
-            # refused during shutdown leaves no copy behind (and rotates
-            # no older copy out for one).
+            # Refusal first: it is a cheap flag check, so closing or
+            # erasing skips the policy DB read below and never waits on
+            # the memory write lock.
+            starter.refuse()
+            if self._memory_blocked():
+                # Memory Block (or an unreadable policy) skips the tidy
+                # before any backup or dispatch; the next memory change
+                # re-evaluates. Ask is honored at the rewrite, via the gate.
+                _LOG.info("memory_consolidation_skipped_by_policy")
+                return
+            if not should_consolidate(
+                size, MEMORY_BUDGET_BYTES, False, self._last_finished, now, self._cooldown
+            ):
+                # Inside the cooldown: recheck when it ends instead of waiting
+                # for another memory change that may never come.
+                assert self._last_finished is not None
+                remaining = (self._last_finished + self._cooldown - now).total_seconds()
+                self._arm_recheck(remaining)
+                return
+            # Re-check immediately before the backup, so a tidy refused
+            # during shutdown or an erase leaves no copy behind (and
+            # rotates no older copy out for one).
             starter.refuse()
             # Snapshot and backup under the write lock, so a chat forget
             # (scrub, then replace) cannot land between them and leave a
@@ -206,6 +215,12 @@ class MemoryConsolidation:
             # the tidy below is set.
             task.add_done_callback(self._finished)
             self._tidy = _TidyInFlight(task=task, snapshot=snapshot)
+        except EngineErasing:
+            # An erase is temporary, unlike shutdown: recheck after the
+            # cooldown so over-budget memory still tidies once the erase
+            # settles, without waiting for another change (task 637).
+            self._arm_recheck(self._cooldown.total_seconds())
+            _LOG.info("memory_consolidation_skipped_erasing")
         except EngineClosing:
             # Shutdown has begun: nothing started, and nothing to recheck.
             _LOG.info("memory_consolidation_skipped_closing")

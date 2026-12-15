@@ -8,16 +8,19 @@ refilled.
 """
 
 import asyncio
+import logging
 import sqlite3
 from pathlib import Path
 
 import pytest
 
+from maxd.erase_generation import ERASE_GENERATION
 from maxd.store import initialize_database
 from maxd.vault.errors import (
     UnknownVaultEntryError,
     VaultDuplicateEntryError,
     VaultEntryMissingError,
+    VaultErasedError,
     VaultInvalidEntryError,
     VaultInvalidRequestError,
     VaultNotFoundError,
@@ -82,6 +85,15 @@ class _OrderCheckingFake(FakeVaultHelper):
             ).fetchone()
         assert row is not None, "row went away before the helper delete"
         await super().delete(account)
+
+
+class _EraseAdvancingFake(FakeVaultHelper):
+    """Advances the erase generation inside get, as an erase landing
+    while the helper read is in flight would."""
+
+    async def get(self, account: str) -> str:
+        _ = ERASE_GENERATION.advance()
+        return await super().get(account)
 
 
 class _DeleteFailsFake(FakeVaultHelper):
@@ -365,5 +377,138 @@ def test_fake_helper_covers_version_upsert_and_limits() -> None:
         big = '{"password": "' + "x" * (64 * 1024) + '"}'
         with pytest.raises(VaultInvalidRequestError):
             await helper.put("acct-big", big)
+
+    asyncio.run(scenario())
+
+
+def test_get_refuses_a_read_begun_before_an_erase(
+    store: tuple[VaultStore, FakeVaultHelper], caplog: pytest.LogCaptureFixture
+) -> None:
+    """Task 637: a fill that waited on the gate across an erase read
+    the secret anyway; the stale generation must refuse before the
+    helper is touched, log one safe line, and a fresh capture after
+    the erase must work again."""
+
+    vault, helper = store
+
+    async def scenario() -> None:
+        entry = await _create_password(
+            vault, label="Example", host="example.com", username_hint=None, now=_NOW
+        )
+        read_at = ERASE_GENERATION.current()
+        _ = ERASE_GENERATION.advance()
+        with (
+            caplog.at_level(logging.WARNING, logger="maxd.vault.store"),
+            pytest.raises(VaultErasedError),
+        ):
+            await vault.get(entry.id, read_at=read_at)
+        assert ("get", entry.keychain_account) not in helper.calls
+        records = [r for r in caplog.records if r.getMessage() == "vault_read_after_erase"]
+        assert len(records) == 1
+        assert records[0].__dict__["entry_id"] == entry.id
+        assert records[0].__dict__["read_at"] == read_at
+        assert records[0].__dict__["generation"] == read_at + 1
+        assert "hunter2" not in caplog.text
+        assert entry.keychain_account not in caplog.text
+        assert "example.com" not in caplog.text
+        # Positive controls: a fresh capture and an unchecked read work.
+        found, blob = await vault.get(entry.id, read_at=ERASE_GENERATION.current())
+        assert (found, blob) == (entry, _BLOB)
+        assert await vault.get(entry.id) == (entry, _BLOB)
+
+    asyncio.run(scenario())
+
+
+def test_get_drops_a_blob_fetched_across_an_erase(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Task 637: an erase landing while the helper read is in flight
+    must drop the blob it fetched, not return it."""
+    database_path = tmp_path / "vault.db"
+    initialize_database(database_path)
+    helper = _EraseAdvancingFake(protocol_version=1)
+    vault = VaultStore(database_path, helper)
+
+    async def scenario() -> None:
+        entry = await _create_password(
+            vault, label="Example", host="example.com", username_hint=None, now=_NOW
+        )
+        with (
+            caplog.at_level(logging.WARNING, logger="maxd.vault.store"),
+            pytest.raises(VaultErasedError),
+        ):
+            await vault.get(entry.id, read_at=ERASE_GENERATION.current())
+        # The helper was reached; its blob went no further.
+        assert ("get", entry.keychain_account) in helper.calls
+        records = [r for r in caplog.records if r.getMessage() == "vault_read_after_erase"]
+        assert len(records) == 1
+        assert "hunter2" not in caplog.text
+        assert entry.keychain_account not in caplog.text
+
+    asyncio.run(scenario())
+
+
+def test_list_entries_refuses_a_read_begun_before_an_erase(
+    store: tuple[VaultStore, FakeVaultHelper], caplog: pytest.LogCaptureFixture
+) -> None:
+    """Task 637: rows read across an erase are refused, not returned;
+    a current generation and an unchecked list still work."""
+    vault, _helper = store
+
+    async def scenario() -> None:
+        entry = await _create_password(
+            vault, label="Example", host="example.com", username_hint=None, now=_NOW
+        )
+        read_at = ERASE_GENERATION.current()
+        _ = ERASE_GENERATION.advance()
+        with (
+            caplog.at_level(logging.WARNING, logger="maxd.vault.store"),
+            pytest.raises(VaultErasedError),
+        ):
+            await vault.list_entries(read_at=read_at)
+        records = [r for r in caplog.records if r.getMessage() == "vault_read_after_erase"]
+        assert len(records) == 1
+        assert records[0].__dict__["entry_id"] is None
+        assert "hunter2" not in caplog.text
+        assert entry.keychain_account not in caplog.text
+        assert [row.id for row in await vault.list_entries(read_at=ERASE_GENERATION.current())] == [
+            entry.id
+        ]
+        assert [row.id for row in await vault.list_entries()] == [entry.id]
+
+    asyncio.run(scenario())
+
+
+def test_refused_read_logs_no_caller_supplied_ref(
+    store: tuple[VaultStore, FakeVaultHelper], caplog: pytest.LogCaptureFixture
+) -> None:
+    """Task 637 adversarial review, low 3: the refused-read log named
+    the caller's entry id before any lookup validated it, so arbitrary
+    model text could enter the log. Only a ref with a real entry id's
+    shape (``vault_`` plus 32 urlsafe characters) may be logged;
+    anything else logs ``None``."""
+    vault, helper = store
+
+    async def scenario() -> None:
+        entry = await _create_password(
+            vault, label="Example", host="example.com", username_hint=None, now=_NOW
+        )
+        read_at = ERASE_GENERATION.current()
+        _ = ERASE_GENERATION.advance()
+        bogus_refs = [
+            "arbitrary model text " + "A" * 300,
+            "vault_" + "A" * 300,
+            entry.keychain_account,
+        ]
+        with caplog.at_level(logging.WARNING, logger="maxd.vault.store"):
+            for bogus in bogus_refs:
+                with pytest.raises(VaultErasedError):
+                    await vault.get(bogus, read_at=read_at)
+        records = [r for r in caplog.records if r.getMessage() == "vault_read_after_erase"]
+        assert len(records) == len(bogus_refs)
+        assert all(r.__dict__["entry_id"] is None for r in records)
+        for bogus in bogus_refs:
+            assert bogus not in caplog.text
+        assert helper.calls == [("put", entry.keychain_account)]
 
     asyncio.run(scenario())
