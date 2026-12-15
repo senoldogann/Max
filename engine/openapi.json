@@ -859,6 +859,12 @@
                       "$ref": "#/components/schemas/SecretResolvedEvent"
                     },
                     {
+                      "$ref": "#/components/schemas/HelpRequestedEvent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HelpResolvedEvent"
+                    },
+                    {
                       "$ref": "#/components/schemas/StartedEvent"
                     }
                   ],
@@ -877,6 +883,8 @@
                       "step_refused": "#/components/schemas/StepRefusedEvent",
                       "secret_requested": "#/components/schemas/SecretRequestedEvent",
                       "secret_resolved": "#/components/schemas/SecretResolvedEvent",
+                      "help_requested": "#/components/schemas/HelpRequestedEvent",
+                      "help_resolved": "#/components/schemas/HelpResolvedEvent",
                       "started": "#/components/schemas/StartedEvent"
                     }
                   },
@@ -2040,6 +2048,78 @@
         }
       }
     },
+    "/v1/feed/prompt": {
+      "get": {
+        "summary": "Get Feed Prompt",
+        "operationId": "get_feed_prompt_v1_feed_prompt_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedPromptOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Put Feed Prompt",
+        "operationId": "put_feed_prompt_v1_feed_prompt_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedPromptIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedPromptOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/feed/generate": {
+      "post": {
+        "summary": "Generate Feed",
+        "operationId": "generate_feed_v1_feed_generate_post",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedRun"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/library": {
       "get": {
         "summary": "Get Library",
@@ -2674,6 +2754,52 @@
           },
           "409": {
             "description": "A message already uses this attachment."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/media/{media_id}": {
+      "get": {
+        "summary": "Get Media",
+        "operationId": "get_media_v1_media__media_id__get",
+        "parameters": [
+          {
+            "name": "media_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Media Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No picture with that id"
           },
           "422": {
             "description": "Validation Error",
@@ -3981,6 +4107,18 @@
             },
             "type": "array",
             "title": "Text Suffixes"
+          },
+          "video_max_bytes": {
+            "type": "integer",
+            "title": "Video Max Bytes",
+            "default": 0
+          },
+          "video_media_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Video Media Types"
           }
         },
         "type": "object",
@@ -3995,7 +4133,9 @@
           "pdf_max_bytes",
           "pdf_max_pages",
           "text_max_bytes",
-          "text_suffixes"
+          "text_suffixes",
+          "video_max_bytes",
+          "video_media_types"
         ],
         "title": "AttachmentLimitsOut",
         "description": "The composer attachment limits this engine enforces.\n\nThe apps read these instead of keeping their own copy, so a limit changes\nwith the engine alone (docs/composer-attachments.md, \"Limits\"). Sizes are\nbytes; ``text_suffixes`` are lowercased with their dot."
@@ -4872,6 +5012,60 @@
         ],
         "title": "FeedItemOut"
       },
+      "FeedPromptIn": {
+        "properties": {
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "prompt"
+        ],
+        "title": "FeedPromptIn"
+      },
+      "FeedPromptOut": {
+        "properties": {
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "prompt",
+          "updated_at"
+        ],
+        "title": "FeedPromptOut"
+      },
       "FeedStatus": {
         "type": "string",
         "enum": [
@@ -5125,6 +5319,64 @@
         ],
         "title": "HealthOut",
         "description": "The engine health check."
+      },
+      "HelpRequestedEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "help_requested",
+            "title": "Type"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "login",
+              "captcha",
+              "payment"
+            ],
+            "title": "Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "request_id",
+          "kind"
+        ],
+        "title": "HelpRequestedEvent",
+        "description": "The run paused at a step only the owner may pass (task 249).\nThe kind only: no page text rides in this event."
+      },
+      "HelpResolvedEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "help_resolved",
+            "title": "Type"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "continued",
+              "stopped"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "request_id",
+          "status"
+        ],
+        "title": "HelpResolvedEvent"
       },
       "HookRunOut": {
         "properties": {
@@ -5517,7 +5769,8 @@
             "enum": [
               "image",
               "pdf",
-              "text"
+              "text",
+              "video"
             ],
             "title": "Kind"
           },
@@ -5562,7 +5815,7 @@
           "height"
         ],
         "title": "MessageAttachmentOut",
-        "description": "One stored file a message carries.\n\n``width`` and ``height`` are set for an image and null for a PDF or a\ntext file, which have no dimensions to show."
+        "description": "One stored file a message carries.\n\n``width`` and ``height`` are set for an image and null for a PDF, a text\nfile or a video (task 574), which have no dimensions the engine reads."
       },
       "MessageFailureOut": {
         "properties": {

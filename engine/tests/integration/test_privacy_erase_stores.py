@@ -20,10 +20,16 @@ from maxd.settings import Settings
 from maxd.store import ConversationStore
 from maxd.store.db import connect, migrate
 from maxd.store.mail_drafts import MailDraftStore, ReplyNotice
+from maxd.store.media import MediaStore
 
 _CHAT_MARK = "zqxchatmarkerowner"
 _MEMORY_MARK = "zqxmemorymarkerowner"
 _SKILL_MARK = "zqxskillmarkerowner"
+#: The smallest valid PNG: one transparent pixel.
+_PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
+    "0000000d4944415478da63fcffff3f0300050001ff5ba5e6a10000000049454e44ae426082"
+)
 
 
 def _rows(settings: Settings, table: str) -> int:
@@ -157,6 +163,24 @@ def test_every_table_is_erased_or_kept_by_name(tmp_path: Path) -> None:
     erased, kept = set(ERASE_TABLES), set(KEPT_TABLES)
     assert not erased & kept
     assert tables == erased | kept, (tables - erased - kept, erased | kept - tables)
+
+
+def test_erase_removes_fetched_card_pictures_and_their_rows(tmp_path: Path) -> None:
+    """Task 574 security review: the erase listed neither the ``media``
+    table nor the ``artifacts/`` folder task 626 added, so a card
+    picture's file, its address hash and its row stayed after an erase."""
+    settings = Settings(data_dir=tmp_path)
+    _ = ConversationStore(settings.database_path).create_conversation("Plan")
+    media_id = MediaStore(settings.database_path, settings.media_dir).save(
+        "https://shop.example/picture.png", _PNG, "image/png", datetime.now(UTC)
+    )
+    assert media_id
+    assert any(settings.media_dir.iterdir())
+    assert _rows(settings, "media") == 1
+    result = erase_max(settings)
+    assert result.failed_paths == ()
+    assert _rows(settings, "media") == 0
+    assert not (tmp_path / "artifacts").exists()
 
 
 def test_erase_survives_a_saved_mail_draft_and_removes_it(tmp_path: Path) -> None:
