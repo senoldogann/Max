@@ -56,7 +56,7 @@ class _TidyProvider:
         assert mcp is not None
         async with (
             mcp_http_client(mcp.token) as authorized,
-            streamable_http_client(mcp.url, http_client=authorized) as (read, write, _),
+            streamable_http_client(mcp.url, http_client=authorized) as (read, write),
             ClientSession(read, write) as session,
         ):
             await session.initialize()
@@ -160,7 +160,7 @@ def test_unanswered_memory_ask_expires_and_the_tidy_ends_skipped(tmp_path: Path)
             await asyncio.wait_for(asyncio.gather(*setup.app.state.run_tasks), HANG_GUARD_SECONDS)
             assert (tmp_path / "MEMORY.md").read_bytes() == before
             [result] = setup.provider.results
-            assert result.isError
+            assert result.is_error
             [expired] = setup.broker.store.list(["expired"], 10)
             assert expired.category == "memory"
             assert expired.categories == ("memory",)
@@ -204,6 +204,6 @@ def test_approved_memory_ask_lets_the_tidy_rewrite(tmp_path: Path) -> None:
             await asyncio.wait_for(asyncio.gather(*setup.app.state.run_tasks), HANG_GUARD_SECONDS)
             assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "tidy fact\n"
             [result] = setup.provider.results
-            assert not result.isError
+            assert not result.is_error
 
     asyncio.run(scenario())

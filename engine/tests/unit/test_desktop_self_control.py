@@ -44,7 +44,8 @@ class _Desk:
         monkeypatch.setattr("maxd.desktop.mac.app_element", self._app_element)
         monkeypatch.setattr(self.driver.paths, "dispatch", self._dispatch)
 
-    def _guard(self, *_args: object) -> AxNode:
+    def _guard(self, *_args: object, tainted: bool = False) -> AxNode:
+        assert not tainted
         return self.node
 
     def _settle(self, ax: object, pid: int) -> None:

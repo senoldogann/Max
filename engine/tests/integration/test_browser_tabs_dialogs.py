@@ -13,14 +13,14 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.browser.driver import BrowserConfig, ChromeSession, Step, parse_snapshot_refs
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.browser.view import BrowserView
 from support.gates import FullAutoGate
 
-_RUN = RunContext("run-tabs", "full_auto", None, "fixture-chat")
+_RUN = RunContext("run-tabs", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _LONG = "This sentence is long enough to skip key-by-key typing in the driver."
 
 _FORM = """<!doctype html><title>Form</title>
@@ -132,7 +132,7 @@ def test_a_tab_the_run_opens_becomes_its_tab_until_it_closes(tmp_path: Path) -> 
     async def run() -> None:
         urls = _pages(tmp_path)
         async with ChromeSession(_config(tmp_path)) as session:
-            view = BrowserView(session, _RUN.run_id)
+            view = BrowserView(session, _RUN.run_id, str)
             opened = await view.navigate(urls["opener"])
             link = _ref(opened, "link", "Open details")
             acted = await view.act([Step(action="click", ref=link)])
@@ -159,7 +159,7 @@ def test_a_tab_a_page_opens_by_itself_stays_in_the_background(tmp_path: Path) ->
     async def run() -> None:
         urls = _pages(tmp_path)
         async with ChromeSession(_config(tmp_path)) as session:
-            view = BrowserView(session, _RUN.run_id)
+            view = BrowserView(session, _RUN.run_id, str)
             opened = await view.navigate(urls["ads"])
             page = session.page_of(_RUN.run_id)
             assert page is not None
@@ -186,7 +186,7 @@ def test_dialogs_are_reported_and_only_a_commits_confirm_is_accepted(tmp_path: P
         tools = BrowserTools(service, FullAutoGate())
         try:
             await service.session()
-            opened = await service.view(_RUN.run_id).navigate(urls["dialogs"])
+            opened = await service.view(_RUN.run_id, str).navigate(urls["dialogs"])
             assert 'alert dialog: "Welcome to the dialogs page". Max dismissed it.' in opened
             looked = (await tools.look(_RUN, {})).text
             assert "Welcome" not in looked  # a notice is reported once
@@ -216,7 +216,7 @@ def test_a_page_that_moves_to_the_local_network_is_not_read(tmp_path: Path) -> N
     async def run(router: str) -> None:
         urls = _pages(tmp_path)
         async with ChromeSession(_config(tmp_path)) as session:
-            view = BrowserView(session, _RUN.run_id)
+            view = BrowserView(session, _RUN.run_id, str)
             await view.navigate(urls["form"])
             page = session.page_of(_RUN.run_id)
             assert page is not None

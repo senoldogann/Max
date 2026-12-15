@@ -82,8 +82,8 @@ class WebSearchTools:
             return ToolResult("Give web_search a query of 1 to 400 characters.", True)
         address = self._backend.address(request.query)
         decision = await self._gate.check(run, TOOL_NAME, ToolTarget(address, "look"))
-        if refusal := decision.refusal("Web access denied."):
-            return ToolResult(refusal, True)
+        if refused := decision.refused_result("Web access denied."):
+            return refused
         try:
             hits = await self._backend.search(request.query)
         except SearchError as error:

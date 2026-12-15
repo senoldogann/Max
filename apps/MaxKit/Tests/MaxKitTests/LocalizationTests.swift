@@ -8,9 +8,18 @@ final class LocalizationTests: XCTestCase {
 
     // MARK: - Catalog coverage
 
+    /// MaxKit keeps one table per feature (task 647); every one of them is covered.
     func testMaxKitCatalogHasTurkishForEveryKey() throws {
-        let strings = try catalogStrings(at: "Sources/MaxKit/Resources/Localizable.xcstrings")
-        assertTurkishCoverage(strings, name: "MaxKit")
+        let folder = packageRoot.appendingPathComponent("Sources/MaxKit/Resources")
+        let tables = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "xcstrings" }
+            .map(\.lastPathComponent)
+            .sorted()
+        XCTAssertTrue(tables.contains("Shared.xcstrings"), "Expected MaxKit's tables, found \(tables)")
+        for table in tables {
+            let strings = try catalogStrings(at: "Sources/MaxKit/Resources/\(table)")
+            assertTurkishCoverage(strings, name: "MaxKit \(table)")
+        }
     }
 
     func testIOSCatalogHasTurkishForEveryKey() throws {
@@ -29,23 +38,17 @@ final class LocalizationTests: XCTestCase {
     }
 
     /// Task 390: each side's update message exists in English and
-    /// Turkish on both apps — the shared MaxKit sentence a 426 shows,
-    /// the iOS update-needed screen's reasons, and the Mac update
-    /// screen's titles and messages.
+    /// Turkish on both apps — the shared MaxKit sentence a 426 shows
+    /// and the iOS update-needed screen now also shows (task 500:
+    /// one sentence per side), and the Mac update screen's titles and
+    /// messages.
     func testEachSidesUpdateMessageExistsInEnglishAndTurkishOnBothApps() throws {
         let catalogs: [(path: String, keys: [String])] = [
             (
-                "Sources/MaxKit/Resources/Localizable.xcstrings",
+                "Sources/MaxKit/Resources/API.xcstrings",
                 [
                     "Update this app: maxd no longer speaks API version %lld.",
                     "Update Max on the Mac: maxd no longer speaks API version %lld.",
-                ]
-            ),
-            (
-                "../ios/Localizable.xcstrings",
-                [
-                    "Update this app to keep working with Max on your Mac.",
-                    "Update Max on your Mac to keep working with this app.",
                 ]
             ),
             (
@@ -90,7 +93,7 @@ final class LocalizationTests: XCTestCase {
 
     func testTurkishMessageResolvesFromMaxKitCatalog() {
         let resource = LocalizedStringResource(
-            "Message", locale: Locale(identifier: "tr"), bundle: .module
+            "Message", table: "Shared", locale: Locale(identifier: "tr"), bundle: .module
         )
         XCTAssertEqual(String(localized: resource), "Mesaj")
     }
@@ -99,9 +102,9 @@ final class LocalizationTests: XCTestCase {
         // The resource's locale picks the language; String(localized:bundle:locale:)
         // would only format the number and keep the machine's language.
         let turkish = Locale(identifier: "tr")
-        let one = String(localized: LocalizedStringResource("\(1) min ago", locale: turkish, bundle: .module))
+        let one = String(localized: LocalizedStringResource("\(1) min ago", table: "Shared", locale: turkish, bundle: .module))
         XCTAssertEqual(one, "1 dk önce")
-        let many = String(localized: LocalizedStringResource("\(3) min ago", locale: turkish, bundle: .module))
+        let many = String(localized: LocalizedStringResource("\(3) min ago", table: "Shared", locale: turkish, bundle: .module))
         XCTAssertEqual(many, "3 dk önce")
     }
 

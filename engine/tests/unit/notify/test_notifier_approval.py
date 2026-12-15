@@ -15,6 +15,7 @@ from maxd.run_watchers import RunWatchers
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from maxd.store.goals import ScheduleStore
+from maxd.store.push_preferences import PushPreferenceStore
 from support.push_fixture import APPROVAL_SECONDS, DEVICE_A, RecordingSender
 
 
@@ -31,6 +32,7 @@ def _approval(categories: tuple[ApprovalCategory, ...]) -> Approval:
         decided_at=None,
         decided_by_device=None,
         conversation_id="conv-1",
+        title_key="browser_submit_form",
     )
 
 
@@ -49,6 +51,7 @@ def _pushed_category(tmp_path: Path, approval: Approval) -> object:
             ScheduleStore(settings.database_path),
             APPROVAL_SECONDS,
             RunWatchers(),
+            PushPreferenceStore(settings.database_path),
         )
         await notifier.approval_needed(approval)
         await notifier.wait_idle()

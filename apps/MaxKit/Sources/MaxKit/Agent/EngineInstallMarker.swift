@@ -142,20 +142,28 @@ public struct EngineResumePlan: Equatable, Sendable {
     public let finishRollback: Bool
 }
 
-/// A matching legacy failed-build receipt distinguishes an interrupted rollback from a switch
-/// that never happened. Validate the database and backup later, under the data lease.
+/// The resume half of `engineInstallPhase`, for callers that only finish an
+/// earlier install. Validate the database and backup later, under the data lease.
 public func engineResumePlan(
     marker: EngineInstallMarker?, installedBuild: String?, treePending: Bool, failedBuild: String? = nil
 ) -> EngineResumePlan {
-    if let marker, marker.rollingBack || isLegacyRollback(marker, installedBuild, treePending, failedBuild) {
+    // No bundle is being decided on: an empty build id matches no receipt,
+    // and a tree without an executable is never current.
+    let phase = engineInstallPhase(
+        EngineInstallSnapshot(
+            marker: marker, installedBuild: installedBuild, treePending: treePending,
+            hasExecutable: false, failedBuild: failedBuild, schemaRefusal: nil
+        ),
+        bundledBuild: "", retry: false
+    )
+    switch phase {
+    case .rollingBack:
         return EngineResumePlan(verify: false, markerApplies: true, finishRollback: true)
+    case .verifying(_, let markerApplies):
+        return EngineResumePlan(verify: true, markerApplies: markerApplies, finishRollback: false)
+    case .current, .previouslyFailed, .schemaRefused, .installNeeded:
+        return EngineResumePlan(verify: false, markerApplies: false, finishRollback: false)
     }
-    let applies = marker != nil && treePending && marker?.build == installedBuild
-    return EngineResumePlan(verify: treePending, markerApplies: applies, finishRollback: false)
-}
-
-private func isLegacyRollback(_ marker: EngineInstallMarker, _ installed: String?, _ pending: Bool, _ failed: String?) -> Bool {
-    !pending && installed != nil && installed != marker.build && failed == marker.build
 }
 
 #if os(macOS)
