@@ -175,13 +175,13 @@ class _SteeringProvider:
     async def _call(self, mcp: McpConnection, call_id: str) -> list[str]:
         async with (
             mcp_http_client(mcp.token) as authorized,
-            streamable_http_client(mcp.url, http_client=authorized) as (read, write, _),
+            streamable_http_client(mcp.url, http_client=authorized) as (read, write),
             ClientSession(read, write) as session,
         ):
             await session.initialize()
             # As the CLI does: the call's id, which the stream named (review 529 r4, M1).
             result = await session.call_tool("echo", {}, meta={PROVIDER_CALL_ID_META: call_id})
-        assert not result.isError
+        assert not result.is_error
         return [item.text for item in result.content if isinstance(item, types.TextContent)]
 
     async def stream(

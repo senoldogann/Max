@@ -1,9 +1,9 @@
-"""A tool slower than httpx's default read timeout still answers through the test MCP client.
+"""A tool slower than httpx2's default read timeout still answers through the test MCP client.
 
 Task 277: under heavy load the first ``browser_navigate`` (which launches
 Chromium) took longer than 5 s, and the MCP client in the tests failed with
-``httpx.ReadTimeout``. A ``tools/call`` answer is a response the server keeps
-open while the tool runs; a bare ``httpx.AsyncClient`` gives up reading after
+``httpx2.ReadTimeout``. A ``tools/call`` answer is a response the server keeps
+open while the tool runs; a bare ``httpx2.AsyncClient`` gives up reading after
 5 s. This test makes the tool slow on purpose (an injected sleep, no CPU load)
 so the client's read timeout, not the machine, decides the outcome.
 """
@@ -14,7 +14,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-import httpx
+import httpx2
 import uvicorn
 from fastapi import FastAPI
 from mcp import ClientSession, types
@@ -34,14 +34,14 @@ from support.waits import HANG_GUARD_SECONDS
 
 
 def _bare_read_timeout() -> float:
-    """What a bare ``httpx.AsyncClient`` waits between reads (5 s in httpx today).
+    """What a bare ``httpx2.AsyncClient`` waits between reads (5 s today).
 
     ``trust_env=False`` only keeps the environment's proxy settings out of
     the construction (Task 300: a ``NO_PROXY`` with a ``::1`` entry makes
-    httpx raise ``InvalidURL`` before any request); the timeout defaults
+    httpx2 raise ``InvalidURL`` before any request); the timeout defaults
     being measured are the same either way.
     """
-    read = httpx.Timeout(httpx.AsyncClient(trust_env=False).timeout).read
+    read = httpx2.Timeout(httpx2.AsyncClient(trust_env=False).timeout).read
     assert read is not None
     return read
 
@@ -82,7 +82,7 @@ async def _call_slow_tool(tmp_path: Path) -> types.CallToolResult:
             mcp_http_client(token) as client,
             streamable_http_client(
                 f"http://127.0.0.1:{settings.port}{MCP_PATH}", http_client=client
-            ) as (read, write, _),
+            ) as (read, write),
             ClientSession(read, write) as session,
         ):
             await session.initialize()
@@ -93,7 +93,7 @@ def test_a_tool_slower_than_the_bare_read_timeout_still_answers(tmp_path: Path) 
     assert MCP_CLIENT_TIMEOUT.read is not None
     assert MCP_CLIENT_TIMEOUT.read > _bare_read_timeout() + 1
     result = asyncio.run(_call_slow_tool(tmp_path))
-    assert not result.isError
+    assert not result.is_error
     assert [item.text for item in result.content if isinstance(item, types.TextContent)] == [
         "slow answer"
     ]
