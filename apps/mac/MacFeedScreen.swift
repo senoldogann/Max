@@ -90,7 +90,7 @@ struct MacRowIcon: View {
     var statusDot: MaxTheme.ColorToken? = nil
 
     var body: some View {
-        MaxRowIcon(icon: icon, ink: ink, statusDot: statusDot, glyphSize: 18)
+        MaxRowIcon(icon: icon, ink: ink, statusDot: statusDot, glyphSize: MaxTheme.Spacing.tileIconSize)
     }
 }
 

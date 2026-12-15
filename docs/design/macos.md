@@ -52,15 +52,19 @@ Live view, Soul and Memory) at the right.
   running" or "Max needs an update" as a `MaxStateView` with "Try again", centered in the detail column.
 
 Settings is a `Settings` scene with a
-sidebar of sections — Devices, Permissions, Approvals, Appearance and Dictation first, matching the iOS Settings list,
-then the Mac-only Claude, Reports and Setup — opening on Devices. Every section is a `Form(.grouped)`, Permissions
+sidebar of sections — first the iOS Settings list in its order (Devices, Permissions, Approvals,
+Appearance, Dictation, About, and Privacy while the engine lists data export, plus Skills while the engine
+advertises it), then, after a separator, the Mac-only Engine, Quick ask, Claude, Reports and
+Setup — opening on Devices. Every section is a `Form(.grouped)`, Permissions
 included; Appearance keeps its live preview beside the form and moves it into the form when the window is narrow.
 The sidebar has no toggle, its glyphs are 16 pt, and the selected section's name is the window title. No 44 pt
 circles or 52 pt settings rows on the Mac; use standard toolbar buttons, list rows and pop-up menus. A device row's
 actions sit in a trailing `ellipsis` menu and in its context menu.
 
 The onboarding window is the same grouped form as Setup: background, macOS permissions, power and dictation, each
-grant with its status and "Open System Settings" only while it is missing. "Done" turns on once Accessibility
+grant with its status and "Open System Settings" only while it is missing; Calendar and
+Reminders offer "Allow…" while macOS has not asked yet, since their panes list only
+apps already prompted. "Done" turns on once Accessibility
 and Screen Recording are granted; "Not now" only closes the window. The power row says whether the Mac sleeps
 while it is plugged in, since a sleeping Mac cannot answer the iPhone, and offers System Settings while it does.
 

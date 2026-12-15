@@ -99,6 +99,30 @@ final class SettingsDesignTests: XCTestCase {
         }
     }
 
+    /// The Mac sweep's words (task 668): `textSecondary` and
+    /// `destructiveText` clear AA on the Mac surfaces in both
+    /// appearances, where `destructive` and the dot tokens do not.
+    func testMacSweepTextClearsAA() {
+        let grounds: [MaxTheme.ColorToken] = [.background, .surface, .surfaceMuted]
+        let texts: [MaxTheme.ColorToken] = [.textSecondary, .destructiveText]
+        for ground in grounds {
+            for text in texts {
+                XCTAssertGreaterThanOrEqual(
+                    MaxContrast.ratio(text.pair.light, ground.pair.light), 4.5,
+                    "\(text) on \(ground), light"
+                )
+                XCTAssertGreaterThanOrEqual(
+                    MaxContrast.ratio(text.pair.dark, ground.pair.dark), 4.5,
+                    "\(text) on \(ground), dark"
+                )
+            }
+        }
+        XCTAssertLessThan(MaxTheme.Spacing.captionIconSize, MaxTheme.Spacing.smallIconSize)
+        XCTAssertLessThan(MaxTheme.Spacing.smallIconSize, MaxTheme.Spacing.tileIconSize)
+        XCTAssertLessThan(MaxTheme.Spacing.tileIconSize, MaxTheme.Spacing.cardArrowIconSize)
+        XCTAssertLessThan(MaxTheme.Spacing.cardArrowIconSize, MaxTheme.Spacing.rowIconSize)
+    }
+
     /// Cards stand off their page in both appearances: lighter than the page
     /// in dark mode, not darker.
     func testGroupedCardIsLighterThanItsPage() {

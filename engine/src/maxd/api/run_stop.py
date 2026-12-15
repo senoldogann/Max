@@ -107,11 +107,15 @@ class RunStopper:
         started = self._run_task(run_id) if task is None else None
         if started is not None:
             await self._cancel_and_wait(started)
-        if ended or task is not None or started is not None:
+        if (ended or task is not None or started is not None) and (run.conversation_id is not None):
+            # A reflection run has no chat queue to advance.
             self._advance(run.conversation_id)
         if not ended:
             return "finished"
-        if event.code in ("timed_out", "no_progress") and run.schedule_id is not None:
+        if (
+            event.code in ("timed_out", "no_progress", "owner_hold_expired")
+            and run.schedule_id is not None
+        ):
             await self._watchdog_ended_schedule(run, event)
         return "stopped"
 

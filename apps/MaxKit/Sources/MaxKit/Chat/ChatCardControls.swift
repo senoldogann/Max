@@ -64,22 +64,24 @@ public struct ChatCardButton: View {
     let title: LocalizedStringResource
     let fill: MaxTheme.ColorToken
     let ink: MaxTheme.ColorToken?
+    let height: CGFloat
     let action: () -> Void
 
     public init(
         title: LocalizedStringResource, fill: MaxTheme.ColorToken, ink: MaxTheme.ColorToken?,
-        action: @escaping () -> Void
+        height: CGFloat = 44, action: @escaping () -> Void
     ) {
         self.title = title
         self.fill = fill
         self.ink = ink
+        self.height = height
         self.action = action
     }
 
     public var body: some View {
         Button(action: action) {
             label
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: height)
                 .padding(.horizontal, 12)
                 .background(fill.color, in: Capsule())
                 .contentShape(Capsule())
