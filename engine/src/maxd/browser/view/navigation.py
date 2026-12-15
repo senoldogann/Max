@@ -132,7 +132,9 @@ class NavigationView:
         """The whole page's web links; the refs shown become actable, the diff base stays."""
         snapshot, token = await self._approved_snapshot(approved, links=True)
         notes = self._notes(snapshot.url)
-        found = render_links(redacted_snapshot(snapshot, self._redact), limit, secrets.token_hex(8))
+        found = render_links(
+            redacted_snapshot(snapshot, self._redact), limit, secrets.token_hex(8), self._redact
+        )
         self._issue_found(snapshot, found.refs, token)
         return notes + found.text
 

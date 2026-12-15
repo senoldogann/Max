@@ -96,8 +96,9 @@ def test_clip_redacts_then_flattens_then_cuts() -> None:
     assert clip("x" * 10 + _SECRET, 15, _redact) == "x" * 10 + "[red…"
 
 
-def test_a_fragment_next_to_a_cut_mark_is_redacted() -> None:
-    assert _redact(keep_head("x " + _SECRET, 12)) == f"x {REDACTED}…"
-    assert _redact("…ijklmn and more") == f"…{REDACTED} and more"
-    assert _redact("…abc and more") == "…abc and more"
-    assert _redact("S3cr and more…") == "S3cr and more…"
+def test_a_secret_split_by_a_kept_cut_is_dropped_not_matched() -> None:
+    assert _redact(keep_head("x " + _SECRET, 12)) == "…"
+    kept = _redact(keep_head("y" * 200 + " " + _SECRET, 210))
+    assert kept == "y" * 118 + "…"
+    assert not _leaks(kept)
+    assert _redact("…ijklmn and more") == "…ijklmn and more"

@@ -250,7 +250,8 @@ class BrowserView(UploadsView, NavigationView):
         """Merge matching refs without changing the diff base."""
         snapshot, token = await self._approved_snapshot(approved)
         notes = self._notes(snapshot.url)
-        found = render_find(redacted_snapshot(snapshot, self._redact), text, secrets.token_hex(8))
+        redacted = redacted_snapshot(snapshot, self._redact)
+        found = render_find(redacted, text, secrets.token_hex(8), self._redact)
         self._issue_found(snapshot, found.refs, token)
         return notes + found.text
 

@@ -214,7 +214,9 @@ def _limit_note(count: int) -> str:
     return f" (the first {_FIND_LIMIT}; there may be more)"
 
 
-def render_find(snapshot: RawSnapshot, needle: str, nonce: str) -> RenderedFind:
+def render_find(
+    snapshot: RawSnapshot, needle: str, nonce: str, redact: Callable[[str], str]
+) -> RenderedFind:
     """The lines and links of the whole page that contain ``needle``.
 
     Unlike the budgeted view this searches past the viewport and the
@@ -224,7 +226,7 @@ def render_find(snapshot: RawSnapshot, needle: str, nonce: str) -> RenderedFind:
     """
     lines = fold_options(hide_values(parse_snapshot(snapshot.text), snapshot.secret_refs))
     hits = find_lines(lines, needle, _FIND_LIMIT)
-    links = link_lines(lines, snapshot.url, needle, _FIND_LIMIT)
+    links = link_lines(lines, snapshot.url, needle, _FIND_LIMIT, redact)
     if not hits and not links:
         body = "# no matches on this page; try different text, or browser_look"
     else:
@@ -249,7 +251,9 @@ def render_find(snapshot: RawSnapshot, needle: str, nonce: str) -> RenderedFind:
     return RenderedFind(text=text, refs=tuple(dict.fromkeys(shown)))
 
 
-def render_links(snapshot: RawSnapshot, limit: int, nonce: str) -> RenderedFind:
+def render_links(
+    snapshot: RawSnapshot, limit: int, nonce: str, redact: Callable[[str], str]
+) -> RenderedFind:
     """Every web link of the whole page as ``ref  text -> URL``, marked when outside
     the viewport; links the hiding rules catch are counted, not listed (see
     ``snapshot.links``).
@@ -264,7 +268,7 @@ def render_links(snapshot: RawSnapshot, limit: int, nonce: str) -> RenderedFind:
         if snapshot.unreachable_links is None
         else tuple(Box(*box) for box in snapshot.unreachable_links),
     )
-    found = page_links(parse_snapshot(snapshot.text), snapshot.url, viewport, limit)
+    found = page_links(parse_snapshot(snapshot.text), snapshot.url, viewport, limit, redact)
     if not found.links:
         body = "# no visible web links on this page"
     else:
