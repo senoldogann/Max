@@ -63,7 +63,8 @@ def tool_category(tool: str, tainted: bool, target: ToolTarget | None = None) ->
     ``web_fetch`` reads a page over plain HTTP, so it is web browsing like the
     browser tools: a Block refuses it and an Ask asks (task 325 review).
     ``watch_video`` reads a video's captions through the same fetch (task 331),
-    and ``web_search`` reads a result page the same way (task 351).
+    ``web_search`` reads a result page the same way (task 351), and
+    ``present_items`` fetches each card's page and picture (task 626).
     ``flight_search`` calls Kiwi.com's public MCP (task 616), so it is web
     browsing too. A file tool's category comes from the action its path's
     class set (``maxd.files.categories``, task 322), so it needs the target.
@@ -74,6 +75,7 @@ def tool_category(tool: str, tainted: bool, target: ToolTarget | None = None) ->
         "web_fetch",
         "watch_video",
         "web_search",
+        "present_items",
         "flight_search",
     }:
         return "web_browsing"
@@ -239,6 +241,14 @@ def never_asks(tool: str) -> bool:
     """``memory_recall`` reads the owner's own past chats: a Memory
     Block refuses it, but an Ask never turns the read into a card."""
     return tool == "memory_recall"
+
+
+def refuses_instead_of_asking(tool: str) -> bool:
+    """``present_items`` checks the gate per fetched host, but a card
+    picture never prompts (task 626 review): under an Ask the fetch is
+    refused and the card shows without a picture, as under a Block.
+    Only an Allow (or an Inherit that allows) fetches."""
+    return tool == "present_items"
 
 
 def always_asks(tool: str, target: ToolTarget) -> bool:
