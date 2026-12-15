@@ -44,6 +44,16 @@ def _data() -> ExportData:
         goals=[],
         schedules=[],
         settings={"provider": "claude-subscription", "tailnet_port": 8771},
+        chrome_history=[
+            {
+                "url": "https://example.com/a",
+                "title": "Example",
+                "last_visited_at": "2026-12-12T09:00:00+00:00",
+                "visit_count": 2,
+                "imported_at": "2026-12-13T09:00:00+00:00",
+                "source_profile": "Default",
+            }
+        ],
     )
 
 
@@ -62,6 +72,7 @@ def test_archive_holds_every_exported_part() -> None:
         "memory/MEMORY.md",
         "schedules.json",
         "settings.json",
+        "chrome-history.json",
     ]
     manifest = cast(JsonObject, json.loads(entries["manifest.json"]))
     assert manifest == {
@@ -79,6 +90,9 @@ def test_archive_holds_every_exported_part() -> None:
     assert schedules == {"goals": [], "schedules": []}
     settings = cast(JsonObject, json.loads(entries["settings.json"]))
     assert settings["provider"] == "claude-subscription"
+    history = cast(list[JsonObject], json.loads(entries["chrome-history.json"]))
+    assert history[0]["url"] == "https://example.com/a"
+    assert history[0]["visit_count"] == 2
     # review-386 finding 12: it claimed "everything Max keeps", which the
     # archive is not; it now names what it leaves out.
     assert "everything Max keeps" not in entries["README.txt"]

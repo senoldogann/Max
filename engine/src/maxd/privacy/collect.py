@@ -4,7 +4,11 @@ Thin adapter: every value is read here and handed to the pure archive
 builder in ``archive.py``.
 """
 
+import sqlite3
+from contextlib import closing
 from datetime import datetime
+from pathlib import Path
+from typing import cast
 
 from maxd.json_types import JsonObject, JsonValue
 from maxd.memory.files import MemoryFiles
@@ -12,6 +16,7 @@ from maxd.privacy.archive import ExportData
 from maxd.schedules.models import GoalOut, ScheduleOut
 from maxd.settings import SETTINGS, Settings
 from maxd.store.conversations import ConversationStore, Message
+from maxd.store.db import connect, initialize_database
 
 
 def _message(message: Message) -> JsonObject:
@@ -59,6 +64,38 @@ def export_schedules(schedules: list[ScheduleOut]) -> list[JsonValue]:
     return [schedule.model_dump(mode="json") for schedule in schedules]
 
 
+def export_chrome_history(database_path: Path) -> list[JsonValue]:
+    """The imported Chrome history rows, newest first (task 680).
+
+    The owner's own copy, like the settings: titles and addresses are
+    in it, because they are the data being exported. A store without
+    the table yet exports an empty list.
+    """
+    initialize_database(database_path)
+    with closing(connect(database_path)) as connection:
+        try:
+            rows = cast(
+                "list[tuple[str, str, str, int, str, str]]",
+                connection.execute(
+                    "SELECT url, title, last_visited_at, visit_count, imported_at,"
+                    " source_profile FROM chrome_history ORDER BY last_visited_at DESC"
+                ).fetchall(),
+            )
+        except sqlite3.OperationalError:
+            return []
+    return [
+        {
+            "url": url,
+            "title": title,
+            "last_visited_at": last_visited_at,
+            "visit_count": visit_count,
+            "imported_at": imported_at,
+            "source_profile": source_profile,
+        }
+        for url, title, last_visited_at, visit_count, imported_at, source_profile in rows
+    ]
+
+
 def collect_export(
     settings: Settings,
     files: MemoryFiles,
@@ -79,4 +116,5 @@ def collect_export(
         goals=export_goals(goals),
         schedules=export_schedules(schedules),
         settings=export_settings(settings),
+        chrome_history=export_chrome_history(settings.database_path),
     )

@@ -122,6 +122,13 @@ ROUTES: tuple[Route, ...] = (
     _route("privacy-erase", "POST", "/v1/privacy/erase", "EraseReport", "json"),
     _route("chrome-history", "GET", "/v1/privacy/chrome-history", "ChromeHistoryStatus", "json"),
     _route(
+        "chrome-history-delete",
+        "DELETE",
+        "/v1/privacy/chrome-history",
+        "ChromeHistoryStatus",
+        "json",
+    ),
+    _route(
         "chrome-history-consent",
         "PUT",
         "/v1/privacy/chrome-history/consent",

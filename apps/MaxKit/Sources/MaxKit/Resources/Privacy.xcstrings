@@ -129,6 +129,38 @@
         }
       }
     },
+    "Delete imported Chrome history?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete imported Chrome history?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçe aktarılan Chrome geçmişi silinsin mi?"
+          }
+        }
+      }
+    },
+    "Delete imported history" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete imported history"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçe aktarılan geçmişi sil"
+          }
+        }
+      }
+    },
     "Download" : {
       "localizations" : {
         "en" : {
@@ -209,6 +241,22 @@
         }
       }
     },
+    "Every imported page is removed and keeping Chrome history is turned off. This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every imported page is removed and keeping Chrome history is turned off. This cannot be undone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçe aktarılan her sayfa kaldırılır ve Chrome geçmişini saklama kapatılır. Bu geri alınamaz."
+          }
+        }
+      }
+    },
     "Everything stays on this Mac. The work you ask for goes to the model you chose; nothing else leaves it." : {
       "localizations" : {
         "en" : {
@@ -237,6 +285,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Şimdi içe aktar"
+          }
+        }
+      }
+    },
+    "Imported Chrome history deleted." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imported Chrome history deleted."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçe aktarılan Chrome geçmişi silindi."
           }
         }
       }
