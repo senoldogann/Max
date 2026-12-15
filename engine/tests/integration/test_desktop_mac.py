@@ -379,3 +379,11 @@ def test_open_by_a_refused_name_is_refused_and_launches_nothing(tmp_path: Path) 
             await service.close()
 
     asyncio.run(scenario())
+
+
+# Public names for the background-input Mac test in its own file.
+TEXTEDIT_BUNDLE = _BUNDLE
+editor_ref = _editor_ref
+end_textedit = _end_textedit
+grants_missing = _grants_missing
+open_own_textedit = _open_own_textedit

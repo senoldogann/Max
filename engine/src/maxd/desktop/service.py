@@ -139,7 +139,17 @@ class _LookBase:
 @dataclass(frozen=True, slots=True)
 class PreparedControl:
     identity: ActionIdentity
-    act: Callable[[], None]
+    #: Sends the step; returns its path note (task 609), or ``None``.
+    act: Callable[[], str | None]
+
+
+@dataclass(frozen=True, slots=True)
+class StepOutcome:
+    """What one applied step did: the bundle a focus or open step brought
+    forward, and the path note an input step took (task 609)."""
+
+    focused: str | None = None
+    path_note: str | None = None
 
 
 def whole_app_identity(app: str, step: Step) -> ActionIdentity:
@@ -364,13 +374,14 @@ class DesktopService:
         """Put the owner's app back in front after a focus step; its bundle or None."""
         return await self._call(self._driver.restore_focus)
 
-    async def apply(self, target: Target, step: Step) -> str | None:
+    async def apply(self, target: Target, step: Step) -> StepOutcome:
         return await self.apply_checked(target, step, None)
 
     async def apply_checked(
         self, target: Target, step: Step, live: Callable[[], bool] | None
-    ) -> str | None:
-        """Run one approved step; a focus or open step returns the bundle it brought forward."""
+    ) -> StepOutcome:
+        """Run one approved step: a focus or open step reports the bundle it
+        brought forward, an input step the path it took."""
 
         def still_live() -> bool:
             return live is None or live()
@@ -385,8 +396,8 @@ class DesktopService:
         if target.epoch != self._epoch:
             raise DesktopError(DESKTOP_TARGET_CHANGED)
         if target.snapshot is not None and target.node is None:
-            await self._apply_whole_app(target.snapshot, target.app, step, still_live)
-            return None
+            note = await self._apply_whole_app(target.snapshot, target.app, step, still_live)
+            return StepOutcome(path_note=note)
         if target.snapshot is None or target.node is None:
             self.invalidate()
 
@@ -396,19 +407,19 @@ class DesktopService:
                     return self._driver.open(target.app, still_live)
                 return self._driver.focus(target.app)
 
-            return await self._call(bring_in)
+            return StepOutcome(focused=await self._call(bring_in))
         snapshot, node = target.snapshot, target.node
         approved = ActionIdentity(target.app, node.role, node.label, ())
 
-        def perform() -> None:
+        def perform() -> str | None:
             current = self._driver.prepare(snapshot, node.key, step, still_live)
             if not matches_identity(approved, current.identity):
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
             require_live()
-            current.act()
+            return current.act()
 
         try:
-            await self._call(perform)
+            note = await self._call(perform)
         except (Exception, asyncio.CancelledError):
             self.invalidate()
             raise
@@ -419,24 +430,24 @@ class DesktopService:
         # snapshot. The batch's remaining steps were resolved before the
         # first one ran, so they are unaffected.
         self._expandable.clear()
-        return None
+        return StepOutcome(path_note=note)
 
     async def _apply_whole_app(
         self, snapshot: Snapshot, app: str, step: Step, live: Callable[[], bool]
-    ) -> None:
+    ) -> str | None:
         """Run an approved menu or key_combo step on the looked-at app."""
         approved = whole_app_identity(app, step)
 
-        def perform() -> None:
+        def perform() -> str | None:
             current = self._driver.prepare_app(snapshot, step, live)
             if not matches_identity(approved, current.identity):
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
             if not live():
                 raise DesktopError(ACTION_STOPPED)
-            current.act()
+            return current.act()
 
         try:
-            await self._call(perform)
+            return await self._call(perform)
         except (Exception, asyncio.CancelledError):
             self.invalidate()
             raise

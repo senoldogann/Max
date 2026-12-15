@@ -164,16 +164,24 @@ class DesktopTools:
         applied = 0
         completed = 0
         focused: str | None = None
+        path_notes: list[str] = []
         async with self._desktop.actions:
             try:
                 for target, step, decision in zip(targets, steps, decisions, strict=True):
                     applied += 1
-                    moved = await self._desktop.apply_checked(target, step, decision.live)
+                    outcome = await self._desktop.apply_checked(target, step, decision.live)
                     completed += 1
-                    if moved is not None:
-                        focused = moved
+                    if outcome.focused is not None:
+                        focused = outcome.focused
+                    # Distinct consecutive paths only: a batch on one path
+                    # says so once, a path change mid-batch says both.
+                    if outcome.path_note and (
+                        not path_notes or path_notes[-1] != outcome.path_note
+                    ):
+                        path_notes.append(outcome.path_note)
             except Exception as error:
-                failed = _failed(error, completed, await self._restore_focus(applied, focused))
+                note = _join_notes(path_notes, await self._restore_focus(applied, focused))
+                failed = _failed(error, completed, note)
                 if failed.refusal is None:
                     # Stopped mid-batch: a Block or the owner taking
                     # control after the gate answered records its event
@@ -182,13 +190,14 @@ class DesktopTools:
                         if (refusal := decision.dispatch_refusal()) is not None:
                             return replace(failed, refusal=refusal)
                 return failed
-            note = await self._restore_focus(applied, focused)
+            focus = await self._restore_focus(applied, focused)
             try:
                 # An open step may name the app; its bundle is what was opened.
                 view = await self._desktop.look(focused or targets[-1].app, run.run_id)
             except Exception as error:
-                return _failed(error, completed, note)
-        return ToolResult(f"{note}\n{view}" if note else view, False)
+                return _failed(error, completed, _join_notes(path_notes, focus))
+        notes = [*path_notes, *([focus] if focus else [])]
+        return ToolResult("\n".join([*notes, view]) if notes else view, False)
 
     async def _targets(self, run: RunContext, steps: list[Step]) -> list[Target]:
         """Each step's target, app steps resolved to a real bundle ID.
@@ -284,6 +293,11 @@ def focus_note(focused: str | None, restored: str | None) -> str | None:
     if restored is None:
         return f"Focus: {focused} is in front now."
     return f"Focus: {focused} came to the front for this step; {restored} is in front again."
+
+
+def _join_notes(path_notes: list[str], focus_note_text: str | None) -> str | None:
+    notes = [*path_notes, *([focus_note_text] if focus_note_text else [])]
+    return " ".join(notes) if notes else None
 
 
 def _failed(error: Exception, completed: int, note: str | None) -> ToolResult:

@@ -1,5 +1,6 @@
 """Lazy PyObjC driver. All methods run on the desktop worker."""
 
+import os
 import re
 import sys
 import time
@@ -20,6 +21,7 @@ from maxd.desktop.apps import (
     same_bundle,
 )
 from maxd.desktop.ax import AX, Walk, app_element, attribute, set_timeout
+from maxd.desktop.background import AX_NOTE, InputPaths, StepInput, config_from_env
 from maxd.desktop.focus import bring_forward_needed, plan_focus
 from maxd.desktop.front import FrontmostApp, RunningAppClass, WindowList
 from maxd.desktop.input import Step
@@ -37,8 +39,9 @@ from maxd.desktop.launch import (
     activate,
 )
 from maxd.desktop.menus import choose_menu_item, select_option
-from maxd.desktop.native_input import Events, click, keyboard, scroll, send_chord
+from maxd.desktop.native_input import Events
 from maxd.desktop.opening import OPEN_STOPPED, checked_sleep, open_resolved
+from maxd.desktop.presence import IdleAPI, idle_seconds
 from maxd.desktop.protected import (
     PROTECTED_INPUT_DENIED,
     app_refused,
@@ -62,10 +65,8 @@ from maxd.desktop.view import AxNode, label_of
 from maxd.desktop.windows import read_tree, settle
 
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{1,199}\Z")
-#: How long a focus step waits for the target to really be in front, and how
-#: often it looks. Activation is asynchronous and macOS may decline it.
+#: Focus/open settle waits: activation is asynchronous and may be declined.
 FOCUS_SETTLE_SECONDS = 1.0
-#: How long an open step's app may take to come to the front once it runs.
 OPEN_SETTLE_SECONDS = 5.0
 _NOT_RUNNING = "This Mac app is not running. Open it with an open step first."
 
@@ -81,11 +82,10 @@ class MacDriver:
         self._elements: dict[int, tuple[object, AxNode]] = {}
         self._keys: dict[object, int] = {}
         self._next_key = 1
-        # The app the owner had in front, and the app this driver
-        # activated, while a focus step's batch runs (task 138).
+        # The owner's front app and the one activated, for batch restore.
         self._restore_to: tuple[AppInfo, str] | None = None
-        # Apps asked once to build their accessibility tree (Electron).
-        self._woken: set[int] = set()
+        self._woken: set[int] = set()  # apps asked to build their AX tree
+        self.paths = InputPaths(config_from_env(os.environ))
 
     def _interfaces(self) -> tuple[AX, Events, DisplayAPI, Apps, Front]:
         if self._native is None:
@@ -107,6 +107,7 @@ class MacDriver:
                 LaunchServices(services, cast(WorkspaceClass, appkit.NSWorkspace), self._home),
                 frontmost,
             )
+            self.paths.bind_idle(lambda: idle_seconds(cast(IdleAPI, quartz)))
         ax, _, display, _, _ = self._native
         require_ready(display, ax)
         if not self._timeout_ready:
@@ -159,9 +160,7 @@ class MacDriver:
         return ResolvedApp(resolved.bundle_id, resolved.name)
 
     def window_key(self, app: str | None) -> int | None:
-        """The key the last walk gave the app's current focused (else main)
-        window, or ``None`` when that window was never walked: a different
-        window of the same app has no key in the held snapshot."""
+        """The last walk's key for the app's focused (else main) window."""
         ax, _, _, workspace, frontmost = self._interfaces()
         running = self._find(workspace, frontmost, app)
         self._bundle(running)
@@ -186,11 +185,7 @@ class MacDriver:
         return Snapshot(bundle, pid, node, walk.truncated)
 
     def _wake(self, ax: AX, root: object, pid: int) -> None:
-        """On the first look at an app, ask Electron to build its accessibility tree.
-
-        Electron builds it lazily, on AXManualAccessibility; other apps
-        refuse the attribute, and only an app that took it is waited on.
-        """
+        """First look at an app: ask Electron to build its AX tree."""
         if pid in self._woken:
             return
         self._woken.add(pid)
@@ -205,10 +200,9 @@ class MacDriver:
         return front
 
     def _bring_forward(self, apps: Apps, frontmost: Front, owner: AppInfo, target: AppInfo) -> None:
-        """Bring the target forward while Max is in front; Max comes back after the batch."""
+        """Bring the target forward; the owner's app comes back after the batch."""
         bundle = self._bundle(target)
-        # Keep the first app the owner had in front across a batch's steps, and
-        # remember it before waiting, so a late activation still gives focus back.
+        # Keep the owner's first front app across the batch's steps.
         if self._restore_to is None:
             self._restore_to = (owner, bundle)
         if not activate(
@@ -225,7 +219,7 @@ class MacDriver:
         settle_s: float,
         sleep: Callable[[float], None],
     ) -> str:
-        """Activate a focus or open step's app and remember the owner's; its bundle."""
+        """Activate a focus/open app, remembering the owner's; its bundle."""
         bundle = self._bundle(target)
         if app_refused(bundle):
             raise DesktopRefusal(PROTECTED_INPUT_DENIED, hard_denied(bundle))
@@ -252,13 +246,7 @@ class MacDriver:
         return self._bring_in(apps, frontmost, front, running, FOCUS_SETTLE_SECONDS, time.sleep)
 
     def open(self, app: str, live: Callable[[], bool]) -> str:
-        """Launch ``app`` (a bundle ID or name) when it is not running, and activate it.
-
-        The selector resolves to one installed bundle first; the launch
-        sequence and giving the owner's front app back on any failure
-        live in ``maxd.desktop.opening``. ``live`` is read between polls,
-        so a stopped run frees the desktop worker at the next poll.
-        """
+        """Launch ``app`` when not running and activate it (see opening.py)."""
         _, _, _, apps, frontmost = self._interfaces()
         resolved = self._resolve(apps, app)
         sleep = checked_sleep(live, time.sleep, stopped=OPEN_STOPPED)
@@ -275,7 +263,7 @@ class MacDriver:
         )
 
     def restore_focus(self) -> str | None:
-        """Put the app the owner had in front back in front; its bundle or None."""
+        """Put the owner's app back in front; its bundle or None."""
         remembered, self._restore_to = self._restore_to, None
         if remembered is None:
             return None
@@ -295,13 +283,20 @@ class MacDriver:
             raise DesktopError(DESKTOP_TARGET_CHANGED)
         return running
 
+    def _step_input(
+        self, step: Step, snapshot: Snapshot, bundle: str, node: AxNode | None,
+        element: object, root: object, native: tuple[AX, Events, Front],
+        owner: AppInfo, bring: Callable[[], AxNode | None], live: Callable[[], bool],
+    ) -> StepInput:  # fmt: skip
+        ax, events, frontmost = native
+        return StepInput(step, snapshot.pid, bundle, node, element, root, ax, events,
+                         frontmost, owner.bundle_id, owner.pid, bring, live)  # fmt: skip
+
     def prepare(
         self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
     ) -> PreparedControl:
         ax, events, _, apps, frontmost = self._interfaces()
-        # Max may not drive itself. The target app may sit behind other
-        # windows, because AX actions and pid-targeted events reach
-        # background apps (task 138); only Max in front brings it forward.
+        # Max may not drive itself; the target may sit behind other windows.
         front = self._live_front(frontmost)
         current = self._target_app(apps, frontmost, snapshot)
         bundle = self._bundle(current)
@@ -316,34 +311,39 @@ class MacDriver:
         approved = guard_control(ax, root, element, expected, live)
         identity = ActionIdentity(bundle, approved.role, label_of(approved), ())
 
-        def perform() -> None:
-            # Right before native input, whatever was approved earlier:
-            # an approval card answered in Max's window leaves Max in front.
+        def bring_forward() -> AxNode:
+            owner = self._live_front(frontmost)
+            require_not_max(owner, current)
+            self._bring_forward(apps, frontmost, owner, current)
+            node = guard_control(ax, root, element, expected, live)
+            if self._live_front(frontmost).pid != snapshot.pid or (
+                node.role,
+                label_of(node),
+            ) != (approved.role, label_of(approved)):
+                raise DesktopError(DESKTOP_TARGET_CHANGED)
+            require_not_protected(ax, root, bundle, self._home, self._data_dir)
+            return node
+
+        def perform() -> str:
+            # Guards run right before input, before any path dispatch.
             owner = self._live_front(frontmost)
             require_not_max(owner, current)
             require_not_protected(ax, root, bundle, self._home, self._data_dir)
-            node = approved
-            if bring_forward_needed(owner.bundle_id, bundle, MAX_BUNDLE_IDS):
-                self._bring_forward(apps, frontmost, owner, current)
-                node = guard_control(ax, root, element, expected, live)
-                front = self._live_front(frontmost)
-                if front.pid != snapshot.pid or (node.role, label_of(node)) != (
-                    approved.role,
-                    label_of(approved),
-                ):
-                    raise DesktopError(DESKTOP_TARGET_CHANGED)
-                require_not_protected(ax, root, bundle, self._home, self._data_dir)
             if not live():
                 raise DesktopError(ACTION_STOPPED)
-            if step.action == "click":
-                click(ax, events, snapshot.pid, element, node)
-            elif step.action == "scroll" and step.delta is not None:
-                scroll(ax, events, snapshot.pid, element, node, step.delta)
-            elif step.action == "select" and step.option is not None:
+            if step.action == "select" and step.option is not None:
+                node = approved
+                if bring_forward_needed(owner.bundle_id, bundle, MAX_BUNDLE_IDS):
+                    node = bring_forward()
                 select_option(ax, element, node, step.option, live)
+                note = AX_NOTE
             else:
-                keyboard(ax, events, snapshot.pid, root, element, node, step)
+                native = (ax, events, frontmost)
+                note = self.paths.dispatch(self._step_input(
+                    step, snapshot, bundle, approved, element, root, native, owner,
+                    bring_forward, live))  # fmt: skip
             settle(ax, snapshot.pid)
+            return note
 
         return PreparedControl(identity, perform)
 
@@ -366,21 +366,32 @@ class MacDriver:
             if not live():
                 raise DesktopError(ACTION_STOPPED)
 
-        def perform() -> None:
+        def bring_forward() -> None:
+            owner = self._live_front(frontmost)
+            require_not_max(owner, current)
+            self._bring_forward(apps, frontmost, owner, current)
+            if self._live_front(frontmost).pid != snapshot.pid:
+                raise DesktopError(DESKTOP_TARGET_CHANGED)
+            ready()
+            return None
+
+        def perform() -> str:
             owner = self._live_front(frontmost)
             require_not_max(owner, current)
             ready()
-            if bring_forward_needed(owner.bundle_id, bundle, MAX_BUNDLE_IDS):
-                self._bring_forward(apps, frontmost, owner, current)
-                if self._live_front(frontmost).pid != snapshot.pid:
-                    raise DesktopError(DESKTOP_TARGET_CHANGED)
             if step.action == "menu" and step.path is not None:
+                if bring_forward_needed(owner.bundle_id, bundle, MAX_BUNDLE_IDS):
+                    bring_forward()
                 choose_menu_item(ax, root, step.path, ready)
+                note = AX_NOTE
             elif step.action == "key_combo" and step.key is not None:
-                ready()
-                send_chord(events, snapshot.pid, step.key)
+                native = (ax, events, frontmost)
+                note = self.paths.dispatch(self._step_input(
+                    step, snapshot, bundle, None, None, root, native, owner,
+                    bring_forward, live))  # fmt: skip
             else:
                 raise DesktopError("This desktop step needs a reference.")
             settle(ax, snapshot.pid)
+            return note
 
         return PreparedControl(whole_app_identity(bundle, step), perform)

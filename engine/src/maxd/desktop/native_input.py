@@ -1,10 +1,18 @@
-"""Send only ref-checked input to an identified Mac process."""
+"""Send only ref-checked input to an identified Mac process.
+
+Accessibility attempts report whether they handled the step, so dispatch
+can name the path. Event steps post through a :class:`Poster`: pid-targeted
+events reach a background app, HID events take the owner's real pointer
+and keyboard and are only for while the owner is away (task 609). The
+poster is a type, never a boolean flag, so the two cannot be confused.
+"""
 
 import time
+from collections.abc import Callable
 from typing import Protocol
 
 from maxd.desktop.ax import AX, attribute, set_timeout
-from maxd.desktop.input import Step, chord, text_chunks
+from maxd.desktop.input import chord, text_chunks
 from maxd.desktop.service import DesktopError
 from maxd.desktop.view import AxNode
 
@@ -14,6 +22,7 @@ class Events(Protocol):
     kCGEventLeftMouseDown: int
     kCGEventLeftMouseUp: int
     kCGScrollEventUnitPixel: int
+    kCGHIDEventTap: int
 
     def CGEventCreateKeyboardEvent(
         self, source: None, keycode: int, down: bool
@@ -28,11 +37,67 @@ class Events(Protocol):
     ) -> object | None: ...
     def CGEventSetLocation(self, event: object, point: tuple[float, float]) -> None: ...
     def CGEventPostToPid(self, pid: int, event: object) -> None: ...
+    def CGEventPost(self, tap: int, event: object) -> None: ...
+    def CGEventCreate(self, source: None) -> object | None: ...
+    def CGEventGetLocation(self, event: object) -> tuple[float, float]: ...
+    def CGWarpMouseCursorPosition(self, point: tuple[float, float]) -> int: ...
+
+
+class Poster(Protocol):
+    """Where a made event goes: to one pid, or to the HID tap."""
+
+    def post(self, pid: int, event: object) -> None: ...
+
+
+class PidPoster:
+    """Events addressed to the target process; the app may stay behind."""
+
+    def __init__(self, events: Events) -> None:
+        self._events = events
+
+    def post(self, pid: int, event: object) -> None:
+        self._events.CGEventPostToPid(pid, event)
+
+
+class HidPoster:
+    """Events on the HID tap: the owner's real pointer and keyboard.
+
+    The target app must be in front, and dispatch only chooses this
+    while the owner is away.
+    """
+
+    def __init__(self, events: Events) -> None:
+        self._events = events
+
+    def post(self, pid: int, event: object) -> None:
+        self._events.CGEventPost(self._events.kCGHIDEventTap, event)
+
+
+def pointer_location(events: Events) -> tuple[float, float] | None:
+    """Where the owner's pointer is, or ``None`` when unreadable."""
+    try:
+        event = events.CGEventCreate(None)
+        if event is None:
+            return None
+        x, y = events.CGEventGetLocation(event)
+        return float(x), float(y)
+    except Exception:
+        return None
+
+
+def warp_pointer(events: Events, point: tuple[float, float]) -> None:
+    """Put the pointer back where it was after a real-pointer step."""
+    events.CGWarpMouseCursorPosition(point)
 
 
 _CANNOT_COMPLETE = -25204
 _INVALID_ELEMENT = -25202
 _GONE_WAIT_SECONDS = 1.0
+_CLICKABLE_ROLES = {
+    "AXButton", "AXLink", "AXCheckBox", "AXRadioButton",
+    "AXTextField", "AXTextArea", "AXTab",
+}  # fmt: skip
+_TEXT_ROLES = {"AXTextArea", "AXTextField", "AXSearchField", "AXComboBox"}
 
 
 def _went_away(ax: AX, element: object) -> bool:
@@ -52,22 +117,35 @@ def _ready(event: object | None) -> object:
     return event
 
 
-def _keys(events: Events, pid: int, code: int, flags: int, text: tuple[int, str] | None) -> None:
+def _keys(
+    events: Events,
+    poster: Poster,
+    pid: int,
+    code: int,
+    flags: int,
+    text: tuple[int, str] | None,
+) -> None:
     for down in (True, False):
         event = _ready(events.CGEventCreateKeyboardEvent(None, code, down))
         events.CGEventSetFlags(event, flags)
         if text is not None:
             events.CGEventKeyboardSetUnicodeString(event, *text)
-        events.CGEventPostToPid(pid, event)
+        poster.post(pid, event)
 
 
-def send_chord(events: Events, pid: int, key: str) -> None:
-    """Post a key combination such as ``cmd+s`` to the app with ``pid``."""
+def chord_events(events: Events, poster: Poster, pid: int, key: str) -> None:
+    """Post a key combination such as ``cmd+s`` through ``poster``."""
     code, flags = chord(key)
-    _keys(events, pid, code, flags, None)
+    _keys(events, poster, pid, code, flags, None)
 
 
-def _pointer_target(ax: AX, element: object, node: AxNode, scroll: bool) -> tuple[float, float]:
+def pointer_target(ax: AX, element: object, node: AxNode, scroll: bool) -> tuple[float, float]:
+    """The node's centre, verified as the element at that point.
+
+    The hit test is for the real and pid paths, whose events land on
+    whatever is at the point; the background driver addresses the
+    window itself and needs no such check.
+    """
     frame = node.frame
     if frame is None or frame.width <= 0 or frame.height <= 0:
         raise DesktopError("This Mac control has no visible position.")
@@ -88,68 +166,96 @@ def _pointer_target(ax: AX, element: object, node: AxNode, scroll: bool) -> tupl
     raise DesktopError("The Mac control moved or is covered. Look again.")
 
 
-def click(ax: AX, events: Events, pid: int, element: object, node: AxNode) -> None:
-    if "AXPress" in node.actions:
-        result = ax.AXUIElementPerformAction(element, "AXPress")
-        if result == 0:
-            return
-        if result == _CANNOT_COMPLETE and _went_away(ax, element):
-            # A press that closes its sheet or dialog outlasts the messaging
-            # timeout; the button being gone afterwards confirms it.
-            return
-        if result != -25206:  # AXError.actionUnsupported. A timeout may already have pressed it.
-            raise DesktopError(
-                f"The Mac control did not confirm the press (AX error {result}). Look again."
-            )
-    if node.role not in {
-        "AXButton",
-        "AXLink",
-        "AXCheckBox",
-        "AXRadioButton",
-        "AXTextField",
-        "AXTextArea",
-        "AXTab",
-    }:
+def frame_center(node: AxNode) -> tuple[float, float]:
+    """The node's centre, for a background step addressed to its window."""
+    frame = node.frame
+    if frame is None or frame.width <= 0 or frame.height <= 0:
+        raise DesktopError("This Mac control has no visible position.")
+    return frame.center()
+
+
+def require_clickable(node: AxNode) -> None:
+    if node.role not in _CLICKABLE_ROLES:
         raise DesktopError("This Mac control does not support clicking.")
-    point = _pointer_target(ax, element, node, False)
+
+
+def attempt_ax_click(ax: AX, element: object, node: AxNode) -> bool:
+    """Press through accessibility; ``True`` when AX handled the click,
+    ``False`` when the control takes no press and events must do it."""
+    if "AXPress" not in node.actions:
+        return False
+    result = ax.AXUIElementPerformAction(element, "AXPress")
+    if result == 0:
+        return True
+    if result == _CANNOT_COMPLETE and _went_away(ax, element):
+        # A press that closes its sheet or dialog outlasts the messaging
+        # timeout; the button being gone afterwards confirms it.
+        return True
+    if result == -25206:  # AXError.actionUnsupported
+        return False
+    # A timeout may already have pressed it; never press twice.
+    raise DesktopError(
+        f"The Mac control did not confirm the press (AX error {result}). Look again."
+    )
+
+
+def click_events(events: Events, poster: Poster, pid: int, point: tuple[float, float]) -> None:
     for kind in (events.kCGEventLeftMouseDown, events.kCGEventLeftMouseUp):
         event = _ready(events.CGEventCreateMouseEvent(None, kind, point, events.kCGMouseButtonLeft))
-        events.CGEventPostToPid(pid, event)
+        poster.post(pid, event)
 
 
-def scroll(ax: AX, events: Events, pid: int, element: object, node: AxNode, delta: int) -> None:
-    point = _pointer_target(ax, element, node, True)
+def scroll_event(
+    events: Events, poster: Poster, pid: int, point: tuple[float, float], delta: int
+) -> None:
     event = _ready(
         events.CGEventCreateScrollWheelEvent(None, events.kCGScrollEventUnitPixel, 1, delta)
     )
     events.CGEventSetLocation(event, point)
-    events.CGEventPostToPid(pid, event)
+    poster.post(pid, event)
 
 
-def keyboard(
-    ax: AX, events: Events, pid: int, root: object, element: object, node: AxNode, step: Step
-) -> None:
+def require_focused(ax: AX, root: object, element: object) -> None:
     if attribute(ax, root, "AXFocusedUIElement") != element:
         raise DesktopError("Click or focus this Mac control before entering keys.")
-    if step.action == "press" and step.key is not None:
-        code, flags = chord(step.key)
-        _keys(events, pid, code, flags, None)
-        return
-    if step.text is None or node.role not in {
-        "AXTextArea",
-        "AXTextField",
-        "AXSearchField",
-        "AXComboBox",
-    }:
+
+
+def require_text_field(node: AxNode) -> None:
+    if node.role not in _TEXT_ROLES:
         raise DesktopError("Type into a focused, editable text field.")
-    status = ax.AXUIElementSetAttributeValue(element, "AXSelectedText", step.text)
+
+
+def attempt_ax_type(ax: AX, element: object, text: str) -> bool:
+    """Insert through AXSelectedText; ``True`` when AX handled the type,
+    ``False`` when the field does not implement it and events must do it."""
+    status = ax.AXUIElementSetAttributeValue(element, "AXSelectedText", text)
     if status == 0:
-        return
-    if status not in {-25205, -25208}:  # only unsupported attribute / not implemented
-        raise DesktopError("The Mac field did not confirm text entry. Look again.")
-    if "\n" in step.text or "\t" in step.text:
+        return True
+    if status in {-25205, -25208}:  # only unsupported attribute / not implemented
+        return False
+    raise DesktopError("The Mac field did not confirm text entry. Look again.")
+
+
+def type_events(
+    events: Events,
+    poster: Poster,
+    pid: int,
+    ax: AX,
+    root: object,
+    element: object,
+    text: str,
+    guard: Callable[[], None] | None = None,
+) -> None:
+    """Type ``text`` as key events, checking focus between chunks.
+
+    ``guard`` runs before each chunk too; the real-keyboard path uses
+    it to stop when the front app is no longer the target.
+    """
+    if "\n" in text or "\t" in text:
         raise DesktopError("This field cannot insert multiline or tabbed text safely.")
-    for chunk in text_chunks(step.text, 20):
+    for chunk in text_chunks(text, 20):
+        if guard is not None:
+            guard()
         if attribute(ax, root, "AXFocusedUIElement") != element:
             raise DesktopError("The Mac focus changed while entering text. Look again.")
-        _keys(events, pid, 0, 0, chunk)
+        _keys(events, poster, pid, 0, 0, chunk)
