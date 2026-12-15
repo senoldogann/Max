@@ -90,6 +90,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "message_edit",
                 "attachments",
                 "conversation_change",
+                "conversation_pinning",
                 "schedule_home_chat",
                 "claude_model_choice",
                 "live_remote_input",
