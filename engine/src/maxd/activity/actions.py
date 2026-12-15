@@ -93,6 +93,7 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "ask_owner": "replied",
     # The secret card is part of the answer itself, like the question.
     "request_secret": "replied",
+    "request_owner_help": "replied",
     # A drawn picture is attached to the reply itself, like a card.
     "generate_image": "replied",
 }

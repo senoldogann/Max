@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 from maxd.approvals.types import ApprovalRequested, ApprovalResolved
 from maxd.attachments.records import PromptAttachment
+from maxd.live.help import HelpRequested, HelpResolved
 from maxd.model_choice import ModelChoice
 from maxd.secret_requests.types import SecretRequested, SecretResolved
 from maxd.step_refused import StepRefused
@@ -190,6 +191,8 @@ RunEvent = (
     | StepRefused
     | SecretRequested
     | SecretResolved
+    | HelpRequested
+    | HelpResolved
 )
 
 

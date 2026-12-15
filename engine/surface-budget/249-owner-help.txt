@@ -1,0 +1,1 @@
++452 task 249: request_owner_help (one deferred tool) and the prompt line naming it: the run sends 65,601; without the line the model has no reason to load the tool at a login, CAPTCHA or payment step instead of passing it.

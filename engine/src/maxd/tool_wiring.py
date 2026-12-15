@@ -17,6 +17,7 @@ from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.messages import MessagesTools
 from maxd.agent.tools.owner_control import controlled_tools
+from maxd.agent.tools.owner_help import RequestOwnerHelp
 from maxd.agent.tools.page_files import PresentPage
 from maxd.agent.tools.page_host import BrowserPageHost
 from maxd.agent.tools.present import PresentItems
@@ -33,6 +34,7 @@ from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS
 from maxd.browser.replay_trail import ReplayTrail
 from maxd.browser.service import BrowserService
 from maxd.desktop.service import DesktopService
+from maxd.live.help import HelpBroker
 from maxd.secret_requests.broker import SecretBroker
 from maxd.secret_requests.vault_seam import UnavailableSecretVault
 from maxd.settings import Settings
@@ -51,6 +53,7 @@ def tool_registry(
     replay_trail: ReplayTrail | None = None,
     secret_broker: SecretBroker | None = None,
     shell_tools: ShellTools | None = None,
+    help_broker: HelpBroker | None = None,
 ) -> ToolRegistry:
     """Every tool a claude-subscription run is served, as the model sees them.
 
@@ -72,6 +75,9 @@ def tool_registry(
         UnavailableSecretVault(),
     )
     runs = RunStore(settings.database_path)
+    # The daemon passes its shared help broker, so the push notifier
+    # attaches to the same one the tool waits on (task 249).
+    help_requests = help_broker or HelpBroker(browser.owner_control, runs.append_event)
 
     def record_refusal(run_id: str, event: StepRefused) -> None:
         runs.append_event(run_id, event)
@@ -114,7 +120,8 @@ def tool_registry(
         .combined(guarded_vault_registry(settings.database_path, browser, gate))
         .combined(PresentPage(settings.workspace_dir).registry())
         .combined(AskOwner().registry())
-        .combined(RequestSecret(secrets).registry()),
+        .combined(RequestSecret(secrets).registry())
+        .combined(RequestOwnerHelp(help_requests).registry()),
         record_refusal,
     )
 

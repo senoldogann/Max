@@ -30,7 +30,9 @@ logger = logging.getLogger(__name__)
 
 #: Tools that draw something for the owner. They must run alone in a model
 #: step, so a card never shows results another running tool has not returned.
-ITEM_TOOLS = frozenset({"present_items", "present_page", "ask_owner", "request_secret"})
+ITEM_TOOLS = frozenset(
+    {"present_items", "present_page", "ask_owner", "request_secret", "request_owner_help"}
+)
 #: The memory writers a sub-agent may not use (task 547, review 529 r2): only Max
 #: saves memory, after the main agent's review of the worker's report.
 MEMORY_TOOLS = frozenset({"memory_edit", "memory_append", "memory_write"})
@@ -51,7 +53,8 @@ PERSIST_TOOLS = frozenset(
 _AGENT_WAIT_SECONDS = 30.0
 #: A sub-agent's card, question or secret request: only the main agent talks to the owner.
 SUB_AGENT_ITEM_REFUSAL = (
-    "Only Max shows cards, asks the owner or requests a secret; put it in your report instead."
+    "Only Max shows cards, asks the owner, requests a secret or asks for the owner's "
+    "hands; put it in your report instead."
 )
 #: A sub-agent's memory write: its report is the only way its finding reaches Max.
 SUB_AGENT_MEMORY_REFUSAL = "Only Max saves memory; put it in your report instead."

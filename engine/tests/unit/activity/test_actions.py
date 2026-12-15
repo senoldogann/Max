@@ -68,6 +68,7 @@ EXPECTED_TOOLS = {
     "watch_video",
     "generate_image",
     "request_secret",
+    "request_owner_help",
 }
 
 #: A tool is declared through the ``_spec`` helper or ``ToolSpec`` directly.

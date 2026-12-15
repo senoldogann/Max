@@ -117,6 +117,9 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "present_page": None,
     "ask_owner": None,
     "request_secret": None,
+    # The help request is part of the answer itself, like the secret card;
+    # its kind never enters a step.
+    "request_owner_help": None,
     # The vault list answers with saved logins' labels and hosts; like the
     # secret card, nothing about the vault enters a step.
     "vault_list": None,
