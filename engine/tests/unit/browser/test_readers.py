@@ -42,14 +42,16 @@ def test_calls_name_the_tool_that_reads_one_answer() -> None:
     call = Fetched(
         0, "GET", f"{_URL}api/list", 200, "application/json", 12, 1.0, cast(Response, None)
     )
-    text = render_calls(_URL, [call], "", 10, _NONCE)
+    text = render_calls(_URL, [call], "", 10, _NONCE, lambda text: text)
     assert _fenced(text)
     assert "browser_network with a number" in text
     assert "#0 GET 200 application/json 12 B" in text
 
 
 def test_no_matching_call_says_so() -> None:
-    assert "no XHR or fetch calls" in render_calls(_URL, [], "nothing", 10, _NONCE)
+    assert "no XHR or fetch calls" in render_calls(
+        _URL, [], "nothing", 10, _NONCE, lambda text: text
+    )
 
 
 def test_an_answer_is_labelled_with_its_number_and_size() -> None:

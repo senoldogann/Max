@@ -298,9 +298,8 @@ class BrowserView(UploadsView, NavigationView):
             url = await self.current_url()
         except BrowserDriverError as error:
             return error_line(error.code, str(error))
-        return render_calls(
-            url, self._session.calls(self._run_id), needle, limit, secrets.token_hex(8)
-        )
+        calls = self._session.calls(self._run_id)
+        return render_calls(url, calls, needle, limit, secrets.token_hex(8), self._redact)
 
     async def network_answer(self, number: int) -> str:
         """What one kept call's server answered, with the values that name a secret hidden."""
@@ -308,7 +307,7 @@ class BrowserView(UploadsView, NavigationView):
         self._bump()
         try:
             url = await self.current_url()
-            answer = await self._session.answer(self._run_id, number)
+            answer = await self._session.answer(self._run_id, number, self._redact)
         except BrowserDriverError as error:
             return error_line(error.code, str(error))
         return render_answer(url, number, answer, secrets.token_hex(8))

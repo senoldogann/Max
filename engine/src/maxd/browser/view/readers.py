@@ -36,9 +36,18 @@ def render_console(
     return fence_untrusted(url, "\n".join([header, *lines]), nonce)
 
 
-def render_calls(url: str, calls: Iterable[Fetched], needle: str, limit: int, nonce: str) -> str:
-    """The tab's background calls, newest first, fenced; each line starts with its number."""
-    lines: list[str] = call_lines(calls, needle, limit)
+def render_calls(
+    url: str,
+    calls: Iterable[Fetched],
+    needle: str,
+    limit: int,
+    nonce: str,
+    redact: Callable[[str], str],
+) -> str:
+    """The tab's background calls, newest first, fenced; each line starts with its number.
+
+    ``redact`` runs on each address before the needle is matched (task 639)."""
+    lines: list[str] = call_lines(calls, needle, limit, redact)
     header: str = (
         f"# {len(lines)} background call(s), newest first; "
         "browser_network with a number reads one answer"

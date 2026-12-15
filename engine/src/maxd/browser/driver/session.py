@@ -398,15 +398,15 @@ class ChromeSession(RunTabs):
         """The kept call a number names, or ``None`` when it is no longer kept."""
         return self._records.call(run_id, number)
 
-    async def answer(self, run_id: str, number: int) -> str:
-        """What a kept call's server answered, or the line that says why it is gone."""
+    async def answer(self, run_id: str, number: int, redact: Callable[[str], str]) -> str:
+        """A kept call's answer, redacted before its cut, or the line saying it is gone."""
         call = self._records.call(run_id, number)
         if call is None:
             raise BrowserDriverError(
                 f"no call #{number} is kept: read browser_network again for the numbers"
             )
         try:
-            return await answer_text(call)
+            return await answer_text(call, redact)
         except CallGoneError as error:
             raise BrowserDriverError(str(error)) from error
 

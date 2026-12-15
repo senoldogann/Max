@@ -194,14 +194,15 @@ def _redact_whole(text: str, secrets: tuple[str, ...]) -> str:
     return redacted
 
 
-def keep_head(text: str, limit: int) -> str:
+def keep_head(text: str, limit: int, cut: bool = False) -> str:
     """The first ``limit`` characters of ``text``, unredacted, ending in the cut marker when cut.
 
     For a value kept before the run's redaction is known: :func:`redact_text`
     turns the marker into :data:`CLIP_MARK` and drops the characters before it
-    that could hold part of a filled value (see :func:`_cut_margin`).
+    that could hold part of a filled value (see :func:`_cut_margin`). ``cut``
+    says ``text`` was already cut where it was read (a page script's own cap).
     """
-    return text if len(text) <= limit else text[:limit] + _KEPT_CUT
+    return text if len(text) <= limit and not cut else text[:limit] + _KEPT_CUT
 
 
 def clip(text: str, limit: int, redact: Callable[[str], str]) -> str:
