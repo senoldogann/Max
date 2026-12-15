@@ -20,7 +20,7 @@ final class MaxIOSUITests: XCTestCase {
     @MainActor
     func testChatSendAndScriptedReply() throws {
         let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
-        E2EHarness.sendMessageAndAwaitReply(in: app)
+        try E2EHarness.sendMessageAndAwaitReply(in: app)
     }
 
     /// No run is using the browser or the Mac in the scripted reply, so
@@ -30,7 +30,7 @@ final class MaxIOSUITests: XCTestCase {
     @MainActor
     func testWatchButtonAndMiniPlayerHideWithoutALiveRun() throws {
         let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
-        E2EHarness.sendMessageAndAwaitReply(in: app)
+        try E2EHarness.sendMessageAndAwaitReply(in: app)
         XCTAssertFalse(
             app.buttons["chrome-watch-live"].exists,
             "watch button showed without a live run"
