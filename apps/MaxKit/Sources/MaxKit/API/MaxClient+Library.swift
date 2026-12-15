@@ -12,7 +12,7 @@ extension MaxClient {
     /// Max wrote. The engine caps `limit` at 200. Throws
     /// `EngineCapabilityMissing` without a request when `engine` does
     /// not list `library`.
-    public func library(limit: Int, engine: VersionOut) async throws -> [LibraryItem] {
+    public func library(limit: Int, engine: VersionOut) async throws -> [LibraryEntry] {
         try engine.require(.library)
         return try await perform(
             .get,

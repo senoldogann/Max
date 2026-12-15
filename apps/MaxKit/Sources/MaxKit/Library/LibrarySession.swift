@@ -14,7 +14,7 @@ import Observation
 @Observable
 public final class LibrarySession {
     /// The items, newest first.
-    public private(set) var items: [LibraryItem] = []
+    public private(set) var items: [LibraryEntry] = []
     /// True while a fetch is in flight.
     public private(set) var isLoading = false
     /// True while a load-more fetch is in flight, apart from a fresh
@@ -97,7 +97,7 @@ public final class LibrarySession {
 
     /// One listing request behind the `library` feature. The version answer
     /// is fetched once and reused.
-    private func fetch(limit: Int) async throws -> [LibraryItem] {
+    private func fetch(limit: Int) async throws -> [LibraryEntry] {
         let version: VersionOut
         if let engine {
             version = engine

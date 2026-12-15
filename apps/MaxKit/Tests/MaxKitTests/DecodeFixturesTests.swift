@@ -226,7 +226,7 @@ final class DecodeFixturesTests: XCTestCase {
 
     // The library route (task 572) arrived after the baseline tag, so its
     // items decode as a mirror of the wire shape instead of MaxKit's
-    // LibraryItem. MaxKit's own tests pin the real decoder.
+    // LibraryEntry. MaxKit's own tests pin the real decoder.
     private struct LibraryItemMirror: Decodable {
         let id: String
         let kind: String

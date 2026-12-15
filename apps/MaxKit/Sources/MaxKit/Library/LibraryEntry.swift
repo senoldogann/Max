@@ -95,7 +95,7 @@ extension LibraryMappingError: LocalizedError {
 /// The wire names are snake case. A kind or source this build does not know
 /// decodes as `.unknown` instead of failing the whole list. `conversationID`
 /// names the chat the file belongs to; nil when a later source has none.
-public struct LibraryItem: Identifiable, Equatable, Sendable {
+public struct LibraryEntry: Identifiable, Equatable, Sendable {
     public var id: String
     public var kind: LibraryKind
     public var source: LibrarySource
@@ -137,7 +137,7 @@ public struct LibraryItem: Identifiable, Equatable, Sendable {
     }
 }
 
-extension LibraryItem: Decodable {
+extension LibraryEntry: Decodable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let rawCreatedAt = try container.decode(String.self, forKey: .createdAt)
@@ -165,11 +165,11 @@ extension LibraryItem: Decodable {
 public struct LibraryDaySection: Identifiable, Equatable, Sendable {
     /// The day's start in the caller's calendar, the section's identity.
     public var day: Date
-    public var items: [LibraryItem]
+    public var items: [LibraryEntry]
 
     public var id: Date { day }
 
-    public init(day: Date, items: [LibraryItem]) {
+    public init(day: Date, items: [LibraryEntry]) {
         self.day = day
         self.items = items
     }
@@ -179,7 +179,7 @@ public struct LibraryDaySection: Identifiable, Equatable, Sendable {
 /// each day. The caller passes the calendar, so the owner's time zone decides
 /// which day an item belongs to.
 public func libraryDaySections(
-    _ items: [LibraryItem], calendar: Calendar
+    _ items: [LibraryEntry], calendar: Calendar
 ) -> [LibraryDaySection] {
     Dictionary(grouping: items, by: { calendar.startOfDay(for: $0.createdAt) })
         .map { day, rows in
@@ -192,10 +192,10 @@ public func libraryDaySections(
 /// given. A kind this build does not know yet lands in Files: it is not
 /// known to be media, so the media tab must not claim it.
 public func splitLibraryItems(
-    _ items: [LibraryItem]
-) -> (files: [LibraryItem], media: [LibraryItem]) {
-    var files: [LibraryItem] = []
-    var media: [LibraryItem] = []
+    _ items: [LibraryEntry]
+) -> (files: [LibraryEntry], media: [LibraryEntry]) {
+    var files: [LibraryEntry] = []
+    var media: [LibraryEntry] = []
     for item in items {
         if item.kind == .media {
             media.append(item)

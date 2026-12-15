@@ -10,7 +10,7 @@ final class LibraryTests: XCTestCase {
 
     func testALibraryItemDecodes() throws {
         let items = try JSONDecoder().decode(
-            [LibraryItem].self, from: Data(Self.libraryJSON.utf8)
+            [LibraryEntry].self, from: Data(Self.libraryJSON.utf8)
         )
         XCTAssertEqual(items.count, 2)
         let picture = try XCTUnwrap(items.first)
@@ -34,7 +34,7 @@ final class LibraryTests: XCTestCase {
         let json = Self.libraryJSON.replacingOccurrences(
             of: "\"media\"", with: "\"hologram\""
         )
-        let items = try JSONDecoder().decode([LibraryItem].self, from: Data(json.utf8))
+        let items = try JSONDecoder().decode([LibraryEntry].self, from: Data(json.utf8))
         let kind = try XCTUnwrap(items.first).kind
         XCTAssertEqual(kind, .unknown("hologram"))
         XCTAssertTrue(kind.isUnknown)
@@ -44,7 +44,7 @@ final class LibraryTests: XCTestCase {
         let json = Self.libraryJSON.replacingOccurrences(
             of: "\"you\"", with: "\"shared\""
         )
-        let items = try JSONDecoder().decode([LibraryItem].self, from: Data(json.utf8))
+        let items = try JSONDecoder().decode([LibraryEntry].self, from: Data(json.utf8))
         XCTAssertEqual(try XCTUnwrap(items.first).source, .unknown("shared"))
     }
 
@@ -91,8 +91,8 @@ final class LibraryTests: XCTestCase {
 
     private static func item(
         id: String, kind: LibraryKind, source: LibrarySource, time: String
-    ) throws -> LibraryItem {
-        LibraryItem(
+    ) throws -> LibraryEntry {
+        LibraryEntry(
             id: id, kind: kind, source: source, name: "\(id).bin",
             contentType: "application/octet-stream", size: 1,
             createdAt: try isoDate(time), conversationID: nil
