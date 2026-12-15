@@ -39,6 +39,12 @@ public final class SideChatList {
     private var openConversationID: String?
     /// The load that waits for the search pause, or the one in flight.
     private var pendingLoad: Task<Void, Never>?
+    /// The identity of the newest load. Every fetch takes the next
+    /// identity, and a query change takes one too, so an answer for
+    /// an older query (or from before a rename's or delete's reload)
+    /// is dropped instead of overwriting the current rows, and its
+    /// failure is never shown (task 434).
+    @ObservationIgnored private var fetchGeneration = 0
 
     public init(client: MaxClient) {
         self.client = client
@@ -57,6 +63,7 @@ public final class SideChatList {
     /// the pause, and a new keystroke cancels the wait.
     public func setQuery(_ text: String) {
         query = text
+        fetchGeneration += 1
         pendingLoad?.cancel()
         guard sideChatSearchQuery(text) != nil else {
             pendingLoad = Task { await fetch() }
@@ -73,12 +80,17 @@ public final class SideChatList {
     /// is ignored: maxd answers 422 for it.
     public func rename(id: String, title: String) async {
         guard let trimmed = sideChatSearchQuery(title) else { return }
+        let generation = fetchGeneration
         do {
             _ = try await client.renameConversation(id: id, title: trimmed)
-            failure = nil
+            if generation == fetchGeneration {
+                failure = nil
+            }
             await fetch()
         } catch {
-            failure = ownerFacingErrorText(for: error)
+            if generation == fetchGeneration {
+                failure = ownerFacingErrorText(for: error)
+            }
         }
     }
 
@@ -91,31 +103,44 @@ public final class SideChatList {
     /// delete that never got an answer keeps the own-delete mark, because
     /// maxd may have deleted the chat after all (task 379, item 3).
     public func delete(id: String) async -> SideChatDelete {
+        let generation = fetchGeneration
         do {
             try await client.deleteConversation(id: id)
         } catch MaxClientError.http(statusCode: 404, body: _) {
             // Already gone: reload below like a delete.
         } catch MaxClientError.http(statusCode: 409, body: _) {
-            failure = workingChatDeleteRefusal()
+            if generation == fetchGeneration {
+                failure = workingChatDeleteRefusal()
+            }
             return .kept
         } catch {
-            failure = ownerFacingErrorText(for: error)
+            if generation == fetchGeneration {
+                failure = ownerFacingErrorText(for: error)
+            }
             return isConnectionError(error) ? .unknown : .kept
         }
-        failure = nil
+        if generation == fetchGeneration {
+            failure = nil
+        }
         await fetch()
         return .deleted
     }
 
     private func fetch() async {
+        fetchGeneration += 1
+        let generation = fetchGeneration
+        let query = query
+        let openConversationID = openConversationID
         do {
             async let listed = client.conversations(query: sideChatSearchQuery(query))
             async let info: VersionOut? = versionChecked ? nil : try? await client.serverInfo()
             let conversations = try await listed
+            let version = await info
+            guard generation == fetchGeneration else { return }
             // A version check that fails leaves the last answer: the
             // list itself loaded, so its rows still show.
-            if let info = await info {
-                engineHasScheduleHomeChat = info.supports(.scheduleHomeChat)
+            if let version {
+                engineHasScheduleHomeChat = version.supports(.scheduleHomeChat)
                 versionChecked = true
             }
             rows = sideChatRows(
@@ -123,8 +148,13 @@ public final class SideChatList {
                 scheduleHomeChat: engineHasScheduleHomeChat
             )
             failure = nil
+        } catch is CancellationError {
+            // A cancelled search is not the Mac not answering.
+        } catch let error as URLError where error.code == .cancelled {
         } catch {
-            failure = ownerFacingErrorText(for: error)
+            if generation == fetchGeneration {
+                failure = ownerFacingErrorText(for: error)
+            }
         }
     }
 }
@@ -132,5 +162,5 @@ public final class SideChatList {
 /// What the owner reads when maxd refuses to delete a chat with a run in
 /// flight (409): stop it first.
 func workingChatDeleteRefusal() -> String {
-    String(localized: "This chat is still working. Stop it first, then delete it.", bundle: .module)
+    String(localized: "This chat is still working. Stop it first, then delete it.", table: "Chat", bundle: .module)
 }

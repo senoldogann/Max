@@ -100,8 +100,8 @@ class BrowserActionTools:
             return ToolResult("No supported completed browser sequence is available to save.", True)
         url = recipe.batches[0].before.url
         decision = await self.gate.check(run, "browser_action_save", ToolTarget(url, "save"))
-        if denied := decision.refusal("Max did not allow saving this browser action."):
-            return ToolResult(denied, True)
+        if denied := decision.refused_result("Max did not allow saving this browser action."):
+            return denied
         if self.trail.latest(run.conversation_id) is not entry:
             return ToolResult("The browser sequence changed; nothing was saved.", True)
         try:
@@ -159,7 +159,7 @@ class ReplayRunner:
         expected = {step.parameter for step in recipe.inputs()}
         if set(values) != expected:
             return ToolResult("Provide exactly the named fields before replay can start.", True)
-        view = self.browser.view(run.run_id)
+        view = self.browser.view(run.run_id, run.activity.redact)
         start = recipe.batches[0].before.url
         releases = self.browser.owner_control.get(run.run_id).releases
         opened = await self.browser_tools.call(run, "browser_navigate", {"url": start})
@@ -205,7 +205,7 @@ class ReplayRunner:
     ) -> ToolResult:
         # Keep the owner-control guard and its fresh-view stamp on both calls.
         page = await self.browser_tools.call(run, "browser_look", {})
-        view = self.browser.view(run.run_id)
+        view = self.browser.view(run.run_id, run.activity.redact)
         control = self.browser.owner_control.get(run.run_id)
         if control.owners or control.releases != releases:
             return ToolResult("Replay stopped after a control handoff.\n" + page.text, True)

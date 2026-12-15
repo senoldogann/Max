@@ -2,7 +2,7 @@ import MaxKit
 import SwiftUI
 
 /// The ideas column: Max's suggestions from the owner's goals, following
-/// `docs/design.md` "Ideas / Feed" at Mac size: a bare icon in the 40 pt
+/// `docs/design/feed.md` "Ideas / Feed" at Mac size: a bare icon in the 40 pt
 /// column, a two-line title and a subtitle, separated by dividers, in the readable column.
 ///
 /// The session and the row words come from the shared MaxKit layer
@@ -14,10 +14,17 @@ struct MacIdeasScreen: View {
     @Bindable private var session: IdeasSession
     /// Switches to Chat with this text in the composer.
     private var onCompose: (String) -> Void
+    /// Opens a new chat with this starter prompt in the composer.
+    private var onStart: (String) -> Void
 
-    init(session: IdeasSession, onCompose: @escaping (String) -> Void) {
+    init(
+        session: IdeasSession,
+        onCompose: @escaping (String) -> Void,
+        onStart: @escaping (String) -> Void
+    ) {
         self.session = session
         self.onCompose = onCompose
+        self.onStart = onStart
     }
 
     var body: some View {
@@ -32,6 +39,8 @@ struct MacIdeasScreen: View {
                         .padding(.bottom, MaxTheme.Spacing.listRowVertical)
                 }
                 content
+                IdeaStarterCards(onOpen: { onStart($0.prompt) })
+                    .padding(.top, MaxTheme.Spacing.sectionGap)
             }
             .padding(MaxTheme.Spacing.screenMargin)
             .readableColumn()

@@ -1,7 +1,10 @@
 """APNs payloads for the pushes Max sends; pure, so no key or network."""
 
 import json
+from collections.abc import Collection, Iterable
+from typing import Literal
 
+from maxd.approvals.types import CATEGORIES_KNOWN_TO_SUPPORTED_APPS, ApprovalDetail
 from maxd.json_types import JsonObject
 
 #: Apple rejects a payload larger than this many bytes.
@@ -11,6 +14,14 @@ TITLE_LIMIT = 64
 
 #: The category the apps register for the Allow and Deny actions.
 APPROVAL_CATEGORY = "APPROVAL"
+#: The category the apps register for Deny only, for an approval that
+#: covers a category the oldest supported app cannot describe (task
+#: 528). An app older than that registration shows no action at all,
+#: which is safe: the owner opens the app.
+APPROVAL_DENY_ONLY_CATEGORY = "APPROVAL_DENY_ONLY"
+#: The category with no actions, for an approval whose card the owner
+#: must open to see what they would allow (review-424-r2).
+APPROVAL_OPEN_CATEGORY = "APPROVAL_OPEN"
 #: The categories the apps register so the lock screen hides a finished
 #: run's reply and a blocked run's message behind a placeholder.
 FINISHED_CATEGORY = "RUN_FINISHED"
@@ -19,6 +30,12 @@ BLOCKED_CATEGORY = "RUN_BLOCKED"
 #: Localization keys for the fixed titles. The apps look them up in their
 #: string catalog, so the engine never ships an English title to the screen.
 APPROVAL_TITLE_KEY = "Max is waiting for you"
+#: Body keys for the Messages read approvals (task 611): the push names
+#: what is read, in the phone's language, instead of the English summary
+#: with its raw bundle id (review 528 r2, N4). The code body takes the
+#: page's full host as its one argument.
+MESSAGES_READ_BODY_KEY = "Max wants to read your Messages."
+MESSAGES_CODE_BODY_KEY = "Max wants to read a code from Messages for %@."
 #: The secret card's push title; the body names the site, never a value.
 SECRET_TITLE_KEY = "Max needs a secret from you"
 BLOCKED_TITLE_KEY = "Max is blocked"
@@ -34,6 +51,10 @@ SOUL_CHANGED_TITLE_KEY = "Max changed its SOUL.md"
 #: resolve on the phone, like ``FINISHED_BODY_KEY``.
 FAILED_BODY_KEY = "This scheduled run failed."
 DISABLED_BODY_KEY = "It failed 10 times in a row, so Max turned this schedule off."
+#: The body of a chat the progress watchdog stopped (task 339 review). The
+#: run's own reason names the tool it repeated, which stays out of pushes,
+#: so the phone words the stop from its catalog instead.
+NO_PROGRESS_BODY_KEY = "Stopped: Max kept repeating the same step without getting further."
 
 #: The custom key every payload carries, so a client decodes without guessing.
 KIND_APPROVAL = "approval"
@@ -64,26 +85,88 @@ def _body(text: str) -> str:
     return cut_on_word(text, BODY_LIMIT)
 
 
-def _aps(alert: JsonObject, category: str | None) -> JsonObject:
-    aps: JsonObject = {"alert": alert, "sound": "default"}
+def _aps(
+    alert: JsonObject,
+    category: str | None,
+    conversation_id: str | None,
+    *,
+    level: Literal["active", "time-sensitive"] = "active",
+) -> JsonObject:
+    aps: JsonObject = {"alert": alert, "sound": "default", "interruption-level": level}
+    if conversation_id:
+        aps["thread-id"] = conversation_id
     if category is not None:
         aps["category"] = category
     return aps
 
 
-def approval_payload(
-    approval_id: str, summary: str, run_id: str, conversation_id: str | None
-) -> JsonObject:
-    """An actionable push: the app shows Allow and Deny for this approval.
+def has_command_row(details: Iterable[ApprovalDetail]) -> bool:
+    """Whether a presentation carries a command row.
 
-    It carries the run and its conversation, so the app can open the
-    chat the approval belongs to (a scheduled run's home chat, task
-    566); the conversation is omitted only when it is not known.
+    A shell command is chunked across ``command``-kind rows; a
+    notification cannot show it whole (the body is cut), so such an
+    approval gets no Allow or Deny action and a tap opens the full
+    card instead (review-424-r2). The row kind is the explicit engine
+    field; the English label is never read (review-424-r3).
+    """
+    return any(detail.kind == "command" for detail in details)
+
+
+def approval_push_category(categories: Collection[str], *, actionable: bool = True) -> str:
+    """The push category for an approval covering ``categories``.
+
+    A card with a Command row (not ``actionable``) gets no action at
+    all, whatever its categories (review-424-r2). Otherwise Allow is
+    offered only when every covered category is one every supported
+    app knows; anything else -- a newer category, or one this engine
+    does not know at all -- gets Deny only, so the lock screen never
+    offers Allow for an approval the app cannot describe (task 528).
+    """
+    if not actionable:
+        return APPROVAL_OPEN_CATEGORY
+    if categories and all(
+        category in CATEGORIES_KNOWN_TO_SUPPORTED_APPS for category in categories
+    ):
+        return APPROVAL_CATEGORY
+    return APPROVAL_DENY_ONLY_CATEGORY
+
+
+def approval_payload(
+    approval_id: str,
+    summary: str,
+    run_id: str,
+    conversation_id: str | None,
+    categories: Collection[str],
+    *,
+    actionable: bool = True,
+    body_loc: tuple[str, tuple[str, ...]] | None = None,
+) -> JsonObject:
+    """A push for this approval, its actions per ``approval_push_category``.
+
+    ``actionable`` is false when the card has a Command row: the
+    category then carries no actions, so the owner opens the full
+    card before deciding (review-424-r2). An approval covering a
+    category the oldest supported app does not know offers Deny only
+    (task 528). The payload carries the run
+    and its conversation, so the app can open the chat the approval
+    belongs to (a scheduled run's home chat, task 566); the
+    conversation is omitted only when it is not known.
     """
     body = _body(summary)
     alert: JsonObject = {"title-loc-key": APPROVAL_TITLE_KEY, "body": body}
+    if body_loc is not None:
+        # A body the phone words from its catalog (en + tr); the summary
+        # still rides along for clients that read it.
+        alert = {"title-loc-key": APPROVAL_TITLE_KEY, "body-loc-key": body_loc[0]}
+        if body_loc[1]:
+            alert["body-loc-args"] = list(body_loc[1])
     payload: JsonObject = {
-        "aps": _aps(alert, APPROVAL_CATEGORY),
+        "aps": _aps(
+            alert,
+            approval_push_category(categories, actionable=actionable),
+            conversation_id,
+            level="time-sensitive",
+        ),
         "kind": KIND_APPROVAL,
         "approval_id": approval_id,
         "summary": body,
@@ -101,7 +184,7 @@ def secret_payload(request_id: str, site: str, conversation_id: str | None = Non
     body = _body(site)
     alert: JsonObject = {"title-loc-key": SECRET_TITLE_KEY, "body": body}
     payload: JsonObject = {
-        "aps": _aps(alert, None),
+        "aps": _aps(alert, None, conversation_id),
         "kind": KIND_SECRET_REQUEST,
         "request_id": request_id,
         "site": body,
@@ -130,7 +213,7 @@ def finished_payload(
     else:
         alert["body"] = _body(summary)
     return {
-        "aps": _aps(alert, FINISHED_CATEGORY),
+        "aps": _aps(alert, FINISHED_CATEGORY, conversation_id),
         "kind": KIND_RUN_FINISHED,
         "run_id": run_id,
         "conversation_id": conversation_id,
@@ -151,22 +234,28 @@ def chat_finished_payload(run_id: str, conversation_id: str, summary: str | None
     if summary is not None:
         alert = {"body": _body(summary)}
     return {
-        "aps": _aps(alert, FINISHED_CATEGORY),
+        "aps": _aps(alert, FINISHED_CATEGORY, conversation_id),
         "kind": KIND_RUN_FINISHED,
         "run_id": run_id,
         "conversation_id": conversation_id,
     }
 
 
-def chat_failed_payload(run_id: str, conversation_id: str, message: str) -> JsonObject:
+def chat_failed_payload(
+    run_id: str, conversation_id: str, message: str, body_key: str | None = None
+) -> JsonObject:
     """A chat reply failed while no device read it; the body says so.
 
     The body is the run's own diagnostic, as a blocked push carries the
     provider's message, and the category hides it like a finished reply.
+    A ``body_key`` replaces it with a fixed body the phone resolves, for a
+    failure whose diagnostic is not for the owner's screen.
     """
     alert: JsonObject = {"body": _body(message)}
+    if body_key is not None:
+        alert = {"body-loc-key": body_key}
     return {
-        "aps": _aps(alert, FINISHED_CATEGORY),
+        "aps": _aps(alert, FINISHED_CATEGORY, conversation_id),
         "kind": KIND_RUN_FINISHED,
         "run_id": run_id,
         "conversation_id": conversation_id,
@@ -184,7 +273,7 @@ def blocked_payload(
     """
     alert: JsonObject = {"title-loc-key": BLOCKED_TITLE_KEY, "body": _body(message)}
     payload: JsonObject = {
-        "aps": _aps(alert, BLOCKED_CATEGORY),
+        "aps": _aps(alert, BLOCKED_CATEGORY, conversation_id, level="time-sensitive"),
         "kind": KIND_RUN_BLOCKED,
         "run_id": run_id,
         "conversation_id": conversation_id,
@@ -194,10 +283,10 @@ def blocked_payload(
     return payload
 
 
-def soul_changed_payload(run_id: str) -> JsonObject:
+def soul_changed_payload(run_id: str, conversation_id: str | None = None) -> JsonObject:
     """A run changed SOUL.md: a fixed title only, never the file's text."""
     alert: JsonObject = {"title-loc-key": SOUL_CHANGED_TITLE_KEY}
-    return {"aps": _aps(alert, None), "kind": KIND_SOUL_CHANGED, "run_id": run_id}
+    return {"aps": _aps(alert, None, conversation_id), "kind": KIND_SOUL_CHANGED, "run_id": run_id}
 
 
 def _failed_payload(
@@ -216,7 +305,7 @@ def _failed_payload(
         alert = {"title": cut_on_word(title, TITLE_LIMIT)}
     alert["body-loc-key"] = body_key
     payload: JsonObject = {
-        "aps": _aps(alert, None),
+        "aps": _aps(alert, None, conversation_id),
         "kind": kind,
         "run_id": run_id,
         "conversation_id": conversation_id,

@@ -75,6 +75,13 @@ _MODIFIER_ALIASES = {"opt": "alt", "option": "alt"}
 MENU_PATH_LIMIT = 5
 
 _Label = Annotated[str, Field(min_length=1, max_length=200)]
+_Ref = Annotated[str, Field(pattern=r"^a[1-9][0-9]{0,15}$")]
+Modifier = Literal["cmd", "shift", "alt", "ctrl"]
+OBSERVE_STEPS = frozenset({"wait", "expect_text"})
+
+
+def modifier_flags(modifiers: list[Modifier] | None) -> int:
+    return sum(_MODIFIERS[modifier] for modifier in modifiers or ())
 
 
 def modifiers_of(value: str) -> tuple[str, ...]:
@@ -117,9 +124,27 @@ class Step(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
     action: Literal[
-        "click", "type", "press", "scroll", "focus", "open", "menu", "key_combo", "select"
+        "click",
+        "type",
+        "press",
+        "scroll",
+        "focus",
+        "open",
+        "menu",
+        "key_combo",
+        "select",
+        "double_click",
+        "right_click",
+        "hover",
+        "drag",
+        "set_value",
+        "wait",
+        "expect_text",
     ]
-    ref: str | None = Field(default=None, pattern=r"^a[1-9][0-9]{0,15}$")
+    ref: _Ref | None = None
+    to_ref: _Ref | None = None
+    modifiers: list[Modifier] | None = Field(default=None, min_length=1, max_length=4)
+    seconds: float | None = Field(default=None, gt=0, le=2, allow_inf_nan=False)
     text: str | None = Field(default=None, min_length=1, max_length=4000)
     key: str | None = Field(default=None, min_length=1, max_length=40)
     delta: int | None = Field(default=None, ge=-1200, le=1200)
@@ -141,7 +166,17 @@ class Step(BaseModel):
             "menu": {"path"},
             "key_combo": {"key"},
             "select": {"ref", "option"},
+            "double_click": {"ref"},
+            "right_click": {"ref"},
+            "hover": {"ref"},
+            "drag": {"ref", "to_ref"},
+            "set_value": {"ref", "text"},
+            "wait": {"seconds"},
+            "expect_text": {"text"},
         }[self.action]
+        optional = {"click": "modifiers", "right_click": "option"}.get(self.action)
+        if optional and optional in self.model_fields_set:
+            required.add(optional)
         if self.model_fields_set != {"action", *required} or any(
             getattr(self, f) is None for f in required
         ):
@@ -152,6 +187,12 @@ class Step(BaseModel):
             chord(self.key)
         if self.action == "key_combo" and self.key is not None and not modifiers_of(self.key):
             raise ValueError("A key_combo needs cmd, opt, ctrl or shift; use press for one key.")
+        if self.to_ref is not None and self.to_ref == self.ref:
+            raise ValueError("Drag needs two distinct desktop references.")
+        if self.modifiers and len(set(self.modifiers)) != len(self.modifiers):
+            raise ValueError("Do not repeat a click modifier.")
+        if self.action == "expect_text" and (self.text is None or not self.text.strip()):
+            raise ValueError("Expected text must not be blank.")
         if self.delta == 0:
             raise ValueError("Scroll delta must be nonzero.")
         labels = [*(self.path or ()), *([self.option] if self.option is not None else [])]

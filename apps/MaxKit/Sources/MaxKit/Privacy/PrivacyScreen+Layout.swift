@@ -1,0 +1,238 @@
+import SwiftUI
+
+/// The two layouts of the privacy screen. The phone uses the settings
+/// sheet's grouped cards; the Mac uses a grouped form, like every other
+/// pane of its Settings window.
+extension PrivacyScreen {
+
+    var keepsHeader: String {
+        privacySentence("What Max keeps", locale: locale)
+    }
+
+    var yourDataHeader: String {
+        privacySentence("Your data", locale: locale)
+    }
+
+    var eraseHeader: String {
+        privacySentence("Erase Max", locale: locale)
+    }
+
+    @ViewBuilder
+    func loadedLayout(_ summary: PrivacySummary) -> some View {
+        #if os(macOS)
+        macLayout(summary)
+        #else
+        phoneLayout(summary)
+        #endif
+    }
+
+    /// A failed first load: the shared failure state with its retry.
+    func failureLayout(_ failure: String) -> some View {
+        ScrollView {
+            MaxStateView(
+                icon: .alert, title: privacyResource("Couldn’t load privacy"),
+                failure: failure,
+                action: MaxStateAction(
+                    title: localized("Try again", table: "Shared"), isRunning: isLoading,
+                    perform: { Task { await load() } }
+                )
+            )
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+        }
+    }
+
+    func noticeLine() -> some View {
+        MaxTheme.verbatim(notice ?? "", style: .caption, color: .textPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            .accessibilityIdentifier("privacy-notice")
+    }
+
+    // MARK: - Mac
+
+    #if os(macOS)
+    private func macLayout(_ summary: PrivacySummary) -> some View {
+        Form {
+            Section {
+                ForEach(countRows) { row in
+                    LabeledContent {
+                        Text(verbatim: row.value)
+                    } label: {
+                        Text(verbatim: row.label)
+                    }
+                }
+            } header: {
+                Text(verbatim: keepsHeader)
+            } footer: {
+                Text(verbatim: keepsFooter)
+            }
+            Section {
+                Button {
+                    Task { await downloadArchive() }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(verbatim: privacySentence("Download", locale: locale))
+                        if isExporting {
+                            ProgressView().controlSize(.small)
+                        }
+                    }
+                }
+                .disabled(isExporting)
+                .accessibilityIdentifier("privacy-download")
+            } header: {
+                Text(verbatim: yourDataHeader)
+            } footer: {
+                Text(verbatim: downloadSentence)
+            }
+            Section {
+                TextField(privacyConfirmationWord, text: $typedConfirmation)
+                .accessibilityIdentifier("privacy-confirm-field")
+                Button(role: .destructive) {
+                    requestErase()
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(verbatim: privacySentence("Erase Max", locale: locale))
+                        if isErasing {
+                            ProgressView().controlSize(.small)
+                            Text(verbatim: progressLabel)
+                        }
+                    }
+                }
+                .disabled(!confirmationMatches || isErasing)
+                .accessibilityIdentifier("privacy-erase")
+            } header: {
+                Text(verbatim: eraseHeader)
+            } footer: {
+                Text(verbatim: eraseSentence + "\n\n" + confirmationSentence)
+            }
+            if notice != nil {
+                Section {
+                    noticeLine()
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+    #endif
+
+    // MARK: - Phone
+
+    #if os(iOS)
+    private func phoneLayout(_ summary: PrivacySummary) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                phoneHeader(keepsHeader)
+                SettingsCard {
+                    ForEach(countRows) { row in
+                        countRowView(row)
+                        if row.id != countRows.last?.id {
+                            SettingsDivider()
+                        }
+                    }
+                }
+                phoneFooter(keepsFooter)
+                phoneHeader(yourDataHeader)
+                    .padding(.top, 16)
+                SettingsCard {
+                    downloadRowView
+                }
+                phoneFooter(downloadSentence)
+                phoneHeader(eraseHeader)
+                    .padding(.top, 16)
+                SettingsCard {
+                    confirmationRowView
+                    SettingsDivider()
+                    eraseRowView
+                }
+                phoneFooter(eraseSentence)
+                if notice != nil {
+                    noticeLine()
+                }
+            }
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            .padding(.vertical, MaxTheme.Spacing.screenMargin)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func countRowView(_ row: CountRow) -> some View {
+        HStack(spacing: MaxTheme.Spacing.settingsRowSpacing) {
+            MaxTheme.verbatim(row.label, style: .body)
+            Spacer(minLength: 8)
+            MaxTheme.verbatim(row.value, style: .caption)
+        }
+        .settingsRowFrame()
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("privacy-count-\(row.id)")
+    }
+
+    private var downloadRowView: some View {
+        Button {
+            Task { await downloadArchive() }
+        } label: {
+            HStack(spacing: MaxTheme.Spacing.settingsRowSpacing) {
+                SettingsRowIcon(.fileText)
+                MaxTheme.verbatim(privacySentence("Download", locale: locale), style: .body)
+                Spacer(minLength: 8)
+                if isExporting {
+                    ProgressView()
+                } else {
+                    SettingsChevron()
+                }
+            }
+            .settingsRowFrame()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isExporting)
+        .accessibilityIdentifier("privacy-download")
+    }
+
+    private var confirmationRowView: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            MaxTheme.verbatim(confirmationSentence, style: .caption)
+            TextField(privacyConfirmationWord, text: $typedConfirmation)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .textFieldStyle(.roundedBorder)
+                .accessibilityIdentifier("privacy-confirm-field")
+        }
+        .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)
+        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+        .padding(.vertical, 10)
+    }
+
+    private var eraseRowView: some View {
+        Button(role: .destructive) {
+            requestErase()
+        } label: {
+            HStack(spacing: MaxTheme.Spacing.settingsRowSpacing) {
+                MaxTheme.verbatim(
+                    privacySentence("Erase Max", locale: locale), style: .body,
+                    color: .destructiveText
+                )
+                Spacer(minLength: 8)
+                if isErasing {
+                    ProgressView()
+                    MaxTheme.verbatim(progressLabel, style: .caption)
+                }
+            }
+            .settingsRowFrame()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!confirmationMatches || isErasing)
+        .accessibilityIdentifier("privacy-erase")
+    }
+
+    private func phoneHeader(_ title: String) -> some View {
+        MaxTheme.verbatim(title, style: .sectionHeader)
+    }
+
+    private func phoneFooter(_ sentence: String) -> some View {
+        MaxTheme.verbatim(sentence, style: .caption)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+    #endif
+}

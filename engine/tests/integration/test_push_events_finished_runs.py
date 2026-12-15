@@ -1,12 +1,15 @@
 """Pushes for runs that ended with a reply, a failure or a lost streak."""
 
 import asyncio
+import json
 from datetime import timedelta
 from pathlib import Path
 from typing import cast
 
+import pytest
+
 from maxd.json_types import JsonObject
-from maxd.providers.base import Done, Error
+from maxd.providers.base import Done, Error, ErrorCode
 from maxd.run_error_detail import INTERRUPTED_MESSAGE, STOPPED_MESSAGE
 from maxd.schedules.models import SchedulePatch, ScheduleSpec
 from maxd.settings import Settings
@@ -97,6 +100,67 @@ def test_no_device_token_means_no_sends_and_no_errors(tmp_path: Path) -> None:
 
         assert finished.status == "done"
         assert fixture.sender.sent == []
+
+    asyncio.run(scenario())
+
+
+def test_a_no_progress_or_silent_failure_pushes_no_engine_reason(tmp_path: Path) -> None:
+    """Task 339 round-2 review: a failed scheduled run's push body is a
+    localization key the phone resolves, whatever the error code, so the
+    watchdog's English reason (tool names and all) is never push text.
+    ``no_progress`` and the silence ``timed_out`` follow the same rule
+    every other failure already did."""
+
+    async def scenario() -> None:
+        fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
+        errors = [
+            Error("no_progress", "Stopped: browser_act and browser_look alternate."),
+            Error("timed_out", "Stopped: no output and no tool activity for 10 minutes."),
+        ]
+        for index, error in enumerate(errors):
+            record = Run(
+                f"run-{index}", "conv-1", "error", NOW.isoformat(), None, schedule_id="gone"
+            )
+            await fixture.notifier.run_ended(record, error, "", True, schedule_failures=1)
+        await settle(fixture)
+        await wait_sends(fixture.sender, 2)
+        assert len(fixture.sender.sent) == 2
+        for (_, _, _, payload), error in zip(fixture.sender.sent, errors, strict=True):
+            assert payload["kind"] == "run_failed"
+            assert alert(payload) == {
+                "title-loc-key": "Scheduled work",
+                "body-loc-key": "This scheduled run failed.",
+            }
+            assert error.message not in str(payload)
+
+    asyncio.run(scenario())
+
+
+def test_a_chat_the_watchdog_stopped_pushes_a_fixed_body_without_the_tool(
+    tmp_path: Path,
+) -> None:
+    """Task 339 review of 3c0a36fe: a chat run stopped as ``no_progress``
+    pushed its English reason as the body, naming the tool it repeated
+    ("Stopped: shell_poll has now returned the identical result 5 times in
+    a row"). The push now carries a fixed key the phone words in en and tr,
+    while other chat failures keep their own diagnostic."""
+
+    async def scenario() -> None:
+        fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
+        reason = (
+            "Stopped: shell_poll has now returned the identical result 5 times in a row, "
+            "after a warning and a request to ask the owner."
+        )
+        record = Run("run-np", "conv-1", "error", NOW.isoformat(), None)
+        await fixture.notifier.run_ended(record, Error("no_progress", reason), "", True)
+        await settle(fixture)
+        await wait_sends(fixture.sender, 1)
+        [(_, _, _, payload)] = fixture.sender.sent
+        assert payload["kind"] == "run_finished"
+        assert alert(payload) == {
+            "body-loc-key": "Stopped: Max kept repeating the same step without getting further."
+        }
+        assert "shell_poll" not in json.dumps(payload)
 
     asyncio.run(scenario())
 
@@ -201,7 +265,7 @@ def test_the_first_failure_pushes_the_streak_stays_silent_and_the_tenth_turns_it
     tmp_path: Path,
 ) -> None:
     async def scenario() -> None:
-        error = Error("transient", "provider failed")
+        error = Error("unavailable", "provider failed")
         fixture = build(Settings(data_dir=tmp_path), error, "sent", tokens=1)
         schedule = fixture.schedules.create(
             ScheduleSpec(prompt=PROMPT, kind="cron", cron="5 9 * * *", approval_mode="full_auto"),
@@ -235,6 +299,33 @@ def test_the_first_failure_pushes_the_streak_stays_silent_and_the_tenth_turns_it
         assert switched is not None
         assert switched.enabled
         assert switched.consecutive_failures == 0
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("code", ["auth", "entitlement", "transient"])
+def test_ten_account_or_network_failures_leave_the_schedule_on(
+    tmp_path: Path, code: ErrorCode
+) -> None:
+    """Task 421 (D4): account/network state is not the schedule's fault,
+    so ten in a row neither feed the streak nor switch it off."""
+
+    async def scenario() -> None:
+        fixture = build(
+            Settings(data_dir=tmp_path), Error(code, "provider failed"), "sent", tokens=1
+        )
+        schedule = fixture.schedules.create(
+            ScheduleSpec(prompt=PROMPT, kind="cron", cron="5 9 * * *", approval_mode="full_auto"),
+            NOW,
+        )
+
+        for day in range(10):
+            await launch_slot(fixture, schedule.id, DUE + timedelta(days=day))
+
+        stored = fixture.schedules.get(schedule.id)
+        assert stored is not None
+        assert stored.enabled
+        assert stored.consecutive_failures == 0
 
     asyncio.run(scenario())
 

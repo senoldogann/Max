@@ -70,7 +70,7 @@ final class UnknownEnumsRoundTripTests: XCTestCase {
     // MARK: - Neutral fallbacks
 
     func testUnknownValuesReadNeutrally() throws {
-        let unknown = String(localized: "Unknown", bundle: .module)
+        let unknown = String(localized: "Unknown", table: "Shared", bundle: .module)
         let approval = Approval(
             id: "a1", runID: "r1", tool: "browser_navigate",
             category: .webBrowsing, categories: [.webBrowsing], summary: "Open",
@@ -101,7 +101,7 @@ final class UnknownEnumsRoundTripTests: XCTestCase {
         XCTAssertNil(liveActionText(for: .unknown("teleport"), host: nil, locale: Locale(identifier: "en_US")))
         XCTAssertEqual(
             activityActionText(for: .unknown("teleport"), locale: Locale(identifier: "en_US")),
-            String(localized: LocalizedStringResource("Unknown", locale: Locale(identifier: "en_US"), bundle: .module))
+            String(localized: LocalizedStringResource("Unknown", table: "Shared", locale: Locale(identifier: "en_US"), bundle: .module))
         )
         XCTAssertNil(conversationApprovalMode(conversation(mode: "sometimes")))
     }

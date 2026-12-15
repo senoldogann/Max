@@ -11,18 +11,18 @@ present, every named Mac file exists, and no row is left without a gap.
 
 ## Matrix
 
-| iPhone feature | Mac counterpart | design.md macOS | Gap |
+| iPhone feature | Mac counterpart | design/macos.md | Gap |
 | --- | --- | --- | --- |
 | Chat screen (`apps/MaxKit/Sources/MaxKit/Chat/ChatScreen.swift`) | `apps/mac/MacRootView.swift` | Same `ChatScreen` in the detail column, centered in `readableColumn()` | None: chat and pages share the 720 pt column |
-| Composer and attachments (`apps/MaxKit/Sources/MaxKit/Chat/Composer.swift`) | `apps/mac/MacRootView+Columns.swift` | Composer edges level with the bubbles in the same column | Attachments have no Mac-specific check; the picker is the shared one |
+| Composer and attachments (`apps/MaxKit/Sources/MaxKit/Chat/Composer.swift`) | `apps/mac/MacRootView+Columns.swift` | Composer edges level with the bubbles in the same column | Attachments have no Mac-specific check; the picker is the shared one. A message's pictures are one shared view in the bubble on both platforms (task 623) |
 | Approval card (`apps/MaxKit/Sources/MaxKit/Chat/ApprovalCard.swift`) | `apps/mac/ApprovalsInspector.swift` | Card in the chat, the same decisions in the inspector | None: both surfaces show the same card |
 | Live card (`apps/MaxKit/Sources/MaxKit/Chat/LiveBrowserCard.swift`) | `apps/mac/MacInspector.swift` | Live panel in the inspector | Mac has no full-screen viewer or zoom; task 405 |
 | Profile segments (`apps/ios/Screens/Profile/ProfileSegmentedBar.swift`) | `apps/mac/MacInspector.swift` | A capsule segment bar at the top of the inspector | iPhone has five segments; the Mac inspector has three, Activity and Schedules are separate destinations |
 | Soul and Memory (`apps/ios/Screens/Profile/SoulAndMemorySegment.swift`) | `apps/mac/MemoryInspector.swift` | Same cards, edit like SOUL | Mac layout is a form list, not the iPhone card pair; check it against the mockup |
 | Feed (`apps/ios/Screens/Feed/FeedScreen.swift`) | `apps/mac/MacFeedScreen.swift` | 40 pt tiles, row copy, empty state | Mac empty state not compared with the mockup yet |
 | Ideas (`apps/ios/Screens/Ideas/IdeasScreen.swift`) | `apps/mac/MacIdeasScreen.swift` | Tiles, actions under the text | iPhone swipe actions become a context menu on the Mac |
-| Goals (`apps/MaxKit/Sources/MaxKit/Goals/GoalsScreen.swift`) | `apps/MaxKit/Sources/MaxKit/Goals/GoalsScreen.swift` | Same screen in the reading column | Editor sheet is not checked for Mac width |
-| Schedules (`apps/MaxKit/Sources/MaxKit/Schedules/SchedulesScreen.swift`) | `apps/MaxKit/Sources/MaxKit/Schedules/SchedulesScreen.swift` | Same screen in the reading column | No Schedules segment in the Mac inspector; it is a rail destination |
+| Goals (`apps/MaxKit/Sources/MaxKit/Goals/GoalsScreen.swift`) | `apps/mac/MacPageScreens.swift` | Shared screen in the Mac page frame (`apps/mac/MacPageFrame.swift`), 900 pt column | Editor sheet is not checked for Mac width |
+| Schedules (`apps/MaxKit/Sources/MaxKit/Schedules/SchedulesScreen.swift`) | `apps/mac/MacPageScreens.swift` | Shared screen in the Mac page frame (`apps/mac/MacPageFrame.swift`), 900 pt column, create plus in the title row | No Schedules segment in the Mac inspector; it is a rail destination |
 | Settings pages (`apps/ios/Screens/Settings/SettingsSheet.swift`) | `apps/mac/MacSettingsView.swift` | Settings scene, sidebar of sections, grouped forms | Dictation pane has no live preview check; Appearance preview exists |
 | Pairing (`apps/ios/Screens/Pairing/PairingScreen.swift`) | `apps/mac/PairingPromptPanel.swift` | The Mac is the host | Mac has no scanner by design; the prompt panel covers the Mac half |
 | Notifications and answers (`apps/ios/Push/PushRegistrar+Responses.swift`) | `apps/mac/ApprovalNotifier.swift` | Allow and deny from the notification | The Mac posts local notifications only; no remote push registration |

@@ -189,15 +189,16 @@ struct MacChatListPanel: View {
                 HStack(spacing: 8) {
                     MaxTheme.verbatim(chat.title, style: .body)
                         .lineLimit(1)
-                    if chat.isScheduleHome {
-                        ScheduleChatBadge()
-                    }
                     Spacer(minLength: 4)
                     if let time {
                         MaxTheme.verbatim(time, style: .caption, color: .textSecondary)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
+                    // The schedule glyph in its fixed trailing slot (task 596),
+                    // the same slot the iPhone drawer keeps, so a schedule's
+                    // row looks the same in both lists.
+                    ScheduleChatIcon(isScheduled: chat.isScheduleHome)
                 }
                 if let preview = chat.preview {
                     MaxTheme.verbatim(preview, style: .caption, color: .textSecondary)

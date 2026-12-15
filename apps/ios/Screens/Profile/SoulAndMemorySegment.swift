@@ -14,10 +14,17 @@ struct SoulAndMemorySegment: View {
     @State private var memory: MemoryDocumentSession
     @State private var viewing: MemoryDocumentSession?
     @State private var editing: MemoryDocumentSession?
+    /// A tapped soul_changed push asked for SOUL.md itself, so the shared
+    /// viewer opens once the reload lands (task 276).
+    private let opensSOULFile: Bool
+    /// One tap opens one viewer: a reload later, or a scene change, does not
+    /// open it again over what the owner is reading.
+    @State private var openedAnnouncedSOUL = false
 
-    init(client: MaxClient) {
+    init(client: MaxClient, opensSOULFile: Bool = false) {
         _soul = State(initialValue: MemoryDocumentSession(file: .soul, client: client))
         _memory = State(initialValue: MemoryDocumentSession(file: .memory, client: client))
+        self.opensSOULFile = opensSOULFile
     }
 
     var body: some View {
@@ -34,7 +41,7 @@ struct SoulAndMemorySegment: View {
                 .opacity(loadFailed ? 0.5 : 1)
                 if loadFailed {
                     MaxStateView(
-                        icon: .alert, title: localized("Couldn’t load Soul and Memory"),
+                        icon: .alert, title: localized("Couldn’t load Soul and Memory", table: "Shared"),
                         failure: failureText, action: retry
                     )
                 }
@@ -44,7 +51,10 @@ struct SoulAndMemorySegment: View {
         }
         .scrollIndicators(.hidden)
         .scrollEdgeEffectStyle(.soft, for: .top)
-        .task { await loadBoth() }
+        .task {
+            await loadBoth()
+            openAnnouncedSOUL()
+        }
         .onChange(of: scenePhase) { _, phase in
             // A run may have changed SOUL.md while Max was away, which
             // is what the soul_changed push announced: reload it when
@@ -57,12 +67,24 @@ struct SoulAndMemorySegment: View {
         .sheet(item: $viewing) { session in
             MemoryDocumentEditor(session: session) { viewing = nil }
                 .background(MaxTheme.ColorToken.background.color)
+                .accessibilityIdentifier("memory-viewer-\(session.file.rawValue)")
         }
         .sheet(item: $editing) { session in
             MemoryDocumentEditPage(session: session) { editing = nil }
                 .background(MaxTheme.ColorToken.background.color)
                 .interactiveDismissDisabled(session.editing || session.working)
         }
+    }
+
+    /// Opens SOUL.md in the shared viewer for a tap, once: the change the push
+    /// announced is the file the run left, and the viewer is the one place it
+    /// shows (the rules ask for no second diff view). A load that failed opens
+    /// nothing, so the failure under the cards stays readable.
+    private func openAnnouncedSOUL() {
+        guard opensSOULFile, !openedAnnouncedSOUL, soul.document != nil else { return }
+        openedAnnouncedSOUL = true
+        guard !soul.editing else { return }
+        viewing = soul
     }
 
     private func loadBoth() async {
@@ -82,7 +104,7 @@ struct SoulAndMemorySegment: View {
     }
 
     private var retry: MaxStateAction {
-        MaxStateAction(title: localized("Try again"), isRunning: soul.working || memory.working) {
+        MaxStateAction(title: localized("Try again", table: "Shared"), isRunning: soul.working || memory.working) {
             Task { await loadBoth() }
         }
     }

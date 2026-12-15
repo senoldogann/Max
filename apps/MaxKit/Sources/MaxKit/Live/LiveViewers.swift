@@ -16,8 +16,8 @@ public struct LiveDesktopViewer: View {
     public var body: some View {
         let hasPicture = model.errorMessage == nil && model.latestFrameDate != nil
         LiveViewerScreen(
-            title: localized("Desktop"),
-            label: localized("Live desktop"),
+            title: localized("Desktop", table: "Shared"),
+            label: localized("Live desktop", table: "Live"),
             frameSize: model.streamSize ?? Self.fallbackFrameSize,
             captureDate: model.latestFrameDate,
             isPictureVisible: hasPicture,
@@ -27,7 +27,7 @@ public struct LiveDesktopViewer: View {
                 LiveStreamNotice(kind: .failed(error), retry: retry)
             } else if model.latestFrameDate == nil {
                 LiveStreamNotice(
-                    kind: .waiting(localized("Waiting for the Mac desktop…")), retry: retry
+                    kind: .waiting(localized("Waiting for the Mac desktop…", table: "Live")), retry: retry
                 )
             } else {
                 DesktopDisplayLayerView(layer: model.displayLayer, aspectRatio: frameAspectRatio)
@@ -48,7 +48,7 @@ public struct LiveDesktopViewer: View {
     }
 
     private var retry: MaxStateAction {
-        MaxStateAction(title: localized("Try again"), isRunning: false) {
+        MaxStateAction(title: localized("Try again", table: "Shared"), isRunning: false) {
             Task { await model.retry() }
         }
     }
@@ -72,8 +72,8 @@ public struct LiveBrowserViewer: View {
             model.errorMessage == nil && model.browserState.display == .live
             && model.latestFrameImage != nil
         LiveViewerScreen(
-            title: localized("Browser"),
-            label: localized("Live browser"),
+            title: localized("Browser", table: "Shared"),
+            label: localized("Live browser", table: "Live"),
             frameSize: frame.map { CGSize(width: $0.width, height: $0.height) }
                 ?? Self.fallbackFrameSize,
             captureDate: frame?.captureDate,
@@ -83,19 +83,19 @@ public struct LiveBrowserViewer: View {
             if let error = model.errorMessage {
                 LiveStreamNotice(kind: .failed(error), retry: retry)
             } else if let image = model.latestFrameImage, model.browserState.display == .live {
-                Image(image, scale: 1, label: Text("Browser", bundle: .module))
+                Image(image, scale: 1, label: Text("Browser", tableName: "Shared", bundle: .module))
                     .resizable()
                     .scaledToFit()
             } else if model.browserState.display == .idle {
                 MaxTheme.text(
-                    localized("Max is not using the browser right now"), style: .body,
+                    localized("Max is not using the browser right now", table: "Live"), style: .body,
                     color: .cardText
                 )
                 .multilineTextAlignment(.center)
                 .padding(MaxTheme.Spacing.screenMargin)
             } else {
                 LiveStreamNotice(
-                    kind: .waiting(localized("Waiting for the browser…")), retry: retry
+                    kind: .waiting(localized("Waiting for the browser…", table: "Live")), retry: retry
                 )
             }
         }
@@ -108,7 +108,7 @@ public struct LiveBrowserViewer: View {
     }
 
     private var retry: MaxStateAction {
-        MaxStateAction(title: localized("Try again"), isRunning: false) {
+        MaxStateAction(title: localized("Try again", table: "Shared"), isRunning: false) {
             Task { await model.retry() }
         }
     }

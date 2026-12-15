@@ -20,7 +20,6 @@ from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
 from maxd.store.activity import ActivityStore
-from maxd.store.policy import PolicyStore
 from support.push_fixture import (
     DUE,
     NOW,
@@ -130,8 +129,6 @@ def test_a_timed_out_scheduled_run_counts_and_pushes(tmp_path: Path) -> None:
             RunToolAccess(
                 "http://127.0.0.1:1/mcp",
                 RunTokens(),
-                True,
-                PolicyStore(fixture.settings.database_path),
             ),
             fixture.broker,
             RunLimits(

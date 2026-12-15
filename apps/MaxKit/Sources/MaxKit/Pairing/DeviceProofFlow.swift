@@ -3,7 +3,7 @@ import Foundation
 /// The biometric prompt's reason for saving a secret (task 576).
 public func secretSaveReason() -> String {
     String(
-        localized: LocalizedStringResource("Save this secret to your vault", bundle: .module)
+        localized: LocalizedStringResource("Save this secret to your vault", table: "Pairing", bundle: .module)
     )
 }
 
@@ -15,11 +15,11 @@ public func secretSaveReason() -> String {
 public func approvalDecisionReason(summary: String? = nil) -> String {
     guard let summary, !summary.isEmpty else {
         return String(
-            localized: LocalizedStringResource("Approve this action", bundle: .module)
+            localized: LocalizedStringResource("Approve this action", table: "Pairing", bundle: .module)
         )
     }
     return String(
-        localized: LocalizedStringResource("Approve: \(summary)", bundle: .module)
+        localized: LocalizedStringResource("Approve: \(summary)", table: "Pairing", bundle: .module)
     )
 }
 
@@ -40,6 +40,9 @@ public struct DeviceProofFlow: Sendable {
     let createChallenge: @Sendable () async throws -> PolicyChallenge
     let sign: @Sendable (Data, String) async throws -> String
     let hasLocalKey: @Sendable () -> Bool
+    #if os(macOS)
+        private var macProof: MacProofSession?
+    #endif
 
     public init(
         currentDeviceID: @escaping @Sendable () async throws -> Int,
@@ -58,6 +61,26 @@ public struct DeviceProofFlow: Sendable {
     /// from `POST /v1/policy/challenges`, and signing prompts for Face
     /// ID or Touch ID with no passcode fallback.
     public static func live(client: MaxClient, keyStore: DeviceProofKeyStore) -> DeviceProofFlow {
+        #if os(macOS)
+            if let local = liveMac(client: client, keyStore: keyStore) { return local }
+        #endif
+        return genericLive(client: client, keyStore: keyStore)
+    }
+
+    #if os(macOS)
+        /// Exercise the real transport and row checks with a fake biometric signer.
+        static func liveMac(
+            client: MaxClient, keyStore: DeviceProofKeyStore, signer: MacProofSession.Signer? = nil
+        ) -> Self? {
+            guard let mac = MacProofSession(client: client, keyStore: keyStore, signer: signer)
+            else { return nil }
+            var flow = genericLive(client: client, keyStore: keyStore)
+            flow.macProof = mac
+            return flow
+        }
+    #endif
+
+    private static func genericLive(client: MaxClient, keyStore: DeviceProofKeyStore) -> Self {
         DeviceProofFlow(
             currentDeviceID: {
                 let devices = try await client.devices()
@@ -79,8 +102,9 @@ public struct DeviceProofFlow: Sendable {
     /// more with a fresh challenge and a fresh prompt (section 3); a
     /// second refusal, and a 401, throw the `DeviceProofFailure` the
     /// section 5 table names. A policy 412 passes through unchanged,
-    /// so the Permissions screen reloads as it does today. A signing
-    /// failure throws before anything is sent.
+    /// so the Permissions screen reloads as it does today. On a Mac both
+    /// attempts keep the verified key and local identity. A signing failure
+    /// throws before the change is sent.
     public func loosening<T>(
         target: DeviceProofTarget,
         purpose: DeviceProofPurpose,
@@ -90,8 +114,10 @@ public struct DeviceProofFlow: Sendable {
         reason: String,
         send: @Sendable (DeviceProof) async throws -> T
     ) async throws -> T {
+        let preparation = try await prepare()
         do {
             return try await attempt(
+                preparation: preparation,
                 target: target, purpose: purpose, old: old, new: new,
                 revision: revision, reason: reason, send: send
             )
@@ -101,7 +127,13 @@ public struct DeviceProofFlow: Sendable {
             }
         }
         do {
+            try await preparation?.validate()
+        } catch let error as MaxClientError {
+            throw Self.mapped(error, hasLocalKey: hasLocalKey())
+        }
+        do {
             return try await attempt(
+                preparation: preparation,
                 target: target, purpose: purpose, old: old, new: new,
                 revision: revision, reason: reason, send: send
             )
@@ -110,7 +142,9 @@ public struct DeviceProofFlow: Sendable {
         }
     }
 
-    /// Decides one approval, signing an allow only when maxd asks.
+    /// Decides one approval. On the Mac an existing key requires proof
+    /// before the first send, even after the local identity was renewed.
+    /// Other clients start without proof and sign only if maxd asks.
     /// Denying tightens and never needs proof, so it sends once with
     /// none and never prompts. An allow from a device with no enrolled
     /// key also decides by bearer alone, so its first send carries no
@@ -127,13 +161,8 @@ public struct DeviceProofFlow: Sendable {
         send: @Sendable (DeviceProof?) async throws -> T
     ) async throws -> T {
         guard allow else { return try await send(nil) }
-        do {
-            return try await send(nil)
-        } catch let error as MaxClientError {
-            if Self.refusalReason(error) == .needsDeviceKey {
-                throw DeviceProofFailure.needsDeviceKey
-            }
-            guard Self.isNeedsDeviceProof(error) else { throw error }
+        if try await mayTryBearerFirst(), let result = try await sendBeforeProof(send) {
+            return result
         }
         return try await loosening(
             target: .approval(id: approvalID),
@@ -146,8 +175,28 @@ public struct DeviceProofFlow: Sendable {
         )
     }
 
-    /// Saves one secret card, signing only when maxd asks, exactly as
-    /// `deciding` signs an allow: the first send carries no proof, a
+    private func mayTryBearerFirst() async throws -> Bool {
+        #if os(macOS)
+            if let macProof { return try await macProof.mayTryBearerFirst() }
+        #endif
+        return true
+    }
+
+    private func sendBeforeProof<T>(
+        _ send: @Sendable (DeviceProof?) async throws -> T
+    ) async throws -> T? {
+        do {
+            return .some(try await send(nil))
+        } catch let error as MaxClientError {
+            if Self.refusalReason(error) == .needsDeviceKey {
+                throw DeviceProofFailure.needsDeviceKey
+            }
+            guard Self.isNeedsDeviceProof(error) else { throw error }
+            return nil
+        }
+    }
+
+    /// Saves one secret card under the same proof rules as `deciding`. A
     /// 403 `needs_device_proof` signs target `secret_request:{id}`,
     /// old `pending`, new `saved`, purpose `secret_save` and resends,
     /// and a 403 `needs_device_key` throws without a prompt. The
@@ -157,13 +206,8 @@ public struct DeviceProofFlow: Sendable {
         reason: String,
         send: @Sendable (DeviceProof?) async throws -> T
     ) async throws -> T {
-        do {
-            return try await send(nil)
-        } catch let error as MaxClientError {
-            if Self.refusalReason(error) == .needsDeviceKey {
-                throw DeviceProofFailure.needsDeviceKey
-            }
-            guard Self.isNeedsDeviceProof(error) else { throw error }
+        if try await mayTryBearerFirst(), let result = try await sendBeforeProof(send) {
+            return result
         }
         return try await loosening(
             target: .secretRequest(id: requestID),
@@ -176,8 +220,35 @@ public struct DeviceProofFlow: Sendable {
         )
     }
 
+    private struct Preparation {
+        let deviceID: Int
+        let validate: @Sendable () async throws -> Void
+        let sign: @Sendable (Data, String) async throws -> String
+    }
+
+    private func prepare() async throws -> Preparation? {
+        #if os(macOS)
+            if let macProof {
+                do {
+                    let binding = try await macProof.enroll()
+                    return Preparation(
+                        deviceID: binding.deviceID,
+                        validate: { try await macProof.validate(binding) },
+                        sign: { bytes, reason in
+                            try await macProof.sign(bytes, reason: reason, binding: binding)
+                        }
+                    )
+                } catch let error as MaxClientError {
+                    throw Self.mapped(error, hasLocalKey: hasLocalKey())
+                }
+            }
+        #endif
+        return nil
+    }
+
     /// One challenge, one prompt, one send.
     private func attempt<T>(
+        preparation: Preparation?,
         target: DeviceProofTarget,
         purpose: DeviceProofPurpose,
         old: String,
@@ -186,8 +257,14 @@ public struct DeviceProofFlow: Sendable {
         reason: String,
         send: @Sendable (DeviceProof) async throws -> T
     ) async throws -> T {
-        let deviceID = try await currentDeviceID()
+        let deviceID: Int
+        if let preparation {
+            deviceID = preparation.deviceID
+        } else {
+            deviceID = try await currentDeviceID()
+        }
         let challenge = try await createChallenge()
+        try await preparation?.validate()
         let bytes = deviceProofCanonicalBytes(
             deviceID: deviceID,
             target: target,
@@ -197,7 +274,8 @@ public struct DeviceProofFlow: Sendable {
             purpose: purpose,
             nonce: challenge.nonce
         )
-        let signature = try await sign(bytes, reason)
+        let signature = try await (preparation?.sign ?? sign)(bytes, reason)
+        try Task.checkCancellation()
         return try await send(
             DeviceProof(challengeID: challenge.challengeID, signature: signature)
         )
@@ -240,6 +318,8 @@ public struct DeviceProofFlow: Sendable {
                 )
             else { return error }
             return failure
+        case .deviceTokenRejected:
+            return DeviceProofFailure.revoked
         case .http(let statusCode, let body):
             let code = PolicyFailure(statusCode: statusCode, wire: Data(body.utf8))?.code
             guard
@@ -252,68 +332,6 @@ public struct DeviceProofFlow: Sendable {
             return error
         }
     }
-}
-
-/// What one Mac enrollment attempt did, for the launch that ran it.
-public enum MacProofEnrollment: Equatable, Sendable {
-    /// A key was already stored; nothing was sent.
-    case alreadyEnrolled
-    /// A key was created and the engine stored its public half.
-    case enrolled
-    /// No Secure Enclave or no Touch ID: nothing was created.
-    case unsupported
-    /// The engine has no enrollment route yet (404); the created key
-    /// was dropped, so the next launch tries again.
-    case engineTooOld
-    /// Sending failed; the created key was dropped for a fresh retry.
-    case failed
-}
-
-/// Enrolls the Mac's proof key through the local-owner route (section
-/// 1), with the key store and the send behind closures for tests. A key
-/// whose public half the engine did not store must not stay behind:
-/// the next launch would see it, skip enrollment, and every loosening
-/// would sign with a key maxd never enrolled. So any failed send
-/// deletes the created key.
-public func enrollMacProofKey(
-    hasKey: @Sendable () -> Bool,
-    createKey: @Sendable () -> String?,
-    deleteKey: @Sendable () -> Void,
-    send: @Sendable (String) async throws -> Void
-) async -> MacProofEnrollment {
-    if hasKey() {
-        return .alreadyEnrolled
-    }
-    guard let publicKey = createKey() else {
-        return .unsupported
-    }
-    do {
-        try await send(publicKey)
-        return .enrolled
-    } catch let error as MaxClientError {
-        deleteKey()
-        if case .http(let statusCode, _) = error, statusCode == 404 {
-            return .engineTooOld
-        }
-        return .failed
-    } catch {
-        deleteKey()
-        return .failed
-    }
-}
-
-/// The launch-time enrollment against a real engine and key store:
-/// silent in every outcome, because a Mac that cannot enroll simply
-/// cannot loosen, and the loosening rows say so.
-public func enrollMacProofKey(
-    client: MaxClient, keyStore: DeviceProofKeyStore
-) async -> MacProofEnrollment {
-    await enrollMacProofKey(
-        hasKey: { keyStore.keyPresence() == .present },
-        createKey: { keyStore.publicKeyForPairing() },
-        deleteKey: { keyStore.deleteKey() },
-        send: { publicKey in try await client.enrollProofKey(publicKey: publicKey) }
-    )
 }
 
 /// The words a loosening failure shows by its switch or row: the

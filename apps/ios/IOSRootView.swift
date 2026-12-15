@@ -2,7 +2,7 @@ import Foundation
 import MaxKit
 import SwiftUI
 
-/// The four icon-only tabs from `docs/design.md`, with the drawer, the profile and settings.
+/// The four icon-only tabs from `docs/design/spacing.md`, with the drawer, the profile and settings.
 ///
 /// Chat, Feed, Ideas and Goals run on the connection's client; without a
 /// connection they show why.
@@ -12,6 +12,9 @@ struct IOSRootView: View {
     @State var connection: IOSConnection
     /// Hands the app back to pairing once this iPhone is no longer paired.
     let onUnpaired: () -> Void
+    let onWaitingForPairing: (PairedCredentials) -> Void
+    @State var isLeavingPairing = false
+    @State var rejectedPairing: PairedCredentials?
     @Environment(\.scenePhase) var scenePhase
     /// Guards `reconnect(trigger:)` against a second run while one is in
     /// flight, queueing the request instead of dropping it. The connection
@@ -48,6 +51,11 @@ struct IOSRootView: View {
     /// the one a tapped push names. The sheet reads the segment from the item, so it never
     /// opens on a stale one.
     @State var profileSheetSegment: ProfileSegmentedBar.Segment?
+    /// The file a tapped soul_changed push asked to see. One tap only: it
+    /// clears when the sheet closes or another destination opens, so a later
+    /// visit to Soul and Memory shows the two cards alone.
+    @State var profileSoulFile: MemoryDocumentFile?
+    @State var profileReportSelection: ReportProfileSelection?
     @State var isSettingsPresented = false
     /// Problem reports: the outbox, the shake setting and the sheet.
     @State var reportCenter = IOSReportCenter(defaults: .standard)
@@ -68,12 +76,14 @@ struct IOSRootView: View {
         connection: IOSConnection,
         sessions: IOSSessions,
         onUnpaired: @escaping () -> Void,
+        onWaitingForPairing: @escaping (PairedCredentials) -> Void,
         push: PushRegistrar
     ) {
         self.push = push
         _connection = State(initialValue: connection)
         _currentToken = State(initialValue: connection.token)
         self.onUnpaired = onUnpaired
+        self.onWaitingForPairing = onWaitingForPairing
         _chatSession = State(initialValue: sessions.chat)
         _sideChatList = State(initialValue: sessions.sideChats)
         _goalsSession = State(initialValue: sessions.goals)
@@ -120,6 +130,8 @@ struct IOSRootView: View {
             connection: connection,
             chatSession: chatSession,
             profileSheetSegment: $profileSheetSegment,
+            profileSoulFile: $profileSoulFile,
+            profileReportSelection: $profileReportSelection,
             isSettingsPresented: $isSettingsPresented,
             onOpenConversation: { openConversation($0) },
             onUnpaired: { Task { await leavePairing() } },
@@ -303,7 +315,7 @@ struct IOSRootView: View {
             }
         case .ideas:
             if let ideasSession {
-                IdeasScreen(session: ideasSession, onCompose: composeInChat)
+                IdeasScreen(session: ideasSession, onCompose: composeInChat, onStart: composeInNewChat)
             } else {
                 unavailableView
             }
@@ -317,6 +329,7 @@ struct IOSRootView: View {
     }
 
     private func openProfile() {
+        profileSoulFile = nil
         profileSheetSegment = .activity
     }
 
@@ -325,12 +338,15 @@ struct IOSRootView: View {
     /// row, so Feed reloads behind it), a blocked or failed run the profile
     /// sheet on Activity, a schedule that switched itself off the
     /// profile sheet on Schedules, and a SOUL change the profile sheet
-    /// on Soul and Memory, which reloads SOUL.md as it opens. A notice
-    /// that a 426 refused the owner's answer opens Approvals through the
-    /// version gate, as `handleUpdateNoticeTap()` carries out.
+    /// on Soul and Memory, which reloads SOUL.md and opens it in the shared
+    /// viewer. A notice that a 426 refused the owner's answer opens Approvals
+    /// through the version gate, as `handleUpdateNoticeTap()` carries out,
+    /// and so does any Approvals tap while the update screen is up (task 532).
     private func openPushedDestination(_ destination: PushDestination) {
         closeDrawer()
-        switch destination {
+        // A SOUL change is one tap's request: another destination drops it.
+        profileSoulFile = nil
+        switch pushDestinationOnScreen(destination, isUpdateScreenShowing: isUpdateScreenShowing) {
         case .approvals:
             isSettingsPresented = false
             profileSheetSegment = .approvals
@@ -345,8 +361,9 @@ struct IOSRootView: View {
         case .schedules:
             isSettingsPresented = false
             profileSheetSegment = .schedules
-        case .soulAndMemory:
+        case .soulAndMemory(let file):
             isSettingsPresented = false
+            profileSoulFile = file
             profileSheetSegment = .soulAndMemory
         case .approvalsAfterVersionGate:
             isSettingsPresented = false
@@ -421,6 +438,7 @@ struct IOSRootView: View {
         connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
         sessions: .none,
         onUnpaired: {},
+        onWaitingForPairing: { _ in },
         push: PushRegistrar(defaults: .standard)
     )
 }

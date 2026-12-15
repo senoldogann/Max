@@ -12,18 +12,25 @@ public struct LiveBrowserCard: View {
     let model: LiveViewModel
     /// The current step in words, for example "youtube.com'da geziniyor".
     let stepText: String
+    private let managesStream: Bool
     let onOpenBrowser: () -> Void
 
-    public init(model: LiveViewModel, stepText: String, onOpenBrowser: @escaping () -> Void) {
+    public init(
+        model: LiveViewModel,
+        stepText: String,
+        managesStream: Bool = true,
+        onOpenBrowser: @escaping () -> Void
+    ) {
         self.model = model
         self.stepText = stepText
+        self.managesStream = managesStream
         self.onOpenBrowser = onOpenBrowser
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            LiveBrowserView(model: model)
+            LiveBrowserView(model: model, managesStream: managesStream)
             ChatCardButton(
                 title: "Open browser", fill: .surfaceMuted, ink: .textPrimary, action: onOpenBrowser
             )
@@ -33,6 +40,7 @@ public struct LiveBrowserCard: View {
             MaxTheme.ColorToken.surface.color,
             in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card)
         )
+        .accessibilityIdentifier("live-browser-card")
     }
 
     /// The header reads as one VoiceOver element, "Browser, <step>", while
@@ -41,7 +49,7 @@ public struct LiveBrowserCard: View {
         HStack(spacing: 12) {
             MaxRowIcon(icon: .globe)
             VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.text(localized("Browser"), style: .rowTitle)
+                MaxTheme.text(localized("Browser", table: "Shared"), style: .rowTitle)
                 MaxTheme.verbatim(stepText, style: .rowSubtitle)
                     .lineLimit(1)
             }
@@ -52,6 +60,6 @@ public struct LiveBrowserCard: View {
 
     /// The card's title as VoiceOver reads it, resolved once for the label.
     private var browserTitle: String {
-        String(localized: localized("Browser"))
+        String(localized: localized("Browser", table: "Shared"))
     }
 }

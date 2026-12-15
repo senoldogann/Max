@@ -109,7 +109,7 @@ final class DictationTests: XCTestCase {
         XCTAssertTrue(DictationError.stopFailed("boom").localizedDescription.contains("boom"))
         XCTAssertEqual(
             DictationError.noAudioFormat.localizedDescription,
-            String(localized: "Max could not find an audio format for this dictation model.", bundle: .module)
+            String(localized: "Max could not find an audio format for this dictation model.", table: "Dictation", bundle: .module)
         )
     }
 
@@ -118,7 +118,7 @@ final class DictationTests: XCTestCase {
     /// machine's locale, so this test pins the key's English value.
     func testNoAudioFormatErrorIsEnglishInEnglishLocale() {
         XCTAssertEqual(
-            englishString("Max could not find an audio format for this dictation model."),
+            englishString("Max could not find an audio format for this dictation model.", table: "Dictation"),
             "Max could not find an audio format for this dictation model."
         )
     }
@@ -141,6 +141,6 @@ final class DictationTests: XCTestCase {
 
 /// The catalog's English value for a key, so a test can pin the key's
 /// English copy without depending on the machine's locale.
-private func englishString(_ key: String.LocalizationValue) -> String {
-    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
+private func englishString(_ key: String.LocalizationValue, table: String) -> String {
+    String(localized: LocalizedStringResource(key, table: table, locale: Locale(identifier: "en_US"), bundle: .module))
 }

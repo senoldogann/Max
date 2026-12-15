@@ -97,17 +97,17 @@ extension PairedKeychainError: LocalizedError {
         switch operation {
         case .read:
             return String(
-                localized: "The pairing could not be read from the Keychain (error \(code)).",
+                localized: "The pairing could not be read from the Keychain (error \(code)).", table: "Pairing",
                 bundle: .module
             )
         case .write:
             return String(
-                localized: "The pairing could not be saved to the Keychain (error \(code)).",
+                localized: "The pairing could not be saved to the Keychain (error \(code)).", table: "Pairing",
                 bundle: .module
             )
         case .delete:
             return String(
-                localized: "The pairing could not be removed from the Keychain (error \(code)).",
+                localized: "The pairing could not be removed from the Keychain (error \(code)).", table: "Pairing",
                 bundle: .module
             )
         }
@@ -129,6 +129,7 @@ public protocol PairedKeychainAdapter: Sendable {
 public final class PairedCredentialsStore: @unchecked Sendable {
     private let adapter: PairedKeychainAdapter
     private let log: (PairedKeychainError) -> Void
+    private let lock = NSLock()
     private var hasLogged = false
 
     public init(adapter: PairedKeychainAdapter, log: @escaping (PairedKeychainError) -> Void) {
@@ -138,44 +139,77 @@ public final class PairedCredentialsStore: @unchecked Sendable {
 
     /// The stored pairing, or nil when this device is not paired.
     public func load() throws -> PairedCredentials? {
-        do {
-            let values = try PairedKeychainItem.allCases.compactMap { item in
-                try adapter.read(item: item).map { PairedKeychainValue(item: item, value: $0) }
-            }
-            return pairedCredentials(from: values)
-        } catch let error as PairedKeychainError {
-            logOnce(error)
-            throw error
+        try serially { try readCredentials() }
+    }
+
+    /// The token is the commit marker. Invalidate the old tuple before
+    /// writing any new fields, and publish the token after both succeeded.
+    func save(_ credentials: PairedCredentials) throws {
+        try serially { try writeCredentials(credentials) }
+    }
+
+    /// The pairing screen may be completing an older exchange. It can
+    /// replace incomplete items, never another usable pairing.
+    public func saveIfUnpaired(_ credentials: PairedCredentials) throws -> Bool {
+        try serially {
+            guard try readCredentials() == nil else { return false }
+            try writeCredentials(credentials)
+            return true
         }
     }
 
-    /// Stores the pairing, replacing any earlier one.
-    public func save(_ credentials: PairedCredentials) throws {
-        do {
-            for entry in pairedKeychainValues(for: credentials) {
-                try adapter.write(item: entry.item, value: entry.value)
-            }
-        } catch let error as PairedKeychainError {
-            logOnce(error)
-            throw error
+    private func writeCredentials(_ credentials: PairedCredentials) throws {
+        try adapter.delete(item: .token)
+        try adapter.write(item: .baseURL, value: credentials.baseURL.absoluteString)
+        try adapter.write(item: .deviceID, value: String(credentials.deviceID))
+        try adapter.write(item: .token, value: credentials.token)
+    }
+
+    func clear() throws {
+        try serially { try removeCredentials(tokenRemoved: {}) }
+    }
+
+    /// Compare and clear under the same lock, so a late reply from another
+    /// pairing cannot clear the current one. The adapter may then remove
+    /// that pairing's proof key once its token is no longer usable locally.
+    public func clear(
+        matching expected: PairedCredentials, tokenRemoved: () -> Void
+    ) throws -> Bool {
+        try serially {
+            guard try readCredentials() == expected else { return false }
+            try removeCredentials(tokenRemoved: tokenRemoved)
+            return true
         }
     }
 
-    /// Removes every pairing item, after unpairing or a denied pairing.
-    public func clear() throws {
-        do {
-            for item in PairedKeychainItem.allCases {
-                try adapter.delete(item: item)
-            }
-        } catch let error as PairedKeychainError {
-            logOnce(error)
-            throw error
+    private func readCredentials() throws -> PairedCredentials? {
+        let values = try PairedKeychainItem.allCases.compactMap { item in
+            try adapter.read(item: item).map { PairedKeychainValue(item: item, value: $0) }
+        }
+        return pairedCredentials(from: values)
+    }
+
+    private func removeCredentials(tokenRemoved: () -> Void) throws {
+        try adapter.delete(item: .token)
+        tokenRemoved()
+        for item: PairedKeychainItem in [.deviceID, .baseURL] {
+            try adapter.delete(item: item)
         }
     }
 
-    private func logOnce(_ error: PairedKeychainError) {
-        guard !hasLogged else { return }
-        hasLogged = true
-        log(error)
+    private func serially<T>(_ operation: () throws -> T) throws -> T {
+        lock.lock()
+        do {
+            let value = try operation()
+            lock.unlock()
+            return value
+        } catch {
+            let keychainError = error as? PairedKeychainError
+            let shouldLog = keychainError != nil && !hasLogged
+            if shouldLog { hasLogged = true }
+            lock.unlock()
+            if shouldLog, let keychainError { log(keychainError) }
+            throw error
+        }
     }
 }

@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Task 623 — a reply's drawn pictures (mockup)</title>
+<style>
+  /* Tokens from docs/design/color.md: off-white page, graphite ink, the one
+     link-blue accent. The picture itself is the only colour. */
+  :root{
+    --page:#ECECEA; --ink:#111111; --muted:#6B6B70; --hair:#DDDCD8;
+    --accent:#2F6FDE;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--page);color:var(--ink);
+    font:15px/1.45 -apple-system,"SF Pro Text","Helvetica Neue",sans-serif;
+    padding:40px 32px 56px}
+  header{max-width:1180px;margin:0 auto 8px}
+  h1{font-size:26px;font-weight:700;letter-spacing:-.02em}
+  header p{color:var(--muted);margin-top:6px;max-width:780px}
+  header p b{color:var(--ink)}
+  .grid{max-width:1180px;margin:28px auto 0;display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:28px;align-items:start}
+  figure{display:flex;flex-direction:column;gap:12px}
+  figcaption{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  figcaption b{color:var(--ink)}
+  .note{font-size:13px;color:var(--muted);max-width:44ch}
+  .note b{color:var(--ink)}
+
+  /* A device panel. .light carries the MaxTheme tokens. */
+  .panel{border-radius:28px;padding:20px 16px 22px;background:#FAFAFA;color:#111111;
+    box-shadow:0 1px 2px rgba(0,0,0,.06),0 16px 40px rgba(0,0,0,.10)}
+  .mac{border-radius:20px;padding:0;overflow:hidden;display:flex;min-height:520px}
+  .rail{width:56px;flex:none;background:#F2F2F3;border-right:1px solid #E6E6E8;
+    display:flex;flex-direction:column;align-items:center;gap:18px;padding:18px 0}
+  .rail .dot{width:22px;height:22px;border-radius:7px;background:#DDDCD8}
+  .rail .dot.on{background:#111111}
+  .column{flex:1;padding:22px 26px;display:flex;flex-direction:column;gap:12px}
+
+  .stack{display:flex;flex-direction:column;gap:12px}
+  .bubble{max-width:88%;padding:12px 16px;border-radius:22px;font-size:16px;line-height:1.35}
+  .mac .bubble{border-radius:18px}
+  .owner{align-self:flex-end;background:#111111;color:#FAFAFA}
+  .reply{align-self:flex-start;background:#EBEBED}
+  .reply p + .pic{margin-top:10px}
+  .pic{display:block;border-radius:14px;overflow:hidden;border:1px solid #E6E6E8;line-height:0}
+  .pic svg{width:100%;height:auto;display:block}
+  .iphone .pic{width:280px;max-width:100%}
+  .mac .pic{width:360px;max-width:100%}
+  .composer{margin-top:auto;border:1px solid #E6E6E8;border-radius:999px;
+    padding:12px 18px;color:#A1A1A6;background:#FFFFFF;font-size:15px}
+
+  /* The enlarged viewer: picture on black, close and share discs. */
+  .viewer{background:#000;border-radius:28px;padding:18px;min-height:520px;
+    display:flex;flex-direction:column;box-shadow:0 1px 2px rgba(0,0,0,.06),0 16px 40px rgba(0,0,0,.10)}
+  .viewer .bar{display:flex;justify-content:space-between}
+  .disc{width:44px;height:44px;border-radius:50%;background:rgba(0,0,0,.45);
+    border:1px solid rgba(255,255,255,.25);display:grid;place-items:center;color:#fff}
+  .disc svg{width:16px;height:16px}
+  .viewer .pic{margin:auto 0;border:0;border-radius:8px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Task 623 — a reply's drawn pictures</h1>
+  <p>One shared <b>ChatPictureView</b> in the reply bubble on both platforms. The picture
+  keeps its own shape (the placeholder reserves it from the stored size), rides in the
+  last part of a split reply, and a reply with no text is its picture alone.
+  <b>Tap opens it large</b> on black, where the share circle saves or shares it.
+  Bytes load only while the engine lists the <b>attachments</b> version feature.</p>
+</header>
+
+<div class="grid">
+  <figure>
+    <figcaption><b>iPhone</b> — chat</figcaption>
+    <div class="panel iphone">
+      <div class="stack">
+        <div class="bubble owner">Draw the harbour at dawn.</div>
+        <div class="bubble reply">
+          <p>Here is the harbour at dawn.</p>
+          <span class="pic">
+            <svg viewBox="0 0 1024 768" role="img" aria-label="Drawn picture: harbour at dawn">
+              <rect width="1024" height="768" fill="#F4F1EA"/>
+              <circle cx="512" cy="430" r="120" fill="#2F6FDE"/>
+              <rect y="470" width="1024" height="298" fill="#2B2B2E"/>
+              <path d="M0 470 L220 380 L420 470 Z" fill="#111111"/>
+              <path d="M1024 470 L800 360 L610 470 Z" fill="#1C1C1E"/>
+              <rect x="486" y="500" width="52" height="10" rx="5" fill="#F4F1EA" opacity=".7"/>
+              <rect x="452" y="545" width="120" height="10" rx="5" fill="#F4F1EA" opacity=".45"/>
+              <rect x="470" y="595" width="84" height="10" rx="5" fill="#F4F1EA" opacity=".3"/>
+            </svg>
+          </span>
+        </div>
+        <div class="bubble owner">And one with no words?</div>
+        <div class="bubble reply">
+          <span class="pic">
+            <svg viewBox="0 0 512 512" role="img" aria-label="Drawn picture: a single circle">
+              <rect width="512" height="512" fill="#111111"/>
+              <circle cx="256" cy="256" r="110" fill="#F4F1EA"/>
+              <circle cx="256" cy="256" r="46" fill="#2F6FDE"/>
+            </svg>
+          </span>
+        </div>
+      </div>
+    </div>
+    <p class="note">Picture at most <b>280 pt</b> wide in the bubble, 14 pt corners,
+    hairline edge. VoiceOver: one <b>“Picture”</b> button, hint “Opens the picture large”.</p>
+  </figure>
+
+  <figure>
+    <figcaption><b>Mac</b> — chat column</figcaption>
+    <div class="panel mac">
+      <div class="rail">
+        <span class="dot on"></span><span class="dot"></span><span class="dot"></span>
+        <span class="dot"></span><span class="dot"></span>
+      </div>
+      <div class="column">
+        <div class="bubble owner">Draw the harbour at dawn.</div>
+        <div class="bubble reply">
+          <p>Here is the harbour at dawn.</p>
+          <span class="pic">
+            <svg viewBox="0 0 1024 768" role="img" aria-label="Drawn picture: harbour at dawn">
+              <rect width="1024" height="768" fill="#F4F1EA"/>
+              <circle cx="512" cy="430" r="120" fill="#2F6FDE"/>
+              <rect y="470" width="1024" height="298" fill="#2B2B2E"/>
+              <path d="M0 470 L220 380 L420 470 Z" fill="#111111"/>
+              <path d="M1024 470 L800 360 L610 470 Z" fill="#1C1C1E"/>
+              <rect x="486" y="500" width="52" height="10" rx="5" fill="#F4F1EA" opacity=".7"/>
+              <rect x="452" y="545" width="120" height="10" rx="5" fill="#F4F1EA" opacity=".45"/>
+              <rect x="470" y="595" width="84" height="10" rx="5" fill="#F4F1EA" opacity=".3"/>
+            </svg>
+          </span>
+        </div>
+        <div class="composer">Message Max</div>
+      </div>
+    </div>
+    <p class="note">Same view in the Mac column (docs/mac-design.md), at most
+    <b>360 pt</b> wide, bubble radius 18. Click opens the same viewer;
+    pinch, drag and double-click zoom there.</p>
+  </figure>
+
+  <figure>
+    <figcaption><b>Both</b> — opened large</figcaption>
+    <div class="viewer">
+      <div class="bar">
+        <span class="disc">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </span>
+        <span class="disc">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v12M7 8l5-5 5 5M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>
+          </svg>
+        </span>
+      </div>
+      <span class="pic">
+        <svg viewBox="0 0 1024 768" role="img" aria-label="Drawn picture, large: harbour at dawn">
+          <rect width="1024" height="768" fill="#F4F1EA"/>
+          <circle cx="512" cy="430" r="120" fill="#2F6FDE"/>
+          <rect y="470" width="1024" height="298" fill="#2B2B2E"/>
+          <path d="M0 470 L220 380 L420 470 Z" fill="#111111"/>
+          <path d="M1024 470 L800 360 L610 470 Z" fill="#1C1C1E"/>
+          <rect x="486" y="500" width="52" height="10" rx="5" fill="#F4F1EA" opacity=".7"/>
+          <rect x="452" y="545" width="120" height="10" rx="5" fill="#F4F1EA" opacity=".45"/>
+          <rect x="470" y="595" width="84" height="10" rx="5" fill="#F4F1EA" opacity=".3"/>
+        </svg>
+      </span>
+    </div>
+    <p class="note">Picture on black, close and share on the translucent discs the live
+    picture uses. Share is the save path: <b>Save Image</b> on the iPhone, the save and
+    share services on the Mac — as for any attachment.</p>
+  </figure>
+</div>
+</body>
+</html>

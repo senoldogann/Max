@@ -98,6 +98,8 @@ REFUSED_NAMES = (
     "127.1",  # short spelling
     "127.0x1",  # hexadecimal inside a dotted spelling
     "0x7f000001",  # hexadecimal spelling
+    "127.0x.0.1",  # an empty hex label is 0 to a browser (review-553 finding 2)
+    "0x.0x.0x.0x",  # 0.0.0.0 to a browser (review-553 finding 2)
 )
 
 
@@ -112,6 +114,7 @@ def test_a_local_or_odd_name_is_refused_without_a_lookup(host: str) -> None:
         "example.com",
         "sub.example.co.uk",
         "0xide.com",
+        "0x.example.com",
         "8.8.8.8",
         "[2606:4700::1111]",
         "1.2.3.4.5",

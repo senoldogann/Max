@@ -16,6 +16,7 @@ from maxd.desktop.view.nodes import (
     RefTable,
     ViewLimits,
     ViewNode,
+    redacted_view,
 )
 from maxd.desktop.view.render import (
     Line,
@@ -28,10 +29,12 @@ from maxd.desktop.view.render import (
     role_name,
     search,
 )
+from maxd.desktop.view.search_view import SEARCH_HIT_LIMIT, search_presentation
 from maxd.desktop.view.skeleton import skeleton
 
 __all__ = [
     "INTERACTIVE_ROLES",
+    "SEARCH_HIT_LIMIT",
     "SECURE_SUBROLE",
     "AxNode",
     "DesktopView",
@@ -55,11 +58,13 @@ __all__ = [
     "node_line",
     "prefers_delta",
     "present",
+    "redacted_view",
     "render",
     "render_lines",
     "resolve_ref",
     "role_name",
     "search",
+    "search_presentation",
     "skeleton",
     "value_of",
 ]

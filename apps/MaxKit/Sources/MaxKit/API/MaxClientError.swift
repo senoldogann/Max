@@ -4,6 +4,9 @@ import Foundation
 /// response body so callers can show the engine's own reason.
 public enum MaxClientError: Error, Equatable {
     case http(statusCode: Int, body: String)
+
+    /// A reply from the requested maxd endpoint bearing its exact rejection marker.
+    case deviceTokenRejected
     /// The engine answered 426: it no longer speaks this build's API
     /// version, so one side must update. The same state the version gate
     /// shows at connect; never retried, since the answer cannot change
@@ -84,12 +87,23 @@ public struct PolicyFailure: Error, Equatable, Sendable {
 }
 
 extension MaxClientError {
-    /// The error for one non-success HTTP answer: a 426 is the engine
-    /// refusing this build's API version, which is its own update-needed
-    /// state, not a plain HTTP failure. Every transport path (REST, the
-    /// event stream, the live view) builds its error here, so no path can
-    /// surface a 426 as a retryable or generic failure.
-    static func httpError(statusCode: Int, body: String) -> MaxClientError {
+    private struct DeviceRejectionEnvelope: Decodable {
+        let detail: String
+    }
+
+    /// The shared REST and SSE interpretation of an HTTP failure. Only
+    /// the requested endpoint's exact rejection can retire a pairing.
+    static func httpError(
+        response: HTTPURLResponse, body: String, requestedURL: URL?
+    ) -> MaxClientError {
+        let statusCode = response.statusCode
+        if statusCode == 401, let requestedURL, response.url == requestedURL,
+            response.value(forHTTPHeaderField: "WWW-Authenticate") == "Bearer",
+            let envelope = try? JSONDecoder().decode(DeviceRejectionEnvelope.self, from: Data(body.utf8)),
+            envelope.detail == "missing or invalid device token"
+        {
+            return .deviceTokenRejected
+        }
         if statusCode == 426 {
             return .updateNeeded(body: body)
         }
@@ -154,7 +168,9 @@ extension MaxClientError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .http(let statusCode, let body):
-            return String(localized: "maxd returned HTTP \(statusCode): \(body)", bundle: .module)
+            return String(localized: "maxd returned HTTP \(statusCode): \(body)", table: "API", bundle: .module)
+        case .deviceTokenRejected:
+            return ownerFacingErrorText(for: self)
         case .updateNeeded(let body):
             // The side comes from the engine's version in the body: an
             // old engine asks for a Mac update, not an app update.
@@ -164,16 +180,16 @@ extension MaxClientError: LocalizedError {
         case .tailnetUnreachable:
             return TailnetUnreachableCopy.body
         case .invalidResponse:
-            return String(localized: "maxd returned a response that was not HTTP", bundle: .module)
+            return String(localized: "maxd returned a response that was not HTTP", table: "API", bundle: .module)
         case .invalidURL(let path):
-            return String(localized: "could not build the maxd request URL for \(path)", bundle: .module)
+            return String(localized: "could not build the maxd request URL for \(path)", table: "API", bundle: .module)
         case .decodingFailed(let detail, _, _):
-            return String(localized: "could not decode the maxd response: \(detail)", bundle: .module)
+            return String(localized: "could not decode the maxd response: \(detail)", table: "API", bundle: .module)
         case .streamEndedEarly(let runID, let lastEventID):
             if let lastEventID {
-                return String(localized: "the event stream of run \(runID) ended early after event \(lastEventID)", bundle: .module)
+                return String(localized: "the event stream of run \(runID) ended early after event \(lastEventID)", table: "API", bundle: .module)
             }
-            return String(localized: "the event stream of run \(runID) ended early", bundle: .module)
+            return String(localized: "the event stream of run \(runID) ended early", table: "API", bundle: .module)
         case .policy(let failure):
             return String(
                 localized: "maxd refused the permission change (\(failure.code)): \(failure.message)",

@@ -2,10 +2,12 @@ import XCTest
 
 /// Mac problem-report flow (task 170) against a real local maxd:
 /// Help → Report a Problem…, type a note, Send, and the test maxd
-/// stores it. The stored note is asserted through the shared
-/// `ReportStore` helper, the same one the iPhone report test uses.
-/// Runs in the shared chat phase: the note is unique per run, so
-/// no phase of its own is needed. See `apps/uitests/README.md`.
+/// stores it. The note is typed through the shared
+/// `NoteTyping.typeNote` helper and the stored note is asserted
+/// through the shared `ReportStore` helper, the same ones the
+/// iPhone report test uses. Runs in the shared chat phase: the note
+/// is unique per run, so no phase of its own is needed. See
+/// `apps/uitests/README.md`.
 final class MaxMacReportUITests: XCTestCase {
 
     /// What macOS exposes as a menu item's identifier: its action selector,
@@ -28,6 +30,13 @@ final class MaxMacReportUITests: XCTestCase {
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear; is maxd running on the MAX_DATA_DIR passed?"
         )
+
+        // The report snapshots the shown inspector segment, not the chat behind it.
+        app.typeKey("i", modifierFlags: .command)
+        let approvals = app.buttons["inspector-segment-approvals"].firstMatch
+        XCTAssertTrue(approvals.waitForExistence(timeout: 10))
+        E2EHarness.activate(approvals)
+        XCTAssertTrue(approvals.isSelected)
 
         let help = app.menuBarItems
             .containing(.menuItem, identifier: Self.showHelpAction)
@@ -58,7 +67,7 @@ final class MaxMacReportUITests: XCTestCase {
         )
         let note = "E2E report \(UUID().uuidString)"
         E2EHarness.activate(noteField)
-        noteField.typeText(note)
+        NoteTyping.typeNote(note, into: noteField)
 
         let send = app.descendants(matching: .any)["report-send-button"]
             .firstMatch
@@ -72,7 +81,7 @@ final class MaxMacReportUITests: XCTestCase {
         E2EHarness.activate(send)
 
         try await ReportStore.awaitStoredNote(
-            note, dataDirectory: dataDirectory, timeout: 20
+            note, dataDirectory: dataDirectory, timeout: 20, screen: "inspector.approvals"
         )
         let closed = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == false"), object: noteField

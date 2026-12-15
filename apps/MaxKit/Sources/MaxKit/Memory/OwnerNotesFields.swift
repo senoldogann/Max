@@ -23,22 +23,22 @@ public struct OwnerNotesFields: View {
         VStack(alignment: .leading, spacing: 12) {
             TextField(
                 text: $name,
-                prompt: Text(localized("Your name"))
+                prompt: Text(localized("Your name", table: "Memory"))
             ) {
-                Text(localized("Your name"))
+                Text(localized("Your name", table: "Memory"))
             }
             .textFieldStyle(.roundedBorder)
             .submitLabel(.done)
             .onSubmit(onSubmit)
             if asksAddressForm {
                 VStack(alignment: .leading, spacing: 6) {
-                    MaxTheme.text(localized("How should I address you?"), style: .caption)
+                    MaxTheme.text(localized("How should I address you?", table: "Memory"), style: .caption)
                     Picker(selection: $addressForm) {
                         // Turkish words, never looked up: "Sen" stays "Sen" in every UI locale.
                         Text(verbatim: "Sen").tag(OwnerAddressForm.informal)
                         Text(verbatim: "Siz").tag(OwnerAddressForm.formal)
                     } label: {
-                        Text(localized("How should I address you?"))
+                        Text(localized("How should I address you?", table: "Memory"))
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()

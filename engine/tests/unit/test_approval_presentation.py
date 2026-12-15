@@ -1,11 +1,14 @@
 """The approval card presentation: one pure mapping per gated tool."""
 
+import json
+
 import pytest
 
 from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.presentation import (
     approval_presentation,
     change_fits_card,
+    presentation_from_json,
     presentation_from_stored,
     presentation_json,
 )
@@ -16,6 +19,29 @@ from maxd.memory.diff import LineChange, LineCounts, line_change
 
 def _rows(tool: str, category: ApprovalCategory, target: ToolTarget) -> dict[str, str]:
     return {d.label: d.value for d in approval_presentation(tool, category, target).details}
+
+
+def test_a_mail_card_chunks_long_recipients_under_the_stored_row_limit() -> None:
+    """review-522-r2, finding 1: a stored row is read back cut to 300
+    characters, so ten long recipients on one row lost addresses the
+    owner was approving."""
+    to = tuple(f"person{index}@{'a' * 100}.example" for index in range(10))
+    card = approval_presentation(
+        "mail_draft",
+        "desktop_control",
+        ToolTarget(
+            "",
+            "draft",
+            app_bundle_id="com.apple.mail",
+            mail_to=to,
+            mail_subject="s",
+            mail_body="b",
+        ),
+    )
+    stored = presentation_from_json(json.loads(json.dumps(presentation_json(card))))
+    assert stored is not None
+    assert all(len(detail.value) <= 300 for detail in stored.details)
+    assert "".join(d.value for d in stored.details if d.label.startswith("To")) == ", ".join(to)
 
 
 def test_browser_act_shows_site_button_and_field_names_only() -> None:
@@ -200,3 +226,108 @@ def test_an_upload_card_shows_the_origin_not_the_bare_host() -> None:
     assert rows["Site"] == "https://site.example"
     rows = _rows("browser_act", "send", ToolTarget("http://site.example:8080/x", "click"))
     assert rows["Site"] == "site.example"
+
+
+def test_a_fill_secret_card_names_the_saved_login_not_a_control() -> None:
+    """Task 359: a fill used the generic browser_use_control card, so the
+    owner could not see which saved login Max was about to fill. The card
+    names the entry label, the username and the host, with the field ref
+    and label as detail; the secret itself never reaches the target."""
+    target = ToolTarget(
+        "https://shop.example/login",
+        "fill_secret",
+        "textbox",
+        "Password",
+        fill_entry_label="Shop login",
+        fill_username="ada",
+        fill_field_ref="e5",
+    )
+    card = approval_presentation("fill_secret", "web_browsing", target)
+    # No new title kind: the compat gate against the installed app
+    # classifies one as breaking; the summary carries the sentence.
+    assert card.title_key == "browser_use_control"
+    assert card.title_args.site == "shop.example"
+    assert card.title_args.entry == "Shop login"
+    assert card.title_args.username == "ada"
+    rows = {detail.label: detail.value for detail in card.details}
+    assert rows["Site"] == "shop.example"
+    assert rows["Saved login"] == "Shop login"
+    assert rows["Username"] == "ada"
+    assert rows["Field"] == 'e5 "Password"'
+    assert rows["Category"] == "Web browsing"
+    # The card survives the store's round trip unchanged.
+    saved: JsonObject = {"presentation": presentation_json(card)}
+    assert presentation_from_stored("fill_secret", "web_browsing", saved) == card
+
+
+def test_a_cross_site_upload_card_names_where_the_download_came_from() -> None:
+    """Task 398: a run download given to another site asks with both
+    sites on the card, one Downloaded from row per distinct origin;
+    an origin Max does not know reads as unknown, never as the site
+    receiving the file. Fails before the fix: the target carries no
+    download origin and the card has no such row."""
+    card = approval_presentation(
+        "browser_upload",
+        "send",
+        ToolTarget(
+            "https://other.example",
+            "upload",
+            "file chooser",
+            "statement.csv, notes.csv, mystery.csv",
+            downloaded_from=("https://bank.example", None),
+        ),
+    )
+    rows = [(detail.label, detail.value) for detail in card.details]
+    assert ("Site", "https://other.example") in rows
+    assert [value for label, value in rows if label == "Downloaded from"] == [
+        "https://bank.example",
+        "unknown site",
+    ]
+    assert ("Files", "statement.csv, notes.csv, mystery.csv") in rows
+
+
+def test_a_mail_read_card_shows_sender_and_subject_escaped() -> None:
+    """review-522-r3, finding 2: a read card names the sender and subject from
+    the ref, with invisible and bidi characters made visible like the shell card."""
+    card = approval_presentation(
+        "mail_read",
+        "desktop_control",
+        ToolTarget(
+            "",
+            "read",
+            app_bundle_id="com.apple.mail",
+            mail_mailbox="inbox",
+            mail_message_id="m@x",
+            mail_sender="Eve\n<eve@x.co>\u202e",
+            mail_subject="Re: pay\u200b",
+        ),
+    )
+    rows = {detail.label: detail.value for detail in card.details}
+    assert rows["From"] == "Eve⏎<eve@x.co>\\u202e"
+    assert rows["Subject"] == "Re: pay\\u200b"
+    assert rows["Mailbox"] == "inbox" and rows["Message-ID"] == "m@x"
+
+
+def test_a_mail_draft_card_shows_the_whole_body_chunked_and_round_trips() -> None:
+    """review-522-r2, finding 1: the body is shown in full across rows, and the
+    card survives the store's round trip unchanged."""
+    body = "x" * 600
+    target = ToolTarget(
+        "",
+        "draft",
+        app_bundle_id="com.apple.mail",
+        mail_to=("a@b.example",),
+        mail_subject="Lunch",
+        mail_body=body,
+    )
+    card = approval_presentation("mail_draft", "desktop_control", target)
+    rows = {detail.label: detail.value for detail in card.details}
+    assert rows["To"] == "a@b.example" and rows["Subject"] == "Lunch"
+    body_rows = [detail.value for detail in card.details if detail.label.startswith("Body")]
+    assert "".join(body_rows) == body and len(body_rows) == 3
+    assert (
+        presentation_from_stored(
+            "mail_draft", "desktop_control", {"presentation": presentation_json(card)}
+        )
+        == card
+    )

@@ -29,6 +29,21 @@ class _Pending:
     loop: asyncio.AbstractEventLoop
 
 
+@dataclass(frozen=True, slots=True)
+class ApprovalAnswer:
+    """What a card came back with, and the request that decided it.
+
+    ``resolution`` is ``None`` when the store refused to open a card,
+    and ``refusal`` then says why (task 424). ``request_id`` is the
+    device request that made the decision, kept only once a decision
+    exists, so the gate's line can join to it.
+    """
+
+    resolution: ApprovalResolution | None
+    refusal: ApprovalOpenRefusal | None = None
+    request_id: str | None = None
+
+
 def _wake_expired(waiter: asyncio.Future[ApprovalResolution]) -> None:
     if not waiter.done():
         waiter.set_result("expired")
@@ -42,16 +57,20 @@ class ApprovalBroker:
         self.store = store
         self._timeout = timeout
         self._pending: dict[str, _Pending] = {}
-        #: The device's request id for a run's last decision, until its gate reads it.
+        #: The deciding request's id by approval id, from the moment a
+        #: decision is made until the waiting gate reads its answer.
         self._decision_requests: dict[str, str] = {}
+        #: The answer a cancelled wait left behind, by run id, for the
+        #: gate check that was cancelled to write its line from.
+        self._cancelled_answers: dict[str, ApprovalAnswer] = {}
 
     @property
     def timeout_seconds(self) -> float:
         """How long one approval waits before it expires; pushes expire with it."""
         return self._timeout
 
-    async def request(self, request: ApprovalRequest) -> ApprovalResolution | ApprovalOpenRefusal:
-        """The card's resolution, or why no card opened (task 424)."""
+    async def request(self, request: ApprovalRequest) -> ApprovalAnswer:
+        """The card's answer, or why no card opened (task 424)."""
         # Register the waiter before opening the card: opening is a
         # database write in a thread, so a locked database waits
         # there, not on the loop (task 397), and the pending row can
@@ -69,21 +88,11 @@ class ApprovalBroker:
         try:
             approval, refusal = await self._open(approval_id, request)
             if approval is None:
-                return refusal if refusal is not None else "not_running"
+                return ApprovalAnswer(None, refusal if refusal is not None else "not_running")
             if not pending.waiter.done():
-                # The row can settle while it opens without waking the
-                # waiter: a run ending writes its terminal row and
-                # expires the card in that transaction, before
-                # ``end_run`` runs. Answer with that resolution instead
-                # of waiting out the timeout (task 424). The read runs
-                # in a thread, like the open (task 397).
-                try:
-                    settled = await asyncio.to_thread(self.store.status_of, approval_id)
-                except asyncio.CancelledError:
-                    await self._expire_after_cancel(approval_id)
-                    raise
-                if settled != "pending":
-                    return settled if settled is not None else "expired"
+                settled = await self._settled_answer(approval_id, request.run_id, pending)
+                if settled is not None:
+                    return settled
             pending = replace(pending, deadline=loop.time() + self._timeout)
             self._pending[approval_id] = pending
             try:
@@ -94,18 +103,75 @@ class ApprovalBroker:
                         # a pending card nobody is waiting on. A waiter
                         # already resolved during the open needs no push.
                         await self.notify.approval_needed(approval)
-                    return await pending.waiter
+                    resolution = await pending.waiter
             except TimeoutError:
                 await asyncio.to_thread(self.store.expire, approval_id)
-                return "expired"
+                return ApprovalAnswer(
+                    "expired", request_id=self._decision_requests.pop(approval_id, None)
+                )
             except asyncio.CancelledError:
+                # The waiter may already hold the owner's answer: a
+                # cancel that lands after the decision but before this
+                # wait resumes must report that answer, not rewrite it
+                # as expired. The store row already says allowed or
+                # denied (expiring only touches a pending row); the
+                # gate's line must agree with it (task 478).
                 await self._expire_after_cancel(approval_id)
+                self._record_cancelled(request.run_id, approval_id, pending)
                 raise
             except Exception:
                 await asyncio.to_thread(self.store.expire, approval_id)
                 raise
+            return ApprovalAnswer(
+                resolution, request_id=self._decision_requests.pop(approval_id, None)
+            )
         finally:
             self._pending.pop(approval_id, None)
+
+    async def _settled_answer(
+        self, approval_id: str, run_id: str, pending: _Pending
+    ) -> ApprovalAnswer | None:
+        """The answer if the row settled while it opened, else ``None``.
+
+        A run ending writes its terminal row and expires the card in
+        that transaction, before ``end_run`` runs, without waking the
+        waiter: answer with that resolution instead of waiting out
+        the timeout (task 424). The read runs in a thread, like the
+        open (task 397).
+        """
+        try:
+            settled = await asyncio.to_thread(self.store.status_of, approval_id)
+        except asyncio.CancelledError:
+            await self._expire_after_cancel(approval_id)
+            self._record_cancelled(run_id, approval_id, pending)
+            raise
+        if settled == "pending":
+            return None
+        return ApprovalAnswer(
+            settled if settled is not None else "expired",
+            request_id=self._decision_requests.pop(approval_id, None),
+        )
+
+    def _record_cancelled(self, run_id: str, approval_id: str, pending: _Pending) -> None:
+        """Leave the cancelled wait's answer for the gate's line (task 478)."""
+        answered = (
+            pending.waiter.result()
+            if pending.waiter.done() and not pending.waiter.cancelled()
+            else None
+        )
+        self._cancelled_answers[run_id] = ApprovalAnswer(
+            answered if answered is not None else "expired",
+            request_id=self._decision_requests.pop(approval_id, None),
+        )
+
+    def note_cancelled_answer(self, run_id: str, answer: ApprovalAnswer) -> None:
+        """Leave an answer a check was cancelled after receiving (task 478).
+
+        The broker's wait already returned, so nothing here records
+        the cancellation; the gate hands the answer back so its line
+        still says what the owner decided.
+        """
+        self._cancelled_answers[run_id] = answer
 
     async def _open(
         self, approval_id: str, request: ApprovalRequest
@@ -129,6 +195,9 @@ class ApprovalBroker:
                 approval, _refusal = opening.result()
                 if approval is not None:
                     await self._expire_after_cancel(approval.id)
+                    pending = self._pending.get(approval_id)
+                    if pending is not None:
+                        self._record_cancelled(request.run_id, approval.id, pending)
             raise
 
     async def _expire_after_cancel(self, approval_id: str) -> None:
@@ -146,15 +215,17 @@ class ApprovalBroker:
             except asyncio.CancelledError:
                 continue
 
-    def take_decision_request(self, run_id: str) -> str | None:
-        """The request id the device's decision carried, once."""
-        return self._decision_requests.pop(run_id, None)
+    def waiting(self, run_id: str) -> bool:
+        """Whether ``run_id`` is waiting on an approval decision right now.
 
-    def note_decision_request(self, approval_id: str, request_id: str | None) -> None:
-        """Keep the device's request id for the decision this route is about to make."""
-        pending = self._pending.get(approval_id)
-        if pending is not None and request_id is not None:
-            self._decision_requests[pending.run_id] = request_id
+        The silence watch reads this: an approval wait is the owner
+        thinking, not the run stalling, so it never counts as silence.
+        """
+        return any(pending.run_id == run_id for pending in self._pending.values())
+
+    def take_cancelled_answer(self, run_id: str) -> ApprovalAnswer | None:
+        """The answer a cancelled wait on ``run_id`` left, once."""
+        return self._cancelled_answers.pop(run_id, None)
 
     def decide(
         self,
@@ -162,6 +233,7 @@ class ApprovalBroker:
         allow: bool,
         device_id: int,
         proof: DeviceProof | None,
+        request_id: str | None = None,
     ) -> Approval | None:
         pending = self._pending.get(approval_id)
         if pending is None or pending.waiter.done():
@@ -172,6 +244,11 @@ class ApprovalBroker:
             return None
         decision = self.store.decide(approval_id, allow, device_id, proof)
         if decision is not None:
+            # Record the deciding request only now that a decision
+            # exists, keyed by the approval it decided: a decide that
+            # returns None above leaves nothing for a later line to pick up.
+            if request_id is not None:
+                self._decision_requests[approval_id] = request_id
             pending.waiter.set_result("allowed" if allow else "denied")
         return decision
 
@@ -192,6 +269,9 @@ class ApprovalBroker:
         try:
             self.store.expire_run(run_id)
         finally:
-            for pending in tuple(self._pending.values()):
+            for approval_id, pending in tuple(self._pending.items()):
                 if pending.run_id == run_id:
+                    # The run is over: a recorded deciding request that
+                    # no gate read must not outlive it.
+                    self._decision_requests.pop(approval_id, None)
                     pending.waiter.cancel()

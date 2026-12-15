@@ -42,12 +42,25 @@
   It also checks at least once a minute while the Mac is awake. An error in one schedule is logged without
   stopping the others. After sleep or a restart, it starts only the latest missed slot. Switching a cron schedule on, or changing its
   cron, time zone or kind, spends every slot up to that moment, so the first slot after the change is the first
-  to run; a paused one-off whose time has passed still runs late when it is switched on. Each slot's prompt and run are stored together in the home chat before the model is invoked, as a
+  to run; a paused one-off whose time has passed still runs late when it is switched on. At most one run of a
+  schedule is in flight at a time: a slot due while its schedule's previous run still runs waits like a slot
+  behind a full queue, keeping only its newest slot, and Stop everything records a waiting slot as skipped,
+  which consumes it, so it starts neither as a side effect of stopping nor at the next tick, while the
+  schedule stays on and later slots run. Each slot's prompt and run are stored together in the home chat before the model is invoked, as a
   `queued` run claimed through the chat queue, so a scheduled run waits behind an owner run in the
   same chat and keeps the schedule's own approval mode at claim, whatever the chat's mode is. A
   slot is consumed when its row is stored, so if starting that run then fails the slot does not
-  fire again: a scheduled run starts at most once; a failure to store the row leaves the slot
-  unconsumed for the next tick. The timezone and desktop need are read at claim time, so a locked
+  fire again: a scheduled run starts at most once. The one exception is a cut-off run's
+  retry (task 333): a scheduled run a restart, a provider error or the watchdog cut off retries once, 15 s later, in the same conversation with
+  the resume note, only when it made no outward call and is not itself a resume. The retry is
+  claimed in `run_resumes` before its timer starts, so a restart inside the delay re-arms it and
+  it still happens once only; with an outward call there is no automatic retry and the owner
+  resumes by hand. When the retry fires it re-checks that the cut-off run is still the newest in
+  its chat; if anything ran there since (the owner, another slot), it is skipped, the claim is
+  marked spent with `skipped = 'chat_moved_on'`, and nothing re-runs the old task. There is no
+  retry under OpenCode Go. The retry is a second run of the consumed slot, never a second slot, and its
+  outcome feeds the failure streak like any scheduled run. A failure to store the row leaves
+  the slot unconsumed for the next tick. The timezone and desktop need are read at claim time, so a locked
   or sleeping display fails the claim, and a schedule deleted while its run waited leaves the
   system zone and no desktop check. A scheduled run holds its scheduled-concurrency slot from
   store time until it ends, queue wait included; a run claimed after a restart is tracked from its
@@ -62,6 +75,27 @@
   matches again the skipped slot runs at the next tick, so a one-off runs late rather than never, up to the 7-day limit above. An `ask_risky` schedule keeps that
   mode, and so does its dedicated chat, so a follow-up there waits for the owner's decision on each
   risky action instead of running it as `full_auto`.
+- **Agent schedules (task 326):** the agent's `schedule_list`, `schedule_create` and `schedule_delete`
+  sit on the same store and validation as the routes (cron gap, future one-off, the enabled cap,
+  home chat). Create and delete ask on a card in every mode, even Full Auto: a schedule runs the agent
+  unattended later, so it has the blast radius of a command, and until conversation taint (task 319)
+  lands every chat counts as tainted. The card's rows show the whole prompt, exact and split across
+  rows, then when it runs (the cron or local time and the zone) and its approval mode, under the category's generic title (a new title kind
+  waits until a stable tag lists `title_key` among the fields older apps read openly); create is under System settings until task 320's
+  `run_commands` category exists, delete under Delete. An approved schedule starts switched on, pinned
+  to the configured provider, and is stored with `created_by = 'agent'` and the chat it came from in
+  `source_conversation_id` (`ON DELETE SET NULL`); every other schedule, older ones included, reads
+  `created_by = 'owner'`. The apps show "Max created this" on its row and treat it like any other
+  schedule. An agent's schedule is always `ask_risky`: a `full_auto` one from the agent is refused
+  with an error, in every chat mode, Full Auto included, and the store refuses it too. Only the owner's
+  own route, with a device proof, creates or switches a schedule to Full Auto; the card approval never
+  stands in for that proof. The agent's prompt is at most 2000 characters (the owner's routes keep
+  8192), so the card can show all of it; a longer one is refused with an error naming both lengths.
+  The agent keeps at most 10 active schedules of its own (switched on and not a one-off that already
+  fired), half the owner's 20 enabled, so it can never fill them; one more is refused with an error
+  naming the cap. The scheduler picks a new
+  schedule up at its next check, within a minute. A scheduled run's create still asks, and waits on
+  the card like any scheduled approval.
 - **Feed and ideas:** `GET /v1/feed?limit=N` lists finished scheduled runs, newest first. It derives titles
   from the original schedule prompt and summarizes the run's last text-bearing model turn, not its
   earlier narrated steps or later messages in the same chat. `title_kind` says whether a title is the run's

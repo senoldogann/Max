@@ -19,11 +19,93 @@ final class PushTests: XCTestCase {
 
     // MARK: - Environment
 
-    func testEnvironmentMapping() {
-        XCTAssertEqual(pushEnvironment(isDebugBuild: true), .sandbox)
-        XCTAssertEqual(pushEnvironment(isDebugBuild: false), .production)
+    /// A sample `embedded.mobileprovision` as the signed build embeds it:
+    /// a binary signature around the XML plist naming `aps-environment`.
+    private func provisioningProfile(environment: String) -> Data {
+        let plist = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <plist version="1.0">
+            <dict>
+                <key>Entitlements</key>
+                <dict>
+                    <key>aps-environment</key>
+                    <string>\(environment)</string>
+                </dict>
+            </dict>
+            </plist>
+            """
+        return Data([0x30, 0x82, 0x01, 0x00, 0xbe, 0xef])
+            + Data(plist.utf8)
+            + Data([0x00, 0x01, 0xff])
+    }
+
+    func testDevelopmentProfileReadsSandbox() throws {
+        let environment = try pushEnvironment(
+            provisioningProfile: provisioningProfile(environment: "development")
+        )
+        XCTAssertEqual(environment, .sandbox)
         XCTAssertEqual(PushEnvironment.sandbox.rawValue, "sandbox")
+    }
+
+    func testDistributionProfileReadsProduction() throws {
+        let environment = try pushEnvironment(
+            provisioningProfile: provisioningProfile(environment: "production")
+        )
+        XCTAssertEqual(environment, .production)
         XCTAssertEqual(PushEnvironment.production.rawValue, "production")
+    }
+
+    /// App Store and TestFlight builds ship with no embedded profile;
+    /// their tokens belong to production, not a guess.
+    func testNoProfileReadsProduction() throws {
+        XCTAssertEqual(try pushEnvironment(provisioningProfile: nil), .production)
+    }
+
+    /// The bytes hold a `<?xml` ... `</plist>` range, but the XML inside it
+    /// is malformed, so the property list decoder rejects it.
+    func testUnreadableProfileThrows() {
+        let malformed = Data(
+            "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>a</plist>".utf8
+        )
+        XCTAssertThrowsError(
+            try pushEnvironment(provisioningProfile: malformed)
+        ) { error in
+            XCTAssertEqual(error as? PushProvisioningError, .unreadableProfile)
+        }
+    }
+
+    func testProfileWithoutPlistThrows() {
+        XCTAssertThrowsError(
+            try pushEnvironment(
+                provisioningProfile: Data([0x30, 0x82, 0x01, 0x00])
+            )
+        ) { error in
+            XCTAssertEqual(error as? PushProvisioningError, .missingPlist)
+        }
+    }
+
+    func testProfileWithoutEnvironmentThrows() {
+        let profile = Data("""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <plist version="1.0">
+            <dict>
+                <key>Entitlements</key>
+                <dict/>
+            </dict>
+            </plist>
+            """.utf8)
+        XCTAssertThrowsError(try pushEnvironment(provisioningProfile: profile)) { error in
+            XCTAssertEqual(error as? PushProvisioningError, .missingEnvironment)
+        }
+    }
+
+    func testProfileWithUnknownEnvironmentThrows() {
+        let profile = provisioningProfile(environment: "staging")
+        XCTAssertThrowsError(try pushEnvironment(provisioningProfile: profile)) { error in
+            XCTAssertEqual(
+                error as? PushProvisioningError, .unknownEnvironment("staging")
+            )
+        }
     }
 }
 
@@ -300,6 +382,9 @@ extension PushTests {
         XCTAssertEqual(pushDestination(for: .runFailed), .activity)
         XCTAssertEqual(pushDestination(for: .scheduleDisabled), .schedules)
         XCTAssertEqual(
+            pushDestination(for: .soulChanged), .soulAndMemory(showing: .soul)
+        )
+        XCTAssertEqual(
             pushDestination(for: .approvalDecisionUpdateNeeded(id: "a", side: .app)),
             .approvalsAfterVersionGate
         )
@@ -307,6 +392,20 @@ extension PushTests {
             pushDestination(for: .approvalDecisionUpdateNeeded(id: "a", side: .mac)),
             .approvalsAfterVersionGate
         )
+    }
+
+    /// A soul_changed push carries only its kind, never the file's text, so its
+    /// tap opens Soul and Memory on SOUL.md in the shared viewer (task 276): the
+    /// routing names the file, so neither app has to guess which card to open.
+    func testASoulChangedTapOpensSOULInTheSharedViewer() {
+        let payload: [String: Any] = [
+            "aps": ["alert": ["title-loc-key": "Max changed its SOUL.md"]],
+            "kind": "soul_changed",
+            "run_id": "run-1",
+        ]
+        let kind = pushKind(userInfo: payload)
+        XCTAssertEqual(kind, .soulChanged)
+        XCTAssertEqual(kind.map(pushDestination(for:)), .soulAndMemory(showing: .soul))
     }
 
     /// When the Approvals list loads, the failed-answer notices of

@@ -1,79 +1,35 @@
 """Unit tests for the tool-to-action-kind map.
 
 The map is closed: every tool spec the engine registers has to name a
-kind, so a new tool cannot reach the activity feed as a raw id. The test
-reads the spec names out of the tool modules instead of building the real
-registries, which need a browser, a Mac and a database.
+kind, so a new tool cannot reach the activity feed as a raw id. The
+registered names come from ``support.registered_tools``.
 """
-
-import re
-from pathlib import Path
 
 import pytest
 
 from maxd.activity import TOOL_ACTION_KINDS, action_kind, action_kinds, unmapped_tools
+from support.registered_tools import REGISTERED_TOOLS, registered_tool_names
 
-#: The tools the engine registers today, so a scan that silently finds
-#: nothing (a renamed helper, a moved module) fails here instead.
-EXPECTED_TOOLS = {
-    "browser_navigate",
-    "browser_look",
-    "browser_find",
-    "browser_act",
-    "browser_action_save",
-    "browser_action_run",
-    "browser_check",
-    "browser_screenshot",
-    "browser_upload",
-    "vault_list",
-    "fill_secret",
-    "browser_extension_load",
-    "browser_extension_list",
-    "browser_extension_remove",
-    "browser_console",
-    "browser_network",
-    "browser_extract",
-    "desktop_look",
-    "desktop_act",
-    "goal_list",
-    "goal_create",
-    "goal_update_progress",
-    "schedule_list",
-    "schedule_create",
-    "memory_recall",
-    "memory_write",
-    "memory_append",
-    "present_items",
-    "present_page",
-    "ask_owner",
-    "calendar_events",
-    "reminders_list",
-    "web_fetch",
-    "request_secret",
-}
-
-#: A tool is declared through the ``_spec`` helper or ``ToolSpec`` directly.
-_SPEC = re.compile(r'(?:_spec|ToolSpec)\(\s*"([a-z][a-z_0-9]*)"')
-
-
-def _registered_tool_names() -> set[str]:
-    """Every tool name a ``_spec(...)`` or ``ToolSpec(...)`` call declares."""
-    tools_dir = Path(__file__).parents[3] / "src" / "maxd" / "agent" / "tools"
-    names: set[str] = set()
-    for path in sorted(tools_dir.glob("*.py")):
-        names.update(_SPEC.findall(path.read_text(encoding="utf-8")))
-    return names
+EXPECTED_TOOLS = set(REGISTERED_TOOLS)
 
 
 def test_the_scan_finds_every_registered_tool() -> None:
-    assert _registered_tool_names() == EXPECTED_TOOLS
+    assert registered_tool_names() == EXPECTED_TOOLS
 
 
 def test_every_registered_tool_has_an_action_kind() -> None:
-    assert unmapped_tools(_registered_tool_names()) == set()
+    assert unmapped_tools(registered_tool_names()) == set()
 
 
-#: Tools a provider brings itself, named by its parser: the Claude CLI's search.
+def test_the_tables_stay_sorted_by_tool_name() -> None:
+    """Task 648: a new tool adds one line where it sorts, so two tool PRs
+    touch different lines instead of both appending at the end."""
+    assert list(TOOL_ACTION_KINDS) == sorted(TOOL_ACTION_KINDS)
+    assert list(REGISTERED_TOOLS) == sorted(REGISTERED_TOOLS)
+
+
+#: Tools a provider brings itself, named by its parser: the Claude CLI's
+#: search. Its sub-agent start (``subagent``) is no action of its own (task 547).
 PROVIDER_TOOLS = {"web_search"}
 
 

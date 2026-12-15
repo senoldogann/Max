@@ -40,6 +40,8 @@ public func ownerFacingFailure(for error: Error) -> OwnerFacingFailure {
     switch clientError {
     case .http(let statusCode, _):
         return ownerFacingFailure(forStatus: statusCode)
+    case .deviceTokenRejected:
+        return .notPaired
     case .updateNeeded:
         return .updateNeeded
     case .tailnetUnreachable:
@@ -58,7 +60,6 @@ public func ownerFacingFailure(for error: Error) -> OwnerFacingFailure {
 /// The meaning of one HTTP status from maxd or the proxy in front of it.
 public func ownerFacingFailure(forStatus statusCode: Int) -> OwnerFacingFailure {
     switch statusCode {
-    case 401: return .notPaired
     case 404, 410: return .notFound
     case 426: return .updateNeeded
     case 408, 429: return .busy
