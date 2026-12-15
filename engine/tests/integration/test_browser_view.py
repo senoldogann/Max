@@ -136,7 +136,7 @@ def test_look_act_diff_and_navigate_to_a_second_page(tmp_path: Path) -> None:
             headless=True,
         )
         async with ChromeSession(config) as session:
-            view = BrowserView(session, _RUN.run_id)
+            view = BrowserView(session, _RUN.run_id, str)
             full = await view.navigate(url)
             assert len(full) <= VIEW_BUDGET_CHARS
             assert full.startswith("<web_content ")
@@ -211,7 +211,7 @@ def test_a_stale_ref_returns_one_actionable_line(tmp_path: Path) -> None:
             headless=True,
         )
         async with ChromeSession(config) as session:
-            view = BrowserView(session, _RUN.run_id)
+            view = BrowserView(session, _RUN.run_id, str)
             await view.navigate(url)
             acted = await view.act([Step(action="click", ref="e999")])
             lines = acted.splitlines()
