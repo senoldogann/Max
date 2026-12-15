@@ -5,18 +5,19 @@ import XCTest
 final class SettingsCatalogTests: XCTestCase {
 
     /// Only the built rows are listed, in one group: Devices, Permissions,
-    /// Appearance, Dictation, About. A row for an unbuilt screen returns
-    /// when it is built.
+    /// Appearance, Dictation, About, Privacy. A row for an unbuilt screen
+    /// returns when it is built.
     func testGroupsListOnlyTheBuiltRows() {
         let titles = SettingsCatalog.groups.map { $0.map(\.title) }
 
         XCTAssertEqual(titles, [
             [
-                String(localized: "Devices", bundle: .module),
-                String(localized: "Permissions", bundle: .module),
-                String(localized: "Appearance", bundle: .module),
-                String(localized: "Dictation", bundle: .module),
-                String(localized: "About", bundle: .module),
+                String(localized: "Devices", table: "Navigation", bundle: .module),
+                String(localized: "Permissions", table: "Navigation", bundle: .module),
+                String(localized: "Appearance", table: "Navigation", bundle: .module),
+                String(localized: "Dictation", table: "Navigation", bundle: .module),
+                String(localized: "About", table: "Navigation", bundle: .module),
+                String(localized: "Privacy", table: "Navigation", bundle: .module),
             ],
         ])
     }
@@ -27,22 +28,56 @@ final class SettingsCatalogTests: XCTestCase {
             uniqueKeysWithValues: SettingsCatalog.rows.map { ($0.title, $0.icon) }
         )
 
-        XCTAssertEqual(icons[String(localized: "Devices", bundle: .module)], .smartphone)
-        XCTAssertEqual(icons[String(localized: "Permissions", bundle: .module)], .hand)
-        XCTAssertEqual(icons[String(localized: "Appearance", bundle: .module)], .brush)
-        XCTAssertEqual(icons[String(localized: "Dictation", bundle: .module)], .microphone)
-        XCTAssertEqual(icons[String(localized: "About", bundle: .module)], .info)
+        XCTAssertEqual(icons[String(localized: "Devices", table: "Navigation", bundle: .module)], .smartphone)
+        XCTAssertEqual(icons[String(localized: "Permissions", table: "Navigation", bundle: .module)], .hand)
+        XCTAssertEqual(icons[String(localized: "Appearance", table: "Navigation", bundle: .module)], .brush)
+        XCTAssertEqual(icons[String(localized: "Dictation", table: "Navigation", bundle: .module)], .microphone)
+        XCTAssertEqual(icons[String(localized: "Privacy", table: "Navigation", bundle: .module)], .shieldCheck)
+        XCTAssertEqual(icons[String(localized: "About", table: "Navigation", bundle: .module)], .info)
     }
 
     /// The settings titles' English copy, resolved from the catalog in
     /// en_US: the titles above compare against the catalog in the
     /// machine's locale, so this test pins the keys' English values.
     func testSettingsTitlesAreEnglishInEnglishLocale() {
-        XCTAssertEqual(englishString("Devices"), "Devices")
-        XCTAssertEqual(englishString("Permissions"), "Permissions")
-        XCTAssertEqual(englishString("Appearance"), "Appearance")
-        XCTAssertEqual(englishString("Dictation"), "Dictation")
-        XCTAssertEqual(englishString("About"), "About")
+        XCTAssertEqual(englishString("Devices", table: "Navigation"), "Devices")
+        XCTAssertEqual(englishString("Permissions", table: "Navigation"), "Permissions")
+        XCTAssertEqual(englishString("Appearance", table: "Navigation"), "Appearance")
+        XCTAssertEqual(englishString("Dictation", table: "Navigation"), "Dictation")
+        XCTAssertEqual(englishString("Privacy", table: "Navigation"), "Privacy")
+    }
+
+    /// Only the Privacy row waits on the engine, because it is the only row
+    /// whose screen calls a route the engine lists as a feature.
+    func testOnlyThePrivacyRowWaitsOnAFeature() {
+        let gated = SettingsCatalog.rows.filter { $0.feature != nil }
+
+        XCTAssertEqual(gated.map(\.id), ["Privacy"])
+        XCTAssertEqual(gated.compactMap(\.feature), [.dataExport])
+    }
+
+    /// An engine that lists no `data_export` has no privacy routes, so the
+    /// sheet leaves the row out instead of opening a screen that cannot load.
+    func testThePrivacyRowIsListedOnlyForAnEngineWithDataExport() {
+        let withoutExport = SettingsCatalog.rows(for: [.messageEdit])
+        XCTAssertFalse(withoutExport.contains { $0.id == "Privacy" })
+        XCTAssertEqual(
+            withoutExport.map(\.id),
+            ["Devices", "Permissions", "Appearance", "Dictation", "About"]
+        )
+
+        let withExport = SettingsCatalog.rows(for: Set(EngineFeature.allCases))
+        XCTAssertEqual(withExport.map(\.id), SettingsCatalog.rows.map(\.id))
+    }
+
+    /// An engine that predates the features list lists none of them, so the
+    /// gated row stays hidden there too.
+    func testTheGatedRowStaysHiddenWithoutAVersionAnswer() {
+        let unknown = SettingsCatalog.rows(for: nil)
+
+        XCTAssertFalse(unknown.contains { $0.id == "Privacy" })
+        XCTAssertEqual(SettingsCatalog.groups(for: nil).count, SettingsCatalog.groups.count)
+        XCTAssertEqual(englishString("About", table: "Navigation"), "About")
     }
 
     /// Row identifiers are unique, so the sheet's navigation path stays unique.
@@ -58,12 +93,14 @@ final class SettingsCatalogTests: XCTestCase {
         let identifiers = Set(SettingsCatalog.rows.map(\.id))
 
         XCTAssertEqual(
-            identifiers, ["Devices", "Permissions", "Appearance", "Dictation", "About"])
+            identifiers,
+            ["Devices", "Permissions", "Appearance", "Dictation", "About", "Privacy"]
+        )
     }
 }
 
 /// The catalog's English value for a key, so a test can pin the key's
 /// English copy without depending on the machine's locale.
-private func englishString(_ key: String.LocalizationValue) -> String {
-    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
+private func englishString(_ key: String.LocalizationValue, table: String) -> String {
+    String(localized: LocalizedStringResource(key, table: table, locale: Locale(identifier: "en_US"), bundle: .module))
 }

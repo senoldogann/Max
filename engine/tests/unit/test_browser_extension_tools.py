@@ -10,7 +10,7 @@ something that cannot load.
 import asyncio
 from pathlib import Path
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser_extensions import (
     LIST_TOOL,
     LOAD_TOOL,
@@ -21,7 +21,7 @@ from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.browser.driver.extension_rules import ExtensionRefusedError, LoadedExtension
 from maxd.browser.driver.types import BrowserDriverError
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _ID = "a" * 32
 _LOADED = LoadedExtension(_ID, "Demo", "1.0", "/src/demo", "/profile/max-extensions/demo")
 
@@ -216,7 +216,7 @@ def test_remove_refuses_a_denied_call_and_an_unknown_id() -> None:
 def test_both_extension_cards_always_ask() -> None:
     """A grant that lasts is asked in every mode, Full Auto included, as a
     SOUL.md write and a file the run did not download are (task 560)."""
-    from maxd.agent.tools.approval_gate import _always_asks  # pyright: ignore[reportPrivateUsage]
+    from maxd.agent.tools.gate_categories import always_asks as _always_asks
 
     folder = "/tmp/demo"
     for action in ("install", "persistence"):

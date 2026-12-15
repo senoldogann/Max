@@ -37,17 +37,24 @@ mutate engine state:
 4. The bubbles fixture (`fixtures/long-reply.json`, `MAX_E2E_BUBBLES=1`) per
    platform: one ~1,800-character reply, counted as two or three part bubbles by
    accessibility identifier (task 575).
-5. The permissions phase per platform:
+5. The pictures phase per platform (`MAX_E2E_PICTURES=1`) on the chat
+   fixture: the test seeds a chat carrying a picture over the API
+   (consuming a scripted turn), then opens the bubble picture large
+   and closes it, by accessibility identifier (task 623). The seeded
+   picture is the owner's own upload, since the scripted provider cannot
+   run `generate_image`; a drawn picture in Max's reply goes through
+   the same shared bubble view and viewer.
+6. The permissions phase per platform:
    a fresh maxd per platform, because the policy is engine state and the
    test expects revision 1 before it tightens Send to Block.
-6. The pairing phase (see below).
-7. The Mac offline phase: a prime test (`MAX_E2E_OFFLINE_PRIME=1`)
+7. The pairing phase (see below).
+8. The Mac offline phase: a prime test (`MAX_E2E_OFFLINE_PRIME=1`)
    caches the history, the script kills maxd through the pid file
    `e2e-maxd.sh` writes in the data directory (the Mac test runner may not
    be allowed to signal another process), and the offline test
    (`MAX_E2E_OFFLINE=1`) relaunches onto the cache, where the
    existing chat's composer stays writable.
-8. The Mac live-offline phase: one test
+9. The Mac live-offline phase: one test
    (`MAX_E2E_OFFLINE_LIVE=1`), one `xcodebuild` invocation. The test
    sends one turn against the live maxd, POSTs `offline-live-ready`
    to the script's one-shot signal listener on 127.0.0.1:8772 (the
@@ -57,14 +64,14 @@ mutate engine state:
    within 10 s of the signal. Two invocations cannot work: the first
    invocation's app quits when the session ends, so no attach test can
    join it.
-9. The Mac stopped phase: no
+10. The Mac stopped phase: no
    maxd at all first. The script proves 8770/8771 are free (it never
    kills a maxd it did not start), hands the test an empty data
    directory, and runs it through the same `run_signalled_test`
    helper; the test POSTs `stopped-ready` to the signal listener,
    the script starts maxd on that directory, and the test recovers
    in the same app instance.
-10. Last, the recover phases: one test per platform
+11. Last, the recover phases: one test per platform
    (`MAX_E2E_OFFLINE_RECOVER=1`), one `xcodebuild` invocation each,
    on the chat fixture. The test sends one turn, types a draft,
    signals the kill and waits for the not-reachable line, sends the
@@ -109,7 +116,7 @@ run of `e2e-maxd.sh` does not check them.
 ## The screen tour
 
 `apps/scripts/mac-screen-tour.sh` saves one screenshot of every Mac page, so the
-Mac can be compared with `docs/design.md` (macOS) and the Mac mockup without
+Mac can be compared with `docs/design/macos.md` (macOS) and the Mac mockup without
 launching it. A plain `xcodebuild test` skips the tour; `MAX_E2E_TOUR` picks its
 pass:
 
@@ -234,6 +241,17 @@ The fixture scripts eight identical reply turns, because each chat send
 consumes one turn and both platforms may share one maxd. The reply text
 must match `E2EHarness.defaultReplyText`; override it per run with
 `TEST_RUNNER_MAX_E2E_REPLY_TEXT` when using a different script.
+
+## Shared flows stop at their first failed check
+
+`continueAfterFailure = false` does not stop a Swift async test, so the
+shared flows (`RecoverFlow`, `PermissionFlow`, `MessagePictureFlow`,
+`ReplyBubblesFlow`) and the harness steps they take check through
+`check(_:_:)` and `checkEqual(_:_:_:)` in `shared/FlowCheck.swift`
+instead of `XCTAssert…` (task 476). A failed check records the XCTest
+failure at its own line and throws `FlowStopped`, which ends the flow and
+its test there; callers write `try` (`try await` for an async flow). A
+new shared flow uses the same helpers and keeps no copy of its own.
 
 ## What each test covers
 
@@ -421,11 +439,13 @@ Settings → Permissions from the drawer (`settings-row-permissions`).
 
 iOS problem report (`MaxIOSReportUITests`): Settings → Report a
 problem (`settings-row-report-problem`, the entry XCUITest can reach —
-it cannot shake), type a unique note, Send, and the shared
-`ReportStore` helper (`shared/ReportStore.swift`, agreed with the Mac
-report test) polls the test maxd's `maxd.sqlite3` until the
-`problem_reports` table holds that note. No guard: it runs in the
-shared chat phase and the unique note keeps it independent.
+it cannot shake), type a unique note through the shared
+`NoteTyping.typeNote` helper (`shared/NoteTyping.swift`, which reads the
+field back until it holds the note; agreed with the Mac report test),
+Send, and the shared `ReportStore` helper (`shared/ReportStore.swift`)
+polls the test maxd's `maxd.sqlite3` until the `problem_reports` table
+holds that note. No guard: it runs in the shared chat phase and the
+unique note keeps it independent.
 
 iOS ideas and feed (`MaxIOSIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
 the same two tests as Mac, with iOS differences — Hide is in a row's

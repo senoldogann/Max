@@ -29,15 +29,17 @@ from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, Tool
 from maxd.browser.driver import BrowserDriverError, StaleRefError, origin_refusal
 from maxd.browser.driver.types import ElementRef
 from maxd.browser.failures import log_browser_failure
-from maxd.browser.service import BrowserService
+from maxd.browser.service import BrowserErasing, BrowserService
+from maxd.erase_generation import ERASE_GENERATION
 from maxd.providers.base import VaultFill
 from maxd.store.runs import RunStore
 from maxd.vault.errors import (
     UnknownVaultEntryError,
     VaultEntryMissingError,
+    VaultErasedError,
     VaultError,
 )
-from maxd.vault.store import VaultEntry, VaultStore
+from maxd.vault.store import VaultEntry, VaultStore, refuse_if_erased
 
 _LOG = logging.getLogger(__name__)
 
@@ -101,6 +103,12 @@ FILL_REFUSALS: dict[str, str] = {
     # The same words browser_act refuses with when the page moved on
     # after the gate judged it.
     "changed": TARGET_CHANGED,
+    # Not a driver code: the store refuses a read an erase overtook
+    # (task 637), and the refs the model holds may be stale.
+    "erased": (
+        "error [vault_erased]: An erase ran while this was waiting, so the saved "
+        "login was not used. List the saved logins for this site again first."
+    ),
 }
 
 
@@ -143,6 +151,9 @@ class VaultTools:
         )
 
     async def list_entries(self, run: RunContext, arguments: JsonObject) -> ToolResult:
+        # Captured at entry, so an erase during the URL read or the
+        # store read refuses instead of returning rows across it.
+        read_at = ERASE_GENERATION.current()
         try:
             _NoArguments.model_validate(arguments)
         except ValidationError:
@@ -152,12 +163,19 @@ class VaultTools:
         try:
             session = await self._browser.session()
             url = await session.current_url(run.run_id)
+        except BrowserErasing:
+            # An erase in progress refuses the session itself; that is
+            # the same fixed refusal as a read an erase overtook.
+            return ToolResult(FILL_REFUSALS["erased"], True)
         except BrowserDriverError:
             return ToolResult("Open a page first.", True)
         host = urlsplit(url).hostname
         if not host:
             return ToolResult("No saved logins for this site.", False)
-        entries = await self._store.list_entries()
+        try:
+            entries = await self._store.list_entries(read_at=read_at)
+        except VaultErasedError:
+            return ToolResult(FILL_REFUSALS["erased"], True)
         rows: list[JsonObject] = []
         for entry in entries:
             if entry.host != host:
@@ -182,7 +200,7 @@ class VaultTools:
             args = _FillSecret.model_validate(arguments)
         except ValidationError:
             return ToolResult("Give fill_secret a saved login ref and a field ref.", True)
-        view = self._browser.view(run.run_id)
+        view = self._browser.view(run.run_id, run.activity.redact)
         issued = view.issued_ref(args.field)
         if issued is None:
             return ToolResult("Look again and use an element from the latest browser view.", True)
@@ -204,11 +222,19 @@ class VaultTools:
         :meth:`BrowserService.fill_secret`), so a Stop or a policy
         change to Block that arrives during the helper read — or
         during the snapshot that resolves the field — refuses the
-        fill instead of filling it.
+        fill instead of filling it. The erase generation is captured
+        before all of it — before the metadata read and the gate,
+        whose Ask wait is unbounded — the store rechecks it around
+        the helper read, and the fill rechecks it again immediately
+        before the secret is sent, so a fill approved across an
+        owner erase fills nothing (task 637).
         """
+        read_at = ERASE_GENERATION.current()
         try:
             session = await self._browser.session()
             url = await session.current_url(run.run_id)
+        except BrowserErasing:
+            return ToolResult(FILL_REFUSALS["erased"], True)
         except BrowserDriverError as error:
             _LOG.warning(
                 "fill_secret_no_page",
@@ -225,25 +251,43 @@ class VaultTools:
         # browser act: category web_browsing, target the top-level
         # host. Ask mode and per-host Block rules apply, and the
         # gate is checked before the secret is read from the helper.
-        decision = await self._gate.check(
-            run, "fill_secret", ToolTarget(url, "fill_secret", issued.role, issued.name)
+        target = ToolTarget.fill_secret(
+            url, issued.role, issued.name, entry.label, entry.username_hint, args.field
         )
-        if denied := decision.refusal("Max did not allow this fill."):
-            return ToolResult(denied, True)
+        decision = await self._gate.check(run, "fill_secret", target)
+        if denied := decision.refused_result("Max did not allow this fill."):
+            return denied
         if decision.live is None:
             # A fill without a live check cannot re-check a Stop or
             # a Block before the secret is sent, so it fails closed
             # instead of filling unchecked.
             return ToolResult(FILL_REFUSALS["run_ended"], True)
-        loaded = await self._load_password(args.ref)
+        loaded = await self._load_password(args.ref, read_at)
         if isinstance(loaded, ToolResult):
             return loaded
         _, secret, host = loaded
         # Remember the value for run-long redaction BEFORE the fill,
         # so a refused fill — or a cancellation after the setter
-        # ran — still redacts a page echo of it.
+        # ran — still redacts a page echo of it. The host is recorded
+        # with it (task 359): a screenshot there is refused for the
+        # rest of the run, even if this fill is cut short after the
+        # setter ran.
         run.activity.add_secret(secret)
-        return await self._run_fill(run, args, issued, decision, host, secret, url)
+        run.activity.add_filled_host(host)
+        return await self._run_fill(run, args, issued, decision, host, secret, url, read_at)
+
+    @staticmethod
+    def _erased_refusal(ref: str, read_at: int) -> ToolResult | None:
+        """The erased refusal when an erase overtook ``read_at``, else ``None``.
+
+        Goes through the store's check, so the refusal logs exactly
+        the one ``vault_read_after_erase`` line a refused read logs.
+        """
+        try:
+            refuse_if_erased(ref, read_at)
+        except VaultErasedError:
+            return ToolResult(FILL_REFUSALS["erased"], True)
+        return None
 
     async def _run_fill(
         self,
@@ -254,14 +298,36 @@ class VaultTools:
         host: str,
         secret: str,
         url: str,
+        read_at: int,
     ) -> ToolResult:
-        """The browser fill and its fixed-code outcome as a tool result."""
+        """The browser fill and its fixed-code outcome as a tool result.
+
+        The erase generation is rechecked here, after the store's
+        post-read check: once before the browser is touched, and
+        again folded into the ``live`` check the browser runs
+        immediately before the secret is sent, so an erase
+        completing anywhere between the helper read and the fill
+        landing refuses instead of filling (task 637).
+        """
         live = decision.live
         assert live is not None  # checked in _fill_checked, before the secret read
+        if refusal := self._erased_refusal(args.ref, read_at):
+            return refusal
+        erased_during_fill = False
+
+        def live_check() -> bool:
+            nonlocal erased_during_fill
+            if ERASE_GENERATION.moved_since(read_at):
+                erased_during_fill = True
+                return False
+            return live()
+
         try:
             outcome = await self._browser.fill_secret(
-                run.run_id, args.field, issued, host, secret, url, live
+                run.run_id, args.field, issued, host, secret, url, live_check
             )
+        except BrowserErasing:
+            return ToolResult(FILL_REFUSALS["erased"], True)
         except StaleRefError:
             return ToolResult("Look again and use an element from the latest browser view.", True)
         except BrowserDriverError as error:
@@ -273,10 +339,20 @@ class VaultTools:
         except PlaywrightError as error:
             log_browser_failure("fill_secret", error)
             return ToolResult(FILL_REFUSALS["fill_failed"], True)
+        if not outcome.ok and erased_during_fill:
+            # The live check refused the fill as run-ended; the
+            # refusal the model reads is the erased one, logged once.
+            return self._erased_refusal(args.ref, read_at) or ToolResult(
+                FILL_REFUSALS["erased"], True
+            )
         if not outcome.ok:
             if outcome.code is None or outcome.code not in FILL_REFUSALS:
                 return ToolResult(FILL_REFUSALS["fill_failed"], True)
-            return ToolResult(FILL_REFUSALS[outcome.code], True)
+            # A fill stopped before the secret was sent by a Block or
+            # an owner take-over records its refusal (task 387).
+            return ToolResult(
+                FILL_REFUSALS[outcome.code], True, refusal=decision.dispatch_refusal()
+            )
         if outcome.length is None:
             return ToolResult(FILL_REFUSALS["fill_failed"], True)
         await self._record_fill(run, args.ref, host, issued.role, outcome.length)
@@ -310,14 +386,17 @@ class VaultTools:
             )
         return entry
 
-    async def _load_password(self, ref: str) -> tuple[VaultEntry, str, str] | ToolResult:
+    async def _load_password(
+        self, ref: str, read_at: int
+    ) -> tuple[VaultEntry, str, str] | ToolResult:
         """The password entry, its secret and its host for ``ref``, or the refusal.
 
         The secret is read from the helper first, before the browser is
-        touched, so a refusal never reaches the page.
+        touched, so a refusal never reaches the page. ``read_at`` is
+        the erase generation from before the gate wait.
         """
         try:
-            entry, blob = await self._store.get(ref)
+            entry, blob = await self._store.get(ref, read_at=read_at)
         except UnknownVaultEntryError:
             return ToolResult(
                 "error [vault_unknown_entry]: No saved login with that ref. "
@@ -330,6 +409,8 @@ class VaultTools:
                 "is missing, so it cannot be filled.",
                 True,
             )
+        except VaultErasedError:
+            return ToolResult(FILL_REFUSALS["erased"], True)
         except VaultError as error:
             # The vault error messages name no secret (see vault/errors).
             return ToolResult(f"error [vault_unavailable]: The vault is unavailable: {error}", True)

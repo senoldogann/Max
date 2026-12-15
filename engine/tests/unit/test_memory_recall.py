@@ -4,17 +4,21 @@ import asyncio
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from maxd.agent.prompt import build_system_prompt, cap_memory_text
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.recall import MAX_RESULT_CHARS, RecallTools
+from maxd.agent.tools.taint import WITHHELD
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryContents, MemoryFiles
 from maxd.store import ConversationStore, initialize_database
 from maxd.store.conversation_delete import delete_conversation
+from maxd.store.conversation_taint import ConversationTaintStore
 from support.gates import FullAutoGate
 
-_RUN = RunContext("current-run", "full_auto", None, "fixture-chat")
+_RUN = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 class _DenyGate:
@@ -152,35 +156,92 @@ def test_under_budget_prompt_is_unchanged() -> None:
     assert cap_memory_text("Likes tea.\n") == "Likes tea."
 
 
-def test_truncated_prompt_write_gets_full_text_then_proceeds(tmp_path: Path) -> None:
+def test_truncated_prompt_edit_gets_full_text_then_proceeds(tmp_path: Path) -> None:
+    """Task 543: the handshake moved from whole-file writes to keyed ops
+    naming a key outside the cut prompt copy."""
     templates = tmp_path / "defaults"
     templates.mkdir()
     (templates / "SOUL.md").write_text("soul\n", encoding="utf-8")
     (templates / "MEMORY.md").write_text("memory\n", encoding="utf-8")
     files = MemoryFiles(tmp_path / "data", templates)
     files.ensure_seeded()
-    big = "\n".join(f"fact {index} {'z' * 40}" for index in range(600)) + "\n"
+    big = "".join(
+        f"- Fact {index} {'z' * 40}. _said · 2026-12-01 · fact-{index}_\n" for index in range(600)
+    )
+    big = "## About you\n\n" + big
     snapshot = files.snapshot("memory")
     _ = files.write_if_current("memory", big, snapshot.sha256)
-    revision = files.snapshot("memory").revision
-    registry = MemoryTools(files, FullAutoGate(), tmp_path / "backups").registry()
+    registry = MemoryTools(
+        files, FullAutoGate(), tmp_path / "backups", tmp_path / "data" / "maxd.sqlite3"
+    ).registry()
+    ops = {
+        "ops": [
+            {
+                "kind": "update",
+                "key": "fact-300",
+                "text": "Fact 300 changed.",
+                "source": "said",
+            }
+        ]
+    }
 
     async def scenario() -> None:
-        first = await registry.call(
-            _RUN,
-            "memory_write",
-            {"file": "memory", "revision": revision, "content": "short\n"},
-        )
+        first = await registry.call(_RUN, "memory_edit", ops)  # type: ignore[arg-type]
         assert first.is_error
-        assert "prompt copy was truncated" in first.text
-        assert "fact 300" in first.text  # the omitted middle, handed back whole
+        assert "prompt copy was cut" in first.text
+        assert "fact-300" in first.text  # the omitted middle, handed back whole
         assert files.read().memory == big
-        second = await registry.call(
-            _RUN,
-            "memory_write",
-            {"file": "memory", "revision": revision, "content": "short\n"},
-        )
+        second = await registry.call(_RUN, "memory_edit", ops)  # type: ignore[arg-type]
         assert not second.is_error, second.text
-        assert files.read().memory == "short\n"
+        assert "Fact 300 changed." in files.read().memory
 
     asyncio.run(scenario())
+
+
+def test_recall_from_a_tainted_chat_taints_this_one(tmp_path: Path) -> None:
+    # Review of task 319: an excerpt of a tainted conversation carries
+    # its untrusted text here, so this conversation is marked before
+    # the result returns; an untainted hit does not mark it.
+    db = tmp_path / "test.sqlite"
+    initialize_database(db)
+    past = _chat(db, "Browsed", ["hedef sayfa"])
+    current = _chat(db, "Current", ["şimdi"], run_id="current-run")
+    tools = RecallTools(db, FullAutoGate()).registry()
+    clean = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
+    result = asyncio.run(tools.call(clean, "memory_recall", {"query": "hedef"}))
+    assert not result.is_error, result.text
+    assert not clean.taint.is_set()
+    assert not ConversationTaintStore(db).is_tainted(current)
+
+    ConversationTaintStore(db).mark_run(f"run-{past}")
+    assert ConversationTaintStore(db).is_tainted(past)
+    run = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
+    result = asyncio.run(tools.call(run, "memory_recall", {"query": "hedef"}))
+    assert not result.is_error, result.text
+    assert "hedef sayfa" in result.text
+    assert run.taint.is_set()
+    assert ConversationTaintStore(db).is_tainted(current)
+
+
+def test_recall_withholds_the_result_when_the_mark_cannot_be_stored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Task 319: an excerpt from a tainted chat marks this conversation
+    # before it returns; when the mark cannot be stored the excerpt is
+    # withheld, never handed over unmarked.
+    db = tmp_path / "test.sqlite"
+    initialize_database(db)
+    past = _chat(db, "Browsed", ["hedef sayfa"])
+    _chat(db, "Current", ["şimdi"], run_id="current-run")
+    ConversationTaintStore(db).mark_run(f"run-{past}")
+
+    def fail(store: ConversationTaintStore, run_id: str) -> None:
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(ConversationTaintStore, "mark_run", fail)
+    tools = RecallTools(db, FullAutoGate()).registry()
+    run = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
+    result = asyncio.run(tools.call(run, "memory_recall", {"query": "hedef"}))
+    assert result.is_error
+    assert result.text == WITHHELD
+    assert "hedef sayfa" not in result.text

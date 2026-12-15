@@ -7,7 +7,7 @@ targets, which ``link_lines`` serves on demand.
 
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from urllib.parse import urljoin
 
@@ -19,6 +19,7 @@ from maxd.browser.snapshot.nodes import (
     ref_of,
     shape_of,
 )
+from maxd.vault.redaction import clip
 
 # The character budget of a rendered view.
 VIEW_BUDGET_CHARS: int = 9_000
@@ -224,7 +225,7 @@ def find_lines(lines: Sequence[SnapshotLine], needle: str, limit: int) -> tuple[
     return tuple(hits)
 
 
-def _link_targets(lines: Sequence[SnapshotLine]) -> dict[int, str | None]:
+def link_targets(lines: Sequence[SnapshotLine]) -> dict[int, str | None]:
     """The ``/url`` property of each link, by the link's index: the first of its direct children
     that has one, found in one pass over the lines."""
     parent_of: list[int | None] = parents(lines)
@@ -244,23 +245,30 @@ def _link_targets(lines: Sequence[SnapshotLine]) -> dict[int, str | None]:
 
 
 def link_lines(
-    lines: Sequence[SnapshotLine], base_url: str, needle: str, limit: int
+    lines: Sequence[SnapshotLine],
+    base_url: str,
+    needle: str,
+    limit: int,
+    redact: Callable[[str], str],
 ) -> tuple[str, ...]:
     """Links of the whole page as ``ref  text -> absolute URL``; ``needle`` filters on text and
-    URL (any case)."""
+    URL (any case).
+
+    The joined URL is passed through ``redact`` whole before it is cut or
+    searched: a relative link takes the page's own address, which the
+    snapshot's redaction never saw (recheck of PR #565).
+    """
     lowered: str = needle.lower()
     hits: list[str] = []
-    targets: dict[int, str | None] = _link_targets(lines)
+    targets: dict[int, str | None] = link_targets(lines)
     for index, line in enumerate(lines):
         if line.role != "link" or line.ref is None:
             continue
         href: str | None = targets.get(index)
         if href is None or href.lower().startswith(_HIDDEN_SCHEMES):
             continue
-        target: str = urljoin(base_url, href)
-        shown_target: str = (
-            target if len(target) <= _MAX_LINK_CHARS else f"{target[: _MAX_LINK_CHARS - 1]}…"
-        )
+        target: str = redact(urljoin(base_url, href))
+        shown_target: str = clip(target, _MAX_LINK_CHARS, str)
         label: str = " ".join(line.name.split()) or "(no text)"
         if lowered in f"{label} {target}".lower():
             hits.append(f"{line.ref}  {label} -> {shown_target}")

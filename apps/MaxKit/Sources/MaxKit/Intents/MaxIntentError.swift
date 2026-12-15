@@ -8,7 +8,7 @@ public enum MaxIntentError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .emptyQuestion:
-            return String(localized: "Type a question for Max.", bundle: .module)
+            return String(localized: "Type a question for Max.", table: "Intents", bundle: .module)
         }
     }
 }

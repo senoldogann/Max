@@ -12,7 +12,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
@@ -167,7 +167,8 @@ def test_a_check_cancelled_while_its_card_is_open_writes_its_line(tmp_path: Path
         async def scenario() -> bool:
             task = asyncio.create_task(fixture.gate.check(run, "browser_open", _TARGET))
             await _pending_card(fixture)
-            # What a stop, the watchdog or shutdown does to the run task.
+            # The check task itself is cancelled while its card is open;
+            # cancellation through broker.end_run has its own test.
             task.cancel()
             try:
                 await task
@@ -192,7 +193,9 @@ def test_a_local_mcp_call_outside_the_registry_is_written_as_external(tmp_path: 
             BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
         )
         mcp = LocalMcp(browser, _registry(), RunTokens())
-        token = mcp.tokens.mint(RunContext("run-1", "full_auto", None, "fixture-chat"))
+        token = mcp.tokens.mint(
+            RunContext("run-1", "full_auto", None, "fixture-chat", ConversationTaint(False))
+        )
         headers = {
             "Authorization": f"Bearer {token}",
             "Accept": "application/json, text/event-stream",

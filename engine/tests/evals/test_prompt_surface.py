@@ -88,22 +88,50 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
     # carry anthropic/alwaysLoad; every other served tool is deferred behind
     # the CLI's ToolSearch lookup. A new tool lands in the deferred set here
     # on purpose, so this test makes that choice reviewed, not accidental.
+    # desktop_act loads upfront since task 628: deferred, it cost every
+    # desktop run a ToolSearch turn before its first open step.
     # request_secret (task 576) stays deferred: asking for a secret is rare,
     # and the prompt line naming it is what sends the model to ToolSearch.
     served = {spec.name for spec in served_tools()}
     assert served >= CORE_TOOLS
     assert served - CORE_TOOLS == {
+        # Task 634: the owner's Safari and a made login are rare. No prompt
+        # line names them; the model finds them through ToolSearch by their
+        # descriptions, and neither loads upfront beside the browser tools.
+        "safari_open",
+        "safari_read",
+        "safari_act",
+        "browser_create_login",
         "browser_action_save",
         "browser_action_run",
-        "desktop_act",
+        "desktop_apps",
         "goal_list",
         "goal_create",
         "goal_update_progress",
         "schedule_list",
         "schedule_create",
+        # Task 326: deleting a schedule is rare and asks on a card, so it
+        # stays deferred like its siblings.
+        "schedule_delete",
         "calendar_events",
         "reminders_list",
+        # Task 612: Mail is loaded on request, like the calendar.
+        "mail_search",
+        "mail_read",
+        "mail_draft",
         "web_fetch",
+        # Task 616: the flight search is asked for on demand, so it waits
+        # behind the ToolSearch lookup like web_fetch.
+        "flight_search",
+        # Task 321: the shell tools are deferred like the goal tools;
+        # the prompt names shell_run, so ToolSearch loads it on demand.
+        "shell_run",
+        "shell_poll",
+        "shell_kill",
+        # Task 331: reading a video and drawing a picture are rare; their
+        # prompt lines name them, which sends the model to ToolSearch.
+        "watch_video",
+        "generate_image",
         "vault_list",
         "fill_secret",
         "present_page",
@@ -119,6 +147,18 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "browser_console",
         "browser_network",
         "browser_extract",
+        # Task 611: Messages is read or sent on request, and the prompt line
+        # naming one_time_code sends the model to ToolSearch for it.
+        "messages_read",
+        "messages_send",
+        "one_time_code",
+        # Task 615: history, links, viewport, tabs and text waits are asked
+        # for when a look is not enough, like the readers above.
+        "browser_history",
+        "browser_links",
+        "browser_viewport",
+        "browser_tabs",
+        "browser_wait_text",
     }
 
 

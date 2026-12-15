@@ -92,7 +92,7 @@ extension MaxClient {
         case .http(let statusCode, _): return statusCode >= 500
         case .invalidResponse, .streamEndedEarly, .tailnetUnreachable: return true
         // A 426 cannot succeed on a retry: the app must update first.
-        case .invalidURL, .decodingFailed, .policy, .updateNeeded: return false
+        case .invalidURL, .decodingFailed, .policy, .updateNeeded, .deviceTokenRejected: return false
         }
     }
 
@@ -115,8 +115,10 @@ extension MaxClient {
         if let lastEventID {
             request.setValue(lastEventID, forHTTPHeaderField: "Last-Event-ID")
         }
-        let (bytes, response) = try await session.bytes(for: request)
-        guard let http = response as? HTTPURLResponse else {
+        let (bytes, response) = try await session.bytes(
+            for: request, delegate: DeviceEndpointRedirectGuard()
+        )
+        guard let http = response as? HTTPURLResponse, http.url == request.url else {
             throw MaxClientError.invalidResponse
         }
         guard (200..<300).contains(http.statusCode) else {
@@ -125,8 +127,7 @@ extension MaxClient {
                 body.append(byte)
             }
             throw MaxClientError.httpError(
-                statusCode: http.statusCode,
-                body: String(decoding: body, as: UTF8.self)
+                response: http, body: String(decoding: body, as: UTF8.self), requestedURL: request.url
             )
         }
         await diagnostics.record(
@@ -196,6 +197,7 @@ extension MaxClient {
             case .streamEndedEarly: return "stream_ended_early"
             case .policy(let failure): return "policy_\(failure.code)"
             case .updateNeeded: return "http_426"
+            case .deviceTokenRejected: return "http_401"
             case .tailnetUnreachable: return "tailnet_unreachable"
             }
         }

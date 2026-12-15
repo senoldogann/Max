@@ -25,13 +25,19 @@ public final class IdeasSession {
     /// from `failure` so a failed action never reads as a list that could
     /// not load.
     public private(set) var actionFailure: String?
-    /// True once a fetch has finished, so the screen can tell an empty
-    /// list from an unloaded one.
-    public private(set) var hasLoaded = false
+    /// True once a fetch has succeeded, so the screen can tell an
+    /// empty list from an unloaded one. Derived from `loadedAt`, so
+    /// the two never disagree.
+    public var hasLoaded: Bool { loadedAt != nil }
 
     /// When the last fetch succeeded; a failed one leaves it, so the next
     /// appearance tries again. Not observed: no view reads it.
     @ObservationIgnored private var loadedAt: Date?
+    /// Counts the changes this session has made to the list. A load
+    /// carries the count from when it began; if an idea was dismissed
+    /// while it was in flight, its answer is older than that change
+    /// and is dropped instead of bringing the idea back (task 434).
+    @ObservationIgnored private var changeGeneration = 0
 
     private let client: MaxClient
 
@@ -48,18 +54,29 @@ public final class IdeasSession {
 
     /// Fetches the open ideas. A failure keeps the rows already shown and
     /// sets `failure`; a fresh fetch also clears an earlier action's
-    /// failure. A second load while one is running is ignored.
+    /// failure. A second load while one is running is ignored. An
+    /// answer older than a dismiss made while it was in flight is
+    /// dropped, and a cancelled load shows no failure.
     public func load() async {
         guard !isLoading else { return }
         isLoading = true
         failure = nil
         actionFailure = nil
+        let generation = changeGeneration
         do {
-            ideas = try await client.ideas()
-            hasLoaded = true
+            let fetched = try await client.ideas()
+            guard generation == changeGeneration else {
+                isLoading = false
+                return
+            }
+            ideas = fetched
             loadedAt = .now
+        } catch is CancellationError {
+        } catch let error as URLError where error.code == .cancelled {
         } catch {
-            failure = ownerFacingErrorText(for: error)
+            if generation == changeGeneration {
+                failure = ownerFacingErrorText(for: error)
+            }
         }
         isLoading = false
     }
@@ -82,6 +99,7 @@ public final class IdeasSession {
         actionFailure = nil
         do {
             try await client.dismissIdea(id: idea.id)
+            changeGeneration += 1
             ideas.removeAll { $0.id == idea.id }
             actingIdeaID = nil
             return true

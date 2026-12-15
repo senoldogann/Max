@@ -3,6 +3,8 @@
 import os
 import tempfile
 import threading
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from hashlib import sha256
@@ -12,6 +14,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from maxd.erase_generation import ERASE_GENERATION
 from maxd.ideas.models import IdeaSpec, StoredIdea
 
 
@@ -151,6 +154,13 @@ class IdeaStore:
         finally:
             scratch.unlink(missing_ok=True)
 
+    @contextmanager
+    def locked(self) -> Generator[None]:
+        """Hold the store's lock: the owner erase keeps every write out until
+        the file is gone."""
+        with self._lock:
+            yield
+
     def list_open(self) -> list[StoredIdea]:
         # A replace is atomic, so a read needs no lock.
         return self._read().ideas
@@ -187,9 +197,17 @@ class IdeaStore:
                 _State(last_attempt=before, ideas=current.ideas, dismissed=current.dismissed)
             )
 
-    def add(self, batch: list[IdeaSpec], now: datetime, zone: str) -> None:
-        """Publish the new ideas of ``batch``; their crons are in ``zone``."""
+    def add(
+        self, batch: list[IdeaSpec], now: datetime, zone: str, read_at: int | None = None
+    ) -> bool:
+        """Publish the new ideas of ``batch``; their crons are in ``zone``.
+
+        ``read_at`` is the erase generation when the job read the owner's
+        memory and goals: a batch built before an erase is dropped (False).
+        """
         with self._lock:
+            if ERASE_GENERATION.moved_since(read_at):
+                return False
             current = self._read()
             fresh = [
                 StoredIdea.new(uuid4().hex, now, spec, zone)
@@ -199,6 +217,7 @@ class IdeaStore:
             self._write(
                 _State(last_attempt=current.last_attempt, ideas=ideas, dismissed=current.dismissed)
             )
+            return True
 
     def offer(
         self, spec: IdeaSpec, variants: tuple[IdeaSpec, ...], now: datetime, zone: str
@@ -259,8 +278,16 @@ class IdeaStore:
                 )
             return idea
 
-    def restore(self, idea: StoredIdea, retired: tuple[IdeaSpec, ...]) -> None:
+    def restore(
+        self, idea: StoredIdea, retired: tuple[IdeaSpec, ...], read_at: int | None = None
+    ) -> None:
         """Put an idea back if a synchronous accept failed before dispatch,
-        removing the retired key ``take`` added for a built-in idea."""
+        removing the retired key ``take`` added for a built-in idea.
+
+        ``read_at`` is the erase generation before ``take``: an erase that ran
+        since then removed ideas.json, so restoring would put erased ideas back
+        (recheck-386-r3)."""
         with self._lock:
+            if ERASE_GENERATION.moved_since(read_at):
+                return
             self._write(restored_state(self._read(), idea, retired))

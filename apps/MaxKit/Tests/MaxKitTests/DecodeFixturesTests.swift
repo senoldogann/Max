@@ -9,11 +9,9 @@ import XCTest
 /// manifest with the type MaxClient decodes each route as. The same
 /// file runs in three pairings: this build against its own engine,
 /// the baseline tag's MaxKit against this engine's fixtures (the
-/// file is copied into a worktree at the tag, so it uses only
-/// MaxKit's public API), and this build against the baseline
-/// engine's fixtures. A value this build reads as a closed enum and
-/// does not know fails the decode, which is the point: the pairing
-/// would break on the owner's devices the same way.
+/// harness is copied to the tag with the baseline-app marker),
+/// and this build against the baseline engine's fixtures. A closed
+/// enum fails on unknown values, as it would on the owner's devices.
 ///
 /// The capture job sets `MAX_DECODE_FIXTURES_DIR` and
 /// `MAX_DECODE_FIXTURES_REQUIRED=1`. Without them the test skips, so
@@ -89,6 +87,31 @@ final class DecodeFixturesTests: XCTestCase {
         }
     }
 
+    // The test is copied into the stable MaxKit, which predates the Skills pilot.
+    // The head's SkillClientTests exercise the real decoders.
+    private struct SkillMirror: Decodable {
+        let id: String
+        let slug: String
+        let revision: Int
+        let title: String?
+        let instructions: String?
+    }
+
+    private struct SkillProposalMirror: Decodable {
+        let id: String
+        let digest: String
+        let slug: String?
+        let title: String?
+        let instructions: String?
+        let status: String
+        let skillID: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, digest, slug, title, instructions, status
+            case skillID = "skill_id"
+        }
+    }
+
     private struct EngineSettingsMirror: Decodable {
         struct Values: Decodable {
             let claudeModel: String?
@@ -121,6 +144,24 @@ final class DecodeFixturesTests: XCTestCase {
         }
     }
 
+    // The baseline MaxKit predates Teach. Its phase is closed in the current client.
+    private struct BrowserTeachStateMirror: Decodable {
+        enum Phase: String, Decodable {
+            case recording, review, unsupported
+        }
+
+        let phase: Phase?
+        let lessonID: String?
+        let steps: Int
+        let issue: String?
+        let review: [String]
+
+        enum CodingKeys: String, CodingKey {
+            case phase, steps, issue, review
+            case lessonID = "lesson_id"
+        }
+    }
+
     private struct SchedulerHoldMirror: Decodable {
         let paused: Bool
         let updatedAt: String?
@@ -131,8 +172,80 @@ final class DecodeFixturesTests: XCTestCase {
         }
     }
 
+    /// The privacy summary and erase answer, mirrored here because this file
+    /// also compiles against older apps that have no privacy models.
+    private struct PrivacySummaryMirror: Decodable {
+        let conversations: Int
+        let messages: Int
+        let goals: Int
+        let schedules: Int
+        let pairedDevices: Int
+        let memoryBytes: Int
+
+        enum CodingKeys: String, CodingKey {
+            case conversations, messages, goals, schedules
+            case pairedDevices = "paired_devices"
+            case memoryBytes = "memory_bytes"
+        }
+    }
+
+    private struct EraseReportMirror: Decodable {
+        let erased: Bool
+        let removedRows: Int
+        let removedPaths: Int
+        let unpairedDevices: Int
+        let failedPaths: [String]
+
+        enum CodingKeys: String, CodingKey {
+            case erased
+            case removedRows = "removed_rows"
+            case removedPaths = "removed_paths"
+            case unpairedDevices = "unpaired_devices"
+            case failedPaths = "failed_paths"
+        }
+    }
+
+    // The run-steps route (task 539) arrived after the baseline tag;
+    // its steps decode as MaxKit's own ToolStep, which the tag has.
+    private struct RunStepsMirror: Decodable {
+        struct Group: Decodable {
+            let agent: Int
+            let steps: [ToolStep]
+        }
+
+        let runID: String
+        let groups: [Group]
+
+        enum CodingKeys: String, CodingKey {
+            case groups
+            case runID = "run_id"
+        }
+    }
+
+    // The library route (task 572) arrived after the baseline tag, so its
+    // items decode as a mirror of the wire shape instead of MaxKit's
+    // LibraryEntry. MaxKit's own tests pin the real decoder.
+    private struct LibraryItemMirror: Decodable {
+        let id: String
+        let kind: String
+        let source: String
+        let name: String
+        let contentType: String
+        let size: Int
+        let createdAt: String
+        let conversationID: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, kind, source, name, size
+            case contentType = "content_type"
+            case createdAt = "created_at"
+            case conversationID = "conversation_id"
+        }
+    }
+
     func testEveryCapturedFixtureDecodes() throws {
         let environment = ProcessInfo.processInfo.environment
+        let app: DecodeFixtureApp = environment["MAX_DECODE_FIXTURES_BASELINE_APP"] == "1" ? .baseline : .current
         guard let directory = environment["MAX_DECODE_FIXTURES_DIR"] else {
             if environment["MAX_DECODE_FIXTURES_REQUIRED"] == "1" {
                 XCTFail("MAX_DECODE_FIXTURES_REQUIRED is set but no fixtures directory is")
@@ -160,7 +273,7 @@ final class DecodeFixturesTests: XCTestCase {
         for entry in manifest.entries {
             let data = try Data(contentsOf: root.appendingPathComponent(entry.file))
             do {
-                try check(entry, data)
+                try check(entry, data, app: app)
             } catch {
                 XCTFail(
                     "\(entry.name) (\(entry.route), \(entry.source)) does not decode "
@@ -186,24 +299,29 @@ final class DecodeFixturesTests: XCTestCase {
         XCTAssertEqual(ownerFacingFailure(forStatus: 426), .updateNeeded)
     }
 
-    private func check(_ entry: Manifest.Entry, _ data: Data) throws {
+    func testAnUnknownErrorKeepsEngineTextVerbatim() {
+        assertUnknownRunErrorFallback()
+    }
+
+    private func check(_ entry: Manifest.Entry, _ data: Data, app: DecodeFixtureApp) throws {
         switch entry.kind {
         case "json":
             try decode(entry.swiftType, data)
         case "void":
             XCTAssertTrue((200..<300).contains(entry.status), "\(entry.name) answered \(entry.status)")
+        case "bytes":
+            // An attachment read: the stored file itself, which the
+            // client takes as `Data` and the bubble decodes as a
+            // picture. Empty bytes would draw nothing.
+            XCTAssertEqual(entry.status, 200, "\(entry.name) answered \(entry.status)")
+            XCTAssertFalse(data.isEmpty, "\(entry.name) captured no bytes")
         case "sse":
             try checkEventStream(data)
         case "event":
             _ = try JSONDecoder().decode(RunEvent.self, from: data)
         case "run_error":
             let failure = try JSONDecoder().decode(MessageFailureOut.self, from: data)
-            let text = runErrorText(for: failure, locale: Locale(identifier: "en"))
-            XCTAssertFalse(text.isEmpty, "\(entry.name) formats as empty text")
-            XCTAssertNotEqual(
-                text, failure.message,
-                "\(entry.name) falls back to the engine text; the app words this pair itself"
-            )
+            assertRunErrorCopy(failure, fixture: entry.name, app: app)
         case "run_error_decode_only":
             _ = try JSONDecoder().decode(MessageFailureOut.self, from: data)
         case "http_error":
@@ -282,12 +400,20 @@ final class DecodeFixturesTests: XCTestCase {
         case "[Device]": _ = try decoder.decode([Device].self, from: data)
         case "[SecretRequest]": _ = try decoder.decode([SecretRequestMirror].self, from: data)
         case "SecretRequest": _ = try decoder.decode(SecretRequestMirror.self, from: data)
+        case "[SkillSummary]": _ = try decoder.decode([SkillMirror].self, from: data)
+        case "SkillDetails": _ = try decoder.decode(SkillMirror.self, from: data)
+        case "SkillProposal": _ = try decoder.decode(SkillProposalMirror.self, from: data)
         case "EngineSettingsOut": _ = try decoder.decode(EngineSettingsMirror.self, from: data)
         case "ConversationChangeOut":
             _ = try decoder.decode(ConversationChangeMirror.self, from: data)
         case "EngineSettingsSaved":
             _ = try decoder.decode(EngineSettingsSavedMirror.self, from: data)
         case "SchedulerHold": _ = try decoder.decode(SchedulerHoldMirror.self, from: data)
+        case "PrivacySummary": _ = try decoder.decode(PrivacySummaryMirror.self, from: data)
+        case "EraseReport": _ = try decoder.decode(EraseReportMirror.self, from: data)
+        case "RunSteps": _ = try decoder.decode(RunStepsMirror.self, from: data)
+        case "[LibraryItem]": _ = try decoder.decode([LibraryItemMirror].self, from: data)
+        case "BrowserTeachState": _ = try decoder.decode(BrowserTeachStateMirror.self, from: data)
         default: XCTFail("no decode case for \(swiftType); add one beside the route table row")
         }
     }

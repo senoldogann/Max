@@ -1,6 +1,10 @@
 # Hands: shell, files and apps (planned)
 
-Everything on this page is **planned** (tasks 316 and 319–322), except app opening (task 323), which has landed.
+Everything on this page is **planned** (tasks 316 and 322), except app opening (task 323), the shell tools (task
+321, engine-side), conversation taint for its current sources and memory writes (task 319) and the `run_commands`
+category (task 320), which have landed. The shell does not read the stored taint yet: `main.py` still passes it an
+always-tainted signal, and its commands still map to `system_settings` instead of `run_commands`; wiring both is
+a follow-up.
 
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
@@ -18,39 +22,153 @@ The design was reviewed by an independent red team on 2026-12-12. Every change b
 A conversation is **tainted** once untrusted text has entered it.
 
 - **Sources:**
-  - every `browser_*` tool, `web_search` and `web_fetch`;
-  - `desktop_look` text;
-  - `file_read` outside the Max workspace;
-  - memory written while the conversation is tainted.
+  - every `browser_*` tool, Max's own `web_search` (task 351), `web_fetch` and `watch_video` (task 331);
+  - `desktop_look` and `desktop_search` text, and `desktop_act`, whose result ends with a look at the app (task 628);
+  - `calendar_events` and `reminders_list`, whose results may carry other people's words;
+  - `shell_run`, `shell_poll` and `shell_kill` output, which can carry any file's text or a fetched page;
+  - `mail_search` and `mail_read` (task 612; untrusted in `TOOL_TRUST` in `engine/src/maxd/agent/taint.py`
+    and reported through the taint seam). A reply notice the Mail sweep posts into a chat is not a source:
+    its text is fixed words, and the stranger's sender and subject live only on its `mail_reply` card
+    (`UNTRUSTED_ITEM_TYPES`), which never reaches the model;
+  - `messages_read` and `one_time_code` (task 611; they call the taint seam already);
+  - a `memory_recall` excerpt from a conversation that is itself tainted;
+  - `file_read` outside the Max workspace (**planned**, with the file tools);
+  - memory written while the conversation is tainted;
+  - a signed hook's payload (task 345): `mark_hook_conversation_tainted` in `store/run_queue.py` sets the
+    flag in the transaction that creates the hook run's chat, so the run starts tainted and a goal,
+    progress-note or schedule write it makes asks on a Memory card. A hook run also stays Ask Risky
+    whatever its schedule's mode (`HOOK_APPROVAL_MODE`), and rotating a Full Auto schedule's hook secret
+    needs a device proof.
+    Switching a schedule to Full Auto deletes its hook secret, so no secret armed without proof
+    survives the switch; the owner re-arms it with a proof (review-511-r2). That keeps "a Full Auto
+    hook needs proof" true in any order of steps, which matters once `HOOK_APPROVAL_MODE` follows
+    the schedule.
 - **Scope:** taint lives on the conversation, not the run, because the prompt replays the history every turn.
 - **Effect:**
-  - every shell command outside the allowlist asks, even in full_auto;
+  - every shell command asks, allowlisted ones included, even in full_auto (lead decision on task 321, matching
+    memory writes);
   - the shell's sandbox profile switches to `(deny network*)`, which also closes DNS exfiltration;
-  - memory writes ask.
+  - memory, goal and schedule writes ask, on a card showing the full text that will be stored.
+  - every step in the `system_settings` category asks, even in full_auto or under an explicit Allow. The
+    classifier puts there the desktop steps it recognizes as running code (a submit key such as Return in a
+    terminal, Cmd+R or a Run menu item in a script editor), opening a local page and changing a setting, so
+    those steps cannot type a command into Terminal and write Max's database or memory files around the
+    cards above (fix-312-r4 review). **Not closed:** desktop routes the classifier does not recognize still
+    run code, send or delete with no card in a tainted chat, Ask Risky included: Ctrl+J, Ctrl+M or Ctrl+O
+    in a terminal, an invisible character inside a menu path, a risky menu command's keyboard shortcut
+    (Mail's Cmd+Shift+D, Finder's Cmd+Delete), the built-in terminal of an editor such as VS Code, and a
+    Save panel overwriting a protected file (recheck-312-r4 findings 1 to 5). They predate taint and are a
+    follow-up task.
   - uploading a file the run did not download itself always asks, even in full_auto: the upload
     happens after the run read a web page, so the instruction may have come from the page, and a
     file that leaves the Mac cannot be taken back (task 327).
+  - until taint lands, `mail_search`, `mail_read` and `mail_draft` ask in every mode, Full Auto
+    included, whatever the chat read (review of task 612): a page could otherwise have Max search
+    and read the owner's mail with no card and carry it out through the web tools. A Block on Mac
+    control still refuses them. The rule is the asks-until-taint list
+    (`engine/src/maxd/agent/taint.py`, `_ASK_UNTIL_TAINT`), read by `always_asks`.
+  - `desktop_look`, `desktop_search` and `desktop_act` aimed at the Mail or Messages app ask too, in
+    every mode, Full Auto included (review-522-r2): reading the screen there shows the same strangers'
+    words a `mail_*` call gates, so "mail always asks" must hold through the desktop path as well. The
+    rule is `_SCREEN_MAIL_BUNDLES` in `gate_categories.py`; a Block on Mac control still refuses them.
+    "Always asks" covers Apple Mail (`com.apple.mail`) and Messages (`com.apple.mobilesms`) only:
+    other mail apps, such as Outlook, do not ask under Full Auto (review-522-r3).
+
+**Built.** `conversations.tainted` (the task 319 migration, 0 or 1) is the stored flag; it never clears. The migration
+taints existing conversations whose stored tool calls name a source. Every registered tool is classified
+trusted, untrusted or conditional in `maxd.agent.taint.TOOL_TRUST`; an unknown tool counts as untrusted, and a test walks
+the registry `main.py` builds so a new tool cannot land unclassified. Max's own tools mark through a registry
+wrapper before their handler runs, so an exception or an error result cannot skip the mark; when the mark
+cannot be stored the handler does not run and the result is withheld. `memory_recall` marks conditionally,
+when a hit comes from a tainted conversation. `web_search` is Max's own tool (task 351), so it marks through
+the same wrapper as `web_fetch`, and its untrusted-content hook marks again before the results return; the
+CLI's own web tools are denied. `generate_image` is trusted: its picture is the run's own. The run also
+marks when a tainting call appears in the stream, a second mark that only covers timing. A run starts from the stored flag, and
+`RunContext.taint` is a latch the gate and the tools read; when the flag cannot be read at run start the run
+fails closed through the same path as any other failed run, so a scheduled run still counts toward its
+failure streak and pushes. While the latch is set, `memory_append`, `memory_write`, `goal_create`,
+`goal_update_progress` and `schedule_create` ask in every mode: an Allow or Full Auto cannot relax them
+below Ask, and a Block still refuses; a tainted goal or schedule write carries the Memory category for that
+check (a schedule write keeps its System settings category too), and a tainted write whose stored text does not fit the card whole (280 characters per field, one
+line with single spaces, no hidden or control characters) is refused before the gate. The conversation routes carry
+`tainted: bool`, defaulted in the schema to `false` so a newer app reading an older engine's response reads it as
+absent and untainted; maxd always sends it.
+
+Hidden means default-ignorable or blank-rendering, not only Unicode category C (`maxd.hidden_text`, one
+rule for the card check and the prompt): variation selectors, Hangul fillers and the blank Braille pattern
+are refused too, so a payload spelled in variation selectors after an emoji cannot reach MEMORY.md. That
+also refuses an emoji written with U+FE0F while tainted, and a ZWJ emoji sequence with it; the cost is
+accepted, and the refusal tells the model to write plain text. Two more emoji costs while tainted, also
+accepted: a keycap emoji (1️⃣, which carries U+FE0F) and a subdivision flag (built from tag characters)
+are refused, as is U+FE0E; country flags, skin tones and plain emoji pass. Whitespace is held to the same
+rule (round 3): the card collapses every whitespace run to one space, so while tainted the stored text
+must be exactly what the card shows -- one line, single spaces between words, nothing at either end -- and
+a multi-line note or schedule prompt is refused, with the refusal telling the model to write one line
+with single spaces; that cost is accepted too. A tainted whole-file `memory_write` holds each added line
+to that rule by itself, checks removed lines by length only (they are never stored, so an indented, a
+double-space or a U+FE0F line can be removed or replaced), and refuses new content with a whitespace-only
+line the old content does not have or a line separator other than a newline (U+2028, U+2029, VT, FF,
+FS, GS, RS, NEL, or a CR the old content does not already have on that line), because the card's diff
+never shows those (round 4, `maxd.approvals.card_fit`). In a file with CRLF line ends that also refuses a
+tainted edit that keeps the CR on a line it changes or adds; the same edit written with plain newlines
+gets a card, and the refusal names the line break. The control stops outside text from storing what a
+model reads directly and the card does not show. Channels that need a decoder agreed in advance are
+accepted and not checked: how many empty lines a file has, where a whitespace-only line it already has
+sits, a trailing newline, the choice between synonyms, the order of bullets. A conversation that is not
+tainted keeps the rule memory had before taint: a SOUL.md change must fit the card with its added lines
+compared whitespace-collapsed (hidden and control characters still refused) and its removed lines by
+length; MEMORY.md, `memory_append`, goal and schedule writes are not checked. So the emoji costs above
+apply to a SOUL.md addition that is not tainted too: ❤️ and a keycap (1️⃣) must be written without
+U+FE0F, and a ZWJ sequence, a subdivision flag, a private-use character or an emoji newer than the
+engine's Unicode version cannot be added to SOUL.md by the agent at all. Each `memory_write` refusal
+names its reason; `memory_append`, goal and schedule refusals share one text that lists every rule. The
+prompt copy strips more than it shows, so any rewrite from it, or from the copy a revision conflict
+returns, drops characters from the file on disk without the owner seeing it: a MEMORY.md write that is
+not tainted (no card unless Memory is set to Ask), a tainted one and a SOUL.md write (whose card shows
+`I ❤️ tea` removed and `I ❤ tea` added, which look alike). The nightly tidy drops them too: it
+rewrites from its own copy, which strips the hidden set. ❤️ becomes ❤, and from the prompt copy
+private-use characters and emoji newer than the engine's Unicode version are lost. A replace and a tidy
+each keep a backup of the file they replace. Every prompt read of SOUL.md and MEMORY.md strips the
+hidden set -- the system prompt copy strips Unicode category C as well, except newline and tab -- so text
+stored before this check, or written by hand, cannot carry it into a later chat either. A stored-text
+approval (memory, goal and schedule writes, the SOUL.md write among them) has no Allow action on a
+notification, whose body is only the summary: its notification category offers Open and Deny only, on the
+Mac and in the push payload, and so does any title kind the app does not know; an older app that does not
+know the new category shows the notification with no action buttons. Open lands on the approvals list, so
+for those kinds the list row shows the card's detail rows in full before its Allow, on iOS and the Mac
+(round 3); and the Mac re-checks the title kind a notification carries when Allow arrives, so a
+notification an older app posted opens the app instead of allowing from the summary.
 
 ## The `run_commands` permission category (task 320)
 
-The policy table gains a `run_commands` category, with the default "inherit".
+The policy table gains a `run_commands` category, with the default "inherit". **Built** (the task 320 migration); no tool
+resolves to it until the shell lands. Under taint it asks in every mode, Full Auto and an explicit Allow included
+(`maxd.store.policy.gate_result`); Block still refuses.
 
 - In ask_risky it asks (`_ASK_RISKY_ASKS`).
 - Reads resolve to no category, so they never ask.
 - The approvals category CHECK is rebuilt.
-- The Swift `ApprovalCategory` gains the case; older apps show it as unknown with Deny only.
+- The Swift `ApprovalCategory` gains the case. The API version stays 3: the stable app does not mis-act on the new category or title-key fields, so nothing old breaks; the open-response rows count from the next stable tag that carries them, and this PR lands after that tag.
 - Deletes still use `delete`, and network sends use `send`.
+- The agent's `schedule_create` moves here from its stand-in, System settings (task 326), and its
+  always-ask narrows to tainted chats once task 319 lands.
 
-## `shell_run`, `shell_poll`, `shell_kill` (task 321)
+## `shell_run`, `shell_poll`, `shell_kill` (task 321, landed engine-side)
+
+Until task 320 lands the `run_commands` category, a command outside the allowlist interim-maps to `system_settings` in the gate and always asks, which is stricter than the design below, never looser; landing 320 replaces that mapping. Until task 319 lands taint's real signal, every run counts as tainted (review-424): every command asks in every mode, safe ones and Full Auto included, and the sandbox denies the network; the profile builder and the gate already take the flag, so landing 319 only changes what `main` passes. The spawn helper is `MaxShellHelper`, embedded at `Contents/Helpers/` in Max.app; MaxAgent points maxd at it with `MAX_SHELL_HELPER_PATH`, and without it the shell is unavailable.
 
 **Spawn.** Commands run in `/bin/zsh -c` under `sandbox-exec`, started by a small C helper that calls
 `responsibility_spawnattrs_setdisclaim`. Children therefore never inherit MaxAgent's Accessibility, Screen Recording,
 Automation or folder grants. Without this, an injected `osascript -l JavaScript` could click Allow on Max's own
-approval card.
+approval card. A `safe` command runs in `/bin/zsh -f -c` instead (no startup file but the root-owned
+`/etc/zshenv`) with `PATH` pinned to `/usr/bin:/bin:/usr/sbin:/sbin`, so neither `~/.zshenv` nor a `~/bin/cat`
+earlier on the owner's PATH stands in for the reader the classification allowed (task 589). An allowlisted
+program found only outside those folders (`rg`, `fd`, `jq`, `tree` from Homebrew) then fails as not found;
+called by its full path it is no longer a bare name and asks.
 
 **Process.**
 - stdin is /dev/null and stderr is merged into stdout.
-- Each command gets a new session, and the whole process group is killed on timeout or cancel.
+- Each command gets a new session, and its whole process tree is killed on timeout, cancel or `shell_kill`, `setsid` children included; when a detached descendant cannot be verified dead, the result says so. A background job whose shell exited while a child still runs in its process group counts as running until the group is empty, so poll, the running cap, `shell_kill`, chat delete and shutdown all see it; a synchronous run kills such a child instead of leaving it untracked. A `setsid` or double-forked descendant that still holds stdout also keeps its job live (its output reader never sees EOF) and is reported as a detached descendant that may remain, but once it is orphaned it cannot be named from the process table, so the kill cannot reach it: `shell_kill` then stops reading it and finishes the job, reported, so it frees its running slot. Once a job's shell has been reaped its pid and pgid may be reused by unrelated processes, so a watcher latches the moment the job's group is empty and from then on nothing signals that pgid; after the reap the kill names only members of the job's still-live group, never the old shell's parentage; on macOS the timeout, cancel, `shell_kill`, chat delete and shutdown also sweep by responsible pid (task 589): the helper's disclaimed child (the anchor, read with its start time at spawn) is responsible for every descendant however it forks, so a double fork plus `setsid` that closed its stdio is still found, stopped and killed, read through `responsibility_get_pid_responsible_for_pid` and `proc_pidinfo`. The kernel names the anchor only while it lives (once it exits, each orphan names itself), so the sweep runs before the tree kill and holds the anchor stopped until everything it names is killed, then kills it last. Only processes started after the anchor are taken, and once a stranger holds the anchor's pid (another start time) only those started before it, so a reused pid names nobody new. A job whose shell exited before its anchor could be read, a stranger that took the anchor's pid and exited again before the sweep (a full pid wrap inside the job's life), and a descendant left behind once the job's shell (the anchor) has exited, after a clean synchronous exit or in a background job, stay outside the sweep — the sandbox, not the kill, is the boundary for those. Only the chat that started a background job may poll or kill it, from any later run of that chat; deleting the chat kills its jobs.
 - A synchronous run lasts at most about 100 s, which fits inside the 720 s MCP tool timeout after a late approval.
   Longer work is a background job, followed with `shell_poll` and stopped with `shell_kill`.
 - `live()` is re-checked just before the spawn.
@@ -65,20 +183,29 @@ data and masked against known secrets.
 
 **Sandbox profile.** Its builder is pure. It denies:
 - the Max data dir (by realpath), `/Applications/Max.app`, `~/Library/LaunchAgents` and `~/Library/Keychains`;
-- the private key files in `~/.ssh` (the agent socket stays open);
+- the private key files in `~/.ssh`, its subdirectories and through symlinks (the agent socket stays open), plus `~/.aws`, `~/.netrc`, `~/.npmrc`, `~/.config/gh`, `~/.gnupg`, `~/.docker`, `~/.kube`, `~/.git-credentials`, `~/.config/op`, `~/.config/gcloud`, `~/.pypirc` and `~/.cargo/credentials.toml` (and the older `~/.cargo/credentials`, task 589), plus `~/.codex/auth.json`, `~/.vault-token`, `~/.pgpass`, `~/.config/github-copilot`, `~/.terraform.d/credentials.tfrc.json`, `~/.azure`, `~/.gem/credentials`, `~/.config/hub`, `~/.yarnrc.yml` and `~/.m2/settings.xml` (review-531-r1); sealed paths resolve symlinks before the check. `docker` and `kubectl` therefore cannot read their configs from the shell. The sealed list is best-effort: shell histories and per-project `.env` files cannot be sealed outright;
 - browser profiles and the Mail and Messages stores;
 - Launch Services at the mach level (`launchservicesd`, `lsd.mapdb`), the pasteboard and launchd jobs;
 - exec of `/usr/bin/security`.
 
 **Classification.**
-- Only a single simple command, with no `$ \ ; | & < >` or newline, from a trimmed allowlist with per-command flag
-  denylists, runs without asking. `awk`, `less`, `more` and `printenv` are not on the list.
-- Everything else is `run_commands`.
-- Delete patterns map to `delete`, and network senders map to `send`.
-- `osascript` always asks. `sudo` is refused; the owner runs it.
+- Only a single simple command, with no `$ \ ; | & < >`, newline or glob, from a trimmed allowlist with per-command
+  flag denylists, is `safe` (it runs without asking only in a clean chat, once taint lands). A long flag is denied
+  by any prefix of a denied one, as `getopt_long` resolves abbreviations (`sort --out=v`, `file --comp m`); a
+  command whose extra positional writes (`uniq`, `xxd`, `base64`) is safe with at most one, and `uniq`/`xxd` stop
+  reading options at their first positional, so every later word — a dash word included — is the output file
+  (`uniq in -x.zsh` writes `-x.zsh`, `xxd in -c` writes `-c`); `xxd` is read by each word's first letter as it
+  parses them (`xxd -ps in out` writes `out`); and `mdls -plist`/`-p` writes a file, so any `mdls -p…` word asks
+  (task 589, review-531-r1). `awk`, `less`, `more`
+  and `printenv` are not on the list. The approval card shows the command exactly as written, newlines and tabs
+  as visible markers, scrollable and never truncated, and the audit row stores it whole.
+- Everything else is `run_commands`. A line carries the union of its segments' kinds, so `rm x; python3 evil.py` is `delete` and `run_commands` at once: one kind's Allow cannot wave another through, and a Block on any kind in the union blocks the line.
+- Delete patterns map to `delete` (destructive writes included: `truncate`, `sed -i`, `git reset --hard`, a redirect into a file), and network senders map to `send`.
+- `osascript` always asks. `sudo` is refused by a raw word sweep over the whole line, so quoting cannot hide it and a line merely mentioning it is refused too; the owner runs it. An embedded line (`sh -c`, `env -S`, `script -c`, `eval`, `find -exec`, a git `!` alias with its trailing arguments, and every `$(...)` or backtick substitution, double-quoted ones included) is classified as a full line and unioned in; `safe` is whole-line only, so an aliased or nested `ls` still asks.
 
 Dot's 5,230-line parser is not ported. The boundary is taint plus the sandbox, and the classification only labels
-the approval card.
+the approval card. A Delete or Send Block covers only the recognised patterns, and blocking System settings
+blocks the whole shell.
 
 ## File tools (task 322)
 

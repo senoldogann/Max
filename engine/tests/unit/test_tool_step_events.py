@@ -9,7 +9,7 @@ from typing import cast
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import ToolTarget
 from maxd.api.responses import ToolStepEventOut, run_event_from_json
 from maxd.approvals.types import ApprovalResolution
@@ -26,7 +26,6 @@ from maxd.tool_steps import (
     approval_step,
     tool_step_from_dict,
     tool_step_to_dict,
-    web_search_step,
 )
 
 
@@ -76,19 +75,22 @@ def test_an_approval_step_carries_the_decision() -> None:
     )
 
 
-def test_a_web_search_step_is_unknown_without_a_duration() -> None:
-    step = web_search_step("call_1", "2026-12-14T00:00:00+00:00")
-    assert (step.call_id, step.kind, step.tool) == ("call_1", "web_search", "web_search")
-    assert (step.outcome, step.reason, step.target, step.duration_ms) == (
-        "unknown",
-        None,
-        None,
-        None,
+def _search_step(call_id: str, started_at: str) -> ToolStepEvent:
+    """A step with no target, outcome ``unknown`` and no duration: the sparsest valid one."""
+    return ToolStepEvent(
+        call_id=call_id,
+        kind="web_search",
+        tool="web_search",
+        target=None,
+        outcome="unknown",
+        reason=None,
+        started_at=started_at,
+        duration_ms=None,
     )
 
 
 def _recorded(status: str | None) -> ToolStepEvent:
-    run = RunContext("run-1", "full_auto", None, "fixture-chat")
+    run = RunContext("run-1", "full_auto", None, "fixture-chat", ConversationTaint(False))
     steps: list[ToolStepEvent] = []
     run.activity.step_sink = steps.append
     record_approval_step(
@@ -123,7 +125,7 @@ def test_a_recorded_approval_wait(status: str | None, outcome: str, reason: str 
 
 
 def test_a_cancelled_approval_wait_records_stopped() -> None:
-    run = RunContext("run-1", "full_auto", None, "fixture-chat")
+    run = RunContext("run-1", "full_auto", None, "fixture-chat", ConversationTaint(False))
     steps: list[ToolStepEvent] = []
     run.activity.step_sink = steps.append
     record_cancelled_approval_step(
@@ -181,14 +183,32 @@ def test_a_step_round_trips_through_the_run_event_json() -> None:
     ],
 )
 def test_a_malformed_stored_step_fails(change: dict[str, object]) -> None:
-    data = tool_step_to_dict(web_search_step("call-1", "2026-12-14T00:00:00+00:00"))
+    data = tool_step_to_dict(_search_step("call-1", "2026-12-14T00:00:00+00:00"))
     data.update(cast(JsonObject, change))
     with pytest.raises(ValueError):
         tool_step_from_dict(data)
 
 
 def test_the_wire_model_omits_empty_counts() -> None:
-    event = run_event_from_json(tool_step_to_dict(web_search_step("c1", "2026-12-14")))
+    event = run_event_from_json(tool_step_to_dict(_search_step("c1", "2026-12-14")))
     assert isinstance(event, ToolStepEventOut)
     assert event.model_dump()["counts"] == {}
     assert event.model_dump()["duration_ms"] is None
+
+
+def test_a_flight_search_approval_step_names_the_kiwi_host() -> None:
+    """Found in review-563 (task 616): the Ask step of a flight search had no
+    target, while the contract says its steps name mcp.kiwi.com."""
+    run = RunContext("run-1", "full_auto", None, "fixture-chat", ConversationTaint(False))
+    steps: list[ToolStepEvent] = []
+    run.activity.step_sink = steps.append
+    record_approval_step(
+        run,
+        "flight_search",
+        ToolTarget("https://mcp.kiwi.com", "look"),
+        "allowed",
+        "2026-12-14T00:00:00+00:00",
+        0.0,
+    )
+    [step] = steps
+    assert (step.kind, step.tool, step.target) == ("approval_ask", "flight_search", "mcp.kiwi.com")

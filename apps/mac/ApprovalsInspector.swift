@@ -184,6 +184,9 @@ struct ApprovalsInspector: View {
 
     // MARK: - Waiting and history
 
+    /// One waiting approval. When the summary alone does not name the
+    /// whole action, the card's detail rows stand in full before Allow
+    /// (task 319 round 3): a notification's Open lands here.
     private func pendingRow(_ approval: Approval) -> some View {
         let presentation = approvalRowPresentation(for: approval)
         return VStack(alignment: .leading, spacing: 10) {
@@ -203,11 +206,25 @@ struct ApprovalsInspector: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("approval-row-summary")
+            // The full detail rows beside Allow, scrollable and never
+            // truncated (review-424): a shell command is approved as
+            // written, here as on the chat card.
+            if let details = approval.details, !details.isEmpty {
+                ApprovalDetailsView(categories: approval.categories, details: details)
+            }
+            if !approvalOffersAllow(approval) {
+                MaxTheme.text(
+                    localized("Max asks about an action this app does not know yet; update this app to allow it.", table: "Chat"),
+                    style: .caption, color: .textSecondary
+                )
+                .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 8) {
                 Button("Allow") {
                     Task { await session.decide(id: approval.id, allow: true) }
                 }
                 .buttonStyle(MacPrimaryButtonStyle())
+                .disabled(!approvalOffersAllow(approval))
                 .accessibilityIdentifier("approval-row-allow")
                 Button("Deny") {
                     Task { await session.decide(id: approval.id, allow: false) }

@@ -46,7 +46,17 @@ struct ApprovalsSegment: View {
             if !session.pending.isEmpty {
                 waitingSection
             }
-            historySection
+            if !session.history.isEmpty {
+                historySection
+            } else if session.pending.isEmpty {
+                MaxStateView(
+                    icon: .shieldCheck, title: "No approvals yet",
+                    message: "When Max asks before a risky step, your answer is kept here.",
+                    action: nil
+                )
+                .padding(.top, MaxTheme.Spacing.sectionGap)
+                .accessibilityIdentifier("approvals-empty")
+            }
         }
     }
 
@@ -81,13 +91,8 @@ struct ApprovalsSegment: View {
             // approvals from every chat and scheduled job.
             MaxTheme.text("Approvals from every chat and scheduled job.", style: .caption)
                 .padding(.top, 4)
-            if session.history.isEmpty {
-                MaxTheme.text("No approvals yet.", style: .rowSubtitle)
-                    .padding(.top, 12)
-            } else {
-                ForEach(session.history) { approval in
-                    ApprovalHistoryRow(approval: approval)
-                }
+            ForEach(session.history) { approval in
+                ApprovalHistoryRow(approval: approval)
             }
         }
     }
@@ -121,7 +126,6 @@ private struct AskFirstCard: View {
                     MaxTheme.verbatim(error, style: .caption)
                 }
             }
-            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         }
     }
 
@@ -140,7 +144,9 @@ private struct AskFirstCard: View {
 /// One approval waiting for the owner: what Max asks, the engine's summary,
 /// which chat or scheduled job asked and when, and Deny and Allow as two
 /// equal capsules. An approval in a category this build does not know can
-/// only be denied, the same rule as the chat card.
+/// only be denied, the same rule as the chat card. When the summary alone
+/// does not name the whole action, the card's detail rows stand in full
+/// before Allow (task 319 round 3): a notification's Open lands here.
 private struct PendingApprovalCard: View {
     let approval: Approval
     let isDeciding: Bool
@@ -152,11 +158,17 @@ private struct PendingApprovalCard: View {
                 ChatCardIcon(icon: approvalRowPresentation(for: approval).icon)
                 ApprovalRowText(approval: approval, meta: askedText, dot: nil)
             }
+            // The full detail rows beside Allow, scrollable and never
+            // truncated (review-424): a shell command is approved as
+            // written, here as on the chat card.
+            if let details = approval.details, !details.isEmpty {
+                ApprovalDetailsView(categories: approval.categories, details: details)
+            }
             HStack(spacing: 8) {
                 ChatCardButton(title: "Deny", fill: .surfaceMuted, ink: .textPrimary) { onDecide(false) }
                 ChatCardButton(title: "Allow", fill: .userBubble, ink: .background) { onDecide(true) }
-                    .disabled(hasUnknownCategory)
-                    .opacity(hasUnknownCategory ? 0.4 : 1)
+                    .disabled(!offersAllow)
+                    .opacity(offersAllow ? 1 : 0.4)
             }
             .disabled(isDeciding)
         }
@@ -168,8 +180,8 @@ private struct PendingApprovalCard: View {
         )
     }
 
-    private var hasUnknownCategory: Bool {
-        approval.categories.contains(where: \.isUnknown)
+    private var offersAllow: Bool {
+        approvalOffersAllow(approval)
     }
 
     /// When Max asked, or nothing when maxd sent a time that does not parse.

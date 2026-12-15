@@ -22,11 +22,12 @@ from playwright.async_api import Error as PlaywrightError
 
 from maxd.action_identity import TARGET_CHANGED
 from maxd.browser.driver.page_events import PageEvents
+from maxd.browser.driver.secret_fields import FieldFacts, is_secret_field
 from maxd.browser.driver.shutdown import bounded_step
 from maxd.browser.driver.types import ApprovalTargetChangedError, BrowserDriverError, RawSnapshot
 from maxd.browser.snapshot import SnapshotLine, filled_fields, parse_snapshot
 from maxd.json_types import JsonObject
-from maxd.local_network import is_local_address, is_local_url
+from maxd.local_network import served_locally
 from maxd.teardown import finish_teardown
 
 type _Send = Callable[[str, JsonObject], Awaitable[JsonObject]]
@@ -58,9 +59,11 @@ class _PageView(TypedDict):
 
 
 # The DOM facts of every field that shows a value, in one evaluate per
-# snapshot: only attributes, never the value itself. A password field,
-# a current/new-password field, a one-time-code field, or any cc-*
-# field is secret; the view hides its value (task 310). The walk
+# snapshot: only attributes, never the value itself. A field the shared
+# secret rule names (``secret_fields.is_secret_field``: a password type,
+# a current/new-password or one-time-code autocomplete, or a name like
+# "Şifre" or "One-time code"), or any cc-* field, is secret; the view
+# hides its value (tasks 310, 359). The walk
 # covers the main document and every same-origin frame; a
 # cross-origin frame cannot be read from here, so its fields are
 # unmatched below and fail closed as secret. Each fact carries the
@@ -87,10 +90,6 @@ _SECRET_FACTS = """() => {
     return out;
 }"""
 
-# Autocomplete tokens that mark a field secret, per the HTML standard;
-# the attribute may carry a section token first, so any token counts.
-_SECRET_AUTOCOMPLETE = frozenset({"current-password", "new-password", "one-time-code"})
-
 
 class _FieldFacts(TypedDict):
     tag: str
@@ -102,14 +101,29 @@ class _FieldFacts(TypedDict):
     height: int
 
 
-def _is_secret_field_facts(facts: _FieldFacts) -> bool:
-    """Whether a field's DOM facts mark it secret: a password type, a
-    secret autocomplete token, or any cc-* autocomplete token."""
-    if facts["type"] == "password":
-        return True
+def _is_secret_field_facts(line: SnapshotLine, facts: _FieldFacts) -> bool:
+    """Whether a filled field is secret in the view.
+
+    One rule with the typing guard: the DOM facts plus the snapshot
+    line's role and accessible name go to ``is_secret_field``, so a
+    plain text field named "Şifre" hides its value here exactly as
+    typing into it is refused (task 359). The cc-* autocomplete tokens
+    are this view's own extra, kept out of the shared rule on purpose:
+    card fields are the vault's payment path, and the shared rule
+    refusing to type into them would change that path's semantics,
+    while hiding a card value the owner typed only loses information.
+    """
     tokens = facts["autocomplete"].split()
-    return bool(
-        _SECRET_AUTOCOMPLETE & set(tokens) or any(token.startswith("cc-") for token in tokens)
+    if any(token.startswith("cc-") for token in tokens):
+        return True
+    return is_secret_field(
+        FieldFacts(
+            tag=facts["tag"],
+            input_type=facts["type"],
+            autocomplete=facts["autocomplete"],
+            role=line.role,
+            name=line.name,
+        )
     )
 
 
@@ -212,7 +226,7 @@ def _match_secret_refs(filled: Sequence[SnapshotLine], facts: list[_FieldFacts])
         if not matches or box_counts.get(box, 0) > 1:
             refs.add(line.ref)
             continue
-        if any(_is_secret_field_facts(match) for match in matches):
+        if any(_is_secret_field_facts(line, match) for match in matches):
             refs.add(line.ref)
     return frozenset(refs)
 
@@ -412,9 +426,7 @@ class ApprovedRead:
     local: bool
 
     def verify(self, url: str, server: str | None) -> None:
-        if not self.local and (
-            is_local_url(url) or (server is not None and is_local_address(server))
-        ):
+        if not self.local and served_locally(url, server):
             raise ApprovalTargetChangedError(MOVED_TO_LOCAL)
         if url != self.url:
             raise ApprovalTargetChangedError(TARGET_CHANGED)

@@ -30,7 +30,7 @@ func chatLoadFailure(for error: any Error) -> ChatLoadFailure {
     switch clientError {
     case .http(404, let body):
         return isConversationNotFound(body) ? .gone : .persistent
-    case .http(401, _):
+    case .deviceTokenRejected:
         return .unauthorized
     case .http(426, let body), .updateNeeded(let body):
         return .updateNeeded(updateNeededSide(body: body, client: .current))
@@ -48,13 +48,17 @@ let conversationNotFoundDetail = "conversation not found"
 
 /// Whether a 404's body is maxd's own answer for a missing conversation.
 func isConversationNotFound(_ body: String) -> Bool {
-    struct Answer: Decodable {
-        let detail: String
+    struct Legacy: Decodable { let detail: String }
+    struct Typed: Decodable {
+        struct Detail: Decodable { let code: String }
+        let detail: Detail
     }
-    guard let answer = try? JSONDecoder().decode(Answer.self, from: Data(body.utf8)) else {
-        return false
+    let decoder = JSONDecoder()
+    let data = Data(body.utf8)
+    if let answer = try? decoder.decode(Legacy.self, from: data) {
+        return answer.detail == conversationNotFoundDetail
     }
-    return answer.detail == conversationNotFoundDetail
+    return (try? decoder.decode(Typed.self, from: data))?.detail.code == "conversation_not_found"
 }
 
 /// Whether the answer was a 404 of any kind: from maxd, with any detail,
@@ -103,15 +107,15 @@ public enum ChatSessionNotice: Equatable, Sendable {
     public var text: String {
         switch self {
         case .chatDeletedElsewhere:
-            String(localized: "This chat was deleted on another device.", bundle: .module)
+            String(localized: "This chat was deleted on another device.", table: "Chat", bundle: .module)
         case .chatDeletedElsewhereWithUnsentText:
             String(
-                localized: "This chat was deleted on another device. Your unsent text is in the message field.",
+                localized: "This chat was deleted on another device. Your unsent text is in the message field.", table: "Chat",
                 bundle: .module
             )
         case .writtenChatDeletedElsewhere:
             String(
-                localized: "A chat you wrote in was deleted on another device. Your unsent text is in this new chat’s message field.",
+                localized: "A chat you wrote in was deleted on another device. Your unsent text is in this new chat’s message field.", table: "Chat",
                 bundle: .module
             )
         }

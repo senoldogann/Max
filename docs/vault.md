@@ -30,7 +30,7 @@ history import is a separate, non-secret design. v2 after patch 230 was rejected
   (`agent/tools/browser_files.py:112-121`); `desktop_look` reads every field's value except
   `AXSecureTextField` (`desktop/view/nodes.py:34`); `hide_values`
   (`browser/snapshot/options.py:195`) has no caller in `src`. Section (b) specifies the guards.
-- "Max never types into password fields" is prose only (`docs/architecture/agent.md:23`): no check
+- "Max never types into password fields" is prose only (`docs/architecture/agent/approval-gate.md:24`): no check
   exists in `classifier.py` or `act.py`. Task 225 builds that refusal; it is this design's
   prerequisite, not an existing guarantee.
 - The approval gate classifies the resolved target; page text is untrusted data. Typing into a
@@ -124,14 +124,19 @@ cannot hold a stable ACL either. Therefore:
   screenshot, and `desktop_look` screenshots of the visible Max Chrome window are not
   masked after a fill — their text goes through the redactor, the image does not.
   Non-UTF-8 charsets (for example Latin-1 form encoding) are not covered by the redactor.
-- `hide_values` is wired for every `type=password` and `cc-*` field, always, not only after a
-  fill. After any fill, every screenshot on a run with a registered secret uses
-  `page.screenshot(mask=…)` over every password and filled secret field, and the
-  screenshot is refused when the mask cannot be built. `desktop_look` on the browser
-  app is refused after a card fill until the tab leaves the host or the run ends.
-  Playwright tracing is never enabled, and maxd refuses to start with `DEBUG` containing
-  `pw:`, with a non-empty `PWDEBUG`, or with `DEBUGP` present at all (Playwright's
-  transport then prints every protocol message, including the fill call).
+- `hide_values` is wired for every field the shared secret rule names (a password type, a
+  secret autocomplete token, or a name like "Şifre" or "One-time code") and every `cc-*`
+  field, always, not only after a fill. After a fill on a host, `browser_screenshot` on
+  that host is refused for the rest of the run — the page may show the filled value where
+  no mask covers it, and the owner can take control and look; on other hosts, a screenshot
+  on a run with a registered secret uses `page.screenshot(mask=…)` over every password
+  and filled secret field, and is refused when the mask cannot be built. `desktop_look`
+  on the browser app is refused after a card fill until the tab leaves the host or the
+  run ends. Playwright tracing is never enabled, and maxd refuses to start with `DEBUG`
+  containing `pw:`, with a non-empty `PWDEBUG`, with `DEBUGP` present at all (Playwright's
+  transport then prints every protocol message, including the fill call), or with
+  `NODE_OPTIONS` carrying an `--inspect` flag (the driver is a Node process inheriting
+  that environment, and its inspector can read the same messages).
 - Trail: one `run_events` row, type `vault_fill`, data `{ref, kind, host, field_role, length,
   approval_id?}` — length in the trail only. A canary test plants a secret and asserts it appears
   in no log, trail, approval or tool result.

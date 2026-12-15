@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.memory import MemoryTools
@@ -38,7 +38,9 @@ class _Fixture:
         self.files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
         self.files.ensure_seeded()
         backups = tmp_path / "memory-backups"
-        self.tools: ToolRegistry = MemoryTools(self.files, gate, backups).registry()
+        self.tools: ToolRegistry = MemoryTools(
+            self.files, gate, backups, tmp_path / "maxd.sqlite3"
+        ).registry()
 
     def run(self) -> RunContext:
         conversation = ConversationStore(self.settings.database_path).create_conversation("soul")
@@ -47,7 +49,9 @@ class _Fixture:
             MessageRun(conversation.id, "fixture", "claude-subscription", "full_auto", None),
         )
         assert record is not None
-        run = RunContext(record.id, "full_auto", None, record.conversation_id)
+        run = RunContext(
+            record.id, "full_auto", None, record.conversation_id, ConversationTaint(False)
+        )
         _ = self.tokens.mint(run)
         return run
 
@@ -110,14 +114,25 @@ def test_full_auto_still_asks_for_a_soul_write(tmp_path: Path, allow: bool) -> N
     asyncio.run(scenario())
 
 
-def test_full_auto_never_asks_for_a_memory_append_or_write(tmp_path: Path) -> None:
+def test_full_auto_never_asks_for_a_memory_append_or_edit(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = _Fixture(tmp_path)
         run = fixture.run()
         appended = await fixture.tools.call(run, "memory_append", {"text": "Likes tea."})
-        revision = fixture.files.snapshot("memory").revision
         written = await fixture.tools.call(
-            run, "memory_write", {"file": "memory", "revision": revision, "content": "Tea."}
+            run,
+            "memory_edit",
+            {
+                "ops": [
+                    {
+                        "kind": "add",
+                        "section": "Preferences",
+                        "key": "tea-kind",
+                        "text": "Drinks black tea.",
+                        "source": "said",
+                    }
+                ]
+            },
         )
         assert not appended.is_error and not written.is_error
         assert fixture.store.list(["pending"], 10) == []
