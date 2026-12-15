@@ -118,6 +118,8 @@ struct SettingsSheet: View {
                         onErased: onUnpaired,
                         unavailableButton: unavailableButton
                     )
+                case "Notifications":
+                    NotificationsSettingsView(connection: connection)
                 case "Skills":
                     skillsDestination
                 default:
