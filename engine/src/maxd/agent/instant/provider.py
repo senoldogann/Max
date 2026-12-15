@@ -77,7 +77,7 @@ def _looked_app(text: str) -> str | None:
 class InstantProvider:
     """Streams one admitted instant command; ``locale`` picks EN or TR."""
 
-    def __init__(self, intent: InstantIntent, locale: str = "en") -> None:
+    def __init__(self, intent: InstantIntent, locale: str) -> None:
         self._intent = intent
         self._turkish = locale.lower().startswith("tr")
 

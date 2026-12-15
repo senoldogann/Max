@@ -17,9 +17,10 @@ import sqlite3
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import cast
 from time import monotonic
+from typing import cast
 
+import pytest
 import uvicorn
 from fastapi import FastAPI
 from mcp import ClientSession
@@ -291,6 +292,16 @@ def _golden(
 
     asyncio.run(scenario())
     return applied
+
+
+@pytest.fixture(autouse=True)
+def _english_replies(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scripted CLI replies in English, so the instant reply must too.
+
+    Found on the lead's Turkish Mac (task 691): the instant provider read the
+    system locale and answered "TextEdit açıldı.", which never matched.
+    """
+    monkeypatch.setattr("maxd.api.run_execute.system_locale", lambda: "en_US")
 
 
 def test_instant_open_matches_scripted_cli(tmp_path: Path) -> None:
