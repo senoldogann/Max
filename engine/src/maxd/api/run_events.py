@@ -24,6 +24,12 @@ POLL_INTERVAL_SECONDS = 1.0
 #: The event types after which a run's stream ends.
 TERMINAL_TYPES: tuple[str, ...] = ("done", "error")
 
+#: Event types the engine stores for itself and never publishes on the
+#: device stream: a ``recovery_step`` feeds the run's own retry and tone
+#: rules. The stream skips them (and still advances past their ids), so a
+#: stored internal event never fails a device's read of the run.
+INTERNAL_TYPES: frozenset[str] = frozenset({"recovery_step"})
+
 
 def _parse_last_event_id(request: Request) -> int:
     """Read the resume offset from ``Last-Event-ID``; 0 when absent.
@@ -83,6 +89,9 @@ async def _stream_run_events(
             for event in events:
                 if revoked.is_set():
                     return
+                if event.type in INTERNAL_TYPES:
+                    sent_id = event.id
+                    continue
                 yield event.id, run_event_from_json(event.data)
                 sent_id = event.id
                 if event.type in TERMINAL_TYPES:

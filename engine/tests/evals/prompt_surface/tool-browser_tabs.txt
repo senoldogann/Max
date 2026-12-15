@@ -1,0 +1,35 @@
+{
+  "name": "browser_tabs",
+  "description": "The run's own tabs: list them, open a URL in a new one, or switch to or close one by its number.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "action": {
+        "default": "list",
+        "enum": [
+          "list",
+          "open",
+          "switch",
+          "close"
+        ],
+        "title": "Action",
+        "type": "string"
+      },
+      "url": {
+        "default": "",
+        "maxLength": 4096,
+        "title": "Url",
+        "type": "string"
+      },
+      "tab": {
+        "default": 0,
+        "maximum": 99,
+        "minimum": 0,
+        "title": "Tab",
+        "type": "integer"
+      }
+    },
+    "title": "_Tabs",
+    "type": "object"
+  }
+}

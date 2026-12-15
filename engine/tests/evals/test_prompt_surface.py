@@ -88,6 +88,8 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
     # carry anthropic/alwaysLoad; every other served tool is deferred behind
     # the CLI's ToolSearch lookup. A new tool lands in the deferred set here
     # on purpose, so this test makes that choice reviewed, not accidental.
+    # desktop_act loads upfront since task 628: deferred, it cost every
+    # desktop run a ToolSearch turn before its first open step.
     # request_secret (task 576) stays deferred: asking for a secret is rare,
     # and the prompt line naming it is what sends the model to ToolSearch.
     served = {spec.name for spec in served_tools()}
@@ -95,7 +97,6 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
     assert served - CORE_TOOLS == {
         "browser_action_save",
         "browser_action_run",
-        "desktop_act",
         "goal_list",
         "goal_create",
         "goal_update_progress",
@@ -109,6 +110,10 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "shell_run",
         "shell_poll",
         "shell_kill",
+        # Task 331: reading a video and drawing a picture are rare; their
+        # prompt lines name them, which sends the model to ToolSearch.
+        "watch_video",
+        "generate_image",
         "vault_list",
         "fill_secret",
         "present_page",
@@ -124,6 +129,18 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "browser_console",
         "browser_network",
         "browser_extract",
+        # Task 611: Messages is read or sent on request, and the prompt line
+        # naming one_time_code sends the model to ToolSearch for it.
+        "messages_read",
+        "messages_send",
+        "one_time_code",
+        # Task 615: history, links, viewport, tabs and text waits are asked
+        # for when a look is not enough, like the readers above.
+        "browser_history",
+        "browser_links",
+        "browser_viewport",
+        "browser_tabs",
+        "browser_wait_text",
     }
 
 

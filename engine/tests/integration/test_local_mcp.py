@@ -24,7 +24,7 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
-from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
+from maxd.agent.tools.mcp_server import MCP_PATH, PROVIDER_CALL_ID_META, LocalMcp
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.api import create_app_with_mcp
 from maxd.browser.driver import BrowserConfig, parse_snapshot_refs
@@ -212,7 +212,7 @@ async def _live(tmp_path: Path, executable: Path) -> None:
         listener.bind(("127.0.0.1", 0))
         site = f"http://127.0.0.1:{listener.getsockname()[1]}"
         token = mcp.tokens.mint(RunContext("live-fixture", "full_auto", None, "fixture-chat"))
-        connection = McpConnection(site + MCP_PATH, token, web_search=True)
+        connection = McpConnection(site + MCP_PATH, token)
         provider = ClaudeSubscriptionProvider(executable, tmp_path)
         settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
         async with _serve(listener, _app(settings, mcp, provider)), asyncio.timeout(90):
@@ -260,13 +260,18 @@ class _McpProvider:
         choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         assert mcp is not None
+        # As the CLI does: name the call on the stream, then send its id (review 529 r4, M1).
+        call_id = f"call-{owner_text(messages[-1])}"
+        yield ToolCall(call_id, "echo_context", "{}")
         async with (
             mcp_http_client(mcp.token) as authorized,
             streamable_http_client(mcp.url, http_client=authorized) as (read, write, _),
             ClientSession(read, write) as session,
         ):
             await session.initialize()
-            result = await session.call_tool("echo_context", {"run_id": "untrusted"})
+            result = await session.call_tool(
+                "echo_context", {"run_id": "untrusted"}, meta={PROVIDER_CALL_ID_META: call_id}
+            )
         assert not result.isError
         await self.results.put((owner_text(messages[-1]), mcp, _text(result)))
         await self.finish.wait()
@@ -404,7 +409,6 @@ async def _long_transport_probe(tmp_path: Path, executable: Path) -> None:
         connection = McpConnection(
             f"http://127.0.0.1:{settings.port}{MCP_PATH}",
             mcp.tokens.mint(RunContext("long-probe", "ask_risky", None, "fixture-chat")),
-            web_search=True,
         )
         async with _serve(listener, _app(settings, mcp, provider)):
             try:

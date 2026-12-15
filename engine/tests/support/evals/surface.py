@@ -31,6 +31,7 @@ from maxd.agent.prompt import (
     chat_working_prompt,
     context_block,
 )
+from maxd.agent.prompt_claude import SUB_AGENT_PROMPT
 from maxd.agent.prompt_version import PROMPT_VERSION
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.registry import ToolSpec
@@ -194,19 +195,24 @@ def prompt_parts() -> tuple[PromptPart, ...]:
     return (
         PromptPart(
             "claude-subscription",
-            fixed_system_prompt(base_system_prompt("claude-subscription")),
+            fixed_system_prompt(base_system_prompt()),
             True,
         ),
         PromptPart(
             "claude-full-auto",
-            fixed_system_prompt(
-                chat_working_prompt(base_system_prompt("claude-subscription"), "full_auto")
-            ),
+            fixed_system_prompt(chat_working_prompt(base_system_prompt(), "full_auto")),
             True,
         ),
-        PromptPart("browser-search", fixed_system_prompt(base_system_prompt("opencode-go")), True),
+        # The one sub-agent type a claude-subscription run may start (task 547); it is
+        # sent Max's tools as well, so the ceiling counts it with them.
+        PromptPart("max-worker", SUB_AGENT_PROMPT, True),
         PromptPart("opencode-go-chat", GO_CHAT_PROMPT, False),
-        PromptPart("opencode-go-public-read", GO_PUBLIC_PROMPT, True, frozenset({"web_fetch"})),
+        PromptPart(
+            "opencode-go-public-read",
+            GO_PUBLIC_PROMPT,
+            True,
+            frozenset({"web_search", "web_fetch"}),
+        ),
         PromptPart("tool-free", fixed_system_prompt(TOOL_FREE_BASE_PROMPT), False),
         PromptPart("scheduled-frame", scheduled, False),
         PromptPart("hook-frame", hook, False),

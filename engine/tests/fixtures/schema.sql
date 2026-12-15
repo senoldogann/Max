@@ -1,4 +1,4 @@
--- user_version 32
+-- user_version 35
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -17,6 +17,9 @@ CREATE INDEX attachment_admissions_expiry ON attachment_admissions(received_at);
 
 -- index attachments_conversation on attachments
 CREATE INDEX attachments_conversation ON attachments(conversation_id);
+
+-- index attachments_drawn on attachments
+CREATE INDEX attachments_drawn ON attachments(run_id) WHERE run_id IS NOT NULL;
 
 -- index attachments_message on attachments
 CREATE INDEX attachments_message ON attachments(message_id);
@@ -61,6 +64,9 @@ CREATE INDEX problem_report_admissions_expiry ON problem_report_admissions(recei
 
 -- index problem_reports_status_received on problem_reports
 CREATE INDEX problem_reports_status_received ON problem_reports(status, received_at);
+
+-- index run_artifacts_run_id on run_artifacts
+CREATE INDEX run_artifacts_run_id ON run_artifacts(run_id);
 
 -- index run_events_run_id on run_events
 CREATE INDEX run_events_run_id ON run_events(run_id, id);
@@ -114,6 +120,9 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- (implicit);
 
 -- index sqlite_autoindex_problem_reports_1 on problem_reports
+-- (implicit);
+
+-- index sqlite_autoindex_run_artifacts_1 on run_artifacts
 -- (implicit);
 
 -- index sqlite_autoindex_run_resumes_1 on run_resumes
@@ -204,7 +213,7 @@ CREATE TABLE attachments (
         width INTEGER CHECK (width IS NULL OR width > 0),
         height INTEGER CHECK (height IS NULL OR height > 0),
         page_count INTEGER CHECK (page_count IS NULL OR page_count > 0),
-        created_at TEXT NOT NULL,
+        created_at TEXT NOT NULL, run_id TEXT,
         CHECK ((kind = 'image') = (width IS NOT NULL)),
         CHECK ((kind = 'image') = (height IS NOT NULL)),
         CHECK ((kind = 'pdf') = (page_count IS NOT NULL))
@@ -338,6 +347,15 @@ CREATE TABLE problem_reports (
         CHECK (status = 'open' OR has_screenshot = 0)
     );
 
+-- table run_artifacts on run_artifacts
+CREATE TABLE run_artifacts (
+        id TEXT PRIMARY KEY NOT NULL,
+        run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('downloads', 'outputs')),
+        name TEXT NOT NULL,
+        identity TEXT NOT NULL
+    );
+
 -- table run_events on run_events
 CREATE TABLE run_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -366,7 +384,7 @@ CREATE TABLE runs (
         created_at TEXT NOT NULL,
         finished_at TEXT
     , approval_mode TEXT NOT NULL DEFAULT 'full_auto'
-        CHECK (approval_mode IN ('full_auto', 'ask_risky')), provider TEXT, schedule_id TEXT, chat_started INTEGER NOT NULL DEFAULT 0, prompt_version INTEGER CHECK (prompt_version >= 1), steered_into TEXT REFERENCES runs(id));
+        CHECK (approval_mode IN ('full_auto', 'ask_risky')), provider TEXT, schedule_id TEXT, chat_started INTEGER NOT NULL DEFAULT 0, prompt_version INTEGER CHECK (prompt_version >= 1), steered_into TEXT REFERENCES runs(id), activity_title TEXT, activity_outcome TEXT, activity_narrative TEXT);
 
 -- table saved_skills on saved_skills
 CREATE TABLE saved_skills (

@@ -306,6 +306,9 @@ public actor LiveClient {
             forHTTPHeaderField: ClientVersion.apiHeaderField
         )
         let socket = session.webSocketTask(with: request)
+        // The socket's first message carries the device token. Do not
+        // transmit it on a WebSocket reached through a redirect.
+        socket.delegate = DeviceEndpointRedirectGuard()
         task = socket
         socket.resume()
         defer {

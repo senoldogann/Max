@@ -5,14 +5,25 @@ import SwiftUI
 /// the expand control on it, opens the full-screen viewer on the same stream.
 public struct LiveDesktopView: View {
     @Bindable private var model: DesktopLiveViewModel
+    /// False where the surrounding panel draws its own status line under
+    /// the picture (the Mac inspector), so the caption never shows twice.
+    private let showsCaption: Bool
+    /// Where the caller owns the one expand path (the Mac inspector's
+    /// viewer window): a double click on the picture and the expand
+    /// control call it, and this view never opens a viewer of its own.
+    private let onExpand: (() -> Void)?
     @Environment(\.scenePhase) private var scenePhase
     @State private var isViewerOpen = false
     /// Serializes scene-phase stops/starts so a stop's socket close
     /// cannot land on a restarted stream.
     @State private var scenePhaseTask: Task<Void, Never>?
 
-    public init(model: DesktopLiveViewModel) {
+    public init(
+        model: DesktopLiveViewModel, showsCaption: Bool = true, onExpand: (() -> Void)? = nil
+    ) {
         self.model = model
+        self.showsCaption = showsCaption
+        self.onExpand = onExpand
     }
 
     public var body: some View {
@@ -24,13 +35,13 @@ public struct LiveDesktopView: View {
                 } else if model.latestFrameDate == nil {
                     LiveStreamNotice(kind: .waiting(localized("Waiting for the Mac desktop…")), retry: retry)
                 } else if !isViewerOpen {
-                    LiveExpandButton { isViewerOpen = true }
+                    LiveExpandButton { expand() }
                         .padding(8)
                 }
             }
             .aspectRatio(streamAspectRatio, contentMode: .fit)
             .frame(maxWidth: .infinity)
-            if let date = model.latestFrameDate {
+            if showsCaption, let date = model.latestFrameDate {
                 caption(date: date)
             }
         }
@@ -90,10 +101,15 @@ public struct LiveDesktopView: View {
         .contentShape(Rectangle())
         // Only the picture opens the viewer: the notice's Try again,
         // while the stream is down, keeps its own tap.
-        .onTapGesture {
+        .onTapGesture(count: liveExpandTapCount(callerExpands: onExpand != nil)) {
             guard model.errorMessage == nil, model.latestFrameDate != nil else { return }
-            isViewerOpen = true
+            expand()
         }
+    }
+
+    /// The caller's expand path when it has one, else this view's own viewer.
+    private func expand() {
+        if let onExpand { onExpand() } else { isViewerOpen = true }
     }
 
     /// Starts the stream again after it failed; a stream still running is left alone.

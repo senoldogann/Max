@@ -23,7 +23,6 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.memory_edit import (
     MAX_CONTENT_BYTES,
-    SCHEDULED_REFUSAL,
     AppendRequest,
     EditRequest,
     WriteRequest,
@@ -38,9 +37,11 @@ from maxd.agent.tools.memory_edit import (
     success_result,
     visible_keys,
 )
+from maxd.agent.tools.memory_refusals import scheduled_result, soul_too_large_result
 from maxd.agent.tools.memory_tidy import consolidation_registry
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.approvals.presentation import change_fits_card
+from maxd.erase_generation import ERASE_GENERATION
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFile, MemoryFiles
 from maxd.memory.backups import back_up
 from maxd.memory.diff import line_change
@@ -55,11 +56,6 @@ _LOG = logging.getLogger(__name__)
 #: How many recent (run, file) pairs remember the hash of what the run wrote.
 WRITES_REMEMBERED = 256
 
-_SOUL_TOO_LARGE = (
-    "This SOUL.md change is too large for the owner to see in full on the approval "
-    "card, so nothing was written. Make one small SOUL.md change per memory_write: "
-    "add, edit or remove one short line, then write the next change."
-)
 _UNREADABLE = "The memory file could not be read."
 _UNWRITABLE = "The memory file could not be written."
 _STALE = "Memory was not changed: op 1 was refused (stale_base). Nothing was written."
@@ -144,10 +140,13 @@ class MemoryTools:
 
     async def memory_write(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         if run.schedule_id is not None:
-            return ToolResult(SCHEDULED_REFUSAL, True)
+            return scheduled_result("memory_write")
         request = parse_write(arguments)
         if isinstance(request, ToolResult):
             return request
+        # A write that read SOUL.md before an owner erase is refused as
+        # changed, as memory edits are (recheck-386-r2, fix 2).
+        read_at = ERASE_GENERATION.current()
         try:
             current = self._files.snapshot("soul")
             previous = current.data.decode("utf-8")
@@ -157,17 +156,17 @@ class MemoryTools:
             return changed_result("soul", current)
         change = await asyncio.to_thread(line_change, previous, request.content)
         if not change_fits_card(change):
-            return ToolResult(_SOUL_TOO_LARGE, True)
+            return soul_too_large_result()
         target = ToolTarget("", "memory_write", name="soul", text=request.content, change=change)
         decision = await self._gate.check(run, "memory_write", target)
         try:
             async with self._lock:
-                if denied := decision.refusal("Max did not allow this action."):
-                    return ToolResult(denied, True)
+                if denied := decision.refused_result("Max did not allow this action."):
+                    return denied
                 keep = partial(self._keep_copy, run.run_id, "soul")
                 try:
                     written = await asyncio.to_thread(
-                        self._writer.soul_write, request.content, current.sha256, keep
+                        self._writer.soul_write, request.content, current.sha256, keep, read_at
                     )
                 except MemoryChangedError:
                     return changed_result("soul", self._files.snapshot("soul"))
@@ -189,7 +188,8 @@ class MemoryTools:
 
     async def memory_edit(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         if run.schedule_id is not None:
-            return ToolResult(SCHEDULED_REFUSAL, True)
+            return scheduled_result("memory_edit")
+        read_at = ERASE_GENERATION.current()
         try:
             current = self._files.snapshot("memory")
             text = current.data.decode("utf-8")
@@ -240,8 +240,8 @@ class MemoryTools:
         decision = await self._gate.check(run, "memory_edit", target)
         try:
             async with self._lock:
-                if denied := decision.refusal("Max did not allow this action."):
-                    return ToolResult(denied, True)
+                if denied := decision.refused_result("Max did not allow this action."):
+                    return denied
                 # The base is checked here, after the gate: an owner save
                 # during the Ask wait drops the op as stale_base.
                 outcome = await asyncio.to_thread(
@@ -250,6 +250,7 @@ class MemoryTools:
                         actor="chat",
                         owner_messages=messages,
                         copy_keys=None if handed else copy_keys,
+                        read_at=read_at,
                     )
                 )
         except MemoryChangedError:
@@ -270,13 +271,14 @@ class MemoryTools:
 
     async def memory_append(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         if run.schedule_id is not None:
-            return ToolResult(SCHEDULED_REFUSAL, True)
+            return scheduled_result("memory_append")
         try:
             request = AppendRequest.model_validate(arguments)
         except ValidationError:
             return ToolResult("Give memory_append one line of text up to 64 KB.", True)
         if not request.text.strip() or len(request.text.encode("utf-8")) > MAX_CONTENT_BYTES:
             return ToolResult("Give memory_append one line of text up to 64 KB.", True)
+        read_at = ERASE_GENERATION.current()
         try:
             current = self._files.snapshot("memory")
             text = current.data.decode("utf-8")
@@ -311,11 +313,15 @@ class MemoryTools:
         decision = await self._gate.check(run, "memory_append", target)
         try:
             async with self._lock:
-                if denied := decision.refusal("Max did not allow this action."):
-                    return ToolResult(denied, True)
+                if denied := decision.refused_result("Max did not allow this action."):
+                    return denied
                 outcome = await asyncio.to_thread(
                     lambda: self._writer.apply(
-                        (op,), actor="chat", owner_messages=messages, copy_keys=None
+                        (op,),
+                        actor="chat",
+                        owner_messages=messages,
+                        copy_keys=None,
+                        read_at=read_at,
                     )
                 )
         except MemoryChangedError:

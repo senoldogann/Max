@@ -566,4 +566,35 @@ MIGRATIONS: tuple[str, ...] = (
     );
     CREATE INDEX memory_tombstones_key ON memory_tombstones(key_hash, id);
     """,
+    # Task 331: a picture Max drew for a reply. The run that
+    # drew it is named on its attachment row, and the run's reply claims
+    # every row it drew in the same transaction that writes the reply. A
+    # device can never claim a row a run drew. Nullable: every upload, old
+    # or new, reads as drawn by no run. Additive only.
+    """
+    ALTER TABLE attachments ADD COLUMN run_id TEXT;
+    CREATE INDEX attachments_drawn ON attachments(run_id) WHERE run_id IS NOT NULL;
+    """,
+    # Task 539: the activity tab lists runs, not chats.
+    # Each finished run stores the title, one-line outcome and narrative
+    # written when it ended, so the tab never recomputes them on read.
+    # Nullable and default-less; older runs keep NULL and the apps fall
+    # back to the prompt-derived row they already know.
+    """
+    ALTER TABLE runs ADD COLUMN activity_title TEXT;
+    ALTER TABLE runs ADD COLUMN activity_outcome TEXT;
+    ALTER TABLE runs ADD COLUMN activity_narrative TEXT;
+    """,
+    # Task 452: IDs for completed browser downloads and Max-produced outputs.
+    # Placed after main's entries at the merge. Additive only.
+    """
+    CREATE TABLE run_artifacts (
+        id TEXT PRIMARY KEY NOT NULL,
+        run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('downloads', 'outputs')),
+        name TEXT NOT NULL,
+        identity TEXT NOT NULL
+    );
+    CREATE INDEX run_artifacts_run_id ON run_artifacts(run_id);
+    """,
 )

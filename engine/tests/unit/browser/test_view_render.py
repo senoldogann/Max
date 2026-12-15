@@ -174,7 +174,7 @@ def test_find_over_budget_says_search_narrower_and_names_the_limit() -> None:
     assert "# 30 matching lines (the first 30; there may be more)" in found.text
     assert "# truncated:" in found.text
     assert "search with narrower text" in found.text
-    assert "scroll, then look again" not in found.text
+    assert "scroll with browser_act" not in found.text
 
 
 _SECRET_PAGE: str = """\

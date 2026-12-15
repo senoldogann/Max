@@ -1,0 +1,66 @@
+"""One gate check's answer and what its diagnostics line says about it.
+
+Split from :mod:`maxd.agent.tools.approval_gate` (the 400-line limit). The
+check returns this value instead of setting context variables, so a line
+can never read a neighbour check's state (task 478).
+"""
+
+from dataclasses import dataclass
+
+from maxd.agent.tools.gate import GateDecision, ToolTarget
+from maxd.approvals.types import ApprovalResolution
+from maxd.desktop.protected import (
+    PROTECTED_APP_BUNDLE_IDS,
+    PROTECTED_INPUT_DENIED,
+    REFUSED_APP_BUNDLE_IDS,
+    refused_app_message,
+)
+from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED
+from maxd.diagnostics.lines import GateReason
+
+_MAX_FOLDED = frozenset(bundle.casefold() for bundle in MAX_BUNDLE_IDS)
+_PROTECTED_FOLDED = frozenset(bundle.casefold() for bundle in PROTECTED_APP_BUNDLE_IDS)
+_REFUSED_FOLDED = frozenset(bundle.casefold() for bundle in REFUSED_APP_BUNDLE_IDS)
+
+
+@dataclass(frozen=True, slots=True)
+class GateOutcome:
+    """One check's answer and what its sink line says about it.
+
+    ``asked`` is whether the owner was shown a card, so the line can say
+    ``asked`` rather than a plain ``allowed`` or ``refused``; ``resolution``
+    is the broker's answer when a card was shown (a support reader needs
+    it to tell "I said no" from "it timed out"), ``request_id`` the device
+    request that decided it, and ``reason`` why the check refused.
+    """
+
+    decision: GateDecision
+    asked: bool = False
+    resolution: ApprovalResolution | None = None
+    request_id: str | None = None
+    reason: GateReason | None = None
+
+
+def hard_deny_text(tool: str, target: ToolTarget) -> str | None:
+    """The refusal no policy choice or approval overrides, or ``None``.
+
+    Bundle IDs compare case-folded: Launch Services resolves them
+    case-insensitively, so a wrong-case ID is the same app (task 323).
+    """
+    if tool == "shell_run" and "refused" in target.shell_kinds:
+        # Defense in depth: the tool refuses sudo before the gate, and no
+        # approval may allow it here either.
+        return "sudo is refused; the owner runs it."
+    if tool != "desktop_act":
+        return None
+    bundle = (target.app_bundle_id or "").casefold()
+    if bundle in _MAX_FOLDED:
+        return SELF_CONTROL_DENIED
+    if bundle in _PROTECTED_FOLDED:
+        # Native input into a protected app, always (task 226).
+        return PROTECTED_INPUT_DENIED
+    if target.app_bundle_id and bundle in _REFUSED_FOLDED:
+        # A refused system agent never reaches a card, so Ask mode cannot
+        # approve what the driver would refuse anyway (task 323 round 2).
+        return refused_app_message(target.app_bundle_id)
+    return None

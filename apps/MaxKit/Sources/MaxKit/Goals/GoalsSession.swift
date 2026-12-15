@@ -24,6 +24,11 @@ public final class GoalsSession {
     /// When the last fetch succeeded; a failed one leaves it, so the next
     /// appearance tries again. Not observed: no view reads it.
     @ObservationIgnored private var loadedAt: Date?
+    /// Counts the changes this session has made to the list. A load
+    /// carries the count from when it began; if a change landed while
+    /// it was in flight, its answer is older than that change and is
+    /// dropped instead of overwriting it (task 434).
+    @ObservationIgnored private var changeGeneration = 0
 
     private let client: MaxClient
 
@@ -45,19 +50,32 @@ public final class GoalsSession {
 
     /// Loads the goals from maxd. A fresh fetch also clears an earlier
     /// action's failure. A second load while one is running is ignored.
+    /// An answer older than a change made while it was in flight (a
+    /// goal completed, edited, created or deleted) is dropped, and a
+    /// cancelled load shows no failure.
     public func load() async {
         guard !isLoading else { return }
         isLoading = true
         failure = nil
         actionFailure = nil
+        let generation = changeGeneration
         async let serverInfo = try? client.serverInfo()
         do {
-            goals = try await client.listGoals()
+            let fetched = try await client.listGoals()
             let version = await serverInfo
+            guard generation == changeGeneration else {
+                isLoading = false
+                return
+            }
+            goals = fetched
             supportsHierarchy = version?.goalHierarchy == true
             loadedAt = .now
+        } catch is CancellationError {
+        } catch let error as URLError where error.code == .cancelled {
         } catch {
-            failure = ownerFacingErrorText(for: error)
+            if generation == changeGeneration {
+                failure = ownerFacingErrorText(for: error)
+            }
         }
         isLoading = false
     }
@@ -119,6 +137,7 @@ public final class GoalsSession {
         }
         do {
             let created = try await client.createGoal(spec)
+            changeGeneration += 1
             goals.insert(created, at: 0)
             return true
         } catch {
@@ -154,6 +173,7 @@ public final class GoalsSession {
         actionFailure = nil
         do {
             try await client.deleteGoal(id: goal.id)
+            changeGeneration += 1
             goals.removeAll { $0.id == goal.id }
             return true
         } catch MaxClientError.http(let statusCode, _) where statusCode == 409 {
@@ -169,6 +189,7 @@ public final class GoalsSession {
     }
 
     private func replace(_ updated: Goal) {
+        changeGeneration += 1
         guard let index = goals.firstIndex(where: { $0.id == updated.id }) else { return }
         goals[index] = updated
     }

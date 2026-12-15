@@ -154,6 +154,8 @@ enum IOSConnection {
             return "This iPhone is no longer paired"
         case .unavailable(_, .unavailableUpdateNeeded):
             return "Update needed"
+        case .unavailable(_, .waitingForPairing):
+            return "Approve this iPhone on your Mac."
         case .unavailable(_, .unavailableHTTPError), .unavailable(_, .unavailableOtherError):
             return "Max isn’t available"
         case .unavailable(_, nil):

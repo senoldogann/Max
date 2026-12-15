@@ -25,29 +25,6 @@ private func decodeJPEG(_ data: Data) -> CGImage? {
     return CGImageSourceCreateImageAtIndex(source, 0, options)
 }
 
-/// How many views own a live stream: the chat card, the full sheet, or both.
-/// Pure, so the rule that the stream stops only when the last owner leaves
-/// is a unit test, not a hope.
-public struct LiveStreamOwners: Sendable, Equatable {
-    public private(set) var count = 0
-
-    public init() {}
-
-    /// One more owner; true when the stream must start (the first owner).
-    public mutating func acquire() -> Bool {
-        count += 1
-        return count == 1
-    }
-
-    /// One fewer owner; true when the stream must stop (the last owner left).
-    /// An extra release with no owners stops nothing.
-    public mutating func release() -> Bool {
-        guard count > 0 else { return false }
-        count -= 1
-        return count == 0
-    }
-}
-
 /// The live browser view: subscribes to maxd's live stream and shows the
 /// newest JPEG frame, scaled to fit.
 ///
@@ -249,12 +226,28 @@ public final class LiveViewModel: Identifiable {
 /// same stream.
 public struct LiveBrowserView: View {
     @Bindable private var model: LiveViewModel
+    /// False where a chat's run already owns the stream (the Mac's
+    /// chat card, the inspector lending the chat's frame): this view
+    /// then draws the frame without starting or stopping it.
     private let managesStream: Bool
+    /// False where the surrounding panel draws its own status line and
+    /// control buttons under the picture (the Mac inspector), so neither
+    /// shows twice.
+    private let showsCaptionAndControls: Bool
+    /// Where the caller owns the one expand path (the Mac inspector's
+    /// viewer window): a double click on the picture and the expand
+    /// control call it, and this view never opens a viewer of its own.
+    private let onExpand: (() -> Void)?
     @State private var isViewerOpen = false
 
-    public init(model: LiveViewModel, managesStream: Bool = true) {
+    public init(
+        model: LiveViewModel, managesStream: Bool = true, showsCaptionAndControls: Bool = true,
+        onExpand: (() -> Void)? = nil
+    ) {
         self.model = model
         self.managesStream = managesStream
+        self.showsCaptionAndControls = showsCaptionAndControls
+        self.onExpand = onExpand
     }
 
     public var body: some View {
@@ -292,16 +285,18 @@ public struct LiveBrowserView: View {
                             .contentShape(Rectangle())
                             // While the owner holds the run, a tap goes to the
                             // page through the capture overlay, not the viewer.
-                            .onTapGesture {
-                                if !model.canSendInput { isViewerOpen = true }
+                            .onTapGesture(count: liveExpandTapCount(callerExpands: onExpand != nil)) {
+                                if !model.canSendInput { expand() }
                             }
                         if !isViewerOpen {
-                            LiveExpandButton { isViewerOpen = true }
+                            LiveExpandButton { expand() }
                                 .padding(8)
                         }
                     }
-                    caption(frame: frame)
-                    LiveControlControls(model: model)
+                    if showsCaptionAndControls {
+                        caption(frame: frame)
+                        LiveControlControls(model: model)
+                    }
                 }
             } else if model.browserState.display == .idle {
                 idleState
@@ -333,6 +328,11 @@ public struct LiveBrowserView: View {
         MaxStateAction(title: localized("Try again"), isRunning: false) {
             Task { await model.retry() }
         }
+    }
+
+    /// The caller's expand path when it has one, else this view's own viewer.
+    private func expand() {
+        if let onExpand { onExpand() } else { isViewerOpen = true }
     }
 
     /// The idle state: an icon and one line, and no Live caption. The
