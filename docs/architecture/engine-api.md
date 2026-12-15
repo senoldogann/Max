@@ -301,6 +301,10 @@ and do not permit MIME sniffing.
   The public request carries no credentials or local version. Either check can fail with a
   fixed reason; update availability is unknown unless both versions are valid. The command
   does not send reports, install updates, or change the configured update channel.
+  In the health command and the nightly report, `repair_proposals` gives one fixed reason
+  and manual step per failed version probe. These are suggestions, never executed actions.
+  Run counts and a newer version alone are not diagnoses; the report does not infer a
+  disk or privacy problem that it did not measure.
 
 - **Secrets:** provider keys and the APNs key live in the macOS Keychain, read by maxd; never in files, logs, the
   repo or the phone.

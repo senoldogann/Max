@@ -8,7 +8,7 @@ import sqlite3
 import stat
 import tempfile
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict, replace
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from threading import Lock
@@ -19,7 +19,7 @@ from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.claude_updates import ClaudeUpdateStatus
 from maxd.erase_gate import EraseGate
 from maxd.erase_generation import ERASE_GENERATION
-from maxd.health_report import read_health_report
+from maxd.health_report import read_health_report, report_values
 from maxd.private_data import private_directory
 from maxd.settings import Settings
 
@@ -94,7 +94,7 @@ def write_due_report(
         if previous is not None and previous >= day:
             return True
         report = replace(read_health_report(settings.database_path, now), claude_code=versions)
-        payload = {"local_day": day.isoformat(), **asdict(report)}
+        payload = {"local_day": day.isoformat(), **report_values(report)}
         _replace_report(path, json.dumps(payload, indent=2) + "\n")
         return True
 
