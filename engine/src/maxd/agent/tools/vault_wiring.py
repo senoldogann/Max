@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from maxd.agent.tools.browser_login import BrowserLoginTools
 from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.owner_control import OwnerControlGate, guard_tools
 from maxd.agent.tools.registry import ToolRegistry
@@ -20,13 +21,14 @@ def guarded_vault_registry(
 
     A fill is refused while the owner holds the run's live view, and goes
     through the gate (web_browsing, top-level host) before the secret is
-    read. The helper path comes from MAX_VAULT_HELPER_PATH at call time; a
-    missing path makes the vault unavailable, with no fallback.
+    read. A made login (``browser_create_login``, task 634) is the same: it
+    always asks, and writes the vault before it touches the page. The helper
+    path comes from MAX_VAULT_HELPER_PATH at call time; a missing path makes
+    the vault unavailable, with no fallback.
     """
-    tools = VaultTools(
-        VaultStore(database_path, VaultHelper(timeout=VAULT_HELPER_TIMEOUT_SECONDS)),
-        browser,
-        RunStore(database_path),
-        OwnerControlGate(gate, browser.owner_control),
-    )
-    return guard_tools(tools.registry(), browser.owner_control)
+    store = VaultStore(database_path, VaultHelper(timeout=VAULT_HELPER_TIMEOUT_SECONDS))
+    runs = RunStore(database_path)
+    control = OwnerControlGate(gate, browser.owner_control)
+    tools = VaultTools(store, browser, runs, control).registry()
+    login = BrowserLoginTools(browser, control, store, runs).registry()
+    return guard_tools(tools.combined(login), browser.owner_control)

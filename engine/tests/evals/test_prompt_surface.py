@@ -95,6 +95,13 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
     served = {spec.name for spec in served_tools()}
     assert served >= CORE_TOOLS
     assert served - CORE_TOOLS == {
+        # Task 634: the owner's Safari and a made login are rare. No prompt
+        # line names them; the model finds them through ToolSearch by their
+        # descriptions, and neither loads upfront beside the browser tools.
+        "safari_open",
+        "safari_read",
+        "safari_act",
+        "browser_create_login",
         "browser_action_save",
         "browser_action_run",
         "desktop_apps",
