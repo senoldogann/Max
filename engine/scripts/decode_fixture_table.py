@@ -211,6 +211,9 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("DELETE", "/v1/schedules/{schedule_id}/hook-secret"): (
         "no MaxKit call site removes a hook secret yet"
     ),
+    ("GET", "/v1/feed/prompt"): "no MaxKit call site reads the feed prompt yet (task 659)",
+    ("PUT", "/v1/feed/prompt"): "no MaxKit call site sets the feed prompt yet (task 659)",
+    ("POST", "/v1/feed/generate"): "no MaxKit call site generates a feed post yet (task 659)",
 }
 
 
@@ -280,7 +283,8 @@ _STEP_KINDS = (
 )
 _STEP_REASONS = (
     *("owner_denied", "approval_expired", "already_asking", "policy_blocked"),
-    *("policy_unreadable", "hard_denied", "owner_control", "run_ended", "cancelled"),
+    *("policy_unreadable", "hard_denied", "unshowable", "owner_control", "run_ended"),
+    "cancelled",
     "tool_error",
 )
 

@@ -37,7 +37,14 @@ type GateOutcome = Literal["allowed", "asked", "refused"]
 type StepOutcome = Literal["ok", "error"]
 """How one tool call ended."""
 type GateReason = Literal[
-    "owner", "block", "expired", "policy_unreadable", "ended", "hard_deny", "already_asking"
+    "owner",
+    "block",
+    "expired",
+    "policy_unreadable",
+    "ended",
+    "hard_deny",
+    "already_asking",
+    "unshowable",
 ]
 """Why the gate refused: the owner said no, a Block, a card that expired, an
 unreadable policy, a run that ended, a denial no policy can relax, or another

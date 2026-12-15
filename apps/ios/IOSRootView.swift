@@ -16,6 +16,8 @@ struct IOSRootView: View {
     @State var isLeavingPairing = false
     @State var rejectedPairing: PairedCredentials?
     @Environment(\.scenePhase) var scenePhase
+    // This reference survives the root view values held by startup and reconnect tasks.
+    @State var chatSceneForeground = ChatSceneForeground()
     /// Guards `reconnect(trigger:)` against a second run while one is in
     /// flight, queueing the request instead of dropping it. The connection
     /// state and sessions below are internal, not private, because the
@@ -115,9 +117,9 @@ struct IOSRootView: View {
             onStart: { await runFirstConnect() },
             onDestination: openPushedDestination
         ))
-        .onChange(of: scenePhase) { _, phase in
-            chatSession?.setForegroundActive(phase == .active)
-            if phase == .active {
+        .onChange(of: scenePhase, initial: true) { previous, phase in
+            chatSceneForeground.sceneChanged(isActive: phase == .active)
+            if previous != phase && phase == .active {
                 retryTailnetOnForeground()
                 reloadFeed()
             }
@@ -260,7 +262,8 @@ struct IOSRootView: View {
                     contextLabel: String(localized: "Open the profile"),
                     sharesChat: destination == .chat,
                     onMenu: openDrawer,
-                    onContext: profileOpener
+                    onContext: profileOpener,
+                    onEditName: nameEditorOpener
                 )
         }
     }
@@ -331,6 +334,17 @@ struct IOSRootView: View {
     private func openProfile() {
         profileSoulFile = nil
         profileSheetSegment = .activity
+    }
+
+    /// What the avatar menu's "Soul and Memory" does: open the profile on
+    /// Soul and Memory, where who Max is is edited, or nothing while
+    /// there is no live connection for it to show.
+    private var nameEditorOpener: (() -> Void)? {
+        guard connection.isConnected else { return nil }
+        return {
+            profileSoulFile = nil
+            profileSheetSegment = .soulAndMemory
+        }
     }
 
     /// Opens the screen a tapped push asked for: an approval opens the
