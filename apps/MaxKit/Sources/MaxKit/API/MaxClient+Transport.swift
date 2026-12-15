@@ -112,7 +112,9 @@ extension MaxClient {
         let method = request.httpMethod ?? "GET"
         let started = ContinuousClock.now
         do {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await session.data(
+                for: request, delegate: DeviceEndpointRedirectGuard()
+            )
             let milliseconds = Self.milliseconds(since: started)
             guard let http = response as? HTTPURLResponse else {
                 await recordHTTP(
@@ -131,11 +133,9 @@ extension MaxClient {
                     milliseconds: milliseconds, errorCode: nil, requestID: requestID
                 )
             }
-            // Pairing state and self-removal receipts belong to the
-            // requested Mac, not to an endpoint reached by a redirect.
-            if path == "v1/version" || (method == "DELETE" && path.hasPrefix("v1/devices/")) {
-                guard http.url == request.url else { throw MaxClientError.invalidResponse }
-            }
+            // All REST requests carry this device's bearer. A response
+            // from a different URL proves nothing about the intended device.
+            guard http.url == request.url else { throw MaxClientError.invalidResponse }
             try check(response: response, body: data, requestedURL: request.url)
             return data
         } catch let error as URLError where error.code == .cancelled {
@@ -260,5 +260,17 @@ extension MaxClient {
             let text = String(decoding: body, as: UTF8.self)
             throw MaxClientError.httpError(response: http, body: text, requestedURL: requestedURL)
         }
+    }
+}
+
+/// With a redirect, the response cannot attest to the requested device
+/// endpoint. Do not send the redirected request in the first place.
+final class DeviceEndpointRedirectGuard: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
     }
 }

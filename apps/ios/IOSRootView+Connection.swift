@@ -20,36 +20,31 @@ extension IOSRootView {
         chatSession?.setForegroundActive(scenePhase == .active)
         guard let session = chatSession, case .connected(let client, _) = connection else { return }
         let captured = try? PairedDeviceStore.load()
-        let server = await session.start()
+        let outcome = await session.start()
         guard chatSession === session, connection.client === client, !isLeavingPairing else { return }
-        switch server {
-        case .success(let info):
-            if let side = updateSide(compatibility(server: info, client: .current)) {
-                becomeUnavailable(
-                    reason: IOSConnection.updateReason(side: side),
-                    transition: .unavailableUpdateNeeded(side)
-                )
+        // A start a newer selection superseded routes only its update
+        // gate: its failure belongs to a check the owner already moved
+        // past, and the newer selection owns the connection. A chat it
+        // left lost still goes offline; anything else stays usable, and
+        // the session's watch drives the next move (task 356).
+        if case .superseded(.failure(_)) = outcome {
+            if session.connectionState == .lost {
+                switchToOffline(session: session, reason: session.lastConnectionError ?? "")
                 return
             }
-        case .failure(let error):
-            let transition = resolveConnectionAttempt(outcome: connectionAttemptOutcome(for: error))
-            switch transition {
-            case .openChat:
-                break
-            case .openOffline:
-                switchToOffline(session: session, reason: ownerFacingErrorText(for: error))
-                return
-            case .waitingForPairing:
-                await resumePairingWait(captured, client: client)
-                return
-            case .unavailableTokenRejected:
-                if let captured, client.matchesPairing(captured) { recordRejectedPairing(captured) }
-                becomeUnavailable(reason: IOSConnection.tokenRejectedReason, transition: transition)
-                return
-            case .unavailableHTTPError, .unavailableOtherError, .unavailableUpdateNeeded,
-                .unavailableTailnet:
-                becomeUnavailable(reason: ownerFacingErrorText(for: error), transition: transition)
-                return
+        } else {
+            switch outcome.server {
+            case .success(let info):
+                if let side = updateSide(compatibility(server: info, client: .current)) {
+                    becomeUnavailable(
+                        reason: IOSConnection.updateReason(side: side),
+                        transition: .unavailableUpdateNeeded(side)
+                    )
+                    return
+                }
+            case .failure(let error):
+                guard await routeStartFailure(error, session: session, client: client, captured: captured)
+                else { return }
             }
         }
         // The connection is usable: reports leave with this client from
@@ -65,6 +60,30 @@ extension IOSRootView {
         // Pushes start on every usable connection too, so a token issued
         // while maxd was away is sent on the next one.
         Task { await startPush(client: client) }
+    }
+
+    /// Routes a failed start's version check: true when the chat still
+    /// opens, false when the root moved offline, to unavailable or to
+    /// the pairing wait.
+    private func routeStartFailure(
+        _ error: any Error, session: ChatSession, client: MaxClient, captured: PairedCredentials?
+    ) async -> Bool {
+        let transition = resolveConnectionAttempt(outcome: connectionAttemptOutcome(for: error))
+        switch transition {
+        case .openChat:
+            return true
+        case .openOffline:
+            switchToOffline(session: session, reason: ownerFacingErrorText(for: error))
+        case .waitingForPairing:
+            await resumePairingWait(captured, client: client)
+        case .unavailableTokenRejected:
+            if let captured, client.matchesPairing(captured) { recordRejectedPairing(captured) }
+            becomeUnavailable(reason: IOSConnection.tokenRejectedReason, transition: transition)
+        case .unavailableHTTPError, .unavailableOtherError, .unavailableUpdateNeeded,
+            .unavailableTailnet:
+            becomeUnavailable(reason: ownerFacingErrorText(for: error), transition: transition)
+        }
+        return false
     }
 
     /// A pending credential must not remain attached to any app session.

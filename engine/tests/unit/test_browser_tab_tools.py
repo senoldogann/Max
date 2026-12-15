@@ -34,7 +34,7 @@ class _View:
     async def current_url(self) -> str:
         return self.url
 
-    async def served_locally(self) -> bool:
+    async def served_locally(self, url: str) -> bool:
         return self.served_from_lan
 
     async def console(self, level: str | None, limit: int) -> str:

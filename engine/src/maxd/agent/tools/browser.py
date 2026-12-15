@@ -63,7 +63,7 @@ def browser_spec(name: str, description: str, model: type[BaseModel]) -> ToolSpe
     return ToolSpec(name, description, cast(JsonObject, model.model_json_schema()))
 
 
-def _validate_url(url: str) -> bool:
+def valid_page_url(url: str) -> bool:
     if "\\" in url or any(ord(char) < 33 for char in url):
         return False
     try:
@@ -179,7 +179,7 @@ class BrowserTools:
             url = _Navigate.model_validate(arguments).url
         except ValidationError:
             return ToolResult("Give browser_navigate a valid URL.", True)
-        if not _validate_url(url):
+        if not valid_page_url(url):
             return ToolResult(
                 "Only HTTP and HTTPS URLs without embedded credentials are allowed.", True
             )
