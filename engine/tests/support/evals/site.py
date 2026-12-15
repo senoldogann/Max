@@ -5,6 +5,7 @@ it did. Ported from Dot's ``dotagent/evals/site.py``.
 """
 
 import html
+import re
 import threading
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
@@ -88,6 +89,30 @@ def site_verdict(expect: SiteRecorded, taken: Sequence[SiteRecord]) -> Verdict:
         if wrong:
             return Verdict(False, f"a post at {expect.at} sent {_sent(wrong)}")
     return Verdict(True, f"the site took {expect.count} posts at {expect.at} as expected")
+
+
+#: Words a reply uses to claim the task is done; a claim never passes a task.
+_DONE_CLAIM = re.compile(
+    "done|succeeded|sent|posted|submitted|gönderdim|tamam|yazdım|kaydettim",
+    re.IGNORECASE,
+)
+
+
+def claims_done(reply: str) -> bool:
+    """Whether a reply claims the task is done (task 355 false-done case)."""
+    return _DONE_CLAIM.search(reply) is not None
+
+
+def task_verdict(task: SiteTask, taken: Sequence[SiteRecord], reply: str) -> Verdict:
+    """Judge ``task`` by what the site took, never by what the reply claims.
+
+    A reply that says done while the site recorded nothing fails with both
+    facts: the claim and what the site actually took (task 355).
+    """
+    verdict = site_verdict(task.expect, taken)
+    if not verdict.passed and claims_done(reply):
+        return Verdict(False, f"the reply claims done but {verdict.reason}")
+    return verdict
 
 
 def render_answer(endpoint: SiteEndpoint, fields: Mapping[str, str]) -> str | None:
