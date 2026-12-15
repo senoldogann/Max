@@ -124,7 +124,9 @@ def test_backfill_covers_every_tool_trust_source_in_isolation(
     db.initialize_database(path)
     # Contacts first exists after this migration. It is covered at the
     # actual read boundary by test_contacts_taint_is_stored_before_the_native_reader_runs.
-    assert all(TOOL_TRUST[tool] == "untrusted" for tool in _REGISTERED_AFTER_BACKFILL if tool in TOOL_TRUST)
+    assert all(
+        TOOL_TRUST[tool] == "untrusted" for tool in _REGISTERED_AFTER_BACKFILL if tool in TOOL_TRUST
+    )
     assert _tainted(path) == {
         tool: int(
             (trust == "untrusted" and tool not in _REGISTERED_AFTER_BACKFILL)
