@@ -58,6 +58,15 @@ final class PushRegistrar: NSObject {
     /// while the first is awaiting maxd, which would send an answer
     /// twice. Internal for the flush in the responses file.
     var isFlushingQueuedDecisions = false
+    /// Live Activity token observation (task 617,
+    /// `PushRegistrar+LiveActivity.swift`): the generation tells a
+    /// restarted observation's tasks from the ones they replaced, so a
+    /// stale task never uploads through a newer connection or removes a
+    /// newer task's entry. Internal for that file.
+    var liveActivityGeneration = 0
+    var liveActivityTasks: [Task<Void, Never>] = []
+    var liveActivityTokenTasks: [String: Task<Void, Never>] = [:]
+    var liveActivitiesEnabled: Bool?
 
     private let defaults: UserDefaults
     let logger = Logger(subsystem: "dev.senoldogan.max", category: "Push")
@@ -184,8 +193,10 @@ final class PushRegistrar: NSObject {
         guard isPaired else {
             showsExplanation = false
             showsPushUnavailable = false
+            stopLiveActivityObservation()
             return
         }
+        startLiveActivityObservation(client: client)
         // Answers tapped while no connection could take them go out
         // first, before anything else this connection does.
         await flushQueuedDecisions(client: client)
@@ -216,6 +227,7 @@ final class PushRegistrar: NSObject {
     /// through the revoked token, and no queued answer goes out through
     /// a later pairing.
     func stop() {
+        stopLiveActivityObservation()
         client = nil
         isPaired = false
         decisionQueue.clear()
@@ -299,7 +311,7 @@ final class PushRegistrar: NSObject {
         navigationCount += 1
     }
 
-    private var isDebugBuild: Bool {
+    var isDebugBuild: Bool {
         #if DEBUG
             true
         #else
