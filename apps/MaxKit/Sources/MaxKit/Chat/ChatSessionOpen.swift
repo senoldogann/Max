@@ -107,9 +107,13 @@ extension ChatSession {
                 )
                 : .failed(ownerFacingErrorText(for: error))
         }
-        connectionState = switch connection {
-        case .connected, .failed: .live
-        case .unreachable: .lost
+        // The one connection value; `apply` refines a lost start with a
+        // cache to read-only. A failed start is not live, so the watch's
+        // next reachable poll connects the chat (task 430).
+        self.connection = switch connection {
+        case .connected: .live
+        case .failed: .failed
+        case .unreachable: .lost(readOnly: false)
         }
         apply(resolveChatStart(connection: connection, cache: cache.load), opened: opened, cache: cache.load)
         startWatching()
@@ -132,8 +136,7 @@ extension ChatSession {
             restorePendingBubbles()
             approvalMode = opened?.approvalMode
             approvalModeError = nil
-            isConnected = true
-            isReadOnly = false
+            connection = .live
             cacheSavedAt = nil
             lastConnectionError = nil
             lastUnreachableReason = nil
@@ -150,16 +153,15 @@ extension ChatSession {
             transcript = .idle(messages: messages)
             restorePendingBubbles()
             approvalMode = nil
-            isConnected = false
-            isReadOnly = true
+            connection = .lost(readOnly: true)
             cacheSavedAt = savedAt
             lastConnectionError = error
             lastUnreachableReason = reason
         case .failed(let error):
             transcript = failingRun(with: error, in: transcript)
             approvalMode = nil
-            isConnected = false
-            isReadOnly = false
+            // The connection value `start()` set stands: `.failed`, or
+            // `.lost(readOnly: false)` with no cache to show.
             cacheSavedAt = nil
             lastConnectionError = error
             lastUnreachableReason = nil
@@ -222,9 +224,7 @@ extension ChatSession {
             scrollToMessageID = scheduledRunMessageID(in: messages, runID: runID)
             scrollRequestCount += 1
         }
-        connectionState = .live
-        isConnected = true
-        isReadOnly = false
+        connection = .live
         cacheSavedAt = nil
         lastConnectionError = nil
         lastUnreachableReason = nil
