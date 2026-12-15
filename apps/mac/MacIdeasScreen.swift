@@ -14,10 +14,17 @@ struct MacIdeasScreen: View {
     @Bindable private var session: IdeasSession
     /// Switches to Chat with this text in the composer.
     private var onCompose: (String) -> Void
+    /// Opens a new chat with this starter prompt in the composer.
+    private var onStart: (String) -> Void
 
-    init(session: IdeasSession, onCompose: @escaping (String) -> Void) {
+    init(
+        session: IdeasSession,
+        onCompose: @escaping (String) -> Void,
+        onStart: @escaping (String) -> Void
+    ) {
         self.session = session
         self.onCompose = onCompose
+        self.onStart = onStart
     }
 
     var body: some View {
@@ -32,6 +39,8 @@ struct MacIdeasScreen: View {
                         .padding(.bottom, MaxTheme.Spacing.listRowVertical)
                 }
                 content
+                IdeaStarterCards(onOpen: { onStart($0.prompt) })
+                    .padding(.top, MaxTheme.Spacing.sectionGap)
             }
             .padding(MaxTheme.Spacing.screenMargin)
             .readableColumn()

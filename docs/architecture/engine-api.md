@@ -13,6 +13,7 @@ One file per area; a feature changes only its own file.
 - [Signed hooks](engine-api/hooks.md): `POST /hooks/{schedule_id}` and the hook secret.
 - [Problem reports](engine-api/reports.md): `PUT /v1/reports/{id}` and `maxd-reports`.
 - [Composer attachments](engine-api/attachments.md): the upload routes and attachments on messages.
+- [Library listing](engine-api/library.md): `GET /v1/library`, the files Max keeps a record of.
 - [Diagnostics](engine-api/diagnostics.md): the typed lines in `diagnostics.jsonl`.
 - [Store](engine-api/store.md): the SQLite file, migrations keyed by `user_version`, `prompt_version`.
 - [Run artifacts](engine-api/run-artifacts.md): `GET /v1/runs/{run_id}/artifacts/{artifact_id}`.
