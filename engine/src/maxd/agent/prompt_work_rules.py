@@ -115,6 +115,11 @@ SCHEDULE_RULE = """\
   change calendar events or Reminders items yet; say so if asked.
 """
 
+MAIL_RULE = """\
+- Mail: mail_search, then mail_read. To write or answer, use mail_draft; you cannot send, so
+  say the draft waits in Mail.
+"""
+
 REMIND_RULE = """\
 - "Remind me at 5", "every morning ...": call schedule_create; its prompt is the task you do
   when it fires.
