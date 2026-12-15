@@ -1,13 +1,4 @@
-"""A baseline engine without a route synthesises that route's fixture.
-
-Found by the decode-fixtures CI job on PR #357 (run 49323996027):
-capturing the stable-20261213 baseline, which predates
-GET /v1/conversations/{id}/change, failed with the strict 404
-instead of synthesising ConversationChangeOut, because
-http_status_json raises ApiError for every HTTP error and the
-capture's non-200 branch never ran. The secret-requests list has
-the same baseline gap and the same fallback.
-"""
+"""Capture tests for live fixture responses and schema-declared baseline gaps."""
 
 import email.message
 import io
@@ -75,18 +66,17 @@ def _entry(capture: Capture, name: str) -> Mapping[str, object]:
     return next(entry for entry in capture.entries if entry["name"] == name)
 
 
-def test_a_baseline_without_the_change_route_synthesises_it(
+def test_a_baseline_without_the_change_route_does_not_call_it(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    client = _engine(monkeypatch, {"/change": (404, b'{"detail":"Not Found"}')})
-    capture = Capture(tmp_path)
+    client = _engine(monkeypatch, {})
+    capture = Capture(tmp_path, omitted_gets=frozenset({"conversation-change"}))
 
     _capture_conversation_change(client, capture, "conversation-1")
 
-    assert capture.bodies["conversation-change"] == {"change_token": "fixture-change-token"}
-    assert _entry(capture, "conversation-change")["source"] == "synthesised"
-    written = json.loads((tmp_path / "conversation-change.json").read_text())
-    assert written == {"change_token": "fixture-change-token"}
+    assert capture.bodies == {}
+    assert capture.entries == []
+    assert not (tmp_path / "conversation-change.json").exists()
 
 
 def test_the_change_route_is_captured_live_where_served(
@@ -101,32 +91,29 @@ def test_the_change_route_is_captured_live_where_served(
     assert _entry(capture, "conversation-change")["source"] == "live"
 
 
-def test_a_baseline_without_secret_requests_synthesises_the_list(
+def test_a_baseline_without_secret_requests_does_not_call_the_list(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     client = _engine(
-        monkeypatch,
-        {
-            "/v1/secret-requests": (404, b'{"detail":"Not Found"}'),
-            "/v1/settings": (200, b'{"values":{},"sources":{},"file_problem":null}'),
-        },
+        monkeypatch, {"/v1/settings": (200, b'{"values":{},"sources":{},"file_problem":null}')}
     )
-    capture = Capture(tmp_path)
+    capture = Capture(tmp_path, omitted_gets=frozenset({"secret-requests"}))
 
     _capture_secret_settings(client, capture)
 
-    assert _entry(capture, "secret-requests")["source"] == "synthesised"
+    assert "secret-requests" not in capture.bodies
     assert _entry(capture, "settings")["source"] == "live"
 
 
-def test_a_server_error_still_fails_the_capture(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize("status", [404, 500])
+def test_an_advertised_change_route_error_fails_the_capture(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: int
 ) -> None:
-    """Only a missing route synthesises; a broken engine stays strict."""
-    client = _engine(monkeypatch, {"/change": (500, b'{"detail":"boom"}')})
+    """An error on an advertised GET is not a license to invent a fixture."""
+    client = _engine(monkeypatch, {"/change": (status, b'{"detail":"boom"}')})
     capture = Capture(tmp_path)
 
-    with pytest.raises(ApiError, match="500"):
+    with pytest.raises(ApiError, match=str(status)):
         _capture_conversation_change(client, capture, "conversation-1")
 
     assert capture.entries == []
