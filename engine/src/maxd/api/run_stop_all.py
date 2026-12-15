@@ -61,12 +61,21 @@ class StopAll:
         #: Every stop everything that has started, so background work that
         #: is not a run (the Mail reply sweep, task 612) can stop on one.
         self.started = 0
+        #: Chats the last stop everything keeps held; None when its snapshot
+        #: read failed, so no held set exists to resume around (task 587).
+        self._held: frozenset[str] | None = frozenset()
         self.tasks: set[asyncio.Task[list[str]]] = set()
 
     @property
     def stopping(self) -> bool:
         """Whether a stop everything is running, which pauses the queues."""
         return self._stopping_all > 0
+
+    @property
+    def held_chats(self) -> frozenset[str] | None:
+        """Chats the last stop everything keeps held, or None when it could not
+        read its snapshot (recheck-386-r3)."""
+        return self._held
 
     async def stop_all(self) -> list[str]:
         """Stop every in-flight run and return the stopped ids, oldest first.
@@ -167,12 +176,18 @@ class StopAll:
             # Only a snapshot that was read may resume the queue: a
             # failed read has no held set, and resuming around an
             # empty one would start the queued messages this stop
-            # everything was asked to stop (task 587).
+            # everything was asked to stop (task 587). Keep the held set for
+            # the erase gate's lowered callback: a gate lowered after a
+            # failed stop must not resume the chats it kept held
+            # (recheck-386-r3).
             if snapshot_read:
                 held = frozenset(run.conversation_id for run, _ in failed)
+                self._held = held
                 for conversation_id in held:
                     self._cancel_advance(conversation_id)
                 self._resume_except(held, 1)
+            else:
+                self._held = None
         if failed:
             raise StopAllIncomplete(tuple(run.id for run, _ in failed)) from failed[0][1]
         return stopped

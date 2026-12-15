@@ -27,6 +27,7 @@ TAINT_SOURCE_TOOLS: frozenset[str] = frozenset(
         "desktop_act",
         "mail_search",
         "mail_read",
+        "flight_search",
     }
 )
 

@@ -103,6 +103,9 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "goal_update_progress",
         "schedule_list",
         "schedule_create",
+        # Task 326: deleting a schedule is rare and asks on a card, so it
+        # stays deferred like its siblings.
+        "schedule_delete",
         "calendar_events",
         "reminders_list",
         # Task 612: Mail is loaded on request, like the calendar.
@@ -110,6 +113,9 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "mail_read",
         "mail_draft",
         "web_fetch",
+        # Task 616: the flight search is asked for on demand, so it waits
+        # behind the ToolSearch lookup like web_fetch.
+        "flight_search",
         # Task 321: the shell tools are deferred like the goal tools;
         # the prompt names shell_run, so ToolSearch loads it on demand.
         "shell_run",

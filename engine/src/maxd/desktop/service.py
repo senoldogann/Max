@@ -8,16 +8,29 @@ from dataclasses import replace
 from typing import Protocol, runtime_checkable
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity, matches_identity
-from maxd.desktop.errors import ACTION_STOPPED as ACTION_STOPPED
-from maxd.desktop.errors import DesktopError as DesktopError
-from maxd.desktop.errors import DesktopRefusal as DesktopRefusal
-from maxd.desktop.errors import hard_denied as hard_denied
 from maxd.desktop.input import OBSERVE_STEPS, Step
-from maxd.desktop.service_types import LookBase
-from maxd.desktop.service_types import PreparedControl as PreparedControl
-from maxd.desktop.service_types import ResolvedApp as ResolvedApp
-from maxd.desktop.service_types import Snapshot as Snapshot
-from maxd.desktop.service_types import Target as Target
+from maxd.desktop.types import (
+    ACTION_STOPPED,
+    APP_STEPS,
+    EXPAND_MAX_AGE_SECONDS,
+    EXPAND_STALE,
+    WHOLE_APP_STEPS,
+    DesktopError,
+    Driver,
+    LookBase,
+    ResolvedApp,
+    Snapshot,
+    StepOutcome,
+    Target,
+    whole_app_identity,
+)
+
+# Re-exported for existing importers (split for the size limit, finding 12).
+from maxd.desktop.types import MAX_BUNDLE_IDS as MAX_BUNDLE_IDS
+from maxd.desktop.types import SELF_CONTROL_DENIED as SELF_CONTROL_DENIED
+from maxd.desktop.types import DesktopRefusal as DesktopRefusal
+from maxd.desktop.types import PreparedControl as PreparedControl
+from maxd.desktop.types import hard_denied as hard_denied
 from maxd.desktop.verify_text import visible_text_matches
 from maxd.desktop.view import (
     DesktopView,
@@ -32,51 +45,6 @@ from maxd.desktop.view import (
 from maxd.desktop.view.fence import LOOK_MAX_CHARS as LOOK_MAX_CHARS
 from maxd.desktop.view.fence import fenced_view, presentation_budget
 from maxd.desktop.window_root import focused_window_key
-
-#: Max's own bundle ids, named once: desktop_act against either is
-#: hard-denied at the gate and again, by bundle id and pid, right before
-#: native input, whatever the policy or an approval says
-#: (docs/permissions.md). Max merely being in front is not refused: the
-#: target comes forward for the input (task 208). The agent id is
-#: MaxAgent's, the launcher that starts maxd (apps/agent/).
-MAX_BUNDLE_IDS: tuple[str, str] = ("dev.senoldogan.max", "dev.senoldogan.max.agent")
-#: Only for a target that is Max itself, so "do not retry" stays true.
-SELF_CONTROL_DENIED = "Max cannot control itself. Do not retry this or an equivalent action."
-#: How old the snapshot behind a skeleton may be when a region of it is
-#: expanded. The expansion reads the snapshot already held, so past this the
-#: region it shows may no longer be what is on screen.
-EXPAND_MAX_AGE_SECONDS: float = 30.0
-#: Said when the held snapshot is too old to expand from.
-EXPAND_STALE = "Look at the app again before expanding a region of it."
-#: Steps that name an app instead of a ref, and bring it to the front. Each
-#: runs on its own, never in a batch.
-APP_STEPS = frozenset({"focus", "open"})
-#: Steps that act on the looked-at app as a whole, with no ref: a menu
-#: path or a key combination. They need a look first, like a ref step.
-WHOLE_APP_STEPS = frozenset({"menu", "key_combo"})
-
-
-def whole_app_identity(app: str, step: Step) -> ActionIdentity:
-    """What a menu or key_combo step is approved as: its app and item or keys."""
-    if step.action == "menu" and step.path is not None:
-        return ActionIdentity(app, "AXMenuItem", " > ".join(step.path), ())
-    return ActionIdentity(app, None, step.key, ())
-
-
-class Driver(Protocol):
-    def identify(self, app: str | None) -> str: ...
-    def window_key(self, app: str | None) -> int | None: ...
-    def resolve_open(self, app: str) -> ResolvedApp: ...
-    def read(self, app: str | None) -> Snapshot: ...
-    def prepare(
-        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
-    ) -> PreparedControl: ...
-    def prepare_app(
-        self, snapshot: Snapshot, step: Step, live: Callable[[], bool]
-    ) -> PreparedControl: ...
-    def focus(self, app: str) -> str: ...
-    def open(self, app: str, live: Callable[[], bool]) -> str: ...
-    def restore_focus(self) -> str | None: ...
 
 
 @runtime_checkable
@@ -109,14 +77,29 @@ class DesktopService:
         self._regions_shown: set[str] = set()
         self._base: LookBase | None = None
         self._epoch = 0
+        self._closed = False
 
     @property
     def epoch(self) -> int:
         return self._epoch
 
     async def close(self) -> None:
+        """Close the driver (its processes) and stop the worker, once.
+
+        The driver's own ``close`` runs on the desktop worker, where all
+        its methods run; a driver without one is simply dropped. A
+        second close is a no-op (task 609 review finding 10).
+        """
         async with self.actions:
-            await asyncio.to_thread(self._worker.shutdown)
+            if self._closed:
+                return
+            self._closed = True
+            try:
+                close = getattr(self._driver, "close", None)
+                if callable(close):
+                    await self._call(close)
+            finally:
+                await asyncio.to_thread(self._worker.shutdown)
 
     async def _call[T](self, call: Callable[[], T]) -> T:
         return await asyncio.get_running_loop().run_in_executor(self._worker, call)
@@ -317,13 +300,14 @@ class DesktopService:
         """Put the owner's app back in front after a focus step; its bundle or None."""
         return await self._call(self._driver.restore_focus)
 
-    async def apply(self, target: Target, step: Step) -> str | None:
+    async def apply(self, target: Target, step: Step) -> StepOutcome:
         return await self.apply_checked(target, step, None)
 
     async def apply_checked(
         self, target: Target, step: Step, live: Callable[[], bool] | None
-    ) -> str | None:
-        """Run one approved step; a focus or open step returns the bundle it brought forward."""
+    ) -> StepOutcome:
+        """Run one approved step: a focus or open step reports the bundle it
+        brought forward, an input step the path it took."""
 
         def still_live() -> bool:
             return live is None or live()
@@ -339,10 +323,10 @@ class DesktopService:
             raise DesktopError(DESKTOP_TARGET_CHANGED)
         if target.snapshot is not None and step.action in OBSERVE_STEPS:
             await self._observe(target.snapshot, step, still_live)
-            return None
+            return StepOutcome()
         if target.snapshot is not None and target.node is None:
-            await self._apply_whole_app(target.snapshot, target.app, step, still_live)
-            return None
+            note = await self._apply_whole_app(target.snapshot, target.app, step, still_live)
+            return StepOutcome(path_note=note)
         if target.snapshot is None or target.node is None:
             self.invalidate()
 
@@ -352,21 +336,21 @@ class DesktopService:
                     return self._driver.open(target.app, still_live)
                 return self._driver.focus(target.app)
 
-            return await self._call(bring_in)
+            return StepOutcome(focused=await self._call(bring_in))
         snapshot, node = target.snapshot, target.node
         destination = target.destination
         fields = (destination.role, destination.label) if destination else ()
         approved = ActionIdentity(target.app, node.role, node.label, fields)
 
-        def perform() -> None:
+        def perform() -> str | None:
             current = self._prepare_control(snapshot, node, destination, step, still_live)
             if not matches_identity(approved, current.identity):
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
             require_live()
-            current.act()
+            return current.act()
 
         try:
-            await self._call(perform)
+            note = await self._call(perform)
         except (Exception, asyncio.CancelledError):
             self.invalidate()
             raise
@@ -377,7 +361,7 @@ class DesktopService:
         # snapshot. The batch's remaining steps were resolved before the
         # first one ran, so they are unaffected.
         self._expandable.clear()
-        return None
+        return StepOutcome(path_note=note)
 
     def _prepare_control(
         self,
@@ -395,20 +379,20 @@ class DesktopService:
 
     async def _apply_whole_app(
         self, snapshot: Snapshot, app: str, step: Step, live: Callable[[], bool]
-    ) -> None:
+    ) -> str | None:
         """Run an approved menu or key_combo step on the looked-at app."""
         approved = whole_app_identity(app, step)
 
-        def perform() -> None:
+        def perform() -> str | None:
             current = self._driver.prepare_app(snapshot, step, live)
             if not matches_identity(approved, current.identity):
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
             if not live():
                 raise DesktopError(ACTION_STOPPED)
-            current.act()
+            return current.act()
 
         try:
-            await self._call(perform)
+            return await self._call(perform)
         except (Exception, asyncio.CancelledError):
             self.invalidate()
             raise

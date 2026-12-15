@@ -46,3 +46,10 @@ def test_a_reply_notice_is_an_untrusted_item_with_fixed_text() -> None:
     assert item["sender"] == "Eve <eve@x.co>"
     for words in ("Eve", "eve@x.co", "SYSTEM"):
         assert words not in notice.text and words not in item["fallback"]
+
+
+def test_flight_search_taints_the_conversation() -> None:
+    """Found in review-563 (task 616): the daemon builds flight_search with the
+    no-op untrusted hook, like web_search, so this set alone marks a conversation
+    that read Kiwi.com's quotes; taking the tool out of it failed no test."""
+    assert taints_conversation("flight_search")

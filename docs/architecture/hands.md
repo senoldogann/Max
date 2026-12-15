@@ -64,6 +64,8 @@ The policy table gains a `run_commands` category, with the default "inherit".
 - The approvals category CHECK is rebuilt.
 - The Swift `ApprovalCategory` gains the case; older apps show it as unknown with Deny only.
 - Deletes still use `delete`, and network sends use `send`.
+- The agent's `schedule_create` moves here from its stand-in, System settings (task 326), and its
+  always-ask narrows to tainted chats once task 319 lands.
 
 ## `shell_run`, `shell_poll`, `shell_kill` (task 321, landed engine-side)
 
