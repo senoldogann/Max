@@ -16,6 +16,7 @@ from time import perf_counter
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
+from maxd.agent.tools.gate_card import ApprovalCard, build_card
 from maxd.agent.tools.gate_categories import (
     always_asks,
     applicable_categories,
@@ -27,17 +28,9 @@ from maxd.agent.tools.gate_categories import (
     shell_categories,
 )
 from maxd.agent.tools.gate_outcome import GateOutcome, hard_deny_text
-from maxd.agent.tools.gate_refusals import (
-    RunLiveness,
-    live_check,
-    redacted_details,
-    step_refusal,
-)
-from maxd.approvals.broker import ApprovalBroker
-from maxd.approvals.fill_card import redacted_presentation
-from maxd.approvals.presentation import approval_presentation, presentation_json
-from maxd.approvals.summary import approval_summary, target_details
-from maxd.approvals.types import ApprovalOpenRefusal, ApprovalRequest
+from maxd.agent.tools.gate_refusals import RunLiveness, live_check, step_refusal
+from maxd.approvals.broker import ApprovalAnswer, ApprovalBroker
+from maxd.approvals.types import ApprovalOpenRefusal
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.lines import GateDecision as GateDecisionLine
 from maxd.diagnostics.lines import GateReason
@@ -218,35 +211,13 @@ class ApprovalGate:
     ) -> GateOutcome:
         started = perf_counter()
         started_at = utc_now_iso()
-        # The summary and details are owner-facing, and the target can carry a
-        # filled secret (a page echo, a field name): redact them — and the card
-        # built from the same target — before they reach a card or the trail.
-        details = redacted_details(run, target_details(target))
-        summary = run.activity.redact(approval_summary(primary, details))
-        presentation = redacted_presentation(
-            approval_presentation(tool, primary, target), run.activity.redact
-        )
-        details["presentation"] = presentation_json(presentation)
+        card = build_card(run, tool, target, categories, primary)
         try:
-            answer = await self.broker.request(
-                ApprovalRequest(
-                    run.run_id,
-                    tool,
-                    primary,
-                    summary,
-                    details,
-                    categories=categories,
-                    title_key=presentation.title_key,
-                    title_args=presentation.title_args,
-                    icon=presentation.icon,
-                    details=presentation.details,
-                )
-            )
+            answer = await self.broker.request(card.request)
         except asyncio.CancelledError:
             record_cancelled_approval_step(run, tool, target, started_at, started)
             raise
-        status = answer.resolution
-        if status is None:
+        if answer.resolution is None:
             # No card opened, so the owner was never asked: the line must
             # not say ``asked`` and the answer must not claim a decision.
             # There was no wait to record either, except a card that could
@@ -256,8 +227,29 @@ class ApprovalGate:
             if refusal == "not_running":
                 record_approval_step(run, tool, target, None, started_at, started)
             return await self._refused_without_card(
-                run, tool, target, categories, primary, summary, refusal
+                run, tool, target, categories, primary, card.summary, refusal
             )
+        return await self._answered(
+            run, tool, target, categories, card, answer, started_at, started, live, live_refusal
+        )
+
+    async def _answered(
+        self,
+        run: RunContext,
+        tool: str,
+        target: ToolTarget,
+        categories: tuple[CategoryId, ...],
+        card: ApprovalCard,
+        answer: ApprovalAnswer,
+        started_at: str,
+        started: float,
+        live: Callable[[], bool],
+        live_refusal: Callable[[], StepRefusal | None],
+    ) -> GateOutcome:
+        """The decision once the owner answered the card."""
+        status = answer.resolution
+        summary = card.summary
+        presentation = card.presentation
 
         def outcome(decision: GateDecision, reason: GateReason | None) -> GateOutcome:
             return GateOutcome(decision, True, status, answer.request_id, reason)
