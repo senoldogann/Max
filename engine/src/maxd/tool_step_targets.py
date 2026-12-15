@@ -36,7 +36,8 @@ _LOG = logging.getLogger(__name__)
 #: Every registered tool's step kind; ``None`` records no step. The tidy
 #: registry serves ``memory_write`` alone, under the same name and kind.
 #: ``memory_write`` is refined by its ``file`` argument in ``step_kind``:
-#: a SOUL.md write is a ``soul_write``, not a memory write.
+#: a SOUL.md write is a ``soul_write`` and an IDENTITY.md write an
+#: ``identity_write``, not a memory write.
 TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "web_search": "web_search",
     "browser_navigate": "page_open",
@@ -152,8 +153,16 @@ def step_kind(tool: str, arguments: Mapping[str, object]) -> ToolStepKind | None
     Callers that meet a model-chosen name check the registry first.
     """
     kind = TOOL_STEP_TOOLS[tool]
-    if tool == "memory_write" and arguments.get("file") == "soul":
-        return "soul_write"
+    if tool == "memory_write":
+        # SOUL.md and IDENTITY.md are Max's standing self, not a memory
+        # write; each has the kind main reserves for it (review-423).
+        match arguments.get("file"):
+            case "soul":
+                return "soul_write"
+            case "identity":
+                return "identity_write"
+            case _:
+                return kind
     if tool == "browser_tabs":
         match arguments.get("action"):
             case "open":

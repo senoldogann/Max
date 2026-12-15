@@ -38,7 +38,8 @@ nonzero when any check fails. Chat runs one chat round end to end with
 the test provider, after the manifest checks, because it adds a
 message. The client, seed plan, ideas seed, manifest and pure
 comparisons are in upgrade_client.py, upgrade_data.py,
-upgrade_ideas.py, upgrade_manifest.py and upgrade_checks.py.
+upgrade_ideas.py, upgrade_manifest.py and upgrade_checks.py; IDENTITY.md
+is in upgrade_identity.py.
 """
 
 import argparse
@@ -67,6 +68,7 @@ from upgrade_data import (
     wait_run,
 )
 from upgrade_ideas import seed_ideas
+from upgrade_identity import seed_identity, verify_identity, with_identity
 from upgrade_json import JsonShapeError, optional_text, parse
 from upgrade_manifest import Manifest, conversation_ids, manifest_from_json, manifest_to_json
 
@@ -129,9 +131,10 @@ def seed(args: argparse.Namespace) -> int:
     # (task 364 round 4; see upgrade_ideas.seed_ideas).
     seed_ideas(client)
     seed_settings(client)
+    seed_identity(client)
     paired_token = pair_device(client)
     body = file_report(client)
-    manifest = snapshot(client)
+    manifest = with_identity(client, snapshot(client))
     if manifest.settings_file != SEEDED_SETTINGS or manifest.settings_problem is not None:
         raise ApiError(
             f"seeded settings did not reach the manifest: {manifest.settings_file!r}, "
@@ -170,7 +173,7 @@ def seed_schedules_command(args: argparse.Namespace) -> int:
     client = connect_args(args)
     seed_schedules(client)
     refreshed = replace(
-        snapshot(client),
+        with_identity(client, snapshot(client)),
         report_body=before.report_body,
         report_row=before.report_row,
         report_screenshot_sha256=before.report_screenshot_sha256,
@@ -220,6 +223,7 @@ def verify(args: argparse.Namespace) -> int:
     client = connect_args(args)
     now = snapshot(client)
     checks = manifest_checks(before, now)
+    checks.append(verify_identity(client, before, now))
     # The stored report row and screenshot are compared before the
     # re-PUT below can repair them (task 364 re-check N1).
     try:

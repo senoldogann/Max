@@ -136,3 +136,18 @@ def test_identity_document_reads_saves_and_cannot_be_emptied(tmp_path: Path) -> 
         assert saved.status_code == 200
         assert saved.json()["content"] == edit["content"]
         assert (tmp_path / "IDENTITY.md").read_text(encoding="utf-8") == edit["content"]
+
+
+def test_identity_over_8_kb_is_refused_and_the_file_kept(tmp_path: Path) -> None:
+    """Found by review-423: the document route took an IDENTITY.md up to the
+    64 KB every file has; over its own 8 KB cap it answers 413, unchanged."""
+    client, headers = _client(tmp_path)
+    with client:
+        body = client.get("/v1/memory/identity", headers=headers).json()
+        edit = {"content": "- **Name:** Pax\n" + "x" * 8 * 1024, "base_sha256": body["sha256"]}
+        refused = client.put("/v1/memory/identity", json=edit, headers=headers)
+        assert refused.status_code == 413
+        assert "IDENTITY.md must be at most 8 KB" in refused.text
+        assert (tmp_path / "IDENTITY.md").read_text(encoding="utf-8") == body["content"]
+        fits = {"content": "- **Name:** Pax\n" + "x" * 1024, "base_sha256": body["sha256"]}
+        assert client.put("/v1/memory/identity", json=fits, headers=headers).status_code == 200

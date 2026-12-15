@@ -1023,6 +1023,22 @@
         }
       }
     },
+    "Identity is over 8 KB. Shorten it before saving." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identity is over 8 KB. Shorten it before saving."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimlik 8 KB’tan büyük. Kaydetmeden önce kısalt."
+          }
+        }
+      }
+    },
     "More" : {
       "localizations" : {
         "en" : {

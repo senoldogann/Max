@@ -1,6 +1,6 @@
 {
   "name": "memory_write",
-  "description": "Replace IDENTITY.md (file='identity') or SOUL.md (file='soul') with new nonempty Markdown, at most 64 KB. Pass the revision you last read; if the file changed since, nothing is written and you get its current text to read again. Make one small change per write: the owner must see all of it. For MEMORY.md use memory_edit.",
+  "description": "Replace IDENTITY.md (file='identity', at most 8 KB) or SOUL.md (file='soul', at most 64 KB) with new nonempty Markdown. Pass the revision you last read; if the file changed since, nothing is written and you get its current text to read again. Make one small change per write: the owner must see all of it. For MEMORY.md use memory_edit.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {

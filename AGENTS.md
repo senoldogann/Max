@@ -135,7 +135,8 @@ mockup shows both platforms.
   later are supported as OLD. OLD is installed by its own installer code compiled from that checkout, seeded
   with real-shaped data through its public API, upgraded by NEW's installer, and afterwards compared field by
   field: conversation and message rows, approvals, the permission policy, goals, ideas, schedules, devices,
-  the values in `settings.json`, both memory files, and the problem report's stored row and screenshot file.
+  the values in `settings.json`, both memory files, IDENTITY.md (compared like them when OLD serves it, else
+  checked to be NEW's copy of the shipped template), and the problem report's stored row and screenshot file.
   What the smoke cannot cover prints as a `skip -` line instead of passing silently: attachments, push
   tokens and `push_environment`, vault entries, runs and run events, policy challenges, and the derived
   fields it ignores by name (device `last_seen_at`/`current`, schedule `blocked`, env/default settings). It

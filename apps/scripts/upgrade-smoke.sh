@@ -278,6 +278,8 @@ wait_health || fail "NEW did not answer its health check after the update (daemo
 finish_install || fail "finishing NEW's install"
 [[ ! -e "$root/.engine-install-verifying" ]] || fail "install marker survived the finish"
 check "NEW started, health verdict in, marker cleared"
+# Verify also checks IDENTITY.md (review-423): compared with the other
+# memory files when OLD served it, else NEW's copy must be the template.
 "$python" "$seed" verify --base-url "$endpoint" \
     --token-file "$root/local-device-token" --manifest "$manifest" \
     --paired-token-file "$paired_token" --expect-api "$new_api" \

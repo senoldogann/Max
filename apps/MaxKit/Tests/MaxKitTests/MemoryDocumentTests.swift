@@ -48,6 +48,29 @@ final class MemoryDocumentTests: XCTestCase {
         )
     }
 
+    /// Found by review-423: the panel showed the first file's issue with no document, so an
+    /// engine too old for IDENTITY.md put "update Max" over Soul's or Memory's real error.
+    func testLoadFailureIsTheRealErrorNotTheUpdateNotice() {
+        let tooOld = MemoryLoadState(
+            hasDocument: false, issue: "update", working: false, unsupported: true
+        )
+        let failed = MemoryLoadState(
+            hasDocument: false, issue: "offline", working: false, unsupported: false
+        )
+        let loaded = MemoryLoadState(
+            hasDocument: true, issue: nil, working: false, unsupported: false
+        )
+        XCTAssertEqual(memoryLoadFailure([tooOld, failed, loaded]), "offline")
+        XCTAssertNil(memoryLoadFailure([tooOld, loaded, loaded]))
+        let identityFailed = MemoryLoadState(
+            hasDocument: false, issue: "timed out", working: false, unsupported: false
+        )
+        XCTAssertEqual(memoryLoadFailure([identityFailed, failed, loaded]), "timed out")
+        var retrying = failed
+        retrying.working = true
+        XCTAssertNil(memoryLoadFailure([tooOld, retrying, loaded]))
+    }
+
     func testFirstLineSkipsBlanksAndHeadingMarks() {
         XCTAssertEqual(memoryFirstLine(content: "# Soul\n\nWords."), "Soul")
         XCTAssertEqual(memoryFirstLine(content: "\n  Plain words.  \nMore"), "Plain words.")

@@ -2,6 +2,7 @@
 
 from maxd.memory.files import (
     DEFAULT_TEMPLATES_DIR,
+    IDENTITY_MAX_BYTES,
     MEMORY_BUDGET_BYTES,
     MemoryContents,
     MemoryFile,
@@ -15,6 +16,7 @@ from maxd.memory.files import (
 
 __all__ = [
     "DEFAULT_TEMPLATES_DIR",
+    "IDENTITY_MAX_BYTES",
     "MEMORY_BUDGET_BYTES",
     "MemoryContents",
     "MemoryFile",

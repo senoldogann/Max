@@ -139,17 +139,16 @@ struct SoulAndMemorySegment: View {
         Task { await identity.save() }
     }
 
-    /// True when a file has nothing to show and its last load failed.
-    private var loadFailed: Bool {
-        [identity, soul, memory].contains {
-            !$0.unsupported && $0.document == nil && $0.issue != nil && !$0.working
-        }
+    /// The first real load failure's reason, in the owner's words; an engine too old to serve
+    /// IDENTITY.md is not one, so its notice never hides another file's error (review-423).
+    private var failure: String? {
+        memoryLoadFailure([identity, soul, memory].map { $0.loadState })
     }
 
-    /// The first failed file's reason, in the owner's words.
-    private var failureText: String {
-        [identity, soul, memory].compactMap { $0.document == nil ? $0.issue : nil }.first ?? ""
-    }
+    /// True when a file has nothing to show and its last load failed.
+    private var loadFailed: Bool { failure != nil }
+
+    private var failureText: String { failure ?? "" }
 
     private var retry: MaxStateAction {
         MaxStateAction(

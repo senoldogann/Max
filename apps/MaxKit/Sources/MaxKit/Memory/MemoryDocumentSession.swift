@@ -68,6 +68,9 @@ public final class MemoryDocumentSession: Identifiable {
         let editingAtStart = editing
         let draftAtStart = draft
         do {
+            // Only a version answer that lacks IDENTITY.md means the engine is too old;
+            // a failed check is a real error and shows as one (review-423).
+            unsupported = false
             if file == .identity {
                 let info = try await client.serverInfo()
                 guard info.identityFile == true else {
@@ -78,7 +81,6 @@ public final class MemoryDocumentSession: Identifiable {
                     return
                 }
             }
-            unsupported = false
             let loaded = try await client.readMemory(file: file)
             guard !Task.isCancelled, editing == editingAtStart, draft == draftAtStart
             else { return }
@@ -119,6 +121,8 @@ public final class MemoryDocumentSession: Identifiable {
             case 409:
                 conflict = true
                 issue = String(localized: "Max changed this file while you were editing.", bundle: .module)
+            case 413 where file == .identity:
+                issue = String(localized: "Identity is over 8 KB. Shorten it before saving.", bundle: .module)
             case 413:
                 issue = String(localized: "This file is over 64 KB. Shorten it before saving.", bundle: .module)
             case 422 where file == .identity:

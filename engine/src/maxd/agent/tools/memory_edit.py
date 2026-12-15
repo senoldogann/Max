@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from maxd.agent.prompt import cap_memory_text, section
 from maxd.agent.tools.registry import JsonObject, ToolResult
 from maxd.approvals.types import ApprovalCategory, ApprovalTitleArgs
-from maxd.memory import MEMORY_BUDGET_BYTES
+from maxd.memory import IDENTITY_MAX_BYTES, MEMORY_BUDGET_BYTES
 from maxd.memory.diff import LineChange, LineCounts, line_change
 from maxd.memory.entries import Applied, Entry, Op, Row, line_hash, parse, prompt_copy
 from maxd.memory.entry_content import text_hash
@@ -243,9 +243,9 @@ _FILE_NAMES: dict[MemoryFile, str] = {
 }
 _WRITE_USAGE = (
     "memory_write writes IDENTITY.md or SOUL.md only: give file='identity' or "
-    "file='soul', the revision you "
-    "last read, and nonempty content up to 64 KB. For MEMORY.md use "
-    "memory_edit. Nothing was written."
+    "file='soul', the revision you last read, and nonempty content up to 8 KB "
+    "for IDENTITY.md or 64 KB for SOUL.md. For MEMORY.md use memory_edit. "
+    "Nothing was written."
 )
 _REVISION_USAGE = (
     "memory_write needs revision: the 16-hex revision attribute of the <identity> "
@@ -280,9 +280,20 @@ def parse_write(arguments: JsonObject) -> WriteRequest | ToolResult:
         return ToolResult(_WRITE_USAGE, True)
     if not request.content.strip():
         return ToolResult("memory_write needs nonempty content. Nothing was written.", True)
-    if len(request.content.encode("utf-8")) > MAX_CONTENT_BYTES:
+    size = len(request.content.encode("utf-8"))
+    if size > MAX_CONTENT_BYTES:
         return ToolResult("memory_write content must be at most 64 KB.", True)
+    if request.file == "identity" and size > IDENTITY_MAX_BYTES:
+        return ToolResult(identity_too_large(size), True)
     return request
+
+
+def identity_too_large(size: int) -> str:
+    """Why an IDENTITY.md over its cap is refused, with both sizes (review-423)."""
+    return (
+        f"IDENTITY.md must be at most {IDENTITY_MAX_BYTES // 1024} KB; this content is "
+        f"{size} bytes. Keep it to a few short lines. Nothing was written."
+    )
 
 
 def card_change(text: str, dry: Applied) -> tuple[LineChange | LineCounts, tuple[str, ...]]:

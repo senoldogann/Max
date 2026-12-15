@@ -28,6 +28,9 @@ from maxd.private_data import PRIVATE_FILE_MODE, ensure_private_data_dir
 logger = logging.getLogger(__name__)
 
 MEMORY_BUDGET_BYTES = 16 * 1024
+#: IDENTITY.md is a few short lines read into every prompt; a larger write
+#: is refused, never trimmed (review-423).
+IDENTITY_MAX_BYTES = 8 * 1024
 
 DEFAULT_TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "defaults"
 
