@@ -92,6 +92,10 @@ VERSION_FEATURES: tuple[str, ...] = (
     "activity_run_steps",
     "run_artifacts",
     "library",
+    # ``memory_changes``: ``GET /v1/memory-changes`` lists committed
+    # MEMORY.md changes; the Recent changes list shows only when this
+    # name is listed (task 545).
+    "memory_changes",
 )
 
 

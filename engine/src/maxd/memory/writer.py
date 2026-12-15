@@ -44,7 +44,7 @@ from maxd.memory.files import (
     MemorySnapshot,
     normalize_trailing_newline,
 )
-from maxd.store.memory_history import MemoryHistoryStore, Tombstone, text_hash
+from maxd.store.memory_history import ChangeRow, MemoryHistoryStore, Tombstone, text_hash
 
 _LOG = logging.getLogger(__name__)
 
@@ -87,6 +87,12 @@ class MemoryWriter:
         #: Test seam: called at "pending" and "replace" so a test can
         #: inject a crash between the steps. Production passes _no_crash.
         self._crash = crash
+
+    def recent_changes(
+        self, limit: int, before_id: int | None
+    ) -> tuple[tuple[ChangeRow, ...], int | None]:
+        """One page of committed MEMORY.md changes, newest first."""
+        return self._store.recent_changes(limit, before_id)
 
     @classmethod
     def production(
