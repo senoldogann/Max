@@ -81,7 +81,6 @@ def _offer_of_json(
     )
 
 
-
 @dataclass(frozen=True, slots=True)
 class ApprovalStore:
     database_path: Path
