@@ -85,10 +85,15 @@ def test_migration_backfills_watermark_and_makes_runs_conversation_nullable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Old conversations must not be reflected after the upgrade."""
-    shipped = migrations.MIGRATIONS
     with sqlite3.connect(":memory:") as connection:
         with monkeypatch.context() as earlier:
-            earlier.setattr(migrations, "MIGRATIONS", shipped[:-1])
+            # Task 544's migration is keyed: a store from before it has
+            # every numbered migration and none of the keyed ones.
+            earlier.setattr(
+                migrations,
+                "KEYED",
+                tuple(m for m in migrations.KEYED if "memory_reflection_runs" not in m.id),
+            )
             db.migrate(connection)
         connection.execute(
             "INSERT INTO conversations (id, title, created_at) VALUES ('old', NULL, 't0')"
@@ -155,7 +160,7 @@ def test_migration_backfills_watermark_and_makes_runs_conversation_nullable(
 
         db.migrate(connection)
 
-        assert connection.execute("PRAGMA user_version").fetchone() == (len(shipped),)
+        assert connection.execute("PRAGMA user_version").fetchone() == (migrations.known_count(),)
         watermarks = {
             row[0]: (row[1], row[2])
             for row in connection.execute(
