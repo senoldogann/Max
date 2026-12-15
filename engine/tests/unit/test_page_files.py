@@ -9,7 +9,7 @@ from typing import cast
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.page_files import PAGE_CSP, PageRefused, PresentPage, build_page
 from maxd.agent.tools.registry import JsonObject
 from maxd.rich_items import PageItem
@@ -90,7 +90,7 @@ def test_an_oversized_page_is_refused_with_its_size(tmp_path: Path) -> None:
 
 def test_present_page_puts_one_page_item_on_the_run(tmp_path: Path) -> None:
     workspace = _workspace(tmp_path)
-    run = RunContext("run-1", "full_auto", None, "chat-1")
+    run = RunContext("run-1", "full_auto", None, "chat-1", ConversationTaint(False))
     tool = PresentPage(workspace)
     result = asyncio.run(tool.call(run, cast(JsonObject, {"path": "index.html"})))
     assert result.is_error is False
@@ -104,7 +104,7 @@ def test_present_page_puts_one_page_item_on_the_run(tmp_path: Path) -> None:
 
 def test_present_page_refuses_a_path_outside_the_workspace(tmp_path: Path) -> None:
     workspace = _workspace(tmp_path)
-    run = RunContext("run-1", "full_auto", None, "chat-1")
+    run = RunContext("run-1", "full_auto", None, "chat-1", ConversationTaint(False))
     result = asyncio.run(
         PresentPage(workspace).call(run, cast(JsonObject, {"path": "/etc/passwd"}))
     )
