@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import cast
 
 import httpx
+import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
@@ -96,10 +97,13 @@ def _client(
     return cast(httpx.Client, TestClient(app)), session, opened
 
 
-def test_import_answers_the_readable_count(tmp_path: Path) -> None:
+def test_import_answers_the_readable_count(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     client, session, _ = _client(tmp_path, _source(tmp_path))
 
-    response = client.post("/v1/browser/import-chrome", json={})
+    with caplog.at_level("DEBUG"):
+        response = client.post("/v1/browser/import-chrome", json={})
 
     assert response.status_code == 200
     body = response.json()
@@ -108,6 +112,10 @@ def test_import_answers_the_readable_count(tmp_path: Path) -> None:
     assert body["local_storage_bytes"] == len(b"storage")
     assert [file["name"] for file in body["copied"]] == ["Cookies"]
     assert "secret" not in response.text
+    # No log line, message or structured field carries a cookie value
+    # (rebuild of PR #418 on main, check of the import's log output).
+    assert any(record.getMessage() == "chrome_import_done" for record in caplog.records)
+    assert all("secret" not in repr(vars(record)) for record in caplog.records)
     assert session.closed == 1
 
 
