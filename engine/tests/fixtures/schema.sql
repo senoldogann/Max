@@ -233,7 +233,7 @@ CREATE TABLE conversations (
     , approval_mode TEXT NOT NULL DEFAULT 'full_auto'
         CHECK (approval_mode IN ('full_auto', 'ask_risky')), title_kind TEXT NOT NULL DEFAULT 'literal'
         CHECK (title_kind IN ('literal', 'ideas', 'memory_tidy')), title_search TEXT, title_search_tr TEXT, kind TEXT NOT NULL DEFAULT 'chat'
-        CHECK (kind IN ('chat', 'schedule', 'engine')), history_summary TEXT, history_summary_through TEXT, memory_reflected_at TEXT);
+        CHECK (kind IN ('chat', 'schedule', 'engine')), history_summary TEXT, history_summary_through TEXT, memory_reflected_at TEXT, memory_reflected_message_id TEXT);
 
 -- table devices on devices
 CREATE TABLE devices (
@@ -291,7 +291,9 @@ CREATE TABLE memory_reflection_failures (
         conversation_id TEXT PRIMARY KEY NOT NULL
             REFERENCES conversations(id) ON DELETE CASCADE,
         watermark TEXT,
+        watermark_message_id TEXT,
         examined_through TEXT,
+        examined_through_message_id TEXT,
         failures INTEGER NOT NULL DEFAULT 0 CHECK (failures >= 0),
         last_failed_at TEXT NOT NULL
     );

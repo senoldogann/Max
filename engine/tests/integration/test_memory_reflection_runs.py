@@ -104,6 +104,15 @@ def test_migration_backfills_watermark_and_makes_runs_conversation_nullable(
             "INSERT INTO messages (id, conversation_id, role, text, created_at)"
             " VALUES ('m2', 'old', 'assistant', 'reply', 't3')"
         )
+        # Same timestamp, ids either side of m2, plus a higher id at an
+        # earlier timestamp: the watermark pair orders by timestamp
+        # first, then id, so the backfill must land on ('t3', 'm3').
+        for message_id, created_at in (("zz", "t2"), ("m0", "t3"), ("m3", "t3")):
+            connection.execute(
+                "INSERT INTO messages (id, conversation_id, role, text, created_at)"
+                " VALUES (?, 'old', 'user', 'same stamp', ?)",
+                (message_id, created_at),
+            )
         # Rowids out of id order: run_resume and the chat queue order by
         # relative rowid, so the rebuild must preserve them (review).
         connection.execute(
@@ -147,13 +156,61 @@ def test_migration_backfills_watermark_and_makes_runs_conversation_nullable(
         db.migrate(connection)
 
         assert connection.execute("PRAGMA user_version").fetchone() == (len(shipped),)
-        watermarks = dict(
-            connection.execute("SELECT id, memory_reflected_at FROM conversations").fetchall()
+        watermarks = {
+            row[0]: (row[1], row[2])
+            for row in connection.execute(
+                "SELECT id, memory_reflected_at, memory_reflected_message_id FROM conversations"
+            )
+        }
+        # Newest message for a conversation with messages, as a
+        # (created_at, id) pair; its own creation stamp and no id when
+        # it has none, so nothing old is reflected.
+        assert watermarks["old"] == ("t3", "m3") and watermarks["empty"] == ("t1", None)
+        assert watermarks["tidy"] == ("t0", None)  # no messages: creation stamp
+        # The pair comparison the selection slices must use: a message
+        # sharing the watermark timestamp is still examined when its id
+        # sorts after the watermark id, and never when it sorts before
+        # or equal -- so a same-timestamp message deferred by a cap is
+        # picked up by the next pass instead of being lost.
+        for message_id in ("m25", "m4"):
+            connection.execute(
+                "INSERT INTO messages (id, conversation_id, role, text, created_at)"
+                " VALUES (?, 'old', 'user', 'deferred', 't3')",
+                (message_id,),
+            )
+        unexamined = [
+            row[0]
+            for row in connection.execute(
+                "SELECT id FROM messages WHERE conversation_id = 'old'"
+                " AND (created_at, id) > ("
+                "   SELECT memory_reflected_at,"
+                "          COALESCE(memory_reflected_message_id, '')"
+                "   FROM conversations WHERE id = 'old')"
+                " ORDER BY created_at, id"
+            )
+        ]
+        assert unexamined == ["m4"]
+        # The NULL-id case of the same contract: 'empty' backfilled to
+        # ('t1', NULL), so a message arriving at that stamp must be
+        # returned by the pair query -- which only holds with the
+        # COALESCE, as a raw row-value comparison against NULL yields
+        # NULL and would silently skip it.
+        connection.execute(
+            "INSERT INTO messages (id, conversation_id, role, text, created_at)"
+            " VALUES ('e1', 'empty', 'user', 'at the watermark stamp', 't1')"
         )
-        # Newest message for a conversation with messages; its own
-        # creation stamp when it has none, so nothing old is reflected.
-        assert watermarks["old"] == "t3" and watermarks["empty"] == "t1"
-        assert watermarks["tidy"] == "t0"  # no messages: creation stamp
+        unexamined_empty = [
+            row[0]
+            for row in connection.execute(
+                "SELECT id FROM messages WHERE conversation_id = 'empty'"
+                " AND (created_at, id) > ("
+                "   SELECT memory_reflected_at,"
+                "          COALESCE(memory_reflected_message_id, '')"
+                "   FROM conversations WHERE id = 'empty')"
+                " ORDER BY created_at, id"
+            )
+        ]
+        assert unexamined_empty == ["e1"]
         kept = connection.execute(
             "SELECT conversation_id, status, finished_at, approval_mode, provider,"
             " chat_started, prompt_version, activity_title, activity_outcome,"
@@ -220,12 +277,15 @@ def test_migration_backfills_watermark_and_makes_runs_conversation_nullable(
         # The failure row stores the failed selection's advance target.
         connection.execute(
             "INSERT INTO memory_reflection_failures"
-            " (conversation_id, watermark, examined_through, failures, last_failed_at)"
-            " VALUES ('old', 't3', 't3-examined', 1, 't4')"
+            " (conversation_id, watermark, watermark_message_id, examined_through,"
+            " examined_through_message_id, failures, last_failed_at)"
+            " VALUES ('old', 't3', 'm3', 't3', 'm4', 1, 't4')"
         )
         assert connection.execute(
-            "SELECT examined_through FROM memory_reflection_failures WHERE conversation_id = 'old'"
-        ).fetchone() == ("t3-examined",)
+            "SELECT watermark, watermark_message_id, examined_through,"
+            " examined_through_message_id"
+            " FROM memory_reflection_failures WHERE conversation_id = 'old'"
+        ).fetchone() == ("t3", "m3", "t3", "m4")
         connection.execute(
             "INSERT INTO memory_reflection_days (day, passes, updated_at)"
             " VALUES ('2026-12-15', 1, 't4')"

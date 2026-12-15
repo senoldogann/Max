@@ -599,13 +599,32 @@ MIGRATIONS: tuple[str, ...] = (
     """,
     # Learning from quiet chats with a reflection pass: a conversation
     # carries the watermark its owner messages have been reflected up
-    # to, backfilled to its newest message (its creation stamp when it
-    # has none) so no conversation that predates this migration is
-    # reflected. The failure table counts consecutive failed passes
-    # per conversation against the watermark they failed on, so the
-    # watermark can advance after two failures and a moved watermark
-    # starts a fresh count; the days table counts passes per local
-    # day, so the daily cap survives a restart. A reflection run has
+    # to, as a (memory_reflected_at, memory_reflected_message_id)
+    # pair naming the newest examined message. Every comparison is on
+    # the pair, never the timestamp alone, so a message sharing the
+    # watermark's timestamp but sorting after its id (deferred by a
+    # selection cap) is examined by a later pass, never skipped. The
+    # pair contract every later slice must follow: a NULL id counts
+    # as before every message at that stamp only as
+    # COALESCE(<id>, '') -- a raw SQLite row-value comparison with a
+    # NULL id yields NULL, not a match -- so each nullable id in a
+    # pair comparison (the watermark, the failure watermark, the
+    # examined-through target) is coalesced to '' first, and pair
+    # equality uses IS (NULL IS NULL), never =. Selection must order
+    # by (created_at, id) and advance the watermark to the last
+    # examined message in that order (a prefix advance): message ids
+    # are uuid4, so id order within a stamp is a total order, not
+    # insertion order, and only that prefix advance guarantees a
+    # capped selection's remainder sorts after the new watermark.
+    # Backfilled to the newest message by (created_at, id), or the
+    # conversation's creation stamp with no id when it has none, so
+    # no conversation that predates this migration is reflected. The
+    # failure table
+    # counts consecutive failed passes per conversation against the
+    # watermark pair they failed on, so the watermark can advance
+    # after two failures and a moved watermark starts a fresh count;
+    # the days table counts passes per local day, so the daily cap
+    # survives a restart. A reflection run has
     # no conversation, so runs is rebuilt with a nullable
     # conversation_id (foreign_keys off in migrate, as for approvals
     # above), preserving every column and rowid (run_resume and the
@@ -619,21 +638,32 @@ MIGRATIONS: tuple[str, ...] = (
     # and everything else is chat. The memory review pass shares
     # the reflection pass's single-flight slot and kind value set,
     # so its kind is admitted now rather than rebuilding runs again
-    # when it lands. The failure row also stores examined_through,
-    # the failed selection's advance target, so the watermark can
-    # move after two failures even across a restart.
+    # when it lands. The failure row also stores examined_through and
+    # its message id, the failed selection's advance target as a pair,
+    # so the watermark can move after two failures even across a
+    # restart without losing the same-timestamp ordering.
     """
     ALTER TABLE conversations ADD COLUMN memory_reflected_at TEXT;
-    UPDATE conversations SET memory_reflected_at = COALESCE(
-        (SELECT max(m.created_at) FROM messages m
-            WHERE m.conversation_id = conversations.id),
-        conversations.created_at
-    );
+    ALTER TABLE conversations ADD COLUMN memory_reflected_message_id TEXT;
+    UPDATE conversations SET
+        memory_reflected_at = COALESCE(
+            (SELECT m.created_at FROM messages m
+                WHERE m.conversation_id = conversations.id
+                ORDER BY m.created_at DESC, m.id DESC LIMIT 1),
+            conversations.created_at
+        ),
+        memory_reflected_message_id = (
+            SELECT m.id FROM messages m
+                WHERE m.conversation_id = conversations.id
+                ORDER BY m.created_at DESC, m.id DESC LIMIT 1
+        );
     CREATE TABLE memory_reflection_failures (
         conversation_id TEXT PRIMARY KEY NOT NULL
             REFERENCES conversations(id) ON DELETE CASCADE,
         watermark TEXT,
+        watermark_message_id TEXT,
         examined_through TEXT,
+        examined_through_message_id TEXT,
         failures INTEGER NOT NULL DEFAULT 0 CHECK (failures >= 0),
         last_failed_at TEXT NOT NULL
     );
