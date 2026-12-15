@@ -88,6 +88,7 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "present_items": "replied",
     "present_page": "replied",
     "reminders_list": "used_mac",
+    "request_owner_help": "replied",
     # The secret card is part of the answer itself, like the question.
     "request_secret": "replied",
     # The owner's own Safari reads and acts like a browser (task 634).

@@ -112,6 +112,9 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # Reminders have no read kind of their own; the list reads the same
     # Mac store the calendar does, so it shares the kind.
     "reminders_list": "calendar_read",
+    # The help request is part of the answer itself, like the secret card;
+    # its kind never enters a step.
+    "request_owner_help": None,
     "request_secret": None,
     # The owner's own Safari opens, reads and acts like Chrome (task 634);
     # the tab's address is the target, never the page's text.

@@ -138,6 +138,9 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "fill_secret",
         "present_page",
         "request_secret",
+        # Task 249: asking for the owner's hands is rare, and the prompt
+        # line naming it sends the model to ToolSearch.
+        "request_owner_help",
         # Task 560: an extension is loaded on request, so its three tools wait
         # behind the ToolSearch lookup like the rest of the deferred set.
         "browser_extension_load",
