@@ -21,7 +21,7 @@ from maxd.api.run_stream import persist_event as persist_event
 from maxd.api.text_job import TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
 from maxd.ideas.store import IdeaStoreError
-from maxd.providers.base import Done, Error, Provider, ProviderPrompt, ToolCall
+from maxd.providers.base import Done, Error, Provider, ProviderPrompt, RunEvent, ToolCall
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.rich_items import stored_reply
 from maxd.run_error_detail import NOT_SAVED_MESSAGE
@@ -30,7 +30,6 @@ from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
 from maxd.store.goals import ScheduleStore
-from maxd.tool_steps import ToolStepEvent
 
 if TYPE_CHECKING:
     from maxd.notify.notifier import PushNotifier
@@ -158,8 +157,9 @@ async def _stream_with_lease(
         return outcome, attempt
 
 
-def _step_sink(database_path: Path, run_id: str) -> Callable[[ToolStepEvent], None]:
-    """Persist a run's tool steps as they finish, in call order.
+def _step_sink(database_path: Path, run_id: str) -> Callable[[RunEvent], None]:
+    """Persist a run's tool steps as they finish, in call order, and the refusals
+    dispatch makes before a handler runs (task 547).
 
     The write is synchronous, like the approval store's: a step lands
     before the tool result returns to the model, so it can never race
@@ -168,7 +168,7 @@ def _step_sink(database_path: Path, run_id: str) -> Callable[[ToolStepEvent], No
     """
     store = RunStore(database_path)
 
-    def record(step: ToolStepEvent) -> None:
+    def record(step: RunEvent) -> None:
         try:
             store.append_event(run_id, step)
         except Exception as error:
@@ -199,7 +199,9 @@ async def execute_run(
         conversation_id=record.conversation_id,
         schedule_goal=plan.due.schedule.prompt if plan.due is not None else None,
     )
-    run.activity.step_sink = _step_sink(settings.database_path, record.id)
+    run.activity.step_sink = run.activity.refusal_sink = _step_sink(
+        settings.database_path, record.id
+    )
     scheduled = plan.access.scheduled_actions if isinstance(plan.access, RunToolAccess) else None
     attempt = None
     if provider is None or failure is not None:

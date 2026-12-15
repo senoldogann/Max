@@ -15,11 +15,13 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.lines import ToolStep
+from maxd.step_refused import StepRefusal, StepRefused
 from maxd.tool_step_targets import TOOL_STEP_TOOLS, call_step
 from maxd.tool_steps import (
     call_outcome,
     clear_step_refusal,
     note_step_call,
+    note_step_refusal,
     take_step_refusal,
     utc_now_iso,
 )
@@ -32,6 +34,10 @@ ITEM_TOOLS = frozenset({"present_items", "present_page", "ask_owner", "request_s
 #: The memory writers a sub-agent may not use (task 547, review 529 r2): only Max
 #: saves memory, after the main agent's review of the worker's report.
 MEMORY_TOOLS = frozenset({"memory_edit", "memory_append", "memory_write"})
+#: The tools that leave an instruction for later runs, which a sub-agent may not use
+#: (task 547, review 529 r3): a schedule's prompt runs later as the main agent, so a
+#: worker creating one would raise its own power.
+PERSIST_TOOLS = frozenset({"schedule_create", "goal_create"})
 #: The most a call waits for the stream to name the agent that made it (task 547).
 #: The CLI writes the call's line before calling, so a named call never waits, and
 #: an unnamed one only means the reader is behind: it commits every earlier event
@@ -45,6 +51,10 @@ SUB_AGENT_ITEM_REFUSAL = (
 )
 #: A sub-agent's memory write: its report is the only way its finding reaches Max.
 SUB_AGENT_MEMORY_REFUSAL = "Only Max saves memory; put it in your report instead."
+#: A sub-agent's schedule or goal: only Max sets work for later runs.
+SUB_AGENT_PERSIST_REFUSAL = "Only Max creates schedules and goals; put it in your report instead."
+#: How dispatch's refusals record (task 387): the engine refuses the step outright.
+_DISPATCH_STEP_REFUSAL = StepRefusal("hard_denied")
 #: The CLI sent a call id and the stream still never named it, so Max cannot tell
 #: which agent made the call: it runs nothing it cannot trace (review 529 r2).
 UNTRACED_AGENT_REFUSAL = "Max could not tell which agent made this call, so it did not run."
@@ -131,9 +141,30 @@ def _agent_refusal(record: tuple[int, int, str | None], name: str) -> ToolResult
         return ToolResult(SUB_AGENT_ITEM_REFUSAL, True)
     if name in MEMORY_TOOLS:
         return ToolResult(SUB_AGENT_MEMORY_REFUSAL, True)
+    if name in PERSIST_TOOLS:
+        return ToolResult(SUB_AGENT_PERSIST_REFUSAL, True)
     if kind != SUB_AGENT_TYPE:
         return ToolResult(FOREIGN_AGENT_REFUSAL, True)
     return None
+
+
+async def _refused(
+    run: RunContext, registry: ToolRegistry, name: str, result: ToolResult
+) -> ToolResult:
+    """Record a dispatch refusal the way a gate refusal records (task 387): a
+    ``denied/hard_denied`` step and one ``step_refused`` event, for a Max tool only."""
+    note_step_refusal("hard_denied")
+    if run.activity.refusal_sink is not None and name in {spec.name for spec in registry.specs}:
+        event = StepRefused(name, _DISPATCH_STEP_REFUSAL)
+        try:
+            await asyncio.shield(asyncio.to_thread(run.activity.record_refusal, event))
+        except Exception as error:
+            # The event is an account of the refusal, never a reason to change it.
+            logger.error(
+                "step_refused_write_failed",
+                extra={"run_id": run.run_id, "reason": "hard_denied", "error": str(error)},
+            )
+    return result
 
 
 async def _call(
@@ -149,18 +180,19 @@ async def _call(
     A card drawn beside a running tool is refused (task 547), a call the CLI sent an id
     for but the stream never named is refused (review 529 r2), and a sub-agent's call is
     refused where only Max may act: a card, question or secret request (review 529 r1),
-    a memory write, or any tool when its type is not ``max-worker`` (review 529 r2).
+    a memory write, or any tool when its type is not ``max-worker`` (review 529 r2), or
+    a new schedule or goal (review 529 r3). Each of those records as a refused step.
     """
     # First, so the call's step names its agent whatever refuses it (review 529 r3).
     record = await _call_agent(run, call_id)
     if name in ITEM_TOOLS and alongside:
         return ToolResult("draw it from the results", True)
     if call_id is not None and record is None:
-        return ToolResult(UNTRACED_AGENT_REFUSAL, True)
+        return await _refused(run, registry, name, ToolResult(UNTRACED_AGENT_REFUSAL, True))
     if record is not None and record[0] > 0:
         refusal = _agent_refusal(record, name)
         if refusal is not None:
-            return refusal
+            return await _refused(run, registry, name, refusal)
     return await registry.call(run, name, arguments)
 
 

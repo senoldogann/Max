@@ -242,14 +242,18 @@ def test_a_denied_approval_inside_a_sub_agent_ends_that_call_not_the_run(
 def test_a_recorded_foreign_sub_agent_type_cannot_reach_max_tools(tmp_path: Path) -> None:
     """Found in review 529 r2: the recorded stream's agent type is ``general-purpose``;
     Max refuses every call from a type it did not define, even before the CLI's
-    deny-list could matter, so no card, gate or tool runs for it."""
+    deny-list could matter, so no card, gate or tool runs for it. The refusal records as
+    a refused step with main's ``step_refused`` event (task 387), not a failed tool
+    (found in the review of the round-3 merge)."""
     events, reply, call_errors = run_replay(tmp_path, allow=True, agent_type=None)
 
     assert call_errors == [True]
     assert steps(events) == [
         ("subagent_start", "unknown", 0, 0),
-        ("page_open", "failed", 1, 1),
+        ("page_open", "denied", 1, 1),
     ]
+    refused = [e.data for e in events if e.type == "step_refused"]
+    assert [(r["tool"], r["reason"]) for r in refused] == [("browser_navigate", "hard_denied")]
     assert [event.type for event in events if event.type.startswith("approval")] == []
     assert reply == MAIN_REPLY
     assert events[-1].type == "done"

@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 from maxd.rich_items import MessageItem
 from maxd.schedules.models import ApprovalMode
+from maxd.step_refused import RefusalKey, StepRefused
 from maxd.tool_steps import ToolStepEvent, step_call_id
 from maxd.vault.redaction import redact_text
 
@@ -42,6 +43,13 @@ class RunActivity:
     step_sink: Callable[[ToolStepEvent], None] | None = field(
         default=None, compare=False, repr=False
     )
+    #: Where a ``step_refused`` event is persisted for a refusal dispatch makes
+    #: before any tool handler runs (a sub-agent's call, task 547); the registry
+    #: wrapper records the handlers' own refusals (task 387).
+    refusal_sink: Callable[[StepRefused], None] | None = field(
+        default=None, compare=False, repr=False
+    )
+    _refusal_keys: set[RefusalKey] = field(default_factory=set[RefusalKey], repr=False)
     #: The agent (index, depth, subagent_type) that made each provider call,
     #: by the provider's call id (task 547). The run's stream fills it as
     #: tool calls arrive; a step a call records reads its agent from here,
@@ -91,6 +99,21 @@ class RunActivity:
         if agent is not None and agent != (step.agent, step.depth):
             step = replace(step, agent=agent[0], depth=agent[1])
         self.step_sink(step)
+
+    def record_refusal(self, event: StepRefused) -> None:
+        """Persist one dispatch refusal, once per distinct refusal in the run, as the
+        registry wrapper does (task 387); a key whose write failed may record again."""
+        key = event.refusal.key
+        with self._lock:
+            if self.refusal_sink is None or key in self._refusal_keys:
+                return
+            self._refusal_keys.add(key)
+        try:
+            self.refusal_sink(event)
+        except Exception:
+            with self._lock:
+                self._refusal_keys.discard(key)
+            raise
 
     def note_call_agent(
         self, call_id: str, agent: int, depth: int, agent_type: str | None = None
