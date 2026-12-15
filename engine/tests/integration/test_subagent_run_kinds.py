@@ -8,6 +8,7 @@ provider's ``McpConnection.sub_agents`` is leased from.
 """
 
 import asyncio
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -89,14 +90,18 @@ def _chat(settings: Settings, launcher: RunLauncher, text: str) -> str:
 
 def _tidy(settings: Settings, launcher: RunLauncher) -> None:
     """The tidy run through ``app.py``'s own wiring of its tool endpoint."""
-    started: list[object] = []
-    state = SimpleNamespace(start_with=lambda start, *_: started.append(start))
+    started: list[Callable[[str], object]] = []
+
+    def start_with(start: Callable[[str], object], *_: object) -> None:
+        started.append(start)
+
+    state = SimpleNamespace(start_with=start_with)
     memory = SimpleNamespace(mcp=SimpleNamespace(tokens=RunTokens()), state=state)
     app_module._start_memory_maintenance(  # pyright: ignore[reportPrivateUsage]
         settings, launcher, cast(MemoryMaintenance, memory)
     )
     [start] = started
-    cast("type[object]", start)("a memory snapshot")
+    start("a memory snapshot")
 
 
 async def _claude_runs(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
@@ -119,8 +124,12 @@ async def _claude_runs(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> d
     ids["resume"] = resumed
     await _settle(launcher)
     skill = Skill("skill-1", "tidy-desk", 1, "Tidy", "Tidy the desk.", None)
+
+    def invocation_skill(*_args: object) -> Skill:
+        return skill
+
     with monkeypatch.context() as patch:
-        patch.setattr(run_launch.SkillStore, "invocation_skill", lambda *_: skill)
+        patch.setattr(run_launch.SkillStore, "invocation_skill", invocation_skill)
         launcher.skills_enabled = True
         ids["skill"] = _chat(settings, launcher, "/tidy-desk now")
         await _settle(launcher)
