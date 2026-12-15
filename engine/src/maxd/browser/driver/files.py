@@ -111,6 +111,7 @@ class RunFiles:
     def __init__(self, config: BrowserConfig, note: Callable[[str, str], None]) -> None:
         self._runs_dir = config.runs_dir
         self._max_bytes = config.max_download_bytes
+        self._publish = config.publish_download
         self._timeout_ms = config.action_timeout_ms
         self._inputs = FileInputs(config.action_timeout_ms)
         self._drops = PageDrops(config.action_timeout_ms)
@@ -412,6 +413,8 @@ class RunFiles:
                 self._note(run_id, too_large_notice(name, self._max_bytes))
                 return
             kept, device, inode = await self._keep(run_id, download, name)
+            if self._publish is not None:
+                await asyncio.to_thread(self._publish, run_id, kept)
             # Recorded before the notice, with no await between: a
             # file the run is told about always has its source recorded,
             # and the record for a kept name never changes (the next
