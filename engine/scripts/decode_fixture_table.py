@@ -121,6 +121,7 @@ ROUTES: tuple[Route, ...] = (
     _route("run-resume", "POST", "/v1/runs/{run_id}/resume", "CreatedRun", "json"),
     _route("runs-stop", "POST", "/v1/runs/stop", "StoppedRuns", "json"),
     _route("run-events", "GET", "/v1/runs/{run_id}/events", "RunEvent", "sse"),
+    _route("run-steps", "GET", "/v1/runs/{run_id}/steps", "RunSteps", "json"),
     _route("policy", "GET", "/v1/policy", "PermissionPolicy", "json"),
     _route(
         "policy-category",
@@ -247,6 +248,22 @@ _RUN_STATES = ("queued", "running", "done", "error")
 _TEXT_KINDS = ("ideas_prompt", "ideas_ready", "memory_tidy_prompt")
 _EFFORTS = ("default", "low", "medium", "high")
 
+#: A run step's kinds and reasons (task 539), as ``maxd.tool_steps``
+#: names them.
+_STEP_KINDS = (
+    *("page_open", "page_read", "page_act", "page_search", "web_search", "web_fetch"),
+    *("app_open", "app_read", "app_act", "calendar_read", "calendar_write"),
+    *("reminder_write", "memory_search", "memory_write", "soul_write", "identity_write"),
+    *("goal_read", "goal_write", "schedule_read", "schedule_write", "file_read"),
+    *("file_write", "file_move", "file_trash", "command_run", "approval_ask"),
+    "subagent_start",
+)
+_STEP_REASONS = (
+    *("owner_denied", "approval_expired", "already_asking", "policy_blocked"),
+    *("policy_unreadable", "hard_denied", "owner_control", "run_ended", "cancelled"),
+    "tool_error",
+)
+
 ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("activity", "[].kind", ("chat", "scheduled", "interrupted", "failed")),
     _slot("activity", "[].title_kind", ("prompt", "scheduled", "chat", "restarted", "memory_tidy")),
@@ -263,6 +280,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "updated_goals",
             "read_memory",
             "updated_memory",
+            "started_subagent",
             "replied",
         ),
     ),
@@ -367,10 +385,18 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
         ),
     ),
     _slot("browser-teach", ".review[]", ("click", "type", "scroll")),
+    _slot("run-steps", ".groups[].steps[].kind", _STEP_KINDS),
+    _slot(
+        "run-steps",
+        ".groups[].steps[].outcome",
+        ("ok", "failed", "denied", "timed_out", "stopped", "unknown"),
+    ),
+    _slot("run-steps", ".groups[].steps[].reason", _STEP_REASONS),
     _slot("permissions", ".accessibility", ("granted", "denied")),
     _slot("permissions", ".screen_recording", ("granted", "denied")),
     _slot("permissions", ".calendar", ("granted", "denied", "not_asked")),
     _slot("permissions", ".reminders", ("granted", "denied", "not_asked")),
+    _slot("permissions", ".full_disk_access", ("granted", "denied")),
     _slot("permissions", ".automation[].status", ("granted", "denied", "not_asked")),
     _slot("policy", ".categories[].id", _CATEGORIES),
     _slot("policy", ".categories[].choice", ("inherit", "allow", "ask", "block")),

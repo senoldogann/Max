@@ -32,16 +32,27 @@
   like any other tool, never its query. Steps ride the run-event stream like every other event: an older app skips the unknown
   type, and `kind`, `outcome` and `reason` are listed in `open-response-fields.json` with MaxKit decode
   proofs, so their sets can grow once a `stable-*` tag carries the list. API stays 3.
+- **Activity runs (task 539):** the activity tab lists one row per run, not chats. When a run ends, its
+  title (the prompt's first line), one-line outcome and narrative (from the model's reply, or the error)
+  are stored on the run row (migration 30) and served as optional `outcome`/`narrative` on
+  `GET /v1/activity`; they are never recomputed on read. `GET /v1/runs/{id}/steps`, behind the
+  `activity_run_steps` feature, returns the run's `tool_step` events grouped by agent: MAIN (0), then
+  each sub-agent the CLI started (1, 2, ... by start order). A `Task`/`Agent` call records a
+  `subagent_start` step and its prompt never rides in an event; the sub-agent's own stream calls carry
+  its agent number, with arguments dropped. The CLI is not yet given the `Task` tool, so sub-agent
+  steps appear only once that is enabled and MCP-call correlation is settled. API stays 3; the new
+  feature value and step fields need a `stable-*` tag before the engine sends them to shipped apps.
 - **Deferred tool definitions (task 343):** Claude Code defers MCP tool definitions by default
   (tool search; only names load at session start, the model loads a definition with its built-in
   `ToolSearch` before calling), but leaving `ToolSearch` out of `--tools` loads every definition
   upfront — which is what Max's invocation did, so all 22 definitions rode in every prompt. A run
   with Max's tools now names `ToolSearch` in `--tools`/`--allowedTools` and pins
   `ENABLE_TOOL_SEARCH=true` in the child environment; the core tools (the `browser_*` and
-  `memory_*` tools, `ask_owner`, `present_items`, `desktop_look`) carry
-  `_meta: {"anthropic/alwaysLoad": true}` in `tools/list` and load upfront, and the other nine
-  (`desktop_act`, the goal and schedule tools, `calendar_events`, `reminders_list`, `web_fetch`)
-  stay deferred. Handlers do not change,
+  `memory_*` tools, `ask_owner`, `present_items`, `desktop_look`, `desktop_search`, and since task
+  628 `desktop_act`, whose deferral cost every desktop run a `ToolSearch` turn) carry
+  `_meta: {"anthropic/alwaysLoad": true}` in `tools/list` and load upfront, and the others
+  (the goal and schedule tools, `calendar_events`, `reminders_list`, `web_fetch`) stay deferred,
+  as do the three Messages tools added later (task 611). Handlers do not change,
   so a deferred tool is callable exactly as before once its schema is loaded, and the base prompt
   tells the model to load a name-only tool's definition before its first call and never guess
   parameters. A `ToolSearch` call is an internal lookup: the stream parser drops it, so it is not
@@ -89,6 +100,29 @@
   text, its title and its final address reach the model inside the same `web_content` fence the browser tools
   use, so one prompt rule covers both. Two limits stay: the wire bytes of a response are not capped (only the
   deadlines bound them), and the PDF worker's memory is not capped.
+- **Messages (task 611):** `messages_read` reads the newest iMessage chats (or one by its chat id) from
+  `~/Library/Messages/chat.db`, opened read-only (`mode=ro`, so a code still in the write-ahead log is seen;
+  `immutable=1` only when that open fails) with `query_only` on; a body kept only in `attributedBody` is decoded
+  from its typedstream. Full Disk Access for MaxAgent is required and a missing grant is a typed refusal naming
+  the pane, never a hang (macOS never prompts for it). Chat text is fenced in `<messages>` with a nonce like web
+  content. `messages_send` takes a phone number, an ASCII email or a one-person chat id (lookalike letters,
+  direction and zero-width characters, control characters in the text and group chats are refused before the
+  gate), goes through the gate as `send`, and asks in every mode while the chat is tainted; until taint lands
+  every chat counts as tainted, so every send asks. The card shows the recipient and the whole text, invisible
+  characters as escapes like a shell command, in `command` rows, so every push and Mac notification for it is
+  open-only. It sends through `osascript` with the recipient and text as arguments, never in the script
+  source, and reads back only an error number.
+  `one_time_code` needs the run's current tab on an http(s) page; with none it refuses. It returns only the
+  newest code from the last ten minutes whose message names that page's host, or a domain that host sits under,
+  as a whole token with Unicode-aware boundaries (so an IDN name never names its ASCII tail, and a
+  user-content host under the same registrable domain gets nothing; the card names the full host), its sender and age — never the message —
+  and refuses when the tab moved to another host while the card waited, or when different senders texted
+  different codes for that host. `messages_read` and `one_time_code` ask in every mode until taint lands,
+  and all three tools fall under Mac control, so its Block refuses them. Mail has no reader on main;
+  `incoming_since` is the seam a Mail reader would fill. Contact names are a `NameLookup` seam that answers nothing until contact lookup
+  (PR #514) lands. Both reads report to `maxd.agent.taint.note_untrusted_read`, a no-op until task 319. No
+  message text reaches a log, a step, Activity or a diagnostics line; steps record `app_read`/`app_act` with
+  no target; the stored tool digest keeps their names and outcomes only.
 - **`watch_video` (task 331):** a video's captions as `[m:ss] text` lines, through the same public-only fetch,
   gate category (web browsing) and `web_content` fence as `web_fetch`. A YouTube address is read through the
   watch page's caption tracks (timedtext, asked for as WebVTT), preferring the asked language and a written
@@ -189,12 +223,19 @@
   behind, for example in a URL — password and card-field values are hidden in every page read,
   `desktop_look` screenshots of the visible Max Chrome window are not masked after a fill (their
   text is redacted, the image is not), maxd refuses to start with `DEBUG` containing `pw:`, a
-  non-empty `PWDEBUG` or `DEBUGP` present, and Playwright tracing is never enabled. Each fill writes one
+  non-empty `PWDEBUG`, `DEBUGP` present or `NODE_OPTIONS` carrying `--inspect`, and Playwright
+  tracing is never enabled. Each fill writes one
   `vault_fill` run event carrying the length only (see `docs/vault.md` section (b)).
   Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
-  needed (actionable), run blocked, run failed, schedule disabled, SOUL.md changed. Each device stores the
+  needed (actionable), run blocked, run failed, schedule disabled, SOUL.md changed. An approval push carries the
+  `APPROVAL` category (Allow and Deny) only when every category the approval covers is one every supported app
+  knows (`CATEGORIES_KNOWN_TO_SUPPORTED_APPS` in `approvals/types.py`); an approval covering a newer category
+  carries `APPROVAL_DENY_ONLY` (Deny only), and an app too old to have registered that category shows no action,
+  so the lock screen never offers Allow for an approval the app cannot describe. A category moves into the known
+  set when the API version that introduced it becomes the oldest supported. An approval whose card has a Command
+  row carries `APPROVAL_OPEN` (no action, a tap opens the card) whatever its categories. Each device stores the
   APNs environment of its build with its push token. Approval and blocked-run pushes are Time Sensitive when
   iOS permits it; every other push stays Active. Pushes with a known chat group by its opaque ID, never by
   preview text or run ID. Signed iPhone builds require the Time Sensitive Notifications capability and matching
@@ -212,7 +253,9 @@
   schedule off and pushes the final message. The count is kept whether or not pushes are configured. A finished push carries the prompt
   excerpt as its title; when the run has no prompt left the phone looks the "Scheduled work" title up in its
   own catalog, and when the run left no reply it looks "Finished." up the same way, so no English text the engine built reaches a Turkish screen.
-  Tapping a finished push opens its chat (`conversation_id`). Allow or Deny on an approval push is sent before
+  Tapping a finished push opens its chat (`conversation_id`); its `RUN_FINISHED` category also offers a reply
+  text input that needs an unlocked device and sends the answer to that chat (task 461, `docs/architecture/apps.md`).
+  Allow or Deny on an approval push is sent before
   the phone tells iOS it is done; one that does not reach maxd posts a local "couldn't allow/deny, open Max" notice.
   The phone registers its token again on every connection that reaches maxd.
 

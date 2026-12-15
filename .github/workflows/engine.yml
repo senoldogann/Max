@@ -1,12 +1,13 @@
 name: engine
 
-# Runs on every pull request so the "engine" check can be required on main: when
-# no engine inputs changed, the jobs are skipped, and skipped jobs pass. The
-# packaged defaults live under engine/src/maxd/defaults/, inside engine/.
+# GitHub runs only the macOS engine jobs. The Linux suite, ruff and basedpyright run on the
+# project's own Linux runner before every landing; the Linux job here runs only on a manual
+# dispatch. The packaged defaults live under engine/src/maxd/defaults/, inside engine/.
 # macOS jobs are the scarce runners. On a pull request they run only with the `mac-ci` label;
 # MaxKit tests and both app builds run on Xcode Cloud for every pull request that touches apps/,
 # the lead runs them locally before landing. A main push runs every job with no change filter: the
-# concurrency group cancels older main runs, so the newest one must cover every commit since the last.
+# running main run is never cancelled: a newer push waits behind it, replacing any older waiting run, so
+# the newest one must cover every commit since the last.
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
@@ -19,7 +20,7 @@ permissions:
 
 concurrency:
   group: engine-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
@@ -37,7 +38,7 @@ jobs:
 
   engine:
     needs: changes
-    if: needs.changes.outputs.engine == 'true'
+    if: needs.changes.outputs.engine == 'true' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     defaults:
       run:

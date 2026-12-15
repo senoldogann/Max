@@ -14,13 +14,18 @@ form (JSON out and back) lives in :mod:`maxd.approvals.presentation_wire`
 """
 
 from maxd.agent.tools.gate import ToolTarget
+from maxd.approvals.card_rows import category_row as _category
+from maxd.approvals.card_rows import row as _row
+from maxd.approvals.card_rows import rows as _rows
+from maxd.approvals.card_rows import site_icon as _site_icon
+from maxd.approvals.fill_card import fill_secret_card
+from maxd.approvals.message_card import message_presentation, messages_read_presentation
 from maxd.approvals.presentation_wire import presentation_from_json as presentation_from_json
 from maxd.approvals.presentation_wire import presentation_json as presentation_json
 from maxd.approvals.summary import clean_label, punycode_host, site_origin, visible_command
 from maxd.approvals.types import (
     ApprovalCategory,
     ApprovalDetail,
-    ApprovalDetailKind,
     ApprovalIcon,
     ApprovalPresentation,
     ApprovalTitleArgs,
@@ -29,50 +34,16 @@ from maxd.approvals.types import (
 from maxd.json_types import JsonObject
 from maxd.memory.diff import LineChange, LineCounts, change_counts
 
-_MAIL_HOSTS = frozenset(
-    {"mail.google.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com"}
-)
 _MAIL_BUNDLES = frozenset({"com.apple.mail", "com.apple.mobilesms"})
 _SETTINGS_BUNDLES = frozenset({"com.apple.systempreferences", "com.apple.settings"})
-_CATEGORY_LABELS = {
-    "web_browsing": "Web browsing",
-    "desktop_control": "Mac control",
-    "memory": "Memory",
-    "payment": "Payment",
-    "send": "Send",
-    "delete": "Delete",
-    "system_settings": "System settings",
-}
 #: Stored rows are read back cut to 300 characters, so a card row stays under it.
 _EXCERPT_LIMIT = 280
-
-
-def _row(
-    label: str, value: str, sensitive: bool = False, kind: ApprovalDetailKind = "detail"
-) -> ApprovalDetail | None:
-    return ApprovalDetail(label, value, sensitive, kind) if value else None
-
-
-def _rows(*rows: ApprovalDetail | None) -> tuple[ApprovalDetail, ...]:
-    return tuple(row for row in rows if row is not None)
 
 
 def _typed_text(target: ToolTarget) -> ApprovalDetail | None:
     if target.text is None:
         return None
     return ApprovalDetail("Typed text", f"•••••••• ({len(target.text)} characters)", True)
-
-
-def _category(category: ApprovalCategory) -> ApprovalDetail:
-    return ApprovalDetail("Category", _CATEGORY_LABELS[category])
-
-
-def _site_icon(host: str) -> ApprovalIcon:
-    if host == "github.com" or host.endswith(".github.com"):
-        return "github"
-    if host in _MAIL_HOSTS:
-        return "mail"
-    return "browser"
 
 
 def _browser(
@@ -299,7 +270,19 @@ def approval_presentation(
     match tool:
         case "browser_navigate":
             return _browser(category, target, "browser_open_site")
-        case "browser_look" | "browser_find" | "browser_screenshot":
+        case "browser_history" | "browser_tabs" if target.action == "navigate":
+            # Going back or forward, or opening a tab, opens the address shown.
+            return _browser(category, target, "browser_open_site")
+        case (
+            "browser_look"
+            | "browser_find"
+            | "browser_screenshot"
+            | "browser_links"
+            | "browser_viewport"
+            | "browser_wait_text"
+        ):
+            return _browser(category, target, "browser_read_site")
+        case "browser_tabs" if target.action == "look":
             return _browser(category, target, "browser_read_site")
         case "browser_upload":
             return _upload(category, target)
@@ -313,10 +296,8 @@ def approval_presentation(
             )
             return _browser(category, target, key)
         case "fill_secret":
-            # A fill signs in on the top-level host; the card names the
-            # control like any other browser act on it.
-            return _browser(category, target, "browser_use_control")
-        case "desktop_look":
+            return fill_secret_card(category, target)
+        case "desktop_look" | "desktop_search":
             return _desktop(category, target, look=True)
         case "desktop_act":
             return _desktop(category, target, look=False)
@@ -328,6 +309,10 @@ def approval_presentation(
             return _goal(category, target, update=True)
         case "shell_run":
             return _shell(category, target)
+        case "messages_send":
+            return message_presentation(_category(category), target)
+        case "messages_read" | "one_time_code":
+            return messages_read_presentation(tool, _category(category), target)
         case _:
             return _generic(category, target)
 
@@ -357,6 +342,15 @@ def presentation_from_stored(
         fields=tuple(field for field in fields if isinstance(field, str))
         if isinstance(fields, list)
         else (),
+        fill_entry_label=str(target["fill_entry_label"])
+        if isinstance(target.get("fill_entry_label"), str)
+        else None,
+        fill_username=str(target["fill_username"])
+        if isinstance(target.get("fill_username"), str)
+        else None,
+        fill_field_ref=str(target["fill_field_ref"])
+        if isinstance(target.get("fill_field_ref"), str)
+        else None,
         command=str(target["command"]) if isinstance(target.get("command"), str) else None,
         cwd=str(target["cwd"]) if isinstance(target.get("cwd"), str) else None,
     )
