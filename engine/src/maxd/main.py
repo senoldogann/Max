@@ -44,6 +44,7 @@ from maxd.diagnostics.download_files import remove_abandoned_bundles
 from maxd.diagnostics.sink import DiagnosticsSink
 from maxd.health_report import print_health_report
 from maxd.json_logging import configure_logging
+from maxd.live.help import HelpBroker
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
 from maxd.notify.service import build_notifier
@@ -56,12 +57,14 @@ from maxd.run_watchers import RunWatchers
 from maxd.secret_requests.broker import SecretBroker
 from maxd.secret_requests.vault_seam import UnavailableSecretVault
 from maxd.settings import Settings
+from maxd.skill_import_preview import PREVIEW_SKILL_IMPORT_FLAG, print_skill_preview
 from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.local_token import computer_name, ensure_local_token
 from maxd.store.migrations import known_count
 from maxd.store.policy import PolicyStore
+from maxd.store.runs import RunStore
 from maxd.store.secret_requests import SecretRequestStore
 from maxd.tool_wiring import shell_tools_on_this_mac as _shell_tools
 from maxd.tool_wiring import tool_registry as tool_registry
@@ -155,6 +158,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
         APPROVAL_TIMEOUT_SECONDS,
         UnavailableSecretVault(),
     )
+    help_broker = HelpBroker(browser.owner_control, RunStore(settings.database_path).append_event)
     tokens = RunTokens()
     policy = PolicyStore(settings.database_path)
     gate = ApprovalGate(broker, tokens, policy)
@@ -178,6 +182,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             replay_trail=trail,
             secret_broker=secret_broker,
             shell_tools=shell_tools,
+            help_broker=help_broker,
         )
         scheduled_actions = ScheduledActions(
             ReplayRunner(browser, registry),
@@ -224,6 +229,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             broker,
             cast(RunWatchers, app.state.run_watchers),
             secret_broker,
+            help_broker,
         )
         if notifier is not None:
             memory_tools.on_soul_change(notifier.soul_changed)
@@ -294,6 +300,16 @@ def main(argv: Sequence[str] | None = None) -> None:
         status = print_health_report(Settings.from_env(os.environ).database_path)
         if status:
             raise SystemExit(status)
+        return
+    if arguments[:1] == ["--health-report"]:
+        argparse.ArgumentParser(prog="maxd --health-report").parse_args(arguments[1:])
+        status = print_health_report(Settings.from_env(os.environ).database_path)
+        if status:
+            raise SystemExit(status)
+        return
+    if arguments[:1] == [PREVIEW_SKILL_IMPORT_FLAG]:
+        if (code := print_skill_preview(arguments[1:])) != 0:
+            raise SystemExit(code)
         return
     settings = Settings.load(os.environ)
     configure_logging(logging.INFO, settings.log_dir)
