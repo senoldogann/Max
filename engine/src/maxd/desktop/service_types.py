@@ -13,6 +13,8 @@ class Snapshot:
     pid: int
     root: AxNode
     truncated: bool
+    #: Internal dispatch context; never derived from accessibility text or tool arguments.
+    tainted_input: bool = False
 
 
 @dataclass(frozen=True, slots=True)

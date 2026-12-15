@@ -59,7 +59,7 @@ struct SetupChecklist: View {
     private func sleepRow(_ setting: MacSleepSetting) -> some View {
         let copy = macSleepRowCopy(setting: setting, locale: locale)
         return HStack(spacing: 10) {
-            MaxIcon.moon.view(size: 16)
+            MaxIcon.moon.view(size: MaxTheme.Spacing.smallIconSize)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -85,7 +85,7 @@ struct SetupChecklist: View {
     /// the one way forward: approve it in Login Items, or start it here.
     private var agentRow: some View {
         HStack(spacing: 10) {
-            MaxIcon.circlePlay.view(size: 16)
+            MaxIcon.circlePlay.view(size: MaxTheme.Spacing.smallIconSize)
                 .foregroundStyle(agent.status.glyphToken.color)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -131,6 +131,11 @@ struct SetupChecklist: View {
     /// it back and the row says what to do.
     private var loginItemRow: some View {
         HStack(spacing: 10) {
+            // The empty icon column keeps this row's text on the inset
+            // of the icon rows around it (16 pt glyph + 10 pt gap).
+            Color.clear
+                .frame(width: MaxTheme.Spacing.smallIconSize, height: 1)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Toggle(isOn: loginItemSwitch) {
                     Text("Open Max at login")
@@ -190,7 +195,7 @@ struct SetupChecklist: View {
             }
         } else if let errorText = session.errorText {
             HStack(spacing: 10) {
-                MaxIcon.alert.view(size: 16)
+                MaxIcon.alert.view(size: MaxTheme.Spacing.smallIconSize)
                     .foregroundStyle(MaxTheme.ColorToken.destructive.color)
                     .accessibilityHidden(true)
                 MaxTheme.verbatim(errorText, style: .caption)
@@ -216,7 +221,7 @@ struct SetupChecklist: View {
 
     private func grantRow(_ step: OnboardingStep) -> some View {
         HStack(spacing: 10) {
-            setupGrantIcon(step.pane).view(size: 16)
+            setupGrantIcon(step.pane).view(size: MaxTheme.Spacing.smallIconSize)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -252,7 +257,7 @@ struct SetupChecklist: View {
     private var dictationRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                MaxIcon.microphone.view(size: 16)
+                MaxIcon.microphone.view(size: MaxTheme.Spacing.smallIconSize)
                     .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
