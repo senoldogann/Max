@@ -67,3 +67,7 @@ class EngineParts:
     #: finding 4). False when Chrome did not close in time (recheck-386-r2, F2).
     #: None when no browser is wired (tests).
     reset_browser: Callable[[], Awaitable[bool]] | None = None
+    #: Kills every background shell job before the owner erase starts, so none
+    #: is left running while its workspace goes (recheck-386-r3). None when no
+    #: shell tools are wired (tests).
+    kill_shell_jobs: Callable[[], Awaitable[None]] | None = None

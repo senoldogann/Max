@@ -17,14 +17,16 @@ smoke_setup() {
 }
 
 # Products and the smokes run exactly the same Swift command builder,
-# layout, decision, database backup and install marker.
+# layout, decision, database backup, install marker and rollback.
 compile_install_helper() {
     local kit="$repo/apps/MaxKit/Sources/MaxKit/Agent"
     swiftc "$kit/EngineInstallCommand.swift" "$kit/EngineInstallLayout.swift" \
         "$kit/EngineBuild.swift" "$kit/EngineSchemaGuard.swift" \
         "$kit/EngineDatabaseSchema.swift" "$kit/EngineDatabaseBackup.swift" \
+        "$kit/EngineDatabaseRestore.swift" \
         "$kit/EngineInstallMarker.swift" \
         "$kit/EngineInstallFlush.swift" \
+        "$kit/EngineRollback.swift" "$kit/EngineRollbackRun.swift" \
         "$repo/apps/scripts/EngineInstallSmoke.swift" -o "$scratch/install"
     install_helper="$scratch/install"
 }
@@ -39,6 +41,42 @@ run_install() {
 
 finish_install() {
     "$install_helper" finish "$root" >/dev/null
+}
+
+# rollback_install <failed build>: the app's rollback after a failed
+# health verdict, with the engine stopped (task 394). Prints
+# "rolled-back <previous engine in place> <replaced database folder>".
+rollback_install() {
+    "$install_helper" rollback "$root" "$1"
+}
+
+# schema_of <store>: its PRAGMA user_version, read with the installed
+# engine's Python (the host's can be older than the smoke needs) and
+# without writing the store, as the app reads it
+# (EngineDatabaseSchema): through SQLite read-only while a -wal sits
+# beside it, from the file header when it was closed cleanly, because
+# a read-only connection cannot open a logless WAL store.
+schema_of() {
+    "$python" -I - "$1" <<'PY'
+import sqlite3
+import sys
+from contextlib import closing
+from pathlib import Path
+from urllib.parse import quote
+
+store = Path(sys.argv[1])
+if not store.is_file():
+    raise SystemExit(f"no store at {store}")
+if Path(f"{store}-wal").exists():
+    uri = f"file:{quote(str(store))}?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as connection:
+        print(connection.execute("PRAGMA user_version").fetchone()[0])
+else:
+    header = store.read_bytes()[:100]
+    if len(header) != 100 or header[:16] != b"SQLite format 3\0":
+        raise SystemExit(f"{store} is not a SQLite database")
+    print(int.from_bytes(header[60:64], "big"))
+PY
 }
 
 # stop_engine: SIGTERM, up to 30 s to exit, then SIGKILL and a nonzero
