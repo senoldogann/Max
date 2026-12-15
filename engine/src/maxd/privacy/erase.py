@@ -44,8 +44,12 @@ logger = logging.getLogger(__name__)
 #: and the draft at its run and chat), a skill's revisions go before the
 #: skill, and a sub-goal goes before its parent, because goals.parent_id is ON
 #: DELETE RESTRICT. The keyed memory history goes with MEMORY.md, because its
-#: rows hold the entries' text. A fetched card picture's row (``media``, task
-#: 626) points at nothing and holds the address's hash, so it goes too.
+#: rows hold the entries' text. The memory review state row goes too, seeded
+#: singleton and all: the state accessor must re-create it with
+#: INSERT OR IGNORE (1, NULL, NULL) on read/reserve rather than assume the
+#: row the migration seeded survives an erase. A fetched card picture's row
+#: (``media``, task 626) points at nothing and holds the address's hash, so it
+#: goes too.
 ERASE_TABLES: tuple[str, ...] = (
     "chrome_history",
     "chrome_history_consent",
@@ -57,6 +61,8 @@ ERASE_TABLES: tuple[str, ...] = (
     "saved_skills",
     "memory_changes",
     "memory_tombstones",
+    "memory_review_state",
+    "memory_review_days",
     "memory_reflection_failures",
     "memory_reflection_days",
     "approvals",

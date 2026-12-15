@@ -19,6 +19,7 @@ from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
+from maxd.store.push_preferences import PushPreferenceStore
 from support.push_fixture import APPROVAL_SECONDS, DEVICE_A, RecordingSender
 
 
@@ -41,6 +42,7 @@ def _notifier(tmp_path: Path) -> tuple[Settings, PushNotifier, RecordingSender]:
         ScheduleStore(settings.database_path),
         APPROVAL_SECONDS,
         RunWatchers(),
+        PushPreferenceStore(settings.database_path),
     )
     return settings, notifier, sender
 
