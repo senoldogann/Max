@@ -98,5 +98,5 @@ public func stepRefusalLineText(_ refusal: StepRefusal, locale: Locale) -> Strin
 }
 
 private func refusalText(_ value: String.LocalizationValue, locale: Locale) -> String {
-    String(localized: LocalizedStringResource(value, locale: locale, bundle: .module))
+    String(localized: LocalizedStringResource(value, table: "Approvals", locale: locale, bundle: .module))
 }

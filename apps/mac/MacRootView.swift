@@ -263,6 +263,14 @@ struct MacRootView: View {
         connection.session?.insertIntoComposer(text)
     }
 
+    /// Starts a new chat for a fixed starter, leaving its prompt unsent in
+    /// the composer. The existing insertion path keeps any typed draft.
+    func composeInNewChat(_ text: String) {
+        selection = .chat
+        connection.session?.startNewConversation()
+        connection.session?.insertIntoComposer(text)
+    }
+
     /// Sends the question the quick-ask panel left, in the open chat, once
     /// the chat has a session. Before that (maxd still starting) the
     /// question waits in the store, so it is neither lost nor sent twice.

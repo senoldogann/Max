@@ -38,10 +38,10 @@ public struct ApprovalHistoryScreen: View {
             ProgressView()
                 .frame(maxWidth: .infinity)
                 .padding(.top, 48)
-                .accessibilityLabel(Text(localized("Loading approvals")))
+                .accessibilityLabel(Text(localized("Loading approvals", table: "Approvals")))
         } else if let errorText = session.errorText, !session.hasLoaded {
             MaxStateView(
-                icon: .alert, title: localized("Couldn’t load approvals"),
+                icon: .alert, title: localized("Couldn’t load approvals", table: "Approvals"),
                 failure: errorText, action: retry
             )
         } else {
@@ -49,7 +49,7 @@ public struct ApprovalHistoryScreen: View {
                 MaxInlineError(message: errorText, action: retry)
             }
             if session.history.isEmpty {
-                MaxTheme.text(localized("No approvals yet."), style: .rowSubtitle)
+                MaxTheme.text(localized("No approvals yet.", table: "Approvals"), style: .rowSubtitle)
                     .padding(.top, 12)
             } else {
                 SettingsCard {
@@ -65,7 +65,7 @@ public struct ApprovalHistoryScreen: View {
     }
 
     private var retry: MaxStateAction {
-        MaxStateAction(title: localized("Try again"), isRunning: session.isLoading) {
+        MaxStateAction(title: localized("Try again", table: "Shared"), isRunning: session.isLoading) {
             Task { await session.load() }
         }
     }

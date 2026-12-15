@@ -42,8 +42,8 @@ public func runStepGroupTitle(agent: Int) -> String {
 /// engine's closed set; the target, where one is recorded, names the
 /// site, app or file without carrying content.
 public func runStepTitleText(for step: ToolStep, locale: Locale) -> String {
-    func word(_ key: String.LocalizationValue) -> String {
-        String(localized: LocalizedStringResource(key, locale: locale, bundle: .module))
+    func word(_ key: String.LocalizationValue, table: String = activityActionsTable) -> String {
+        String(localized: LocalizedStringResource(key, table: table, locale: locale, bundle: .module))
     }
     let title: String
     switch step.kind {
@@ -85,12 +85,12 @@ public func runStepTitleText(for step: ToolStep, locale: Locale) -> String {
 /// How one step ended, in words. Empty when the engine recorded no
 /// outcome, so the row shows no invented result.
 public func runStepResultText(for step: ToolStep, locale: Locale) -> String {
-    func word(_ key: String.LocalizationValue) -> String {
-        String(localized: LocalizedStringResource(key, locale: locale, bundle: .module))
+    func word(_ key: String.LocalizationValue, table: String = activityActionsTable) -> String {
+        String(localized: LocalizedStringResource(key, table: table, locale: locale, bundle: .module))
     }
     switch step.outcome {
-    case .ok: return word("Done")
-    case .failed: return word("Failed")
+    case .ok: return word("Done", table: "Shared")
+    case .failed: return word("Failed", table: "Shared")
     case .denied: return word("Not allowed")
     case .timedOut: return word("Timed out")
     case .stopped: return word("Stopped")
@@ -100,12 +100,12 @@ public func runStepResultText(for step: ToolStep, locale: Locale) -> String {
 
 /// The status chip over a run: completed, failed or stopped, in words.
 public func runStatusText(for item: ActivityItem, locale: Locale) -> String {
-    func word(_ key: String.LocalizationValue) -> String {
-        String(localized: LocalizedStringResource(key, locale: locale, bundle: .module))
+    func word(_ key: String.LocalizationValue, table: String = activityActionsTable) -> String {
+        String(localized: LocalizedStringResource(key, table: table, locale: locale, bundle: .module))
     }
     switch item.state {
     case .finished: return word("Run completed")
-    case .failed: return word("Failed")
+    case .failed: return word("Failed", table: "Shared")
     case .interrupted: return word("Stopped")
     case .running: return word("Running")
     case .waiting: return word("Waiting for approval")
