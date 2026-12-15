@@ -42,6 +42,7 @@ from maxd.desktop.service import (
     hard_denied,
     whole_app_identity,
 )
+from maxd.desktop.sight import Picture
 from maxd.desktop.types import (
     bundle_of,
     config_readiness_error,
@@ -164,6 +165,17 @@ class MacDriver:
         self._pid, self._keys, self._elements = pid, walk.keys, walk.elements
         self._next_key = walk.next_key
         return Snapshot(bundle, pid, node, walk.truncated)
+
+    def model_picture(self, snapshot: Snapshot, *, read_text: bool) -> Picture:
+        from maxd.desktop.sight_native import capture_focused_window
+
+        ax, _, _, apps, frontmost = self._interfaces()
+        running = self._target_app(apps, frontmost, snapshot)
+        if not same_bundle(bundle_of(running), snapshot.app):
+            raise DesktopError(DESKTOP_TARGET_CHANGED)
+        return capture_focused_window(
+            ax, snapshot, self._keys.get, self._data_dir, read_text=read_text
+        )
 
     def _wake(self, ax: AX, root: object, pid: int) -> None:
         """First look at an app: ask Electron to build its AX tree."""
