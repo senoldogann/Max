@@ -9,6 +9,8 @@ from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.card_fit import EXCERPT_LIMIT
 from maxd.hidden_text import is_hidden_character
 
+UNSHOWABLE_TEXT = "The full action does not fit the approval card. Ask the owner to do it by hand."
+
 
 def desktop_card_target(
     run: RunContext, tool: str, target: ToolTarget, tainted: bool

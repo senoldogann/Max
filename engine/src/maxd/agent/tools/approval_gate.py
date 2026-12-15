@@ -17,12 +17,11 @@ from collections.abc import Callable
 from time import perf_counter
 
 from maxd.agent.run_context import RunContext
-from maxd.agent.taint import asks_when_tainted
-from maxd.agent.tools.desktop_card import desktop_card_target
+from maxd.agent.tools.desktop_card import UNSHOWABLE_TEXT, desktop_card_target
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.gate_card import ApprovalCard, build_card
 from maxd.agent.tools.gate_categories import (
-    always_asks,
+    action_categories,
     applicable_categories,
     blocked_reason,
     blocking_category,
@@ -65,17 +64,6 @@ _STEP_REASONS: dict[GateReason, ToolStepReason] = {
 }
 
 _ENDED = "This run has ended. The action was not taken."
-
-
-def _action_categories(
-    tool: str, target: ToolTarget, tainted: bool
-) -> tuple[tuple[CategoryId, ...], CategoryId | None, bool]:
-    categories, primary = applicable_categories(tool, target, tainted)
-    forced = always_asks(tool, target) or asks_when_tainted(tool, tainted)
-    if primary is None and forced:
-        # A forced-Ask tool with no category still reaches the card under Memory.
-        return ("memory",), "memory", forced
-    return categories, primary, forced
 
 
 class ApprovalGate:
@@ -205,7 +193,7 @@ class ApprovalGate:
         self, run: RunContext, tool: str, target: ToolTarget, *, ask: bool = True
     ) -> GateOutcome:
         tainted = run.taint.is_set()
-        categories, primary, forced = _action_categories(tool, target, tainted)
+        categories, primary, forced = action_categories(tool, target, tainted)
         mode = run.approval_mode
 
         def refused(text: str, reason: RefusalReason, line: GateReason) -> GateOutcome:
@@ -249,10 +237,8 @@ class ApprovalGate:
         if blocking is not None:
             return refused(blocked_reason(blocking), "blocked_by_policy", "block")
         if "ask" in results.values() and refuses_instead_of_asking(tool):
-            # No card, no step refusal: the caller (a card picture
-            # fetch) simply goes without, and the tool call itself
-            # still succeeds (task 626 review). The outcome carries no
-            # reason, so ``check`` notes no step refusal for it.
+            # No card, no step refusal: a card picture fetch goes without and
+            # the tool call still succeeds (task 626 review); no reason is set.
             return GateOutcome(
                 GateDecision(False, "Not fetched: this needs the owner's approval first.")
             )
@@ -264,11 +250,7 @@ class ApprovalGate:
             return allowed
         shown = desktop_card_target(run, tool, target, tainted)
         if shown is None:
-            return refused(
-                "The full action does not fit the approval card. Ask the owner to do it by hand.",
-                "unshowable",
-                "unshowable",
-            )
+            return refused(UNSHOWABLE_TEXT, "unshowable", "unshowable")
         return await self._ask(run, tool, shown, categories, primary, live, live_refusal)
 
     async def _ask(
