@@ -53,6 +53,7 @@ from maxd.run_watchers import RunWatchers
 from maxd.secret_requests.broker import SecretBroker
 from maxd.secret_requests.vault_seam import UnavailableSecretVault
 from maxd.settings import Settings
+from maxd.skill_import_preview import PREVIEW_SKILL_IMPORT_FLAG, print_skill_preview
 from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
@@ -283,6 +284,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     arguments = sys.argv[1:] if argv is None else list(argv)
     if arguments == [SCHEMA_VERSION_FLAG]:
         print(len(MIGRATIONS))
+        return
+    if arguments[:1] == [PREVIEW_SKILL_IMPORT_FLAG]:
+        if (code := print_skill_preview(arguments[1:])) != 0:
+            raise SystemExit(code)
         return
     settings = Settings.load(os.environ)
     configure_logging(logging.INFO, settings.log_dir)
