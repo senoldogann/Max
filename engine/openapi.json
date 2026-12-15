@@ -4006,7 +4006,9 @@
           "pdf_max_bytes",
           "pdf_max_pages",
           "text_max_bytes",
-          "text_suffixes"
+          "text_suffixes",
+          "video_max_bytes",
+          "video_media_types"
         ],
         "title": "AttachmentLimitsOut",
         "description": "The composer attachment limits this engine enforces.\n\nThe apps read these instead of keeping their own copy, so a limit changes\nwith the engine alone (docs/composer-attachments.md, \"Limits\"). Sizes are\nbytes; ``text_suffixes`` are lowercased with their dot."

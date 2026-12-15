@@ -159,7 +159,7 @@ class StoppedRunsOut(BaseModel):
     stopped: list[str]
 
 
-class AttachmentLimitsOut(BaseModel):
+class AttachmentLimitsOut(ResponseModel):
     """The composer attachment limits this engine enforces.
 
     The apps read these instead of keeping their own copy, so a limit changes
