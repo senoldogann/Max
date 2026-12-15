@@ -224,6 +224,27 @@ final class DecodeFixturesTests: XCTestCase {
         }
     }
 
+    // The library route (task 572) arrived after the baseline tag, so its
+    // items decode as a mirror of the wire shape instead of MaxKit's
+    // LibraryItem. MaxKit's own tests pin the real decoder.
+    private struct LibraryItemMirror: Decodable {
+        let id: String
+        let kind: String
+        let source: String
+        let name: String
+        let contentType: String
+        let size: Int
+        let createdAt: String
+        let conversationID: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, kind, source, name, size
+            case contentType = "content_type"
+            case createdAt = "created_at"
+            case conversationID = "conversation_id"
+        }
+    }
+
     func testEveryCapturedFixtureDecodes() throws {
         let environment = ProcessInfo.processInfo.environment
         guard let directory = environment["MAX_DECODE_FIXTURES_DIR"] else {
@@ -393,6 +414,7 @@ final class DecodeFixturesTests: XCTestCase {
         case "PrivacySummary": _ = try decoder.decode(PrivacySummaryMirror.self, from: data)
         case "EraseReport": _ = try decoder.decode(EraseReportMirror.self, from: data)
         case "RunSteps": _ = try decoder.decode(RunStepsMirror.self, from: data)
+        case "[LibraryItem]": _ = try decoder.decode([LibraryItemMirror].self, from: data)
         case "BrowserTeachState": _ = try decoder.decode(BrowserTeachStateMirror.self, from: data)
         default: XCTFail("no decode case for \(swiftType); add one beside the route table row")
         }
