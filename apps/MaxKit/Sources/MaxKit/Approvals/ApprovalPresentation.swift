@@ -194,8 +194,20 @@ private func approvalDetailValue(_ detail: ApprovalDetail, locale: Locale) -> St
     }
     switch detail.label {
     case "Action": return approvalActionLabel(detail.value, locale: locale)
+    case "Risky actions": return approvalModeLabel(detail.value, locale: locale)
     default: return detail.value
     }
+}
+
+/// A schedule card's mode row: the mode id in the words the schedule menu uses.
+private func approvalModeLabel(_ value: String, locale: Locale) -> String {
+    let key: String.LocalizationValue
+    switch value {
+    case "ask_risky": key = "Ask before risky actions"
+    case "full_auto": key = "Run without asking"
+    default: return value
+    }
+    return String(localized: LocalizedStringResource(key, table: "Schedules", locale: locale, bundle: .module))
 }
 
 private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
@@ -211,6 +223,10 @@ private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
     case "Typed text": key = "Typed text"
     case "File": key = "File"
     case "Goal": key = "Goal"
+    case "Schedule": key = "Schedule"
+    case "When": key = "When"
+    case "Risky actions":
+        return String(localized: LocalizedStringResource("Risky actions", table: "Schedules", locale: locale, bundle: .module))
     case "Category":
         return String(localized: LocalizedStringResource("Category", table: "Shared", locale: locale, bundle: .module))
     default: key = nil

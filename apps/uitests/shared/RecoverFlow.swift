@@ -8,7 +8,8 @@ import XCTest
 /// Both platform classes call this from their phase-guarded test; the
 /// only platform difference is the iOS foreground note, kept in the
 /// iOS class. Compiled into both UI test targets from
-/// `apps/uitests/shared` (see `apps/project.yml`).
+/// `apps/uitests/shared` (see `apps/project.yml`). Checks throw through
+/// `check(_:_:)`, so the flow ends at its first failure (task 476).
 @MainActor
 enum RecoverFlow {
 
@@ -18,27 +19,27 @@ enum RecoverFlow {
 
     /// Runs the whole recover flow against `app`, already launched.
     static func run(app: XCUIApplication) async throws {
-        E2EHarness.sendMessageAndAwaitReply(in: app)
-        awaitRunFinished(in: app)
+        try E2EHarness.sendMessageAndAwaitReply(in: app)
+        try awaitRunFinished(in: app)
         typeDraft(draftText, in: app)
         let killed = Date()
         try await E2EHarness.postSignal("offline-recover-kill")
-        awaitNotReachable(in: app, since: killed)
-        assertDraft(draftText, in: app)
-        sendDraftOffline(in: app)
+        try awaitNotReachable(in: app, since: killed)
+        try assertDraft(draftText, in: app)
+        try sendDraftOffline(in: app)
         try await E2EHarness.postSignal("offline-recover-restart")
         try await E2EHarness.awaitMaxdUp(timeout: 60)
-        awaitRecovered(in: app, since: Date())
+        try awaitRecovered(in: app, since: Date())
         #if os(macOS)
-            E2EHarness.assertMainWindowOnScreen(in: app)
+            try E2EHarness.assertMainWindowOnScreen(in: app)
         #endif
-        awaitQueuedMessageSent(in: app)
+        try awaitQueuedMessageSent(in: app)
     }
 
     /// The mic control returns only when the run ended, so the chat is
     /// idle when maxd is killed.
-    private static func awaitRunFinished(in app: XCUIApplication) {
-        XCTAssertTrue(
+    private static func awaitRunFinished(in app: XCUIApplication) throws {
+        try check(
             app.buttons[E2EHarness.ID.record].waitForExistence(timeout: 15),
             "run did not finish"
         )
@@ -55,21 +56,22 @@ enum RecoverFlow {
     /// the composer and leave it writable -- the chat exists, so a
     /// message written now waits in the journal (#402) -- within 10 s
     /// of the kill signal.
-    private static func awaitNotReachable(in app: XCUIApplication, since signalled: Date) {
+    private static func awaitNotReachable(in app: XCUIApplication, since signalled: Date) throws {
         let notReachable = E2EHarness.notReachableElement(in: app)
-        XCTAssertTrue(
+        try check(
             notReachable.waitForExistence(timeout: 10),
             "the not-reachable line did not appear within 10 s of the signal. "
                 + "Accessibility tree:\n\(app.debugDescription)"
         )
-        XCTAssertLessThan(
-            Date().timeIntervalSince(signalled), 10,
-            "not-reachable line appeared later than 10 s after the signal"
+        let appeared = Date().timeIntervalSince(signalled)
+        try check(
+            appeared < 10,
+            "not-reachable line appeared \(appeared) s after the signal, later than 10 s"
         )
-        E2EHarness.assertSaysNotReachable(notReachable)
+        try E2EHarness.assertSaysNotReachable(notReachable)
         let composer = E2EHarness.composer(in: app)
-        XCTAssertTrue(composer.waitForExistence(timeout: 10), "composer missing after the loss")
-        XCTAssertTrue(
+        try check(composer.waitForExistence(timeout: 10), "composer missing after the loss")
+        try check(
             composer.isEnabled, "composer is not editable offline in an existing chat"
         )
     }
@@ -77,21 +79,21 @@ enum RecoverFlow {
     /// Sends the draft while maxd is down: it leaves the composer, its
     /// bubble shows in the transcript, and the "Waiting to send" caption
     /// under it says maxd has not seen it yet (#402).
-    private static func sendDraftOffline(in app: XCUIApplication) {
+    private static func sendDraftOffline(in app: XCUIApplication) throws {
         let send = app.buttons[E2EHarness.ID.send]
-        XCTAssertTrue(send.waitForExistence(timeout: 5), "send button missing offline")
+        try check(send.waitForExistence(timeout: 5), "send button missing offline")
         E2EHarness.activate(send)
         let waiting = E2EHarness.element(E2EHarness.ID.waitingToSend, in: app)
-        XCTAssertTrue(
+        try check(
             waiting.waitForExistence(timeout: 10),
             "offline message does not show as waiting to send. "
                 + "Accessibility tree:\n\(app.debugDescription)"
         )
-        XCTAssertTrue(
+        try check(
             E2EHarness.transcriptElement(containingLabel: draftText, in: app).exists,
             "offline message bubble is missing"
         )
-        XCTAssertEqual(
+        try checkEqual(
             E2EHarness.composerText(in: app), "",
             "draft stayed in the composer; the offline send did not queue it"
         )
@@ -99,26 +101,27 @@ enum RecoverFlow {
 
     /// The watch's live transition must take the line away and enable the
     /// composer again, within 10 s of the restarted maxd answering.
-    private static func awaitRecovered(in app: XCUIApplication, since signalled: Date) {
+    private static func awaitRecovered(in app: XCUIApplication, since signalled: Date) throws {
         let notReachable = E2EHarness.notReachableElement(in: app)
-        XCTAssertTrue(
+        try check(
             notReachable.waitForNonExistence(timeout: 10),
             "the not-reachable line is still there 10 s after the restart. "
                 + "Accessibility tree:\n\(app.debugDescription)"
         )
-        XCTAssertLessThan(
-            Date().timeIntervalSince(signalled), 10,
-            "not-reachable line stayed longer than 10 s after the restart"
+        let stayed = Date().timeIntervalSince(signalled)
+        try check(
+            stayed < 10,
+            "not-reachable line stayed \(stayed) s after the restart, longer than 10 s"
         )
         let composer = E2EHarness.composer(in: app)
-        XCTAssertTrue(composer.waitForExistence(timeout: 10), "composer missing after the return")
-        XCTAssertTrue(composer.isEnabled, "composer is still disabled after maxd came back")
+        try check(composer.waitForExistence(timeout: 10), "composer missing after the return")
+        try check(composer.isEnabled, "composer is still disabled after maxd came back")
     }
 
     /// The draft the loss must not wipe: it lives in the session, so it
     /// is still in the composer, ready to send offline.
-    private static func assertDraft(_ text: String, in app: XCUIApplication) {
-        XCTAssertEqual(
+    private static func assertDraft(_ text: String, in app: XCUIApplication) throws {
+        try checkEqual(
             E2EHarness.composerText(in: app), text,
             "draft did not survive maxd going away"
         )
@@ -131,19 +134,19 @@ enum RecoverFlow {
     /// and the run finishing with the composer empty: a post maxd never
     /// accepted would keep the caption, or put the text back in the
     /// composer for review instead.
-    private static func awaitQueuedMessageSent(in app: XCUIApplication) {
+    private static func awaitQueuedMessageSent(in app: XCUIApplication) throws {
         let waiting = E2EHarness.element(E2EHarness.ID.waitingToSend, in: app)
-        XCTAssertTrue(
+        try check(
             waiting.waitForNonExistence(timeout: 15),
             "offline message still waits to send after maxd came back. "
                 + "Accessibility tree:\n\(app.debugDescription)"
         )
-        awaitRunFinished(in: app)
-        XCTAssertEqual(
+        try awaitRunFinished(in: app)
+        try checkEqual(
             E2EHarness.composerText(in: app), "",
             "draft came back into the composer; the queued send did not reach maxd"
         )
         let reply = E2EHarness.element(containingLabel: E2EHarness.expectedReplyText, in: app)
-        XCTAssertTrue(reply.exists, "scripted reply is gone after the return")
+        try check(reply.exists, "scripted reply is gone after the return")
     }
 }

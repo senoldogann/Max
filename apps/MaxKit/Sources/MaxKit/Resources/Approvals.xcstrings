@@ -849,6 +849,22 @@
         }
       }
     },
+    "Delete a schedule" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete a schedule"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamanlamayı sil"
+          }
+        }
+      }
+    },
     "Drag" : {
       "localizations" : {
         "en" : {
@@ -1211,6 +1227,22 @@
         }
       }
     },
+    "Schedule" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schedule"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamanlama"
+          }
+        }
+      }
+    },
     "Scheduled: %@" : {
       "localizations" : {
         "en" : {
@@ -1495,6 +1527,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bekleme"
+          }
+        }
+      }
+    },
+    "When" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ne zaman"
           }
         }
       }

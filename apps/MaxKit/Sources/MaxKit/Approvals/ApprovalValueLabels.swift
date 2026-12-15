@@ -36,6 +36,7 @@ public func approvalActionLabel(_ action: String, locale: Locale) -> String {
     case "goal_update_progress": key = "Update a goal"
     case "schedule_list": key = "Read schedules"
     case "schedule_create": key = "Create a schedule"; table = "Shared"
+    case "schedule_delete": key = "Delete a schedule"
     case "upload": key = "Upload a file"
     case "upload_run_file": key = "Upload a downloaded file"
     case "read": key = "Read"

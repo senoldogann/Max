@@ -18,13 +18,14 @@ public struct RunErrorCode: RawRepresentable, Codable, Hashable, Sendable {
     public static let interrupted = Self(rawValue: "interrupted")
     public static let timedOut = Self(rawValue: "timed_out")
     public static let tooLate = Self(rawValue: "too_late")
+    public static let noProgress = Self(rawValue: "no_progress")
 
     /// Whether the engine sent a code this build does not know yet.
     /// The raw value is kept either way, so the error stays legible.
     public var isUnknown: Bool {
         switch self {
         case .auth, .entitlement, .quota, .reset, .transient, .malformed,
-            .unavailable, .interrupted, .timedOut, .tooLate:
+            .unavailable, .interrupted, .timedOut, .tooLate, .noProgress:
             return false
         default:
             return true
@@ -153,6 +154,13 @@ public func runErrorText(for failure: MessageFailureOut, locale: Locale) -> Stri
             "Skipped: this scheduled run was more than 7 days late.", table: "API",
             locale: locale, bundle: .module
         )
+    case .noProgress:
+        // The engine's reason names the tools it repeated; that stays in
+        // the stored detail and the log, not in the owner's bubble.
+        copy = .init(
+            "Stopped: Max kept repeating the same step without getting further.", table: "API",
+            locale: locale, bundle: .module
+        )
     default:
         return failure.message
     }
@@ -177,6 +185,11 @@ private func specificRunError(code: RunErrorCode, detail: RunErrorDetail, locale
         copy = .init("Timed out: the memory tidy run took too long.", table: "API", locale: locale, bundle: .module)
     case (.timedOut, "timed_out_text_job"):
         copy = .init("Timed out: the job took too long.", table: "API", locale: locale, bundle: .module)
+    case (.timedOut, "timed_out_silent"):
+        copy = .init(
+            "Stopped: no output and no tool activity for 10 minutes.", table: "API",
+            locale: locale, bundle: .module
+        )
     case (.unavailable, "schedule_provider_mismatch"):
         guard let required = detail.requiredProvider, let configured = detail.configuredProvider else { return nil }
         copy = .init(
