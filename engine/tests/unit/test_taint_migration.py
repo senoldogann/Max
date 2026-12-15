@@ -97,8 +97,8 @@ def test_existing_rows_backfill_from_their_tool_calls(
 
 #: Untrusted tools registered after the taint migration shipped (its tool
 #: list is frozen): no chat stored before it can hold their calls, and every
-#: later call is marked live by the taint wrapper (task 679).
-_REGISTERED_AFTER_BACKFILL = frozenset({"history_search"})
+#: later call is marked live by the taint wrapper (tasks 631 and 679).
+_REGISTERED_AFTER_BACKFILL = frozenset({"desktop_clipboard_read", "history_search"})
 
 
 def test_backfill_covers_every_tool_trust_source_in_isolation(
