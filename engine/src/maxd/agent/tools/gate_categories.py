@@ -10,7 +10,7 @@ covers, which of them is most specific, and the calls that always ask.
 from dataclasses import replace
 
 from maxd.agent.gate.classifier import RiskCategory, classify
-from maxd.agent.taint import asks_until_taint
+from maxd.agent.taint import asks_until_taint, asks_when_tainted
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.targets import classifier_target
 from maxd.schedules.models import ApprovalMode
@@ -226,6 +226,20 @@ def applicable_categories(
         # Both controls of a two-control gesture apply (task 610).
         found |= set(desktop_risks(target))
     return tuple(category for category in CATEGORIES if category in found), risk or own
+
+
+def action_categories(
+    tool: str, target: ToolTarget, tainted: bool
+) -> tuple[tuple[CategoryId, ...], CategoryId | None, bool]:
+    """The categories, the primary one, and whether the call is forced to ask.
+
+    A forced-Ask tool with no category still reaches the card under Memory.
+    """
+    categories, primary = applicable_categories(tool, target, tainted)
+    forced = always_asks(tool, target) or asks_when_tainted(tool, tainted)
+    if primary is None and forced:
+        return ("memory",), "memory", forced
+    return categories, primary, forced
 
 
 def never_asks(tool: str) -> bool:
