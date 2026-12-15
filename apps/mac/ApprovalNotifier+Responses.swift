@@ -33,7 +33,9 @@ extension ApprovalNotifier {
     /// Tells this chat, the one the root shows now, whenever the queued
     /// replies change, so it shows those still waiting as pending.
     func showReplies(in session: ChatSession?) {
-        replies.onChange = { [weak session] in session?.showNotificationReplies() }
+        replies.onChange = { [weak session] delivered in
+            session?.showNotificationReplies(delivered: delivered)
+        }
     }
 
     /// A click on a finished run's banner or on a reply notice: the reply

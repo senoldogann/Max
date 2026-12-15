@@ -25,8 +25,10 @@ public final class NotificationReplySender {
     /// replays, but each would also post its own notices.
     private var isDraining = false
     /// Called after the stored replies changed, so the open chat shows
-    /// the ones still waiting. Set by the app's root view.
-    public var onChange: (() -> Void)?
+    /// the ones still waiting, with the ids delivered by this change: the
+    /// chat keeps those on screen until its reload brings the stored copy.
+    /// Set by the app's root view.
+    public var onChange: ((_ delivered: Set<UUID>) -> Void)?
 
     public init(notices: any NotificationReplyNoticePosting) {
         self.notices = notices
@@ -48,7 +50,7 @@ public final class NotificationReplySender {
         let entry = QueuedNotificationReply(conversationID: conversationID, text: trimmed, queuedAt: now)
         let queued = await store(entry, in: queue)
         // The open chat shows it as waiting from the first moment.
-        if queued { onChange?() }
+        if queued { onChange?([]) }
         guard let send else {
             await notices.post(NotificationReplyNotice(reason: queued ? .waiting : .notSent, reply: entry))
             return entry
@@ -57,11 +59,11 @@ public final class NotificationReplySender {
         case .delivered:
             queue?.remove(messageID: entry.messageID)
             notices.remove(messageID: entry.messageID)
-            if queued { onChange?() }
+            if queued { onChange?([entry.messageID]) }
         case .refused:
             queue?.remove(messageID: entry.messageID)
             await notices.post(NotificationReplyNotice(reason: .notSent, reply: entry))
-            if queued { onChange?() }
+            if queued { onChange?([]) }
         case .retryLater:
             // A drain that overlapped this send may have delivered it.
             let waits = queued && queue?.pending(now: now).contains { $0.messageID == entry.messageID } == true
@@ -81,6 +83,7 @@ public final class NotificationReplySender {
         isDraining = true
         defer { isDraining = false }
         var changed = false
+        var delivered: Set<UUID> = []
         for expired in queue.removeExpired(now: now) {
             logger.warning("a queued reply to chat \(expired.conversationID, privacy: .public) expired unsent")
             await notices.post(NotificationReplyNotice(reason: .notSent, reply: expired))
@@ -91,6 +94,7 @@ public final class NotificationReplySender {
             case .delivered:
                 queue.remove(messageID: reply.messageID)
                 notices.remove(messageID: reply.messageID)
+                delivered.insert(reply.messageID)
                 changed = true
             case .refused:
                 queue.remove(messageID: reply.messageID)
@@ -100,7 +104,7 @@ public final class NotificationReplySender {
                 continue
             }
         }
-        if changed { onChange?() }
+        if changed { onChange?(delivered) }
     }
 
     /// Stores the entry and tells the owner about any answer the cap

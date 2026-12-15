@@ -207,13 +207,17 @@ final class NotificationReplyTests: XCTestCase {
         XCTAssertEqual(notices.posted, [.init(reason: .notSent, reply: entry)])
     }
 
-    func testTheOpenChatHearsEveryChange() async {
+    func testTheOpenChatHearsEveryChange() async throws {
         let changes = SendRecorder()
-        sender.onChange = { changes.texts.append("changed") }
-        await sender.reply(conversationID: "c1", text: "queued", queue: queue) { _ in throw URLError(.timedOut) }
-        XCTAssertEqual(changes.texts.count, 1)
+        sender.onChange = { delivered in changes.ids += delivered }
+        let replied = await sender.reply(conversationID: "c1", text: "queued", queue: queue) { _ in
+            throw URLError(.timedOut)
+        }
+        let entry = try XCTUnwrap(replied)
+        XCTAssertEqual(changes.ids, [])
         await sender.drain(queue: queue) { _ in }
-        XCTAssertEqual(changes.texts.count, 2)
+        // The drain names what it delivered, so the chat keeps it on screen.
+        XCTAssertEqual(changes.ids, [entry.messageID])
     }
 
     /// A reply is idempotent on its message id, so only an answer that says

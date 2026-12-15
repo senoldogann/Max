@@ -77,7 +77,9 @@ extension IOSRootView {
         // The open chat shows the replies still waiting to be sent, and
         // drops those that left, whenever the sender changes them.
         let session = chatSession
-        push.replies.onChange = { [weak session] in session?.showNotificationReplies() }
+        push.replies.onChange = { [weak session] delivered in
+            session?.showNotificationReplies(delivered: delivered)
+        }
         await push.start(
             client: client,
             isPaired: isPaired,

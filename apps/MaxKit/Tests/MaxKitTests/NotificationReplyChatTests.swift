@@ -54,6 +54,24 @@ final class NotificationReplyChatTests: DeletedChatTestCase {
         XCTAssertEqual(session.transcript.messages.map(\.text), ["from A"])
     }
 
+    /// A delivered reply stays on screen until the next load brings its
+    /// stored copy, which has the same id: it never blinks out.
+    func testADeliveredReplyStaysUntilTheStoredCopyReplacesIt() async throws {
+        let (session, _) = try makeSession()
+        try await open(session, "A")
+        await loseConnection(session)
+        let queue = try replyQueue(of: session)
+        let reply = QueuedNotificationReply(conversationID: "A", text: "yes")
+        try queue.enqueue(reply)
+        session.showNotificationReplies()
+
+        queue.remove(messageID: reply.messageID)
+        session.showNotificationReplies(delivered: [reply.messageID])
+        session.showNotificationReplies()
+
+        XCTAssertTrue(session.transcript.messages.contains { $0.id == reply.messageID })
+    }
+
     /// A chat opened later, as after a cold launch, shows what still waits.
     func testOpeningTheChatShowsItsQueuedReply() async throws {
         let (session, _) = try makeSession()
