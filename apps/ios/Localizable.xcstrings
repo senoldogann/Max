@@ -2376,6 +2376,26 @@
           }
         }
       }
+    },
+    "Max is working" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max çalışıyor"
+          }
+        }
+      }
+    },
+    "Open Max to see it." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Görmek için Max’i aç."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

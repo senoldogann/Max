@@ -148,6 +148,20 @@ final class MenuBarStatusTests: XCTestCase {
         XCTAssertEqual(englishString("Stop \(3) tasks?"), "Stop 3 tasks?")
     }
 
+    /// The run line's phase (task 617): newest run, approvals outrank.
+    func testRunPhaseFollowsTheNewestRunAndWaitingApprovals() {
+        var queued = run("run-1")
+        queued.status = .queued
+        var running = run("run-2")
+        running.createdAt = "2026-12-10T09:05:00Z"
+        running.status = .running
+        XCTAssertNil(menuBarRunPhase(activeRuns: [], needsYou: 0))
+        XCTAssertEqual(menuBarRunPhase(activeRuns: [queued], needsYou: 0), .starting)
+        XCTAssertEqual(menuBarRunPhase(activeRuns: [queued, running], needsYou: 0), .working)
+        XCTAssertEqual(menuBarRunPhase(activeRuns: [running], needsYou: 1), .asking)
+        XCTAssertEqual(menuBarRunPhase(activeRuns: [], needsYou: 1), .asking)
+    }
+
     /// After a stop the poll comes back empty, so the status falls back to idle.
     func testAfterAStopWithNoRunsLeftTheStatusIsIdle() {
         let status = menuBarStatus(

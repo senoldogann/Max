@@ -1,0 +1,105 @@
+import ActivityKit
+import SwiftUI
+import WidgetKit
+
+/// The extension's only widget. Token observation and the tap deep link
+/// live in the app (task 617, 3b); this target only renders pushed state.
+@main
+struct MaxLiveActivityBundle: WidgetBundle {
+    var body: some Widget { MaxRunLiveActivity() }
+}
+
+struct MaxRunLiveActivity: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: MaxRunActivityAttributes.self) { context in
+            LockScreenView(state: context.state)
+        } dynamicIsland: { context in
+            DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) { PhaseIcon(state: context.state) }
+                DynamicIslandExpandedRegion(.bottom) {
+                    Text(context.state.phaseWord).font(.headline)
+                        .foregroundStyle(context.state.accent)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } compactLeading: {
+                PhaseIcon(state: context.state)
+            } compactTrailing: {
+                Text("\(context.state.stepCount)").font(.caption).foregroundStyle(context.state.accent)
+            } minimal: {
+                PhaseIcon(state: context.state)
+            }
+            .accessibilityLabel(context.state.accessibilityText)
+        }
+    }
+}
+
+/// The lock-screen presentation. The system owns the card's radius and
+/// material; asking is the one accent, so it reads at a glance.
+private struct LockScreenView: View {
+    let state: MaxRunActivityAttributes.ContentState
+
+    var body: some View {
+        HStack(spacing: 12) {
+            PhaseIcon(state: state).font(.title2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: "Max").font(.headline)
+                Text(state.phaseWord).font(.subheadline)
+                    .foregroundStyle(state.phase == .asking ? state.accent : .secondary)
+            }
+            Spacer(minLength: 8)
+            Text(state.stepsWord).font(.caption).foregroundStyle(.secondary)
+        }
+        .padding()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(state.accessibilityText)
+    }
+}
+
+/// The phase glyph; pulses while working unless Reduce Motion is on.
+private struct PhaseIcon: View {
+    let state: MaxRunActivityAttributes.ContentState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Image(systemName: state.iconName)
+            .foregroundStyle(state.accent)
+            .symbolEffect(.pulse, isActive: !reduceMotion && state.phase == .working)
+            .accessibilityHidden(true)
+    }
+}
+
+extension MaxRunActivityAttributes.ContentState {
+    /// The phase in the owner's language; asking names what it waits for.
+    var phaseWord: String {
+        switch phase {
+        case .starting: return String(localized: "Starting")
+        case .working: return String(localized: "Working")
+        case .asking:
+            switch askKind {
+            case .approval: return String(localized: "Needs your approval")
+            case .secret: return String(localized: "Needs a secret")
+            case nil: return String(localized: "Waiting for you")
+            }
+        case .done: return String(localized: "Done")
+        case .failed: return String(localized: "Failed")
+        case .stopped: return String(localized: "Stopped")
+        }
+    }
+
+    var stepsWord: String { String(localized: "\(stepCount) steps") }
+    var accessibilityText: String { "Max, \(phaseWord), \(stepsWord)" }
+
+    /// The glyph and its one accent, in the menu bar's colors.
+    var iconName: String { glyph.icon }
+    var accent: Color { glyph.accent }
+    private var glyph: (icon: String, accent: Color) {
+        switch phase {
+        case .starting: return ("hourglass", .blue)
+        case .working: return ("bolt", .blue)
+        case .asking: return ("bell", .yellow)
+        case .done: return ("checkmark.circle", .green)
+        case .failed: return ("exclamationmark.triangle", .red)
+        case .stopped: return ("stop.circle", .secondary)
+        }
+    }
+}
