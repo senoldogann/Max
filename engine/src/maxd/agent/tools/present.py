@@ -24,7 +24,8 @@ DESCRIPTION = (
     "Show research results as cards inside the reply: image, title, source or store, price and "
     "a link. Use it for a list of results instead of repeating the links in prose. Call it only "
     "after the results are in hand: if another tool call is still running in the same step, the "
-    "call is refused. One call carries 1 to 8 cards; a reply holds at most 20."
+    "call is refused. One call carries 1 to 8 cards; a reply holds at most 20. Set "
+    "original_price only for a discount: the list price, struck through beside price."
 )
 
 
@@ -34,6 +35,8 @@ class _CardIn(BaseModel):
     title: str = Field(min_length=1, max_length=MAX_TITLE)
     subtitle: str = Field(default="", max_length=MAX_SUBTITLE)
     price: str = Field(default="", max_length=MAX_PRICE)
+    #: The list price before a discount, as written; omit it without one.
+    original_price: str = Field(default="", max_length=MAX_PRICE)
     url: str = Field(min_length=1, max_length=MAX_URL)
     #: Accepted now and dropped in v1: the media cache lands in v1.1, and a
     #: card without an image draws a letter tile until then.
@@ -63,6 +66,7 @@ def _card(payload: _CardIn) -> Card:
         title=payload.title,
         subtitle=payload.subtitle,
         price=payload.price,
+        original_price=payload.original_price,
         url=payload.url,
         # v1 ships without the media cache, so no card carries an image id yet.
         image=None,
