@@ -58,7 +58,8 @@ struct MacInspector: View {
     }
 
     /// The avatar large, the name bold under it, and the connection
-    /// state in its token color. While this header shows, the status
+    /// state: the color on the dot, the words in `textSecondary` (the
+    /// dot tokens fail AA as text). While this header shows, the status
     /// pill and the rail avatar's dot stand down (decision 3317).
     private var header: some View {
         ZStack(alignment: .topTrailing) {
@@ -72,7 +73,7 @@ struct MacInspector: View {
                         .accessibilityHidden(true)
                     MaxTheme.verbatim(
                         connectionState.title, style: .rowSubtitle,
-                        color: connectionState.dotToken
+                        color: .textSecondary
                     )
                 }
                 .accessibilityElement(children: .ignore)
@@ -349,7 +350,7 @@ struct MacInspectorSegments: View {
                 .renderingMode(.template)
                 .resizable()
                 .scaledToFit()
-                .frame(width: 18, height: 18)
+                .frame(width: MaxTheme.Spacing.tileIconSize, height: MaxTheme.Spacing.tileIconSize)
                 .foregroundStyle(
                     isSelected
                         ? MaxTheme.ColorToken.textPrimary.color

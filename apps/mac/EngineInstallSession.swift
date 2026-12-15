@@ -152,7 +152,7 @@ struct EngineInstallStatusView: View {
             MaxTheme.text("Allow Max to run in the background to finish setup.", style: .caption)
         case .restored(let reason), .failed(let reason):
             VStack(alignment: .leading, spacing: 6) {
-                MaxTheme.verbatim(reason, style: .caption, color: .destructive)
+                MaxTheme.verbatim(reason, style: .caption, color: .destructiveText)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
                     if session.recoveryIsBlocked {

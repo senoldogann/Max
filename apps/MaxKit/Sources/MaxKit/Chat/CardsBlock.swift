@@ -100,9 +100,9 @@ public struct CardsBlock: View {
                     .monospacedDigit()
                     .foregroundStyle(MaxTheme.TextStyle.rowTitle.colorToken.color)
             }
-            Image(systemName: "chevron.right")
-                .font(.caption)
+            MaxIcon.disclosure.view(size: MaxTheme.Spacing.captionIconSize)
                 .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
+                .accessibilityHidden(true)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -20,6 +20,7 @@ extension ChatScreen {
             Composer(
                 text: draftBinding,
                 placeholder: composerPlaceholder,
+                placeholderColor: session.isReadOnly ? .textSecondary : .textTertiary,
                 onSend: {
                     let text = session.draft
                     let scope = session.skillScope

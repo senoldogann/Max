@@ -198,6 +198,15 @@ public enum MaxTheme {
         public static let namePillOverlap: CGFloat = 4
         public static let rowIconColumn: CGFloat = 40
         public static let rowIconSize: CGFloat = 24
+        /// A glyph beside caption text, as on a chat card (task 668).
+        public static let captionIconSize: CGFloat = 14
+        /// The Mac's inline glyph: pills, settings and setup rows, hover
+        /// actions (task 668).
+        public static let smallIconSize: CGFloat = 16
+        /// A glyph in a Mac tile or inspector segment (task 668).
+        public static let tileIconSize: CGFloat = 18
+        /// The Mac card row's hover arrows (task 668).
+        public static let cardArrowIconSize: CGFloat = 20
         /// The circle in the top corners of every main screen, at the touch target size.
         public static let chromeButtonSize: CGFloat = 44
         /// A destination row in the drawer.
@@ -247,6 +256,8 @@ public enum MaxTheme {
     }
 
     public enum Radius {
+        /// The fill behind a hovered Mac row (task 668).
+        public static let rowHover: CGFloat = 12
         public static let bubble: CGFloat = 22
         public static let card: CGFloat = 24
         public static let sheet: CGFloat = 32
