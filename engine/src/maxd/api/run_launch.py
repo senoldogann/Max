@@ -111,7 +111,7 @@ class RunLauncher:
         self._chats = self._chat_queue()
         self.stops = self._stop_everything()
         self._private = PrivateRuns(settings, provider, self._start)
-        self._feed = FeedRuns(settings, self._plans, self._start, lambda: self._stop_all.stopping)
+        self._feed = FeedRuns(settings, self._plans, self._start, lambda: self.stops.stopping)
         #: Up while the owner's erase runs: nothing starts (recheck-386-r2).
         self.erase_gate = erase_gate if erase_gate is not None else EraseGate()
         self.erase_gate.on_lowered(self._resume_after_erase)
