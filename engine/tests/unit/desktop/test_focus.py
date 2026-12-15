@@ -3,7 +3,7 @@
 import pytest
 
 from maxd.desktop.apps import wait_until
-from maxd.desktop.focus import plan_focus, restore_needed
+from maxd.desktop.focus import choose_input_path, plan_focus, restore_needed
 
 
 def test_click_type_press_and_scroll_never_activate() -> None:
@@ -88,3 +88,14 @@ def test_an_unreadable_front_app_is_not_the_target() -> None:
     clock = _Clock()
     unreadable: str | None = None
     assert not wait_until(lambda: unreadable == "test.target", clock.time, clock.sleep, 0.05, 0.025)
+
+
+def test_choose_input_path_prefers_cua_then_real_then_pid() -> None:
+    assert choose_input_path(True, False)[0] == "cua"
+    assert choose_input_path(True, True)[0] == "cua"
+    path, reason = choose_input_path(False, True, "cua-driver is not installed")
+    assert path == "real"
+    assert "owner away" in reason and "not installed" in reason
+    path, reason = choose_input_path(False, False, "background driver off")
+    assert path == "pid"
+    assert "owner present" in reason and "background driver off" in reason

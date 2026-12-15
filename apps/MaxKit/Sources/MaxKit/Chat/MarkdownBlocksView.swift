@@ -201,6 +201,6 @@ struct MarkdownCheckbox: View {
             }
             // Sits the box on the text's x-height instead of its baseline.
             .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + size * 0.3 }
-            .accessibilityLabel(Text(done ? localized("Checked") : localized("Not checked")))
+            .accessibilityLabel(Text(done ? localized("Checked", table: "Chat") : localized("Not checked", table: "Chat")))
     }
 }

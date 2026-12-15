@@ -75,9 +75,9 @@ public struct AboutScreen: View {
         private var phoneLayout: some View {
             ScrollView {
                 SettingsCard {
-                    row(localized("Version"), value: versionText(appVersion?.version))
+                    row(localized("Version", table: "About"), value: versionText(appVersion?.version))
                     SettingsDivider()
-                    row(localized("Build"), value: versionText(appVersion?.build))
+                    row(localized("Build", table: "About"), value: versionText(appVersion?.build))
                     SettingsDivider()
                     row(engineLabel, value: engineText)
                 }
@@ -109,12 +109,12 @@ public struct AboutScreen: View {
                     LabeledContent {
                         versionText(appVersion?.version)
                     } label: {
-                        MaxTheme.text(localized("Version"), style: .body)
+                        MaxTheme.text(localized("Version", table: "About"), style: .body)
                     }
                     LabeledContent {
                         versionText(appVersion?.build)
                     } label: {
-                        MaxTheme.text(localized("Build"), style: .body)
+                        MaxTheme.text(localized("Build", table: "About"), style: .body)
                     }
                     LabeledContent {
                         engineText
@@ -133,25 +133,25 @@ public struct AboutScreen: View {
     /// and Max on this Mac in the Mac's own settings.
     private var engineLabel: LocalizedStringResource {
         switch surface {
-        case .phone: return localized("Max on your Mac")
-        case .mac: return localized("Max on this Mac")
+        case .phone: return localized("Max on your Mac", table: "About")
+        case .mac: return localized("Max on this Mac", table: "About")
         }
     }
 
     private var engineText: Text {
         switch engineVersion {
         case .checking:
-            return MaxTheme.text(localized("Checking…"), style: .body, color: .textSecondary)
+            return MaxTheme.text(localized("Checking…", table: "Shared"), style: .body, color: .textSecondary)
         case .version(let version):
             return MaxTheme.verbatim(version, style: .body, color: .textSecondary)
         case .unavailable:
-            return MaxTheme.text(localized("Not available"), style: .body, color: .textSecondary)
+            return MaxTheme.text(localized("Not available", table: "About"), style: .body, color: .textSecondary)
         }
     }
 
     private func versionText(_ value: String?) -> Text {
         guard let value else {
-            return MaxTheme.text(localized("Unknown"), style: .body, color: .textSecondary)
+            return MaxTheme.text(localized("Unknown", table: "Shared"), style: .body, color: .textSecondary)
         }
         return MaxTheme.verbatim(value, style: .body, color: .textSecondary)
     }

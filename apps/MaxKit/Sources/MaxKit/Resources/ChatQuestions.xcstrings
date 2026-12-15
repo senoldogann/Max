@@ -1,22 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "Answer: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Answer: %@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cevap: %@"
-          }
-        }
-      }
-    },
     "Answer, %@" : {
       "localizations" : {
         "en" : {
@@ -29,6 +13,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cevap, %@"
+          }
+        }
+      }
+    },
+    "Answer: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answer: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cevap: %@"
           }
         }
       }

@@ -25,7 +25,7 @@ struct RunSheet: View {
                     dismiss()
                     onOpenConversation(item.conversationID)
                 } label: {
-                    Text(localized("Open conversation"))
+                    Text(localized("Open conversation", table: "ActivityActions"))
                 }
                 .accessibilityIdentifier("run-sheet-open-conversation")
             }
@@ -85,7 +85,7 @@ struct RunSheet: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("run-step-row")
-                        .accessibilityHint(Text(localized("Opens step details")))
+                        .accessibilityHint(Text(localized("Opens step details", table: "ActivityActions")))
                     }
                 }
             }
@@ -130,14 +130,14 @@ private struct RunStepDetail: View {
                     MaxTheme.verbatim(result, style: .body)
                 }
                 if let target = step.target, !target.isEmpty {
-                    detailLine(label: localized("Target"), value: target)
+                    detailLine(label: localized("Target", table: "ActivityActions"), value: target)
                 }
                 if let durationMs = step.durationMs {
                     detailLine(
-                        label: localized("Duration"),
+                        label: localized("Duration", table: "ActivityActions"),
                         value: String(
                             localized: LocalizedStringResource(
-                                "\(durationMs) ms", bundle: .module
+                                "\(durationMs) ms", table: "ActivityActions", bundle: .module
                             )
                         )
                     )

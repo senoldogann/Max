@@ -1,4 +1,4 @@
--- user_version 35
+-- user_version 38
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -34,6 +34,12 @@ CREATE INDEX conversations_kind_title_kind
 
 -- index goals_parent_id on goals
 CREATE INDEX goals_parent_id ON goals(parent_id);
+
+-- index mail_draft_replies_draft on mail_draft_replies
+CREATE INDEX mail_draft_replies_draft ON mail_draft_replies(draft_id);
+
+-- index mail_drafts_created on mail_drafts
+CREATE INDEX mail_drafts_created ON mail_drafts(created_at);
 
 -- index memory_changes_key on memory_changes
 CREATE INDEX memory_changes_key ON memory_changes(key_hash, id);
@@ -77,6 +83,9 @@ CREATE INDEX runs_conversation_created ON runs(conversation_id, created_at);
 -- index runs_status_conversation on runs
 CREATE INDEX runs_status_conversation ON runs(status, conversation_id);
 
+-- index schedules_created_by on schedules
+CREATE INDEX schedules_created_by ON schedules(created_by);
+
 -- index schedules_goal_id on schedules
 CREATE INDEX schedules_goal_id ON schedules(goal_id);
 
@@ -111,6 +120,15 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- (implicit);
 
 -- index sqlite_autoindex_goals_1 on goals
+-- (implicit);
+
+-- index sqlite_autoindex_mail_draft_replies_1 on mail_draft_replies
+-- (implicit);
+
+-- index sqlite_autoindex_mail_drafts_1 on mail_drafts
+-- (implicit);
+
+-- index sqlite_autoindex_mail_drafts_2 on mail_drafts
 -- (implicit);
 
 -- index sqlite_autoindex_messages_1 on messages
@@ -252,6 +270,28 @@ CREATE TABLE goals (
         CHECK (parent_id IS NULL OR parent_id <> id), previous_status TEXT
         CHECK (previous_status IN ('tracking', 'active')));
 
+-- table mail_draft_replies on mail_draft_replies
+CREATE TABLE mail_draft_replies (
+        reply_message_id TEXT PRIMARY KEY NOT NULL,
+        draft_id TEXT NOT NULL REFERENCES mail_drafts(id),
+        created_at TEXT NOT NULL
+    );
+
+-- table mail_drafts on mail_drafts
+CREATE TABLE mail_drafts (
+        id TEXT PRIMARY KEY NOT NULL,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        message_id TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL
+    );
+
+-- table mail_reply_mark on mail_reply_mark
+CREATE TABLE mail_reply_mark (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        last_sweep_at TEXT NOT NULL
+    );
+
 -- table memory_changes on memory_changes
 CREATE TABLE memory_changes (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -293,7 +333,7 @@ CREATE TABLE messages (
         text TEXT NOT NULL,
         created_at TEXT NOT NULL
     , run_id TEXT REFERENCES runs(id), search_text TEXT, search_text_tr TEXT, items_json TEXT, items_schema INTEGER, kind TEXT
-        CHECK (kind IS NULL OR kind = 'scheduled_event'), tool_digest TEXT);
+        CHECK (kind IS NULL OR kind = 'scheduled_event'), tool_digest TEXT, reply_to_message_id TEXT, reply_to_item_id TEXT, reply_to_option_id TEXT, origin TEXT CHECK (origin IS NULL OR origin = 'idea'));
 
 -- table permission_policy on permission_policy
 CREATE TABLE permission_policy (
@@ -420,6 +460,8 @@ CREATE TABLE schedules (
         CHECK (consecutive_failures >= 0), model TEXT
         CHECK (model IS NULL OR length(model) <= 100), effort TEXT
         CHECK (effort IS NULL OR effort IN ('default', 'low', 'medium', 'high')), conversation_id TEXT
+        REFERENCES conversations(id) ON DELETE SET NULL, created_by TEXT NOT NULL DEFAULT 'owner'
+        CHECK (created_by IN ('owner', 'agent')), source_conversation_id TEXT
         REFERENCES conversations(id) ON DELETE SET NULL,
         CHECK (
             (kind = 'cron' AND cron IS NOT NULL AND run_at IS NULL)
