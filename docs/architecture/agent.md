@@ -69,7 +69,7 @@
   reads every line that carries `parent_tool_use_id`: agents are numbered by start order (0 is the main
   agent) with a `depth` (the starter's plus one); a sub-agent's tool calls become `tool_call` events with
   additive `agent` and `depth` fields (absent for the main agent), a call to a tool Max never offered (a
-  `Bash` the CLI refused) is dropped, like `ToolSearch`, and an activity row skips any stored name with no
+  `Bash` the CLI refused, or a worker's own `Agent` call, so no phantom sub-agent is counted) is dropped, like `ToolSearch`, and an activity row skips any stored name with no
   kind, its text never enters the reply, and a
   start is a `subagent` tool call with a `subagent_start` step built from the stream (outcome `unknown`, no
   duration, never the instructions), recorded under the agent that started it. The parser records each

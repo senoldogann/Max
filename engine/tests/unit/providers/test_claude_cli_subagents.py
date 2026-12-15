@@ -135,8 +135,9 @@ def test_agents_are_numbered_by_start_order_and_nest() -> None:
         ("b", "subagent", 0, 0),
         ("b-1", "goal_list", 2, 1),
         ("a-1", "web_search", 1, 1),
-        ("a-nested", "subagent", 1, 1),
-        ("n-1", "memory_recall", 3, 2),
+        # A worker's own start is refused by the CLI and dropped (review 529 r3, N4); a
+        # line naming it as parent is still a sub-agent's, never the main agent's.
+        ("n-1", "memory_recall", 3, 1),
     ]
 
 

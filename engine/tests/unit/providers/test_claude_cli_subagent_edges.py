@@ -144,7 +144,7 @@ def _use(call_id: str, name: str, arguments: dict[str, object]) -> dict[str, obj
 def _spelled_worker_calls(spelling: str) -> list[tuple[int, str | None]]:
     """A start that spells ``max-worker`` as the model wrote it, then the worker's own
     line, on which the CLI writes the type it actually ran."""
-    start = {"subagent_type": spelling}
+    start: dict[str, object] = {"subagent_type": spelling}
     lines = [
         json.dumps(
             {
@@ -179,3 +179,20 @@ def test_another_type_still_fails_closed() -> None:
     """Only separators and case fold: a different name stays itself and is refused."""
     for spelling in ("max-worker-2", "researcher", "max-workers"):
         assert _spelled_worker_calls(spelling) == [(1, "")], spelling
+
+
+def test_a_workers_refused_agent_call_opens_no_phantom_sub_agent() -> None:
+    """Found in review 529 r2 (R5) and again in r3 (N4): a worker's ``Agent`` call, which
+    the CLI refuses ("No such tool available: Agent"), still became a ``subagent`` call and
+    opened an agent index, so the feed counted a sub-agent that never ran. The worker is
+    never offered ``Agent``, so its call is dropped like any tool Max never offered."""
+    worker_start = json.dumps(
+        {
+            "type": "assistant",
+            "parent_tool_use_id": "toolu_1_0",
+            "subagent_type": "max-worker",
+            "message": {"id": "msg_2", "content": [_use("toolu_2_0", "Agent", {})]},
+        }
+    )
+    calls = [e for e in _events([_START, worker_start]) if isinstance(e, ToolCall)]
+    assert [(call.name, call.agent) for call in calls] == [("subagent", 0)]

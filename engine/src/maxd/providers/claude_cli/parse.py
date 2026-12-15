@@ -343,10 +343,10 @@ class ReplyStream:
         events: list[ProviderEvent] = []
         for block in content_blocks(line):
             call = _tool_call(block, agent, self._agents.type_of(agent.index))
-            if call is None:
+            # A worker is never offered ``Agent``: the CLI refuses its start, so it opens
+            # no sub-agent the feed would count (review 529 r3, N4).
+            if call is None or call.name == SUBAGENT_TOOL_NAME:
                 continue
-            if call.name == SUBAGENT_TOOL_NAME:
-                self._agents.start(call.id, agent, _started_type(call))
             events.append(call)
         return events
 
