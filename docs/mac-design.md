@@ -47,6 +47,10 @@ features in this redesign; unbuilt parts stay hidden, as `docs/design.md` requir
 
 ## Window frame and icon rail
 
+Max has one main window. File → New chat (`⌘N`) starts a chat when that window is
+key and ready; it never creates another window. The Dock and menu bar reopen the
+main window after it closes.
+
 The window is full-height `background` with no toolbar background and no title text. The traffic
 lights sit in the rail's top area, over the background, as in the reference.
 
