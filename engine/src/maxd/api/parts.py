@@ -60,5 +60,6 @@ class EngineParts:
     chat_deleted: Callable[[str], Awaitable[None]] | None = None
     #: Closes Chrome and forgets every tab; the next browser action launches it
     #: again. The owner erase awaits it before the profile goes (review-386
-    #: finding 4). None when no browser is wired (tests).
-    reset_browser: Callable[[], Awaitable[None]] | None = None
+    #: finding 4). False when Chrome did not close in time (recheck-386-r2, F2).
+    #: None when no browser is wired (tests).
+    reset_browser: Callable[[], Awaitable[bool]] | None = None

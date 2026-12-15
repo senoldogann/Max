@@ -12,7 +12,7 @@ from pydantic import BaseModel
 
 from maxd.browser.driver.read import close_pages
 from maxd.browser.replay_store import RecipeStore
-from maxd.browser.service import BrowserServiceClosed
+from maxd.browser.service import BrowserErasing, BrowserServiceClosed
 from maxd.browser.teach_recording import TeachDraft, TeachIssue, TeachPhase
 from maxd.browser.teach_tab import TeachTab
 
@@ -35,6 +35,10 @@ class TeachConflict(ValueError):
 
 class TeachUnavailable(RuntimeError):
     """The browser or lesson service can no longer start a lesson."""
+
+
+class TeachErasing(TeachUnavailable):
+    """The owner's erase runs; no lesson opens Chrome (recheck-386-r2)."""
 
 
 class TeachInvalidRecipe(ValueError):
@@ -94,6 +98,8 @@ class TeachService:
             async with asyncio.timeout(15):
                 try:
                     page, cdp = await self._open_tab()
+                except BrowserErasing as error:
+                    raise TeachErasing from error
                 except BrowserServiceClosed as error:
                     raise TeachUnavailable from error
                 active = _Lesson(uuid4().hex, TeachDraft())

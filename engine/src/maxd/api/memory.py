@@ -8,6 +8,7 @@ from datetime import datetime
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
+from maxd.erase_generation import ERASE_GENERATION
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFiles
 from maxd.memory.files import (
     MemoryChangedError,
@@ -81,7 +82,12 @@ def register_memory(router: APIRouter, files: MemoryFiles, writer: MemoryWriter)
             # The owner save runs on a worker thread through the one write
             # path: backup, a text-less owner_save history row, atomic
             # replace, commit. The loop never waits on the disk or store.
-            saved = await asyncio.to_thread(writer.owner_save, file, edit.content, edit.base_sha256)
+            # Taken on arrival: a save queued behind an owner erase is
+            # refused, even when its base matches the reseeded template.
+            read_at = ERASE_GENERATION.current()
+            saved = await asyncio.to_thread(
+                writer.owner_save, file, edit.content, edit.base_sha256, read_at
+            )
             document = _document(file, saved)
         except MemoryChangedError as error:
             raise HTTPException(409, {"sha256": error.current_sha256}, headers=_PRIVATE) from error

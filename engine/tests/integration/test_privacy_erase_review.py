@@ -225,8 +225,9 @@ def test_the_erase_closes_chrome_and_the_lesson_before_the_profile_goes(
     profile_at_close: list[bool] = []
     lessons: list[str] = []
 
-    async def reset(self: BrowserService) -> None:
+    async def reset(self: BrowserService) -> bool:
         profile_at_close.append((tmp_path / "chrome-profile" / "Default").is_dir())
+        return True
 
     async def end_lesson(self: TeachService) -> None:
         lessons.append("ended")
@@ -240,6 +241,7 @@ def test_the_erase_closes_chrome_and_the_lesson_before_the_profile_goes(
     assert erased.status_code == 200, erased.text
     assert profile_at_close == [True]
     assert lessons == ["ended"]
+    assert erased.json()["failed_paths"] == []
     assert not (tmp_path / "chrome-profile").exists()
 
 

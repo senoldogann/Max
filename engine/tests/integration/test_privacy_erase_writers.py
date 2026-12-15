@@ -19,9 +19,7 @@ from typing import Any, cast
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
 
-from maxd.api import create_app
 from maxd.erase_generation import ERASE_GENERATION
 from maxd.ideas.models import parse_ideas
 from maxd.ideas.store import IdeaStore
@@ -31,14 +29,14 @@ from maxd.memory.entries import Op, line_hash
 from maxd.memory.files import MemoryChangedError
 from maxd.memory.writer import MemoryWriter
 from maxd.model_choice import ModelChoice
-from maxd.providers.base import ChatMessage, Done, McpConnection, Provider, StreamEvent, TextDelta
+from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.models import GoalSpec
 from maxd.settings import Settings
-from maxd.store import DeviceTokenStore
 from maxd.store.goals import GoalStore
-from maxd.store.local_token import ensure_local_token
 from maxd.store.memory_history import MemoryHistoryStore
-from support.waits import HANG_GUARD_SECONDS
+from support.erase_race import Race
+from support.erase_race import erase_app as _app
+from support.erase_race import race_writer as _race
 
 OLD = "zqmOLDFACTzq"
 NEW = "zqmNEWFACTzq"
@@ -65,44 +63,6 @@ class EchoIdeas:
         yield Done()
 
 
-class Race:
-    """One paused writer, one erase on its own thread, and what each did."""
-
-    def __init__(self) -> None:
-        self.paused = threading.Event()
-        self.release = threading.Event()
-        self.settled = threading.Event()
-        self.writer: int | None = None
-        self.erased: list[httpx.Response] = []
-
-    def pause(self) -> bool:
-        """Pause the first caller until released; later callers pass."""
-        if self.paused.is_set():
-            return False
-        self.writer = threading.get_ident()
-        self.paused.set()
-        assert self.release.wait(HANG_GUARD_SECONDS)
-        return True
-
-    def note_lock(self) -> None:
-        # Another thread asks for the writer's lock while it is paused: the erase.
-        if self.paused.is_set() and threading.get_ident() != self.writer:
-            self.settled.set()
-
-    def erase(self, client: httpx.Client, headers: dict[str, str]) -> threading.Thread:
-        def run() -> None:
-            try:
-                self.erased.append(
-                    client.post("/v1/privacy/erase", headers=headers, json={"confirm": "erase"})
-                )
-            finally:
-                self.settled.set()
-
-        thread = threading.Thread(target=run)
-        thread.start()
-        return thread
-
-
 def _watched(original: Callable[..., Any], race: Race) -> Callable[..., Any]:
     @contextmanager
     def locked(self: object, *args: Any, **kwargs: Any) -> Generator[None]:
@@ -120,38 +80,10 @@ def _watch(monkeypatch: pytest.MonkeyPatch, owner: type, race: Race) -> None:
         monkeypatch.setattr(owner, "locked", _watched(original, race), raising=False)
 
 
-def _app(
-    data: Path, provider: Provider | None = None
-) -> tuple[httpx.Client, Settings, dict[str, str]]:
-    settings = Settings(data_dir=data, log_dir=data.parent / "logs")
-    application = create_app(settings, provider)
-    # Today's automatic ideas attempt is spent, so no startup tick races the test.
-    _ = IdeaStore(data / "ideas.json").reserve(datetime.now().astimezone().date(), False)
-    token = ensure_local_token(DeviceTokenStore(settings.database_path), data)
-    headers = {"X-Max-API": "3", "Authorization": f"Bearer {token.read_text().strip()}"}
-    return cast(httpx.Client, TestClient(application)), settings, headers
-
-
 def _memory_with(fact: str) -> str:
     template = (DEFAULT_TEMPLATES_DIR / "MEMORY.md").read_text(encoding="utf-8")
     line = f"## About you\n\n- Lives in {fact}. _said · 2026-12-01 · home-city_\n"
     return template.replace("## About you\n", line)
-
-
-def _race(race: Race, writer: threading.Thread, erase: Callable[[], threading.Thread]) -> None:
-    """Writer paused, erase started and settled, writer released, both joined."""
-    erasing: threading.Thread | None = None
-    try:
-        writer.start()
-        assert race.paused.wait(HANG_GUARD_SECONDS)
-        erasing = erase()
-        assert race.settled.wait(HANG_GUARD_SECONDS)
-    finally:
-        race.release.set()
-        writer.join(HANG_GUARD_SECONDS)
-        if erasing is not None:
-            erasing.join(HANG_GUARD_SECONDS)
-    assert not writer.is_alive() and erasing is not None and not erasing.is_alive()
 
 
 def _files_with(root: Path, markers: tuple[str, ...]) -> list[str]:
@@ -254,18 +186,24 @@ def test_idea_dismiss_in_flight_leaves_nothing_after_the_erase(
     its write put the pre-erase ideas back into ideas.json after the erase."""
     client, settings, local = _app(tmp_path / "data")
     race = Race()
+    batch = [
+        {"kind": "chat", "title": f"{IDEA} {n}", "why": "w", "prompt": f"p{n}"} for n in range(3)
+    ]
+    specs = parse_ideas(json.dumps(batch))
+    # Stored before the app starts: added after, a startup write could replace
+    # them, and the dismiss then had no idea to bring back (recheck-386-r2, F7).
+    _ = IdeaStore(settings.data_dir / "ideas.json").add(specs, datetime.now(UTC), "Etc/UTC")
     with client:
-        batch = [
-            {"kind": "chat", "title": f"{IDEA} {n}", "why": "w", "prompt": f"p{n}"}
-            for n in range(3)
-        ]
-        specs = parse_ideas(json.dumps(batch))
-        _ = IdeaStore(settings.data_dir / "ideas.json").add(specs, datetime.now(UTC), "Etc/UTC")
-        first = client.get("/v1/ideas", headers=local).json()[0]["id"]
+        listed = client.get("/v1/ideas", headers=local).json()
+        first = next(idea["id"] for idea in listed if IDEA in idea["title"])
         original = IdeaStore._write  # pyright: ignore[reportPrivateUsage]
 
         def preempted(self: IdeaStore, state: Any) -> None:
-            race.pause()
+            # Only the dismiss's write: it keeps the other two ideas and adds
+            # a dismissed key. Pausing any other write first let this test
+            # pass on the pre-fix code (recheck-386-r2, F7).
+            if state.dismissed and any(IDEA in idea.spec.title for idea in state.ideas):
+                _ = race.pause()
             original(self, state)
 
         monkeypatch.setattr(IdeaStore, "_write", preempted)

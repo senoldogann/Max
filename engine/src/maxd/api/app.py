@@ -229,6 +229,7 @@ def _build_launcher(
         system_keep_awake(),
         secrets,
         go_tools=go_tools,
+        erase_gate=browser.erase_gate,
     )
     return approval_broker, secrets, launcher
 

@@ -19,7 +19,7 @@ or a script can only ever erase the directory it names.
 
 import logging
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, ExitStack, closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -253,8 +253,21 @@ def _erase_and_reseed(data_dir: Path, files: MemoryFiles) -> tuple[int, tuple[st
     return removed, failed
 
 
+def _tell_committed(
+    on_committed: Callable[[tuple[int, ...]], None] | None, revoked: tuple[int, ...]
+) -> None:
+    if on_committed is None:
+        return
+    try:
+        on_committed(revoked)
+    except Exception:
+        logger.exception("erase_committed_callback_failed")
+
+
 def erase_max(
-    settings: Settings, held: Sequence[AbstractContextManager[object]] = ()
+    settings: Settings,
+    held: Sequence[AbstractContextManager[object]] = (),
+    on_committed: Callable[[tuple[int, ...]], None] | None = None,
 ) -> EraseResult:
     """Erase the named data dir; the caller has already checked the owner.
 
@@ -262,7 +275,10 @@ def erase_max(
     store's) from the first row to the reseed, so no writer already in a
     worker thread lands old text between them, and advances the erase
     generation before letting go (review-386 finding 5). Blocking: call it
-    off the event loop.
+    off the event loop. ``on_committed`` gets the revoked device ids as soon
+    as the rows are committed, before the scrub and the files, so a revoked
+    phone loses its live connection then (recheck-386-r2, F1); it must not
+    raise into the erase, so a failure there is only logged.
     """
     require_store(settings)
     files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
@@ -272,6 +288,7 @@ def erase_max(
             stack.enter_context(lock)
         stack.callback(ERASE_GENERATION.advance)
         erased = _erase_rows(settings.database_path)
+        _tell_committed(on_committed, erased.revoked)
         failed = _scrub_store(settings.database_path)
         removed_paths, missed = _erase_and_reseed(settings.data_dir, files)
     result = EraseResult(

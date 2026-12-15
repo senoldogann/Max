@@ -25,7 +25,9 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from maxd.api.hook_provisioning import register_hook_provisioning
+from maxd.api.not_started import ERASE_IN_PROGRESS, ERASING_MESSAGE
 from maxd.api.run_launch import EngineClosing, RunLauncher
+from maxd.engine_closing import EngineErasing
 from maxd.schedules.hook_secrets import HookSecretError, HookSecretStore, new_hook_secret
 from maxd.schedules.hooks import (
     HOOK_RATE_LIMIT,
@@ -62,6 +64,12 @@ class HookRunOut(BaseModel):
 
 def _refuse(status: int, code: str, error: str) -> HTTPException:
     return HTTPException(status_code=status, detail={"code": code, "error": error})
+
+
+def _stopping(error: EngineClosing) -> HTTPException:
+    if isinstance(error, EngineErasing):
+        return _refuse(503, ERASE_IN_PROGRESS, ERASING_MESSAGE)
+    return _refuse(503, "engine_stopping", "Max is stopping.")
 
 
 def _unauthorized(schedule_id: str, reason: str) -> HTTPException:
@@ -206,8 +214,8 @@ class _HookRoute:
     ) -> HookRunOut:
         try:
             self._launcher.refuse_when_closing()
-        except EngineClosing:
-            raise _refuse(503, "engine_stopping", "Max is stopping.") from None
+        except EngineClosing as error:
+            raise _stopping(error) from None
         retry = self._accepted.take(schedule_id, now)
         if retry is not None:
             raise self._rate_limited(schedule_id, retry)
@@ -218,9 +226,9 @@ class _HookRoute:
         self._replay.record(schedule_id, signature, timestamp)
         try:
             call = self._launcher.hook(schedule_id, payload)
-        except EngineClosing:
+        except EngineClosing as error:
             self._replay.forget(schedule_id, signature)
-            raise _refuse(503, "engine_stopping", "Max is stopping.") from None
+            raise _stopping(error) from None
         except Exception:
             self._replay.forget(schedule_id, signature)
             raise

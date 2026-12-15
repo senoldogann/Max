@@ -10,6 +10,8 @@ root and a Mac without Touch ID must still be able to erase.
 
 import asyncio
 import logging
+from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -37,6 +39,8 @@ from maxd.store.device_proof import DeviceProof, DeviceProofError
 from maxd.store.tokens import Device
 
 logger = logging.getLogger(__name__)
+#: The browser profile's name in ``failed_paths`` (``erase_files.ERASE_PATHS``).
+CHROME_PROFILE = "chrome-profile"
 _PRIVATE = {"Cache-Control": "no-store"}
 
 
@@ -98,13 +102,48 @@ def _check_owner(settings: Settings, device: Device, body: EraseBody) -> None:
     consume_erase_proof(settings, proof)
 
 
-async def _quiet(parts: EngineParts) -> None:
+async def _quiet(parts: EngineParts) -> tuple[str, ...]:
     """Stop every run, end a teach lesson and close Chrome before the rows and
-    the profile go, so nothing in flight writes them back (review-386)."""
+    the profile go, so nothing in flight writes them back (review-386).
+
+    Names the profile when Chrome did not close in time: it may write the
+    profile back after the erase removes it (recheck-386-r2, F2).
+    """
     await parts.launcher.stop_all()
     await parts.teach.end_lesson()
-    if parts.reset_browser is not None:
-        await parts.reset_browser()
+    if parts.reset_browser is not None and not await parts.reset_browser():
+        return (CHROME_PROFILE,)
+    return ()
+
+
+def _revoke_now(parts: EngineParts) -> Callable[[tuple[int, ...]], None]:
+    """Close the revoked devices' live sockets on the loop as soon as the
+    erase commits, not after its scrub and files (recheck-386-r2, F1)."""
+    loop = asyncio.get_running_loop()
+
+    def revoke(device_ids: tuple[int, ...]) -> None:
+        for device_id in device_ids:
+            loop.call_soon_threadsafe(parts.sessions.revoke, device_id)
+
+    return revoke
+
+
+async def _erase(settings: Settings, parts: EngineParts) -> EraseResult:
+    """Stop, erase and settle with the erase gate up, so no run, scheduled
+    fire, retry, browser action or lesson starts until the erase is settled
+    (recheck-386-r2, fix 1)."""
+    with parts.launcher.erase_gate.held():
+        unclosed = await _quiet(parts)
+        # Off the event loop: the erase does SQLite, VACUUM and file work.
+        result = await asyncio.to_thread(
+            erase_max, settings, (parts.ideas.store.locked(),), _revoke_now(parts)
+        )
+        if unclosed:
+            logger.warning("erase_chrome_still_open")
+            failed = (*result.failed_paths, *(n for n in unclosed if n not in result.failed_paths))
+            result = replace(result, failed_paths=failed)
+        await _settle(parts, result)
+    return result
 
 
 async def _settle(parts: EngineParts, result: EraseResult) -> None:
@@ -205,13 +244,10 @@ def _register_erase(router: APIRouter, settings: Settings, parts: EngineParts) -
             raise _refused(_NEEDS_PROOF) from None
         except EraseStoreMissing:
             raise _NO_STORE from None
-        await _quiet(parts)
         try:
-            # Off the event loop: the erase does SQLite, VACUUM and file work.
-            result = await asyncio.to_thread(erase_max, settings, (parts.ideas.store.locked(),))
+            result = await _erase(settings, parts)
         except EraseStoreMissing:
             raise _NO_STORE from None
-        await _settle(parts, result)
         return _out(result)
 
 

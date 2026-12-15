@@ -73,15 +73,24 @@ A paired device's proof is checked and spent in its own transaction before anyth
 refused proof stops no run and changes nothing; an erase that fails after that needs a fresh proof. Then
 the engine, in this order:
 
+0. raises the erase gate, which stays up until step 8 is done: no run starts (a chat message, the Mac's
+   resend of an unsent message, a revise, a resume, a hook call, an ideas refresh, a memory tidy each
+   answer 503 with `{"code": "erase_in_progress"}`), no scheduled slot fires, no scheduled retry or queued
+   message starts, and neither a browser action nor a teach lesson launches Chrome; the queues resume
+   once the gate is down,
 1. stops every run in flight (`POST /v1/runs/stop` semantics), ends a browser teach lesson in progress,
    and closes the managed Chrome with every tab, held ones included; the next browser action launches it
-   again on the new, empty profile,
+   again on the new, empty profile. When Chrome does not close in time, `chrome-profile` is named in
+   `failed_paths`, because it may write the profile back,
 2. takes the memory write lock and the ideas store's lock and keeps both until step 7, so a memory save,
    a memory edit or an idea write already on a worker thread lands before the erase or not at all; a
-   writer that read MEMORY.md, the goals or the ideas before the erase (an ideas job waiting on the
-   provider, a stopped run's memory edit) checks the erase generation under its lock and drops its work,
+   writer that read MEMORY.md, SOUL.md, the goals or the ideas before the erase (an ideas job waiting on
+   the provider, a stopped run's memory edit or SOUL.md write, an owner save that arrived before the
+   erase) checks the erase generation under its lock and drops its work, because the reseeded template
+   matches the base of a SOUL.md the owner never edited,
 3. revokes every active paired device — pending pairings included — and clears every paired row's name,
-   tailnet login, proof key and push token, old revoked rows included,
+   tailnet login, proof key and push token, old revoked rows included; their live sockets close as soon
+   as this commits, not after the files,
 4. deletes the rows in `secret_requests`, `run_resumes`, `skill_proposals`, `skill_invocations`,
    `skill_revisions`, `saved_skills`, `memory_changes`, `memory_tombstones`, `approvals`,
    `policy_challenges`, `problem_report_admissions`, `problem_reports`, `run_events`, `attachments`,
@@ -108,7 +117,9 @@ the engine, in this order:
 Nothing after the commit in step 4 fails the request: a scrub, a file or a reseed that fails is named in
 `failed_paths`, and step 8 always runs. The erase runs off the event loop, so the engine keeps answering
 while it works. The Mac app also clears its own chat cache (`~/Library/Caches/Max/chat-cache.json`) when
-the erase answers; the phone clears its cache when it is unpaired.
+the erase answers, and its main window shuts its live chat down first, so no later cache write, pending
+send or reconnect brings the erased transcript back; the window then connects again without carrying
+anything over. The phone shuts its chat down and clears its cache when it is unpaired.
 
 What stays is deliberate: `settings.json` (provider, model, tailnet address, APNs ids) and the Mac's local
 credential, so Max keeps running and the Mac app stays connected. So do the scheduler-wide hold

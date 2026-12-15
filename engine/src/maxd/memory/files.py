@@ -185,9 +185,11 @@ class MemoryFiles:
             updated_at = datetime.fromtimestamp(os.fstat(handle.fileno()).st_mtime, UTC)
         return MemorySnapshot(data, updated_at)
 
-    def write_if_current(self, file: MemoryFile, content: str, base_sha256: str) -> MemorySnapshot:
+    def write_if_current(
+        self, file: MemoryFile, content: str, base_sha256: str, read_at: int | None = None
+    ) -> MemorySnapshot:
         """Replace only the reviewed revision; check again immediately before replace."""
-        return self.replace_if_current(file, content, base_sha256, _keep_nothing)
+        return self.replace_if_current(file, content, base_sha256, _keep_nothing, read_at)
 
     def replace_if_current(
         self,
@@ -195,10 +197,13 @@ class MemoryFiles:
         content: str,
         base_sha256: str,
         keep: Callable[[bytes], None],
+        read_at: int | None = None,
     ) -> MemorySnapshot:
         """Like :meth:`write_if_current`, and hand the replaced bytes to ``keep``
         after the last check passed, right before the replace: a write whose
-        check fails never reaches ``keep``."""
+        check fails never reaches ``keep``. ``read_at`` is as in :meth:`locked`:
+        the template the erase reseeds matches an unedited base, so the hash
+        alone guards nothing (recheck-386-r2, fix 2)."""
         path = self._data_dir / _FILE_NAME_BY_KEY[file]
 
         def check_revision() -> bytes:
@@ -211,22 +216,24 @@ class MemoryFiles:
             keep(check_revision())
 
         with _WRITES:
+            if ERASE_GENERATION.moved_since(read_at):
+                raise MemoryChangedError(self.snapshot(file).sha256)
             _ = check_revision()
             _ = self._write_atomically(path, normalize_trailing_newline(content), check_and_keep)
             return self.snapshot(file)
 
     @contextmanager
-    def locked(self, read_at: int | None = None) -> Generator[None]:
+    def locked(self, read_at: int | None = None, file: MemoryFile = "memory") -> Generator[None]:
         """Hold the process-wide memory write lock across a whole write:
         reconcile, checks, backup, pending rows, replace, commit.
 
-        ``read_at`` is the erase generation when the writer read MEMORY.md;
+        ``read_at`` is the erase generation when the writer read ``file``;
         a write read before an owner erase is refused as changed, so a run
         stopped by the erase cannot bring back what it read (review-386).
         """
         with _WRITES:
             if ERASE_GENERATION.moved_since(read_at):
-                raise MemoryChangedError(self.snapshot("memory").sha256)
+                raise MemoryChangedError(self.snapshot(file).sha256)
             yield
 
     def replace_locked(
