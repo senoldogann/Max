@@ -41,7 +41,7 @@ final class MaxMacSettingsCardUITests: XCTestCase {
         XCTAssertTrue(card.waitForNonExistence(timeout: 10), "Esc did not close the card")
 
         // The rail icon reopens it and the close x closes it.
-        E2EHarness.openSettings(in: app)
+        try E2EHarness.openSettings(in: app)
         XCTAssertTrue(card.waitForExistence(timeout: 10), "the rail icon did not reopen the card")
         let close = app.buttons["settings-close"].firstMatch
         XCTAssertTrue(close.waitForExistence(timeout: 5))
