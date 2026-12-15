@@ -1,6 +1,76 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Notifications" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildirimler"
+          }
+        }
+      }
+    },
+    "Finished runs" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biten işler"
+          }
+        }
+      }
+    },
+    "Blocked runs" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Engellenen işler"
+          }
+        }
+      }
+    },
+    "Questions" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorular"
+          }
+        }
+      }
+    },
+    "An approval is waiting, so this push stays on." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir onay bekliyor, bu yüzden bu bildirim açık kalır."
+          }
+        }
+      }
+    },
+    "This Mac's Max is older than these switches. Update Max on the Mac." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac'teki Max bu anahtarlardan eski. Max'i Mac'te güncelle."
+          }
+        }
+      }
+    },
+    "Choose which pushes reach your devices. An approval push stays on while an approval waits." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hangi bildirimlerin cihazlarına ulaşacağını seç. Bir onay bekliyorsa onay bildirimi açık kalır."
+          }
+        }
+      }
+    },
     "Max could not finish restoring the previous engine. Your recovery files were kept." : {
       "localizations" : {
         "tr" : {

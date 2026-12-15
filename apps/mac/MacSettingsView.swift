@@ -163,6 +163,11 @@ struct MacSettingsView: View {
                 MacClaudeSettingsPane(client: client)
                     .id(token)
             }
+        case .notifications:
+            connected { client, token in
+                MacPushPreferencesPane(client: client)
+                    .id(token)
+            }
         case .about:
             AboutScreen(
                 appVersion: readAppVersion(in: .main),
@@ -272,13 +277,14 @@ struct MacSettingsView: View {
     }
 }
 
-/// One sidebar section. Devices, Permissions, Appearance, Dictation, About and
-/// Privacy mirror the iOS catalog, in its order; Engine, Quick ask, Claude, Reports
-/// and Setup exist only on the Mac.
+/// One sidebar section. Devices, Permissions, Appearance, Notifications,
+/// Dictation, About and Privacy mirror the iOS catalog, in its order; Engine,
+/// Quick ask, Claude, Reports and Setup exist only on the Mac.
 enum MacSettingsPane: String, CaseIterable, Identifiable {
     case devices
     case permissions
     case appearance
+    case notifications
     case privacy
     case claude
     case about
@@ -294,7 +300,8 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     /// The sections that mirror the iOS Settings list: one per catalog row,
     /// in the catalog's order, so the two apps' lists never drift apart.
     static func mirrored(engineFeatures: Set<EngineFeature>?, supportsSkills: Bool) -> [MacSettingsPane] {
-        SettingsCatalog.groups(for: engineFeatures, supportsSkills: supportsSkills).flatMap { $0 }
+        SettingsCatalog.groups(for: engineFeatures, supportsSkills: supportsSkills)
+            .flatMap { $0 }
             .compactMap { MacSettingsPane(rawValue: $0.id.lowercased()) }
     }
 
@@ -304,7 +311,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     /// The iOS Settings row this section mirrors, when it has one.
     var catalogItem: SettingsItem? {
         switch self {
-        case .devices, .permissions, .appearance, .dictation, .about, .privacy:
+        case .devices, .permissions, .appearance, .dictation, .about, .privacy, .notifications:
             SettingsCatalog.rows.first { $0.id == rawValue.capitalized }
         case .skills:
             SettingsCatalog.skillsItem
@@ -328,6 +335,8 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return String(localized: "Reports")
         case .setup:
             return String(localized: "Setup")
+        case .notifications:
+            return String(localized: "Notifications")
         case .devices, .permissions, .appearance, .dictation, .skills, .about, .privacy:
             return rawValue.capitalized
         }
@@ -346,6 +355,8 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return .zap
         case .reports:
             return .reportProblem
+        case .notifications:
+            return .bell
         case .setup, .devices, .permissions, .appearance, .dictation, .skills, .about, .privacy:
             return .listChecks
         }
