@@ -48,6 +48,7 @@ REGISTERED_TOOLS: tuple[str, ...] = (
     "file_undo",
     "file_write",
     "fill_secret",
+    "find_help",
     "flight_search",
     "generate_image",
     "goal_create",

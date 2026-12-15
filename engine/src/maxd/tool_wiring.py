@@ -16,6 +16,7 @@ from maxd.agent.local_time import system_zone
 from maxd.agent.tools.ask import AskOwner
 from maxd.agent.tools.calendar import CalendarTools
 from maxd.agent.tools.files import FileTools
+from maxd.agent.tools.find_help import with_find_help
 from maxd.agent.tools.flight_search import FlightSearchTools
 from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.generate_image import GenerateImage
@@ -202,7 +203,8 @@ def tool_registry(
         # engine's own code is still refused; main passes the full set.
         protected or ProtectedPaths(None, None, (), Path(__file__).resolve().parent, None),
     )
-    return recording_refusals(served_tools(services).wrapped(tainting(taint)), record_refusal)
+    tools = served_tools(services).wrapped(tainting(taint))
+    return recording_refusals(with_find_help(tools), record_refusal)
 
 
 def shell_tools_on_this_mac(settings: Settings, gate: Gate) -> ShellTools:

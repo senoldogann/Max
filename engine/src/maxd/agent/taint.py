@@ -127,6 +127,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # A page from Max's own workspace, like present_items: the result
     # names the page and its beside-files, nothing from outside.
     "present_page": "trusted",
+    # Task 619: returns only names and descriptions of Max's own registered
+    # tools, matched against the owner's need; no outside text reaches it.
+    "find_help": "trusted",
     # The owner's own saved-login metadata, and a fill whose result is a
     # fixed outcome code: no page text and no secret value reaches the
     # model through either.

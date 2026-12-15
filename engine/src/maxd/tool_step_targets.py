@@ -88,6 +88,7 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "file_undo": "file_write",
     "file_write": "file_write",
     "fill_secret": "page_act",
+    "find_help": None,
     # Kiwi.com's flight search is a public web read; the step names the
     # endpoint's host, never the route, the dates or the party (task 616).
     "flight_search": "web_search",
