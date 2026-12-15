@@ -255,10 +255,12 @@ def _test_port(env: Mapping[str, str], test_mode: bool) -> int:
         return DEFAULT_PORT
     if not test_mode:
         raise ValueError("MAX_PORT needs MAX_TEST_MODE=1")
-    try:
-        port = int(given)
-    except ValueError as error:
-        raise ValueError(f"MAX_PORT must be an integer, got {given!r}") from error
+    # ASCII digits only, like the app's Int(): Python's int() also takes
+    # underscores, signs and non-ASCII digits, and the app must never stop
+    # where maxd starts (task 382).
+    if not (given.isascii() and given.isdigit()):
+        raise ValueError(f"MAX_PORT must be an integer, got {given!r}")
+    port = int(given)
     if not 1 <= port <= 65535:
         raise ValueError(f"MAX_PORT must be in [1, 65535], got {port}")
     return port
@@ -402,6 +404,11 @@ class Settings:
     def attachments_dir(self) -> Path:
         """Stored composer attachments, one file per id (docs/composer-attachments.md)."""
         return self.data_dir / "attachments"
+
+    @property
+    def media_dir(self) -> Path:
+        """Fetched card pictures, one random-named file per row (docs/rich-replies.md)."""
+        return self.data_dir / "artifacts" / "media"
 
     @property
     def runs_dir(self) -> Path:

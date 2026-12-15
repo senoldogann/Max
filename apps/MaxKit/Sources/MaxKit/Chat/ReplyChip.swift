@@ -13,7 +13,7 @@ struct ReplyChip: View {
         HStack(spacing: 10) {
             ReplyThumbnail(quote: target.quote, size: 36)
             VStack(alignment: .leading, spacing: 1) {
-                Text(localized("Replying to Max"))
+                Text(localized("Replying to Max", table: "Chat"))
                     .font(MaxTheme.TextStyle.caption.font)
                     .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
                 Text(verbatim: replyChipTitle(target.quote))
@@ -34,7 +34,7 @@ struct ReplyChip: View {
             #if os(macOS)
                 .keyboardShortcut(.escape, modifiers: [])
             #endif
-            .accessibilityLabel(Text(localized("Clear reply")))
+            .accessibilityLabel(Text(localized("Clear reply", table: "Chat")))
             .accessibilityIdentifier("reply-chip-clear")
         }
         .padding(.leading, 8)
