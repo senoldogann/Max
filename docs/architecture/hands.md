@@ -250,11 +250,14 @@ the paths module; `file_roots` resolves each entry, and wherever a link in the d
   CLI binary, the file it resolves to and that file's folder; `~/.claude` (settings hooks, `CLAUDE.md`, agents,
   skills) and `~/.claude.json`, plus `CLAUDE_CONFIG_DIR` when set; `sys.prefix`, `sys.base_prefix` and the folder of
   the resolved interpreter; maxd's own package.
-- Login items and secrets: `~/Library/LaunchAgents`, `~/Library/Keychains`, `~/.config/gh`, `~/.aws`, `~/.netrc`,
-  `~/.npmrc`, `~/.docker/config.json`, `~/.gnupg`, `~/.kube`.
-- Browser, mail and message data: the Chrome (and Chrome Beta and Canary), Chromium, Firefox, Arc, BraveSoftware,
-  Microsoft Edge and Safari folders under `~/Library/Application Support`, `~/Library/Safari`,
-  `~/Library/Containers/com.apple.Safari`, `~/Library/Cookies`, `~/Library/Messages`, `~/Library/Mail`.
+- Login items and secrets: `~/Library/LaunchAgents`, `~/Library/Keychains`, and every credential store the shell
+  sandbox seals (`SEALED_HOME` in `maxd.files.refused`, imported by `maxd.shell.sandbox` — one shared list, so the
+  file tools never refuse fewer places than the sandbox seals): `~/.config/gh`, `~/.aws`, `~/.netrc`, `~/.npmrc`,
+  all of `~/.docker`, `~/.gnupg`, `~/.kube`, `~/.git-credentials`, `~/.config/gcloud`, `~/.azure`, `~/.codex/auth.json`
+  and the rest of that list.
+- Browser, mail and message data: the sandbox's sealed Library stores (`SEALED_LIBRARY`, same shared list — Chrome,
+  Chromium, Firefox, Arc, BraveSoftware, Microsoft Edge, Vivaldi, Opera, Safari, and the Mail and Messages stores
+  with their containers), plus Chrome Beta and Canary, Safari's app-support folder and `~/Library/Cookies`.
 - System paths (`/System`, `/Library`, `/Applications`, `/usr/bin`, `/etc`, `/opt` and the like).
 - Moving the home folder, the workspace or any folder that holds a refused root to the Trash is refused too.
 
@@ -267,7 +270,9 @@ since a volume's device number can change across restarts and a false match only
 **The card** (`maxd.approvals.file_card`). The path is elided in the middle, so the file's name always shows however
 deep a model pads it. A change outside the workspace shows what it writes: the text of a new file, or the added and
 removed lines of a unified diff for an overwrite, an edit or an undo, each row capped at 280 characters with a
-visible "[truncated]". A side larger than 1 MiB is not compared; the card names both sizes and shows the new text.
+visible "[truncated]" and a `+N lines, -N lines` row for every kind. A tainted conversation is refused before any
+card whose text would be cut, and told to make a smaller change, as a memory card-fit refusal works. A side larger
+than 1 MiB is not compared; the card names both sizes and shows the new text.
 The approval record (`target_json`) keeps the whole text or diff; events, logs and the summary carry lengths only.
 The bytes the card was built from are hashed, and a file that changed after the owner was asked is not written.
 

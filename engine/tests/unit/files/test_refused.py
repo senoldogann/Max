@@ -8,6 +8,7 @@ import pytest
 from maxd.files.bundle import bundle_of
 from maxd.files.paths import FileRoots, change_refused, classify_path, expand_path, file_roots
 from maxd.files.refused import HOME_REFUSED, ProtectedPaths
+from maxd.shell.sandbox import sealed_paths
 
 
 class _Mac:
@@ -107,7 +108,7 @@ def test_credential_stores_and_browser_data_are_refused(mac: _Mac) -> None:
         assert mac.kind(mac.home / relative) == "refused", relative
     # Neighbours stay usable.
     assert mac.kind(mac.home / ".config" / "git" / "config") == "outside"
-    assert mac.kind(mac.home / ".docker" / "contexts" / "meta.json") == "outside"
+    assert mac.kind(mac.home / ".docker" / "contexts" / "meta.json") == "refused"
 
 
 def test_max_data_and_every_max_app_are_refused(mac: _Mac) -> None:
@@ -138,3 +139,12 @@ def test_the_running_bundle_is_read_from_maxagent_s_path() -> None:
     assert bundle_of(agent) == Path("/Applications/Max.app")
     assert bundle_of("/bin/zsh") is None
     assert bundle_of("/Contents/Library/LoginItems/MaxAgent.app/x") is None
+
+
+def test_every_path_the_shell_sandbox_seals_is_refused(mac: _Mac) -> None:
+    """Task 322 security review: the file tools refused fewer places than
+    the shell sandbox seals, so a tainted chat could read ~/.git-credentials
+    with file_read and send it out. One shared list now feeds both."""
+    for sealed in sealed_paths(mac.home, mac.data):
+        assert mac.kind(sealed) == "refused", sealed
+        assert mac.kind(sealed / "inner") == "refused", sealed

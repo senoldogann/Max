@@ -4,8 +4,11 @@ The path is elided in the middle, so the file's own name always shows
 however deep a model pads the folders. A change outside the workspace
 shows what it writes: the text of a new file, or the added and removed
 lines of a diff, each row capped at :data:`EXCERPT_LIMIT` like a memory
-write's, with :data:`TRUNCATED` when cut. The whole text stays in the
-approval record (``target_details``).
+write's, with :data:`TRUNCATED` when cut, and a ``+N lines, -N lines``
+row for every kind so a cut row never hides how much more there is. A
+tainted run is refused before any card whose text would be cut
+(:func:`review_cut`). The whole text stays in the approval record
+(``target_details``).
 """
 
 from maxd.agent.tools.gate import ToolTarget
@@ -62,10 +65,14 @@ def review_rows(review: FileReview | None) -> tuple[ApprovalDetail | None, ...]:
         return ()
     match review.kind:
         case "text":
-            return (_row("Text", capped(review.body) or "(empty)"),)
+            return (
+                _row("Change", _counts(review)),
+                _row("Text", capped(review.body) or "(empty)"),
+            )
         case "too_large":
             return (
-                _row("Change", capped(review.body.split("\n", 1)[0])),
+                _row("Change", _counts(review)),
+                _row("Size", capped(review.body.split("\n", 1)[0])),
                 _row("Adds", capped(joined_lines(review.added))),
             )
         case "diff":
@@ -74,6 +81,17 @@ def review_rows(review: FileReview | None) -> tuple[ApprovalDetail | None, ...]:
                 _row("Adds", capped(joined_lines(review.added))),
                 _row("Removes", capped(joined_lines(review.removed))),
             )
+
+
+def review_cut(review: FileReview) -> bool:
+    """Whether a row of this review's card is cut at :data:`EXCERPT_LIMIT`,
+    hiding part of what the change writes (task 322 security review)."""
+    shown = (
+        (review.body,)
+        if review.kind == "text"
+        else (joined_lines(review.added), joined_lines(review.removed))
+    )
+    return any(len(clean_label(text, EXCERPT_LIMIT + 1)) > EXCERPT_LIMIT for text in shown)
 
 
 def file_title(target: ToolTarget) -> str:

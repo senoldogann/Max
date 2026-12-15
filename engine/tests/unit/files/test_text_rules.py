@@ -12,6 +12,7 @@ from maxd.files.journal import KEEP_FOR, MAX_ENTRIES, JournalEntry, expired, new
 from maxd.files.text import (
     MAX_LINE_CHARS,
     MAX_LIST_ENTRIES,
+    MAX_WRITE_BYTES,
     EditRefused,
     Entry,
     apply_edit,
@@ -124,3 +125,14 @@ def test_only_the_six_file_tools_count_as_file_tools() -> None:
         assert is_file_tool(name)
     assert not is_file_tool("file_upload")
     assert not is_file_tool("file_pay_invoice")
+
+
+def test_an_edit_that_would_grow_past_the_write_limit_is_refused() -> None:
+    """Task 322 security review: replace built the whole result before the
+    size check, so replace_all could blow up memory. The size is computed
+    from the counts first (preview_edit goes through the same apply_edit)."""
+    with pytest.raises(EditRefused, match="at most"):
+        apply_edit("x" * 1_000, "x", "y" * 20_000, True)
+    # One replacement of the same texts stays under the limit and applies.
+    assert len(apply_edit("x" + "a" * 999, "x", "y" * 20_000, False).text) == 999 + 20_000
+    assert MAX_WRITE_BYTES == 10 * 1024 * 1024

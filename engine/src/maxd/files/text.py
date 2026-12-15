@@ -121,6 +121,16 @@ def apply_edit(text: str, old: str, new: str, replace_all: bool) -> Edited:
             "it unique, or set replace_all."
         )
     replaced = count if replace_all else 1
+    # Size the result before building it (task 322 security review):
+    # replace_all must not allocate past the write limit to learn so.
+    # Characters undercount multibyte text; the byte check after still
+    # applies, on a result this bound already keeps near the limit.
+    size = len(text) + replaced * (len(new) - len(old))
+    if size > MAX_WRITE_BYTES:
+        raise EditRefused(
+            f"That edit would make the file {size} characters; a write is at most "
+            f"{MAX_WRITE_BYTES // (1024 * 1024)} MiB. Make a smaller edit."
+        )
     return Edited(text.replace(old, new, -1 if replace_all else 1), replaced)
 
 

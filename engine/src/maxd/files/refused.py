@@ -4,8 +4,10 @@ One list, documented in docs/architecture/hands.md ("Refused places"):
 
 - :data:`HOME_REFUSED`, relative to the owner's home: Max's own data and app
   copy, login items, keychains, the provider CLI's config (its hooks and
-  standing instructions run inside maxd's process tree), the common
-  credential stores, and browser, mail and message data.
+  standing instructions run inside maxd's process tree), and the sealed
+  credential, browser, mail and message stores (:data:`SEALED_HOME` and
+  :data:`SEALED_LIBRARY`), which the shell sandbox seals from the same
+  lists, so neither boundary is narrower than the other.
 - :class:`ProtectedPaths`, found once at startup and passed in: the provider
   CLI binary and where it is installed, maxd's interpreter and its base
   Python, the engine's own code, and the running Max.app bundle.
@@ -22,10 +24,80 @@ from pathlib import Path
 #: Refused at any depth: a path with a part of this name (letter case aside).
 APP_BUNDLE_NAME = "Max.app"
 
-#: Relative to the owner's home. Each one is refused with everything inside it.
+#: Credential stores under home no tool has any use for (review-424,
+#: task 589, review-531): cloud, netrc, npm, GitHub CLI and GnuPG, then
+#: Docker and Kubernetes, git's plain-text store, the 1Password CLI,
+#: gcloud, PyPI and Cargo tokens, then Codex, Copilot, Terraform, Azure,
+#: Vault, Postgres, RubyGems, Hub, Yarn and Maven, then OpenCode,
+#: configstore, Wrangler, rclone and s3cmd. The shell sandbox seals the
+#: same list (``maxd.shell.sandbox`` imports it): one list, so the file
+#: tools never refuse fewer places than the sandbox seals (task 322
+#: security review). Best-effort: shell histories and per-project
+#: ``.env`` files cannot be sealed outright.
+SEALED_HOME: tuple[str, ...] = (
+    ".aws",
+    ".netrc",
+    ".npmrc",
+    ".config/gh",
+    ".gnupg",
+    ".docker",
+    ".kube",
+    ".git-credentials",
+    ".config/op",
+    ".config/gcloud",
+    ".pypirc",
+    ".cargo/credentials.toml",
+    ".cargo/credentials",
+    ".codex/auth.json",
+    ".vault-token",
+    ".pgpass",
+    ".config/github-copilot",
+    ".terraform.d/credentials.tfrc.json",
+    ".azure",
+    ".gem/credentials",
+    ".config/hub",
+    ".yarnrc.yml",
+    ".m2/settings.xml",
+    ".local/share/opencode/auth.json",
+    ".config/configstore",
+    ".wrangler",
+    ".config/.wrangler",
+    "Library/Preferences/.wrangler",
+    ".config/rclone",
+    ".s3cfg",
+)
+
+#: Stores under ``~/Library`` no tool has any use for: browser profiles
+#: (cookies and sign-ins) and the Mail and Messages stores, containers
+#: included. Shared with the shell sandbox like :data:`SEALED_HOME`.
+SEALED_LIBRARY: tuple[str, ...] = (
+    "Application Support/Google/Chrome",
+    "Application Support/Chromium",
+    "Application Support/BraveSoftware",
+    "Application Support/Microsoft Edge",
+    "Application Support/Arc",
+    "Application Support/Vivaldi",
+    "Application Support/Opera",
+    "Application Support/Firefox",
+    "Safari",
+    "Containers/com.apple.Safari",
+    "Mail",
+    "Containers/com.apple.mail",
+    "Group Containers/group.com.apple.mail",
+    "Messages",
+    "Containers/com.apple.MobileSMS",
+    "Group Containers/group.com.apple.messages",
+)
+
+#: Relative to the owner's home. Each one is refused with everything
+#: inside it: the sealed stores above, plus what only the file tools
+#: refuse (Max itself, login items, keychains, the provider CLI's
+#: config, the Chrome prerelease channels, Safari's app-support folder
+#: and the shared cookie jar).
 HOME_REFUSED: tuple[str, ...] = (
-    # Max itself: the default data dir (refused even when MAX_DATA_DIR points
-    # elsewhere, since MaxAgent always runs maxd from here) and a user copy.
+    # Max itself: the default data dir (refused even when MAX_DATA_DIR
+    # points elsewhere, since MaxAgent always runs maxd from here) and
+    # a user copy.
     "Library/Application Support/Max",
     "Applications/Max.app",
     # Login items and the keychains.
@@ -34,29 +106,13 @@ HOME_REFUSED: tuple[str, ...] = (
     # The provider CLI's config: settings hooks, CLAUDE.md, agents, skills.
     ".claude",
     ".claude.json",
-    # Credential stores.
-    ".config/gh",
-    ".aws",
-    ".netrc",
-    ".npmrc",
-    ".docker/config.json",
-    ".gnupg",
-    ".kube",
-    # Browser profiles, cookies, mail and messages.
-    "Library/Application Support/Google/Chrome",
+    # Browser data the sandbox list does not name.
     "Library/Application Support/Google/Chrome Beta",
     "Library/Application Support/Google/Chrome Canary",
-    "Library/Application Support/Chromium",
-    "Library/Application Support/Firefox",
-    "Library/Application Support/Arc",
-    "Library/Application Support/BraveSoftware",
-    "Library/Application Support/Microsoft Edge",
     "Library/Application Support/Safari",
-    "Library/Safari",
-    "Library/Containers/com.apple.Safari",
     "Library/Cookies",
-    "Library/Messages",
-    "Library/Mail",
+    *SEALED_HOME,
+    *(f"Library/{store}" for store in SEALED_LIBRARY),
 )
 
 

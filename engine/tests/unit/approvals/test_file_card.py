@@ -2,9 +2,9 @@
 
 from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.card_fit import EXCERPT_LIMIT
-from maxd.approvals.file_card import TITLE_PATH_LIMIT, TRUNCATED, capped, elided_path
+from maxd.approvals.file_card import TITLE_PATH_LIMIT, TRUNCATED, capped, elided_path, review_rows
 from maxd.approvals.presentation import approval_presentation
-from maxd.files.review import change_review, new_file_review
+from maxd.files.review import FileReview, change_review, new_file_review
 
 
 def test_a_padded_path_still_shows_its_file_name() -> None:
@@ -45,3 +45,18 @@ def test_a_new_file_card_shows_its_text() -> None:
     target = ToolTarget("", "write_outside", name="/n.txt", file_review=new_file_review("hi\n"))
     card = approval_presentation("file_write", "run_commands", target)
     assert {detail.label: detail.value for detail in card.details}["Text"] == "hi"
+
+
+def _review_row_dict(review: FileReview) -> dict[str, str]:
+    return {row.label: row.value for row in review_rows(review) if row is not None}
+
+
+def test_every_review_kind_shows_its_line_counts() -> None:
+    """Task 322 security review: only a diff showed +N/-N lines, so a cut
+    text row hid how much more there was (a curl | sh past the cut)."""
+    assert _review_row_dict(new_file_review("a\nb\n"))["Change"] == "+2 lines, -0 lines"
+    large = change_review("/n.txt", b"x" * (1024 * 1024 + 1), b"a\nb\n")
+    assert large.kind == "too_large"
+    assert _review_row_dict(large)["Change"] == "+2 lines, -0 lines"
+    diff = change_review("/n.txt", b"a\n", b"b\nc\n")
+    assert _review_row_dict(diff)["Change"] == "+2 lines, -1 line"

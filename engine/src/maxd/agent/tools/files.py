@@ -37,8 +37,11 @@ from maxd.agent.tools.file_steps import (
     taint_run,
 )
 from maxd.agent.tools.gate import Gate, ToolTarget
+from maxd.agent.tools.gate_categories import applicable_categories
+from maxd.agent.tools.gate_refusals import step_refusal
 from maxd.agent.tools.registry import Handler, JsonObject, ToolRegistry, ToolResult
 from maxd.agent.tools.taint import WITHHELD
+from maxd.approvals.file_card import review_cut
 from maxd.files import categories as actions
 from maxd.files.access import FileAccess
 from maxd.files.changes import (
@@ -139,6 +142,21 @@ class FileTools:
         """None once the gate allows the call, or the result that refuses it."""
         review = preview.review if preview is not None else None
         target = ToolTarget("", action, name=str(place.path), file_review=review)
+        if review is not None and run.taint.is_set() and review_cut(review):
+            # Like a memory card-fit refusal (task 322 security review):
+            # a tainted change the card would cut is never asked on, so
+            # nothing past the cut can hide from the owner.
+            categories, primary = applicable_categories(tool, target, True)
+            return ToolResult(
+                "This conversation has read outside content, so the owner must be "
+                "able to read the whole change on the approval card, and this "
+                "change is longer than the card shows (280 characters of added "
+                "text and 280 of removed). Nothing was written. Make a smaller "
+                "change per call, or tell the owner to ask for this in a new "
+                "conversation.",
+                True,
+                refusal=step_refusal("unshowable", run, tool, categories, primary, target),
+            )
         decision = await self._gate.check(run, tool, target)
         if reason := decision.refusal(_DENIED):
             return ToolResult(reason, True)
