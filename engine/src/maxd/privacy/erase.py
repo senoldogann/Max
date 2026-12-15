@@ -74,8 +74,6 @@ ERASE_TABLES: tuple[str, ...] = (
 #: table fails the classification test until the table is named here or in
 #: ERASE_TABLES (review-386 finding 11).
 KEPT_TABLES: dict[str, str] = {
-    "keyed_migrations": "the applied-migration ledger, no owner text; erasing it would "
-    "make the store re-run migrations it already has",
     "devices": "this Mac's own row keeps the app connected; paired rows are revoked and "
     "lose their name, tailnet login, proof key and push token",
     "permission_policy": "reset to Inherit in place, so its revision only grows",
