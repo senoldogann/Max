@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from maxd.agent.gate.classifier import classify
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject
@@ -22,7 +22,7 @@ from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from support.gates import ApprovingAskRiskyGate
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 _PAGE = """<!doctype html>
 <html><head><meta charset="utf-8"><title>Form judge fixture</title>

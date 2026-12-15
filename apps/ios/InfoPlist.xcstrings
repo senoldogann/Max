@@ -6,13 +6,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max scans the pairing code on your Mac."
+            "value" : "Max scans the pairing code on your Mac and takes photos you attach to a chat."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max, Mac’teki eşleştirme kodunu tarar."
+            "value" : "Max, Mac’teki eşleştirme kodunu tarar ve sohbete eklediğin fotoğrafları çeker."
           }
         }
       }
@@ -45,6 +45,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max yalnızca mikrofon düğmesine dokunduktan sonra dinler."
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryAddUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max saves photos you choose to your photo library."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, seçtiğin fotoğrafları fotoğraf kitaplığına kaydeder."
           }
         }
       }

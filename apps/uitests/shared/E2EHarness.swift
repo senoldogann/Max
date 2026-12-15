@@ -29,6 +29,34 @@ enum E2EHarness {
         /// The "Waiting to send" caption under a message written offline
         /// that maxd has not seen yet (MaxKit `ChatScreen`).
         static let waitingToSend = "chat-message-waiting-to-send"
+        /// Composer attach button, the `plus` menu (MaxKit `Composer`).
+        static let attach = "chat-composer-attach"
+        /// A picked file's chip above the composer field, its remove
+        /// button and its failed state's Try again (MaxKit `Composer`).
+        static let attachmentChip = "chat-attachment-chip"
+        static let attachmentRemove = "chat-attachment-remove"
+        static let attachmentRetry = "chat-attachment-retry"
+        /// A message's image thumbnail and file row in its bubble
+        /// (MaxKit `MessageBubble`).
+        static let messageImage = "chat-message-image"
+        static let messageFile = "chat-message-file"
+        /// The full-screen image viewer and its save, share and close
+        /// controls (MaxKit `MediaViewer`).
+        static let mediaViewer = "chat-media-viewer"
+        static let mediaSave = "chat-media-save"
+        static let mediaShare = "chat-media-share"
+        static let mediaClose = "chat-media-close"
+        /// A message's video placeholder in its bubble, the inline
+        /// player that replaces it only after a tap downloads the
+        /// clip, and its expand control (MaxKit
+        /// `MessageVideoAttachment`), and the full-screen player
+        /// with its share and close controls (MaxKit `VideoViewer`).
+        static let messageVideo = "chat-message-video"
+        static let messageVideoPlayer = "chat-message-video-player"
+        static let videoExpand = "chat-video-expand"
+        static let videoViewer = "chat-video-viewer"
+        static let videoShare = "chat-video-share"
+        static let videoClose = "chat-video-close"
         /// A loaded picture in a bubble (MaxKit `ChatPictureView`),
         /// and the large viewer a tap on it opens
         /// (MaxKit `ChatPictureViewer`) with its close circle.
@@ -193,13 +221,14 @@ enum E2EHarness {
     }
 
     /// Points the app at the test maxd: its data directory for the token
-    /// file and, when the runner moved it, its port. The app follows
-    /// `MAX_PORT` only in test mode, like maxd, so the two go together.
+    /// file and, when the runner moved it, its port. The app reads
+    /// `MAX_DATA_DIR` and `MAX_PORT` only in test mode, like maxd, so both
+    /// variables go together with `MAX_TEST_MODE=1`.
     static func pointAtTestMaxd(_ app: XCUIApplication, dataDirectory: String) {
         app.launchEnvironment["MAX_DATA_DIR"] = dataDirectory
+        app.launchEnvironment["MAX_TEST_MODE"] = "1"
         let port = ProcessInfo.processInfo.environment["MAX_PORT"] ?? ""
         if !port.isEmpty {
-            app.launchEnvironment["MAX_TEST_MODE"] = "1"
             app.launchEnvironment["MAX_PORT"] = port
         }
     }
@@ -234,7 +263,7 @@ enum E2EHarness {
             activate(row)
         }
 
-        /// Opens the Settings window from the Settings icon at the foot of
+        /// Opens the settings card from the Settings icon at the foot of
         /// the rail (`MacRail`), the app's one entry point beside the app
         /// menu's Settings item.
         static func openSettings(in app: XCUIApplication) throws {

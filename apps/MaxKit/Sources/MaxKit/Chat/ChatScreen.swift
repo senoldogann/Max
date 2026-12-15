@@ -141,6 +141,7 @@ public struct ChatScreen: View {
             ScrollView {
                 transcriptContent
             }
+            .accessibilityIdentifier("chat-transcript-scroll")
             .overlay {
                 if session.showsEmptyChat {
                     ChatEmptyState(
@@ -213,7 +214,7 @@ public struct ChatScreen: View {
                                 || isBehindDrawer
                         )
                         .opacity(0)
-                        .accessibilityLabel(Text(localized("Reply", table: "Chat")))
+                        .accessibilityLabel(Text(localized("Reply", table: "Push")))
                         .accessibilityIdentifier("chat-reply-shortcut")
                 #endif
             }
@@ -250,6 +251,14 @@ public struct ChatScreen: View {
     /// was measured from. This is layout, not the scroll anchor's alignment
     /// role: on macOS that role draws the rows at the bottom while clicks
     /// still land where they would sit at the top.
+    private static var transcriptTopInset: CGFloat {
+        #if os(macOS)
+            MaxTheme.Spacing.macTranscriptTopInset
+        #else
+            MaxTheme.Spacing.screenMargin
+        #endif
+    }
+
     private var transcriptContent: some View {
         ZStack(alignment: .bottom) {
             Color.clear
@@ -258,7 +267,12 @@ public struct ChatScreen: View {
                 .accessibilityHidden(true)
             VStack(spacing: 0) {
                 timelineStack
-                    .padding(MaxTheme.Spacing.screenMargin)
+                    .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                    .padding(.bottom, MaxTheme.Spacing.screenMargin)
+                    // On the Mac the floating pills occupy the top 48 pt;
+                    // the first row starts below them (task 669). The
+                    // iPhone chrome already reserves its own safe area.
+                    .padding(.top, Self.transcriptTopInset)
                     .readableColumn()
                 ChatTranscriptEndMarker()
             }
@@ -335,6 +349,8 @@ public struct ChatScreen: View {
     private func messageBubble(_ message: ChatMessage) -> some View {
         let bubble = MessageBubble(
             message,
+            cardImages: session.cardImages,
+            attachments: session.attachmentLoader,
             popsIn: popsIn(message),
             partBudget: replyPartBudget,
             numberedQuestionID: numberedQuestionID(for: message),
@@ -368,7 +384,7 @@ public struct ChatScreen: View {
             ) { messageMenu(message) })
             .accessibilityActions {
                 if canReply {
-                    Button(String(localized: "Reply", table: "Chat", bundle: .module)) {
+                    Button(String(localized: "Reply", table: "Push", bundle: .module)) {
                         session.beginReply(to: message)
                     }
                 }
@@ -387,7 +403,7 @@ public struct ChatScreen: View {
         if session.canReply(to: message) {
             Button { session.beginReply(to: message) } label: {
                 Label {
-                    Text(localized("Reply", table: "Chat"))
+                    Text(localized("Reply", table: "Push"))
                 } icon: {
                     MaxIcon.reply.image
                 }
@@ -648,6 +664,7 @@ public struct ChatScreen: View {
         TypingDots()
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(localized("Max is typing", table: "Chat")))
+            .accessibilityIdentifier("chat-typing-row")
     }
 
     private func failureLine(_ text: String, alignment: HorizontalAlignment) -> some View {

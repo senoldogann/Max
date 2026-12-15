@@ -93,7 +93,7 @@ final class ProductCardsTests: XCTestCase {
                 cards: [
                     CardOut(
                         title: "Lamp", subtitle: "Shop", price: "€39", url: "https://a.example/",
-                        originalPrice: "€49", image: CardImageOut(id: "m1")
+                        originalPrice: "€49", image: CardImageOut(id: "123e4567-e89b-12d3-a456-426614174000")
                     )
                 ]
             )
@@ -101,7 +101,7 @@ final class ProductCardsTests: XCTestCase {
         let list = try XCTUnwrap(chatMessage(from: message).cardLists.first)
         XCTAssertEqual(list.messageID, message.id)
         XCTAssertEqual(list.cards.first?.originalPrice, "€49")
-        XCTAssertEqual(list.cards.first?.imageID, "m1")
+        XCTAssertEqual(list.cards.first?.imageID, "123e4567-e89b-12d3-a456-426614174000")
     }
 
     /// Task 642: `reply_to` is optional on a stored message; an owner reply

@@ -19,10 +19,15 @@ Part of [Max architecture: agent and approvals](../agent.md).
   DuckDuckGo's lite page (no key), read through the same `WebFetcher` network rules as `web_fetch`. Before the
   tool returns results it awaits the run's `UntrustedContentHook` (`agent/tools/untrusted.py`), the one place
   conversation taint marks a search: the mark is set before the model can read the results, and a hook that
-  fails withholds them. Until taint lands the daemon wires a hook that marks nothing. The CLI's own
+  fails withholds them. The daemon wires the conversation taint mark (`agent/tools/taint.py`), on top of the
+  registry wrapper that marks every untrusted tool before its handler runs. The CLI's own
   `WebSearch`, `WebFetch` and every other built-in but `Agent` stay off: `--tools` carries only `ToolSearch` (a run with
   Max's tools, plus `Agent` for a chat, scheduled, hook or resume run) or nothing. The memory tidy run's endpoint does not serve `web_search`, and tool-free text jobs
   get no tools. Every provider gets the same base prompt (the Claude CLI's adds when to start sub-agents) and the same
   tool; Go has no browser tools, only
   `web_search` and `web_fetch` for public reads.
   A chat, scheduled, hook or resume run also gets the CLI's sub-agent tool (see [Sub-agents](sub-agents.md)).
+- **Tool help (task 619):** Claude subscription runs can use `find_help` to match a short
+  need against tools already offered by their MCP endpoint. It returns names and brief descriptions,
+  not schemas or results, and filters out tools the calling worker cannot use. It never runs a
+  tool or checks other apps, accounts or providers; a later call still needs its usual permissions.

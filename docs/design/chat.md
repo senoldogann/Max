@@ -22,7 +22,9 @@ Part of [Max design language](../design.md).
   is how it saves. A long press on the iPhone and a right-click on the Mac offer Open picture and Copy
   picture. VoiceOver names several pictures in one message "Picture 1 of 2". A feed row and a finished run's notification open the
   home chat scrolled to that run's line. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
-  for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply. A
+  for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply.
+  A tool call clears provisional reply text, not the live view or a card asking the owner. The reply bubble
+  shows the final answer; when the model ends without one, the app reloads the engine's stored fallback. A
   failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
   the side of the message it belongs to. A step refused before any approval card (a policy block, an unreadable
   policy, the owner holding control, a hard deny, or a step that cannot be shown safely on a card) is one row where
@@ -74,3 +76,12 @@ Part of [Max design language](../design.md).
   dropped, and remembers the place per device. One tap shows a `maximize-2` button, a double tap opens the viewer,
   and the `chevron-down` button folds it to a 44 pt "Live" pill that drags the same way and expands on tap. It hides
   when the run ends, and Reduce Motion stills its animations.
+- **Attachments:** the composer's `plus` opens the attach menu and picked files wait as chips above the field
+  (`docs/composer-attachments.md`); a stored image draws once, as the picture above, and a photo just sent
+  shows at the image-card radius (160 pt on iOS, up to 240 pt wide on the Mac) until the chat syncs; a video
+  shows as a placeholder at that size — its cached poster when
+  it has one, else glyph, name and size — with a play circle and a `pictureControl` expand circle, and
+  a file as a glyph, name and size row; appearing downloads nothing, the tap downloads the video and
+  plays it inline; tapping the just-sent photo opens the full-screen viewer — black, pinch to zoom,
+  `pictureControl` close circle, `pictureBarScrim`
+  bar with Save and Share — and expanding the video opens the same black player with Share.
