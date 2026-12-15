@@ -30,6 +30,8 @@ type GoalStatus = Literal["tracking", "active", "done"]
 type ScheduleKind = Literal["cron", "once"]
 type ApprovalMode = Literal["full_auto", "ask_risky"]
 type ProviderName = Literal["claude-subscription", "claude-api", "opencode-go"]
+#: Who created a schedule: the owner (apps, ideas, engine) or the agent's tool.
+type ScheduleCreator = Literal["owner", "agent"]
 
 
 def _one_line(value: str) -> str:
@@ -376,6 +378,10 @@ class ScheduleOut(ScheduleSpec):
     #: at read time from the Keychain; never stored, and the secret
     #: itself is never on the wire after its one rotation response.
     hook_enabled: bool = False
+    #: ``agent`` when the agent's schedule_create made it (task 326).
+    created_by: ScheduleCreator = "owner"
+    #: The chat the agent created it from; omitted when null.
+    source_conversation_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 def schedule_blocked(schedule: ScheduleOut, configured_provider: str) -> ScheduleBlocked | None:
