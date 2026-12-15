@@ -141,56 +141,6 @@ private struct AskFirstCard: View {
     }
 }
 
-/// One approval waiting for the owner: what Max asks, the engine's summary,
-/// which chat or scheduled job asked and when, and Deny and Allow as two
-/// equal capsules. An approval in a category this build does not know can
-/// only be denied, the same rule as the chat card. When the summary alone
-/// does not name the whole action, the card's detail rows stand in full
-/// before Allow (task 319 round 3): a notification's Open lands here.
-private struct PendingApprovalCard: View {
-    let approval: Approval
-    let isDeciding: Bool
-    let onDecide: (Bool) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                ChatCardIcon(icon: approvalRowPresentation(for: approval).icon)
-                ApprovalRowText(approval: approval, meta: askedText, dot: nil)
-            }
-            // The full detail rows beside Allow, scrollable and never
-            // truncated (review-424): a shell command is approved as
-            // written, here as on the chat card.
-            if let details = approval.details, !details.isEmpty {
-                ApprovalDetailsView(categories: approval.categories, details: details)
-            }
-            HStack(spacing: 8) {
-                ChatCardButton(title: "Deny", fill: .surfaceMuted, ink: .textPrimary) { onDecide(false) }
-                ChatCardButton(title: "Allow", fill: .userBubble, ink: .background) { onDecide(true) }
-                    .disabled(!offersAllow)
-                    .opacity(offersAllow ? 1 : 0.4)
-            }
-            .disabled(isDeciding)
-        }
-        .padding(MaxTheme.Spacing.screenMargin)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            MaxTheme.ColorToken.surface.color,
-            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-        )
-    }
-
-    private var offersAllow: Bool {
-        approvalOffersAllow(approval)
-    }
-
-    /// When Max asked, or nothing when maxd sent a time that does not parse.
-    private var askedText: String {
-        guard let date = approvalDisplayDate(approval) else { return "" }
-        return relativeTimeText(date, now: .now, calendar: .current, locale: .current)
-    }
-}
-
 /// One decided approval, straight on the background like the other lists:
 /// the category tile, then the row text with its status.
 private struct ApprovalHistoryRow: View {
@@ -201,6 +151,7 @@ private struct ApprovalHistoryRow: View {
             ChatCardIcon(icon: approvalRowPresentation(for: approval).icon)
             ApprovalRowText(
                 approval: approval,
+                target: approvalTargetText(for: approval),
                 meta: approvalStatusLine(for: approval, now: .now, calendar: .current, locale: .current),
                 dot: approvalRowPresentation(for: approval).statusColor
             )
@@ -210,18 +161,23 @@ private struct ApprovalHistoryRow: View {
     }
 }
 
-/// The words of one approval row: the localized question, the chat or
-/// scheduled job it came from, and a last caption (the time, or the status
-/// and time) after an optional status dot. The engine's English summary
-/// is never shown.
+/// The words of one approval row: the localized question, the site or
+/// app a decided approval touched, the chat or scheduled job it came
+/// from, and a last caption (the time, or the status and time) after an
+/// optional status dot. The engine's English summary is never shown.
 private struct ApprovalRowText: View {
     let approval: Approval
+    var target: String? = nil
     let meta: String
     let dot: MaxTheme.ColorToken?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             MaxTheme.verbatim(approvalListTitle(for: approval, locale: .current), style: .body)
+            if let target {
+                MaxTheme.verbatim(target, style: .caption)
+                    .lineLimit(1)
+            }
             MaxTheme.verbatim(approvalSourceText(for: approval, locale: .current), style: .caption)
                 .lineLimit(1)
             if !meta.isEmpty {

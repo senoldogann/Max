@@ -16,6 +16,7 @@ import pytest
 
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
+from maxd.agent.tools.gate_categories import always_asks
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.vault import FILL_REFUSALS, VaultTools
 from maxd.browser.driver import FILL_SECRET_CODES, ElementRef, FillSecretResult
@@ -24,6 +25,8 @@ from maxd.erase_generation import ERASE_GENERATION
 from maxd.store import initialize_database
 from maxd.store.conversations import ConversationStore
 from maxd.store.runs import RunStore
+from maxd.vault.entries import VaultEntryKind
+from maxd.vault.fill_fields import field_role_for, value_for_role
 from maxd.vault.store import VaultEntry, VaultStore
 from support.fake_vault_helper import FakeVaultHelper
 from support.gates import FullAutoGate
@@ -43,6 +46,8 @@ class _FakeSession:
         self.received_url: str | None = None
         #: The live check the last fill call received.
         self.received_live: Callable[[], bool] | None = None
+        self.autocomplete = "current-password"
+        self.fill_tokens: list[frozenset[str] | None] = []
 
     async def current_url(self, run_id: str) -> str:
         return self.url
@@ -56,8 +61,10 @@ class _FakeSession:
         secret: str,
         expected_url: str,
         live: Callable[[], bool],
+        field_tokens: frozenset[str] | None = None,
     ) -> FillSecretResult:
         self.fills.append((ref, host, len(secret)))
+        self.fill_tokens.append(field_tokens)
         self.received_url = expected_url
         self.received_live = live
         return self.outcome
@@ -103,11 +110,16 @@ class _FakeService:
         secret: str,
         expected_url: str,
         live: Callable[[], bool],
+        field_tokens: frozenset[str] | None = None,
     ) -> FillSecretResult:
         assert self._session is not None
         return await self._session.fill_secret(
-            run_id, ref, expected, host, secret, expected_url, live
+            run_id, ref, expected, host, secret, expected_url, live, field_tokens
         )
+
+    async def field_autocomplete(self, run_id: str, ref: str, expected: ElementRef) -> str | None:
+        assert self._session is not None
+        return self._session.autocomplete
 
 
 def _password_view() -> _FakeView:
@@ -227,6 +239,7 @@ class _EraseDuringFillSession(_FakeSession):
         secret: str,
         expected_url: str,
         live: Callable[[], bool],
+        field_tokens: frozenset[str] | None = None,
     ) -> FillSecretResult:
         _ = ERASE_GENERATION.advance()
         if not live():
@@ -254,6 +267,7 @@ class _ErasingFillService(_FakeService):
         secret: str,
         expected_url: str,
         live: Callable[[], bool],
+        field_tokens: frozenset[str] | None = None,
     ) -> FillSecretResult:
         raise BrowserErasing("Max is erasing its data")
 
@@ -285,6 +299,24 @@ def test_vault_list_shows_only_this_hosts_metadata(tmp_path: Path) -> None:
         assert rows[0]["host"] == _HOST
         assert rows[0]["username_hint"] == "ada"
         assert "s3cret" not in result.text
+
+    asyncio.run(run())
+
+
+def test_vault_list_folds_the_page_host_like_a_browser(tmp_path: Path) -> None:
+    """review-553 finding 1: the list compared the page's IDNA 2003 host
+    with the entry's host, so a browser-folded spelling of the same site
+    listed no saved login."""
+
+    async def run() -> None:
+        store, runs, session, entry, run_id = await _setup(
+            tmp_path, url=f"https://{_HOST}\u3164/login"
+        )
+        tools = _tools(store, runs, _FakeService(session, _password_view()))
+        result = await tools.list_entries(_run(run_id), {})
+        assert not result.is_error
+        rows = json.loads(result.text)
+        assert [row["ref"] for row in rows] == [entry.id]
 
     asyncio.run(run())
 
@@ -410,6 +442,7 @@ def test_fill_secret_goes_through_the_gate_before_the_browser(tmp_path: Path) ->
             fill_entry_label="Shop login",
             fill_username="ada",
             fill_field_ref="e5",
+            fill_kind="password",
         )
         assert recording.calls == [("fill_secret", expected)]
         refusing = VaultTools(store, service, runs, _RefusingGate())
@@ -605,5 +638,90 @@ def test_browser_erasing_maps_to_the_erased_refusal(tmp_path: Path) -> None:
         assert refused.is_error
         assert refused.text == FILL_REFUSALS["erased"]
         assert session.fills == []
+
+    asyncio.run(run())
+
+
+_ADDRESS_BLOB = json.dumps(
+    {"lines": ["Fake Street 1", "Apt 2"], "city": "Helsinki", "postal_code": "00100"}
+)
+_INFO_BLOB = json.dumps(
+    {"name": "Fake Person", "email": "fake@example.invalid", "date_of_birth": "1990-01-02"}
+)
+
+
+async def _hostless_entry(store: VaultStore, kind: VaultEntryKind, blob: str) -> VaultEntry:
+    return await store.create(
+        kind=kind,
+        label=kind,
+        blob=blob,
+        host=None,
+        username_hint=None,
+        card_brand=None,
+        card_last4=None,
+        source="owner",
+        now=_NOW,
+    )
+
+
+def test_field_roles_map_autocomplete_tokens_to_blob_values() -> None:
+    assert field_role_for("address", "shipping postal-code") == "postal-code"
+    assert field_role_for("address", "email") is None
+    assert field_role_for("personal_info", "postal-code") is None
+    assert value_for_role("address", _ADDRESS_BLOB, "address-line1") == "Fake Street 1"
+    assert value_for_role("address", _ADDRESS_BLOB, "street-address") == "Fake Street 1\nApt 2"
+    assert value_for_role("personal_info", _INFO_BLOB, "bday") == "1990-01-02"
+    assert value_for_role("personal_info", "{}", "email") is None
+
+
+def test_address_fill_asks_first_time_per_host_only(tmp_path: Path) -> None:
+
+    async def run() -> None:
+        store, runs, session, _, run_id = await _setup(tmp_path, url=f"https://{_HOST}/checkout")
+        address = await _hostless_entry(store, "address", _ADDRESS_BLOB)
+        session.autocomplete, session.outcome = "postal-code", FillSecretResult(True, None, 5)
+        gate = _RecordingGate()
+        service = cast(BrowserService, _FakeService(session, _password_view()))
+        tools, context = VaultTools(store, service, runs, gate), _run(run_id)
+        first = await tools.fill_secret(context, {"ref": address.id, "field": "e5"})
+        assert json.loads(first.text) == {"filled": True, "kind": "address", "host": _HOST}
+        assert "00100" not in first.text
+        assert (gate.calls[0][1].fill_kind, gate.calls[0][1].fill_first_for_host) == (
+            "address",
+            True,
+        )
+        assert always_asks("fill_secret", gate.calls[0][1]) is True
+        assert session.fill_tokens == [frozenset({"postal-code"})]
+        event = runs.list_events(run_id, 0)[0]
+        assert (event.data["kind"], event.data["field_role"]) == ("address", "postal-code")
+        assert "00100" not in json.dumps(event.data)
+        assert context.activity.redact("code 00100 here") == "code [redacted] here"
+        second = await tools.fill_secret(context, {"ref": address.id, "field": "e5"})
+        assert not second.is_error and gate.calls[1][1].fill_first_for_host is False
+        assert always_asks("fill_secret", gate.calls[1][1]) is False
+
+    asyncio.run(run())
+
+
+def test_personal_info_fill_wrong_kind_refused_and_listed(tmp_path: Path) -> None:
+
+    async def run() -> None:
+        store, runs, session, _, run_id = await _setup(tmp_path, url=f"https://{_HOST}/checkout")
+        address = await _hostless_entry(store, "address", _ADDRESS_BLOB)
+        info = await _hostless_entry(store, "personal_info", _INFO_BLOB)
+        session.autocomplete = "email"
+        session.outcome = FillSecretResult(True, None, len("fake@example.invalid"))
+        gate = _RecordingGate()
+        service = cast(BrowserService, _FakeService(session, _password_view()))
+        tools, context = VaultTools(store, service, runs, gate), _run(run_id)
+        filled = await tools.fill_secret(context, {"ref": info.id, "field": "e5"})
+        assert json.loads(filled.text)["kind"] == "personal_info"
+        assert "fake@example.invalid" not in filled.text
+        wrong = await tools.fill_secret(context, {"ref": address.id, "field": "e5"})
+        assert wrong.is_error and wrong.text.startswith("error [vault_wrong_field]:")
+        assert len(session.fills) == len(gate.calls) == 1  # refused pre-gate, no secret read
+        rows = json.loads((await tools.list_entries(context, {})).text)
+        assert sorted(row["kind"] for row in rows) == ["address", "password", "personal_info"]
+        assert "Fake Street" not in json.dumps(rows)
 
     asyncio.run(run())

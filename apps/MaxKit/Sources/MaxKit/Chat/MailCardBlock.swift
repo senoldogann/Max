@@ -53,21 +53,15 @@ public struct MailCardBlock: View {
         }
         .padding(12)
         .frame(maxWidth: maxWidth, alignment: .leading)
-        .background(
-            MaxTheme.ColorToken.assistantBubble.color,
-            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-                .stroke(MaxTheme.ColorToken.controlStroke.color, lineWidth: 1)
-        )
+        .chatCardSurface()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(card.kind == .draft ? "mail-card-draft" : "mail-card-reply")
     }
 
     private var header: some View {
         HStack(spacing: 6) {
-            Image(systemName: card.kind == .draft ? "square.and.pencil" : "arrowshape.turn.up.left")
+            (card.kind == .draft ? MaxIcon.squarePen : MaxIcon.reply)
+                .view(size: MaxTheme.Spacing.captionIconSize)
                 .accessibilityHidden(true)
             Text(headerText)
             if card.kind == .draft {

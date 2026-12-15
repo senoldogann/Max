@@ -4,6 +4,10 @@ Part of [Max architecture: apps](../apps.md).
 
 ## Apps
 
+- **iPhone foreground watch:** the scene's phase observer owns the current active flag.
+  Cold start and a replacement chat after reconnect bind to that same flag before their
+  watch starts. A reconnect that was waiting when the phase changed does not reuse an old
+  root view's phase.
 - **Noticing a lost engine:** while a chat is open (on the phone, while the app is in the foreground), the chat
   session polls the device-authenticated `GET /v1/version` every two seconds; two failed polls in a row, or a failed
   send, mean the engine is gone within five seconds, even while a reply streams. The public `/v1/health` route is
