@@ -177,7 +177,8 @@ extension MacRootView {
                 onClose: { showInspector = false },
                 onOpenApproval: openApprovalFromActivity,
                 onOpenConversation: { openSideChat($0) },
-                onOpenSchedules: { selection = .schedules }
+                onOpenSchedules: { selection = .schedules },
+                viewerState: liveViewerState
             )
             .frame(width: width)
             .frame(maxHeight: .infinity)
@@ -271,7 +272,7 @@ extension MacRootView {
         // No inspector here, so an empty chat centres its mascot.
         chatColumn(session: session, hasInspector: false)
             .onChange(of: session.isConnected) { _, connected in
-                if connected { Task { await connect() } }
+                if connected { Task { await connect(recoveringChat: session) } }
             }
             .onChange(of: session.connectionState) { _, state in
                 if state == .staleToken { Task { await connect() } }
