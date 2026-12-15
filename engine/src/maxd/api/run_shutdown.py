@@ -63,22 +63,24 @@ async def wind_down(work: LauncherWork) -> None:
         )
         watchdogs = work.watchdogs.active()
         for task in run_tasks:
-            work.shutdown_cancelled.add(task)
-            task.cancel()
+            if not task.done() and task not in work.shutdown_cancelled:
+                work.shutdown_cancelled.add(task)
+                task.cancel()
         for task in watchdogs:
             task.cancel()
-        await asyncio.gather(
+        draining = (
             *run_tasks,
             *watchdogs,
             *work.stopper.active(),
             *work.stop_alls,
             *work.progress_stops.tasks,
-            return_exceptions=True,
         )
-        if not (
-            work.stopper.active() or work.run_tasks or work.stop_alls or work.progress_stops.tasks
-        ):
+        if not draining:
             break
+        # gather() can return immediately if every task is already done.
+        # wait() lets the registered done callbacks retire those tasks,
+        # even when none is pending. Those callbacks also handle errors.
+        await asyncio.wait(draining)
     # A crashed run's push is a queued delivery, not durable state, and
     # the notifier method returns before the network is touched, so
     # shutdown drains it instead of leaving a task pending.
@@ -86,7 +88,7 @@ async def wind_down(work: LauncherWork) -> None:
         await asyncio.gather(*work.push_tasks, return_exceptions=True)
     await work.tabs.drain()
     while work.progress_stops.tasks:
-        await asyncio.gather(*tuple(work.progress_stops.tasks), return_exceptions=True)
+        await asyncio.wait(tuple(work.progress_stops.tasks))
     work.progress_stops.closed = True
     # Done callbacks may not have run yet; release the assertion here
     # so engine shutdown never leaves it held. Their later run_ended

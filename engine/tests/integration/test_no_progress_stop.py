@@ -14,8 +14,12 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.progress_watch import observed_result
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
+from maxd.api import run_launch
 from maxd.api.run_launch import RunLauncher, RunToolAccess
 from maxd.api.run_limits import RunLimits
+from maxd.api.run_progress_stop import NoProgressStop
+from maxd.api.run_shutdown import LauncherWork, wind_down
+from maxd.api.run_watchdogs import RunWatchdogs
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.model_choice import ModelChoice
@@ -36,6 +40,7 @@ from support.push_fixture import (
     wait_finished,
     wait_sends,
 )
+from support.waits import HANG_GUARD_SECONDS
 
 _LIMITS = RunLimits(
     chat_seconds=3600,
@@ -170,3 +175,62 @@ def test_a_no_progress_stop_counts_and_pushes_a_scheduled_run(tmp_path: Path) ->
     assert schedule.consecutive_failures == 1
     assert payload["kind"] == "run_failed"
     assert alert(payload)["body-loc-key"] == "This scheduled run failed."
+
+
+def test_close_drains_a_finished_progress_stop_before_its_callback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 714: a finished progress stop is still registered when close starts."""
+    fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
+    tokens = RunTokens()
+    provider = _RepeatingThenSilentProvider(tokens)
+
+    async def scenario() -> str:
+        launcher = _launcher(fixture.settings, provider, tokens, fixture.broker)
+        stop_returning = asyncio.Event()
+        # Observe return from the real stop task before its done callback.
+        end_and_push = NoProgressStop._end_and_push  # pyright: ignore[reportPrivateUsage]
+        watchdogs_active = RunWatchdogs.active
+        passes = 0
+
+        async def signal_before_done_callback(
+            stop: NoProgressStop, run_id: str, owner_visible: bool, reason: str
+        ) -> None:
+            await end_and_push(stop, run_id, owner_visible, reason)
+            # Wake the closing task before the event loop schedules _done.
+            stop_returning.set()
+
+        def guard_against_spin(watchdogs: RunWatchdogs) -> tuple[asyncio.Task[None], ...]:
+            nonlocal passes
+            passes += 1
+            assert passes <= 3, "shutdown spun on the completed progress stop"
+            return watchdogs_active(watchdogs)
+
+        async def verify_work_and_drain(work: LauncherWork) -> None:
+            [finished_stop] = work.progress_stops.tasks
+            assert finished_stop.done()
+            assert not work.run_tasks and not work.stop_alls
+            assert not work.stopper.active() and not watchdogs_active(work.watchdogs)
+
+            await wind_down(work)
+
+            assert not work.progress_stops.tasks
+            assert work.progress_stops.closed
+
+        monkeypatch.setattr(NoProgressStop, "_end_and_push", signal_before_done_callback)
+        monkeypatch.setattr(run_launch, "wind_down", verify_work_and_drain)
+        monkeypatch.setattr(RunWatchdogs, "active", guard_against_spin)
+        schedule = fixture.schedules.create(
+            ScheduleSpec(prompt=PROMPT, kind="once", run_at=DUE, approval_mode="full_auto"),
+            NOW,
+        )
+        launcher.scheduled(DueSlot(schedule, DUE))
+        run_id = last_run_id(fixture.settings)
+        await asyncio.wait_for(stop_returning.wait(), HANG_GUARD_SECONDS)
+        await launcher.close()
+        await fixture.notifier.wait_idle()
+        return run_id
+
+    run_id = asyncio.run(scenario())
+    assert _assert_ended(fixture, provider, run_id)["kind"] == "run_failed"
+    assert RunStore(fixture.settings.database_path).terminal_error(run_id) is not None
