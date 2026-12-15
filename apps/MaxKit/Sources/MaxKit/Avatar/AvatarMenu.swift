@@ -15,7 +15,7 @@ import SwiftUI
 /// where who Max is is edited, until a name field exists to write. The
 /// host may also offer its profile from the same menu, so the avatar
 /// keeps the destination its tap had before the menu.
-public struct AvatarMenu<Label: View>: View {
+public struct AvatarMenu<Content: View>: View {
 
     /// Opens the host's Soul surface (see the type note).
     let onEditName: () -> Void
@@ -23,14 +23,14 @@ public struct AvatarMenu<Label: View>: View {
     /// nil where the avatar already sits in that profile (the Mac
     /// inspector header).
     let onOpenProfile: (() -> Void)?
-    @ViewBuilder let label: () -> Label
+    @ViewBuilder let label: () -> Content
 
     @Environment(AppearanceSettingsStore.self) private var store: AppearanceSettingsStore?
 
     public init(
         onEditName: @escaping () -> Void,
         onOpenProfile: (() -> Void)? = nil,
-        @ViewBuilder label: @escaping () -> Label
+        @ViewBuilder label: @escaping () -> Content
     ) {
         self.onEditName = onEditName
         self.onOpenProfile = onOpenProfile
