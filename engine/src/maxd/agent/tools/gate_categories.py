@@ -249,6 +249,8 @@ def always_asks(tool: str, target: ToolTarget) -> bool:
     (``_SCREEN_MAIL_BUNDLES``), which shows the same strangers' words."""
     if tool == "memory_write" and target.name == "soul":
         return True
+    if tool == "fill_secret" and target.fill_first_for_host:
+        return True  # first address/personal_info fill per host asks (376)
     if tool == "browser_create_login":
         # A made login writes the owner's vault and types a password into a
         # page: it asks in every mode, Full Auto included (task 634).

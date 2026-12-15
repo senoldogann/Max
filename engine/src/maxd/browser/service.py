@@ -8,7 +8,7 @@ from playwright.async_api import CDPSession, Page
 
 from maxd.browser.driver import BrowserConfig, ChromeSession
 from maxd.browser.driver.extensions import ExtensionLoader
-from maxd.browser.driver.fill_secret import FillSecretResult, fill_secret_field
+from maxd.browser.driver.fill_secret import FillSecretResult, field_autocomplete, fill_secret_field
 from maxd.browser.driver.types import ElementRef
 from maxd.browser.view import BrowserView
 from maxd.erase_gate import EraseGate
@@ -102,6 +102,7 @@ class BrowserService:
         secret: str,
         expected_url: str,
         live: Callable[[], bool],
+        field_tokens: frozenset[str] | None = None,
     ) -> FillSecretResult:
         """Fill a saved password into the field ``ref`` points at (task 310).
 
@@ -139,9 +140,21 @@ class BrowserService:
                 secret,
                 expected_url,
                 check,
+                field_tokens,
             )
 
         return await session.on_page(run_id, _fill)
+
+    async def field_autocomplete(self, run_id: str, ref: str, expected: ElementRef) -> str | None:
+        """The field's autocomplete attribute, read before any secret (task 376)."""
+        session = await self.session()
+
+        async def _read(page: Page) -> str | None:
+            return await field_autocomplete(
+                page, ref, {ref: expected}, self._config.action_timeout_ms
+            )
+
+        return await session.on_page(run_id, _read)
 
     def view(self, run_id: str, redact: Callable[[str], str]) -> BrowserView:
         """The calling run's own view; never another run's. ``redact`` is the

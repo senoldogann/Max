@@ -1,7 +1,7 @@
 # Vault: Chrome import, passwords, cards and autofill
 
-Status: the passwords-only fill shipped with task 310 (PR #321); cards, addresses and
-personal info are design only. Feature queue item 1 (owner, 2026-12-10): import Chrome passwords,
+Status: password fill shipped with task 310 (PR #321); address/personal_info
+fill by autocomplete role with task 376 (first fill per host asks); cards design only. Feature queue item 1 (owner, 2026-12-10): import Chrome passwords,
 history, sessions and cookies; the agent may autofill and use those passwords; the owner may add
 passwords, payment cards, addresses and personal info. This note covers the vault and autofill;
 history import is a separate, non-secret design. v2 after patch 230 was rejected.
