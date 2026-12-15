@@ -43,7 +43,7 @@ public func runFinishedNotification(
     let reply = item.summary.trimmingCharacters(in: .whitespacesAndNewlines)
     let body =
         reply.isEmpty
-        ? String(localized: LocalizedStringResource("Finished.", locale: locale, bundle: .module))
+        ? String(localized: LocalizedStringResource("Finished.", table: "Feed", locale: locale, bundle: .module))
         : reply
     return RunFinishedNotification(title: title, body: body)
 }

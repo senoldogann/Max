@@ -53,11 +53,11 @@ final class ApprovalAllowRuleTests: ApprovalTestCase {
         let key: String.LocalizationValue =
             "Max asks about an action this app does not know yet; update this app to allow it."
         XCTAssertEqual(
-            englishString(key),
+            englishString(key, table: "Chat"),
             "Max asks about an action this app does not know yet; update this app to allow it."
         )
         let turkish = String(localized: LocalizedStringResource(
-            key, locale: Locale(identifier: "tr"), bundle: .module
+            key, table: "Chat", locale: Locale(identifier: "tr"), bundle: .module
         ))
         XCTAssertEqual(
             turkish,

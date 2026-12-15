@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The Goals screen: the "Tracking" and "Goals" sections from maxd, the
 /// checkbox rows, the collapsed "Completed" section, and "Create a goal" with
-/// its category rows, each section closed by a divider. See `docs/design.md`,
+/// its category rows, each section closed by a divider. See `docs/design/goals.md`,
 /// "Screens and components → Goals".
 public struct GoalsScreen: View {
     @Bindable private var session: GoalsSession
@@ -19,7 +19,7 @@ public struct GoalsScreen: View {
 
     public var body: some View {
         MaxScreenScroll(refresh: { await session.load() }) {
-            MaxScreenHeader(title: localized("Goals"))
+            MaxScreenHeader(title: localized("Goals", table: "Shared"))
             if let failure = session.inlineFailure {
                 MaxInlineError(message: failure, action: retry)
             }
@@ -33,7 +33,7 @@ public struct GoalsScreen: View {
             EditGoalSheet(session: session, goal: goal)
         }
         .confirmationDialog(
-            Text(localized("Delete this goal?")),
+            Text(localized("Delete this goal?", table: "Goals")),
             isPresented: deleteConfirmationPresented,
             titleVisibility: .visible,
             presenting: deletingGoal
@@ -41,11 +41,11 @@ public struct GoalsScreen: View {
             Button(role: .destructive) {
                 Task { await session.delete(goal) }
             } label: {
-                Text("Delete", bundle: .module)
+                Text("Delete", tableName: "Shared", bundle: .module)
             }
-            Button(role: .cancel) {} label: { Text("Cancel", bundle: .module) }
+            Button(role: .cancel) {} label: { Text("Cancel", tableName: "Shared", bundle: .module) }
         } message: { goal in
-            Text(localized("\(goal.title) will be deleted."))
+            Text(localized("\(goal.title) will be deleted.", table: "Goals"))
         }
     }
 
@@ -65,10 +65,10 @@ public struct GoalsScreen: View {
         if session.goals.isEmpty && session.isLoading {
             ProgressView()
                 .frame(maxWidth: .infinity, alignment: .center)
-                .accessibilityLabel(Text(localized("Loading goals")))
+                .accessibilityLabel(Text(localized("Loading goals", table: "Goals")))
         } else if let failure = session.failure, session.goals.isEmpty {
             MaxStateView(
-                icon: .alert, title: localized("Couldn’t load goals"), failure: failure,
+                icon: .alert, title: localized("Couldn’t load goals", table: "Goals"), failure: failure,
                 action: retry
             )
         } else {
@@ -81,7 +81,7 @@ public struct GoalsScreen: View {
     }
 
     private var retry: MaxStateAction {
-        MaxStateAction(title: localized("Try again"), isRunning: session.isLoading) {
+        MaxStateAction(title: localized("Try again", table: "Shared"), isRunning: session.isLoading) {
             Task { await session.load() }
         }
     }
@@ -96,7 +96,7 @@ public struct GoalsScreen: View {
                 GoalSectionHeader(section: section)
                 if section.goals.isEmpty {
                     MaxTheme.text(
-                        localized("You aren’t tracking any goals yet."), style: .rowSubtitle
+                        localized("You aren’t tracking any goals yet.", table: "Goals"), style: .rowSubtitle
                     )
                 } else {
                     goalRows(section)
@@ -131,7 +131,7 @@ public struct GoalsScreen: View {
             }
             .buttonStyle(.plain)
             .accessibilityValue(
-                showCompleted ? Text(localized("Expanded")) : Text(localized("Collapsed"))
+                showCompleted ? Text(localized("Expanded", table: "Goals")) : Text(localized("Collapsed", table: "Goals"))
             )
             if showCompleted {
                 goalRows(section)
@@ -170,9 +170,9 @@ public struct GoalsScreen: View {
 
     private var createSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            MaxTheme.text(localized("Create a goal"), style: .rowTitle)
+            MaxTheme.text(localized("Create a goal", table: "Shared"), style: .rowTitle)
             MaxTheme.text(
-                localized("Pick a category and tell me a little about what you want. I'll make a plan that grows with you."),
+                localized("Pick a category and tell me a little about what you want. I'll make a plan that grows with you.", table: "Goals"),
                 style: .rowSubtitle
             )
             VStack(spacing: 0) {

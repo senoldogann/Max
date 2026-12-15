@@ -128,8 +128,8 @@ extension ChatScreen {
     /// says the message will wait while the chat is offline but can still
     /// take one, and says Max is offline where it cannot.
     var composerPlaceholder: LocalizedStringResource {
-        if !session.isReadOnly { return localized("Message") }
-        return session.canCompose ? localized("Offline. Sends when Max is back.") : localized("Max is offline")
+        if !session.isReadOnly { return localized("Message", table: "Shared") }
+        return session.canCompose ? localized("Offline. Sends when Max is back.", table: "Chat") : localized("Max is offline", table: "Chat")
     }
 
     /// The text field's binding: writes go through the session so an edit clears the
@@ -173,7 +173,7 @@ extension ChatScreen {
     @ViewBuilder
     var dictationStatus: some View {
         if session.dictation.state == .downloading {
-            MaxTheme.text(localized("Downloading the dictation model…"), style: .caption, color: .textSecondary)
+            MaxTheme.text(localized("Downloading the dictation model…", table: "Chat"), style: .caption, color: .textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         } else if let error = session.dictationError {

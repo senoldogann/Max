@@ -17,22 +17,6 @@
         }
       }
     },
-    "Allow" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Allow"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "İzin ver"
-          }
-        }
-      }
-    },
     "Ask" : {
       "localizations" : {
         "en" : {
@@ -157,22 +141,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mac sistem izinleri"
-          }
-        }
-      }
-    },
-    "Memory" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Memory"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hafıza"
           }
         }
       }
