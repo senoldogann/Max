@@ -6,6 +6,13 @@ from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.taint import CONDITIONAL_TAINT, TOOL_TRUST, asks_when_tainted, taints_conversation
 
 
+def test_every_registered_shell_tool_is_explicitly_untrusted() -> None:
+    """Task 687 relies on the persisted taint before each shell handler."""
+    names = {tool for tool in TOOL_TRUST if tool.startswith("shell_")}
+    assert names == {"shell_run", "shell_poll", "shell_kill"}
+    assert all(TOOL_TRUST[name] == "untrusted" and taints_conversation(name) for name in names)
+
+
 @pytest.mark.parametrize(
     "tool",
     [
@@ -25,6 +32,7 @@ from maxd.agent.taint import CONDITIONAL_TAINT, TOOL_TRUST, asks_when_tainted, t
         "browser_upload",
         "calendar_events",
         "reminders_list",
+        "contacts_lookup",
     ],
 )
 def test_untrusted_sources_taint(tool: str) -> None:
