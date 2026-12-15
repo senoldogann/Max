@@ -13,11 +13,11 @@ import os
 /// connection the root view shows a short explanation row, and only its
 /// button raises the system prompt. Every usable connection calls `start`,
 /// which sends the hex token to maxd; it goes again whenever iOS hands over
-/// a new one. The APPROVAL category's Allow and Deny actions decide the
-/// approval in the background (`PushRegistrar+Responses.swift`); the
-/// APPROVAL_OPEN category offers Open and Deny only, for an approval
-/// whose card shows the whole stored text the owner approves (task 319
-/// round 2); tapping
+/// a new one. The APPROVAL category's Allow and Deny actions, and the
+/// APPROVAL_DENY_ONLY category's Deny action, decide the approval in the
+/// background (`PushRegistrar+Responses.swift`); the APPROVAL_OPEN
+/// category offers Open and Deny only, for an approval whose card shows
+/// the whole stored text the owner approves (task 319 round 2); tapping
 /// the body asks the root view to open the matching screen.
 @MainActor
 @Observable
@@ -62,6 +62,11 @@ final class PushRegistrar: NSObject {
 
     /// The category maxd puts in `aps.category` for an approval push.
     static let categoryID = "APPROVAL"
+    /// The category maxd puts in `aps.category` instead when the approval
+    /// covers a category the oldest supported app cannot describe
+    /// (docs/architecture/agent.md): Deny only, so the lock screen never
+    /// offers Allow for it. Its Deny is the same action as APPROVAL's.
+    static let denyOnlyCategoryID = "APPROVAL_DENY_ONLY"
     /// Open and Deny only, no Allow: for a card whose whole stored text
     /// the owner approves (task 319 round 2) or whose Command row the
     /// push cannot show whole (review-424-r2), a tap opens the full card.
@@ -94,8 +99,8 @@ final class PushRegistrar: NSObject {
         center.setNotificationCategories(Self.categories())
     }
 
-    /// The approval category with its Allow and Deny actions, and the
-    /// category of the failure notice. With previews hidden on the lock
+    /// The approval category with its Allow and Deny actions, the
+    /// Deny-only approval category, and the category of the failure notice. With previews hidden on the lock
     /// screen, each shows its fixed title and a placeholder instead of the
     /// body, which carries what Max wants to do.
     private static func categories() -> Set<UNNotificationCategory> {
@@ -119,6 +124,13 @@ final class PushRegistrar: NSObject {
             hiddenPreviewsBodyPlaceholder: String(localized: "An approval request", table: table),
             options: [.hiddenPreviewsShowTitle]
         )
+        let denyOnly = UNNotificationCategory(
+            identifier: denyOnlyCategoryID,
+            actions: [deny],
+            intentIdentifiers: [],
+            hiddenPreviewsBodyPlaceholder: String(localized: "An approval request", table: table),
+            options: [.hiddenPreviewsShowTitle]
+        )
         let failed = UNNotificationCategory(
             identifier: failedCategoryID,
             actions: [],
@@ -127,12 +139,12 @@ final class PushRegistrar: NSObject {
             options: [.hiddenPreviewsShowTitle]
         )
         let open = UNNotificationAction(
-            identifier: Self.openActionID,
+            identifier: openActionID,
             title: String(localized: "Open"),
             options: [.foreground]
         )
         let openCategory = UNNotificationCategory(
-            identifier: Self.openCategoryID,
+            identifier: openCategoryID,
             actions: [open, deny],
             intentIdentifiers: [],
             hiddenPreviewsBodyPlaceholder: String(localized: "An approval request", table: table),
@@ -156,7 +168,7 @@ final class PushRegistrar: NSObject {
             ),
             options: []
         )
-        return [approval, openCategory, failed, finishedCategory, blockedCategory]
+        return [approval, denyOnly, openCategory, failed, finishedCategory, blockedCategory]
     }
 
     /// The usable connection to decide approvals and store the token

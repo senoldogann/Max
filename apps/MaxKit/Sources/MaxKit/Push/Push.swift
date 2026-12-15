@@ -28,9 +28,11 @@ public func hexPushToken(_ token: Data) -> String {
 /// `soul_changed`, `run_failed` or `schedule_disabled`) at the top
 /// level, next to `aps`; an approval also carries a string
 /// `approval_id`, `summary` and `title_key`, and its `aps.category` is
-/// `APPROVAL`, or `APPROVAL_OPEN` (Open and Deny, no Allow) when the
-/// card's whole stored text is what the owner approves; the run kinds
-/// carry a string
+/// `APPROVAL` (Allow and Deny), or `APPROVAL_DENY_ONLY` (Deny only) when
+/// it covers a category the oldest supported app cannot describe, or
+/// `APPROVAL_OPEN` (Open and Deny, no Allow) when the card's whole stored
+/// text is what the owner approves or its card has a Command row; the run
+/// kinds carry a string
 /// `run_id`, and a finished run also the string `conversation_id` of the
 /// chat it wrote to. A finished run's `aps.category` is `RUN_FINISHED`
 /// while a blocked run's is `RUN_BLOCKED`, so the lock screen hides their

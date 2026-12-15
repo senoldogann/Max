@@ -10,13 +10,6 @@ covers, which of them is most specific, and the calls that always ask.
 from maxd.agent.gate.classifier import RiskCategory, classify
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.targets import classifier_target
-from maxd.desktop.protected import (
-    PROTECTED_APP_BUNDLE_IDS,
-    PROTECTED_INPUT_DENIED,
-    REFUSED_APP_BUNDLE_IDS,
-    refused_app_message,
-)
-from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED
 from maxd.schedules.models import ApprovalMode
 from maxd.store.gate_state import GateState
 from maxd.store.policy import CATEGORIES, CategoryId, effective_result
@@ -202,35 +195,3 @@ def blocking_category(
 
 def blocked_reason(category: CategoryId) -> str:
     return f"Blocked by permissions: {category}. Do not retry this or an equivalent action."
-
-
-_MAX_FOLDED = frozenset(bundle.casefold() for bundle in MAX_BUNDLE_IDS)
-_PROTECTED_FOLDED = frozenset(bundle.casefold() for bundle in PROTECTED_APP_BUNDLE_IDS)
-_REFUSED_FOLDED = frozenset(bundle.casefold() for bundle in REFUSED_APP_BUNDLE_IDS)
-
-
-def hard_deny(tool: str, target: ToolTarget) -> str | None:
-    """The refusal no policy choice or approval overrides, or None.
-
-    Moved from the gate at the #312 merge (the 400-line limit).
-    """
-    if tool == "shell_run" and "refused" in target.shell_kinds:
-        # Defense in depth: the tool refuses sudo before the gate, and no
-        # approval may allow it here either.
-        return "sudo is refused; the owner runs it."
-    if tool != "desktop_act":
-        return None
-    # Bundle IDs compare case-folded: Launch Services resolves them
-    # case-insensitively, so a wrong-case ID is the same app (task 323).
-    bundle = (target.app_bundle_id or "").casefold()
-    if bundle in _MAX_FOLDED:
-        return SELF_CONTROL_DENIED
-    if bundle in _PROTECTED_FOLDED:
-        # Native input into a protected app, always (task 226).
-        return PROTECTED_INPUT_DENIED
-    if target.app_bundle_id and bundle in _REFUSED_FOLDED:
-        # A refused system agent never reaches a card, so Ask mode cannot
-        # approve what the driver would refuse anyway (task 323 round 2).
-        # One message with the driver.
-        return refused_app_message(target.app_bundle_id)
-    return None

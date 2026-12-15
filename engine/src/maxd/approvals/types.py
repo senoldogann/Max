@@ -26,6 +26,20 @@ APPROVAL_CATEGORIES: tuple[ApprovalCategory, ...] = (
     "system_settings",
     "run_commands",
 )
+#: Which categories every supported app knows how to describe, and which
+#: it does not yet (task 528). The two partition ``APPROVAL_CATEGORIES``:
+#: adding a category without placing it in one of them fails the suite.
+#: A new category starts in the not-yet set, so its approval pushes
+#: offer Deny only; it moves into the known set when the API version
+#: that introduced it becomes the oldest supported, i.e. when every
+#: supported app knows it.
+#: Run Commands (task 319) is newer than every supported app.
+CATEGORIES_NOT_YET_KNOWN_TO_SUPPORTED_APPS: frozenset[ApprovalCategory] = frozenset(
+    {"run_commands"}
+)
+CATEGORIES_KNOWN_TO_SUPPORTED_APPS: frozenset[ApprovalCategory] = (
+    frozenset(APPROVAL_CATEGORIES) - CATEGORIES_NOT_YET_KNOWN_TO_SUPPORTED_APPS
+)
 type ApprovalResolution = Literal["allowed", "denied", "expired"]
 type ApprovalStatus = Literal["pending", "allowed", "denied", "expired"]
 #: Why no card opened for a request, so the gate can answer truthfully

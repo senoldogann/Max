@@ -35,6 +35,13 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "browser_console": "untrusted",
     "browser_extract": "untrusted",
     "browser_network": "untrusted",
+    # Navigation (task 615): titles, links, history entries and page text
+    # come from the pages themselves.
+    "browser_history": "untrusted",
+    "browser_links": "untrusted",
+    "browser_tabs": "untrusted",
+    "browser_viewport": "untrusted",
+    "browser_wait_text": "untrusted",
     # Replay returns the page it acted on; saving names the fields a
     # page asked for. Both carry the page's words, like every browser_*.
     "browser_action_save": "untrusted",
