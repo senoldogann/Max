@@ -34,6 +34,9 @@ struct ScheduleRow: View {
             menu
         }
         .padding(.vertical, MaxTheme.Spacing.listRowVertical)
+        .maxRowHover()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("schedule-row-\(schedule.id)")
     }
 
     private var words: some View {
@@ -76,6 +79,7 @@ struct ScheduleRow: View {
             .pickerStyle(.inline)
             Divider()
             Button(role: .destructive, action: onDelete) { Text("Delete", bundle: .module) }
+                .accessibilityIdentifier("schedule-delete")
         } label: {
             MaxIcon.more.image
                 .renderingMode(.template)
@@ -95,6 +99,7 @@ struct ScheduleRow: View {
         // The 44 pt target reaches past the row's text column on the right.
         .padding(.trailing, -10)
         .accessibilityLabel(menuLabel)
+        .accessibilityIdentifier("schedule-options-\(schedule.id)")
     }
 
     /// "Options for Check the inbox", read for the ellipsis menu.

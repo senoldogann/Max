@@ -107,6 +107,7 @@ struct ScheduleEditorSheet: View {
                         .fontWeight(.semibold)
                 }
                 .disabled(!canSave)
+                .accessibilityIdentifier("schedule-editor-save")
             }
         }
     }
@@ -147,6 +148,7 @@ struct ScheduleEditorSheet: View {
         .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
         .lineLimit(3...8)
         .textFieldStyle(.plain)
+        .accessibilityIdentifier("schedule-editor-prompt")
         .focused($promptFocused)
         .padding(MaxTheme.Spacing.screenMargin)
         .background(

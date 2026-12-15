@@ -9,14 +9,22 @@ import SwiftUI
 /// "Screens and components → Profile sheet".
 public struct SchedulesScreen: View {
     /// Whether the screen names itself. A host that already names it
-    /// (the iOS profile segment bar) embeds it without the title.
+    /// (the iOS profile segment bar) embeds it without the title; the
+    /// Mac page frame names it, gives it the wider page column and
+    /// carries the create plus in its title row (`docs/mac-design.md`
+    /// step 5).
     private enum Title {
         case shown
         case embedded
+        case framed
     }
 
     @Bindable private var session: SchedulesSession
     private let title: Title
+    /// The Mac page frame's create plus, where the frame carries it:
+    /// setting it opens the create sheet, and the sheet's dismissal
+    /// clears it. Nil where the screen's own header carries the plus.
+    private let createPresented: Binding<Bool>?
     /// Opens one conversation in Chat: a schedule editor's "Open chat"
     /// for its home chat (task 567). Nil where the host has no chat to
     /// open, and the editor then offers none.
@@ -29,6 +37,7 @@ public struct SchedulesScreen: View {
     ) {
         self.session = session
         self.title = .shown
+        self.createPresented = nil
         self.onOpenConversation = onOpenConversation
     }
 
@@ -40,13 +49,30 @@ public struct SchedulesScreen: View {
     ) {
         self.session = session
         self.title = .embedded
+        self.createPresented = nil
+        self.onOpenConversation = onOpenConversation
+    }
+
+    /// The screen inside the Mac page frame: no title or header of its
+    /// own, the page column, and the frame's plus opening the create
+    /// sheet through `createPresented`.
+    public init(
+        framedSession session: SchedulesSession,
+        onOpenConversation: ((String) -> Void)? = nil,
+        createPresented: Binding<Bool>
+    ) {
+        self.session = session
+        self.title = .framed
+        self.createPresented = createPresented
         self.onOpenConversation = onOpenConversation
     }
 
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                header
+                if title != .framed {
+                    header
+                }
                 if let failure = session.failure, !session.schedules.isEmpty {
                     MaxInlineError(message: failure, action: retry)
                         .padding(.bottom, 8)
@@ -71,7 +97,11 @@ public struct SchedulesScreen: View {
                 .top, title == .shown ? MaxTheme.Spacing.screenMargin : MaxTheme.Spacing.listRowVertical
             )
             .padding(.bottom, MaxTheme.Spacing.sectionGap)
-            .readableColumn()
+            .readableColumn(
+                width: title == .framed
+                    ? MaxTheme.Spacing.pageColumnWidth
+                    : MaxReadableColumn.width
+            )
         }
         .scrollIndicators(.hidden)
         .background(MaxTheme.ColorToken.background.color)
@@ -81,7 +111,14 @@ public struct SchedulesScreen: View {
         // rows instead of leaving the empty state until a pull to refresh
         // (task 304). An unchanged session still loads once.
         .task(id: ObjectIdentifier(session)) { await session.loadIfStale(now: .now) }
-        .sheet(item: $editor, onDismiss: session.clearSheetFailure) { target in
+        // The Mac page frame's plus asks for the create sheet here,
+        // where the editor state lives.
+        .onChange(of: createPresented?.wrappedValue ?? false) { _, presented in
+            if presented {
+                editor = .new
+            }
+        }
+        .sheet(item: $editor, onDismiss: editorDismissed) { target in
             ScheduleEditorSheet(
                 session: session, schedule: target.schedule,
                 onOpenChat: onOpenConversation.map { open in
@@ -103,10 +140,18 @@ public struct SchedulesScreen: View {
             } label: {
                 Text("Delete", bundle: .module)
             }
+            .accessibilityIdentifier("schedule-delete-confirm")
             Button(role: .cancel) {} label: { Text("Cancel", bundle: .module) }
         } message: { schedule in
             Text(localized("“\(activityPromptTitle(schedule.prompt))” will be deleted."))
         }
+    }
+
+    /// The editor sheet closed: clear its failure line, and the page
+    /// frame's create request with it, so the plus can ask again.
+    private func editorDismissed() {
+        session.clearSheetFailure()
+        createPresented?.wrappedValue = false
     }
 
     private var deleteConfirmationPresented: Binding<Bool> {
