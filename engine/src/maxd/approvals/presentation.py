@@ -19,6 +19,7 @@ form (JSON out and back) lives in :mod:`maxd.approvals.presentation_wire`
 from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.card_fit import EXCERPT_LIMIT, joined_lines
 from maxd.approvals.card_rows import category_row as _category
+from maxd.approvals.card_rows import command_rows as _command_rows
 from maxd.approvals.card_rows import row as _row
 from maxd.approvals.card_rows import rows as _rows
 from maxd.approvals.card_rows import site_icon as _site_icon
@@ -28,7 +29,7 @@ from maxd.approvals.presentation_mail import mail_presentation
 from maxd.approvals.presentation_wire import presentation_from_json as presentation_from_json
 from maxd.approvals.presentation_wire import presentation_json as presentation_json
 from maxd.approvals.schedule_card import schedule_card
-from maxd.approvals.summary import clean_label, display_host, display_origin, visible_command
+from maxd.approvals.summary import clean_label, display_host, display_origin
 from maxd.approvals.types import (
     ApprovalCategory,
     ApprovalDetail,
@@ -226,21 +227,6 @@ def _shell(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentati
             _category(category),
         ),
     )
-
-
-def _command_rows(label: str, text: str | None) -> list[ApprovalDetail | None]:
-    """Code the owner approves, whole and visibly exact, chunked across
-    rows under the stored-row limit; the card scrolls (review-424)."""
-    shown = visible_command(text)
-    chunks = [shown[index : index + EXCERPT_LIMIT] for index in range(0, len(shown), EXCERPT_LIMIT)]
-    return [
-        _row(
-            label if len(chunks) == 1 else f"{label} {index + 1}/{len(chunks)}",
-            chunk,
-            kind="command",
-        )
-        for index, chunk in enumerate(chunks)
-    ]
 
 
 def _apple_script(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
