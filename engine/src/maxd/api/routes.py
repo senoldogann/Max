@@ -96,6 +96,10 @@ VERSION_FEATURES: tuple[str, ...] = (
     "run_resume",
     "activity_run_steps",
     "run_artifacts",
+    # ``always_allow_site``: approval cards may carry the per-site Web
+    # rule offer (task 246); the apps show the option only when this
+    # name is listed and the card's offer field is present.
+    "always_allow_site",
 )
 
 

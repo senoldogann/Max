@@ -19,6 +19,7 @@ from maxd.approvals.types import (
 from maxd.json_types import JsonObject
 from maxd.store.conversation_text import display_title
 from maxd.store.conversations import LEGACY_SCHEDULED_TITLE
+from maxd.store.site_rules import stored_offer
 
 COLUMNS = (
     "id, run_id, tool, category, categories_json, summary, status,"
@@ -112,6 +113,15 @@ def listed_approval(row: ListRow) -> Approval:
         target_json,
     ) = row
     presentation = presentation_for(tool, category, target_json)
+    try:
+        target: object = json.loads(target_json)
+    except ValueError:
+        target = {}
+    offer = (
+        stored_offer(tool, stored_categories(category, categories_json), cast(JsonObject, target))
+        if isinstance(target, dict)
+        else None
+    )
     return Approval(
         approval_id,
         run_id,
@@ -131,4 +141,5 @@ def listed_approval(row: ListRow) -> Approval:
         title_args=presentation.title_args,
         icon=presentation.icon,
         details=presentation.details,
+        always_allow_site=f"{offer.scheme}://{offer.host}" if offer is not None else None,
     )

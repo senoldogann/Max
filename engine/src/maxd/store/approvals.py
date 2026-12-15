@@ -81,6 +81,9 @@ def _offer_of_json(
     )
 
 
+def _offer_wire(rule: SiteRule | None) -> str | None:
+    return f"{rule.scheme}://{rule.host}" if rule is not None else None
+
 
 @dataclass(frozen=True, slots=True)
 class ApprovalStore:
@@ -166,6 +169,9 @@ class ApprovalStore:
                     title_args=request.title_args,
                     icon=request.icon,
                     details=request.details,
+                    always_allow_site=_offer_wire(
+                        stored_offer(request.tool, categories, request.target)
+                    ),
                 ),
                 now,
             )
@@ -188,6 +194,7 @@ class ApprovalStore:
             title_args=request.title_args,
             icon=request.icon,
             details=request.details,
+            always_allow_site=_offer_wire(stored_offer(request.tool, categories, request.target)),
         ), None
 
     def status_of(self, approval_id: str) -> ApprovalStatus | None:
@@ -294,6 +301,9 @@ class ApprovalStore:
                 title_args=presentation.title_args,
                 icon=presentation.icon,
                 details=presentation.details,
+                always_allow_site=_offer_wire(
+                    _offer_of_json(row[2], stored_categories(row[3], row[4]), row[11])
+                ),
             )
             _append(db, approval.run_id, ApprovalResolved(approval_id, status), now)
         notify_run_changed(self.database_path, approval.run_id)

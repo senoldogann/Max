@@ -3631,6 +3631,17 @@
             "type": "array",
             "title": "Details",
             "default": []
+          },
+          "always_allow_site": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Always Allow Site"
           }
         },
         "type": "object",
@@ -3652,7 +3663,8 @@
           "title_key",
           "title_args",
           "icon",
-          "details"
+          "details",
+          "always_allow_site"
         ],
         "title": "ApprovalOut"
       },
@@ -3709,6 +3721,17 @@
             "type": "array",
             "title": "Details",
             "default": []
+          },
+          "always_allow_site": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Always Allow Site"
           }
         },
         "type": "object",
@@ -3721,7 +3744,8 @@
           "title_key",
           "title_args",
           "icon",
-          "details"
+          "details",
+          "always_allow_site"
         ],
         "title": "ApprovalRequestedEvent"
       },
@@ -4462,6 +4486,11 @@
                 "type": "null"
               }
             ]
+          },
+          "always_allow_site": {
+            "type": "boolean",
+            "title": "Always Allow Site",
+            "default": false
           }
         },
         "additionalProperties": false,

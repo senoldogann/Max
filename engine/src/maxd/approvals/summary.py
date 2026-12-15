@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.types import ApprovalCategory
 from maxd.json_types import JsonObject
+from maxd.store.site_rules import idna_host
 
 #: Default-ignorable code points that are not in a ``C*`` category, so
 #: ``visible_command`` would otherwise show them raw and invisible: the
@@ -97,9 +98,11 @@ def visible_command(command: str | None) -> str:
 def punycode_host(url: str) -> str:
     try:
         host = urlsplit(url).hostname
-        return clean_label(host.encode("idna").decode("ascii").lower(), 254) if host else ""
-    except (ValueError, UnicodeError):
+    except ValueError:
         return ""
+    # Same UTS #46 encoding a site rule uses (task 246), so the host
+    # the card shows is the host a rule would name: faß.de is not fass.de.
+    return clean_label(idna_host(host) or "", 254) if host else ""
 
 
 #: Ports a scheme implies, so an origin only spells a port that differs.
