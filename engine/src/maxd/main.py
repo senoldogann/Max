@@ -7,7 +7,6 @@ import shutil
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
 from typing import cast
@@ -15,31 +14,13 @@ from typing import cast
 import httpx
 from fastapi import FastAPI
 
-from maxd.agent.local_time import system_zone
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
-from maxd.agent.tools.ask import AskOwner
 from maxd.agent.tools.browser_actions import ReplayRunner
-from maxd.agent.tools.calendar import CalendarTools
-from maxd.agent.tools.gate import Gate
-from maxd.agent.tools.generate_image import GenerateImage
-from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
-from maxd.agent.tools.owner_control import controlled_tools
-from maxd.agent.tools.page_files import PresentPage
-from maxd.agent.tools.present import PresentItems
-from maxd.agent.tools.recall import RecallTools
-from maxd.agent.tools.refusal_recording import recording_refusals
 from maxd.agent.tools.registry import ToolRegistry
-from maxd.agent.tools.request_secret import RequestSecret
 from maxd.agent.tools.schedule_actions import ScheduledActions
-from maxd.agent.tools.shell import ShellTools
-from maxd.agent.tools.taint import tainting, untrusted_mark
-from maxd.agent.tools.vault_wiring import guarded_vault_registry
-from maxd.agent.tools.watch_video import WatchVideoTools
-from maxd.agent.tools.web_fetch import WebFetchTools
-from maxd.agent.tools.web_search import WebSearchTools
 from maxd.api.app import (
     MemoryMaintenance,
     create_app,
@@ -70,16 +51,15 @@ from maxd.run_watchers import RunWatchers
 from maxd.secret_requests.broker import SecretBroker
 from maxd.secret_requests.vault_seam import UnavailableSecretVault
 from maxd.settings import Settings
-from maxd.step_refused import StepRefused
 from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
-from maxd.store.conversation_taint import ConversationTaintStore
-from maxd.store.goals import GoalStore, ScheduleStore
+from maxd.store.goals import ScheduleStore
 from maxd.store.local_token import computer_name, ensure_local_token
 from maxd.store.migrations import MIGRATIONS
 from maxd.store.policy import PolicyStore
-from maxd.store.runs import RunStore
 from maxd.store.secret_requests import SecretRequestStore
+from maxd.tool_wiring import shell_tools_on_this_mac as _shell_tools
+from maxd.tool_wiring import tool_registry as tool_registry
 from maxd.vault.debug_guard import debug_enables_password_logging
 
 logger = logging.getLogger(__name__)
@@ -152,86 +132,6 @@ async def _run_opencode_go(settings: Settings, config: OpenCodeGoConfig) -> None
     async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
         provider = OpenCodeGo(client, Secrets.system(), config.model, ())
         await _serve(settings, create_app(settings, provider))
-
-
-def tool_registry(
-    settings: Settings,
-    browser: BrowserService,
-    desktop: DesktopService,
-    gate: Gate,
-    memory_tools: MemoryTools,
-    replay_trail: ReplayTrail | None = None,
-    secret_broker: SecretBroker | None = None,
-    shell_tools: ShellTools | None = None,
-) -> ToolRegistry:
-    """Every tool a claude-subscription run is served, as the model sees them;
-    public so the eval harness renders the same tools the daemon serves.
-    The daemon passes its shared secret broker, so the card the tool opens
-    is the one the device routes settle (the eval harness gets one over an
-    unavailable vault seam), and its shell tools, so shutdown kills their jobs.
-    The registry sits inside the refusal-recording wrapper (task 387): a step
-    refused before any card records one ``step_refused`` run event through
-    the run store, which writes nothing once the run is terminal.
-    """
-    secrets = secret_broker or SecretBroker(
-        SecretRequestStore(settings.database_path),
-        APPROVAL_TIMEOUT_SECONDS,
-        UnavailableSecretVault(),
-    )
-    taint = ConversationTaintStore(settings.database_path)
-    runs = RunStore(settings.database_path)
-
-    def record_refusal(run_id: str, event: StepRefused) -> None:
-        runs.append_event(run_id, event)
-
-    return recording_refusals(
-        controlled_tools(
-            browser,
-            desktop,
-            gate,
-            home=Path.home(),
-            data_dir=settings.data_dir,
-            replay_trail=replay_trail,
-        )
-        .combined(
-            GoalTools(
-                GoalStore(settings.database_path),
-                gate,
-                ScheduleStore(settings.database_path),
-                # Only claude-subscription reaches this registry (opencode-go
-                # and scripted have their own runners; _run_claude is the sole
-                # caller), so a schedule created here is pinned to it.
-                provider="claude-subscription",
-                owner_zone=system_zone,
-                now=lambda: datetime.now(UTC),
-            ).registry()
-        )
-        .combined(memory_tools.registry())
-        .combined(RecallTools(settings.database_path, gate).registry())
-        .combined(CalendarTools.on_this_mac(gate).registry())
-        .combined(WebSearchTools.on_this_mac(gate, untrusted_mark(taint)).registry())
-        .combined((shell_tools or _shell_tools(settings, gate)).registry())
-        .combined(WebFetchTools.on_this_mac(gate).registry())
-        .combined(WatchVideoTools.on_this_mac(gate).registry())
-        .combined(GenerateImage.on_this_mac(settings).registry())
-        .combined(PresentItems().registry())
-        .combined(guarded_vault_registry(settings.database_path, browser, gate))
-        .combined(PresentPage(settings.workspace_dir).registry())
-        .combined(AskOwner().registry())
-        .combined(RequestSecret(secrets).registry())
-        .wrapped(tainting(taint)),
-        record_refusal,
-    )
-
-
-def _shell_tools(settings: Settings, gate: Gate) -> ShellTools:
-    # Taint is task 319; until its real signal lands every run counts as
-    # tainted (review-424), so every command asks in every mode, safe
-    # ones and Full Auto included, and the sandbox denies the network.
-    # Landing 319 replaces this with the conversation's real signal.
-    return ShellTools.on_this_mac(
-        gate, home=Path.home(), data_dir=settings.data_dir, tainted=lambda run: True
-    )
 
 
 async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:

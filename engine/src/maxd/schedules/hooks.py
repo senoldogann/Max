@@ -64,8 +64,10 @@ type HookRejection = Literal[
 
 #: The most ids a limiter holds at once (about 1 KB each). Unknown ids
 #: are limited too, so a caller inventing ids must not grow it without
-#: bound; at the cap a new id is refused until a sweep frees a place
-#: (review-511-r2 finding 2).
+#: bound; at the cap a new unknown id is refused until a sweep frees a
+#: place. An id known to name a real schedule is still admitted at the
+#: cap, so a flood of invented ids cannot lock a real schedule out
+#: (review-511-r2 finding 2, review-525-r2 finding 4).
 HOOK_LIMITER_MAX_IDS = 10_000
 #: The longest a limiter goes without dropping the ids whose window
 #: passed, while anything calls it.
@@ -162,19 +164,36 @@ class HookRateLimiter:
         self._hits: dict[str, deque[float]] = {}
         self._swept_at = -math.inf
 
-    def take(self, schedule_id: str, now: datetime) -> float | None:
-        """Spend one place and return None, or return the seconds until one frees."""
+    def take(self, schedule_id: str, now: datetime, *, known: bool = False) -> float | None:
+        """Spend one place and return None, or return the seconds until one frees.
+
+        ``known`` says the id names a real schedule. At the cap the limiter
+        refuses a new unknown id, until its window passes; a known id is
+        still admitted, so a flood of invented ids cannot refuse a real
+        schedule its own calls (review-525-r2 finding 4). A flood can add
+        no unknown key past the cap, and a known one adds at most one key
+        per real schedule.
+        """
         moment = now.timestamp()
         self._sweep(moment)
         hits = self._prune(schedule_id, moment)
-        if not hits and len(self._hits) >= self._max_ids:
-            # Full of other ids: a new one waits for their windows.
+        if not hits and len(self._hits) >= self._max_ids and not known:
+            # Full of other ids: a new unknown one waits for their windows.
             return self._window
         if len(hits) >= self._limit:
             return hits[0] + self._window - moment
         hits.append(moment)
         self._hits[schedule_id] = hits
         return None
+
+    def full_for(self, schedule_id: str) -> bool:
+        """Whether ``take`` refuses ``schedule_id`` only because other ids fill the cap.
+
+        Asked right after a refused ``take``: then ``True`` means a known
+        id would have been admitted, so only this refusal is worth a look
+        at whether the id is real (review-624 finding 4).
+        """
+        return schedule_id not in self._hits and len(self._hits) >= self._max_ids
 
     def give_back(self, schedule_id: str, now: datetime) -> None:
         """Return the place ``take`` spent at ``now`` for this id."""

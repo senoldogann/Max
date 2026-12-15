@@ -42,11 +42,13 @@ public func hexPushToken(_ token: Data) -> String {
 /// block never carries one. Decoding lives here alone, so a key change on
 /// the engine side is a one-file change.
 ///
-/// Two kinds are the app's own local notifications, never maxd pushes:
+/// Three kinds are the app's own local notifications, never maxd pushes:
 /// an answer tapped on an approval notification that could not be sent
 /// (`approval_decision_failed`), and one a 426 refused because a side is
 /// outdated (`approval_decision_update_needed`, with `update_side` of
-/// `app` or `mac`). Both carry the `approval_id` they answer for.
+/// `app` or `mac`), both carrying the `approval_id` they answer for; and
+/// a reply typed on a finished-run notification that is waiting or was
+/// not sent (`notification_reply_failed`, with its `conversation_id`).
 public enum PushKind: Equatable, Sendable {
     case approval(id: String, summary: String?, titleKey: ApprovalTitleKey?)
     /// A secret card waits in a chat; tapping opens that chat. The
@@ -78,6 +80,10 @@ public enum PushKind: Equatable, Sendable {
     /// Approvals through the version gate, so the update screen shows
     /// only when it is still true.
     case approvalDecisionUpdateNeeded(id: String, side: UpdateSide)
+    /// An answer typed on a finished-run notification is waiting or was
+    /// not sent (task 461, `NotificationReplyNotice`); tapping opens the
+    /// chat it was for.
+    case notificationReplyFailed(conversationID: String)
 }
 
 /// Decodes a notification's user info into its kind, or nil when the
@@ -107,6 +113,9 @@ public nonisolated func pushKind(userInfo: [String: Any]) -> PushKind? {
     case "approval_decision_failed":
         guard let id = approvalID(userInfo: userInfo) else { return nil }
         return .approvalDecisionFailed(id: id)
+    case "notification_reply_failed":
+        guard let id = userInfo["conversation_id"] as? String, !id.isEmpty else { return nil }
+        return .notificationReplyFailed(conversationID: id)
     case "approval_decision_update_needed":
         guard let id = approvalID(userInfo: userInfo) else { return nil }
         switch userInfo["update_side"] as? String {
@@ -199,6 +208,8 @@ public func pushDestination(for kind: PushKind) -> PushDestination {
         return conversationID.map { .conversation($0, runID: nil) } ?? .activity
     case .runFinished(let conversationID, let runID):
         return .conversation(conversationID, runID: runID)
+    case .notificationReplyFailed(let conversationID):
+        return .conversation(conversationID, runID: nil)
     case .runBlocked, .runFailed:
         return .activity
     case .scheduleDisabled:

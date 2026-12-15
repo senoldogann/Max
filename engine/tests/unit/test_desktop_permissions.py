@@ -83,3 +83,29 @@ def test_event_grant_maps_every_authorization_state() -> None:
     assert event_grant("denied") == "denied"
     assert event_grant("restricted") == "denied"
     assert event_grant("write_only") == "denied"
+
+
+def test_the_report_carries_full_disk_access_and_the_messages_automation_row() -> None:
+    """Task 611: the apps show whether Max can read and send Messages."""
+    from maxd.desktop.permissions import MESSAGES_BUNDLE_ID, AutomationPermission
+
+    status = permission_report(True, True, "granted", "granted", "granted", "not_asked")
+    assert status.full_disk_access == "granted"
+    assert status.automation == (AutomationPermission(MESSAGES_BUNDLE_ID, "not_asked"),)
+    unknown = permission_report(True, True, "granted", "granted", "denied", None)
+    assert unknown.full_disk_access == "denied"
+    assert unknown.automation == ()
+
+
+@pytest.mark.parametrize(
+    ("status", "state"),
+    [(0, "granted"), (-1743, "denied"), (-1744, "not_asked"), (-600, None), (-50, None)],
+)
+def test_the_messages_automation_status_maps_without_guessing(
+    status: int, state: str | None
+) -> None:
+    from maxd.messages.automation import automation_state, messages_automation
+
+    assert automation_state(status) == state
+    if sys.platform != "darwin":
+        assert messages_automation() is None

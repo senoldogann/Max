@@ -260,8 +260,8 @@ def test_every_provider_prompt_carries_the_working_rules() -> None:
         "what you verified, what is uncertain, and what you\n  did not check",
         "shell, API (a\n  dedicated tool such as calendar_events or memory_recall), web fetch, "
         "AppleScript, "
-        "browser\n  (browser_navigate, browser_act), desktop control (desktop_look, desktop_act)",
-        "Use only the\n  channels your tool list has",
+        "browser\n  (browser_navigate, browser_act), desktop control (desktop_look, "
+        "desktop_search,\n  desktop_act). Use only the channels your tool list has,",
         "A cookie, consent or newsletter box over a page comes first",
         "Batch the steps you can predict from the latest look into one browser_act or "
         "desktop_act call",

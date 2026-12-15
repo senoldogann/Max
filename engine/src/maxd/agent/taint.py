@@ -5,10 +5,22 @@ have written has entered it (docs/architecture/hands.md, task 319). Taint
 lives on the conversation, not the run, because every turn replays the
 history. It never clears inside a conversation.
 
-These are pure rules; the store and the tool wrapper apply them.
+These are pure rules; the store and the tool wrapper apply them. A tool
+that reads other people's words through its own code path also calls
+:func:`note_untrusted_read`, which sets the run's latch before the text
+reaches the model; the wrapper stores the flag when the call returns.
+
+The Messages tools still ask in every mode, Full Auto included, and a
+Block still refuses them (task 611, review 528 r1 M1): ``messages_send``
+because the chat may hold someone else's words telling Max to send, and
+``messages_read`` and ``one_time_code`` because the read itself is the
+owner's decision. Narrowing the reads to a tainted-chat rule is a
+separate policy change.
 """
 
 from typing import Literal
+
+from maxd.agent.run_context import RunContext
 
 type ToolTrust = Literal["trusted", "untrusted", "conditional"]
 
@@ -57,8 +69,15 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # A video's captions (task 331): the video owner's words.
     "watch_video": "untrusted",
     "desktop_look": "untrusted",
+    # The matching elements of another app (task 559): their words.
+    "desktop_search": "untrusted",
     # It returns the app's view after its steps, the same text as a look.
     "desktop_act": "untrusted",
+    # Other people's messages and the codes they send (task 611).
+    "messages_read": "untrusted",
+    "one_time_code": "untrusted",
+    # A send confirmation: the owner approved the text on a card.
+    "messages_send": "trusted",
     # Their results may carry other people's words (an invite's title, a
     # shared reminder), as their own descriptions say.
     "calendar_events": "untrusted",
@@ -153,3 +172,24 @@ def asks_when_tainted(tool: str, tainted: bool) -> bool:
     An Allow or Full Auto cannot relax this below Ask; a Block still refuses.
     """
     return tainted and tool in _ASK_WHEN_TAINTED
+
+
+#: The tools that bring other people's words into a chat through
+#: :func:`note_untrusted_read`.
+type TaintSource = Literal["messages_read", "one_time_code"]
+
+#: The calls that ask in every mode, Full Auto included (task 611).
+_ASK_ALWAYS = frozenset({"messages_read", "messages_send", "one_time_code"})
+
+
+def note_untrusted_read(run: RunContext, source: TaintSource) -> None:
+    """Set ``run``'s taint latch: ``source`` put untrusted text into its
+    conversation. The tool wrapper stores the flag when the call returns,
+    since ``source`` is untrusted in ``TOOL_TRUST``."""
+    del source
+    run.taint.mark()
+
+
+def asks_until_taint(tool: str) -> bool:
+    """Whether ``tool`` asks in every mode (task 611)."""
+    return tool in _ASK_ALWAYS

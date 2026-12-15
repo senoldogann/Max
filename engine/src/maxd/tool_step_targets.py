@@ -80,11 +80,17 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # names the video's site, never the video.
     "watch_video": "web_fetch",
     "desktop_look": "app_read",
+    "desktop_search": "app_read",
     "desktop_act": "app_act",
     "calendar_events": "calendar_read",
     # Reminders have no read kind of their own; the list reads the same
     # Mac store the calendar does, so it shares the kind.
     "reminders_list": "calendar_read",
+    # Messages is a Mac app: reading chats or a code reads it, a send acts
+    # in it. No recipient, chat or code ever names a step (task 611).
+    "messages_read": "app_read",
+    "one_time_code": "app_read",
+    "messages_send": "app_act",
     "memory_recall": "memory_search",
     "memory_write": "memory_write",
     "memory_append": "memory_write",
@@ -244,7 +250,7 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
             return host_target(arguments.get("url"))
         case "browser_tabs" if arguments.get("action") == "open":
             return host_target(arguments.get("url"))
-        case "desktop_look":
+        case "desktop_look" | "desktop_search":
             return app_target(arguments.get("app"))
         case "browser_upload":
             files = arguments.get("files")
@@ -334,7 +340,7 @@ def _ask_target(tool: str, target: ToolTarget) -> str | None:
             return host_target(target.url)
         case "browser_history" | "browser_tabs" if target.action == "navigate":
             return host_target(target.url)
-        case "desktop_look":
+        case "desktop_look" | "desktop_search":
             return app_target(target.app_bundle_id)
         case "memory_write":
             return {"soul": "SOUL.md", "memory": "MEMORY.md"}.get(target.name or "")

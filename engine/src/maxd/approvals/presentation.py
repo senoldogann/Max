@@ -23,6 +23,7 @@ from maxd.approvals.card_rows import row as _row
 from maxd.approvals.card_rows import rows as _rows
 from maxd.approvals.card_rows import site_icon as _site_icon
 from maxd.approvals.fill_card import fill_secret_card
+from maxd.approvals.message_card import message_presentation, messages_read_presentation
 from maxd.approvals.presentation_wire import presentation_from_json as presentation_from_json
 from maxd.approvals.presentation_wire import presentation_json as presentation_json
 from maxd.approvals.summary import clean_label, punycode_host, site_origin, visible_command
@@ -290,7 +291,7 @@ def approval_presentation(
             return _browser(category, target, key)
         case "fill_secret":
             return fill_secret_card(category, target)
-        case "desktop_look":
+        case "desktop_look" | "desktop_search":
             return _desktop(category, target, look=True)
         case "desktop_act":
             return _desktop(category, target, look=False)
@@ -307,6 +308,10 @@ def approval_presentation(
             return _goal(category, target, "schedule_create")
         case "shell_run":
             return _shell(category, target)
+        case "messages_send":
+            return message_presentation(_category(category), target)
+        case "messages_read" | "one_time_code":
+            return messages_read_presentation(tool, _category(category), target)
         case _:
             return _generic(category, target)
 

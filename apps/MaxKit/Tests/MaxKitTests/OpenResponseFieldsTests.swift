@@ -396,6 +396,8 @@ final class OpenResponseFieldsTests: XCTestCase {
             return decoded.supports(.messageEdit)
                 && decoded.supports(.liveRemoteInput)
                 && decoded.features?.contains("a_value_from_the_future") == true
+                // The typed reading skips the name this build does not know.
+                && decoded.engineFeatures == Set([EngineFeature.messageEdit, .liveRemoteInput])
         default:
             XCTFail("open-response-fields.json lists \(field) with no row decode check")
             return false
