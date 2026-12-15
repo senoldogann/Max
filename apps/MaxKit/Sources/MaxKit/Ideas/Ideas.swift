@@ -45,7 +45,7 @@ extension IdeaMappingError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .invalidDate(let time):
-            return String(localized: "the ideas list returned an invalid time: \(time)", bundle: .module)
+            return String(localized: "the ideas list returned an invalid time: \(time)", table: "Ideas", bundle: .module)
         }
     }
 }

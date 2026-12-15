@@ -8,8 +8,8 @@ and until conversation taint (task 319) lands every other choice asks,
 in every mode (``maxd.agent.taint.asks_until_taint``). Mail's words never reach
 a log or a history digest.
 
-``mail_search`` and ``mail_read`` are taint sources: they are listed in
-``maxd.agent.taint_sources`` and report each read through
+``mail_search`` and ``mail_read`` are taint sources: they are untrusted in
+``maxd.agent.taint.TOOL_TRUST`` and report each read through
 ``maxd.agent.taint.note_untrusted_read``.
 """
 

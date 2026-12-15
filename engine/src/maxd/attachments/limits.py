@@ -16,12 +16,30 @@ MAX_PDF_PAGES = 100
 #: A text file's size.
 MAX_TEXT_BYTES = 5 * 1024 * 1024
 
-#: The most bytes one upload may stream in, whatever its kind turns out to be.
-MAX_UPLOAD_BYTES = MAX_PDF_BYTES
+#: A video's size (task 574). No duration limit: the bytes are the bound,
+#: and no provider receives them, so nothing downstream needs a smaller one.
+MAX_VIDEO_BYTES = 200 * 1024 * 1024
 
-#: The stored bytes of every file one message carries, together. A run sends
-#: only its own message's files, so this also bounds what one run sends.
+#: An image's size as uploaded, before the engine strips its metadata. The
+#: stored image is bounded by MAX_IMAGE_BYTES; this keeps the raw body a
+#: client may stream for one photo at the cap every upload had before video
+#: raised it, so a photo cannot smuggle a video-sized body past the strip.
+MAX_IMAGE_UPLOAD_BYTES = MAX_PDF_BYTES
+
+#: The most bytes one upload may stream in, whatever its kind turns out to
+#: be: a video's limit, the largest any kind allows. Each other kind's own
+#: limit is then enforced on the validated bytes (attachments.prepare).
+MAX_UPLOAD_BYTES = MAX_VIDEO_BYTES
+
+#: The stored bytes of the non-video files one message carries, together. A
+#: run sends only its own message's files, so this also bounds what one run
+#: sends a provider; a video never reaches a provider and is totalled apart.
 MAX_MESSAGE_BYTES = 20 * 1024 * 1024
+
+#: The stored bytes of the videos one message carries, together: one video
+#: at its own limit, or smaller ones summing to it. Without its own total,
+#: five videos could claim a gigabyte for one message.
+MAX_MESSAGE_VIDEO_BYTES = MAX_VIDEO_BYTES
 
 #: The PDF pages one message carries, together: the provider reads at most
 #: this many in one request, so two files that each pass alone can fail together.

@@ -17,7 +17,7 @@ public enum MaxHex {
 }
 
 /// WCAG contrast between two `#RRGGBB` colors. Pure, so the tests can pin every
-/// chat swatch in `docs/design.md` at 4.5:1 or better.
+/// chat swatch in `docs/design/themes.md` at 4.5:1 or better.
 public enum MaxContrast {
     /// The contrast ratio, from 1 (identical) to 21 (black on white).
     public static func ratio(_ first: String, _ second: String) -> Double {

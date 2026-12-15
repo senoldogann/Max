@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The shared empty, failure and offline states of `docs/design.md`,
+/// The shared empty, failure and offline states of `docs/design/states.md`,
 /// "States": one look for every screen on both platforms, so a failed load
 /// never shows up as a red paragraph with a plain-text retry.
 
@@ -192,7 +192,7 @@ extension EnvironmentValues {
     @Entry public var maxStateFill: MaxTheme.ColorToken = .surfaceMuted
 }
 
-/// The measures of the shared states, from `docs/design.md`, "States".
+/// The measures of the shared states, from `docs/design/states.md`, "States".
 public enum MaxStateMetrics {
     public static let iconCircle: CGFloat = 56
     public static let textWidth: CGFloat = 320

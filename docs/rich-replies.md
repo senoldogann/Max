@@ -149,11 +149,12 @@ newer type. Update Max." The app never shows raw JSON and never draws an empty b
 
 - `title` and `url` are required; `subtitle`, `price`, `original_price` and `image_url` are optional. One call
   carries 1 to 8 cards; a reply stores at most 20 across calls.
-- The handler does no network work and writes no row. It returns a short receipt to the model ("8
-  cards presented") and keeps the cards on the run context.
+- The handler resolves a picture for each card and returns a short receipt to the model ("8 cards
+  presented"). It keeps the cards on the run context; each card's picture is stored in the media
+  cache, and the card carries its id.
 - The card draws when its tool call arrives (see above) and is stored with the message when the run
-  ends, as one `cards` entry after the reply's last text. A tool call therefore never makes a reply
-  wait on a third-party site.
+  ends, as one `cards` entry after the reply's last text. A tool call makes the reply wait at most
+  one picture budget (about three seconds), because every card resolves at the same time.
 - The prompt says: use the tool for a result list, do not repeat the same links in prose.
 - `fallback` and `text` get one line per card: title, subtitle, price, URL. That is what an old
   app, search and Voice read.
@@ -179,14 +180,17 @@ The phone never requests a third-party image. The card carries a media id, the h
 URL, and the app loads `GET /v1/media/{id}` with the device token. The URL never reaches the app,
 so a card cannot become a tracking pixel on the phone.
 
-- The id is stored at once. A background fetch starts when the run ends for the first 8 images, and
-  a read of a missing id starts one too. The first view may show a placeholder; the next view is a
-  cache hit on both devices.
-- One cache serves card images and link icons: a row per URL hash with media type, bytes,
-  dimensions, `fetched_at` and a status. Files live under `artifacts/media/` with a random name,
-  never one derived from the URL.
-- 200 MiB cap, least recently used first out. A success lives 30 days; a failure lives 1 hour, so a
-  broken host is not retried on every scroll.
+- The model may pass `image_url` itself. When it does not, the card's own page is read for an
+  `og:image`, then a `twitter:image`, then a JSON-LD `Product` image; each page read is capped at
+  512 KiB and every card resolves at the same time under one budget of about three seconds.
+- A card whose picture cannot be had keeps `image: null` and draws its letter tile. The page's text
+  never reaches the reply or the log.
+- One cache holds card pictures: a row per hash of the image URL with its media type, bytes,
+  digest and `fetched_at`. Files live under `artifacts/media/` with a random name, never one
+  derived from the URL.
+- The cache is capped at 200 MiB and evicts the oldest rows first. A success stays until evicted;
+  a failure writes no row, so a broken host is retried on the next card rather than remembered
+  here.
 - The response carries the stored `Content-Type`, `Content-Length`, `Cache-Control: private,
   max-age=86400` and `X-Content-Type-Options: nosniff`.
 - No upload ever reaches this route. Owner files belong to the attachments design (#145).
@@ -609,13 +613,15 @@ runs after its target is stored.
 ## Phases
 
 1. **v1:** typed items (columns, API, text fallback), `present_items` and `CardsBlock`.
-2. **v1.1:** the media cache and the fetch guard, so card images and link previews can load.
+2. **v1.1:** the media cache and the fetch guard, so card images and link previews can load. The
+   card pictures (page head, guarded fetch, media route, the apps' loader) landed with
+   task 626; link previews still wait.
 3. **v1.2:** link previews in both bubbles.
 4. **v1.3:** `ask_owner` and `QuestionBlock`.
 5. **v1.4:** `reply_to`, the swipe, the chip and the quote in the bubble.
 
 Each phase ends with the owner using it in a real chat before the next starts, as the build order in
-`docs/architecture/engine-api.md` asks.
+`docs/architecture/engine-api/project.md` asks.
 
 ## Decisions
 
