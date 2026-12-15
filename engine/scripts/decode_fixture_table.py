@@ -265,6 +265,7 @@ _ERROR_CODES = (
     "timed_out",
     "too_late",
     "no_progress",
+    "owner_hold_expired",
 )
 _PROVIDERS = ("claude-subscription", "claude-api", "opencode-go")
 _RUN_STATES = ("queued", "running", "done", "error")
