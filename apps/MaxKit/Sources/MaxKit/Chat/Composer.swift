@@ -17,9 +17,10 @@ public enum ComposerSendRule {
 /// through the binding, and the closures say what the controls do. While recording, the
 /// field shows the partial transcript and stays uneditable, and the mic control stays put
 /// instead of switching to send, so tapping it again stops dictation. While dictation starts,
-/// downloads or finishes, the mic control takes no tap. While a reply runs
-/// and the field is empty, a filled stop circle follows the mic; typed text still sends,
-/// and the engine queues it behind the reply.
+/// downloads or finishes, the mic control takes no tap and shows why: progress while it works
+/// and one full still ring once the words settle, with the phase named to VoiceOver. While a
+/// reply runs and the field is empty, a filled stop circle follows the mic, or the spinner in
+/// its place; typed text still sends, and the engine queues it behind the reply.
 ///
 /// The round controls draw at 36 pt inside a 44 pt touch target, so one line is 48 pt
 /// tall with 2 pt around the targets. It carries the chrome circles' hairline and shadow,
@@ -257,10 +258,8 @@ public struct Composer: View {
         dictation == .recording || dictation == .finishing
     }
 
-    /// The mic control takes a tap only when it starts or stops dictation now.
-    private var acceptsMicTap: Bool {
-        dictation == .idle || dictation == .recording
-    }
+    /// The mic control's look for the dictation state the screen passed.
+    private var micLook: ComposerMicLook { .of(dictation) }
 
     /// Sends only when the draft has content.
     private func send() {
@@ -268,16 +267,35 @@ public struct Composer: View {
         onSend()
     }
 
-    @ViewBuilder
+    /// The controls on the right, in the order the pure rule gives them.
     private var trailingControls: some View {
-        if isRecording {
+        HStack(spacing: 0) {
+            ForEach(
+                ComposerTrailing.controls(
+                    dictation: dictation,
+                    canSend: ComposerSendRule.canSend(text),
+                    canStopReply: onStop != nil
+                ),
+                id: \.self
+            ) { control in
+                trailingControl(control)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func trailingControl(_ control: ComposerTrailing) -> some View {
+        switch control {
+        case .stopDictation:
             Button(action: onMic) {
                 target(icon(.microphone, color: MaxTheme.ColorToken.destructive.color))
             }
             .buttonStyle(.plain)
-            .disabled(!acceptsMicTap)
             .accessibilityLabel(Text(localized("Stop dictation")))
-        } else if ComposerSendRule.canSend(text) {
+            .accessibilityIdentifier("chat-composer-stop")
+        case let .waiting(wait):
+            waitingControl(wait)
+        case .send:
             Button { send() } label: {
                 target(
                     icon(.send, color: Color(pair: appearance.tokens.onAccent))
@@ -288,19 +306,54 @@ public struct Composer: View {
             .buttonStyle(.plain)
             .accessibilityLabel(Text(localized("Send")))
             .accessibilityIdentifier("chat-composer-send")
-        } else {
-            HStack(spacing: 0) {
-                Button(action: onMic) {
-                    target(icon(.microphone, color: MaxTheme.ColorToken.textSecondary.color))
-                }
-                .buttonStyle(.plain)
-                .disabled(!acceptsMicTap)
-                .accessibilityLabel(Text(localized("Record a voice message")))
-                .accessibilityIdentifier("chat-composer-record")
-                if let onStop {
-                    stopButton(onStop)
-                }
+        case .record:
+            Button(action: onMic) {
+                target(icon(.microphone, color: MaxTheme.ColorToken.textSecondary.color))
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(localized("Record a voice message")))
+            .accessibilityIdentifier("chat-composer-record")
+        case .stopReply:
+            if let onStop {
+                stopButton(onStop)
+            }
+        }
+    }
+
+    /// The mic's place while a start, a download or a finish takes no tap. It keeps the 36 pt
+    /// control and the 44 pt target in the same slot, so the row does not move between phases.
+    private func waitingControl(_ wait: ComposerMicLook.Wait) -> some View {
+        Button(action: {}) {
+            target(waitingGlyph(wait))
+        }
+        .buttonStyle(.plain)
+        .disabled(!micLook.acceptsTap)
+        .accessibilityLabel(Text(wait.label))
+        .accessibilityIdentifier(wait.identifier)
+    }
+
+    /// Progress while dictation starts or downloads its model, and one full still ring while
+    /// the last words finalize: the two looks differ without words. Reduce Motion holds the
+    /// spinner still as the system draws it.
+    @ViewBuilder
+    private func waitingGlyph(_ wait: ComposerMicLook.Wait) -> some View {
+        switch wait {
+        case .starting, .downloading:
+            ProgressView()
+                .progressViewStyle(.circular)
+                .controlSize(.small)
+                .tint(MaxTheme.ColorToken.textTertiary.color)
+                .frame(width: Self.controlSize, height: Self.controlSize)
+                .accessibilityHidden(true)
+        case .finishing:
+            icon(.microphone, color: MaxTheme.ColorToken.textTertiary.color)
+                .frame(width: Self.controlSize, height: Self.controlSize)
+                .overlay {
+                    Circle().strokeBorder(
+                        MaxTheme.ColorToken.textTertiary.color, lineWidth: 1.5
+                    )
+                }
+                .accessibilityHidden(true)
         }
     }
 
