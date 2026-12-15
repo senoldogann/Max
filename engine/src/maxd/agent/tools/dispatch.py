@@ -10,18 +10,63 @@ import asyncio
 import logging
 from time import perf_counter
 
+from maxd.agent.prompt_claude import SUB_AGENT_TYPE
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.lines import ToolStep
+from maxd.step_refused import StepRefusal, StepRefused
 from maxd.tool_step_targets import TOOL_STEP_TOOLS, call_step
-from maxd.tool_steps import call_outcome, clear_step_refusal, take_step_refusal, utc_now_iso
+from maxd.tool_steps import (
+    call_outcome,
+    clear_step_refusal,
+    note_step_call,
+    note_step_refusal,
+    take_step_refusal,
+    utc_now_iso,
+)
 
 logger = logging.getLogger(__name__)
 
 #: Tools that draw something for the owner. They must run alone in a model
 #: step, so a card never shows results another running tool has not returned.
 ITEM_TOOLS = frozenset({"present_items", "present_page", "ask_owner", "request_secret"})
+#: The memory writers a sub-agent may not use (task 547, review 529 r2): only Max
+#: saves memory, after the main agent's review of the worker's report.
+MEMORY_TOOLS = frozenset({"memory_edit", "memory_append", "memory_write"})
+#: The tools that leave an instruction for later runs, which a sub-agent may not use
+#: (task 547, review 529 r3): a schedule's prompt runs later as the main agent, so a
+#: worker creating one would raise its own power.
+#: A goal's progress note and a saved browser action are kept for later runs too
+#: (review 529 r4, L1).
+PERSIST_TOOLS = frozenset(
+    {"schedule_create", "goal_create", "goal_update_progress", "browser_action_save"}
+)
+#: The most a call waits for the stream to name the agent that made it (task 547).
+#: The CLI writes the call's line before calling, so a named call never waits, and
+#: an unnamed one only means the reader is behind: it commits every earlier event
+#: first, each through SQLite's 5 s busy timeout. The wait ends the moment the call
+#: is named or the stream ends; this cap only bounds a stream that does neither,
+#: and is long so a busy database never refuses the main agent (review 529 r3).
+_AGENT_WAIT_SECONDS = 30.0
+#: A sub-agent's card, question or secret request: only the main agent talks to the owner.
+SUB_AGENT_ITEM_REFUSAL = (
+    "Only Max shows cards, asks the owner or requests a secret; put it in your report instead."
+)
+#: A sub-agent's memory write: its report is the only way its finding reaches Max.
+SUB_AGENT_MEMORY_REFUSAL = "Only Max saves memory; put it in your report instead."
+#: A sub-agent's schedule or goal: only Max sets work for later runs.
+SUB_AGENT_PERSIST_REFUSAL = (
+    "Only Max saves schedules, goals and browser actions; put it in your report instead."
+)
+#: How dispatch's refusals record (task 387): the engine refuses the step outright.
+_DISPATCH_STEP_REFUSAL = StepRefusal("hard_denied")
+#: The CLI sent a call id and the stream still never named it, so Max cannot tell
+#: which agent made the call: it runs nothing it cannot trace (review 529 r2).
+UNTRACED_AGENT_REFUSAL = "Max could not tell which agent made this call, so it did not run."
+#: An agent type Max did not define: a future or renamed CLI type would otherwise
+#: run on its own prompt with Max's tools (review 529 r2).
+FOREIGN_AGENT_REFUSAL = "Only the max-worker sub-agent may use Max's tools."
 
 
 def _sink_step(
@@ -82,23 +127,105 @@ def _record_step(
         )
 
 
-async def dispatch_tool(
-    run: RunContext, registry: ToolRegistry, name: str, arguments: JsonObject
+async def _call_agent(run: RunContext, call_id: str | None) -> tuple[int, int, str | None] | None:
+    """The agent the stream named for ``call_id``, or ``None`` when it named none.
+
+    A call with no provider id names no agent: the caller lets it run as the main
+    agent's only in a run that starts no sub-agents (review 529 r4, M1). A call with
+    an id waits for the stream to name it; a stream that ended, or passed the cap,
+    without naming it leaves ``None``, and the caller refuses the call (review 529 r2).
+    """
+    if call_id is None:
+        return None
+    await run.activity.wait_for_call(call_id, _AGENT_WAIT_SECONDS)
+    return run.activity.agent_record(call_id)
+
+
+def _agent_refusal(record: tuple[int, int, str | None], name: str) -> ToolResult | None:
+    """Max's refusal for a sub-agent's call, or ``None`` when the call may run."""
+    _, _, kind = record
+    if name in ITEM_TOOLS:
+        return ToolResult(SUB_AGENT_ITEM_REFUSAL, True)
+    if name in MEMORY_TOOLS:
+        return ToolResult(SUB_AGENT_MEMORY_REFUSAL, True)
+    if name in PERSIST_TOOLS:
+        return ToolResult(SUB_AGENT_PERSIST_REFUSAL, True)
+    if kind != SUB_AGENT_TYPE:
+        return ToolResult(FOREIGN_AGENT_REFUSAL, True)
+    return None
+
+
+async def _refused(
+    run: RunContext, registry: ToolRegistry, name: str, result: ToolResult
 ) -> ToolResult:
+    """Record a dispatch refusal the way a gate refusal records (task 387): a
+    ``denied/hard_denied`` step and one ``step_refused`` event, for a Max tool only."""
+    note_step_refusal("hard_denied")
+    if run.activity.refusal_sink is not None and name in {spec.name for spec in registry.specs}:
+        event = StepRefused(name, _DISPATCH_STEP_REFUSAL)
+        try:
+            await asyncio.shield(asyncio.to_thread(run.activity.record_refusal, event))
+        except Exception as error:
+            # The event is an account of the refusal, never a reason to change it.
+            logger.error(
+                "step_refused_write_failed",
+                extra={"run_id": run.run_id, "reason": "hard_denied", "error": str(error)},
+            )
+    return result
+
+
+async def _call(
+    run: RunContext,
+    registry: ToolRegistry,
+    name: str,
+    arguments: JsonObject,
+    call_id: str | None,
+    alongside: bool,
+) -> ToolResult:
+    """The call itself, after the refusals that keep its effects with the main agent.
+
+    A card drawn beside a running tool is refused (task 547), a call the CLI sent an id
+    for but the stream never named is refused (review 529 r2), and a sub-agent's call is
+    refused where only Max may act: a card, question or secret request (review 529 r1),
+    a memory write, or any tool when its type is not ``max-worker`` (review 529 r2), or
+    a new schedule or goal (review 529 r3), or a goal's progress note or a saved browser
+    action (review 529 r4). A call without an id in a run that may start sub-agents is
+    refused too (review 529 r4). Each of those records as a refused step.
+    """
+    # First, so the call's step names its agent whatever refuses it (review 529 r3).
+    record = await _call_agent(run, call_id)
+    if name in ITEM_TOOLS and alongside:
+        return ToolResult("draw it from the results", True)
+    # An id-less call in a run with sub-agents cannot be traced either (review 529 r4, M1).
+    if record is None and (call_id is not None or run.activity.sub_agents):
+        return await _refused(run, registry, name, ToolResult(UNTRACED_AGENT_REFUSAL, True))
+    if record is not None and record[0] > 0:
+        refusal = _agent_refusal(record, name)
+        if refusal is not None:
+            return await _refused(run, registry, name, refusal)
+    return await registry.call(run, name, arguments)
+
+
+async def dispatch_tool(
+    run: RunContext,
+    registry: ToolRegistry,
+    name: str,
+    arguments: JsonObject,
+    call_id: str | None = None,
+) -> ToolResult:
+    """Run one call; ``call_id`` is the provider's id for it, when the client sent one,
+    so its steps name the agent (main or sub-agent) that made it (task 547)."""
     # Count this call so an item tool can tell whether another tool is
     # still running in the same model step (the drawn-too-early rule).
     alongside = run.activity.begin()
     started = perf_counter()
     started_at = utc_now_iso()
     clear_step_refusal()
+    note_step_call(call_id)
     result = ToolResult("", True)
     cancelled = False
     try:
-        result = (
-            ToolResult("draw it from the results", True)
-            if name in ITEM_TOOLS and alongside
-            else await registry.call(run, name, arguments)
-        )
+        result = await _call(run, registry, name, arguments, call_id, alongside)
         return result
     except asyncio.CancelledError:
         cancelled = True
@@ -106,4 +233,6 @@ async def dispatch_tool(
     finally:
         run.activity.end()
         _sink_step(run.run_id, registry, name, result, started)
+        # The agent wait came before the call, so the step names its agent here; a
+        # stop during that wait still records the step (found in review 529 r1).
         _record_step(run, registry, name, arguments, result, started_at, started, cancelled)

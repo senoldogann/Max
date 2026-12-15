@@ -8,20 +8,20 @@ from typing import Literal
 from uuid import uuid4
 
 from playwright.async_api import CDPSession, Page
-from pydantic import BaseModel
 
 from maxd.browser.driver.read import close_pages
 from maxd.browser.replay_store import RecipeStore
 from maxd.browser.service import BrowserErasing, BrowserServiceClosed
 from maxd.browser.teach_recording import TeachDraft, TeachIssue, TeachPhase
 from maxd.browser.teach_tab import TeachTab
+from maxd.response_model import ResponseModel
 
 LESSON_SECONDS = 600
 _FAILED_TAB_CLOSE_SECONDS = 2
 _LOG = logging.getLogger(__name__)
 
 
-class TeachState(BaseModel):
+class TeachState(ResponseModel):
     phase: TeachPhase | None = None
     lesson_id: str | None = None
     steps: int = 0

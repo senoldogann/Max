@@ -8,7 +8,15 @@ from typing import cast
 import httpx
 from fastapi.testclient import TestClient
 
-from maxd.api import create_app
+from maxd.agent.prompt_claude import SUB_AGENT_TYPE
+from maxd.agent.run_context import RunContext
+from maxd.agent.run_tokens import RunTokens
+from maxd.agent.tools.mcp_server import MCP_PATH, PROVIDER_CALL_ID_META, LocalMcp
+from maxd.agent.tools.registry import JsonObject as ToolArguments
+from maxd.agent.tools.registry import ToolRegistry, ToolResult, ToolSpec
+from maxd.api import create_app_with_mcp
+from maxd.browser.driver import BrowserConfig
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.json_types import JsonObject
 from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
@@ -24,8 +32,22 @@ from maxd.store import DeviceTokenStore, RunStore
 from support.waits import HANG_GUARD_SECONDS
 
 
+async def _no_goals(run: RunContext, arguments: ToolArguments) -> ToolResult:
+    del run, arguments
+    return ToolResult("no goals", False)
+
+
 class SubagentProvider:
-    """Main starts a sub-agent, which searches; then the reply lands."""
+    """Main starts a sub-agent, which lists goals through Max; then the reply lands.
+
+    The sub-agent's call reaches Max's MCP server the way the CLI makes it: the run's
+    bearer token and the call's id in ``_meta`` (task 547), so its step is the one the
+    call records, stamped with the agent the stream named.
+    """
+
+    def __init__(self, mcp: LocalMcp) -> None:
+        self.mcp = mcp
+        self.call_errors: list[bool] = []
 
     async def stream(
         self,
@@ -34,16 +56,49 @@ class SubagentProvider:
         mcp: McpConnection | None,
         choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
-        del messages, system_prompt, mcp, choice
-        yield ToolCall(id="task-1", name="Task")
-        yield ToolCall(id="search-1", name="web_search", agent=1, depth=1)
+        del messages, system_prompt, choice
+        assert mcp is not None and mcp.sub_agents
+        yield ToolCall(id="task-1", name="subagent")
+        yield ToolCall(id="goals-1", name="goal_list", agent=1, depth=1, agent_type=SUB_AGENT_TYPE)
+        self.call_errors.append(await self._call(mcp.token, "goals-1", "goal_list"))
         yield TextDelta(text="Aramayı yaptım. Sonuç hazır.")
         yield Done()
+
+    async def _call(self, token: str, call_id: str, name: str) -> bool:
+        transport = httpx.ASGITransport(app=self.mcp)
+        async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+            answer = await client.post(
+                MCP_PATH,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {
+                        "name": name,
+                        "arguments": {},
+                        "_meta": {PROVIDER_CALL_ID_META: call_id},
+                    },
+                },
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/json, text/event-stream",
+                },
+            )
+        assert answer.status_code == 200
+        return bool(answer.json()["result"]["isError"])
 
 
 def test_activity_outcome_and_grouped_steps(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
-    app = create_app(settings, SubagentProvider())
+    mcp = LocalMcp(
+        BrowserService(
+            BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
+        ),
+        ToolRegistry(((ToolSpec("goal_list", "Goals.", {"type": "object"}), _no_goals),)),
+        RunTokens(),
+    )
+    provider = SubagentProvider(mcp)
+    app = create_app_with_mcp(settings, provider, mcp)
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
     client = cast(
         httpx.Client,
@@ -79,8 +134,10 @@ def test_activity_outcome_and_grouped_steps(tmp_path: Path) -> None:
         main_steps = cast(list[JsonObject], groups[0]["steps"])
         sub_steps = cast(list[JsonObject], groups[1]["steps"])
         assert [step["kind"] for step in main_steps] == ["subagent_start"]
-        assert [step["kind"] for step in sub_steps] == ["web_search"]
-        assert sub_steps[0]["target"] is None
+        assert [step["kind"] for step in sub_steps] == ["goal_read"]
+        assert (sub_steps[0]["agent"], sub_steps[0]["depth"]) == (1, 1)
+        assert sub_steps[0]["outcome"] == "ok"
+        assert provider.call_errors == [False]
 
         assert client.get("/v1/runs/nope/steps").status_code == 404
         version = client.get("/v1/version").json()
