@@ -4,7 +4,8 @@ Status: the passwords-only fill shipped with task 310 (PR #321); cards, addresse
 personal info are design only. Feature queue item 1 (owner, 2026-12-10): import Chrome passwords,
 history, sessions and cookies; the agent may autofill and use those passwords; the owner may add
 passwords, payment cards, addresses and personal info. This note covers the vault and autofill;
-history import is a separate, non-secret design. v2 after patch 230 was rejected.
+history import is a separate, non-secret design (`docs/architecture/chrome-history.md`).
+v2 after patch 230 was rejected.
 
 ## Lead rules (non-negotiable)
 

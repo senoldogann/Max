@@ -280,6 +280,76 @@ final class DeletedChatSwapTests: DeletedChatTestCase {
         XCTAssertNil(successor.notice)
     }
 
+    /// The new session's post of "hi" fails with a 500 before `finish`, so
+    /// `postFailed` puts the text in the new composer and sets `retryPost`
+    /// to the entry; meanwhile the owner sends the text from the old
+    /// session, so `finish` takes the entry out of the queue (review round
+    /// 8, item 2). The composer must lose the text with it: sending it
+    /// there would post the entry into A again, under the same ID.
+    func testTextOfAFailedPostThatTheOldSessionSentLeavesTheComposer() async throws {
+        try await failedPostWithTheOldSessionActing { session in
+            let sending = Task { await session.send(spoken: false, language: "en") }
+            try await self.held("POST /v1/conversations").answer(HeldEngine.conversationJSON("N"))
+            await self.settle(sending, "the old session's send ended")
+        }
+    }
+
+    /// The same, where the owner empties the old composer instead: the
+    /// failed entry's text leaves the new composer with the entry.
+    func testTextOfAFailedPostThatTheOldSessionClearedLeavesTheComposer() async throws {
+        try await failedPostWithTheOldSessionActing { session in
+            session.setDraft("")
+        }
+    }
+
+    /// The Mac's swap where the new session's post of "hi" gets a 500 while
+    /// the old session later gets its 404 and recovers the text, which
+    /// `ownerActs` then sends or clears on the old session, all before the
+    /// second handover.
+    private func failedPostWithTheOldSessionActing(
+        _ ownerActs: @escaping (ChatSession) async throws -> Void
+    ) async throws {
+        let (session, store) = try makeSession()
+        let (post, put) = try await sendHeld("hi", from: session)
+        let journal = try XCTUnwrap(session.pendingStore)
+        answerEveryVersionCheck()
+        let successor = try await replaceWithAPauseBeforeFinish(session, store: store) { successor in
+            // The Mac's start carries A (task 379): its messages and the
+            // chat itself, not the list.
+            try await self.answerCarriedChat("A")
+            await self.until("the new session opened A") { successor.openConversationID == "A" }
+            let newPut = try await self.held("PUT /v1/conversations/A/messages/\(post.id.uuidString)")
+            put.answer(status: 404, body: self.notFound)
+            await self.until("the old session recovered the text") {
+                session.draft == "hi" && session.postTask == nil
+            }
+            newPut.answer(status: 500, body: #"{"detail":"engine error"}"#)
+            await self.until("the new session offered its text") {
+                successor.draft == "hi" && successor.postTask == nil
+            }
+            XCTAssertEqual(successor.retryPost?.id, post.id, "before the second handover")
+            try await ownerActs(session)
+        }
+        let putKey = "PUT /v1/conversations/A/messages/\(post.id.uuidString)"
+
+        XCTAssertEqual(successor.draft, "", "the failed entry's text stays in the composer")
+        XCTAssertNil(successor.retryPost, "the failed entry waits to be sent again")
+        XCTAssertTrue(successor.posts.isEmpty, "the new session holds the acknowledged entry")
+        XCTAssertFalse(
+            try journal.load().contains { $0.id == post.id },
+            "the acknowledged entry is back in the journal"
+        )
+        XCTAssertFalse(
+            successor.transcript.messages.contains { $0.id == post.id },
+            "the failed entry's bubble stays on A"
+        )
+        // Nothing here sends the entry into A a second time.
+        successor.setForegroundActive(true)
+        successor.flushPendingPosts()
+        XCTAssertNil(successor.postTask, "the new session posts the acknowledged entry")
+        XCTAssertFalse(requests.hasArrived(putKey), "the entry was posted into A again")
+    }
+
     /// The Mac's swap where the old session's post of "hi" and then the new
     /// session's post of it both get the 404; the old session's notice is
     /// dismissed, then `ownerActs` runs on it before the connect returns.

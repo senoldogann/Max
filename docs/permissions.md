@@ -182,7 +182,11 @@ Warn when a Block conflicts with desktop schedules (“This schedule needs Mac c
 On iPhone show each grant’s status only (the footer says grants change on the Mac); do
 not show the always-empty Automation row from `desktop/permissions.py`. The Mac names
 each Automation app (“Automation: Safari”) and offers System Settings only for a grant
-that is not given. When Mac control is Allow but
+that is not given. Calendar and Reminders show on both apps (task 440); while macOS has
+not asked yet, Mac setup offers “Allow…” instead of System Settings, because their
+panes list only apps already prompted. That button calls the Mac-listener-only
+`POST /v1/permissions/request` (feature `permission_request`), so the prompt is
+MaxAgent’s and a paired phone cannot raise it; once refused, the row offers the pane. When Mac control is Allow but
 Accessibility is missing, show “Accessibility is off on your Mac” /
 “Mac’inde Erişilebilirlik kapalı” on that row. Permissions, scope actions, and
 device-proof failure must be readable in English and Turkish on both surfaces.
