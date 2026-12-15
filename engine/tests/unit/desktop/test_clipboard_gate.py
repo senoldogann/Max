@@ -43,5 +43,5 @@ def test_native_adapter_rechecks_permission_before_touching_contents() -> None:
     with pytest.raises(DesktopError, match="no longer approved"):
         clipboard.read_text(lambda: False)
     with pytest.raises(DesktopError, match="no longer approved"):
-        clipboard.write_text("fixture", 0, lambda: True and False)
+        clipboard.write_text("fixture", 0, lambda: False)
     assert not board.mock_calls
