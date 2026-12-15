@@ -73,6 +73,33 @@ public func onboardingIsComplete(_ steps: [OnboardingStep]) -> Bool {
         && steps.filter { $0.requirement == .required }.allSatisfy { $0.status == .granted }
 }
 
+/// True once an engine is serving: the installed one, a development one,
+/// or the previous one a failed update restored. Only then can maxd read
+/// the grants; before that its silence is not a missing grant.
+public func setupCanReadGrants(_ stage: EngineInstallStage) -> Bool {
+    switch stage {
+    case .ready, .development, .restored: return true
+    case .idle, .preparing, .starting, .awaitingApproval, .failed: return false
+    }
+}
+
+/// Whether the welcome window should open at launch: only once the engine
+/// can read the grants, the read succeeded (`isComplete` is not nil), a
+/// required grant is missing, and the owner has not kept the window closed.
+///
+/// `isComplete` is nil until a read succeeds, for "not read yet" and for
+/// "the read failed": unknown never reads as incomplete. When the engine
+/// never starts, the menu bar and the install progress already say so; the
+/// welcome window stays closed.
+public func shouldOpenOnboarding(
+    stage: EngineInstallStage,
+    isComplete: Bool?,
+    dismissed: Bool
+) -> Bool {
+    guard setupCanReadGrants(stage), !dismissed else { return false }
+    return isComplete == false
+}
+
 /// The status line for the dictation model row.
 public func dictationModelStatusText(_ state: DictationModelState) -> String {
     switch state {

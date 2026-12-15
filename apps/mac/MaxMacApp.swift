@@ -98,7 +98,9 @@ struct MaxMacApp: App {
                     liveViewerState: liveViewerState
                 )
             }
-                .modifier(OnboardingLauncher(session: onboardingSession))
+                .modifier(
+                    OnboardingLauncher(session: onboardingSession, engineInstall: engineInstall)
+                )
                 // No window-wide tint: the chat reads the theme accent itself,
                 // and the light ink accent of dark mode would turn the system's
                 // white-on-tint controls unreadable.
