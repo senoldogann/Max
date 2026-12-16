@@ -9,6 +9,9 @@ import SwiftUI
 /// stay below it. It is nil only when no message preceded the refusal.
 struct ChatRefusedStep: Identifiable, Equatable, Sendable {
     let id: UUID
+    /// The refused tool, so a generic title can name its action
+    /// from the activity label instead of "This step" (task 806).
+    let tool: String
     let refusal: StepRefusal
     let afterMessageID: UUID?
 }
@@ -38,7 +41,8 @@ func refusingStep(
     var next = transcript
     let anchor = lastVisibleMessageBeforeReply(in: next)
     next.refusedSteps = addingRefusedStep(
-        ChatRefusedStep(id: UUID(), refusal: event.refusal, afterMessageID: anchor),
+        ChatRefusedStep(
+            id: UUID(), tool: event.tool, refusal: event.refusal, afterMessageID: anchor),
         to: next.refusedSteps
     )
     return next
@@ -59,7 +63,8 @@ struct ChatRefusedStepRow: View {
             ChatCardIcon(icon: icon)
             VStack(alignment: .leading, spacing: 4) {
                 MaxTheme.verbatim(
-                    stepRefusalTitleText(step.refusal, locale: locale), style: .rowTitle
+                    stepRefusalTitleText(step.refusal, tool: step.tool, locale: locale),
+                    style: .rowTitle
                 )
                 MaxTheme.verbatim(
                     stepRefusalReasonText(step.refusal, locale: locale),
@@ -75,7 +80,7 @@ struct ChatRefusedStepRow: View {
         )
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
-            Text(verbatim: stepRefusalLineText(step.refusal, locale: locale))
+            Text(verbatim: stepRefusalLineText(step.refusal, tool: step.tool, locale: locale))
         )
         .accessibilityIdentifier("chat-step-refused")
     }

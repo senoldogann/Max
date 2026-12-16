@@ -59,6 +59,29 @@ public enum ComposerMicLook: Equatable, Sendable {
     }
 }
 
+/// What the send circle shows (task 803): the arrow while idle, the
+/// queue glyph while Max replies, because sending then queues behind
+/// the reply ("Waiting in line") exactly as before.
+public enum ComposerSendLook: Equatable, Sendable {
+    case idle
+    case queue
+
+    public static func of(replying: Bool) -> ComposerSendLook {
+        replying ? .queue : .idle
+    }
+
+    public var icon: MaxIcon { self == .queue ? .queue : .send }
+
+    /// The accessibility value a UI test reads: "idle" or "queue".
+    public var value: String { self == .queue ? "queue" : "idle" }
+
+    public var label: LocalizedStringResource {
+        self == .queue
+            ? localized("Add to queue", table: "Chat")
+            : localized("Send", table: "Shared")
+    }
+}
+
 /// One control on the composer's right. The composer draws exactly the list
 /// `controls(dictation:canSend:canStopReply:)` returns, so the tests cover which controls show.
 public enum ComposerTrailing: Hashable, Sendable {

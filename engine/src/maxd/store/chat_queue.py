@@ -300,6 +300,17 @@ def claim_next_chat_message(
     return run
 
 
+def return_unstarted(path: Path, run_id: str) -> None:
+    """Give back this worker's unspawned claim, never a run a stop ended."""
+    with closing(connect(path)) as db, db:
+        db.execute(
+            "UPDATE runs SET status = 'queued', chat_started = 0"
+            " WHERE id = ? AND status = 'running' AND chat_started = 1",
+            (run_id,),
+        )
+    notify_run_changed(path, run_id)
+
+
 def waiting_chats(path: Path) -> list[str]:
     with closing(connect(path)) as db:
         return [

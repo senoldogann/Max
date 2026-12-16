@@ -239,6 +239,31 @@ final class StepRefusalTests: XCTestCase {
         XCTAssertEqual(stepRefusalTitleText(reminder, locale: turkish), "Anımsatıcı ekleme")
     }
 
+
+    /// Task 806: a generic title names the action from the tool's
+    /// activity label instead of "This step"; a tool with no label
+    /// falls back to its name; with neither, the generic words stay.
+    func testGenericTitleNamesTheActionFromTheTool() {
+        let refusal = StepRefusal(reason: .unshowable)
+        XCTAssertEqual(
+            stepRefusalLineText(refusal, tool: "schedule_create", locale: english),
+            "Updating your goals stopped — Stopped because it couldn’t be shown safely on a card"
+        )
+        XCTAssertEqual(
+            stepRefusalTitleText(refusal, tool: "mcp__max__browser_tabs", locale: turkish),
+            "Web’de gezinme durduruldu"
+        )
+        XCTAssertEqual(
+            stepRefusalTitleText(refusal, tool: "teleport", locale: english),
+            "teleport stopped"
+        )
+        XCTAssertEqual(
+            stepRefusalTitleText(refusal, actionKind: .usedMac, locale: english),
+            "Using your Mac stopped"
+        )
+        XCTAssertEqual(stepRefusalTitleText(refusal, locale: english), "This step")
+    }
+
     // MARK: - The chat row
 
     private func refusedEvent(

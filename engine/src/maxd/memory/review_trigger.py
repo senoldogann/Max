@@ -1,13 +1,13 @@
 """The memory review trigger: decide, reserve, dispatch, finish (546).
 
-Slice 3's state machine, dormant until the wiring layer connects it:
-nothing constructs this yet, the old tidy still runs, and live
-behaviour is unchanged. The wiring layer must, in one switch, stop
-triggering the tidy and instead register :meth:`MemoryReview.changed`
-as the writer's committed-write listener, pass the launcher's
-``memory_review`` entry as ``dispatch`` (adapting its work callable),
-``refuse_when_closing`` as ``refuse``, the settings model choice, and
-the last tidy finish for the cooldown refresh.
+Slice 3's state machine, wired by the app factory (task 546 final
+wiring): :meth:`MemoryReview.changed` is the committed-write listener
+on both memory writers (chat tools and owner saves), ``dispatch`` is
+the launcher's ``memory_review`` entry (adapting its work callable),
+``refuse`` is ``refuse_when_closing``, the choice is the settings
+model choice, and the last tidy finish feeds the cooldown refresh.
+The old tidy code remains only until the removal slices; nothing
+triggers it on this path.
 
 One pass, in order: decide on the committed snapshot (pure
 ``decide_review`` over persisted state); Ask/Block skip and log, with
@@ -31,6 +31,7 @@ it); this finish re-evaluation is the one follow-up.
 """
 
 import asyncio
+import contextlib
 import logging
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
@@ -156,6 +157,12 @@ class MemoryReview:
 
     def changed(self, snapshot: MemorySnapshot | None = None) -> None:
         """A memory write committed (or a recheck came due): evaluate."""
+        if self._loop is None:
+            # Constructed off the loop (tests): adopt the first loop a
+            # committed write arrives on, so later worker-thread owner
+            # saves marshal onto it instead of dispatching off-thread.
+            with contextlib.suppress(RuntimeError):
+                self._loop = asyncio.get_running_loop()
         loop = self._loop
         if loop is not None:
             try:
@@ -355,14 +362,15 @@ class MemoryReview:
 
 
 def wire_memory_review(
-    writer: MemoryWriter, review: MemoryReview, loop: asyncio.AbstractEventLoop
+    writer: MemoryWriter, review: MemoryReview, loop: asyncio.AbstractEventLoop | None = None
 ) -> None:
-    """Connect the trigger to committed writes (dormant until called).
+    """Connect the trigger to one writer's committed writes.
 
-    The wiring layer calls this in the same switch that stops
-    triggering the old tidy; until then nothing calls it and live
-    behaviour is unchanged."""
-    review.attach(loop)
+    Call once per writer instance (chat tools, owner saves); ``loop``
+    may be omitted when constructed off the loop, in which case
+    :meth:`MemoryReview.changed` adopts the first loop it sees."""
+    if loop is not None:
+        review.attach(loop)
     writer.on_committed_write(review.changed)
 
 

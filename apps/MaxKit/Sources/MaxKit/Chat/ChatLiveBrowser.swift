@@ -45,15 +45,49 @@ public func actionKind(forTool name: String) -> ActivityActionKind? {
     let bare = bareToolName(name)
     if bare == "web_search" || isBrowserTool(bare) { return .browsedWeb }
     if isDesktopTool(bare) { return .usedMac }
-    switch bare {
-    case "goal_list": return .readGoals
-    case "goal_update_progress": return .updatedGoals
-    case "memory_recall": return .readMemory
-    case "memory_write", "memory_append": return .updatedMemory
-    case "subagent": return .startedSubagent
-    default: return nil
-    }
+    if bare == "subagent" { return .startedSubagent }
+    return toolActionKinds[bare]
 }
+
+/// The rest of the engine's `TOOL_ACTION_KINDS`
+/// (`engine/src/maxd/activity/actions.py`), mirrored so a refused
+/// step can name its action in plain words (task 806) and the live
+/// status line can word every tool, not only the browser and
+/// desktop ones. A tool missing here has no label yet: the refused
+/// row falls back to the tool name and logs the gap.
+private let toolActionKinds: [String: ActivityActionKind] = [
+    "apple_script": .usedMac, "ask_owner": .replied,
+    "browser_action_run": .browsedWeb, "browser_action_save": .browsedWeb,
+    "browser_console": .browsedWeb, "browser_create_login": .browsedWeb,
+    "browser_extension_list": .browsedWeb, "browser_extension_load": .browsedWeb,
+    "browser_extension_remove": .browsedWeb, "browser_extract": .browsedWeb,
+    "browser_history": .browsedWeb, "browser_links": .browsedWeb,
+    "browser_network": .browsedWeb, "browser_screenshot": .browsedWeb,
+    "browser_tabs": .browsedWeb, "browser_upload": .browsedWeb,
+    "browser_viewport": .browsedWeb, "browser_wait_text": .browsedWeb,
+    "calendar_create_event": .usedMac, "calendar_events": .usedMac,
+    "contacts_lookup": .usedMac, "desktop_apps": .usedMac,
+    "desktop_clipboard_read": .usedMac, "desktop_clipboard_write": .usedMac,
+    "desktop_point": .usedMac, "file_edit": .usedMac, "file_list": .usedMac,
+    "file_read": .usedMac, "file_trash": .usedMac, "file_undo": .usedMac,
+    "file_write": .usedMac, "fill_secret": .browsedWeb, "find_help": .replied,
+    "flight_search": .browsedWeb, "generate_image": .replied,
+    "goal_create": .updatedGoals, "goal_list": .readGoals,
+    "goal_update_progress": .updatedGoals, "history_search": .browsedWeb,
+    "mail_draft": .usedMac, "mail_read": .usedMac, "mail_search": .usedMac,
+    "memory_append": .updatedMemory, "memory_edit": .updatedMemory,
+    "memory_recall": .readMemory, "memory_write": .updatedMemory,
+    "messages_read": .usedMac, "messages_send": .usedMac,
+    "one_time_code": .usedMac, "present_items": .replied,
+    "present_page": .replied, "reminders_create": .usedMac,
+    "reminders_list": .usedMac, "request_owner_help": .replied,
+    "request_secret": .replied, "safari_act": .browsedWeb,
+    "safari_open": .browsedWeb, "safari_read": .browsedWeb,
+    "schedule_create": .updatedGoals, "schedule_delete": .updatedGoals,
+    "schedule_list": .readGoals, "shell_kill": .usedMac,
+    "shell_poll": .usedMac, "shell_run": .usedMac, "vault_list": .browsedWeb,
+    "watch_video": .browsedWeb, "web_fetch": .browsedWeb,
+]
 
 /// Whether the live browser card shows as the transcript's last item: this
 /// run used the browser and is still going, or is waiting on the owner.

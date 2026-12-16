@@ -28,6 +28,7 @@ from maxd.api.text_job import TextJob
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.memory.writer import MemoryWriter
 from maxd.providers.base import Provider
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
@@ -99,12 +100,14 @@ def _tidy(settings: Settings, launcher: RunLauncher) -> None:
         """The size recheck the PR's startup path calls; this test only needs the tidy start."""
 
     state = SimpleNamespace(start_with=start_with, changed=changed)
-    memory = SimpleNamespace(mcp=SimpleNamespace(tokens=RunTokens()), state=state)
+    memory = SimpleNamespace(mcp=SimpleNamespace(tokens=RunTokens()), state=state, writer=None)
     app_module._start_memory_maintenance(  # pyright: ignore[reportPrivateUsage]
         settings,
         launcher,
         cast(MemoryMaintenance, memory),
         MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR),
+        cast(MemoryWriter, SimpleNamespace()),
+        None,
     )
     [start] = started
     start("a memory snapshot")

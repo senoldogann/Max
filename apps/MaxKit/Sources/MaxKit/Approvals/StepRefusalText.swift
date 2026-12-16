@@ -1,4 +1,7 @@
 import Foundation
+import os
+
+private let refusalLogger = Logger(subsystem: "dev.senoldogan.max", category: "StepRefusal")
 
 /// The refused step's words, from the engine's closed reason and card
 /// title kind through the catalog (en + tr), so the row is in the
@@ -12,7 +15,10 @@ import Foundation
 /// "This step". The control and goal arguments always arrive empty
 /// and are never named, even if a newer engine sent them: they carry
 /// page and owner text.
-public func stepRefusalTitleText(_ refusal: StepRefusal, locale: Locale) -> String {
+public func stepRefusalTitleText(
+    _ refusal: StepRefusal, tool: String? = nil,
+    actionKind: ActivityActionKind? = nil, locale: Locale
+) -> String {
     let args = refusal.titleArgs
     switch refusal.titleKey {
     case .browserOpenSite:
@@ -62,7 +68,46 @@ public func stepRefusalTitleText(_ refusal: StepRefusal, locale: Locale) -> Stri
     case .calendarCreateReminder:
         return refusalText("Adding a reminder", locale: locale)
     case .generic, .unknown:
-        return refusalText("This step", locale: locale)
+        return genericRefusalTitle(tool: tool, actionKind: actionKind, locale: locale)
+    }
+}
+
+/// A step whose card kind names nothing (generic, or a kind this
+/// build does not know) still names its action (task 806): the
+/// tool's activity label in plain words, from the engine's
+/// `TOOL_ACTION_KINDS` mapping mirrored in `actionKind(forTool:)`.
+/// A tool with no label falls back to its name, and the gap is
+/// logged so the mapping grows instead of the row going vague
+/// again. With neither tool nor label (an older activity wire),
+/// the row keeps the generic words.
+private func genericRefusalTitle(
+    tool: String?, actionKind activityKind: ActivityActionKind?, locale: Locale
+) -> String {
+    let kind = activityKind ?? tool.flatMap { actionKind(forTool: $0) }
+    if let kind, let words = stoppedActionText(kind, locale: locale) {
+        return words
+    }
+    if let tool, !tool.isEmpty {
+        refusalLogger.warning(
+            "no activity label for refused tool \(tool, privacy: .public); row names the tool")
+        return refusalText("\(bareToolName(tool)) stopped", locale: locale)
+    }
+    return refusalText("This step", locale: locale)
+}
+
+/// One action kind as a stopped step, e.g. "Using your Mac
+/// stopped". Nil for an unknown kind, which has no words yet.
+private func stoppedActionText(_ kind: ActivityActionKind, locale: Locale) -> String? {
+    switch kind {
+    case .browsedWeb: return refusalText("Browsing the web stopped", locale: locale)
+    case .usedMac: return refusalText("Using your Mac stopped", locale: locale)
+    case .readGoals: return refusalText("Looking at your goals stopped", locale: locale)
+    case .updatedGoals: return refusalText("Updating your goals stopped", locale: locale)
+    case .readMemory: return refusalText("Looking at past chats stopped", locale: locale)
+    case .updatedMemory: return refusalText("Updating its memory stopped", locale: locale)
+    case .startedSubagent: return refusalText("Starting a helper stopped", locale: locale)
+    case .replied: return refusalText("Replying stopped", locale: locale)
+    case .unknown: return nil
     }
 }
 
@@ -95,8 +140,12 @@ public func stepRefusalReasonText(_ refusal: StepRefusal, locale: Locale) -> Str
 /// The title and the reason as one line, for the activity row, where
 /// the run's own title already heads the row: "Opening the site
 /// example.com — Blocked by your policy".
-public func stepRefusalLineText(_ refusal: StepRefusal, locale: Locale) -> String {
-    let title = stepRefusalTitleText(refusal, locale: locale)
+public func stepRefusalLineText(
+    _ refusal: StepRefusal, tool: String? = nil,
+    actionKind: ActivityActionKind? = nil, locale: Locale
+) -> String {
+    let title = stepRefusalTitleText(
+        refusal, tool: tool, actionKind: actionKind, locale: locale)
     let reason = stepRefusalReasonText(refusal, locale: locale)
     return "\(title) — \(reason)"
 }

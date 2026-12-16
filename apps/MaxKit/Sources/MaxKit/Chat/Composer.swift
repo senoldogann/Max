@@ -334,9 +334,13 @@ public struct Composer: View {
         case let .waiting(wait):
             waitingControl(wait)
         case .send:
+            // While a reply runs the stop control would show beside an
+            // empty draft, so its presence is the replying signal: the
+            // circle queues instead of sending (task 803).
+            let look = ComposerSendLook.of(replying: onStop != nil)
             Button { send() } label: {
                 target(
-                    icon(.send, color: Color(pair: appearance.tokens.onAccent))
+                    icon(look.icon, color: Color(pair: appearance.tokens.onAccent))
                         .frame(width: ComposerMetrics.controlSize, height: ComposerMetrics.controlSize)
                         .maxProminentGlassSurface(
                             Circle(), tint: Color(pair: appearance.tokens.accent)
@@ -344,8 +348,9 @@ public struct Composer: View {
                 )
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text(localized("Send", table: "Shared")))
-            .accessibilityIdentifier("chat-composer-send")
+            .accessibilityLabel(Text(look.label))
+            .accessibilityValue(Text(verbatim: look.value))
+            .accessibilityIdentifier("composer-send")
         case .record:
             Button(action: onMic) {
                 target(icon(.microphone, color: MaxTheme.ColorToken.textSecondary.color))
