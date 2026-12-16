@@ -24,7 +24,9 @@ from maxd.settings import PushEnvironment
 _DEVICE = "ab" * 32
 _PAYLOAD: JsonObject = {"aps": {"alert": {"title": "hi", "body": "there"}}}
 _PLAIN = PushOptions(None, None)
+_LIVE = PushOptions(None, None, push_type="liveactivity")
 _APPROVAL = PushOptions(1765350000, "approval-1")
+_BACKGROUND = PushOptions(1765350000, "conv-1", push_type="background", priority=5)
 
 _Handler = Callable[[httpx.Request], httpx.Response]
 
@@ -71,6 +73,7 @@ def test_a_200_is_sent_with_the_apns_headers(key_pem: str) -> None:
     )
     assert request.headers["apns-topic"] == "com.max.app"
     assert request.headers["apns-push-type"] == "alert"
+    assert request.headers["apns-priority"] == "10"
     assert request.headers["authorization"].startswith("bearer ")
     assert "apns-expiration" not in request.headers
     assert "apns-collapse-id" not in request.headers
@@ -145,7 +148,7 @@ def test_a_hard_rejection_is_not_retried(key_pem: str) -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         calls.append(request)
-        return httpx.Response(400, json={"reason": "BadDeviceToken"})
+        return httpx.Response(400, json={"reason": "BadCollapseId"})
 
     assert _send(_sender(handler, key_pem, [], [1000.0]), "sandbox", _PLAIN) == "failed"
     assert len(calls) == 1
@@ -215,13 +218,88 @@ def test_a_rejection_logs_the_status_and_reason_without_secrets(
     key_pem: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(400, json={"reason": "BadDeviceToken"})
+        return httpx.Response(400, json={"reason": "BadCollapseId"})
 
     with caplog.at_level(logging.WARNING):
         assert _send(_sender(handler, key_pem, [], [1000.0]), "sandbox", _PLAIN) == "failed"
     [record] = [record for record in caplog.records if record.msg == "push_rejected"]
     fields = cast("dict[str, object]", vars(record))
     assert fields["status"] == 400
-    assert fields["reason"] == "BadDeviceToken"
+    assert fields["reason"] == "BadCollapseId"
     assert _DEVICE not in caplog.text
     assert key_pem.splitlines()[1][:20] not in caplog.text
+
+
+def test_a_background_push_uses_the_background_type_at_priority_5(key_pem: str) -> None:
+    """Task 407: Apple throttles silent pushes; priority 5 is their kind."""
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200)
+
+    assert _send(_sender(handler, key_pem, [], [1000.0]), "sandbox", _BACKGROUND) == "sent"
+    [request] = seen
+    assert request.headers["apns-push-type"] == "background"
+    assert request.headers["apns-priority"] == "5"
+    assert request.headers["apns-collapse-id"] == "conv-1"
+    assert request.headers["apns-topic"] == "com.max.app"
+
+
+def test_a_live_activity_push_uses_its_own_topic_and_priority(key_pem: str) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200)
+
+    options = PushOptions(None, None, push_type="liveactivity", priority=5)
+    assert _send(_sender(handler, key_pem, [], [1000.0]), "production", options) == "sent"
+    [request] = seen
+    assert request.headers["apns-topic"] == "com.max.app.push-type.liveactivity"
+    assert request.headers["apns-push-type"] == "liveactivity"
+    assert request.headers["apns-priority"] == "5"
+
+
+@pytest.mark.parametrize(
+    ("options", "status", "reason", "expected"),
+    [
+        (_PLAIN, 400, "BadDeviceToken", "unregistered"),
+        (_PLAIN, 400, "Unregistered", "unregistered"),
+        (_PLAIN, 410, "Unregistered", "unregistered"),
+        (_LIVE, 400, "DeviceTokenNotForTopic", "unregistered"),
+        # A gone reason on any other status is not Apple's pairing: the
+        # token is kept, not forgotten on a stray reason string.
+        (_PLAIN, 403, "BadDeviceToken", "failed"),
+        (_LIVE, 403, "DeviceTokenNotForTopic", "failed"),
+    ],
+)
+def test_a_token_apple_calls_gone_is_unregistered_without_a_retry(
+    key_pem: str, options: PushOptions, status: int, reason: str, expected: str
+) -> None:
+    # The token is of no use any more (app removed or wrong environment),
+    # so the caller forgets it instead of retrying forever.
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(status, json={"reason": reason})
+
+    assert _send(_sender(handler, key_pem, [], [1000.0]), "sandbox", options) == expected
+    assert len(calls) == 1
+
+
+def test_an_alert_token_of_another_topic_is_kept_and_warned(
+    key_pem: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    # DeviceTokenNotForTopic on an alert names a topic mix-up, not a dead
+    # token: forgetting it would silence a working phone. Only a Live
+    # Activity token, whose topic is derived, counts as gone this way.
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"reason": "DeviceTokenNotForTopic"})
+
+    with caplog.at_level(logging.WARNING):
+        assert _send(_sender(handler, key_pem, [], [1000.0]), "sandbox", _PLAIN) == "failed"
+    [record] = [record for record in caplog.records if record.msg == "push_rejected"]
+    assert record.levelno == logging.WARNING
+    assert cast("dict[str, object]", vars(record))["reason"] == "DeviceTokenNotForTopic"

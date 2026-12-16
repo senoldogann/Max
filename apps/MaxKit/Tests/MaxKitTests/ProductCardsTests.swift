@@ -50,7 +50,8 @@ final class ProductCardsTests: XCTestCase {
         XCTAssertNil(replyToField(target: nil, conversationID: "chat-a"))
     }
 
-    /// Task 642: the card sets the reply's engine id and the card entry's id.
+    /// Task 642: the card sets the reply's engine id, the card entry's id
+    /// and its place in the entry (task 275).
     func testACardTargetsItsReplyAndItsEntry() {
         let card = RichCard(
             id: "call_1:https://shop.example/1", title: "Lamp", subtitle: "Shop", price: "€49",
@@ -58,7 +59,7 @@ final class ProductCardsTests: XCTestCase {
         )
         let list = CardList(id: "call_1", fallback: "", cards: [card], messageID: "abc")
         let target = cardReplyTarget(for: card, in: list, conversationID: "chat")
-        XCTAssertEqual(target.reply, ReplyToIn(messageID: "abc", itemID: "call_1"))
+        XCTAssertEqual(target.reply, ReplyToIn(messageID: "abc", itemID: "call_1", optionID: "1"))
         XCTAssertEqual(target.quote.itemTitle, "Lamp")
         XCTAssertEqual(target.quote.itemPrice, "€49")
         XCTAssertEqual(target.quote.imageID, "media_1")
@@ -92,7 +93,7 @@ final class ProductCardsTests: XCTestCase {
                 cards: [
                     CardOut(
                         title: "Lamp", subtitle: "Shop", price: "€39", url: "https://a.example/",
-                        originalPrice: "€49", image: CardImageOut(id: "m1")
+                        originalPrice: "€49", image: CardImageOut(id: "123e4567-e89b-12d3-a456-426614174000")
                     )
                 ]
             )
@@ -100,7 +101,7 @@ final class ProductCardsTests: XCTestCase {
         let list = try XCTUnwrap(chatMessage(from: message).cardLists.first)
         XCTAssertEqual(list.messageID, message.id)
         XCTAssertEqual(list.cards.first?.originalPrice, "€49")
-        XCTAssertEqual(list.cards.first?.imageID, "m1")
+        XCTAssertEqual(list.cards.first?.imageID, "123e4567-e89b-12d3-a456-426614174000")
     }
 
     /// Task 642: `reply_to` is optional on a stored message; an owner reply

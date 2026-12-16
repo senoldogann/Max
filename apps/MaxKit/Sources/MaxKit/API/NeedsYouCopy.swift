@@ -10,12 +10,10 @@ public enum NeedsYouCopy {
 
     /// The kind's own sentence, shown above the row's title.
     public static func sentence(for kind: NeedsYouItemKind) -> String {
-        let key: String.LocalizationValue
         switch kind {
-        case .approval: key = "Approvals"
-        case .question: key = "Questions"
-        case .blocked: key = "Blocked runs"
+        case .approval: return String(localized: localized("Approvals", table: "Navigation"))
+        case .question: return String(localized: localized("Questions", table: "NeedsYou"))
+        case .blocked: return String(localized: localized("Blocked runs", table: "NeedsYou"))
         }
-        return String(localized: localized(key, table: "NeedsYou"))
     }
 }

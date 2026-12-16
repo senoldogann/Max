@@ -46,7 +46,9 @@ def test_permissions_serializes_the_engine_grants(
 
     monkeypatch.setattr(
         "maxd.api.permissions.read_permissions",
-        lambda: permission_report(True, False, "not_asked", "granted", "granted", "denied"),
+        lambda: permission_report(
+            True, False, "not_asked", "granted", "granted", "denied", contacts="denied"
+        ),
     )
     client, headers = _client(tmp_path)
     with client:
@@ -60,4 +62,45 @@ def test_permissions_serializes_the_engine_grants(
             "calendar": "not_asked",
             "reminders": "granted",
             "full_disk_access": "granted",
+            "contacts": "denied",
         }
+
+
+def test_permission_request_is_local_only_and_asks_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 440: setup on the Mac asks; a paired phone cannot prompt."""
+    from maxd.desktop.permissions import permission_report
+    from maxd.store.local_token import ensure_local_token
+
+    asked: list[str] = []
+
+    def fake_request_access(kind: str) -> None:
+        asked.append(kind)
+
+    monkeypatch.setattr("maxd.api.permissions.request_access", fake_request_access)
+    monkeypatch.setattr(
+        "maxd.api.permissions.read_permissions",
+        lambda: permission_report(True, True, "granted", "not_asked"),
+    )
+    settings = Settings(data_dir=tmp_path)
+    app = create_app(settings, None)
+    paired = DeviceTokenStore(settings.database_path).create_device_token("phone")
+    local = ensure_local_token(DeviceTokenStore(settings.database_path), tmp_path)
+    local_token = local.read_text(encoding="utf-8").strip()
+    with cast(httpx.Client, TestClient(app)) as client:
+        phone = client.post(
+            "/v1/permissions/request",
+            json={"kind": "calendar"},
+            headers={"X-Max-API": "3", "Authorization": f"Bearer {paired}"},
+        )
+        assert phone.status_code == 403
+        assert asked == []
+        result = client.post(
+            "/v1/permissions/request",
+            json={"kind": "calendar"},
+            headers={"X-Max-API": "3", "Authorization": f"Bearer {local_token}"},
+        )
+        assert result.status_code == 200
+        assert result.json()["calendar"] == "granted"
+        assert asked == ["calendar"]

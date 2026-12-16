@@ -859,6 +859,12 @@
                       "$ref": "#/components/schemas/SecretResolvedEvent"
                     },
                     {
+                      "$ref": "#/components/schemas/HelpRequestedEvent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HelpResolvedEvent"
+                    },
+                    {
                       "$ref": "#/components/schemas/StartedEvent"
                     }
                   ],
@@ -877,6 +883,8 @@
                       "step_refused": "#/components/schemas/StepRefusedEvent",
                       "secret_requested": "#/components/schemas/SecretRequestedEvent",
                       "secret_resolved": "#/components/schemas/SecretResolvedEvent",
+                      "help_requested": "#/components/schemas/HelpRequestedEvent",
+                      "help_resolved": "#/components/schemas/HelpResolvedEvent",
                       "started": "#/components/schemas/StartedEvent"
                     }
                   },
@@ -2040,6 +2048,78 @@
         }
       }
     },
+    "/v1/feed/prompt": {
+      "get": {
+        "summary": "Get Feed Prompt",
+        "operationId": "get_feed_prompt_v1_feed_prompt_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedPromptOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Put Feed Prompt",
+        "operationId": "put_feed_prompt_v1_feed_prompt_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedPromptIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedPromptOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/feed/generate": {
+      "post": {
+        "summary": "Generate Feed",
+        "operationId": "generate_feed_v1_feed_generate_post",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedRun"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/library": {
       "get": {
         "summary": "Get Library",
@@ -2101,7 +2181,8 @@
               }
             }
           }
-        }
+        },
+        "x-max-requires-capability": "needs_you"
       }
     },
     "/v1/ideas": {
@@ -2335,6 +2416,60 @@
         }
       }
     },
+    "/v1/providers/{provider_id}/models": {
+      "get": {
+        "summary": "Provider Models Route",
+        "operationId": "provider_models_route_v1_providers__provider_id__models_get",
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Provider Id"
+            }
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Refresh"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProviderModelOut"
+                  },
+                  "title": "Response Provider Models Route V1 Providers  Provider Id  Models Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-max-requires-capability": "provider_models"
+      }
+    },
     "/v1/policy": {
       "get": {
         "summary": "Get Policy",
@@ -2452,6 +2587,73 @@
         }
       }
     },
+    "/v1/push-preferences": {
+      "get": {
+        "summary": "Get Push Preferences",
+        "operationId": "get_push_preferences_v1_push_preferences_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushPreferencesOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/push-preferences/{kind}": {
+      "put": {
+        "summary": "Put Push Preference",
+        "operationId": "put_push_preference_v1_push_preferences__kind__put",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Kind"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushPreferenceBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushPreferencesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/devices/self/proof-key": {
       "put": {
         "summary": "Put Proof Key",
@@ -2512,6 +2714,82 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/browser/import-chrome": {
+      "post": {
+        "summary": "Import Chrome",
+        "operationId": "import_chrome_v1_browser_import_chrome_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportChromeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChromeImportOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/browser/sign-in-window": {
+      "post": {
+        "summary": "Sign In Window",
+        "operationId": "sign_in_window_v1_browser_sign_in_window_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInWindowBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInWindowOut"
+                }
               }
             }
           },
@@ -2591,6 +2869,80 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/privacy/chrome-history": {
+      "get": {
+        "summary": "Chrome History Status",
+        "operationId": "chrome_history_status_v1_privacy_chrome_history_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChromeHistoryStatusOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/privacy/chrome-history/consent": {
+      "put": {
+        "summary": "Set Chrome History Consent",
+        "operationId": "set_chrome_history_consent_v1_privacy_chrome_history_consent_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChromeHistoryConsentBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChromeHistoryStatusOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/privacy/chrome-history/import": {
+      "post": {
+        "summary": "Import Chrome History",
+        "operationId": "import_chrome_history_v1_privacy_chrome_history_import_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChromeHistoryImportOut"
                 }
               }
             }
@@ -2692,6 +3044,52 @@
           },
           "409": {
             "description": "A message already uses this attachment."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/media/{media_id}": {
+      "get": {
+        "summary": "Get Media",
+        "operationId": "get_media_v1_media__media_id__get",
+        "parameters": [
+          {
+            "name": "media_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Media Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No picture with that id"
           },
           "422": {
             "description": "Validation Error",
@@ -2908,6 +3306,44 @@
                       "minimum": 0
                     }
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/permissions/request": {
+      "post": {
+        "summary": "Request Permission",
+        "operationId": "request_permission_v1_permissions_request_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PermissionRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Permissions"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -3409,6 +3845,22 @@
               }
             ],
             "title": "Narrative"
+          },
+          "outcome_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ideas_prompt",
+                  "ideas_ready",
+                  "memory_tidy_prompt"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Kind"
           }
         },
         "type": "object",
@@ -3479,7 +3931,8 @@
           "payment",
           "send",
           "delete",
-          "system_settings"
+          "system_settings",
+          "run_commands"
         ]
       },
       "ApprovalDetailEvent": {
@@ -3695,6 +4148,22 @@
             "type": "array",
             "title": "Details",
             "default": []
+          },
+          "always_allow_site": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Always Allow Site"
+          },
+          "scope_offered": {
+            "type": "boolean",
+            "title": "Scope Offered",
+            "default": false
           }
         },
         "type": "object",
@@ -3716,7 +4185,9 @@
           "title_key",
           "title_args",
           "icon",
-          "details"
+          "details",
+          "always_allow_site",
+          "scope_offered"
         ],
         "title": "ApprovalOut"
       },
@@ -3773,6 +4244,22 @@
             "type": "array",
             "title": "Details",
             "default": []
+          },
+          "always_allow_site": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Always Allow Site"
+          },
+          "scope_offered": {
+            "type": "boolean",
+            "title": "Scope Offered",
+            "default": false
           }
         },
         "type": "object",
@@ -3785,7 +4272,9 @@
           "title_key",
           "title_args",
           "icon",
-          "details"
+          "details",
+          "always_allow_site",
+          "scope_offered"
         ],
         "title": "ApprovalRequestedEvent"
       },
@@ -3819,6 +4308,13 @@
           "status"
         ],
         "title": "ApprovalResolvedEvent"
+      },
+      "ApprovalScope": {
+        "type": "string",
+        "enum": [
+          "once",
+          "run"
+        ]
       },
       "ApprovalStatus": {
         "type": "string",
@@ -3998,6 +4494,18 @@
             },
             "type": "array",
             "title": "Text Suffixes"
+          },
+          "video_max_bytes": {
+            "type": "integer",
+            "title": "Video Max Bytes",
+            "default": 0
+          },
+          "video_media_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Video Media Types"
           }
         },
         "type": "object",
@@ -4012,7 +4520,9 @@
           "pdf_max_bytes",
           "pdf_max_pages",
           "text_max_bytes",
-          "text_suffixes"
+          "text_suffixes",
+          "video_max_bytes",
+          "video_media_types"
         ],
         "title": "AttachmentLimitsOut",
         "description": "The composer attachment limits this engine enforces.\n\nThe apps read these instead of keeping their own copy, so a limit changes\nwith the engine alone (docs/composer-attachments.md, \"Limits\"). Sizes are\nbytes; ``text_suffixes`` are lowercased with their dot."
@@ -4168,7 +4678,8 @@
           "payment",
           "send",
           "delete",
-          "system_settings"
+          "system_settings",
+          "run_commands"
         ]
       },
       "ChallengeOut": {
@@ -4205,6 +4716,152 @@
           "block"
         ]
       },
+      "ChromeHistoryConsentBody": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "ChromeHistoryConsentBody"
+      },
+      "ChromeHistoryImportOut": {
+        "properties": {
+          "imported": {
+            "type": "integer",
+            "title": "Imported"
+          },
+          "skipped_non_web": {
+            "type": "integer",
+            "title": "Skipped Non Web"
+          },
+          "skipped_too_old": {
+            "type": "integer",
+            "title": "Skipped Too Old"
+          },
+          "skipped_over_cap": {
+            "type": "integer",
+            "title": "Skipped Over Cap"
+          },
+          "earliest_visited_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earliest Visited At"
+          },
+          "latest_visited_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Visited At"
+          },
+          "imported_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Imported At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "imported",
+          "skipped_non_web",
+          "skipped_too_old",
+          "skipped_over_cap",
+          "earliest_visited_at",
+          "latest_visited_at",
+          "imported_at"
+        ],
+        "title": "ChromeHistoryImportOut",
+        "description": "One import's counts and date range; never a title or address."
+      },
+      "ChromeHistoryStatusOut": {
+        "properties": {
+          "consent": {
+            "type": "boolean",
+            "title": "Consent"
+          },
+          "imported_count": {
+            "type": "integer",
+            "title": "Imported Count"
+          },
+          "imported_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imported At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "consent",
+          "imported_count",
+          "imported_at"
+        ],
+        "title": "ChromeHistoryStatusOut",
+        "description": "The tick and the snapshot's size; counts and a date only."
+      },
+      "ChromeImportOut": {
+        "properties": {
+          "source_profile": {
+            "type": "string",
+            "title": "Source Profile"
+          },
+          "readable_cookies": {
+            "type": "integer",
+            "title": "Readable Cookies"
+          },
+          "copied": {
+            "items": {
+              "$ref": "#/components/schemas/CopiedFileOut"
+            },
+            "type": "array",
+            "title": "Copied"
+          },
+          "staging_left": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Staging Left"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_profile",
+          "readable_cookies",
+          "copied",
+          "staging_left"
+        ],
+        "title": "ChromeImportOut",
+        "description": "What importing the owner's Chrome sign-ins did.\n\n``readable_cookies`` is how many cookies Max's Chrome could read\nback from the profile after the copy \u2014 the check that ends the\nimport. Cookie values are never part of it."
+      },
       "ClaudeSettingsBody": {
         "properties": {
           "claude_model": {
@@ -4234,6 +4891,15 @@
         "type": "object",
         "title": "ClaudeSettingsBody",
         "description": "Only Claude settings, separate from the stable API 3 write body."
+      },
+      "ContactGrant": {
+        "type": "string",
+        "enum": [
+          "granted",
+          "limited",
+          "denied",
+          "not_asked"
+        ]
       },
       "ConversationChangeOut": {
         "properties": {
@@ -4323,6 +4989,11 @@
             ],
             "title": "Title Kind"
           },
+          "tainted": {
+            "type": "boolean",
+            "title": "Tainted",
+            "default": false
+          },
           "preview_kind": {
             "anyOf": [
               {
@@ -4350,7 +5021,8 @@
           "preview",
           "approval_mode",
           "origin",
-          "title_kind"
+          "title_kind",
+          "tainted"
         ],
         "title": "ConversationOut",
         "description": "One conversation, as returned by the conversation routes."
@@ -4395,6 +5067,25 @@
         "type": "object",
         "title": "ConversationPatchBody",
         "description": "Body of PATCH /v1/conversations/{id}: a new name, a new approval mode, or both.\n\nThe name is trimmed before its length is checked. Ask Risky to Full\nAuto is a loosening (``docs/device-proof.md`` section 4): it carries\na proof and no other change."
+      },
+      "CopiedFileOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "byte_size": {
+            "type": "integer",
+            "title": "Byte Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "byte_size"
+        ],
+        "title": "CopiedFileOut",
+        "description": "One file a sign-in import copied: its name and size, never contents."
       },
       "CreateConversationBody": {
         "properties": {
@@ -4517,6 +5208,10 @@
             "type": "boolean",
             "title": "Allow"
           },
+          "scope": {
+            "$ref": "#/components/schemas/ApprovalScope",
+            "default": "once"
+          },
           "proof": {
             "anyOf": [
               {
@@ -4526,6 +5221,11 @@
                 "type": "null"
               }
             ]
+          },
+          "always_allow_site": {
+            "type": "boolean",
+            "title": "Always Allow Site",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -4741,7 +5441,8 @@
               "interrupted",
               "timed_out",
               "too_late",
-              "no_progress"
+              "no_progress",
+              "owner_hold_expired"
             ],
             "title": "Code"
           },
@@ -4881,6 +5582,60 @@
           "error_detail"
         ],
         "title": "FeedItemOut"
+      },
+      "FeedPromptIn": {
+        "properties": {
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "prompt"
+        ],
+        "title": "FeedPromptIn"
+      },
+      "FeedPromptOut": {
+        "properties": {
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "prompt",
+          "updated_at"
+        ],
+        "title": "FeedPromptOut"
       },
       "FeedStatus": {
         "type": "string",
@@ -5136,6 +5891,64 @@
         "title": "HealthOut",
         "description": "The engine health check."
       },
+      "HelpRequestedEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "help_requested",
+            "title": "Type"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "login",
+              "captcha",
+              "payment"
+            ],
+            "title": "Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "request_id",
+          "kind"
+        ],
+        "title": "HelpRequestedEvent",
+        "description": "The run paused at a step only the owner may pass (task 249).\nThe kind only: no page text rides in this event."
+      },
+      "HelpResolvedEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "help_resolved",
+            "title": "Type"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "continued",
+              "stopped"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "request_id",
+          "status"
+        ],
+        "title": "HelpResolvedEvent"
+      },
       "HookRunOut": {
         "properties": {
           "run_id": {
@@ -5279,6 +6092,19 @@
           "created_at"
         ],
         "title": "IdeaOut"
+      },
+      "ImportChromeBody": {
+        "properties": {
+          "source_profile": {
+            "type": "string",
+            "maxLength": 128,
+            "title": "Source Profile",
+            "default": "Default"
+          }
+        },
+        "type": "object",
+        "title": "ImportChromeBody",
+        "description": "Body of POST /v1/browser/import-chrome."
       },
       "LibraryItemOut": {
         "properties": {
@@ -5527,7 +6353,8 @@
             "enum": [
               "image",
               "pdf",
-              "text"
+              "text",
+              "video"
             ],
             "title": "Kind"
           },
@@ -5572,7 +6399,7 @@
           "height"
         ],
         "title": "MessageAttachmentOut",
-        "description": "One stored file a message carries.\n\n``width`` and ``height`` are set for an image and null for a PDF or a\ntext file, which have no dimensions to show."
+        "description": "One stored file a message carries.\n\n``width`` and ``height`` are set for an image and null for a PDF, a text\nfile or a video (task 574), which have no dimensions the engine reads."
       },
       "MessageFailureOut": {
         "properties": {
@@ -5589,7 +6416,8 @@
               "interrupted",
               "timed_out",
               "too_late",
-              "no_progress"
+              "no_progress",
+              "owner_hold_expired"
             ],
             "title": "Code"
           },
@@ -6034,6 +6862,24 @@
         ],
         "title": "PendingDeviceOut"
       },
+      "PermissionRequestBody": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "calendar",
+              "reminders"
+            ],
+            "title": "Kind"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "PermissionRequestBody"
+      },
       "Permissions": {
         "properties": {
           "accessibility": {
@@ -6057,6 +6903,16 @@
           },
           "full_disk_access": {
             "$ref": "#/components/schemas/Grant"
+          },
+          "contacts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContactGrant"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -6066,7 +6922,8 @@
           "automation",
           "calendar",
           "reminders",
-          "full_disk_access"
+          "full_disk_access",
+          "contacts"
         ],
         "title": "Permissions"
       },
@@ -6226,6 +7083,37 @@
         "title": "ProofKeyOut",
         "description": "The enrollment receipt; the key itself is never echoed back."
       },
+      "ProviderModelOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "efforts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Efforts"
+          },
+          "hint": {
+            "type": "string",
+            "title": "Hint"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "display_name",
+          "efforts",
+          "hint"
+        ],
+        "title": "ProviderModelOut"
+      },
       "ProviderName": {
         "type": "string",
         "enum": [
@@ -6240,6 +7128,80 @@
           "sandbox",
           "production"
         ]
+      },
+      "PushKind": {
+        "type": "string",
+        "enum": [
+          "approval",
+          "finished",
+          "blocked",
+          "question"
+        ]
+      },
+      "PushLockReason": {
+        "type": "string",
+        "const": "approval_waiting"
+      },
+      "PushPreferenceBody": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "PushPreferenceBody",
+        "description": "A switch move: the new value and nothing else."
+      },
+      "PushPreferenceOut": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/PushKind"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "locked": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PushLockReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "enabled",
+          "locked"
+        ],
+        "title": "PushPreferenceOut",
+        "description": "One switch: its saved value, and why it cannot move when it cannot."
+      },
+      "PushPreferencesOut": {
+        "properties": {
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/PushPreferenceOut"
+            },
+            "type": "array",
+            "title": "Kinds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kinds"
+        ],
+        "title": "PushPreferencesOut",
+        "description": "The four switches, in the order the apps show them."
       },
       "PushTokenBody": {
         "properties": {
@@ -7666,6 +8628,51 @@
         "title": "SettingsPutOut",
         "description": "The saved file. The engine stops after this response and starts again."
       },
+      "SignInWindowBody": {
+        "properties": {
+          "url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "title": "SignInWindowBody",
+        "description": "Body of POST /v1/browser/sign-in-window."
+      },
+      "SignInWindowOut": {
+        "properties": {
+          "opened": {
+            "type": "boolean",
+            "title": "Opened"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "opened",
+          "reason"
+        ],
+        "title": "SignInWindowOut",
+        "description": "Whether the sign-in window's Chrome took Max's profile.\n\n``opened`` is true only once that Chrome holds the profile; when the\nbounded wait for its lock runs out, ``opened`` is false and ``reason``\nnames why (``window_hold_timeout``) instead of claiming a window that\nmay never have started (task 555, PR #418 follow-up)."
+      },
       "SkillProposalCard": {
         "properties": {
           "proposal_id": {
@@ -8304,6 +9311,7 @@
           "policy_blocked",
           "policy_unreadable",
           "hard_denied",
+          "unshowable",
           "owner_control",
           "run_ended",
           "cancelled",
@@ -8514,6 +9522,11 @@
             "type": "boolean",
             "title": "Reply To",
             "default": true
+          },
+          "always_allow_site": {
+            "type": "boolean",
+            "title": "Always Allow Site",
+            "default": true
           }
         },
         "type": "object",
@@ -8525,7 +9538,8 @@
           "push_available",
           "attachment_limits",
           "goal_hierarchy",
-          "reply_to"
+          "reply_to",
+          "always_allow_site"
         ],
         "title": "VersionOut",
         "description": "The engine and API versions.\n\n``engine_build`` identifies the exact installed engine source; it is null in a\ndevelopment checkout, which has no build id. ``push_available`` is whether\nthis Mac is configured for APNs (key id, team id and topic set); the key\nitself is checked once at startup, and a bad key still logs\n``push_disabled``. The apps ask for notification permission only when it\nis true, so a Mac that sends no pushes says so instead of asking. The\nengine always sends it; the field carries a schema default only so that\nadding it is compatible with an app built against an engine without it.\n``features`` names the optional route families this engine has, so an app\nreaches one of those routes only when its name is listed and hides the\naction on a Mac that has not updated; an engine that predates it omits it.\n``attachment_limits`` is set when ``features`` lists ``attachments``.\n``conversation_change`` there says the engine serves\n``GET /v1/conversations/{id}/change``, so a device polls it only when the\nname is listed and never reads an older engine's unknown route as a\ndeleted chat."

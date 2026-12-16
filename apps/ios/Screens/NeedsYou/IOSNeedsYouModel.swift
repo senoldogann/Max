@@ -24,7 +24,8 @@ final class IOSNeedsYouModel {
         failure = nil
         defer { isLoading = false }
         do {
-            list = try await client.needsYou()
+            let engine = try await client.serverInfo()
+            list = try await client.needsYou(engine: engine)
             isUnavailable = false
         } catch {
             if isMissingCapability(error) {

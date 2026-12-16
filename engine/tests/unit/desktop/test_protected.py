@@ -139,3 +139,11 @@ def test_no_focused_window_means_no_document_to_protect(home: Path) -> None:
     assert input_refused("com.apple.Passwords", None, home, data_dir)
     soul = data_dir / "SOUL.md"
     assert input_refused("com.apple.TextEdit", soul.as_uri(), home, data_dir)
+
+
+def test_tainted_desktop_input_refuses_the_system_startup_folder(home: Path) -> None:
+    """Task 635: protect native document identity outside the user's home too."""
+    target = "/Library/LaunchAgents/fixture.plist"
+    data_dir = home / "engine-data"
+    assert not document_refused(target, home=home, data_dir=data_dir)
+    assert document_refused(target, home=home, data_dir=data_dir, tainted=True)

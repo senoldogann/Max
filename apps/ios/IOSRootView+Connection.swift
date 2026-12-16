@@ -17,10 +17,9 @@ extension IOSRootView {
     /// poll. An engine on another API version is unavailable the same way;
     /// the chat applies nothing from it, as on the Mac.
     func connectAndStart() async {
-        chatSession?.setForegroundActive(scenePhase == .active)
         guard let session = chatSession, case .connected(let client, _) = connection else { return }
         let captured = try? PairedDeviceStore.load()
-        let outcome = await session.start()
+        let outcome = await chatSceneForeground.start(session)
         guard chatSession === session, connection.client === client, !isLeavingPairing else { return }
         // A start a newer selection superseded routes only its update
         // gate: its failure belongs to a check the owner already moved
@@ -129,6 +128,7 @@ extension IOSRootView {
     func leavePairing() async {
         guard !isLeavingPairing else { return }
         isLeavingPairing = true
+        chatSceneForeground.detach()
         await chatSession?.shutDown()
         onUnpaired()
     }
@@ -147,10 +147,12 @@ extension IOSRootView {
     /// Reconnects after the engine came back or the token was rejected. A
     /// request that arrives while a reconnect is in flight, including one
     /// from the session that reconnect just created before its start
-    /// finished, is queued by the gate and run next instead of starting
+    /// finished, is queued by the machine and run next instead of starting
     /// a second reconnect or being dropped.
     func reconnect(trigger: ReconnectTrigger) async {
-        guard !isLeavingPairing, reconnectGate.request(trigger) else { return }
+        guard !isLeavingPairing,
+            case .run = reconnectMachine.apply(.request(trigger))
+        else { return }
         await runReconnects(from: trigger)
     }
 
@@ -161,7 +163,12 @@ extension IOSRootView {
         var next: ReconnectTrigger? = trigger
         while let current = next {
             let endedUnavailable = await performReconnect(trigger: current)
-            next = reconnectGate.finish(endedUnavailable: endedUnavailable)
+            // No await between the attempt's final decision and this
+            // finish, so the drop decision cannot go stale (M95).
+            next =
+                if case .run(let pending) = reconnectMachine.apply(
+                    .finish(dropPending: endedUnavailable)
+                ) { pending } else { nil }
         }
         openApprovalsIfTapWaits()
     }
@@ -245,7 +252,13 @@ extension IOSRootView {
         }
         // A drawer still open across this reconnect needs its fresh list.
         await reloadDrawerIfOpen()
-        return false
+        // M95: decide only after the last await, from the state as it
+        // stands now (`reconnectEndedUnavailable` in MaxKit).
+        var isUnavailable = false
+        if case .unavailable = connection { isUnavailable = true }
+        return reconnectEndedUnavailable(
+            isUnavailable: isUnavailable, isLeavingPairing: isLeavingPairing
+        )
     }
 
     /// Back after offline: the new chat takes over the open browser sheet's
@@ -286,13 +299,7 @@ extension IOSRootView {
     private func install(_ sessions: IOSSessions, client: MaxClient, token: String) {
         rejectedPairing = nil
         currentToken = token
-        if sessions.chat !== chatSession {
-            chatSession = sessions.chat
-        }
-        sideChatList = sessions.sideChats
-        goalsSession = sessions.goals
-        feedSession = sessions.feed
-        ideasSession = sessions.ideas
+        self.sessions = sessions
         connection = .connected(client, token)
     }
 
@@ -307,9 +314,10 @@ extension IOSRootView {
     /// itself while the Mac is out of reach.
     func switchToOffline(session: ChatSession, reason: String) {
         clearNeedsYou()
-        goalsSession = nil
-        feedSession = nil
-        ideasSession = nil
+        sessions = IOSSessions(
+            chat: session, sideChats: sessions.sideChats,
+            goals: nil, feed: nil, ideas: nil
+        )
         reportCenter.connectionLost()
         connection = .offline(session, reason)
     }
@@ -322,12 +330,9 @@ extension IOSRootView {
         reason: String, transition: ConnectionAttemptTransition?
     ) {
         chatSession?.stopWatching()
-        chatSession = nil
-        sideChatList = nil
         clearNeedsYou()
-        goalsSession = nil
-        feedSession = nil
-        ideasSession = nil
+        chatSceneForeground.detach()
+        sessions = .none
         reportCenter.connectionLost()
         connection = .unavailable(reason, transition)
     }

@@ -42,6 +42,26 @@ public struct LiveViewerZoom: Equatable, Sendable {
     /// The whole frame, centered.
     public static let fit = LiveViewerZoom(magnification: fitMagnification, offset: .zero)
 
+    /// The part of the full picture that is visible, in page fractions.
+    func visiblePage(viewSize: CGSize, frameSize: CGSize) -> CGRect {
+        let scale = liveViewerFitScale(viewSize: viewSize, frameSize: frameSize) * magnification
+        let width = frameSize.width * scale
+        let height = frameSize.height * scale
+        guard width > 0, height > 0 else { return .zero }
+        let origin = CGPoint(
+            x: (viewSize.width - width) / 2 + offset.width,
+            y: (viewSize.height - height) / 2 + offset.height
+        )
+        let viewport = CGRect(origin: .zero, size: viewSize)
+        let clipped = CGRect(x: origin.x, y: origin.y, width: width, height: height)
+            .intersection(viewport)
+        guard !clipped.isEmpty else { return .zero }
+        return CGRect(
+            x: (clipped.minX - origin.x) / width, y: (clipped.minY - origin.y) / height,
+            width: clipped.width / width, height: clipped.height / height
+        )
+    }
+
     /// Whether the whole frame is on screen.
     public var isAtFit: Bool {
         magnification <= Self.fitMagnification + Self.epsilon

@@ -121,7 +121,11 @@ enum MacConnection {
             client: LiveClient(session: .shared), baseURL: liveBaseURL, token: token,
             maxWidth: 1280, maxHeight: 800
         )
-        return .ready(session, live, desktop, GoalsSession(client: client), client)
+        // A goal the owner marks done plays the avatar's `goal_achieved`
+        // once, through the chat that owns the reactions.
+        let goals = GoalsSession(client: client)
+        goals.onGoalAchieved = { [weak session] in session?.addReaction(.goalAchieved) }
+        return .ready(session, live, desktop, goals, client)
     }
 
     /// The app's chat: replies spoken through the system voice, history cached

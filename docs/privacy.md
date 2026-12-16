@@ -93,16 +93,17 @@ the engine, in this order:
    as this commits, not after the files,
 4. deletes the rows in `secret_requests`, `run_resumes`, `skill_proposals`, `skill_invocations`,
    `skill_revisions`, `saved_skills`, `memory_changes`, `memory_tombstones`, `approvals`,
-   `policy_challenges`, `problem_report_admissions`, `problem_reports`, `run_events`, `run_artifacts`, `attachments`, `mail_draft_replies`, `mail_drafts`, `mail_reply_mark`,
-   `messages`, `runs`, `conversations`, `schedules` and `goals` — a sub-goal before its parent — in that
+   `permission_site_rules`, `policy_challenges`, `problem_report_admissions`, `problem_reports`, `run_events`, `run_artifacts`, `attachments`,
+   `mail_draft_replies`, `mail_drafts`, `mail_reply_mark`, `media` (fetched card pictures), `messages`, `runs`,
+   `conversations`, `schedules` and `goals` — a sub-goal before its parent — in that
    order, in the same transaction, under `secure_delete`, and resets the permission policy to Inherit in
    every category and bumps its revision, so an older app's stale `If-Match` is refused rather than
    replayed,
 5. VACUUMs the store and truncates its WAL once, without waiting on readers, so no erased text stays in
    freed pages or old WAL frames; when either could not finish, `maxd.sqlite3` is named in
    `failed_paths`, because text may remain until the next checkpoint,
-6. deletes `ideas.json`, `memory-backups/`, `reports/`, `backups/`, `chrome-profile/`, `attachments/`,
-   `runs/`, `workspace/`, `browser-actions/`, `browser-tabs.json`, every `database-replaced-*/` (the
+6. deletes `ideas.json`, `memory-backups/`, `reports/`, `health/`, `backups/`, `chrome-profile/`, `attachments/`,
+   `artifacts/` (the card pictures' files), `runs/`, `workspace/`, `browser-actions/`, `browser-tabs.json`, every `database-replaced-*/` (the
    installer's copy of the old store), `SOUL.md` and `MEMORY.md`, the temp copies a crashed write of
    those or of `ideas.json` left (`.SOUL.md.*.tmp`, `.MEMORY.md.*.tmp`, `.ideas-*.tmp`), plus any stale
    `.system-prompt-*.txt` a crashed run left. The Mac app is not sandboxed and shares the data dir, so
@@ -129,7 +130,8 @@ reloads the chat list, because that reload removes every result the list no long
 
 What stays is deliberate: `settings.json` (provider, model, tailnet address, APNs ids) and the Mac's local
 credential, so Max keeps running and the Mac app stays connected. So do the scheduler-wide hold
-(`scheduler_state`), the attachment upload rate-limit rows (`attachment_admissions`), the local device's
+(`scheduler_state`), the attachment upload rate-limit rows (`attachment_admissions`), the record of applied
+keyed migrations (`keyed_migrations`), the local device's
 row and the revoked paired rows without their names (`KEPT_TABLES` in `engine/src/maxd/privacy/erase.py`
 gives each kept table's reason; a test fails when a migration adds a table named in neither list), and the
 logs outside the data dir (`~/Library/Logs/Max`). The phone is unpaired and returns to
@@ -138,7 +140,10 @@ pairing on its own.
 The vault (`docs/vault.md`) is not part of the erase yet: it has no route and nothing writes to it today.
 When its routes land, its `vault_entries` rows and the Keychain items behind them join this erase; deleting
 only the rows would leave the owner's passwords in the Keychain with no way left to reach or remove them,
-which is why the erase does not half-do it.
+which is why the erase does not half-do it. A vault read that began before an erase is refused after it
+all the same: `fill_secret` captures the erase generation before the gate wait and the store rechecks it
+around the helper read, so a fill approved across an erase fills nothing and the saved logins must be
+listed again.
 
 The answer is 200 with what was removed:
 

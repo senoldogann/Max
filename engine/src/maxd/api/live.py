@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import cast
 
@@ -29,14 +30,11 @@ from maxd.live.messages import (
 from maxd.pairing.sessions import DeviceSessions
 from maxd.store.device_status import is_active
 
-# The browser could not start (or died and could not restart): the watcher
-# gets a JSON error, then the socket closes with this code instead of 1011.
+# Browser could not start: JSON error, then the socket closes with this, not 1011.
 BROWSER_UNAVAILABLE_CODE = 4500
+DESKTOP_UNAVAILABLE_CODE = 4501
 
 logger = logging.getLogger(__name__)
-
-
-DESKTOP_UNAVAILABLE_CODE = 4501
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,6 +152,7 @@ class _Viewer:
     browser: BrowserLiveHub
     desktop: DesktopLiveHub
     control: OwnerControl
+    run_is_live: Callable[[str], bool]
     #: This connection, as the owner holding control of a run.
     connection: str = field(default_factory=lambda: secrets.token_hex(8))
     subscription: LiveSubscription | DesktopSubscription | None = None
@@ -227,15 +226,19 @@ def _acknowledge(viewer: _Viewer, sequence: object) -> bool:
 async def _hand_over(
     websocket: WebSocket, viewer: _Viewer, command: Control, send_lock: asyncio.Lock
 ) -> None:
-    """Give the owner control of a run, or hand it back; reply with who holds it now.
+    """Give the owner control of a run, or hand it back; reply who holds it.
 
-    A hand-back that ends the hold lets go of any button the owner's
-    input left down before the run continues from the page as left.
+    A take-over of a run that is not live is refused and stores
+    nothing, so the reply names the agent. A hand-back that ends the
+    hold lets go of buttons the owner's input left down.
     """
     if command.holder is Holder.OWNER:
-        state = viewer.control.take_over(command.run_id, viewer.connection, command.finish_step)
-        # The owner drives now: Max's pointer and badge leave the tab (task 608).
-        await viewer.browser.hide_cursor(command.run_id)
+        state = viewer.control.take_over_if_live(
+            command.run_id, viewer.connection, command.finish_step, viewer.run_is_live
+        )
+        if viewer.connection in state.owners:
+            # The owner drives now: Max's pointer and badge leave the tab (task 608).
+            await viewer.browser.hide_cursor(command.run_id)
     else:
         before = viewer.control.get(command.run_id)
         state = viewer.control.hand_back(command.run_id, viewer.connection)
@@ -312,10 +315,7 @@ async def _controls(
         return None
 
 
-async def _watch(
-    websocket: WebSocket, browser: BrowserLiveHub, desktop: DesktopLiveHub, control: OwnerControl
-) -> _LiveEnd | None:
-    viewer = _Viewer(browser, desktop, control)
+async def _watch(websocket: WebSocket, viewer: _Viewer) -> _LiveEnd | None:
     reading = asyncio.create_task(_controls(websocket, viewer, asyncio.Lock()))
     ended = asyncio.create_task(viewer.ended.wait())
     try:
@@ -329,8 +329,8 @@ async def _watch(
         # A connection that ends while it holds a run never strands the agent;
         # first, so a second cancellation cannot skip it. Buttons its
         # input left down are let go on the page.
-        for run_id, buttons in control.hand_back_all(viewer.connection):
-            await browser.release_input(run_id, buttons)
+        for run_id, buttons in viewer.control.hand_back_all(viewer.connection):
+            await viewer.browser.release_input(run_id, buttons)
         reading.cancel()
         ended.cancel()
         await asyncio.gather(reading, ended, return_exceptions=True)
@@ -343,6 +343,7 @@ def register_live_route(
     hub: BrowserLiveHub,
     desktop: DesktopLiveHub,
     control: OwnerControl,
+    run_is_live: Callable[[str], bool],
 ) -> None:
     """Register the device-authenticated binary live-view WebSocket."""
 
@@ -369,7 +370,8 @@ def register_live_route(
             return
         if device_id is None:
             return
-        ending = await _end_after_watch(websocket, sessions, device_id, hub, desktop, control)
+        viewer = _Viewer(hub, desktop, control, run_is_live)
+        ending = await _end_after_watch(websocket, sessions, device_id, viewer)
         if ending is not None:
             # Close last. A peer can leave as soon as it receives a close; the
             # watcher, reader and sender must already have been retired.
@@ -380,12 +382,10 @@ async def _end_after_watch(
     websocket: WebSocket,
     sessions: DeviceSessions,
     device_id: int,
-    browser: BrowserLiveHub,
-    desktop: DesktopLiveHub,
-    control: OwnerControl,
+    viewer: _Viewer,
 ) -> _LiveEnd | None:
     with sessions.watch(device_id) as revoked:
-        watching = asyncio.create_task(_watch(websocket, browser, desktop, control))
+        watching = asyncio.create_task(_watch(websocket, viewer))
         stopping = asyncio.create_task(revoked.wait())
         try:
             await asyncio.wait((watching, stopping), return_when=asyncio.FIRST_COMPLETED)

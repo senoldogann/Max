@@ -292,32 +292,35 @@ struct DrawerView: View {
     /// Settings always opens; search and compose need the Mac, so they wait
     /// for the connection, dimmed, instead of failing on the first send.
     private var footer: some View {
-        HStack(spacing: 12) {
-            CircleIconButton(
-                icon: .settings,
-                label: String(localized: "Open settings"),
-                diameter: drawerButtonSize,
-                action: onSettings
-            )
-            .accessibilityIdentifier("drawer-open-settings")
-            searchField
+        // One glass container, so the settings circle, the search capsule
+        // and the compose circle blend as one material.
+        MaxGlassContainer(spacing: 12) {
+            HStack(spacing: 12) {
+                CircleIconButton(
+                    icon: .settings,
+                    label: String(localized: "Open settings"),
+                    diameter: drawerButtonSize,
+                    action: onSettings
+                )
+                .accessibilityIdentifier("drawer-open-settings")
+                searchField
+                    .disabled(chatsAvailability == .unreachable)
+                    .opacity(chatsAvailability == .unreachable ? 0.5 : 1)
+                CircleIconButton(
+                    icon: .squarePen,
+                    label: String(localized: "Start a new chat"),
+                    diameter: drawerButtonSize,
+                    action: onNewChat
+                )
+                .accessibilityIdentifier("drawer-new-chat")
                 .disabled(chatsAvailability == .unreachable)
                 .opacity(chatsAvailability == .unreachable ? 0.5 : 1)
-            CircleIconButton(
-                icon: .squarePen,
-                label: String(localized: "Start a new chat"),
-                diameter: drawerButtonSize,
-                action: onNewChat
-            )
-            .accessibilityIdentifier("drawer-new-chat")
-            .disabled(chatsAvailability == .unreachable)
-            .opacity(chatsAvailability == .unreachable ? 0.5 : 1)
+            }
         }
     }
 
     /// The search capsule, a real field: typing filters the side chats. The
-    /// same `surface` fill, hairline and shadow as the circles beside it, so
-    /// the footer reads as one family.
+    /// same glass as the circles beside it, so the footer reads as one family.
     private var searchField: some View {
         HStack(spacing: 8) {
             MaxIcon.search.image
@@ -342,7 +345,7 @@ struct DrawerView: View {
         }
         .padding(.horizontal, 14)
         .frame(minHeight: drawerButtonSize)
-        .maxRaisedSurface(Capsule(), fill: .surface, border: .separator)
+        .maxGlassSurface(Capsule())
     }
 
     /// The footer circles, at the sheet's 44 pt size.
