@@ -22,9 +22,8 @@ def guarded_vault_registry(
     A fill is refused while the owner holds the run's live view, and goes
     through the gate (web_browsing, top-level host) before the secret is
     read. A made login (``browser_create_login``, task 634) is the same: it
-    always asks, and writes the vault before it touches the page. The helper
-    path comes from MAX_VAULT_HELPER_PATH at call time; a missing path makes
-    the vault unavailable, with no fallback.
+    always asks, and writes the vault before it touches the page. No
+    helper transport is wired until it can verify its caller (task 309).
     """
     store = VaultStore(database_path, VaultHelper(timeout=VAULT_HELPER_TIMEOUT_SECONDS))
     runs = RunStore(database_path)

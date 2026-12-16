@@ -19,7 +19,11 @@ Part of [Max architecture: apps](../apps.md).
   when Messages was never set up) read-only; macOS never prompts for it. Settings → Permissions on both the
   Mac and the iPhone shows a Full Disk Access row; the iPhone still leaves the Automation rows out. Mac Settings → Claude reads
   and saves the Claude model and effort through the Mac listener's `GET /v1/settings` and `PUT /v1/settings/claude`; a save stops
-  maxd so it starts again with the values, and the pane says so.
+  maxd so it starts again with the values, and the pane says so. The Claude model choice is the one phone-writable Claude setting:
+  the device-authenticated `GET` and `PUT /v1/settings/claude-choice` accept only `claude_model` and `claude_effort` and refuse
+  every other field, because the phone needs to switch the model away from the Mac while the settings file also holds APNs
+  credentials and Mac-only configuration. The Mac settings routes stay local to the Mac listener; the phone route never reads or
+  writes `provider`, the APNs keys, `public_url`, `tailnet_port`, `opencode_go_model` or `instant_commands`.
 - **Development loop:** restart with `launchctl kickstart -k`, never `uv run maxd` from a terminal, which would
   attach the grants to the terminal.
 - **macOS asks to re-confirm Screen Recording about monthly.** maxd detects it, fails desktop runs with that reason
