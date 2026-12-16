@@ -64,19 +64,21 @@ public struct ChatScreen: View {
     /// The composer area's top edge in global coordinates, reported by
     /// `composerArea`, so the mini player floats above it.
     @State var composerTopY: CGFloat = .infinity
-    /// Whether an empty chat centres the mascot above its prompt. The
-    /// iPhone always does; the Mac stands it down while the inspector
-    /// header shows the large mascot instead (task 537).
-    private let showsEmptyChatMascot: Bool
+    /// Where this column draws the large mascot, or nil while another
+    /// place shows it. The iPhone passes `.emptyChat` (its chrome holds
+    /// the header avatar); the Mac passes `chatMascotPlacement(...)`, so
+    /// the mascot sits in the inspector header, the middle of an empty
+    /// chat, or the column's top centre, one place at a time (task 795).
+    private let mascotPlacement: ChatMascotPlacement?
     /// Whether the composer's field holds the keyboard focus. The Mac number
     /// keys answer a question only while it does not, so typing is never
     /// swallowed by a tap target.
     // Internal, not private: the composer in
     // `ChatScreen+Composer.swift` binds the focus.
     @FocusState var composerFocused: Bool
-    public init(session: ChatSession, showsEmptyChatMascot: Bool = true) {
+    public init(session: ChatSession, mascotPlacement: ChatMascotPlacement?) {
         self.session = session
-        self.showsEmptyChatMascot = showsEmptyChatMascot
+        self.mascotPlacement = mascotPlacement
     }
 
     public var body: some View {
@@ -146,7 +148,7 @@ public struct ChatScreen: View {
                 if session.showsEmptyChat {
                     ChatEmptyState(
                         isLoading: session.isLoading,
-                        mascotSession: showsEmptyChatMascot ? session : nil
+                        mascotSession: mascotPlacement == .emptyChat ? session : nil
                     )
                 }
             }
@@ -227,10 +229,11 @@ public struct ChatScreen: View {
                 // and the soft top edge had nothing to draw under
                 // (task 682). A clear top bar the pills' height (12 pt
                 // padding, 36 pt pill) reserves the inset and lets the
-                // fade draw. iOS already has its chrome bar.
-                .safeAreaBar(edge: .top, spacing: 0) {
-                    Color.clear.frame(height: 48).allowsHitTesting(false)
-                }
+                // fade draw. iOS already has its chrome bar. With the
+                // inspector closed, a chat with messages shows the mascot
+                // on the pills' centre line, the iPhone header's place
+                // (task 795).
+                .modifier(ChatMacTopBar(session: session, showsMascot: mascotPlacement == .chatHeader))
             #endif
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 composerArea
@@ -379,7 +382,7 @@ public struct ChatScreen: View {
             // check answers, and on an engine without it, a picture
             // is its placeholder and no bytes are requested.
             pictureLoader: session.pictureLoader,
-            onChooseQuestion: { question, option in answer(question, option) },
+            onChooseQuestion: { question, option in answer(message, question, option) },
             onPopped: {
                 // Mark it after the pop, so the mark cannot cut it short.
                 Task {
@@ -622,17 +625,14 @@ public struct ChatScreen: View {
         return newest.question.id
     }
 
-    /// A tap on an option, or a number key: the label becomes the owner's next
-    /// message. No `reply_to` in v1, so the label alone carries the answer.
-    private func answer(_ question: AskQuestion, _ option: QuestionOption) {
+    /// A tap on an option, or a number key: the label goes out as its own
+    /// message replying to the message that asked (task 720), never
+    /// through the composer, so a draft or an edit in progress is safe.
+    private func answer(
+        _ message: ChatMessage, _ question: AskQuestion, _ option: QuestionOption
+    ) {
         guard !session.isReadOnly, !question.isAnswered else { return }
-        session.setDraft(option.label)
-        Task {
-            await session.send(
-                spoken: false,
-                language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
-            )
-        }
+        Task { await session.answerQuestion(question, option: option, in: message) }
     }
 
     /// A digit answers the newest waiting question; anything else is ignored,
@@ -642,7 +642,7 @@ public struct ChatScreen: View {
             let digit = press.characters.first, "1234".contains(digit),
             let option = newest.question.options.first(where: { $0.id == String(digit) })
         else { return .ignored }
-        answer(newest.question, option)
+        answer(newest.message, newest.question, option)
         return .handled
     }
 

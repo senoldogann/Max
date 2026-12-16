@@ -153,22 +153,6 @@
         }
       }
     },
-    "Always allow %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Always allow %@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ adresine her zaman izin ver"
-          }
-        }
-      }
-    },
     "API key" : {
       "localizations" : {
         "en" : {
@@ -197,6 +181,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu sohbetin riskli işlemleri sormadan çalıştırmasına izin ver"
+          }
+        }
+      }
+    },
+    "Always allow %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Always allow %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ adresine her zaman izin ver"
           }
         }
       }
@@ -1105,22 +1105,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mesaj eylemleri"
-          }
-        }
-      }
-    },
-    "More" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "More"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diğer"
           }
         }
       }

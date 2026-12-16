@@ -17,7 +17,9 @@ func approvalDecisionErrorText(for error: Error) -> String {
 /// Approval decisions and the approval mode on `ChatSession`.
 extension ChatSession {
 
-    /// Sends the owner's decision for one pending approval. The card shows
+    /// Sends the owner's decision for one pending approval by bearer alone
+    /// (task 717): no proof, no signing, no biometric prompt; only always
+    /// allowing a site signs (task 246). The card shows
     /// the final state on success, and says so in the owner's language when
     /// the approval is no longer pending.
     public func decideApproval(
@@ -31,25 +33,8 @@ extension ChatSession {
         let offered = alwaysAllowSite && allow ? approval.alwaysAllowSite : nil
         transcript = decidingApproval(id: id, in: transcript)
         do {
-            // The decision field rides only behind the engine's
-            // `always_allow_site` feature (task 246); reading the
-            // version answer here keeps an older engine from ever
-            // receiving the key, and without the feature the choice
-            // falls back to a plain allow instead of a bound signature
-            // the engine would refuse.
-            let engine = offered == nil ? nil : try await client.serverInfo()
-            let site = engine?.supports(.alwaysAllowSite) == true ? offered : nil
-            let decided = try await proofFlow.deciding(
-                approvalID: id,
-                allow: allow,
-                alwaysAllowSite: site,
-                reason: site.map(alwaysAllowSiteReason) ?? approvalDecisionReason(),
-                send: { [client] proof in
-                    try await client.decideApproval(
-                        id: id, allow: allow, proof: proof,
-                        alwaysAllowSite: site != nil, engine: engine
-                    )
-                }
+            let decided = try await decideApprovalByBearerOrSiteRule(
+                client: client, proofFlow: proofFlow, id: id, allow: allow, offered: offered
             )
             removeApprovalDecisionFailureNotice(approvalID: id)
             removeQueuedApprovalDecision(approvalID: id)

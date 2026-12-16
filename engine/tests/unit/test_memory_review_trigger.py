@@ -83,6 +83,7 @@ class _Rig:
     ) -> None:
         templates = tmp_path / "defaults"
         templates.mkdir(parents=True, exist_ok=True)
+        (templates / "IDENTITY.md").write_text("identity\n", encoding="utf-8")
         (templates / "SOUL.md").write_text("soul\n", encoding="utf-8")
         (templates / "MEMORY.md").write_text(memory, encoding="utf-8")
         self.data_dir = tmp_path / "data"

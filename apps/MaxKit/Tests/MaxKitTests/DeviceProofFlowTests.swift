@@ -118,13 +118,52 @@ final class DeviceProofFlowTests: XCTestCase {
         XCTAssertTrue(sends.isEmpty)
     }
 
-    // MARK: - Approval decisions (task 215)
+    // MARK: - Approval decisions (task 717)
 
-    func testDecidingWithoutA403NeverPrompts() async throws {
+    /// Approving sends the bearer alone: no challenge, no signature, no
+    /// prompt, and no proof field in the body.
+    func testApprovalDecisionSendsBearerAndNeverSigns() async throws {
+        ProofEngine.reset()
+        let decided = try await decideApprovalByBearer(
+            client: makeClient(), id: "a1", allow: true
+        )
+        XCTAssertEqual(decided.decidedCredentialKind, "bearer")
+        XCTAssertEqual(ProofEngine.requestPaths, ["/v1/approvals/a1/decision"])
+        let body = try XCTUnwrap(ProofEngine.lastBodyJSON)
+        XCTAssertEqual(body["allow"] as? Bool, true)
+        XCTAssertNil(body["proof"])
+    }
+
+    /// Task 246: always allowing a site is the one approval decision that
+    /// signs, exactly once, over content bound to the exact site, and the
+    /// first send already carries the proof.
+    func testAlwaysAllowingASiteSignsOnceOverTheBoundContent() async throws {
         let stub = FlowStub()
-        let sent = try await stub.flow.deciding(
-            approvalID: "a1", allow: true, reason: "test"
+        let sent = try await stub.flow.alwaysAllowingSite(
+            approvalID: "a1", site: "https://example.com", reason: "test"
         ) { proof in
+            try await stub.decideSend(proof)
+            return proof
+        }
+        XCTAssertEqual(sent.challengeID, "challenge-1")
+        let signed = await stub.signedBytes
+        XCTAssertEqual(
+            signed.map { String(decoding: $0, as: UTF8.self) },
+            [
+                "device-proof/v1\n7\napproval:a1\npending\n"
+                    + "allowed+site_rule:https://example.com\nnone\n"
+                    + "approval_decision\nnonce-1\n"
+            ]
+        )
+        let sends = await stub.decisionSends
+        XCTAssertEqual(sends.count, 1)
+        XCTAssertEqual(sends[0]?.challengeID, "challenge-1")
+    }
+
+    /// Secret saving still proves: no 403, no prompt, one bearer send.
+    func testSavingWithoutA403NeverPrompts() async throws {
+        let stub = FlowStub()
+        let sent = try await stub.flow.saving(requestID: "s1", reason: "test") { proof in
             try await stub.decideSend(proof)
             return proof
         }
@@ -135,12 +174,10 @@ final class DeviceProofFlowTests: XCTestCase {
         XCTAssertEqual(sends, [nil])
     }
 
-    func testDecidingSignsAndResendsWhenProofIsAsked() async throws {
+    func testSavingSignsAndResendsWhenProofIsAsked() async throws {
         let stub = FlowStub()
         await stub.refuseFirstSend()
-        let sent = try await stub.flow.deciding(
-            approvalID: "a1", allow: true, reason: "test"
-        ) { proof in
+        let sent = try await stub.flow.saving(requestID: "s1", reason: "test") { proof in
             try await stub.decideSend(proof)
             return proof
         }
@@ -149,31 +186,14 @@ final class DeviceProofFlowTests: XCTestCase {
         XCTAssertEqual(
             signed.map { String(decoding: $0, as: UTF8.self) },
             [
-                "device-proof/v1\n7\napproval:a1\npending\nallowed\nnone\n"
-                    + "approval_decision\nnonce-1\n"
+                "device-proof/v1\n7\nsecret_request:s1\npending\nsaved\nnone\n"
+                    + "secret_save\nnonce-1\n"
             ]
         )
         let sends = await stub.decisionSends
         XCTAssertEqual(sends.count, 2)
         XCTAssertNil(sends[0])
         XCTAssertEqual(sends[1]?.challengeID, "challenge-1")
-    }
-
-    /// Denying tightens and never needs proof: one send, no challenge,
-    /// no prompt, even though this device could sign.
-    func testDenyingNeverSigns() async throws {
-        let stub = FlowStub()
-        let sent = try await stub.flow.deciding(
-            approvalID: "a1", allow: false, reason: "test"
-        ) { proof in
-            try await stub.decideSend(proof)
-            return proof
-        }
-        XCTAssertNil(sent)
-        let challenges = await stub.challengeCount
-        let sends = await stub.decisionSends
-        XCTAssertEqual(challenges, 0)
-        XCTAssertEqual(sends, [nil])
     }
 
     /// The vector the engine pins in test_device_proof.py (task 215):
@@ -317,7 +337,7 @@ final class DeviceProofFlowTests: XCTestCase {
         XCTAssertEqual(body["allow"] as? Bool, true)
         let proof = try XCTUnwrap(body["proof"] as? [String: Any])
         XCTAssertEqual(proof["challenge_id"] as? String, "challenge-1")
-        XCTAssertEqual(decided.decidedCredentialKind, "device_proof")
+        XCTAssertEqual(decided.decidedCredentialKind, "bearer")
 
         ProofEngine.reset()
         _ = try await makeClient().decideApproval(id: "a1", allow: false, proof: nil)
@@ -372,8 +392,9 @@ final class DeviceProofFlowTests: XCTestCase {
             timezone: "Europe/Helsinki", needsDesktop: false, approvalMode: .fullAuto,
             provider: nil, enabled: true
         )
+        let intent = UUID()
         _ = try await makeClient().createSchedule(
-            spec, proof: DeviceProof(challengeID: "challenge-1", signature: "c2ln")
+            spec, proof: DeviceProof(challengeID: "challenge-1", signature: "c2ln"), intent: intent
         )
         XCTAssertEqual(ProofEngine.lastMethod, "POST")
         XCTAssertEqual(ProofEngine.lastPath, "/v1/schedules")
@@ -381,11 +402,13 @@ final class DeviceProofFlowTests: XCTestCase {
         XCTAssertEqual(body["approval_mode"] as? String, "full_auto")
         let proof = try XCTUnwrap(body["proof"] as? [String: Any])
         XCTAssertEqual(proof["signature"] as? String, "c2ln")
+        XCTAssertEqual(body["id"] as? String, intent.uuidString.lowercased())
 
         ProofEngine.reset()
-        _ = try await makeClient().createSchedule(spec, proof: nil)
+        _ = try await makeClient().createSchedule(spec, proof: nil, intent: nil)
         body = try XCTUnwrap(ProofEngine.lastBodyJSON)
         XCTAssertNil(body["proof"])
+        XCTAssertNil(body["id"])
     }
 
     func testEnrollProofKeyRequestShape() async throws {
@@ -509,6 +532,7 @@ private final class ProofEngine: URLProtocol {
     nonisolated(unsafe) private(set) static var lastMethod: String?
     nonisolated(unsafe) private(set) static var lastPath: String?
     nonisolated(unsafe) private(set) static var lastBody: Data?
+    nonisolated(unsafe) private(set) static var requestPaths: [String] = []
 
     static var lastBodyJSON: [String: Any]? {
         guard let lastBody,
@@ -521,6 +545,7 @@ private final class ProofEngine: URLProtocol {
         lastMethod = nil
         lastPath = nil
         lastBody = nil
+        requestPaths = []
     }
 
     override static func canInit(with request: URLRequest) -> Bool {
@@ -534,6 +559,7 @@ private final class ProofEngine: URLProtocol {
     override func startLoading() {
         Self.lastMethod = request.httpMethod
         Self.lastPath = request.url?.path
+        Self.requestPaths.append(Self.lastPath ?? "")
         Self.lastBody = request.httpBody ?? Self.read(request.httpBodyStream)
         let (status, body) = Self.answer(path: Self.lastPath ?? "")
         let response = HTTPURLResponse(
@@ -567,7 +593,7 @@ private final class ProofEngine: URLProtocol {
                     + #""category":"send","categories":["send"],"summary":"Send","#
                     + #""status":"allowed","created_at":"2026-12-11T05:00:00Z","#
                     + #""decided_at":"2026-12-11T05:01:00Z","decided_by_device":7,"#
-                    + #""decided_credential_kind":"device_proof"}"#
+                    + #""decided_credential_kind":"bearer"}"#
             )
         }
         if path == "/v1/schedules" || path.hasPrefix("/v1/schedules/") {
