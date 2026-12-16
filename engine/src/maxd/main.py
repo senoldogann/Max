@@ -336,7 +336,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         remove_abandoned_bundles(settings.data_dir)
     except OSError as error:
         logger.warning("diagnostic_download_sweep_failed", extra={"errno": error.errno})
-    _start(settings)
+    try:
+        _start(settings)
+    finally:
+        set_sink(None)
 
 
 def _start(settings: Settings) -> None:

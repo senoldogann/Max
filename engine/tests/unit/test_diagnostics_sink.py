@@ -135,6 +135,7 @@ def test_request_answered_rolls_up_per_minute_and_keeps_30_days(tmp_path: Path) 
             "4e1c1d1c-0000-4000-8000-000000000002", "GET", "/v1/health", 500, 30.0, None
         )
     )
+    sink.request_rollup.close()
     buckets = sink.request_rollup.buckets()
     assert [
         (b.minute, b.status, b.count, b.duration_ms_sum, b.duration_ms_max) for b in buckets
@@ -144,10 +145,16 @@ def test_request_answered_rolls_up_per_minute_and_keeps_30_days(tmp_path: Path) 
     ]
     assert stat.S_IMODE(os.stat(tmp_path / REQUEST_ROLLUP_FILE_NAME).st_mode) == 0o600
     now[0] += timedelta(minutes=1)
+    sink = DiagnosticsSink(tmp_path, lambda: now[0])
     sink.write(request)
-    assert len(RequestRollup(tmp_path).buckets()) == 3
+    sink.request_rollup.close()
+    assert len(RequestRollup(tmp_path, lambda: now[0]).buckets()) == 3
     now[0] += timedelta(days=31)
+    assert not RequestRollup(tmp_path, lambda: now[0]).buckets()
+    assert not sink.request_rollup.buckets()
+    sink = DiagnosticsSink(tmp_path, lambda: now[0])
     sink.write(request)
+    sink.request_rollup.close()
     assert [b.minute for b in sink.request_rollup.buckets()] == ["2027-01-12T14:31"]
 
 
