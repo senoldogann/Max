@@ -22,6 +22,12 @@ public struct MessageBubble: View {
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     /// How many parts a live arrival has shown so far.
     @State private var visibleParts = 1
+    /// The arrival decision taken at mount (task 922), seeded from
+    /// the eligibility in the inserting state change and never
+    /// revised: history stays whole and at rest when eligible
+    /// later; live reveals from the first frame. `@State` keeps
+    /// the first mount's seed for the row's identity.
+    @State private var arrivalPhase: BubbleArrivalPhase
     /// The appearance store, when an app root injected one; previews and
     /// components without it draw the default look.
     @Environment(AppearanceSettingsStore.self) var appearance: AppearanceSettingsStore?
@@ -94,6 +100,8 @@ public struct MessageBubble: View {
         onSwipeReply: (() -> Void)? = nil,
         onGoToOriginal: ((UUID) -> Void)? = nil
     ) {
+        _arrivalPhase = State(
+            initialValue: BubbleArrival.phaseAtMount(isLiveArrival: popsIn))
         self.message = message
         self.cardImages = cardImages
         self.attachmentLoader = attachments
@@ -138,8 +146,16 @@ public struct MessageBubble: View {
 
     /// Parts on screen now: all of them, except during a live arrival,
     /// where each further part waits for its typing dots.
+    /// Still arriving: mounted live and not yet retired or marked
+    /// shown (task 922). Coming back to a retired row is history.
+    private var arrivalIsLive: Bool {
+        BubbleArrival.isLive(phase: arrivalPhase, isLiveArrival: popsIn)
+    }
+
     var shownParts: Int {
-        popsIn && !reduceMotion ? min(visibleParts, parts.count) : parts.count
+        BubbleArrival.showsPartsProgressively(
+            phase: arrivalPhase, isLiveArrival: popsIn, reduceMotion: reduceMotion)
+            ? min(visibleParts, parts.count) : parts.count
     }
 
     public var body: some View {
@@ -186,13 +202,22 @@ public struct MessageBubble: View {
         // The soft arrival pop (task 907), only for a reply that just
         // completed live; the modifier and `BubbleArrival` keep
         // history, scrolling and Reduce Motion at rest.
-        .modifier(BubbleArrivalModifier(isLiveArrival: popsIn))
-        .onAppear { if popsIn { onArrivalAppeared() } }
+        .modifier(BubbleArrivalModifier(isLiveArrival: arrivalIsLive))
+        .onAppear { if arrivalIsLive { onArrivalAppeared() } }
         .task(id: message.id) { await revealParts() }
+        .onChange(of: popsIn) { _, isLive in
+            // Mounted as history, eligible only now: the text was
+            // already on screen to read, so no pop and no retract —
+            // report done at once so the screen marks it shown
+            // instead of retiring it unseen (task 922).
+            if BubbleArrival.reportsArrivalDone(phase: arrivalPhase, isLiveArrival: isLive) {
+                onPopped()
+            }
+        }
         .onDisappear {
             // Leaving ends the arrival: coming back is history, and
             // history neither pops nor waits on typing dots.
-            if popsIn { onPopped() }
+            if arrivalIsLive || popsIn { onPopped() }
         }
         // A card and an option are their own buttons, so a bubble that carries
         // items keeps its children separate; the text parts are their own
@@ -203,9 +228,9 @@ public struct MessageBubble: View {
     /// Shows the parts of a just-completed reply one after another, the
     /// dots standing in for each part still to come, then reports the
     /// arrival done so the screen stops treating it as live. History
-    /// (not `popsIn`) and Reduce Motion show everything at once.
+    /// and Reduce Motion show everything at once.
     private func revealParts() async {
-        guard popsIn else { return }
+        guard arrivalIsLive else { return }
         if reduceMotion || parts.count < 2 {
             onPopped()
             return
@@ -213,7 +238,8 @@ public struct MessageBubble: View {
         while visibleParts < parts.count {
             let next = parts[visibleParts]
             try? await Task.sleep(for: ReplyBubbleSplitter.revealDelay(forPartOfLength: next.count))
-            if Task.isCancelled { return }
+            // Retired or superseded mid-reveal: show whole, stop.
+            if Task.isCancelled || !arrivalIsLive { return }
             withAnimation(.spring(duration: BubbleArrival.durationSeconds)) {
                 visibleParts += 1
             }
@@ -274,7 +300,8 @@ public struct MessageBubble: View {
             // tapping it scrolls to the original (task 275).
             if index == 0, let quote = message.replyQuote {
                 ReplyQuoteView(
-                    quote: quote, foreground: foregroundColor, images: cardImages,
+                    quote: quote, foreground: foregroundColor,
+                    ink: secondaryInk(requested: 0.85, inset: 0.08), images: cardImages,
                     onTap: quote.deleted ? nil : quote.targetID.flatMap { id in
                         onGoToOriginal.map { go in { go(id) } }
                     }
@@ -291,7 +318,9 @@ public struct MessageBubble: View {
                     Text(verbatim: location.chipText)
                         .font(.caption)
                 }
-                .foregroundStyle(foregroundColor.opacity(0.75))
+                .foregroundStyle(
+                    foregroundColor.opacity(secondaryInk(requested: 0.75).textOpacity)
+                )
                 .accessibilityIdentifier("chat-message-location")
             }
             if isLast {

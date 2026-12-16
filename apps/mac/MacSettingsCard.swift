@@ -152,3 +152,15 @@ extension MacSettingsView {
         .accessibilityIdentifier("settings-section-\(pane.rawValue)")
     }
 }
+
+struct ApprovalSettingsRoute: ViewModifier {
+    @Binding var presented: Bool
+    @SceneStorage("macSettingsPane") private var pane = MacSettingsPane.devices.rawValue
+
+    func body(content: Content) -> some View {
+        content.environment(\.openApprovalPermissions, {
+            pane = MacSettingsPane.permissions.rawValue
+            presented = true
+        })
+    }
+}

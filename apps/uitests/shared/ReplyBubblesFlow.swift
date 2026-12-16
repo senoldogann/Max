@@ -36,18 +36,51 @@ enum ReplyBubblesFlow {
         try checkEqual(
             XCTWaiter.wait(for: [splitParts], timeout: 20), .completed,
             "long reply did not arrive as part bubbles; saw \(parts.count)")
-        let count = parts.count
+        // Wait out the part reveal: a further part follows within
+        // the reveal delay (at most 1.5 s), so a count unchanged
+        // for longer than that is the whole reply (task 922).
+        var count = parts.count
+        var stableSince = Date()
+        while Date().timeIntervalSince(stableSince) < 3.5 {
+            Thread.sleep(forTimeInterval: 0.25)
+            if parts.count != count {
+                count = parts.count
+                stableSince = Date()
+            }
+        }
         try check(count <= 3, "long reply arrived as \(count) part bubbles, more than 3")
+
+        // Task 922: reopening mounts the reply as history, whole at
+        // once — the first part count seen is the final one, never
+        // one part retracting into a replayed reveal.
+        app.terminate()
+        app.launch()
+        #if os(iOS)
+            let record = app.buttons[E2EHarness.ID.record]
+            try check(record.waitForExistence(timeout: 20), "chat did not reopen")
+        #else
+            try check(
+                E2EHarness.composer(in: app).waitForExistence(timeout: 20),
+                "chat did not reopen")
+        #endif
+        try check(parts.firstMatch.waitForExistence(timeout: 10), "reply history did not load")
+        // The lazy stack materializes only near the viewport, so
+        // the count itself depends on scroll position; what must
+        // not happen is growth — a replayed reveal adds parts.
+        let reopenedCount = parts.count
+        var grew = false
+        let deadline = Date().addingTimeInterval(3.5)
+        while Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.25)
+            if parts.count > reopenedCount { grew = true }
+        }
+        try check(!grew, "reopened reply replayed its part reveal")
+        try check(parts.count <= count, "reopened reply grew past \(count) parts")
 
         #if os(iOS)
             // Task 790, owner's phone: even the first vertical drag on a
-            // reply must scroll. Reopen this fixture as history so neither
-            // the keyboard nor a late part moves it for us.
-            app.terminate()
-            app.launch()
-            let record = app.buttons[E2EHarness.ID.record]
-            try check(record.waitForExistence(timeout: 20), "chat did not reopen")
-            try check(parts.firstMatch.waitForExistence(timeout: 10), "reply history did not load")
+            // reply must scroll. The fixture is reopened as history
+            // above, so neither the keyboard nor a late part moves it.
             let last = parts.element(boundBy: parts.count - 1)
             try check(last.wait(for: \.isHittable, toEqual: true, timeout: 10), "reply end not visible")
             let owner = app.descendants(matching: .any)

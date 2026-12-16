@@ -72,6 +72,7 @@ extension RunEvent: Decodable {
         case details
         case fullText = "full_text"
         case scopeOffered = "scope_offered"
+        case askReason = "ask_reason"
         case alwaysAllowSite = "always_allow_site"
         case status
         case requestID = "request_id"
@@ -163,6 +164,7 @@ extension RunEvent: Decodable {
                     scopeOffered: try container.decodeIfPresent(
                         Bool.self, forKey: .scopeOffered
                     ) ?? false,
+                    askReason: try container.decodeIfPresent(String.self, forKey: .askReason),
                     alwaysAllowSite: try container.decodeIfPresent(
                         String.self, forKey: .alwaysAllowSite
                     )

@@ -8,11 +8,6 @@ import UIKit
 #endif
 
 extension Color {
-    /// A dynamic color from a light and dark pair.
-    ///
-    /// Each pair resolves to one shared color, so the same token compares
-    /// equal on every read: a view that takes a color as input stays equal
-    /// to its last value, and SwiftUI can skip its body.
     /// One sRGB hex color, the same in both appearances: a custom
     /// bubble color the owner picked (task 906).
     public init(hex: String) {
@@ -40,7 +35,18 @@ extension Color {
         #endif
     }
 
+    /// A dynamic color from a light and dark pair.
+    ///
+    /// Each pair resolves to one shared color, so the same token compares
+    /// equal on every read: a view that takes a color as input stays equal
+    /// to its last value, and SwiftUI can skip its body. A same-both-sides
+    /// pair (a custom bubble color and its text, task 906) is not dynamic:
+    /// it resolves plain and stays out of the never-evicting cache (920).
     public init(pair: MaxTheme.ColorPair) {
+        if pair.light == pair.dark {
+            self = Color(hex: pair.light)
+            return
+        }
         self = themeColorCache.withLock { colors in
             if let color = colors[pair] { return color }
             let color = dynamicColor(pair)
@@ -54,6 +60,11 @@ extension Color {
 /// appearance themes make a small, fixed set of pairs, so it never needs
 /// evicting.
 private let themeColorCache = Mutex<[MaxTheme.ColorPair: Color]>([:])
+
+/// Whether a pair sits in the cache, for the tests (task 920).
+func themeColorCacheContains(_ pair: MaxTheme.ColorPair) -> Bool {
+    themeColorCache.withLock { $0[pair] != nil }
+}
 
 private func dynamicColor(_ pair: MaxTheme.ColorPair) -> Color {
     #if os(macOS)

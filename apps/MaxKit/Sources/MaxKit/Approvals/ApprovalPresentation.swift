@@ -232,7 +232,7 @@ public func approvalNotificationOffersAllow(_ titleKey: ApprovalTitleKey?) -> Bo
         .desktopReadApp, .desktopControlApp, .settingsChange, .goalRead:
         return true
     case .memoryAppend, .memoryEdit, .goalUpdate, .calendarCreateEvent, .calendarCreateReminder,
-        .scheduleCreate, .scheduleDelete, .generic, .unknown, nil:
+        .scheduleCreate, .scheduleDelete, .webFetchSend, .generic, .unknown, nil:
         return false
     }
 }

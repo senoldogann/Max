@@ -11,11 +11,14 @@ after the commit; a shared picture stays.
 from datetime import UTC, datetime
 from pathlib import Path
 
+from maxd.providers.base import Done
 from maxd.rich_items import Card, CardImage, cards_item, encode_items
-from maxd.store import ConversationStore, db
+from maxd.store import ConversationStore, RunStore, db
 from maxd.store.conversation_delete import delete_conversation
+from maxd.store.feed import set_feed_picture
 from maxd.store.media import MediaStore
 from maxd.store.message_revise import revise_message
+from support.run_store import finish_run
 
 _PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 
@@ -116,3 +119,24 @@ def test_editing_then_deleting_the_chat_leaves_no_card_picture(tmp_path: Path) -
     # media row and file go with the conversation delete now.
     assert media.get(shared) is None
     assert not media.path(shared_record).exists()
+
+
+def test_editing_above_cards_keeps_a_picture_a_feed_run_references(tmp_path: Path) -> None:
+    """Task 928: live-reference protection counts Feed pictures too."""
+    path, media, chats, chat, owner, _reply, own, _shared = _chat_with_card_page(tmp_path)
+    record = media.get(own)
+    assert record is not None
+    file = media.path(record)
+    feed_chat = chats.create_conversation(None)
+    runs = RunStore(path)
+    run = runs.create_run(feed_chat.id, kind="scheduled")
+    finish_run(runs, run.id, Done())
+    set_feed_picture(path, run.id, own)
+
+    run_id = revise_message(
+        path, tmp_path / "attachments", chat, owner, "edited", "fake", media.root
+    )
+
+    assert run_id is not None
+    assert media.get(own) is not None
+    assert file.is_file()
