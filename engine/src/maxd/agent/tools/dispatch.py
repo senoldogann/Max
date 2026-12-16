@@ -18,6 +18,7 @@ returns look-first. Reads and non-page calls that waited just run.
 
 import asyncio
 import logging
+from dataclasses import replace
 from time import perf_counter
 
 from maxd.agent.prompt_claude import SUB_AGENT_TYPE
@@ -32,6 +33,7 @@ from maxd.agent.tools.owner_control import (
 )
 from maxd.agent.tools.progress_watch import observed_result, stop_refusal
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
+from maxd.agent.tools.step_timing import reset_call_timings, take_call_timings
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.lines import ToolStep
 from maxd.live.handoff import (
@@ -160,6 +162,13 @@ def _record_step(
     )
     if step is None:
         return
+    timings = take_call_timings()
+    if timings:
+        gap, ttft = run.activity.call_timing(step_call_id())
+        step = replace(
+            step,
+            timings=tuple(replace(timing, model_gap_ms=gap, ttft_ms=ttft) for timing in timings),
+        )
     try:
         run.activity.record_step(step)
     except Exception as error:
@@ -377,6 +386,7 @@ async def dispatch_tool(
     started = perf_counter()
     started_at = utc_now_iso()
     clear_step_refusal()
+    reset_call_timings()
     note_step_call(call_id)
     # A run the progress watchdog stopped runs no more tools; the
     # refusal repeats the reason until the stream ends the run.

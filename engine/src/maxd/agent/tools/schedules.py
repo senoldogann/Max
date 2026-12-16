@@ -58,6 +58,7 @@ from maxd.store.agent_schedules import (
     TooManyAgentSchedulesError,
 )
 from maxd.store.goals import ScheduleStore, TooManyEnabledSchedulesError, UnknownGoalError
+from maxd.store.schedule_delete import ConfirmedDelete
 
 _CREATE_DESCRIPTION = (
     "Create a schedule: a reminder or task you run later, once or on a repeat. The "
@@ -67,6 +68,15 @@ _CREATE_DESCRIPTION = (
     "defaults to the owner's. Prompt: at most 2000 characters. It always asks "
     "before risky actions; only the owner can make it Full Auto."
 )
+
+_DELETE_TEXT: dict[ConfirmedDelete, str] = {
+    "deleted": "Schedule deleted.",
+    "missing": "Schedule not found.",
+    "changed": (
+        "The owner changed this schedule while the card waited, so it was not "
+        "deleted. Read it again with schedule_list before asking anew."
+    ),
+}
 
 #: The agent's prompt: shorter than the owner's, so the card shows it whole.
 _AgentPrompt = Annotated[
@@ -289,5 +299,8 @@ class ScheduleTools:
         target = _target("schedule_delete", schedule)
         if denied := await self._refused(run, "schedule_delete", target):
             return denied
-        deleted = await asyncio.to_thread(self._schedules.delete, args.schedule_id)
-        return ToolResult("Schedule deleted." if deleted else "Schedule not found.", not deleted)
+        # The card showed this revision; an owner edit while it waited keeps it.
+        outcome = await asyncio.to_thread(
+            self._schedules.delete_confirmed, args.schedule_id, schedule
+        )
+        return ToolResult(_DELETE_TEXT[outcome], outcome != "deleted")
