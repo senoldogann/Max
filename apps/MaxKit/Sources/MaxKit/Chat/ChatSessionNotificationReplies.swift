@@ -13,30 +13,49 @@ extension ChatSession {
     /// Shows this chat's queued notification replies as queued owner
     /// messages, "Waiting to send" while the chat is offline, so the owner
     /// sees the answer is on its way and does not type it again (which
-    /// would be a second message under a new id, acted on twice). A bubble
-    /// whose reply left the queue without a run (refused or expired) goes;
-    /// a delivered one was dropped from the shown set first, so it stays
-    /// until the next load replaces it with the stored copy, which has the
-    /// same id. Only local bubbles count as shown: a stored copy already
-    /// on screen is history, which the cache keeps. Runs after every load,
-    /// beside the journal's own bubbles.
+    /// would be a second message under a new id, acted on twice). One
+    /// whose send ended for good stays as a failed bubble with Try
+    /// again and Dismiss until the owner acts (task 930), the trace a
+    /// quiet foreground banner does not give; a delivered one was
+    /// dropped from the shown set first, so it stays until the next load
+    /// replaces it with the stored copy, which has the same id. Only
+    /// local bubbles count as shown: a stored copy already on screen is
+    /// history, which the cache keeps. Runs after every load, beside the
+    /// journal's own bubbles.
     func restoreNotificationReplyBubbles() {
-        let waiting = conversationID.flatMap { id in
-            notificationReplyQueue?.pending().filter { $0.conversationID == id }
-        } ?? []
+        let mine = { (entries: [QueuedNotificationReply]) in
+            entries.filter { $0.conversationID == self.conversationID }
+        }
+        let waiting = mine(notificationReplyQueue?.pending() ?? [])
+        let failed = mine(notificationReplyQueue?.failed() ?? [])
         let waitingIDs = Set(waiting.map(\.messageID))
-        let gone = shownNotificationReplyIDs.subtracting(waitingIDs)
+        let failedIDs = Set(failed.map(\.messageID))
+        let gone = shownNotificationReplyIDs.subtracting(waitingIDs.union(failedIDs))
         if !gone.isEmpty {
             transcript.messages.removeAll { gone.contains($0.id) && $0.runID == nil }
         }
-        for reply in waiting where !transcript.messages.contains(where: { $0.id == reply.messageID }) {
+        for reply in waiting + failed
+        where !transcript.messages.contains(where: { $0.id == reply.messageID }) {
             transcript = queuingOwnerMessage(
                 id: reply.messageID, text: reply.text, at: reply.queuedAt, in: transcript
             )
         }
+        for index in transcript.messages.indices where transcript.messages[index].runID == nil {
+            let id = transcript.messages[index].id
+            if failedIDs.contains(id) {
+                transcript.messages[index].runState = nil
+                transcript.messages[index].failure =
+                    String(localized: "Not sent", table: "Chat", bundle: .module)
+                transcript.messages[index].notificationReplyFailed = true
+            } else if waitingIDs.contains(id) {
+                transcript.messages[index].runState = .queued
+                transcript.messages[index].failure = nil
+                transcript.messages[index].notificationReplyFailed = false
+            }
+        }
+        let shownIDs = waitingIDs.union(failedIDs)
         shownNotificationReplyIDs = Set(
-            transcript.messages.lazy.filter { waitingIDs.contains($0.id) && $0.runID == nil }.map(\.id)
-        )
+            transcript.messages.lazy.filter { shownIDs.contains($0.id) && $0.runID == nil }.map(\.id))
     }
 
     /// The app's reply sender changed the queue: show what still waits,
@@ -47,5 +66,42 @@ extension ChatSession {
         shownNotificationReplyIDs.subtract(delivered)
         restoreNotificationReplyBubbles()
         refreshOpenChat()
+    }
+
+    /// Try again on a failed reply (task 930): the same entry and id go
+    /// out once. Refused again it stays failed; unreachable it waits
+    /// for the next drain. A second tap sends nothing.
+    func retryNotificationReply(_ id: UUID) async {
+        guard !retryingNotificationReplyIDs.contains(id), let queue = notificationReplyQueue,
+            queue.failed().contains(where: { $0.messageID == id && $0.conversationID == conversationID }),
+            let entry = queue.requeue(messageID: id)
+        else { return }
+        retryingNotificationReplyIDs.insert(id)
+        defer { retryingNotificationReplyIDs.remove(id) }
+        restoreNotificationReplyBubbles()
+        do {
+            if let send = notificationReplySend { try await send(entry) }
+            else { try await sendNotificationReply(entry, with: client) }
+        } catch {
+            if notificationReplySendOutcome(for: error) == .refused { queue.markFailed(messageID: id) }
+            restoreNotificationReplyBubbles()
+            return
+        }
+        queue.remove(messageID: id)
+        notificationReplyNotices.remove(messageID: id)
+        if let index = transcript.messages.firstIndex(where: { $0.id == id }) {
+            transcript.messages[index].failure = nil
+            transcript.messages[index].notificationReplyFailed = false
+        }
+        shownNotificationReplyIDs.subtract([id])
+        restoreNotificationReplyBubbles()
+        refreshOpenChat()
+    }
+
+    /// Dismiss on a failed reply (task 930): entry, bubble, notice go.
+    func dismissNotificationReply(_ id: UUID) {
+        notificationReplyQueue?.remove(messageID: id)
+        notificationReplyNotices.remove(messageID: id)
+        restoreNotificationReplyBubbles()
     }
 }

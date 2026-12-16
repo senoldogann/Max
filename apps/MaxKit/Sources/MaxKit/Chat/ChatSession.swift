@@ -237,6 +237,13 @@ public final class ChatSession {
     var loadedPendingPosts = false
     /// Queued notification replies shown in this chat (task 461).
     @ObservationIgnored var shownNotificationReplyIDs: Set<UUID> = []
+    /// Failed replies whose retry is in flight (task 930): no double send.
+    var retryingNotificationReplyIDs: Set<UUID> = []
+    /// Notice removal for a landed/dismissed failed reply; tests record.
+    @ObservationIgnored var notificationReplyNotices: any NotificationReplyNoticePosting =
+        SystemNotificationReplyNotices()
+    /// One retry post of a failed reply; nil uses this session's client.
+    @ObservationIgnored var notificationReplySend: ((QueuedNotificationReply) async throws -> Void)?
     var retryPost: PendingChatSend?
     var spokenRuns: [String: String] = [:]
     var engineHasQueue: Bool?
