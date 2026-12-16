@@ -40,7 +40,9 @@ def message_rows(text: str, label: str = "Message") -> tuple[ApprovalDetail, ...
     )
 
 
-def message_presentation(category_row: ApprovalDetail, target: ToolTarget) -> ApprovalPresentation:
+def message_presentation(
+    category_row: ApprovalDetail, target: ToolTarget, action: str = "send"
+) -> ApprovalPresentation:
     recipient = visible_command(target.name)
     return ApprovalPresentation(
         "desktop_control_app",
@@ -48,7 +50,7 @@ def message_presentation(category_row: ApprovalDetail, target: ToolTarget) -> Ap
         "mail",
         (
             ApprovalDetail("App", f"Messages ({clean_label(target.app_bundle_id, 160)})"),
-            ApprovalDetail("Action", "send"),
+            ApprovalDetail("Action", action),
             ApprovalDetail("To", recipient[:_CHUNK]),
             *message_rows(target.text or ""),
             category_row,

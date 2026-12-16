@@ -24,6 +24,7 @@ from maxd.approvals.types import ApprovalRequest, ApprovalResolution
 from maxd.messages.logic import Recipient
 from maxd.messages.store import ChatDatabase
 from maxd.schedules.models import ApprovalMode
+from maxd.store.message_drafts import MessageDraftStore
 from support.policy_fixture import PolicyFixture
 
 
@@ -131,7 +132,41 @@ def test_a_read_asks_in_full_auto(tmp_path: Path, tool: str) -> None:
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("tool", ["messages_read", "one_time_code", "messages_send"])
+def _draft_rows(database: Path) -> int:
+    with closing(sqlite3.connect(database)) as db:
+        row: tuple[int] = db.execute("SELECT COUNT(*) FROM message_drafts").fetchone()
+    return row[0]
+
+
+def test_a_draft_asks_in_full_auto_and_a_denied_draft_is_not_saved(tmp_path: Path) -> None:
+    """Found in security review of PR 1016: no test ran message_draft through the
+    real gate, so dropping it from the ask-until-taint set kept every test green."""
+
+    async def run() -> None:
+        fixture = PolicyFixture(tmp_path, 3)
+        broker = _Broker("denied")
+        gate = ApprovalGate(cast(ApprovalBroker, broker), fixture.tokens, fixture.policy)
+        missing = tmp_path / "chat.db"
+        tools = MessagesTools(
+            gate,
+            ChatDatabase(missing, missing),
+            _Sender(),
+            drafts=MessageDraftStore(fixture.settings.database_path),
+        )
+        result = await tools.registry().call(
+            fixture.run("full_auto"), "message_draft", {"to": "+15551234567", "text": "hi"}
+        )
+        assert result.is_error
+        [request] = broker.requests
+        assert request.tool == "message_draft"
+        assert _draft_rows(fixture.settings.database_path) == 0
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "tool", ["messages_read", "one_time_code", "messages_send", "message_draft"]
+)
 def test_a_mac_control_block_refuses_messages(tmp_path: Path, tool: str) -> None:
     """Found in review 528 r1 (L4): the owner could not Block Messages at all."""
 

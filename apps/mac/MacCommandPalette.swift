@@ -247,31 +247,7 @@ struct MacCommandPalette: View {
         return Button {
             onOpen(chat.id)
         } label: {
-            HStack(spacing: 10) {
-                MaxIcon.chat.view(size: 18)
-                    .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                    .accessibilityHidden(true)
-                MaxTheme.verbatim(chat.title, style: .rowTitle)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                if let preview = chat.preview {
-                    MaxTheme.verbatim(preview, style: .rowSubtitle)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                ScheduleChatIcon(isScheduled: chat.isScheduleHome)
-                if chat.pinned == true { MaxIcon.pin.view(size: 12).accessibilityHidden(true) }
-                if let time {
-                    MaxTheme.verbatim(time, style: .caption, color: .textSecondary)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 12)
-            .frame(height: 44)
-            .macRowSelection(isSelected)
-            .contentShape(Rectangle())
+            MacCommandPaletteRowLabel(chat: chat, time: time, isSelected: isSelected)
         }
         .buttonStyle(.maxPlain)
         .onHover { hovering in

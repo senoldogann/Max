@@ -123,8 +123,9 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "memory_edit": "memory_write",
     "memory_recall": "memory_search",
     "memory_write": "memory_write",
-    # Messages is a Mac app: reading chats or a code reads it, a send acts
-    # in it. No recipient, chat or code ever names a step (task 611).
+    # Messages is a Mac app: reading chats or a code reads it, a send or draft acts
+    # in it. No recipient, chat or code ever names a step (task 611, 866).
+    "message_draft": "app_act",
     "messages_read": "app_read",
     "messages_send": "app_act",
     "office_file": "file_write",
