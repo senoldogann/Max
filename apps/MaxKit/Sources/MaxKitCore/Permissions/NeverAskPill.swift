@@ -1,7 +1,7 @@
 import Foundation
 
-/// The pill's pure rules (tasks 830, 933, 937): absent only on a
-/// verified off; unverified always shows as checking.
+/// The pill's pure rules (tasks 830, 933, 937, 943): absent only
+/// on a verified off; unverified always shows as checking.
 
 /// How old the last policy fetch may be before a watch poll refetches
 /// it. Appearing and returning to the foreground refetch at once;
@@ -33,6 +33,9 @@ public struct NeverAskIndicatorState: Equatable, Sendable {
     public var connection: String?
     /// Whether the engine lists `never_ask`; nil until settled.
     public var supported: Bool?
+    /// When that capability answer was fetched, so a cached copy
+    /// replayed later keeps its original age (task 943).
+    public var supportedAt: Date?
     public var reading: Reading?
     public var lastAttemptFailed = false
     /// Set by the store's timer at expiry, to re-render checking.
@@ -92,16 +95,27 @@ public struct NeverAskIndicatorState: Equatable, Sendable {
         return next
     }
 
-    /// Support learned first keeps any reading; support changing
-    /// either way drops it (upgraded/downgraded engine).
+    /// A capability answer fetched at `at`. Within one pairing, a
+    /// reading from cached engine info never overrides newer
+    /// successful policy evidence (task 943): foreground refresh
+    /// runs before the watch polls a newly authenticated version,
+    /// so its cached "unsupported" must not hide an "on" Settings
+    /// already read fresh. Only a capability reading newer than
+    /// that evidence changes the indicator; an older capability
+    /// answer than the last one is stale either way. Support
+    /// changing drops the reading (upgraded/downgraded engine);
+    /// support learned first keeps it.
     public func recordingSupport(
-        _ supported: Bool, connection: String
+        _ supported: Bool, connection: String, at: Date
     ) -> NeverAskIndicatorState {
         guard self.connection == connection else { return self }
-        if self.supported == supported { return self }
+        if let reading, at <= reading.verifiedAt { return self }
+        if let supportedAt, at < supportedAt { return self }
         var next = self
+        next.supportedAt = at
+        guard self.supported != supported else { return next }
         next.supported = supported
-        if self.supported != nil {
+        if self.supported != nil || !supported {
             next.reading = nil
             next.lastAttemptFailed = false
             next.verificationExpired = false

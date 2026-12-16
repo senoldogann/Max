@@ -29,6 +29,7 @@ from maxd.notify.payloads import (
     chat_finished_payload,
     cut_on_word,
     disabled_payload,
+    engine_crash_loop_payload,
     failed_payload,
     finished_payload,
     has_command_row,
@@ -326,6 +327,10 @@ class PushNotifier:
             return
         self._standing_runs.append((run_id, file))
         self._start(lambda: standing_changed_payload(file, run_id, conversation_id), PLAIN)
+
+    def engine_crash_loop(self, starts: int) -> None:
+        """Tell every paired phone that MaxAgent restarted over the limit (task 838)."""
+        self._start(lambda: engine_crash_loop_payload(starts), PLAIN, None, needs_answer=True)
 
     def live_activity_spawned(self, run: Run, kind: RunOrigin, owner_visible: bool) -> None:
         """Register a spawn with the wiring; synchronous, non-raising, and

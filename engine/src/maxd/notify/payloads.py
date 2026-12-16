@@ -77,6 +77,9 @@ DISABLED_BODY_KEY = "It failed 10 times in a row, so Max turned this schedule of
 #: run's own reason names the tool it repeated, which stays out of pushes,
 #: so the phone words the stop from its catalog instead.
 NO_PROGRESS_BODY_KEY = "Stopped: Max kept repeating the same step without getting further."
+#: The body of the crash-loop push (task 838). It takes the starts count
+#: as its one argument; the app words the notification in its own language.
+CRASH_LOOP_BODY_KEY = "Max restarted %@ times in 10 minutes."
 
 #: The custom key every payload carries, so a client decodes without guessing.
 KIND_APPROVAL = "approval"
@@ -90,6 +93,7 @@ KIND_RUN_FAILED = "run_failed"
 KIND_DAILY_IDEAS = "daily_ideas"
 KIND_SCHEDULE_DISABLED = "schedule_disabled"
 KIND_BACKGROUND = "background"
+KIND_ENGINE_CRASH_LOOP = "engine_crash_loop"
 
 #: What a background wake-up says changed (task 407). The app refreshes
 #: what the event names; the payload carries ids only, never content.
@@ -348,6 +352,18 @@ def standing_changed_payload(
     kind = KIND_IDENTITY_CHANGED if file == "identity" else KIND_SOUL_CHANGED
     alert: JsonObject = {"title-loc-key": title}
     return {"aps": _aps(alert, None, conversation_id), "kind": kind, "run_id": run_id}
+
+
+def engine_crash_loop_payload(starts: int) -> JsonObject:
+    """Task 838: fixed localized count only, no path, log line or owner content."""
+    if starts <= 0:
+        raise ValueError("the starts count must be positive")
+    alert: JsonObject = {"loc-key": CRASH_LOOP_BODY_KEY, "loc-args": [str(starts)]}
+    return {
+        "aps": _aps(alert, None, None, level="time-sensitive"),
+        "kind": KIND_ENGINE_CRASH_LOOP,
+        "starts_last_10m": starts,
+    }
 
 
 def daily_ideas_payload() -> JsonObject:
