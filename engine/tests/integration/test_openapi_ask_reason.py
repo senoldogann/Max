@@ -68,7 +68,9 @@ def test_the_new_key_is_optional_on_every_approval_shape() -> None:
         assert isinstance(required, list)
         assert _FIELD not in required, name
         field = _obj(_obj(component["properties"])[_FIELD])
-        kinds = [_obj(option).get("type") for option in field["anyOf"]]
+        options = field["anyOf"]
+        assert isinstance(options, list), name
+        kinds = [_obj(option).get("type") for option in options]
         assert "null" in kinds, (name, kinds)
 
 
