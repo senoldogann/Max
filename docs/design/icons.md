@@ -40,3 +40,4 @@ Part of [Max design language](../design.md).
     `settings`, `square-pen`, `sliders-horizontal`, `maximize-2`, `chevron-left` (settings back),
     `chevron-down` (collapse the document viewer),
     `panel-right` (Mac inspector).
+  - Result cards without a picture (task 882): `shopping-bag` (product), `map-pin` (place), `globe` (link).
