@@ -149,11 +149,12 @@ newer type. Update Max." The app never shows raw JSON and never draws an empty b
 
 - `title` and `url` are required; `subtitle`, `price`, `original_price` and `image_url` are optional. One call
   carries 1 to 8 cards; a reply stores at most 20 across calls.
-- The handler does no network work and writes no row. It returns a short receipt to the model ("8
-  cards presented") and keeps the cards on the run context.
+- The handler resolves a picture for each card and returns a short receipt to the model ("8 cards
+  presented"). It keeps the cards on the run context; each card's picture is stored in the media
+  cache, and the card carries its id.
 - The card draws when its tool call arrives (see above) and is stored with the message when the run
-  ends, as one `cards` entry after the reply's last text. A tool call therefore never makes a reply
-  wait on a third-party site.
+  ends, as one `cards` entry after the reply's last text. A tool call makes the reply wait at most
+  one picture budget (about three seconds), because every card resolves at the same time.
 - The prompt says: use the tool for a result list, do not repeat the same links in prose.
 - `fallback` and `text` get one line per card: title, subtitle, price, URL. That is what an old
   app, search and Voice read.
@@ -179,14 +180,17 @@ The phone never requests a third-party image. The card carries a media id, the h
 URL, and the app loads `GET /v1/media/{id}` with the device token. The URL never reaches the app,
 so a card cannot become a tracking pixel on the phone.
 
-- The id is stored at once. A background fetch starts when the run ends for the first 8 images, and
-  a read of a missing id starts one too. The first view may show a placeholder; the next view is a
-  cache hit on both devices.
-- One cache serves card images and link icons: a row per URL hash with media type, bytes,
-  dimensions, `fetched_at` and a status. Files live under `artifacts/media/` with a random name,
-  never one derived from the URL.
-- 200 MiB cap, least recently used first out. A success lives 30 days; a failure lives 1 hour, so a
-  broken host is not retried on every scroll.
+- The model may pass `image_url` itself. When it does not, the card's own page is read for an
+  `og:image`, then a `twitter:image`, then a JSON-LD `Product` image; each page read is capped at
+  512 KiB and every card resolves at the same time under one budget of about three seconds.
+- A card whose picture cannot be had keeps `image: null` and draws its letter tile. The page's text
+  never reaches the reply or the log.
+- One cache holds card pictures: a row per hash of the image URL with its media type, bytes,
+  digest and `fetched_at`. Files live under `artifacts/media/` with a random name, never one
+  derived from the URL.
+- The cache is capped at 200 MiB and evicts the oldest rows first. A success stays until evicted;
+  a failure writes no row, so a broken host is retried on the next card rather than remembered
+  here.
 - The response carries the stored `Content-Type`, `Content-Length`, `Cache-Control: private,
   max-age=86400` and `X-Content-Type-Options: nosniff`.
 - No upload ever reaches this route. Owner files belong to the attachments design (#145).
@@ -214,14 +218,18 @@ One log line per refusal names the host and the rule. The reply keeps its text.
 
 ### Rendering
 
-`CardsBlock` draws a card list under the reply text. One card keeps the v1 full-width row: a
-64 pt image tile, title in `rowTitle`, subtitle and domain in `caption`, price trailing in
-`caption` with monospaced digits, one chevron, one tap target per card. Two or more cards draw
-side by side in one horizontal `LazyHStack` row (task 627): a picture on top — the card's media
-image, or the site's initial on `surfaceMuted` until the engine sends one — the title at most
-two lines in `rowTitle`, the price under it and the site in `caption`. The next card peeks past
+`CardsBlock` draws a card list under the reply text. One card keeps the full-width row: title in
+`rowTitle`, subtitle and domain in `caption`, price trailing in `caption` with monospaced digits,
+one chevron, one tap target per card, its picture when it carries an image id, and no letter tile
+otherwise (task 683). Two or more cards draw
+side by side in one horizontal `LazyHStack` row (task 627): a picture on top when the card carries
+an image, the title at most two lines in `rowTitle`, the price under it and the site in `caption`.
+A card with no image has no picture area: a row where no card has an image is compact text cards,
+and in a mixed row the card without one keeps the top area empty at the same height (no favicon is
+sent for cards yet). The next card peeks past
 the trailing edge; the phone snaps to one card (`.scrollTargetBehavior(.viewAligned)`), the Mac
-scrolls with the trackpad and shows a chrome circle arrow at each side on hover. The card width
+scrolls with the trackpad and shows a chrome circle arrow at each side on hover, in the row's side
+margins and never over card text. The card width
 follows Dynamic Type through `@ScaledMetric`: 172 pt on the phone and 196 pt on the Mac at the
 default size. A single card is never a slider, because a sideways row would hide the only result.
 
@@ -316,7 +324,7 @@ an action. State that must change still goes through the approval gate.
 
 ### Rendering
 
-The question sits inside the assistant bubble, under its text: the sentence, then the options as
+The question sits under the assistant reply's text, on its own surface: the sentence, then the options as
 full-width rows with dashed outlines.
 
 - Before an answer: every row is a button with a numbered leading label, the label, and the
@@ -338,6 +346,23 @@ full-width rows with dashed outlines.
 - The rows are also in the message's context menu and as VoiceOver custom actions, so the swipe
   is never the only way in.
 - The answer state is not colour only: a check mark and the word "selected" carry it too.
+
+## Mail cards (task 612)
+
+Two item types carry Apple Mail, built by the engine only (`maxd.rich_items`):
+
+- `mail_draft`: `subject`, `to`, `preview` (the start of Max's own text) and the draft's
+  `message_id` when Mail listed it in time. `mail_draft` puts it on the reply. A reply draft's
+  `fallback` is fixed words ("Reply draft saved in Mail."): Mail fills its subject and
+  recipients from the stranger's mail, and the fallback joins the message text the model reads.
+- `mail_reply`: `sender`, `subject` and the reply's `message_id`, posted into the chat that saved
+  the draft it answers. The message text and the `fallback` are fixed words ("A reply to your
+  draft arrived in Mail."): the sender and subject are a stranger's, so they live only in the
+  card's fields, which never reach the model.
+
+Both apps draw one card (`MailCardBlock`) whose only action opens the mail in Mail
+(`message://%3C<id>%3E`, or Mail itself without an id); a draft says it is not sent. There is no
+send button: sending stays the owner's, in Mail. An older app shows the `fallback` line.
 
 ## Link previews
 
@@ -405,7 +430,8 @@ ALTER TABLE messages ADD COLUMN reply_to_item_id TEXT;
 ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
 ```
 
-- All three are null for a message that is not a reply, so every existing row is unchanged.
+- All three are null for a message that is not a reply. A database check requires
+  `reply_to_message_id` whenever `reply_to_item_id` is set (task 645).
 - `reply_to_item_id` is null unless the reply targets one entry; it is that entry's `id`, the tool
   call that drew it. `reply_to_option_id` holds the chosen option on a `question` target and, on a
   `cards` target, the card's 1-based place in that entry, so a reply names one card; it may be left
@@ -445,8 +471,8 @@ ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
 
 ### The prompt
 
-At claim time `run_launch.py` builds the input; a reply adds one short block before the owner's
-text:
+At claim time `api/chat_history.py` builds the chat input, and the OpenCode Go path in
+`api/run_plans.py` prepares the current prompt. A reply adds one short block before the owner's text:
 
 - Sender and snippet, 2,000 characters at most, cut on a line boundary; with `item_id`, the card's
   fields or the chosen option follow, so "the second one" has a referent.
@@ -592,13 +618,15 @@ runs after its target is stored.
 ## Phases
 
 1. **v1:** typed items (columns, API, text fallback), `present_items` and `CardsBlock`.
-2. **v1.1:** the media cache and the fetch guard, so card images and link previews can load.
+2. **v1.1:** the media cache and the fetch guard, so card images and link previews can load. The
+   card pictures (page head, guarded fetch, media route, the apps' loader) landed with
+   task 626; link previews still wait.
 3. **v1.2:** link previews in both bubbles.
 4. **v1.3:** `ask_owner` and `QuestionBlock`.
 5. **v1.4:** `reply_to`, the swipe, the chip and the quote in the bubble.
 
 Each phase ends with the owner using it in a real chat before the next starts, as the build order in
-`docs/architecture/engine-api.md` asks.
+`docs/architecture/engine-api/project.md` asks.
 
 ## Decisions
 

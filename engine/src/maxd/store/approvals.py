@@ -18,7 +18,9 @@ from maxd.approvals.types import (
     ApprovalRequested,
     ApprovalResolution,
     ApprovalResolved,
+    ApprovalScope,
     ApprovalStatus,
+    ScopeNotOfferedError,
     categories_of,
 )
 from maxd.json_types import JsonObject
@@ -32,6 +34,7 @@ from maxd.store.approval_rows import (
     listed_approval,
     presentation_for,
     stored_categories,
+    stored_scope_offered,
 )
 from maxd.store.db import connect
 from maxd.store.device_proof import DeviceProof
@@ -153,7 +156,7 @@ class ApprovalStore:
                     request.category,
                     json.dumps(list(categories)),
                     request.summary,
-                    json.dumps(request.target),
+                    json.dumps({**request.target, "scope_offered": request.scope_offered}),
                     now,
                 ),
             )
@@ -172,6 +175,7 @@ class ApprovalStore:
                     always_allow_site=_offer_wire(
                         stored_offer(request.tool, categories, request.target)
                     ),
+                    scope_offered=request.scope_offered,
                 ),
                 now,
             )
@@ -195,6 +199,7 @@ class ApprovalStore:
             icon=request.icon,
             details=request.details,
             always_allow_site=_offer_wire(stored_offer(request.tool, categories, request.target)),
+            scope_offered=request.scope_offered,
         ), None
 
     def status_of(self, approval_id: str) -> ApprovalStatus | None:
@@ -237,6 +242,7 @@ class ApprovalStore:
         device_id: int,
         proof: DeviceProof | None,
         always_allow_site: bool = False,
+        scope: ApprovalScope = "once",
     ) -> Approval | None:
         """Decide one pending approval, proving an allow when the device can.
 
@@ -251,6 +257,14 @@ class ApprovalStore:
         now = _now()
         with closing(connect(self.database_path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
+            if scope == "run":
+                # Unoffered ``run`` refuses whole; card stays pending (task 392).
+                offered = db.execute(
+                    "SELECT target_json FROM approvals WHERE id=?", (approval_id,)
+                ).fetchone()
+                if offered is None or not stored_scope_offered(str(offered[0])):
+                    raise ScopeNotOfferedError("this card did not offer a run grant")
+
             # The rule this decision would create, revalidated before
             # the credential check so the proof can bind to it: rule
             # creation is a loosening and needs that proof (task 246).
@@ -282,6 +296,9 @@ class ApprovalStore:
             )
             if row is None:
                 return None
+            if scope == "run":  # recorded for history; grant is not stored
+                target = json.dumps({**json.loads(row[11]), "scope": "run"})
+                db.execute("UPDATE approvals SET target_json=? WHERE id=?", (target, approval_id))
             if rule is not None:
                 add_site_rule(db, rule, now)
             presentation = presentation_for(row[2], row[3], row[11])
@@ -304,6 +321,7 @@ class ApprovalStore:
                 always_allow_site=_offer_wire(
                     _offer_of_json(row[2], stored_categories(row[3], row[4]), row[11])
                 ),
+                scope_offered=stored_scope_offered(row[11]),
             )
             _append(db, approval.run_id, ApprovalResolved(approval_id, status), now)
         notify_run_changed(self.database_path, approval.run_id)

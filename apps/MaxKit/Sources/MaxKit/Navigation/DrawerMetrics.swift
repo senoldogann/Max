@@ -2,7 +2,7 @@ import CoreGraphics
 
 /// The drawer's measured sizes from the reference, next to the shared `MaxTheme` tokens.
 ///
-/// Pure, so the app and the tests agree on the numbers. See `docs/design.md`, "Drawer (menu)".
+/// Pure, so the app and the tests agree on the numbers. See `docs/design/drawer.md`, "Drawer (menu)".
 public enum DrawerMetrics {
 
     /// How far the selected row's capsule reaches left of the row content, past the icon.

@@ -169,7 +169,7 @@ extension MaxClientError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .http(let statusCode, let body):
-            return String(localized: "maxd returned HTTP \(statusCode): \(body)", bundle: .module)
+            return String(localized: "maxd returned HTTP \(statusCode): \(body)", table: "API", bundle: .module)
         case .deviceTokenRejected:
             return ownerFacingErrorText(for: self)
         case .updateNeeded(let body):
@@ -181,16 +181,16 @@ extension MaxClientError: LocalizedError {
         case .tailnetUnreachable:
             return TailnetUnreachableCopy.body
         case .invalidResponse:
-            return String(localized: "maxd returned a response that was not HTTP", bundle: .module)
+            return String(localized: "maxd returned a response that was not HTTP", table: "API", bundle: .module)
         case .invalidURL(let path):
-            return String(localized: "could not build the maxd request URL for \(path)", bundle: .module)
+            return String(localized: "could not build the maxd request URL for \(path)", table: "API", bundle: .module)
         case .decodingFailed(let detail, _, _):
-            return String(localized: "could not decode the maxd response: \(detail)", bundle: .module)
+            return String(localized: "could not decode the maxd response: \(detail)", table: "API", bundle: .module)
         case .streamEndedEarly(let runID, let lastEventID):
             if let lastEventID {
-                return String(localized: "the event stream of run \(runID) ended early after event \(lastEventID)", bundle: .module)
+                return String(localized: "the event stream of run \(runID) ended early after event \(lastEventID)", table: "API", bundle: .module)
             }
-            return String(localized: "the event stream of run \(runID) ended early", bundle: .module)
+            return String(localized: "the event stream of run \(runID) ended early", table: "API", bundle: .module)
         case .policy(let failure):
             return String(
                 localized: "maxd refused the permission change (\(failure.code)): \(failure.message)",

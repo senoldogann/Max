@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from maxd.agent.firing_frames import SCHEDULED_FIRING_FRAME
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.goals import GoalTools
 from maxd.api.messages import message_responses
 from maxd.api.routes import VERSION_FEATURES
@@ -59,7 +59,7 @@ def _fire(store: ScheduleStore, schedule_id: str, at: datetime) -> str:
     )
     assert run is not None
     assert run.status == "queued"
-    return run.conversation_id
+    return run.require_conversation_id()
 
 
 def test_home_rule_is_a_pure_function() -> None:
@@ -228,8 +228,10 @@ def test_the_tool_result_names_the_home_chat(tmp_path: Path) -> None:
         owner_zone=lambda: "Europe/Helsinki",
         now=lambda: _NOW,
     ).registry()
-    owner = RunContext("owner-run", "full_auto", None, chat.id)
-    scheduled = RunContext("scheduled-run", "ask_risky", "some-schedule", chat.id)
+    owner = RunContext("owner-run", "full_auto", None, chat.id, ConversationTaint(False))
+    scheduled = RunContext(
+        "scheduled-run", "ask_risky", "some-schedule", chat.id, ConversationTaint(False)
+    )
 
     async def scenario() -> None:
         one_off = await tools.call(

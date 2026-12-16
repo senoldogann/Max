@@ -12,11 +12,15 @@ struct MarkdownTableView: View {
     let table: StyledMarkdownTable
     let foreground: Color
     var textStyle = MaxTheme.TextStyle.body
+    var blockSurface: Color = MaxTheme.ColorToken.background.color
 
     @Environment(\.displayScale) private var displayScale
     @ScaledMetric(relativeTo: .body) private var cellHorizontalPadding: CGFloat = 12
     @ScaledMetric(relativeTo: .body) private var cellVerticalPadding: CGFloat = 8
     @ScaledMetric(relativeTo: .body) private var maxColumnWidth: CGFloat = 240
+    /// The Mac chat size, scaling with Dynamic Type from `macChatBody`'s
+    /// 16 pt base; the `body` style ignores it and scales itself.
+    @ScaledMetric(relativeTo: .body) private var macChatSize: CGFloat = 16
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -30,13 +34,13 @@ struct MarkdownTableView: View {
             }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         }
-        .background(MaxTheme.ColorToken.background.color, in: shape)
+        .background(blockSurface, in: shape)
         .clipShape(shape)
         .overlay {
             shape.strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: hairline)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(localized("Table")))
+        .accessibilityLabel(Text(localized("Table", table: "Chat")))
     }
 
     private var hairline: CGFloat {
@@ -47,7 +51,8 @@ struct MarkdownTableView: View {
         Text(cell.text)
             .font(
                 cell.row == 0
-                    ? textStyle.font.weight(.semibold) : textStyle.font
+                    ? textStyle.font(atScaledSize: macChatSize).weight(.semibold)
+                    : textStyle.font(atScaledSize: macChatSize)
             )
             .foregroundStyle(foreground)
             .multilineTextAlignment(textAlignment(cell.alignment))
@@ -77,8 +82,8 @@ struct MarkdownTableView: View {
 
     private func cellPosition(_ cell: MarkdownTableCellItem) -> LocalizedStringResource {
         cell.row == 0
-            ? localized("Column \(cell.column)")
-            : localized("Row \(cell.row), column \(cell.column)")
+            ? localized("Column \(cell.column)", table: "Chat")
+            : localized("Row \(cell.row), column \(cell.column)", table: "Chat")
     }
 
     private func textAlignment(_ alignment: MarkdownColumnAlignment) -> TextAlignment {

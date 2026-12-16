@@ -20,7 +20,7 @@ public struct ChatShareControl: View {
         )
         ShareLink(item: text) {
             Label {
-                Text(String(localized: "Share chat", bundle: .module))
+                Text(String(localized: "Share chat", table: "Chat", bundle: .module))
             } icon: {
                 MaxIcon.share.image
             }

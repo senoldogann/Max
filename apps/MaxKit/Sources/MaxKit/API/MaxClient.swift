@@ -124,6 +124,11 @@ public actor MaxClient {
     /// mixes with the app's.
     public nonisolated let diagnostics: DiagnosticsLog
 
+    /// The endpoint this client talks to, as a name a screen can follow
+    /// to tell a reconnect onto another endpoint from the same one
+    /// (`ConnectionKey`). Reads only a constant, so it is nonisolated.
+    public nonisolated var endpoint: String { baseURL.absoluteString }
+
     /// Maximum number of times in a row the event stream is (re)opened
     /// without a new event arriving; a connection that delivered one
     /// starts the count again.
@@ -201,6 +206,22 @@ public actor MaxClient {
 
     public func permissions() async throws -> Permissions {
         try await perform(.get, path: "v1/permissions")
+    }
+
+    /// Asks macOS for Calendar or Reminders access (task 440). The prompt
+    /// belongs to MaxAgent, so the engine raises it; the answer is the
+    /// grant report after the owner replies. Guarded by
+    /// `permission_request`: an older engine is never sent the route.
+    /// The wait outlasts a person reading the prompt, so this call gets
+    /// a longer timeout than a read.
+    public func requestPermission(
+        _ kind: PermissionRequestKind, engine: VersionOut
+    ) async throws -> Permissions {
+        try engine.require(.permissionRequest)
+        return try await perform(
+            .post, path: "v1/permissions/request",
+            body: PermissionRequestBody(kind: kind.rawValue), timeout: 100
+        )
     }
 
     // MARK: - Settings

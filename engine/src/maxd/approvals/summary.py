@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.types import ApprovalCategory
 from maxd.json_types import JsonObject
-from maxd.store.site_rules import idna_host
+from maxd.net.addresses import browser_host
 
 #: Default-ignorable code points that are not in a ``C*`` category, so
 #: ``visible_command`` would otherwise show them raw and invisible: the
@@ -95,14 +95,18 @@ def visible_command(command: str | None) -> str:
     return "".join(shown)
 
 
-def punycode_host(url: str) -> str:
+def display_host(url: str) -> str:
+    """The URL's host as the browser opens it: always the ASCII (punycode) form.
+
+    A card never decodes ``xn--``: a lookalike such as ``xn--pple-43d.com``
+    would read as ``\u0430pple.com``, so the card would give the owner less
+    protection than the browser's address bar.
+    """
     try:
         host = urlsplit(url).hostname
-    except ValueError:
+        return clean_label(browser_host(host), 254) if host else ""
+    except (ValueError, UnicodeError):
         return ""
-    # Same UTS #46 encoding a site rule uses (task 246), so the host
-    # the card shows is the host a rule would name: faß.de is not fass.de.
-    return clean_label(idna_host(host) or "", 254) if host else ""
 
 
 #: Ports a scheme implies, so an origin only spells a port that differs.
@@ -110,12 +114,13 @@ _DEFAULT_PORTS = {"http": 80, "https": 443, "ws": 80, "wss": 443, "ftp": 21}
 
 
 def site_origin(url: str) -> str:
-    """``url`` as an origin: scheme, punycode host, and a non-default port.
+    """``url`` as an origin: scheme, browser-folded host, and a non-default port.
 
-    The upload card's Site row (task 327): ``http://site:8080`` and
-    ``https://site`` must not read as the same site. A ``file:`` frame's
-    origin is ``file://`` as the browser reports it. Anything that is not
-    an origin Max can spell comes back empty, never as a bare host.
+    The upload rule compares origins (task 327, 398): ``http://site:8080`` and
+    ``https://site`` must not read as the same site, and a browser-folded
+    spelling of the same site must. A ``file:`` frame's origin is ``file://``
+    as the browser reports it. Anything that is not an origin Max can spell
+    comes back empty, never as a bare host.
     """
     try:
         split = urlsplit(url)
@@ -125,7 +130,30 @@ def site_origin(url: str) -> str:
     scheme = split.scheme.lower()
     if scheme == "file":
         return "file://"
-    host = punycode_host(url)
+    try:
+        host = browser_host(split.hostname or "")
+    except (UnicodeError, ValueError):
+        return ""
+    if scheme not in _DEFAULT_PORTS or not host:
+        return ""
+    if ":" in host:
+        host = f"[{host}]"
+    if port is None or port == _DEFAULT_PORTS[scheme]:
+        return f"{scheme}://{host}"
+    return f"{scheme}://{host}:{port}"
+
+
+def display_origin(url: str) -> str:
+    """``url`` as an origin with the host in the ASCII form a browser opens."""
+    try:
+        split = urlsplit(url)
+        port = split.port
+    except ValueError:
+        return ""
+    scheme = split.scheme.lower()
+    if scheme == "file":
+        return "file://"
+    host = display_host(url)
     if scheme not in _DEFAULT_PORTS or not host:
         return ""
     if ":" in host:
@@ -137,7 +165,7 @@ def site_origin(url: str) -> str:
 
 def target_details(target: ToolTarget) -> JsonObject:
     return {
-        "host": punycode_host(target.url),
+        "host": display_host(target.url),
         "bundle_id": clean_label(target.app_bundle_id, 160),
         "action": clean_label(target.action, 32),
         "role": clean_label(target.role, 32),
@@ -154,6 +182,7 @@ def target_details(target: ToolTarget) -> JsonObject:
         "fill_entry_label": clean_label(target.fill_entry_label, 100),
         "fill_username": clean_label(target.fill_username, 100),
         "fill_field_ref": clean_label(target.fill_field_ref, 32),
+        "fill_kind": clean_label(target.fill_kind, 32),
         # A shell command is what the owner approves, so the audit row
         # stores it whole and exactly as written (the tool caps its
         # length); the card and summary show it visibly (review-424).
@@ -171,8 +200,12 @@ def approval_summary(category: ApprovalCategory, details: JsonObject) -> str:
         label = details.get("fill_entry_label")
         username = details.get("fill_username")
         host = details.get("host")
+        fill_kind = details.get("fill_kind")
+        what = {"address": "address", "personal_info": "personal info"}.get(
+            fill_kind if isinstance(fill_kind, str) else "", "password"
+        )
         if isinstance(label, str) and label:
-            sentence = f"Fill the saved password for {label}"
+            sentence = f"Fill the saved {what} for {label}"
             if isinstance(username, str) and username:
                 sentence += f" ({username})"
             if isinstance(host, str) and host:
@@ -191,6 +224,7 @@ def approval_summary(category: ApprovalCategory, details: JsonObject) -> str:
         "send": "Send",
         "delete": "Delete",
         "system_settings": "System settings",
+        "run_commands": "Run commands",
     }[category]
     parts = [f"{title}: {quoted('action')}"]
     raw_command = details["command"]

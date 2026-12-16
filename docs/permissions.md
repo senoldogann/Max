@@ -1,13 +1,13 @@
 # Permissions: engine policy
 
 **Status: engine policy and device proof built.** The engine stores the policy
-(a revision, the seven category choices and the per-site Web rules), serves the
+(a revision, the eight category choices and the per-site Web rules), serves the
 read/tighten API below, and enforces the stored policy in the approval gate: explicit Ask and Block apply in every
 mode, Block beats Ask beats Allow across the applicable categories, an unreadable policy
 fails closed for categorized tools, a mid-run change to Block expires pending cards in
 that category, Memory Block/Ask reaches the background memory passes, and `desktop_act`
 against Max or MaxAgent is hard-denied. The device API is API 3 (see
-[Architecture](architecture/engine-api.md), Versions).
+[Architecture](architecture/engine-api/versions.md), Versions).
 Loosening needs a biometric device proof ([Device proof](device-proof.md)): a `PATCH` that
 would loosen any mode without a valid proof answers 403 `needs_device_proof` and writes
 nothing, while tightening needs no proof.
@@ -18,7 +18,7 @@ Existing chats and schedules keep their stored approval mode. New chats still de
 Full Auto and new schedules to Ask Risky. V1 does not add goal modes, form-submit rules,
 or a policy audit log. “Always allow this site” is the one site rule (below).
 
-Mac and iPhone show the same seven enforced rows. These IDs are the wire catalog, not
+Mac and iPhone show the same eight enforced rows. These IDs are the wire catalog, not
 labels. Areas without a policy ID (files, messages, connectors) are not shown until they
 have one. Each row shows its title, one line on what it covers, and its choice; one footer
 under the rows says what Default means in each chat mode.
@@ -26,16 +26,17 @@ under the rows says what Default means in each chat mode.
 | ID | English / Turkish | Covered operations |
 | --- | --- | --- |
 | `web_browsing` | Web browsing / Web’de gezinme | All agent browser tools, including reading and navigation, `web_fetch`, which reads a page over plain HTTP, and `web_search`, Max's own web search (task 351); the provider's own search is never offered. The owner opening a browser is not an agent action. |
-| `desktop_control` | Mac control / Mac’i kontrol etme | All `desktop_look`, `desktop_search` and `desktop_act` variants, and the Messages tools (`messages_read`, `messages_send`, `one_time_code`; task 611). The owner's native live view is separate. |
+| `desktop_control` | Mac control / Mac’i kontrol etme | All `desktop_look`, `desktop_search` and `desktop_act` variants, and the Messages tools (`messages_read`, `messages_send`, `one_time_code`; task 611), and the Apple Mail tools (`mail_search`, `mail_read`, `mail_draft`; task 612), which control the Mail app. Until conversation taint (task 319) lands, every Mail call asks in every mode, Full Auto included, and so does a `desktop_look`, `desktop_search` or `desktop_act` on the Mail or Messages app; Allow cannot relax it below Ask, and a Block refuses it. A Block also stops the Mail reply sweep. The owner's native live view is separate. |
 | `memory` | Memory / Hafıza | `memory_edit`, `memory_write` and `memory_append`, including SOUL.md writes and the background reflection and review passes. |
 | `payment` | Payments / Ödemeler | A resolved payment commit or payment credential field. Merely viewing a checkout does not pay. |
 | `send` | Sending / Gönderim | A resolved send or publish control or shortcut, or a Confirm, Submit or Sign in a form with a non-search field or in a messaging app or page; giving a page any file but a download going back to the origin it came from — a download given to another origin, or one whose origin is unknown, is a send and always asks, Full Auto included. `messages_send` asks in every mode while the chat is tainted (task 611; every chat until taint lands). Viewing and draft typing are not sending. |
 | `delete` | Deleting / Silme işlemleri | A resolved destructive control or deletion shortcut. Editing text with Backspace is not deleting a file. |
 | `system_settings` | System settings / Sistem ayarları | A resolved mutation in System Settings; also Return in a terminal, or Run or Cmd+R in a script app, which runs code; opening or reading a browser page on the owner's own network (loopback, private, link-local or tailnet addresses, `localhost` and `.local` names); and a SOUL.md write, which changes standing behavior; it is Memory too, so a Block on either refuses it. A SOUL.md write asks in every mode, Full Auto included; Allow cannot relax it below Ask. |
+| `run_commands` | Run commands / Komut çalıştırma | Reserved for the shell and file writes outside the Max workspace ([Hands](architecture/hands.md), tasks 321 and 322); no tool resolves to it yet. Ask Risky asks; Full Auto allows unless the conversation is tainted, where it asks even under Allow. Deletes stay `delete` and network sends stay `send`. The API version stays 3 (task 514): the stable app does not mis-act on the new category value, so nothing old breaks. |
 
 The choice labels are “Default” / “Varsayılan” (Inherit), “Allow” / “İzin ver,”
 “Ask” / “Sor,” and “Block” / “Engelle.” Inherit uses the saved mode: Ask Risky
-asks for Payment, Send, Delete and System settings, while the other three inherit Allow.
+asks for Payment, Send, Delete, System settings and Run commands, while the other three inherit Allow.
 Full Auto inherits Allow, but **explicit Ask and Block apply in every mode**. For several
 applicable categories, Block beats Ask, which beats Allow. For example, allowing general
 Mac control does not override an Ask on a recognized send button. Category IDs come from
@@ -43,6 +44,35 @@ the registry and the resolved action, not the model or the app. Block on Send or
 is **best effort** while Mac control is Allow: a custom control or shortcut may not be
 recognizable. Mac control Block is the way to rule out agent desktop input;
 unknown potentially committing actions must not be silently treated as safe.
+
+In a tainted conversation (untrusted text has entered it; see [Hands](architecture/hands.md#taint-task-319)),
+`memory_write`, `memory_append`, `goal_create`, `goal_update_progress` and `schedule_create` ask in every
+mode, like a SOUL.md write: Allow cannot relax them below Ask, and Block still refuses. A tainted goal or
+schedule write carries the Memory category for that check (only while tainted; untainted, those tools keep
+no category of their own), so a Memory Block refuses it. Their card shows the full text that will be stored
+(the goal title and progress note, the schedule prompt), so the owner sees what an injected page is trying
+to save; a tainted write whose text does not fit the card whole (280 characters per field, one line with
+single spaces, no hidden or control characters) is refused before any card, memory writes included; a
+whole-file memory write is held to that line by line, its removed lines to the length only. Such
+an approval can be allowed only where the whole text is shown: its notification offers Open and Deny only,
+never Allow from the summary alone, and the approvals lists a notification opens show the card's detail
+rows in full before their Allow.
+Full Auto's Default therefore does
+not allow everything in a chat that has read outside content; the permissions footnote in the apps says so.
+
+Generic Mac input and browser extension removal also ask after taint, even when the normal
+policy allows them. Observation remains available subject to the existing policy; a clean input
+decision becomes unusable if the conversation reads outside content before dispatch. The Mac card
+shows the resolved control and typed text, with known secrets removed and invisible characters
+made visible in text; it cannot be allowed from a notification summary. If the text does not fit,
+or a dialog's destination cannot be verified, the owner completes that step directly. Native Mac
+input will not mutate protected startup documents in a tainted conversation. A recognizable
+category Block still wins over this approval floor; for an arbitrary Mac control with unknown
+effects, use Mac control Block to prohibit all agent input.
+A tainted action assigned to System settings still asks, including opening a local-network page.
+A browser site's custom action or shortcut may not expose its effect to the browser classifier.
+Web browsing Block, or handling the action yourself, is the reliable boundary when the site
+cannot be treated as read-only.
 
 Memory Block means no memory writes at all: in-chat edits are refused and the
 background reflection and review passes are skipped before dispatch; it does not
@@ -56,6 +86,71 @@ input. Use the actual signed app bundle IDs from the build, not a window title. 
 policy choice or approval overrides this restriction. Max merely being in front is not
 a reason to refuse: the target app is brought forward for the input and Max is put
 back in front after the batch.
+
+### Source of memory evidence
+
+An actual owner message can support a verbatim memory quote. Scheduled turns, signed-hook payloads
+and generated idea prompts are not owner-authored even when their stored role is `user`. A follow-up
+the owner types remains eligible. Hook chats are marked untrusted at creation; the upgrade also
+marks older chats whose stored schedule turn carries the hook marker. Older rows lack a separate
+hook type, so the upgrade uses the stored run link (or matching timestamp) as well as that marker.
+A schedule prompt reproducing the exact marker can be marked conservatively.
+
+**Proposed follow-ups (not enabled here).** Attaching a file authorizes Max to read it, not to treat
+the file or its name as an instruction from the owner. Mark a chat when a filename or content becomes
+model input, including a retained attachment from an old chat. Uploading or removing an unsent chip
+alone does not mark the chat.
+
+When accepted assistant changes to MEMORY.md are committed in an untrusted chat, preserve one
+document-wide provenance marker before replacing the file. A later tool-capable run should read the
+exact memory snapshot and its marker together; if it uses that memory, mark the receiving chat
+before the model or any tool acts. Editing or tidying should not silently clear the marker. Unknown
+provenance on a legacy document is not a trusted copy. This simple rule puts more actions behind
+approval even when only one note reflects outside content; per-entry provenance and a reviewed
+reset can be separate work.
+
+### Memory and attachment provenance (task 633 proposal; not enabled)
+
+Permission to read or save content is not proof that the owner wrote it. Approval
+continues to permit the specific operation, but does not make the resulting content
+trusted. Existing permission floors and Blocks still apply. The following is a
+design for separate review before any runtime or storage change.
+
+**Memory.** Start with one durable provenance marker for the active `MEMORY.md`,
+not per-line attribution. A write derived from a tainted conversation marks the
+whole document once there is a real change to commit. Recheck the conversation's
+current taint at commit, after any approval wait. Persist the marker before the
+atomic document replacement under the memory writer's synchronization, so a failed
+or interrupted commit can leave a conservative marker but cannot leave new unmarked
+text. If the marker cannot be saved, do not publish the text. Cover every assisted
+write path, including appends and structured edits. Ordinary edits, consolidation,
+and backup restores must not clear the marker. Define crash recovery and upgrade
+behavior before landing: existing memory without reliable provenance is unknown,
+not owner-authored by default. A fresh bundled template is different from an
+existing document with unknown history.
+
+Read the marker together with the exact memory snapshot under the same synchronization.
+When a run will give that snapshot to a tool-capable model, mark the consuming
+conversation before provider startup or any tool dispatch. Cover scheduled and hook
+runs that read the same document; do not mark a run for memory it never receives.
+If the snapshot and provenance cannot be read consistently, do not pass it off as
+trusted. A document-level marker may ask for more approvals even when only one line
+came from outside. Per-entry lineage and a deliberate, owner-reviewed way to establish
+a clean document are separate designs, not automatic exceptions.
+
+**Attachments.** Selecting a file authorizes Max to read it under existing rules; it
+does not say who wrote its content or filename. Mark the conversation before the
+model receives any attachment-derived text, pixels, filename or history stub, even
+for a previously saved attachment, and before any tool-capable provider can act on
+that context. Apply the same rule to every provider path that includes those inputs.
+Staging an upload without exposing anything to the model does not mark the chat.
+See [Composer attachments](composer-attachments.md) for the read and send boundaries.
+
+Before enabling either rule, test an approved write followed by a separate read,
+interrupted writes, unknown legacy state, tidy and restore, and attachment-only
+history or provider-specific context. Assert that the mark is in effect before the
+first affected tool decision and that owner consent does not erase it. Do not copy
+attachment or memory contents into provenance records or diagnostic logs.
 
 ## Editing permissions
 
@@ -157,10 +252,32 @@ Warn when a Block conflicts with desktop schedules (“This schedule needs Mac c
 ## System grants and rollout
 
 `GET /v1/permissions` remains a read-only report of macOS grants, not engine policy.
+
+Contacts is an optional MaxAgent grant. The contacts lookup tool takes a specific name and
+one kind of address (phone or email); it does not read other fields or write contacts.
+The grant row and the lookup never request Contacts permission. Without existing access,
+Max reports the missing grant and links to macOS Privacy & Security → Contacts; opening
+this pane does not itself establish a first grant. A first-use, owner-initiated grant
+flow is not provided here. Limited access only exposes contacts macOS made available
+to MaxAgent. Contacts lookup does not send messages.
+
+This read uses the active-run gate and macOS grant without a new approval card in either
+mode. It is exposed to Claude subscription runs, not to the current restricted OpenCode Go
+runner. Its result uses the existing tool/provider handling; the Contacts adapter creates
+no separate contact cache, store, or diagnostic log. Tool events and later-turn tool
+records retain the lookup and its outcome, not the queried name or returned address.
+The requested answer itself can still appear in the conversation. The result is framed as data, not
+instructions. Max marks the conversation as having read outside content before the
+lookup runs, so later memory, goal, and schedule writes still need approval.
+
 On iPhone show each grant’s status only (the footer says grants change on the Mac); do
 not show the always-empty Automation row from `desktop/permissions.py`. The Mac names
 each Automation app (“Automation: Safari”) and offers System Settings only for a grant
-that is not given. When Mac control is Allow but
+that is not given. Calendar and Reminders show on both apps (task 440); while macOS has
+not asked yet, Mac setup offers “Allow…” instead of System Settings, because their
+panes list only apps already prompted. That button calls the Mac-listener-only
+`POST /v1/permissions/request` (feature `permission_request`), so the prompt is
+MaxAgent’s and a paired phone cannot raise it; once refused, the row offers the pane. When Mac control is Allow but
 Accessibility is missing, show “Accessibility is off on your Mac” /
 “Mac’inde Erişilebilirlik kapalı” on that row. Permissions, scope actions, and
 device-proof failure must be readable in English and Turkish on both surfaces.
