@@ -5,10 +5,21 @@ Part of [Max design language](../design.md).
 ## Chat themes and appearance settings
 
 Settings → Appearance (the Görünüm tab on the Mac) is one shared screen: a live preview of the chat,
-the chat theme, the avatar's size and background, and the mode (System, Light, Dark). The choices are
-per-device preferences, stored as one `AppearanceSettings` value; the chat, the header, the composer
-and both app roots read the tokens it resolves to, so nothing hard-codes its own colors. The defaults
-are the original look: system mode, the ink theme, the 80 pt avatar, no disc behind it.
+the chat theme, the message bubble style, the avatar's size and background, and the mode (System,
+Light, Dark). The choices are per-device preferences, stored as one `AppearanceSettings` value; the
+chat, the header, the composer and both app roots read the tokens it resolves to, so nothing
+hard-codes its own colors, and changing a choice updates the open chat at once. The defaults are the
+original look: system mode, the ink theme, only the owner's messages in bubbles, the 80 pt avatar,
+no disc behind it. A stored value from before a field existed decodes with that field's default.
+
+Message bubbles (task 805) is a three-way choice. Mine only (the default) is the original look: the
+owner's messages in the chat theme's bubble, the assistant's plain. All gives the assistant's text a
+bubble too, an `assistantBubble` fill at radius 20 with 10 pt vertical / 14 pt horizontal padding,
+at most 88% of the column. None drops the owner's bubble: plain right-aligned `textPrimary` text.
+On the iPhone it is a full-width segmented control under its label in Appearance; on the Mac a
+segmented control in the row's trailing slot in Settings → Appearance. Rich cards never share a
+line with message text in any style: a reply's cards render as their own block under the text, as
+wide as the column (`docs/design/chat.md`).
 
 A chat theme is a swatch with four light/dark pairs: the owner's bubble, the text on it, the accent
 (send button, links, selection) and the glyph on the accent. Bubble text, the accent on `background`
