@@ -10,8 +10,12 @@ from maxd import __version__
 from maxd.agent.local_time import system_locale, system_zone
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.shell import ShellTools
-from maxd.api.app_wiring import MemoryMaintenance, start_memory_maintenance
-from maxd.api.app_wiring import build_launcher as _build_launcher
+from maxd.api.app_wiring import (
+    MemoryMaintenance,
+    build_launcher,
+    prepare_stores,
+    start_memory_maintenance,
+)
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.lifespan import engine_lifespan
 from maxd.api.listeners import McpTransportRoute
@@ -20,35 +24,31 @@ from maxd.api.message_bodies import MAX_MESSAGE_TEXT_LENGTH as MAX_MESSAGE_TEXT_
 from maxd.api.parts import EngineParts
 from maxd.api.routes import register_routes
 from maxd.api.run_launch import RunLauncher
+from maxd.api.run_limits import RUN_LIMITS
 from maxd.api.settings import RestartSignal
 from maxd.approvals.broker import ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.replay_store import RecipeStore
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.browser.teach_service import LESSON_SECONDS, TeachService
+from maxd.desktop.screen import require_desktop_ready
 from maxd.ideas.store import IdeaStore
 from maxd.live import BrowserLiveHub
 from maxd.live.desktop import desktop_hub
-from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.memory import MemoryFiles
 from maxd.memory.backups import BACKUP_DIR_NAME
 from maxd.memory.reflection_wiring import MemoryReflection
 from maxd.memory.writer import MemoryWriter
 from maxd.notify.presence import ClientPresence
 from maxd.pairing.sessions import DeviceSessions
 from maxd.pairing.state import Pairing
-from maxd.private_data import (
-    ensure_private_data_dir,
-    remove_stale_system_prompt_files,
-    tighten_private_files,
-)
 from maxd.providers.base import Provider
-from maxd.recovery import recover_interrupted_runs
 from maxd.run_watchers import RunWatchers
 from maxd.schedules.hook_secrets import HookSecretStore, KeychainHookSecrets
 from maxd.schedules.scheduler import SystemClock
 from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
-from maxd.store import ConversationStore, DeviceTokenStore, RunStore, initialize_database
+from maxd.store import ConversationStore, DeviceTokenStore, RunStore
 from maxd.store.attachments import AttachmentStore
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.memory_history import MemoryHistoryStore
@@ -142,33 +142,6 @@ def create_app_with_maintenance(
     )
 
 
-def _prepare_stores(
-    settings: Settings,
-) -> tuple[MemoryFiles, DeviceTokenStore, ConversationStore, RunStore]:
-    # Startup: seed IDENTITY.md, SOUL.md and MEMORY.md from defaults/ when missing. A
-    # missing template fails here, before the app serves anything.
-    ensure_private_data_dir(settings.data_dir)
-    files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
-    files.ensure_seeded()
-    # Migrations run once, here at startup; store methods no longer
-    # re-check the schema on every call.
-    initialize_database(settings.database_path)
-    token_store = DeviceTokenStore(settings.database_path)
-    conversation_store = ConversationStore(settings.database_path)
-    run_store = RunStore(settings.database_path)
-    tighten_private_files(settings.data_dir)
-    # A crash leaves runs in flight; end them before this process serves a
-    # request or the scheduler starts, so no client waits on an event that
-    # will never arrive.
-    recover_interrupted_runs(run_store, logger)
-    # A crash also leaves the run's system-prompt file behind; it holds
-    # IDENTITY.md, SOUL.md and MEMORY.md, so sweep it before serving anything.
-    stale_prompts = remove_stale_system_prompt_files(settings.data_dir)
-    if stale_prompts:
-        logger.info("stale_system_prompt_removed", extra={"count": stale_prompts})
-    return files, token_store, conversation_store, run_store
-
-
 @dataclass(frozen=True, slots=True)
 class _StoreParts:
     files: MemoryFiles
@@ -181,8 +154,24 @@ class _StoreParts:
     sessions: DeviceSessions
 
 
+def _build_launcher(
+    settings: Settings,
+    provider: Provider | None,
+    mcp: LocalMcp | None,
+    broker: ApprovalBroker | None,
+    browser: BrowserService,
+    clock: SystemClock,
+    secret_broker: SecretBroker | None = None,
+) -> tuple[ApprovalBroker, SecretBroker, RunLauncher]:
+    """Wire the launcher with this module's limits and desktop check (tests patch both here)."""
+    return build_launcher(
+        settings, provider, mcp, broker, browser, clock, secret_broker,
+        RUN_LIMITS, require_desktop_ready,
+    )  # fmt: skip
+
+
 def _build_stores_and_sessions(settings: Settings) -> _StoreParts:
-    files, token_store, conversation_store, run_store = _prepare_stores(settings)
+    files, token_store, conversation_store, run_store = prepare_stores(settings, logger)
     memory_writer = MemoryWriter.production(
         files,
         MemoryHistoryStore(settings.database_path),

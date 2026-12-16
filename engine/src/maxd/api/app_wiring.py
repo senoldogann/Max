@@ -1,25 +1,34 @@
 """Memory maintenance and run-launcher wiring for the app factory."""
 
 import asyncio
+import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.api.go_run import public_go_tools
-from maxd.api.run_launch import RUN_LIMITS, RunLauncher, RunToolAccess
+from maxd.api.run_launch import RunLauncher, RunToolAccess
+from maxd.api.run_limits import RunLimits
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.service import BrowserService
 from maxd.desktop.keep_awake import system_keep_awake
-from maxd.desktop.screen import require_desktop_ready
-from maxd.memory import MemoryFiles
+from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.reflection_wiring import MemoryReflection
 from maxd.memory.review_trigger import MemoryReview, memory_policy, wire_memory_review
 from maxd.memory.writer import MemoryWriter
+from maxd.private_data import (
+    ensure_private_data_dir,
+    remove_stale_system_prompt_files,
+    tighten_private_files,
+)
 from maxd.providers.base import Provider
 from maxd.providers.opencode_go import OpenCodeGo
+from maxd.recovery import recover_interrupted_runs
 from maxd.schedules.scheduler import SystemClock
 from maxd.secret_requests.broker import SecretBroker
 from maxd.secret_requests.vault_seam import UnavailableSecretVault
 from maxd.settings import Settings
+from maxd.store import ConversationStore, DeviceTokenStore, RunStore, initialize_database
 from maxd.store.approvals import ApprovalStore
 from maxd.store.memory_history import MemoryHistoryStore
 from maxd.store.memory_proposed import MemoryProposedStore
@@ -97,7 +106,9 @@ def build_launcher(
     broker: ApprovalBroker | None,
     browser: BrowserService,
     clock: SystemClock,
-    secret_broker: SecretBroker | None = None,
+    secret_broker: SecretBroker | None,
+    limits: RunLimits,
+    desktop_ready: Callable[[], None],
 ) -> tuple[ApprovalBroker, SecretBroker, RunLauncher]:
     access = (
         RunToolAccess(
@@ -127,10 +138,10 @@ def build_launcher(
     launcher = RunLauncher(
         settings,
         provider,
-        require_desktop_ready,
+        desktop_ready,
         access,
         approval_broker,
-        RUN_LIMITS,
+        limits,
         clock.now,
         browser,
         system_keep_awake(),
@@ -140,3 +151,31 @@ def build_launcher(
         owner_control=browser.owner_control,
     )
     return approval_broker, secrets, launcher
+
+
+def prepare_stores(
+    settings: Settings,
+    logger: logging.Logger,
+) -> tuple[MemoryFiles, DeviceTokenStore, ConversationStore, RunStore]:
+    # Startup: seed IDENTITY.md, SOUL.md and MEMORY.md from defaults/ when missing. A
+    # missing template fails here, before the app serves anything.
+    ensure_private_data_dir(settings.data_dir)
+    files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
+    files.ensure_seeded()
+    # Migrations run once, here at startup; store methods no longer
+    # re-check the schema on every call.
+    initialize_database(settings.database_path)
+    token_store = DeviceTokenStore(settings.database_path)
+    conversation_store = ConversationStore(settings.database_path)
+    run_store = RunStore(settings.database_path)
+    tighten_private_files(settings.data_dir)
+    # A crash leaves runs in flight; end them before this process serves a
+    # request or the scheduler starts, so no client waits on an event that
+    # will never arrive.
+    recover_interrupted_runs(run_store, logger)
+    # A crash also leaves the run's system-prompt file behind; it holds
+    # IDENTITY.md, SOUL.md and MEMORY.md, so sweep it before serving anything.
+    stale_prompts = remove_stale_system_prompt_files(settings.data_dir)
+    if stale_prompts:
+        logger.info("stale_system_prompt_removed", extra={"count": stale_prompts})
+    return files, token_store, conversation_store, run_store
