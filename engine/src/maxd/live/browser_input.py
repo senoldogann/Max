@@ -92,6 +92,22 @@ class BrowserInput:
                     logger.warning("live_input_release_failed", extra={"run_id": run_id})
             await self._drop_input_session(run_id)
 
+    async def hide_cursor(self, run_id: str) -> None:
+        """The owner took control: no pointer and no badge on that tab (task 608).
+
+        Best effort: a page that already went away has nothing to hide.
+        """
+        session = self._session
+        if not isinstance(session, ChromeSession):
+            try:
+                session = await session()
+            except (PlaywrightError, BrowserDriverError, RuntimeError):
+                return
+        try:
+            await session.hide_cursor(run_id)
+        except (PlaywrightError, BrowserDriverError):
+            return
+
     async def close_input(self) -> None:
         """Drop every input session; the hub is closing."""
         async with self._input_lock:

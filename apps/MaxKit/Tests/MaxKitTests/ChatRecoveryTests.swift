@@ -33,8 +33,8 @@ final class ChatRecoveryTests: XCTestCase {
         let otherUnknown = ChatRecoveryStep(
             callID: "b", channel: "another_unknown", failed: true, afterMessageID: UUID()
         )
-        let label = String(localized: step.channelLabel, bundle: .module)
-        XCTAssertEqual(label, String(localized: otherUnknown.channelLabel, bundle: .module))
+        let label = String(localized: step.channelLabel, table: "Chat", bundle: .module)
+        XCTAssertEqual(label, String(localized: otherUnknown.channelLabel, table: "Chat", bundle: .module))
         XCTAssertFalse(label.contains("unknown_name"))
         XCTAssertFalse(label.isEmpty)
     }

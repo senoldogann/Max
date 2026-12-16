@@ -61,13 +61,40 @@
   no diff base and nothing expandable, so the next look presents the window whole. A blank query is
   refused at the tool boundary, and a secure field's value is never matched on or printed.
 
+  **Additional gestures:** double click, right click, hover, modifier click and value replacement
+  use a ref from the current run's focused window. A drag needs two refs from that same view;
+  each endpoint is revalidated and both controls' policy categories apply. No step accepts raw
+  screen coordinates. A right-click option must be a unique, enabled item with the exact title
+  in a newly opened menu attached to that control. If the app does not expose that menu, the
+  choice is refused. Focused value replacement reads back the value before reporting success.
+  An explicit wait is capped at two seconds per step and six seconds per batch. An `expect_text`
+  step after an action checks for newly visible exact normalized text in the same window, without
+  searching secure fields. These gestures do not take the background paths below: they are
+  pid-targeted events (value replacement an accessibility write), with the target brought forward
+  first while Max is frontmost, and the result's note says `Path: pid` or `Path: ax`.
+  `desktop_apps` lists limited running app names and bundle IDs through Desktop Control, without
+  starting an app, returning paths, or listing protected apps.
+
   The accessibility adapter exposes `desktop_look`, `desktop_search` and `desktop_act` through the local tools endpoint. It reads a
-  running app's focused window. It only acts on refs from the latest view, by accessibility actions and
-  pid-targeted events, so the app may stay behind the owner's front app and nothing is activated for a click,
-  typing or a scroll. A separate focus step brings a running app forward, an `open` step (a bundle ID or app name,
-  never a document or URL) starts an app that is not running and brings it forward, and so does input while Max
-  itself is frontmost; either way the app the owner had in front is put back after the batch unless the owner moved
-  on. Focus and open are each a step of their own, never part of a batch. The running-app list comes from
+  running app's focused window. It only acts on refs from the latest view. Accessibility actions come first; a step
+  that needs events then takes one of three paths, chosen per step and named in the batch result's `Path:` note
+  (task 609): through cua-driver in the background when the pinned, Cua AI-signed driver is installed
+  (`MAX_DESKTOP_BACKGROUND_DRIVER=off` disables it, `MAX_DESKTOP_CUA_DRIVER_PATH` moves it), taking neither the
+  owner's pointer nor focus and never bringing the target forward; on the owner's real pointer and keyboard only
+  while the owner is away (no HID input for `MAX_DESKTOP_AWAY_AFTER_SECONDS`, default 600; input during one of
+  our own steps, or within 50 ms after it, may have been the owner's, so it counts as the owner being present
+  from that step's end), with the target brought forward, the pointer put back, and the owner's app restored
+  after the batch; otherwise pid-targeted events, so the app may stay behind the owner's front app. Presence
+  is checked before each step, so an owner who returns mid-batch gets their pointer back at the next step
+  boundary, and a batch takes the real pointer for at most one step before presence must be earned again. Max never installs
+  cua-driver; when it is missing or the wrong version the result names the one install command
+  (`curl -fsSL https://cua.ai/driver/install.sh | CUA_DRIVER_RS_VERSION=0.28.2 bash -s -- --no-connect --no-test`),
+  and a driver that refuses a step before sending anything falls back by presence, saying so. A separate focus step
+  brings a running app forward, an `open` step (a bundle ID or app name, never a document or URL) starts an app that
+  is not running and brings it forward, and so does pid input (and ax input when no background driver is there)
+  while Max itself is frontmost; either way the app
+  the owner had in front is put back after the batch unless the owner moved on. Focus and open are each a step of
+  their own, never part of a batch. The running-app list comes from
   `lsappinfo`. An open selector resolves to one installed app first — a bundle ID through Launch Services'
   installed copies, a name through the allowed app folders — and the refusals (Max itself, the password
   managers, the screen saver and the other system agents) and the permission gate run on the resolved
@@ -83,7 +110,30 @@
   does not appear, the step reports a missing focused window and takes no action.
   There is no allowlist of apps Max may control: any running app's focused window is in reach, through the
   gate.
-  The adapter takes no screenshots and does not request Screen Recording. Desktop readiness checks Accessibility and
+  Max itself takes no screenshots and does not request Screen Recording; cua-driver's window capture runs as Max's
+  child under Max's grants, to a temporary file that is deleted with the step. Desktop readiness checks Accessibility and
   Screen Recording and reports the missing grant before the first desktop operation. To check it on an unlocked
   test Mac with both grants, run `uv run pytest -m mac tests/integration/test_desktop_mac.py` and
   `uv run python bench/desktop_act.py` from `engine/` with no other TextEdit work in progress.
+
+  While `desktop_act` runs, Max shows its own coloured pointer (task 607): a blue gradient arrow
+  with a halo and a `Max · <action>` label in the owner's language glides to each step's target —
+  accessibility steps included, which leave the owner's pointer where it was — ripples on a click,
+  rocks while the model thinks between batches, and fades a few seconds after the last step, at
+  once on a stop, a refusal (the owner holding control included) or a failed batch. The owner's
+  pointer is never moved or hidden. A helper process maxd starts as its child draws it
+  (`maxd.desktop.pointer_helper`; MaxAgent launches nothing new), fed one JSON line per command by
+  the pure builders in `maxd.desktop.pointer`; the panel is click-through, borderless and always on
+  top, takes no permission and reads nothing of the screen. A helper that cannot start only costs
+  the pointer: steps go on, with one warning logged. The panel is not sharing-excluded, so the
+  owner's live view shows it; a screenshot for the model instead wraps its capture in
+  `DesktopService.pointer_hidden()`, which orders the panel out and waits for the helper to say so
+  before the picture is taken. Speed budget: showing a step is one small line on a pipe, sent
+  beside the step's input and never waited on for the animation, so no step is slower; the glide,
+  ripple and fade all run in the helper. This is a Mac desktop overlay, so there is no iPhone
+  counterpart in the same PR. Check it on a Mac with
+  `uv run pytest -m mac tests/integration/test_pointer_mac.py`. Guide mode (task 692): `desktop_point`
+  takes a ref from the run's latest look or search — never coordinates — and the same helper glides the
+  arrow to the element's frame and circles it (`point`) or boxes it (`highlight`) under a label of at
+  most 60 characters for eight seconds, posting no input; it gates as a look does, a stale or withdrawn
+  ref is refused as an act's is, and the next `desktop_act`, a rest or the fade clears it.

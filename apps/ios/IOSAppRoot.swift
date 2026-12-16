@@ -35,8 +35,8 @@ struct IOSAppRoot: View {
                 PairingScreen(waitingFor: pendingPairing, onPaired: { client, token in connect(client, token) })
             } else {
                 IOSRootView(
-                    connection: connection,
-                    sessions: sessions,
+                    connection: $connection,
+                    sessions: $sessions,
                     onUnpaired: { unpaired() },
                     onWaitingForPairing: { resumePairing($0) },
                     push: push
@@ -78,7 +78,7 @@ struct IOSAppRoot: View {
         pendingPairing = nil
         push.clearQueuedDecisions()
         forgetChatHistory()
-        sessions = .make(client: client)
+        sessions = .make(client: client, retainingChat: nil)
         connection = .connected(client, token)
     }
 

@@ -4,7 +4,7 @@ A provider streams typed events for a run: text deltas, tool calls, token
 usage, a terminal ``done`` event, or a terminal ``error`` event. Error codes
 are protocol-level categories (``auth``, ``entitlement``, ``quota``,
 ``reset``, ``transient``, ``malformed``, ``unavailable``, ``interrupted``,
-``timed_out``);
+``timed_out``, ``no_progress``, ``owner_hold_expired``);
 provider response bodies are never logged or surfaced, only the code and a
 short message.
 """
@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 from maxd.approvals.types import ApprovalRequested, ApprovalResolved
 from maxd.attachments.records import PromptAttachment
+from maxd.live.help import HelpRequested, HelpResolved
 from maxd.model_choice import ModelChoice
 from maxd.secret_requests.types import SecretRequested, SecretResolved
 from maxd.step_refused import StepRefused
@@ -32,6 +33,8 @@ ErrorCode = Literal[
     "interrupted",
     "timed_out",
     "too_late",
+    "no_progress",
+    "owner_hold_expired",
 ]
 
 ERROR_CODES: tuple[str, ...] = (
@@ -45,6 +48,8 @@ ERROR_CODES: tuple[str, ...] = (
     "interrupted",
     "timed_out",
     "too_late",
+    "no_progress",
+    "owner_hold_expired",
 )
 
 
@@ -77,25 +82,24 @@ class TextDelta:
     starts_turn: bool = False
 
 
-#: The Claude CLI tools that start a sub-agent (task 539). Their input
-#: is a prompt, so it never rides in a run event or a step.
-SUBAGENT_TOOLS = frozenset({"Task", "Agent"})
-
-
 @dataclass(frozen=True, slots=True)
 class ToolCall:
     """A request from the model to call a tool.
 
     ``id`` is the provider's call id; the tool result must echo it back.
+    ``agent`` says which agent made the call: 0 is the main agent, and
+    1, 2, ... are sub-agents in the order they started (task 547);
+    ``depth`` is how deeply that agent is nested (0 for the main one).
+    ``agent_type`` is the ``subagent_type`` the stream gave that agent, absent for the
+    main agent and for a stream that never named it (found in review 529 r2).
     """
 
     id: str
     name: str
     arguments_json: str | None = None
-    #: Which agent made the call: 0 is the main agent, 1.. are the
-    #: sub-agents it started, numbered by start order (task 539).
     agent: int = 0
     depth: int = 0
+    agent_type: str | None = None
 
 
 RecoveryChannel = Literal["web_read", "web_search", "browser", "desktop", "calendar"]
@@ -127,10 +131,18 @@ class ToolResult:
 
 @dataclass(frozen=True, slots=True)
 class Usage:
-    """Token usage for the run so far; either count may be unknown."""
+    """Token usage; either count may be unknown.
+
+    Without ``agent`` it is the run's usage so far, every agent counted.
+    With ``agent`` (1, 2, ... by start order, task 547) it is what that one
+    sub-agent used, reported once when it hands back; the run's total that
+    follows already includes it, so a reader never adds the two.
+    """
 
     input_tokens: int | None = None
     output_tokens: int | None = None
+    agent: int | None = None
+    depth: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,6 +195,8 @@ RunEvent = (
     | StepRefused
     | SecretRequested
     | SecretResolved
+    | HelpRequested
+    | HelpResolved
 )
 
 
@@ -193,11 +207,16 @@ class McpConnection:
     Web search is one of Max's own tools behind that endpoint (task 351); the
     provider's own search is never offered. The memory tidy endpoint does not
     serve it, so a tidy run can never send memory text to a search engine.
+
+    ``sub_agents`` says whether the run may also start the provider's own
+    sub-agents (task 547). Chat, scheduled, hook and resume runs may; the memory
+    tidy run and a skill run may not.
     """
 
     url: str
     token: str = field(repr=False)
     private_diagnostics: bool = False
+    sub_agents: bool = False
 
     def __post_init__(self) -> None:
         parsed = urlsplit(self.url)

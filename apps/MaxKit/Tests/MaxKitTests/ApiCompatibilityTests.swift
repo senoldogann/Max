@@ -90,6 +90,21 @@ final class ApiCompatibilityTests: XCTestCase {
         )
     }
 
+    /// Task 500: the live view's refusal is flat (`code`, `error`,
+    /// `api_version`, no `detail` wrapper), and it names the side the
+    /// same way: an older engine updates Max on the Mac, a newer one
+    /// updates this app. Before the fix the flat shape fell back to
+    /// this app even for an older engine.
+    func testTheLiveViewsFlatRefusalNamesTheSideToUpdate() {
+        let client = ClientVersion(apiVersion: 3)
+        func flat(_ apiVersion: Int) -> String {
+            #"{"code":"api_version_mismatch","error":"too old","api_version":\#(apiVersion)}"#
+        }
+        XCTAssertEqual(updateNeededSide(body: flat(2), client: client), .mac)
+        XCTAssertEqual(updateNeededSide(body: flat(4), client: client), .app)
+        XCTAssertEqual(updateNeededSide(body: flat(3), client: client), .app)
+    }
+
     /// Each side's update sentence exists in English and Turkish, and
     /// the two sides never read the same in either language.
     func testEachSidesUpdateMessageExistsInEnglishAndTurkish() {

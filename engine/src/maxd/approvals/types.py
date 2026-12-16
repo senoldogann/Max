@@ -5,7 +5,7 @@ from typing import Literal, cast
 
 from maxd.json_types import JsonObject
 
-#: The seven permission categories (docs/permissions.md), in catalog order.
+#: The eight permission categories (docs/permissions.md), in catalog order.
 type ApprovalCategory = Literal[
     "web_browsing",
     "desktop_control",
@@ -14,6 +14,7 @@ type ApprovalCategory = Literal[
     "send",
     "delete",
     "system_settings",
+    "run_commands",
 ]
 APPROVAL_CATEGORIES: tuple[ApprovalCategory, ...] = (
     "web_browsing",
@@ -23,6 +24,7 @@ APPROVAL_CATEGORIES: tuple[ApprovalCategory, ...] = (
     "send",
     "delete",
     "system_settings",
+    "run_commands",
 )
 #: Which categories every supported app knows how to describe, and which
 #: it does not yet (task 528). The two partition ``APPROVAL_CATEGORIES``:
@@ -31,9 +33,22 @@ APPROVAL_CATEGORIES: tuple[ApprovalCategory, ...] = (
 #: offer Deny only; it moves into the known set when the API version
 #: that introduced it becomes the oldest supported, i.e. when every
 #: supported app knows it.
-CATEGORIES_KNOWN_TO_SUPPORTED_APPS: frozenset[ApprovalCategory] = frozenset(APPROVAL_CATEGORIES)
-CATEGORIES_NOT_YET_KNOWN_TO_SUPPORTED_APPS: frozenset[ApprovalCategory] = frozenset()
+#: Run Commands (task 319) is newer than every supported app.
+CATEGORIES_NOT_YET_KNOWN_TO_SUPPORTED_APPS: frozenset[ApprovalCategory] = frozenset(
+    {"run_commands"}
+)
+CATEGORIES_KNOWN_TO_SUPPORTED_APPS: frozenset[ApprovalCategory] = (
+    frozenset(APPROVAL_CATEGORIES) - CATEGORIES_NOT_YET_KNOWN_TO_SUPPORTED_APPS
+)
 type ApprovalResolution = Literal["allowed", "denied", "expired"]
+#: How far an allow reaches (task 392), when the engine offered it.
+type ApprovalScope = Literal["once", "run"]
+
+
+class ScopeNotOfferedError(RuntimeError):
+    """A ``scope="run"`` decision on a card that did not offer it."""
+
+
 type ApprovalStatus = Literal["pending", "allowed", "denied", "expired"]
 #: Why no card opened for a request, so the gate can answer truthfully
 #: instead of reporting an owner decision on a card never shown (task 424):
@@ -133,6 +148,12 @@ class ApprovalRequested:
     title_args: ApprovalTitleArgs = ApprovalTitleArgs()
     icon: ApprovalIcon = "generic"
     details: tuple[ApprovalDetail, ...] = ()
+    #: The "Always allow this site" offer (task 246): the exact
+    #: ``scheme://host`` a rule would name, or None when the card
+    #: carries no offer. Additive and optional on the wire.
+    always_allow_site: str | None = None
+    #: "Allow for this run" offered (task 392); False on older events.
+    scope_offered: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +174,7 @@ class ApprovalRequest:
     title_args: ApprovalTitleArgs = ApprovalTitleArgs()
     icon: ApprovalIcon = "generic"
     details: tuple[ApprovalDetail, ...] = ()
+    scope_offered: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,12 +197,15 @@ class Approval:
     conversation_id: str | None = None
     conversation_title: str | None = None
     schedule_id: str | None = None
+    #: The "Always allow this site" offer, as on ApprovalRequested.
+    always_allow_site: str | None = None
     #: The card presentation the gate built for this approval. Rows stored
     #: before it existed derive one from their target when listed.
     title_key: ApprovalTitleKey = "generic"
     title_args: ApprovalTitleArgs = ApprovalTitleArgs()
     icon: ApprovalIcon = "generic"
     details: tuple[ApprovalDetail, ...] = ()
+    scope_offered: bool = False
 
 
 def category_of(raw: object) -> ApprovalCategory:
@@ -194,6 +219,7 @@ def category_of(raw: object) -> ApprovalCategory:
             | "send"
             | "delete"
             | "system_settings"
+            | "run_commands"
         ):
             return cast(ApprovalCategory, raw)
         case _:

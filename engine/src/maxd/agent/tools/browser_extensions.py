@@ -191,7 +191,9 @@ class BrowserExtensionTools:
                 "browser_extension_remove takes the id browser_extension_list shows.", True
             )
         decision = await self._gate.check(
-            run, REMOVE_TOOL, ToolTarget(parsed.extension_id, "remove", role="extension")
+            run,
+            REMOVE_TOOL,
+            ToolTarget(parsed.extension_id, "remove", role="extension", name=parsed.extension_id),
         )
         if denied := decision.refused_result(_REMOVE_REFUSED):
             return denied

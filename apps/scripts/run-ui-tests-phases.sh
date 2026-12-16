@@ -120,6 +120,20 @@ mac_approvals_expire() {
     -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalExpireEndsRunAsDenied
 }
 
+# The waiting-approval phase: seed a one-off ask_risky schedule on this
+# phase's approvals-fixture maxd and wait until its run is pending on an
+# approval, then run the one test that taps its activity row. The phase
+# runs with the longest approval window (600 s): the approval is created
+# before the test launches, so the window must cover the launch too.
+mac_waiting_approval() {
+  seed_waiting_scheduled_run
+  TEST_RUNNER_MAX_E2E_WAITING_APPROVAL=1
+  export TEST_RUNNER_MAX_E2E_WAITING_APPROVAL
+  ui_test MaxMac 'platform=macOS' \
+    -only-testing:MaxMacUITests/MaxMacUITests/testWaitingScheduledRunRowOpensApprovals
+  unset TEST_RUNNER_MAX_E2E_WAITING_APPROVAL
+}
+
 # The ideas phase: a fresh ideas-fixture maxd, because the
 # fixture's scripted turns are consumed in order and taking or hiding an
 # idea mutates the open ideas.
@@ -140,6 +154,28 @@ mac_bubbles() {
   ui_test MaxMac 'platform=macOS' \
     -only-testing:MaxMacUITests/MaxMacBubblesUITests
   unset TEST_RUNNER_MAX_E2E_BUBBLES
+}
+
+# The attachments phase: a fresh chat-fixture maxd, because
+# seeding the image message consumes one scripted turn and leaves a
+# chat behind (task 574).
+mac_attachments() {
+  TEST_RUNNER_MAX_E2E_ATTACHMENTS=1
+  export TEST_RUNNER_MAX_E2E_ATTACHMENTS
+  ui_test MaxMac 'platform=macOS' \
+    -only-testing:MaxMacUITests/MaxMacAttachmentUITests
+  unset TEST_RUNNER_MAX_E2E_ATTACHMENTS
+}
+
+# The pictures phase: a fresh chat-fixture maxd, because the test
+# seeds a chat carrying a picture over the API and that consumes a
+# scripted turn (task 623).
+mac_pictures() {
+  TEST_RUNNER_MAX_E2E_PICTURES=1
+  export TEST_RUNNER_MAX_E2E_PICTURES
+  ui_test MaxMac 'platform=macOS' \
+    -only-testing:MaxMacUITests/MaxMacPictureUITests
+  unset TEST_RUNNER_MAX_E2E_PICTURES
 }
 
 # The permissions phase: the policy is engine state, so the
@@ -297,6 +333,24 @@ ios_bubbles() {
   unset TEST_RUNNER_MAX_E2E_BUBBLES
 }
 
+# The attachments phase on the Simulator, on its own fresh maxd.
+ios_attachments() {
+  TEST_RUNNER_MAX_E2E_ATTACHMENTS=1
+  export TEST_RUNNER_MAX_E2E_ATTACHMENTS
+  ui_test MaxIOS "$ios_destination" \
+    -only-testing:MaxIOSUITests/MaxIOSAttachmentUITests
+  unset TEST_RUNNER_MAX_E2E_ATTACHMENTS
+}
+
+# The pictures phase on the Simulator, on its own fresh maxd.
+ios_pictures() {
+  TEST_RUNNER_MAX_E2E_PICTURES=1
+  export TEST_RUNNER_MAX_E2E_PICTURES
+  ui_test MaxIOS "$ios_destination" \
+    -only-testing:MaxIOSUITests/MaxIOSPictureUITests
+  unset TEST_RUNNER_MAX_E2E_PICTURES
+}
+
 # The permissions phase on the Simulator, on its own fresh maxd.
 ios_permissions() {
   TEST_RUNNER_MAX_E2E_PERMISSIONS=1
@@ -306,20 +360,50 @@ ios_permissions() {
   unset TEST_RUNNER_MAX_E2E_PERMISSIONS
 }
 
+# One isolated scripted XCUITest; only its bounded numeric attachment is retained
+# on success, never the successful run's raw logs or result bundle.
+run_cadence() {
+  TEST_RUNNER_MAX_E2E_CADENCE=1
+  export TEST_RUNNER_MAX_E2E_CADENCE
+  ui_test "$1" "$2" "-only-testing:${1}UITests/ChatCadenceUITests"
+
+  cadence_exports=$(mktemp -d "$phase_artifacts/cadence.XXXXXX")
+  for bundle in "$phase_artifacts"/run.*/result.xcresult; do
+    [ -d "$bundle" ] || continue
+    export_dir=$(mktemp -d "$cadence_exports/run.XXXXXX")
+    xcrun xcresulttool export attachments --path "$bundle" --output-path "$export_dir" ||
+      echo "could not export this test attempt's attachments" >&2
+  done
+  python3 "$apps_dir/scripts/export-chat-cadence.py" "$cadence_exports" \
+    "$(artifacts_root_dir)/cadence-results" "$3"
+}
+
 # The Mac phases, in order. Each one is recorded; none stops the others.
 # Every phase needs the Mac build, so a failed build leaves them not run.
-MAC_PHASE_COUNT=12
+MAC_PHASE_COUNT=15
 run_mac_phases() {
   chat="$apps_dir/uitests/fixtures/chat-reply.json"
   run_recorded_phase "$phase_results" "" mac-build build_mac
   blocker=$(failed_step "$phase_results" mac-build)
+  if [ "${MAX_UI_CADENCE_ONLY:-0}" = "1" ]; then
+    MAC_PHASE_COUNT=2
+    rm -f "$(artifacts_root_dir)/cadence-results/chat-cadence-mac.json"
+    run_recorded_phase "$phase_results" "$blocker" mac-cadence \
+      run_phase "$apps_dir/uitests/fixtures/chat-cadence.json" run_cadence MaxMac 'platform=macOS' mac
+    return
+  fi
   run_recorded_phase "$phase_results" "$blocker" mac-chat run_phase "$chat" mac_chat
   run_recorded_phase "$phase_results" "$blocker" mac-approvals-act run_approvals 120 mac_approvals_act
   run_recorded_phase "$phase_results" "$blocker" mac-approvals-expire run_approvals 30 mac_approvals_expire
+  run_recorded_phase "$phase_results" "$blocker" mac-waiting-approval run_approvals 600 mac_waiting_approval
   run_recorded_phase "$phase_results" "$blocker" mac-ideas \
     run_phase "$apps_dir/uitests/fixtures/ideas.json" mac_ideas
   run_recorded_phase "$phase_results" "$blocker" mac-bubbles \
     run_phase "$apps_dir/uitests/fixtures/long-reply.json" mac_bubbles
+  run_recorded_phase "$phase_results" "$blocker" mac-attachments \
+    run_phase "$chat" mac_attachments
+  run_recorded_phase "$phase_results" "$blocker" mac-pictures \
+    run_phase "$chat" mac_pictures
   run_recorded_phase "$phase_results" "$blocker" mac-permissions run_phase "$chat" mac_permissions
   run_recorded_phase "$phase_results" "$blocker" mac-pairing run_pairing mac_pairing
   run_recorded_phase "$phase_results" "$blocker" mac-offline run_phase "$chat" mac_offline
@@ -331,7 +415,7 @@ run_mac_phases() {
 # The iOS phases, in order. They need the iOS build and the booted
 # simulator. The boot is waited for here, not in a phase's subshell: only
 # the shell that started it can wait for it.
-IOS_PHASE_COUNT=9
+IOS_PHASE_COUNT=10
 run_ios_phases() {
   chat="$apps_dir/uitests/fixtures/chat-reply.json"
   run_recorded_phase "$phase_results" "" ios-build build_ios
@@ -344,6 +428,13 @@ run_ios_phases() {
   boot_pid=""
   blocker=$(failed_step "$phase_results" ios-build)
   [ -n "$blocker" ] || blocker=$(failed_step "$phase_results" ios-simulator-boot)
+  if [ "${MAX_UI_CADENCE_ONLY:-0}" = "1" ]; then
+    IOS_PHASE_COUNT=3
+    rm -f "$(artifacts_root_dir)/cadence-results/chat-cadence-ios.json"
+    run_recorded_phase "$phase_results" "$blocker" ios-cadence \
+      run_phase "$apps_dir/uitests/fixtures/chat-cadence.json" run_cadence MaxIOS "$ios_destination" ios
+    return
+  fi
   run_recorded_phase "$phase_results" "$blocker" ios-chat run_phase "$chat" ios_chat
   run_recorded_phase "$phase_results" "$blocker" ios-approvals-act run_approvals 120 ios_approvals_act
   run_recorded_phase "$phase_results" "$blocker" ios-approvals-expire run_approvals 30 ios_approvals_expire
@@ -351,6 +442,10 @@ run_ios_phases() {
     run_phase "$apps_dir/uitests/fixtures/ideas.json" ios_ideas
   run_recorded_phase "$phase_results" "$blocker" ios-bubbles \
     run_phase "$apps_dir/uitests/fixtures/long-reply.json" ios_bubbles
+  run_recorded_phase "$phase_results" "$blocker" ios-attachments \
+    run_phase "$chat" ios_attachments
+  run_recorded_phase "$phase_results" "$blocker" ios-pictures \
+    run_phase "$chat" ios_pictures
   run_recorded_phase "$phase_results" "$blocker" ios-permissions run_phase "$chat" ios_permissions
   run_recorded_phase "$phase_results" "$blocker" ios-recover run_phase "$chat" ios_recover
 }

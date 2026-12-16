@@ -22,6 +22,9 @@ from maxd.agent.tool_effect import tool_effect
         "memory_recall",
         "calendar_events",
         "reminders_list",
+        # Task 626 review: the picture fetch is gate-checked and
+        # https-only, so present_items does not stop a scheduled
+        # run's one automatic retry (task 491).
         "present_items",
     ],
 )
@@ -82,3 +85,10 @@ def test_tools_that_can_act_are_outward(name: str) -> None:
     """review-491-r1 finding 5: ``browser_check`` presses a human check and a
     ``web_fetch`` GET can commit (a confirm link), so a retry must not repeat them."""
     assert tool_effect(name) == "outward"
+
+
+def test_flight_search_is_read_only() -> None:
+    """Found in review-563 (task 616): flight_search only reads Kiwi.com's public
+    quotes but was in neither set, so a cut-off run that only searched flights
+    counted as outward and was never retried on its own."""
+    assert tool_effect("flight_search", "web_browsing") == "read_only"

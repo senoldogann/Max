@@ -69,14 +69,15 @@
         /// at zero width, stays one line tall for the same reason: the
         /// placeholder is one line while the draft is empty, so it cannot
         /// wrap into the field's five lines in a minimum-size measurement
-        /// (CI run 49242818033, PR #432).
+        /// (CI run 49242818033, PR #432). One line on the Mac is the floating
+        /// pill's 64 pt token (`docs/mac-design.md`).
         func testEmptyComposerKeepsItsHeightAtZeroWidth() {
             let composer = Composer(
                 text: .constant(""),
-                placeholder: localized("Offline. Sends when Max is back."),
+                placeholder: localized("Offline. Sends when Max is back.", table: "Chat"),
                 onSend: {}, onMic: {}, onStop: nil, dictation: .idle, coveredByDrawer: false
             )
-            XCTAssertLessThanOrEqual(size(of: composer, in: .zero).height, 56)
+            XCTAssertLessThanOrEqual(size(of: composer, in: .zero).height, MaxTheme.Spacing.composerHeight)
         }
 
         func testWindowContentFillsTheWindow() {

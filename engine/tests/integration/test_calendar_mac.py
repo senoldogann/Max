@@ -14,7 +14,7 @@ from secrets import token_hex
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.calendar import CalendarTools
 from maxd.calendar.adapter import EventKitCalendar, authorization
 from maxd.calendar.logic import (
@@ -45,7 +45,9 @@ pytestmark = [
 
 def test_reads_todays_events_and_open_reminders() -> None:
     tools = CalendarTools.on_this_mac(FullAutoGate(), lambda run: False).registry()
-    run = RunContext("calendar-mac-test", "full_auto", None, "fixture-chat")
+    run = RunContext(
+        "calendar-mac-test", "full_auto", None, "fixture-chat", ConversationTaint(False)
+    )
     today = datetime.now().astimezone().date()
     events = asyncio.run(
         tools.call(
@@ -83,7 +85,9 @@ def test_creates_an_event_and_a_reminder_then_removes_them() -> None:
     eventkit = EventKitCalendar()
     writer = _RecordingWriter(eventkit)
     tools = CalendarTools(FullAutoGate(), eventkit, writer, lambda run: False).registry()
-    run = RunContext("calendar-mac-write-test", "full_auto", None, "fixture-chat")
+    run = RunContext(
+        "calendar-mac-write-test", "full_auto", None, "fixture-chat", ConversationTaint(False)
+    )
     marker = f"Max integration test {token_hex(4)}"
     start = (datetime.now().astimezone() + timedelta(days=2)).replace(
         hour=15, minute=0, second=0, microsecond=0

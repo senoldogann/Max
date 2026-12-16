@@ -1,54 +1,70 @@
 {
-  "sourceLanguage": "en",
-  "strings": {
-    "NSMicrophoneUsageDescription": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Max listens only after you tap the mic button."
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max scans the pairing code on your Mac and takes photos you attach to a chat."
           }
         },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Max yalnızca mikrofon düğmesine dokunduktan sonra dinler."
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, Mac’teki eşleştirme kodunu tarar ve sohbete eklediğin fotoğrafları çeker."
           }
         }
       }
     },
-    "NSCameraUsageDescription": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Max scans the pairing code on your Mac."
+    "NSFaceIDUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max uses Face ID to confirm loosening a permission or erasing your data."
           }
         },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Max, Mac’teki eşleştirme kodunu tarar."
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, bir izni gevşetmeyi veya verilerini silmeyi onaylamak için Face ID kullanır."
           }
         }
       }
     },
-    "NSFaceIDUsageDescription": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Max uses Face ID to confirm loosening a permission."
+    "NSMicrophoneUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max listens only after you tap the mic button."
           }
         },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Max, bir izni gevşetmeyi onaylamak için Face ID kullanır."
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max yalnızca mikrofon düğmesine dokunduktan sonra dinler."
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryAddUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max saves photos you choose to your photo library."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, seçtiğin fotoğrafları fotoğraf kitaplığına kaydeder."
           }
         }
       }
     }
   },
-  "version": "1.0"
+  "version" : "1.0"
 }

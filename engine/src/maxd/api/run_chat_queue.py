@@ -21,6 +21,7 @@ from maxd.api.run_plans import RunPlans
 from maxd.api.scheduled_queue import ScheduledQueue
 from maxd.providers.base import ChatMessage, Error
 from maxd.providers.user_input import skill_user_input
+from maxd.reply_to import ReplyTarget
 from maxd.run_error_detail import STOPPED_MESSAGE
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
@@ -102,6 +103,7 @@ class ChatQueue:
         attachment_ids: tuple[str, ...],
         skill: SkillInvocation | None,
         literal: bool,
+        reply_to: ReplyTarget | None = None,
     ) -> str | None:
         admission = admit_chat_message(
             self._settings.database_path,
@@ -111,6 +113,7 @@ class ChatQueue:
             message_id,
             attachment_ids,
             skill=skill,
+            reply_to=reply_to,
         )
         if admission is None:
             return None
@@ -163,11 +166,15 @@ class ChatQueue:
 
     def hold(self, run: Run) -> None:
         """Remember a waiting run whose stop everything end write failed."""
+        if run.conversation_id is None:
+            return  # A reflection run waits in no chat.
         held = self._held_waiting.setdefault(run.conversation_id, [])
         if run.id not in held:
             held.append(run.id)
 
     def forget_held(self, run: Run) -> None:
+        if run.conversation_id is None:
+            return
         held = self._held_waiting.get(run.conversation_id)
         if held is not None and run.id in held:
             held.remove(run.id)
@@ -252,7 +259,8 @@ class ChatQueue:
         try:
             self._start_queued_chat(run)
         except Exception as error:
-            self._advances.end_failed_start(run.id, run.conversation_id)
+            if run.conversation_id is not None:
+                self._advances.end_failed_start(run.id, run.conversation_id)
             raise QueuedStartFailed from error
 
     def end_failed_start(self, run_id: str) -> None:
@@ -278,6 +286,8 @@ class ChatQueue:
             self._start_schedule(run)
             return
         settings = self._settings
+        if run.conversation_id is None:
+            raise ValueError("a queued chat run has no conversation")
         history = chat_history(
             settings.database_path, settings.attachments_dir, run.conversation_id, run.id
         )
@@ -298,10 +308,11 @@ class ChatQueue:
         else:
             plan = self._plans.owner_chat_plan(run, history)
         if skill is not None and isinstance(plan.access, RunToolAccess):
-            # Search is Max's own gated web_search tool (task 351), so a skill run keeps it.
+            # Search is Max's own gated web_search tool (task 351), so a skill run keeps it;
+            # it starts no sub-agents (task 547), so the skill's steps stay its own.
             plan = replace(
                 plan,
-                access=replace(plan.access, private_diagnostics=True),
+                access=replace(plan.access, private_diagnostics=True, sub_agents=False),
                 keep_tool_digest=False,
             )
         self._spawn(run, plan, failure, True, self._seams.finalize(), "chat")
@@ -342,6 +353,8 @@ class ChatQueue:
             settings.database_path, run_id, cut_off.note, settings.provider
         )
         if new_run_id is None:
+            return "not_resumable", None
+        if cut_off.run.conversation_id is None:
             return "not_resumable", None
         # The owner's resume un-holds the chat, as an owner message does.
         self._advances.release(cut_off.run.conversation_id)

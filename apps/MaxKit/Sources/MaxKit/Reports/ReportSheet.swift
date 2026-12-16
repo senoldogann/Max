@@ -50,9 +50,9 @@ public struct ReportSheet: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if saveFailed {
                         MaxInlineError(
-                            message: String(localized: localized("The report could not be saved.")),
+                            message: String(localized: localized("The report could not be saved.", table: "Reports")),
                             action: MaxStateAction(
-                                title: localized("Try again"), isRunning: isSending,
+                                title: localized("Try again", table: "Shared"), isRunning: isSending,
                                 perform: send
                             )
                         )
@@ -66,7 +66,7 @@ public struct ReportSheet: View {
                     }
                     SettingsFooter(
                         localized(
-                            "Your note, the screen you were on, app and device details, recent diagnostics and the screenshot (if on) are attached. Reports are saved on your Mac; if an AI assistant reads one to fix the problem, its contents go to that assistant’s model provider."
+                            "Your note, the screen you were on, app and device details, recent diagnostics and the screenshot (if on) are attached. Reports are saved on your Mac; if an AI assistant reads one to fix the problem, its contents go to that assistant’s model provider.", table: "Reports"
                         )
                     )
                 }
@@ -99,7 +99,7 @@ public struct ReportSheet: View {
         ZStack(alignment: .topLeading) {
             if note.isEmpty {
                 MaxTheme.text(
-                    localized("What happened? Describe it briefly"), style: .body,
+                    localized("What happened? Describe it briefly", table: "Reports"), style: .body,
                     color: .textTertiary
                 )
                 .padding(.horizontal, 13)
@@ -114,7 +114,7 @@ public struct ReportSheet: View {
                 .padding(.vertical, Self.editorVerticalPadding)
                 .frame(minHeight: 140)
                 .focused($isNoteFocused)
-                .accessibilityLabel(Text(localized("What went wrong?")))
+                .accessibilityLabel(Text(localized("What went wrong?", table: "Reports")))
                 .accessibilityIdentifier("report-note-field")
         }
         .background(
@@ -138,7 +138,7 @@ public struct ReportSheet: View {
                     .foregroundStyle(MaxTheme.ColorToken.destructive.color)
                     .accessibilityHidden(true)
                 MaxTheme.text(
-                    localized("Keep the note to 4000 characters or fewer."), style: .caption
+                    localized("Keep the note to 4000 characters or fewer.", table: "Reports"), style: .caption
                 )
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -159,16 +159,16 @@ public struct ReportSheet: View {
             HStack(spacing: MaxTheme.Spacing.settingsRowSpacing) {
                 thumbnail(data)
                 VStack(alignment: .leading, spacing: 2) {
-                    MaxTheme.text(localized("Screenshot"), style: .body)
+                    MaxTheme.text(localized("Screenshot", table: "Reports"), style: .body)
                     MaxTheme.text(
                         includeScreenshot
-                            ? localized("Will be attached") : localized("Won’t be attached"),
+                            ? localized("Will be attached", table: "Reports") : localized("Won’t be attached", table: "Reports"),
                         style: .caption
                     )
                 }
                 Spacer(minLength: 8)
                 Toggle(isOn: $includeScreenshot) {
-                    Text(localized("Include screenshot"))
+                    Text(localized("Include screenshot", table: "Reports"))
                 }
                 .labelsHidden()
                 .toggleStyle(.maxSwitch)
@@ -216,13 +216,14 @@ public struct ReportSheet: View {
         #endif
     }
 
-    /// One full-width capsule: ink when the note can go, a quiet grouped
-    /// fill with a dimmed label while it cannot, a spinner while it saves.
+    /// One full-width capsule: prominent glass tinted ink when the note
+    /// can go, plain glass with a dimmed label while it cannot, a spinner
+    /// while it saves.
     private var sendButton: some View {
         Button(action: send) {
             ZStack {
                 MaxTheme.text(
-                    localized("Send"), style: .body,
+                    localized("Send", table: "Shared"), style: .body,
                     color: canSend ? .background : .textTertiary
                 )
                 .opacity(isSending ? 0 : 1)
@@ -231,12 +232,7 @@ public struct ReportSheet: View {
                 }
             }
             .frame(maxWidth: .infinity, minHeight: MaxTheme.Spacing.settingsRowHeight)
-            .background(
-                canSend || isSending
-                    ? MaxTheme.ColorToken.textPrimary.color
-                    : MaxTheme.ColorToken.groupedSurface.color,
-                in: Capsule()
-            )
+            .modifier(ReportSendGlass(isPrimary: canSend || isSending))
             .contentShape(Capsule())
         }
         .buttonStyle(MaxPressedOpacityStyle())
@@ -276,4 +272,23 @@ public struct ReportSheet: View {
 enum ReportNoteLimit {
     static let maximum = 4000
     static let countShownFrom = 3500
+}
+
+
+/// The Send capsule's glass: prominent and tinted ink while the note can
+/// go, plain glass over the grouped page while it cannot.
+private struct ReportSendGlass: ViewModifier {
+    let isPrimary: Bool
+
+    func body(content: Content) -> some View {
+        if isPrimary {
+            content.maxProminentGlassSurface(
+                Capsule(), tint: MaxTheme.ColorToken.textPrimary.color
+            )
+        } else {
+            content.maxGlassSurface(
+                Capsule(), fill: .groupedSurface, border: .groupedSeparator
+            )
+        }
+    }
 }

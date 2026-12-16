@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 from playwright.async_api import Download, ElementHandle, FileChooser, FilePayload, Locator, Page
 from playwright.async_api import Error as PlaywrightError
 
+from maxd.browser.cdp import cdp_on
 from maxd.browser.driver.act import resolve_ref
 from maxd.browser.driver.drop import PageDrops
 from maxd.browser.driver.files_logic import (
@@ -111,6 +112,7 @@ class RunFiles:
     def __init__(self, config: BrowserConfig, note: Callable[[str, str], None]) -> None:
         self._runs_dir = config.runs_dir
         self._max_bytes = config.max_download_bytes
+        self._publish = config.publish_download
         self._timeout_ms = config.action_timeout_ms
         self._inputs = FileInputs(config.action_timeout_ms)
         self._drops = PageDrops(config.action_timeout_ms)
@@ -186,8 +188,8 @@ class RunFiles:
                 cancel = asyncio.ensure_future(send("Browser.cancelDownload", {"guid": guid}))
                 cancel.add_done_callback(_logged)
 
-        cdp.on("Page.downloadWillBegin", begin)
-        cdp.on("Page.downloadProgress", progress)
+        cdp_on(cdp, "Page.downloadWillBegin", begin)
+        cdp_on(cdp, "Page.downloadProgress", progress)
 
     def track_later(self, run_id: str, page: Page) -> None:
         """``track`` from a synchronous event handler."""
@@ -412,6 +414,8 @@ class RunFiles:
                 self._note(run_id, too_large_notice(name, self._max_bytes))
                 return
             kept, device, inode = await self._keep(run_id, download, name)
+            if self._publish is not None:
+                await asyncio.to_thread(self._publish, run_id, kept)
             # Recorded before the notice, with no await between: a
             # file the run is told about always has its source recorded,
             # and the record for a kept name never changes (the next

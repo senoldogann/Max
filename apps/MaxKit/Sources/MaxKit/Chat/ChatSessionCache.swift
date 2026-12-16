@@ -28,6 +28,7 @@ extension ChatSession {
     public func shutDown() async {
         lifecycle = .shutDown
         stopWatching()
+        clearPictureCache()
         postTask?.cancel()
         await postTask?.value
         await cacheWrite?.value
@@ -69,9 +70,8 @@ private func removeCachedConversation(id: String, from store: ChatCacheStore) {
 /// message: a queued send behind it keeps its place, and a reply that
 /// finished (its owner message no longer unfinished) caches whole.
 func messagesForCache(_ transcript: ChatTranscript, unaccepted: Set<UUID>) -> [ChatMessage] {
-    // The segment still being collected is hidden on screen, so it never
-    // caches, with or without a run owner named: a stream that drops
-    // mid-reply leaves it collecting after the run flag went down.
+    // A disconnected screen can reveal its partial reply, but the
+    // collecting segment never caches, even without a run owner named.
     let collecting = transcript.collectingReplyID
     let messages = transcript.messages.filter { !unaccepted.contains($0.id) && $0.id != collecting }
     guard let ownerID = transcript.runOwnerMessageID,
@@ -98,7 +98,8 @@ func chatCache(
     )
 }
 
-private func saveChatCache(_ cache: ChatCache, to store: ChatCacheStore) {
+// Internal: the background refresh writes through the same save.
+func saveChatCache(_ cache: ChatCache, to store: ChatCacheStore) {
     do {
         try store.save(cache)
     } catch {

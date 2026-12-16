@@ -15,7 +15,42 @@ final class MaxMacUITests: XCTestCase {
     @MainActor
     func testChatSendAndScriptedReply() throws {
         let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
-        E2EHarness.sendMessageAndAwaitReply(in: app)
+        try E2EHarness.sendMessageAndAwaitReply(in: app)
+    }
+
+    /// The inspector's live panel carries its status line and Expand
+    /// button once the owner opens a stream, and its segments answer to
+    /// their identifiers (task 579). Opening the segment alone starts no
+    /// capture, so the test asks for the browser first. Identifiers only,
+    /// never words.
+    @MainActor
+    func testLiveInspectorPanelIdentifiers() throws {
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        XCTAssertTrue(
+            E2EHarness.composer(in: app).waitForExistence(timeout: 20),
+            "composer did not appear"
+        )
+        let show = app.buttons[E2EHarness.ID.showInspector].firstMatch
+        XCTAssertTrue(show.waitForExistence(timeout: 10), "no inspector toggle")
+        show.click()
+        let liveSegment = app.buttons["inspector-segment-live"].firstMatch
+        XCTAssertTrue(liveSegment.waitForExistence(timeout: 10), "no live segment")
+        liveSegment.click()
+        let openBrowser = app.buttons["inspector-open-browser"].firstMatch
+        XCTAssertTrue(openBrowser.waitForExistence(timeout: 10), "no open-browser button")
+        XCTAssertFalse(
+            app.staticTexts["live-status-line"].exists,
+            "status line showed before a stream was asked for"
+        )
+        openBrowser.click()
+        XCTAssertTrue(
+            app.staticTexts["live-status-line"].waitForExistence(timeout: 10),
+            "live status line did not appear"
+        )
+        XCTAssertTrue(
+            app.buttons["live-expand"].exists,
+            "Expand button did not appear"
+        )
     }
 
     /// The same launch with the app pinned to dark appearance. This only
@@ -30,6 +65,21 @@ final class MaxMacUITests: XCTestCase {
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear in dark mode"
         )
+    }
+
+    /// The Schedules page keeps one way to add a schedule: the plus in its
+    /// title row, a labelled button (task 596; the review of PR 534 found the
+    /// moved control had no test). Identifier and a non-empty label only.
+    @MainActor
+    func testSchedulesPageHasItsCreateControl() throws {
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        E2EHarness.openRailDestination("schedules", in: app)
+        let create = app.buttons["schedules-create"].firstMatch
+        XCTAssertTrue(
+            create.waitForExistence(timeout: 20),
+            "no schedules-create button. Accessibility tree:\n\(app.debugDescription)"
+        )
+        XCTAssertFalse(create.label.isEmpty, "the create control has no VoiceOver label")
     }
 
     /// The rail replaces the sidebar (task 262): every destination icon
@@ -187,10 +237,10 @@ final class MaxMacUITests: XCTestCase {
 
     /// A waiting scheduled run's activity row opens the Onaylar panel.
     ///
-    /// Guarded by `MAX_E2E_WAITING_APPROVAL=1`: seeding a scheduled run
-    /// that is waiting on an approval needs engine support that does not
-    /// exist yet, so the runner sets the flag only when it has arranged
-    /// that state itself. Without the flag this test skips.
+    /// Guarded by `MAX_E2E_WAITING_APPROVAL=1`: the waiting-approval
+    /// phase seeds a one-off ask_risky schedule on the scripted provider
+    /// and waits for its run to pend on an approval before setting the
+    /// flag. Without the flag this test skips.
     @MainActor
     func testWaitingScheduledRunRowOpensApprovals() throws {
         let flag = ProcessInfo.processInfo.environment["MAX_E2E_WAITING_APPROVAL"] ?? ""
@@ -226,16 +276,17 @@ final class MaxMacUITests: XCTestCase {
 
     // MARK: - Rail and activity helpers
 
-    /// Activity has loaded when its refresh button is up and the column
+    /// Activity has loaded when its page frame is up and the column
     /// shows the empty state or at least one row. A failed load shows an
     /// error line instead of either, so this fails rather than passing on
-    /// the toolbar alone. Every row carries an `activity-row` identifier,
+    /// the frame alone. Every row carries an `activity-row` identifier,
     /// so a row counts whatever its words say.
     @MainActor
     private func assertActivityLoaded(in app: XCUIApplication) {
         XCTAssertTrue(
-            app.buttons[E2EHarness.ID.activityRefresh].waitForExistence(timeout: 15),
-            "Activity toolbar refresh button did not appear"
+            E2EHarness.element("activity-page-title", in: app)
+                .waitForExistence(timeout: 15),
+            "Activity page frame did not appear"
         )
         let predicate = NSPredicate(
             format: "identifier IN %@",

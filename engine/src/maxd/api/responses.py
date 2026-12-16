@@ -10,27 +10,27 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from maxd.approvals.types import (
-    ApprovalCategory,
-    ApprovalDetailKind,
-    ApprovalIcon,
-    ApprovalResolution,
-    ApprovalTitleKey,
+from maxd.api.approval_events import (
+    ApprovalRequestedEvent,
+    ApprovalResolvedEvent,
+    StepRefusedEvent,
 )
+from maxd.api.reply_out import ReplyToOut
 from maxd.attachments.records import AttachmentKind
 from maxd.engine_message_copy import EngineMessageKind
 from maxd.json_types import JsonObject
+from maxd.live.help import HelpKind, HelpStatus
 from maxd.providers.base import ErrorCode
+from maxd.response_model import ResponseModel
 from maxd.rich_items import MessageItem, SkillProposalCard
 from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.schedules.models import ApprovalMode
 from maxd.secret_requests.types import SecretKind, SecretResolution
-from maxd.step_refused import RefusalReason
 from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
 from maxd.tool_steps import ToolStepKind, ToolStepOutcome, ToolStepReason
 
 
-class ConversationOut(BaseModel):
+class ConversationOut(ResponseModel):
     """One conversation, as returned by the conversation routes."""
 
     id: str
@@ -44,6 +44,12 @@ class ConversationOut(BaseModel):
     #: conversation a scheduled slot created. Derived from the runs.
     origin: ConversationOrigin
     title_kind: ConversationTitleKind
+    #: Untrusted text (a web page, a web search, another app's window) has
+    #: entered this conversation, so memory writes ask (task 319). It never
+    #: clears. Additive: older apps ignore it, and the apps do not read
+    #: it yet. maxd always sends it, so the schema marks it required
+    #: (``ResponseModel``, task 530).
+    tainted: bool = False
     preview_kind: EngineMessageKind | None = Field(
         default=None, exclude_if=lambda kind: kind is None
     )
@@ -61,7 +67,7 @@ class ConversationChangeOut(BaseModel):
     change_token: str
 
 
-class MessageFailureOut(BaseModel):
+class MessageFailureOut(ResponseModel):
     """The error that ended the run a user message started, when it left no reply.
 
     ``can_resume`` says the run was cut off and the owner may resume it
@@ -82,8 +88,8 @@ ActiveRunState = Literal["queued", "running"]
 class MessageAttachmentOut(BaseModel):
     """One stored file a message carries.
 
-    ``width`` and ``height`` are set for an image and null for a PDF or a
-    text file, which have no dimensions to show.
+    ``width`` and ``height`` are set for an image and null for a PDF, a text
+    file or a video (task 574), which have no dimensions the engine reads.
     """
 
     id: str
@@ -94,7 +100,7 @@ class MessageAttachmentOut(BaseModel):
     height: int | None
 
 
-class MessageOut(BaseModel):
+class MessageOut(ResponseModel):
     """One message, as returned by the message routes.
 
     ``failure`` is set on a user message whose run ended in error before an
@@ -133,6 +139,9 @@ class MessageOut(BaseModel):
     skill_proposal: SkillProposalCard | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    #: The message, card or option this owner message replies to, resolved
+    #: (task 641); omitted unless the message is a reply.
+    reply_to: ReplyToOut | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CreatedRun(BaseModel):
@@ -161,7 +170,7 @@ class StoppedRunsOut(BaseModel):
     stopped: list[str]
 
 
-class AttachmentLimitsOut(BaseModel):
+class AttachmentLimitsOut(ResponseModel):
     """The composer attachment limits this engine enforces.
 
     The apps read these instead of keeping their own copy, so a limit changes
@@ -170,6 +179,8 @@ class AttachmentLimitsOut(BaseModel):
     """
 
     max_per_message: int
+    #: The non-video files of one message, together; videos total apart
+    #: against ``video_max_bytes`` (task 574).
     max_message_bytes: int
     max_message_pdf_pages: int
     max_upload_bytes: int
@@ -180,9 +191,14 @@ class AttachmentLimitsOut(BaseModel):
     pdf_max_pages: int
     text_max_bytes: int
     text_suffixes: list[str]
+    #: A video's size, and the media types one is stored as (task 574).
+    #: The defaults keep the fields additive: an app built against an
+    #: engine without them reads no video support instead of failing.
+    video_max_bytes: int = 0
+    video_media_types: list[str] = Field(default_factory=list)
 
 
-class VersionOut(BaseModel):
+class VersionOut(ResponseModel):
     """The engine and API versions.
 
     ``engine_build`` identifies the exact installed engine source; it is null in a
@@ -211,12 +227,52 @@ class VersionOut(BaseModel):
     features: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
     attachment_limits: AttachmentLimitsOut | None = None
     goal_hierarchy: bool = True
+    #: The message POST and PUT take ``reply_to`` (task 641). An app sends
+    #: it only when this is true: an older engine refuses unknown fields.
+    reply_to: bool = True
+    #: The decision POST takes ``always_allow_site`` (task 246). An app sends
+    #: it only when this is true: an older engine refuses unknown fields.
+    always_allow_site: bool = True
 
 
 class HealthOut(BaseModel):
     """The engine health check."""
 
     status: str
+
+
+class CopiedFileOut(ResponseModel):
+    """One file a sign-in import copied: its name and size, never contents."""
+
+    name: str
+    byte_size: int
+
+
+class ChromeImportOut(ResponseModel):
+    """What importing the owner's Chrome sign-ins did.
+
+    ``readable_cookies`` is how many cookies Max's Chrome could read
+    back from the profile after the copy — the check that ends the
+    import. Cookie values are never part of it.
+    """
+
+    source_profile: str
+    readable_cookies: int
+    copied: list[CopiedFileOut]
+    staging_left: str | None = None
+
+
+class SignInWindowOut(ResponseModel):
+    """Whether the sign-in window's Chrome took Max's profile.
+
+    ``opened`` is true only once that Chrome holds the profile; when the
+    bounded wait for its lock runs out, ``opened`` is false and ``reason``
+    names why (``window_hold_timeout``) instead of claiming a window that
+    may never have started (task 555, PR #418 follow-up).
+    """
+
+    opened: bool
+    reason: str | None = None
 
 
 class TextDeltaEvent(BaseModel):
@@ -241,14 +297,25 @@ class ToolCallEvent(BaseModel):
     id: str
     name: str
     arguments_json: str | None = None
+    #: The sub-agent that made the call (1, 2, ... by start order) and its
+    #: nesting (task 547); absent for the main agent's calls.
+    agent: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    depth: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class UsageEvent(BaseModel):
-    """Token usage for the run so far; either count may be unknown."""
+    """Token usage; either count may be unknown.
+
+    Without ``agent`` it is the run's usage so far, every agent counted.
+    With ``agent`` it is what that one sub-agent used, reported when it
+    handed back (task 547); the run's total already includes it.
+    """
 
     type: Literal["usage"]
     input_tokens: int | None
     output_tokens: int | None
+    agent: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    depth: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class DoneEvent(BaseModel):
@@ -257,7 +324,7 @@ class DoneEvent(BaseModel):
     type: Literal["done"]
 
 
-class ErrorEvent(BaseModel):
+class ErrorEvent(ResponseModel):
     """The run failed; no more events follow.
 
     ``resets_at`` is the epoch second a used-up usage window resets, when
@@ -269,48 +336,6 @@ class ErrorEvent(BaseModel):
     message: str
     resets_at: int | None = Field(default=None, exclude_if=lambda value: value is None)
     error_detail: RunErrorDetail | None = None
-
-
-class ApprovalDetailEvent(BaseModel):
-    label: str
-    value: str
-    sensitive: bool = False
-    kind: ApprovalDetailKind = "detail"
-
-
-class ApprovalTitleArgsEvent(BaseModel):
-    """The typed values a card title may name; empty means unnamed."""
-
-    site: str = ""
-    app: str = ""
-    control: str = ""
-    goal: str = ""
-    file: str = ""
-    entry: str = ""
-    username: str = ""
-
-
-class ApprovalRequestedEvent(BaseModel):
-    type: Literal["approval_requested"]
-    approval_id: str
-    category: ApprovalCategory
-    #: Every applicable category, catalog order; ``category`` is the
-    #: most specific one, kept for older readers.
-    categories: list[ApprovalCategory] = Field(min_length=1)
-    summary: str
-    #: Card presentation, additive: a closed title kind plus typed
-    #: arguments the apps word in the owner's language. Generic on
-    #: events stored before it existed.
-    title_key: ApprovalTitleKey = "generic"
-    title_args: ApprovalTitleArgsEvent = ApprovalTitleArgsEvent()
-    icon: ApprovalIcon = "generic"
-    details: list[ApprovalDetailEvent] = []
-
-
-class ApprovalResolvedEvent(BaseModel):
-    type: Literal["approval_resolved"]
-    approval_id: str
-    status: ApprovalResolution
 
 
 class VaultFillEvent(BaseModel):
@@ -359,24 +384,6 @@ class ToolStepEventOut(BaseModel):
     duration_ms: int | None
 
 
-class StepRefusedEvent(BaseModel):
-    """One step refused before any approval card (task 387).
-
-    ``reason`` is a closed set the apps read openly, so a newer
-    engine's value decodes as unknown there; an older app skips the
-    whole event type, which is how this member joins the union
-    without an API version bump. Categories and card keys only: no
-    page text, path or typed value rides in it.
-    """
-
-    type: Literal["step_refused"]
-    tool: str
-    reason: RefusalReason
-    categories: list[ApprovalCategory]
-    title_key: ApprovalTitleKey = "generic"
-    title_args: ApprovalTitleArgsEvent = ApprovalTitleArgsEvent()
-
-
 class SecretRequestedEvent(BaseModel):
     """The private card asking the owner for a secret. Copy only:
     the value the owner types is never in an event."""
@@ -389,12 +396,27 @@ class SecretRequestedEvent(BaseModel):
     kind: SecretKind
 
 
-class SecretResolvedEvent(BaseModel):
+class SecretResolvedEvent(ResponseModel):
     type: Literal["secret_resolved"]
     request_id: str
     status: SecretResolution
     #: The opaque vault entry ref once saved; null otherwise.
     entry_ref: str | None = None
+
+
+class HelpRequestedEvent(BaseModel):
+    """The run paused at a step only the owner may pass (task 249).
+    The kind only: no page text rides in this event."""
+
+    type: Literal["help_requested"]
+    request_id: str
+    kind: HelpKind
+
+
+class HelpResolvedEvent(BaseModel):
+    type: Literal["help_resolved"]
+    request_id: str
+    status: HelpStatus
 
 
 class StartedEvent(BaseModel):
@@ -414,6 +436,8 @@ RunEventOut = Annotated[
     | StepRefusedEvent
     | SecretRequestedEvent
     | SecretResolvedEvent
+    | HelpRequestedEvent
+    | HelpResolvedEvent
     | StartedEvent,
     Field(discriminator="type"),
 ]

@@ -1,0 +1,1 @@
++686 task 249: request_owner_help (one deferred tool, 596 chars) and the prompt line naming it (90 chars); without the line the model has no reason to load the tool at a login, CAPTCHA or payment step instead of passing it.

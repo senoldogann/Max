@@ -24,6 +24,7 @@ from maxd.settings import Settings
 from maxd.store import Message, Run
 from maxd.store.chat_queue import current_chat_text
 from maxd.store.history import read_history_summary, store_history_summary
+from maxd.store.reply_quotes import current_prompt_text
 from maxd.store.run_resume import resume_note_for
 from maxd.store.skills import Skill
 
@@ -64,7 +65,11 @@ class RunPlans:
         frame: Literal["chat", "scheduled", "hook"] | None = None,
     ) -> RunPlan:
         """A chat or scheduled run; without tool access it gets the tool-free prompt."""
-        base = TOOL_FREE_BASE_PROMPT if self._access is None else base_system_prompt()
+        base = (
+            TOOL_FREE_BASE_PROMPT
+            if self._access is None
+            else base_system_prompt(self._settings.provider)
+        )
         prompt = partial(
             owner_prompt,
             self._settings.data_dir,
@@ -121,10 +126,10 @@ class RunPlans:
         elif current is None:
             failure = StartFailure("No current Go chat message was found.", False)
         prompt = PublicGoPrompt(
-            current or "",
+            current_prompt_text(path, run, current) if current is not None else "",
             with_tools=self._go_tools is not None,
             attachments=current_chat_attachments(
-                path, self._settings.attachments_dir, run.conversation_id, run.id
+                path, self._settings.attachments_dir, run.require_conversation_id(), run.id
             ),
         )
         plan = RunPlan(prompt, self._go_tools, keep_event, self._settings.claude_choice)

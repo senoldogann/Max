@@ -19,9 +19,9 @@ does a later quote that does not spell out the re-added text. A lift is
 recorded in the same batch as an ``undo`` tombstone row, so the key can
 be updated, moved and forgotten again afterwards without a quote.
 
-After the replace, a busy database does not fail the write: the file
-has landed, so the batch stays pending and reconcile commits it later.
-Failing the tool result instead would invite a duplicate retry.
+After the replace, a busy database does not fail the write: the file has
+landed, so the batch stays pending for reconcile (a failed tool result would
+invite a duplicate retry).
 """
 
 import logging
@@ -47,6 +47,9 @@ from maxd.memory.files import (
 from maxd.store.memory_history import MemoryHistoryStore, Tombstone, text_hash
 
 _LOG = logging.getLogger(__name__)
+
+#: Pre-land seam (2b, msg 5603): under lock, pre-backup; False refuses.
+type BeforeLand = Callable[[Applied, tuple[Op, ...]], bool]
 
 
 def _now() -> datetime:
@@ -84,6 +87,7 @@ class MemoryWriter:
         self._store = store
         self._backups = backups
         self._now = now
+        self._on_committed: Callable[[MemorySnapshot], None] | None = None
         #: Test seam: called at "pending" and "replace" so a test can
         #: inject a crash between the steps. Production passes _no_crash.
         self._crash = crash
@@ -94,6 +98,27 @@ class MemoryWriter:
     ) -> "MemoryWriter":
         """The writer as the daemon runs it: real clock, no crash seam."""
         return cls(files, store, backups, _now, _no_crash)
+
+    def on_committed_write(self, callback: Callable[[MemorySnapshot], None]) -> None:
+        """Register the one committed-write listener (546 slice 3, dormant
+        until wired): fired after the write lock is released, with the
+        post-write MEMORY.md snapshot, for every committed memory write
+        except the review's own — chat, reflection and owner saves all
+        reach it through this one hook. A callback failure is logged and
+        never fails the write that already committed."""
+        self._on_committed = callback
+
+    def _notify_committed(self, snapshot: MemorySnapshot) -> None:
+        callback = self._on_committed
+        if callback is None:
+            return
+        try:
+            callback(snapshot)
+        except Exception as error:
+            _LOG.warning(
+                "memory_committed_write_callback_failed",
+                extra={"error": type(error).__name__},
+            )
 
     def reconcile(self) -> None:
         """Settle pending history against the files; startup and pre-write."""
@@ -132,16 +157,36 @@ class MemoryWriter:
         actor: Actor,
         owner_messages: tuple[OwnerMessage, ...],
         copy_keys: frozenset[str] | None,
+        read_at: int | None = None,
+        before_land: BeforeLand | None = None,
     ) -> WriteOutcome:
-        """Apply ``ops`` to MEMORY.md in the design's write order."""
-        with self._files.locked():
+        """Apply ``ops`` in write order. ``before_land`` (None: unchanged
+        callers) sees the result under the lock when rows would land;
+        False lands nothing, no history, refuses ``fact_accounting``."""
+        outcome = self._apply_locked(ops, actor, owner_messages, copy_keys, read_at, before_land)
+        if outcome.applied.rows and actor != "review":
+            # The review's own write must not re-trigger itself; its
+            # finish re-evaluates once instead (546 design).
+            self._notify_committed(outcome.snapshot)
+        return outcome
+
+    def _apply_locked(
+        self,
+        ops: tuple[Op, ...],
+        actor: Actor,
+        owner_messages: tuple[OwnerMessage, ...],
+        copy_keys: frozenset[str] | None,
+        read_at: int | None,
+        before_land: BeforeLand | None,
+    ) -> WriteOutcome:
+        with self._files.locked(read_at):
             self._reconcile_locked()
             before = self._files.snapshot("memory")
             text = before.data.decode("utf-8")
             forgotten = self.forgotten_text_ops(ops, owner_messages)
             if forgotten and actor == "chat":
                 dropped = (Dropped(forgotten[0], "forgotten"),)
-                return WriteOutcome(Applied(text, (), dropped), before)
+                return WriteOutcome(Applied(text, (), dropped, text), before)
             kept = tuple(op for index, op in enumerate(ops) if index not in forgotten)
             applied = apply_ops(
                 text,
@@ -156,6 +201,11 @@ class MemoryWriter:
                 applied = self._remap(applied, ops, kept, forgotten)
             if not applied.rows:
                 return WriteOutcome(applied, before)
+            if before_land is not None and not before_land(applied, ops):
+                refused = Applied(
+                    text, (), (*applied.dropped, Dropped(None, "fact_accounting")), text
+                )
+                return WriteOutcome(refused, before)
             snapshot = self._land(ops, applied, before, actor, owner_messages)
             return WriteOutcome(applied, snapshot)
 
@@ -274,7 +324,7 @@ class MemoryWriter:
             replace(drop, index=original[drop.index]) if drop.index is not None else drop
             for drop in applied.dropped
         ) + tuple(Dropped(index, "forgotten") for index in forgotten)
-        return Applied(applied.text, rows, dropped)
+        return replace(applied, rows=rows, dropped=dropped)
 
     @staticmethod
     def _normalizes(text: str, rows: tuple[Row, ...]) -> bool:
@@ -282,13 +332,21 @@ class MemoryWriter:
         derived = {entry.key for entry in parse(text).entries if entry.derived}
         return any(row.key in derived and row.op in ("update", "merge") for row in rows)
 
-    def owner_save(self, file: MemoryFile, content: str, base_sha256: str) -> MemorySnapshot:
+    def owner_save(
+        self, file: MemoryFile, content: str, base_sha256: str, read_at: int | None = None
+    ) -> MemorySnapshot:
         """The owner's editor save: backup, pending row without text, replace.
+        Raises :class:`MemoryChangedError` when the file moved since the editor
+        read it, or an erase ran since the save arrived (``read_at``)."""
+        snapshot = self._owner_save_locked(file, content, base_sha256, read_at)
+        if file == "memory":
+            self._notify_committed(snapshot)
+        return snapshot
 
-        Raises :class:`MemoryChangedError` when the file moved since the
-        editor read it, exactly as the compare-and-swap did before.
-        """
-        with self._files.locked():
+    def _owner_save_locked(
+        self, file: MemoryFile, content: str, base_sha256: str, read_at: int | None
+    ) -> MemorySnapshot:
+        with self._files.locked(read_at, file):
             self._reconcile_locked()
             before = self._files.snapshot(file)
             if before.sha256 != base_sha256:
@@ -363,17 +421,15 @@ class MemoryWriter:
         )
 
     def soul_write(
-        self, content: str, base_sha256: str, keep: Callable[[bytes], None]
+        self, content: str, base: str, keep: Callable[[bytes], None], read_at: int | None = None
     ) -> MemorySnapshot:
-        """A gated SOUL.md write, backed up through ``keep`` before replace.
-
-        SOUL.md has no entries or history rows; the backup and the
-        compare-and-swap are its whole write path, under the same lock.
-        """
-        with self._files.locked():
+        """A gated SOUL.md write, backed up through ``keep`` before replace: no
+        entries or history rows. ``read_at`` refuses a write read before an
+        erase, whose reseeded template an unedited base matches (recheck-386-r2)."""
+        with self._files.locked(read_at, "soul"):
             self._reconcile_locked()
             before = self._files.snapshot("soul")
-            if before.sha256 != base_sha256:
+            if before.sha256 != base:
                 raise MemoryChangedError(before.sha256)
             keep(before.data)
             return self._files.replace_locked("soul", content, lambda: self._still("soul", before))
@@ -385,8 +441,7 @@ class MemoryWriter:
             raise MemoryChangedError(current.sha256)
 
     def _commit(self, batch: str, now: datetime) -> None:
-        """Commit after the replace; a busy database leaves the batch
-        pending for reconcile and never fails the landed write."""
+        """Commit after the replace; a busy store leaves it to reconcile."""
         try:
             self._store.commit_batch(batch, now)
         except sqlite3.OperationalError as error:

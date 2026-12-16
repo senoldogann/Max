@@ -23,8 +23,9 @@ feed never shows the wait and the outcome at once.
 """
 
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 
-from maxd.activity.actions import ActivityActionKind, action_kinds
+from maxd.activity.actions import ActivityActionKind, action_kinds, subagent_count, tool_names
 from maxd.activity.item import (
     ICONS,
     ActivityItem,
@@ -91,17 +92,6 @@ def prompt_excerpt(prompt: str | None) -> str:
     return head.rstrip() + "…"
 
 
-def _tool_names(events: Iterable[RunEvent]) -> list[str]:
-    names: list[str] = []
-    for event in events:
-        if event.type != "tool_call":
-            continue
-        name = event.data.get("name")
-        if isinstance(name, str) and name and name not in names:
-            names.append(name)
-    return names
-
-
 def _kind(run: Run, error_code: str | None) -> ActivityKind | None:
     if run.status not in ("done", "error"):
         return None
@@ -160,6 +150,7 @@ def _approval_outcome(events: Iterable[RunEvent]) -> str | None:
 
 def _waiting_item(
     run: Run,
+    conversation_id: str,
     prompt: str | None,
     approval_id: str,
     summary: str,
@@ -171,7 +162,7 @@ def _waiting_item(
     title_kind, title = _title(prompt, True)
     return ActivityItem(
         id=run.id,
-        conversation_id=run.conversation_id,
+        conversation_id=conversation_id,
         kind="scheduled",
         title=title,
         title_kind=title_kind,
@@ -193,6 +184,7 @@ def _waiting_item(
 
 def _running_item(
     run: Run,
+    conversation_id: str,
     prompt: str | None,
     approval_id: str | None,
     events: list[RunEvent],
@@ -204,11 +196,11 @@ def _running_item(
     instead of appearing only once it ends."""
     scheduled = run.schedule_id is not None
     title_kind, title = _title(prompt, scheduled)
-    names = _tool_names(events)
+    names = tool_names(events)
     kind: ActivityKind = "scheduled" if scheduled else "chat"
     return ActivityItem(
         id=run.id,
-        conversation_id=run.conversation_id,
+        conversation_id=conversation_id,
         kind=kind,
         title=title,
         title_kind=title_kind,
@@ -247,7 +239,7 @@ def _outcome(
     if kind in ("failed", "interrupted"):
         state: ActivityState = "interrupted" if kind == "interrupted" else "failed"
         return title_kind, title, error_message or "", state, ()
-    names = _tool_names(events)
+    names = tool_names(events)
     detail = ", ".join(names)
     actions = action_kinds(names)
     if title_kind == "memory_tidy":
@@ -282,13 +274,22 @@ def _item(
         # Steering (task 340): the message joined another run's reply, so
         # this run never ran and gets no row of its own.
         return None
-    conversation_title = conversation_titles.get(run.conversation_id)
-    is_main_chat = run.conversation_id == main_chat_id
+    if run.kind in ("memory_reflection", "memory_review"):
+        # A background memory pass has no Activity row; the store
+        # query already filters by kind, this keeps the feed honest
+        # for any other caller.
+        return None
+    conversation_id = run.conversation_id
+    if conversation_id is None:
+        return None
+    conversation_title = conversation_titles.get(conversation_id)
+    is_main_chat = conversation_id == main_chat_id
     waiting = _waiting_approval(events)
     if waiting is not None and run.schedule_id is not None:
         approval_id, summary = waiting
         return _waiting_item(
             run,
+            conversation_id,
             _prompt(run, run_prompts, schedule_prompts),
             approval_id,
             summary,
@@ -300,6 +301,7 @@ def _item(
         approval_id = waiting[0] if waiting is not None else None
         return _running_item(
             run,
+            conversation_id,
             _prompt(run, run_prompts, schedule_prompts),
             approval_id,
             events,
@@ -320,7 +322,7 @@ def _item(
         title = run.activity_title
     return ActivityItem(
         id=run.id,
-        conversation_id=run.conversation_id,
+        conversation_id=conversation_id,
         kind=kind,
         title=title,
         title_kind=title_kind,
@@ -370,12 +372,12 @@ def activity_items(
     for event in sorted(events, key=lambda event: event.id):
         events_by_run.setdefault(event.run_id, []).append(event)
     items = [
-        item
+        replace(item, subagents=subagent_count(run_events))
         for run in runs
         if (
             item := _item(
                 run,
-                events_by_run.get(run.id, []),
+                run_events := events_by_run.get(run.id, []),
                 run_prompts,
                 schedule_prompts,
                 conversation_titles,

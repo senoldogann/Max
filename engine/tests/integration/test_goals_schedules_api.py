@@ -13,6 +13,7 @@ from maxd.schedules.models import ScheduleSpec
 from maxd.settings import ProviderName, Settings
 from maxd.store import MIGRATIONS, DeviceTokenStore, connect
 from maxd.store.goals import ScheduleStore
+from maxd.store.migrations import known_count
 
 
 def goals_client(tmp_path: Path, provider: ProviderName) -> httpx.Client:
@@ -219,7 +220,7 @@ def test_v2_store_upgrades_without_losing_existing_data(tmp_path: Path) -> None:
             assert client.get("/v1/goals").json() == []
             assert client.get("/v1/conversations").json()[0]["id"] == "older"
     with closing(connect(settings.database_path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (len(MIGRATIONS),)
+        assert db.execute("PRAGMA user_version").fetchone() == (known_count(),)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
 
 

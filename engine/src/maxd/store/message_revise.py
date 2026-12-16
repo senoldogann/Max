@@ -106,8 +106,8 @@ def revise_message(
             _replace_text(db, message_id, text)
         run_id = uuid4().hex
         db.execute(
-            "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider)"
-            " VALUES (?, ?, 'queued', ?, ?, ?)",
+            "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider,"
+            " kind) VALUES (?, ?, 'queued', ?, ?, ?, 'chat')",
             (run_id, conversation_id, datetime.now(UTC).isoformat(), mode, provider),
         )
         db.execute("UPDATE messages SET run_id = ? WHERE id = ?", (run_id, owner_id))

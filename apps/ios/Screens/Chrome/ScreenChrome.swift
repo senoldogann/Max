@@ -12,9 +12,10 @@ import MaxKit
 /// The chrome has no background of its own: the content scrolls under it, and each screen
 /// softens its top edge (`scrollEdgeEffectStyle(.soft, for: .top)`). The edge effect only
 /// draws under a safe-area bar, never under a plain inset, which is why this is a bar. The
-/// circles and the name pill keep their opaque `surface` fills, so they stay legible over
-/// any content, in light and dark.
-/// See `docs/design.md`, "Main chrome".
+/// circles and the name pill are Liquid Glass from the shared MaxKit dress,
+/// so they stay legible over any content, in light and dark; Reduce
+/// Transparency and Increase Contrast fall back to the opaque `surface` fill.
+/// See `docs/design/chrome.md`, "Main chrome".
 struct MainScreenChrome: ViewModifier {
 
     /// The open chat, whose run the avatar and the name pill follow; nil
@@ -25,13 +26,18 @@ struct MainScreenChrome: ViewModifier {
     let contextIcon: MaxIcon
     let contextLabel: String
     let onMenu: () -> Void
-    /// Opens the profile from the context circle and the avatar. Nil while
-    /// the app has no live connection: the profile would only repeat that,
-    /// so the circle hides and the avatar is not a button.
+    /// Opens the profile from the context circle, and from the avatar
+    /// menu. Nil while the app has no live connection: the profile would
+    /// only repeat that, so the circle hides and the avatar is not a
+    /// button.
     let onContext: (() -> Void)?
+    /// The avatar menu's "Soul and Memory": opens the profile on Soul and
+    /// Memory, the existing surface for who Max is (see `AvatarMenu`).
+    /// Nil together with `onContext`.
+    let onEditName: (() -> Void)?
     /// The chat screen's context circle is a menu: share the chat, or
-    /// open the profile it would otherwise open. The avatar still opens
-    /// the profile either way.
+    /// open the profile it would otherwise open. The avatar's menu
+    /// offers the profile either way.
     let sharesChat: Bool
 
     /// Told where the chrome ends, so the report toast floats under it.
@@ -61,34 +67,51 @@ struct MainScreenChrome: ViewModifier {
     }
 
     private var chrome: some View {
-        ZStack(alignment: .top) {
-            HStack(spacing: 0) {
-                CircleIconButton(
-                    icon: .menu,
-                    label: String(localized: "Open the menu"),
-                    diameter: MaxTheme.Spacing.chromeButtonSize,
-                    action: onMenu
-                )
-                .accessibilityHidden(isCovered)
-                .accessibilityIdentifier("chrome-open-menu")
-                Spacer(minLength: MaxTheme.Spacing.screenMargin)
-                if let onContext {
+        // One glass container for the two circles and the name pill, so
+        // neighbouring pieces blend instead of stacking.
+        MaxGlassContainer {
+            ZStack(alignment: .top) {
+                HStack(spacing: 0) {
+                    CircleIconButton(
+                        icon: .menu,
+                        label: String(localized: "Open the menu"),
+                        diameter: MaxTheme.Spacing.chromeButtonSize,
+                        action: onMenu
+                    )
+                    .accessibilityHidden(isCovered)
+                    .accessibilityIdentifier("chrome-open-menu")
+                    Spacer(minLength: MaxTheme.Spacing.screenMargin)
                     if sharesChat, let chatSession {
-                        chatContextMenu(onOpenProfile: onContext)
+                        // The watch button, left of the context circle: it
+                        // appears while this chat's run uses the browser or
+                        // the Mac, and opens the full live viewer.
+                        WatchLiveButton(session: chatSession)
                             .accessibilityHidden(isCovered)
-                    } else {
-                        CircleIconButton(
-                            icon: contextIcon,
-                            label: contextLabel,
-                            diameter: MaxTheme.Spacing.chromeButtonSize,
-                            action: onContext
-                        )
-                        .accessibilityHidden(isCovered)
-                        .accessibilityIdentifier("chrome-context")
+                    }
+                    if let onContext {
+                        if sharesChat, let chatSession {
+                            chatContextMenu(onOpenProfile: onContext)
+                                .accessibilityHidden(isCovered)
+                        } else {
+                            CircleIconButton(
+                                icon: contextIcon,
+                                label: contextLabel,
+                                diameter: MaxTheme.Spacing.chromeButtonSize,
+                                action: onContext
+                            )
+                            .accessibilityHidden(isCovered)
+                            .accessibilityIdentifier("chrome-context")
+                        }
                     }
                 }
+                // The identity is hidden on its own under the top chrome's
+                // case, like each circle beside it (task 656).
+                ChatTopBarIdentity(
+                    chatSession: chatSession, isConnected: isConnected,
+                    onOpen: onContext, onEditName: onEditName
+                )
+                .accessibilityHidden(isCovered)
             }
-            ChatTopBarIdentity(chatSession: chatSession, isConnected: isConnected, onOpen: onContext)
         }
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.top, MaxTheme.Spacing.chromeTopPadding)
@@ -156,7 +179,8 @@ extension View {
         contextLabel: String,
         sharesChat: Bool,
         onMenu: @escaping () -> Void,
-        onContext: (() -> Void)?
+        onContext: (() -> Void)?,
+        onEditName: (() -> Void)?
     ) -> some View {
         modifier(
             MainScreenChrome(
@@ -166,6 +190,7 @@ extension View {
                 contextLabel: contextLabel,
                 onMenu: onMenu,
                 onContext: onContext,
+                onEditName: onEditName,
                 sharesChat: sharesChat
             )
         )
@@ -181,11 +206,14 @@ struct ChatTopBarIdentity: View {
     let chatSession: ChatSession?
     let isConnected: Bool
     let onOpen: (() -> Void)?
+    let onEditName: (() -> Void)?
 
     var body: some View {
         TopBarIdentity(
             avatarState: avatarState, statusLine: statusLine, onOpen: onOpen,
-            onCaptionTap: chatSession.map { session in { session.scrollToPendingCard() } }
+            onEditName: onEditName,
+            onCaptionTap: chatSession.map { session in { session.scrollToPendingCard() } },
+            onReactionFinished: { state in chatSession?.reactionFinished(state) }
         )
     }
 
@@ -227,46 +255,72 @@ struct TopBarIdentity: View {
 
     let avatarState: AvatarState
     let statusLine: ChatStatusLine?
-    /// Opens the profile; nil leaves the avatar a plain picture.
+    /// Opens the profile from the avatar menu; nil leaves the avatar a
+    /// plain picture.
     let onOpen: (() -> Void)?
+    /// The avatar menu's "Soul and Memory"; nil with `onOpen`.
+    let onEditName: (() -> Void)?
     /// Scrolls to the pending card; only the waiting caption calls it,
     /// and only while that caption shows (decision 3317).
     let onCaptionTap: (() -> Void)?
+    /// Called when a one-shot reaction's clip ends; a plain picture drops it.
+    var onReactionFinished: (AvatarState) -> Void = { _ in }
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
+    /// The open drawer covers the identity; the avatar and the waiting
+    /// caption leave the accessibility tree at their own leaves under the
+    /// top chrome's case, and the name pill's text under its own case, not
+    /// only with the chrome around them (task 656). Outside the chrome (the
+    /// token-rejected screen) this stays false.
+    @Environment(\.maxIsBehindDrawer) private var isBehindDrawer
 
-    /// The widest the pill may grow, so it stays between the two circles.
-    private static let pillMaxWidth: CGFloat = 240
+    private var isCovered: Bool {
+        DrawerCoveredControl.topChrome.isCovered(drawerOpen: isBehindDrawer)
+    }
+
+    private var isNamePillTextCovered: Bool {
+        DrawerCoveredControl.namePillText.isCovered(drawerOpen: isBehindDrawer)
+    }
+
 
     var body: some View {
         VStack(spacing: -MaxTheme.Spacing.namePillOverlap) {
             avatar
+                .accessibilityHidden(isCovered)
             pill(status: nil)
                 .hidden()
                 .overlay(alignment: .top) {
                     pill(status: statusLine)
                         .fixedSize(horizontal: false, vertical: true)
-                        .frame(width: Self.pillMaxWidth, alignment: .top)
+                        .frame(width: MaxTheme.Spacing.phoneStatusPillMaxWidth, alignment: .top)
                 }
         }
         .fixedSize()
     }
 
-    /// The avatar opens the profile; the waiting caption below it is its
-    /// own button, so the two taps never fight over the pill.
+    /// Tapping the avatar opens its menu (Soul and Memory, background color,
+    /// the profile); the waiting caption below it is its own button, so
+    /// the two taps never fight over the pill.
     @ViewBuilder
     private var avatar: some View {
-        // Reactions are dropped until the iOS app has a client that queues them.
+        // A reaction ends its own one-shot state here, so the avatar
+        // returns to what the run is doing once it has played.
         // The size and disc come from Appearance settings.
         let picture = AvatarView(
             state: avatarState,
             size: appearance.tokens.avatarDiameter,
-            background: appearance.tokens.avatarBackground.map { Color(pair: $0) }
-        ) { _ in }
-        if let onOpen {
-            Button(action: onOpen) { picture }
-                .buttonStyle(MaxPressedOpacityStyle())
-                .accessibilityLabel(Text(identityLabel))
-                .accessibilityHint(Text("Opens the profile"))
+            background: appearance.tokens.avatarBackground.map { Color(pair: $0) },
+            onReactionFinished: onReactionFinished
+        )
+        if let onOpen, let onEditName {
+            AvatarMenu(onEditName: onEditName, onOpenProfile: onOpen) {
+                // The picture is the menu's only content, so the label
+                // goes on it too: iOS builds the menu button's element
+                // from its label view (see ScheduleRow).
+                picture.accessibilityLabel(Text(identityLabel))
+            }
+            .accessibilityLabel(Text(identityLabel))
+            .accessibilityHint(Text("Soul, memory and avatar background"))
+            .accessibilityIdentifier("chrome-avatar-menu")
         } else {
             picture
                 .accessibilityElement(children: .ignore)
@@ -288,20 +342,16 @@ struct TopBarIdentity: View {
         VStack(spacing: 1) {
             MaxTheme.text("Max", style: .namePill)
                 .lineLimit(1)
+                .accessibilityHidden(isNamePillTextCovered)
             if let status {
                 caption(status)
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
-        .background(
-            MaxTheme.ColorToken.surface.color,
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        .maxGlassSurface(
+            RoundedRectangle(cornerRadius: 16, style: .continuous), interactive: false
         )
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
-        }
     }
 
     /// The status line. The waiting caption is a button that scrolls to
@@ -319,9 +369,34 @@ struct TopBarIdentity: View {
                 .buttonStyle(MaxPressedOpacityStyle())
                 .accessibilityLabel(Text(status.text))
                 .accessibilityHint(Text("Scrolls to the card"))
+                .accessibilityHidden(isCovered)
                 .accessibilityIdentifier("chrome-waiting-caption")
         } else {
             text
+                .accessibilityHidden(isNamePillTextCovered)
+        }
+    }
+}
+
+/// The chrome's watch button: a `circle-play` circle that appears while
+/// the open chat's run uses the browser or the Mac, and opens the full
+/// live viewer. The transcript is read here, not in the chrome, so a run
+/// moving on redraws only this button. Hidden with the rest of the chrome
+/// while the drawer covers it, by the caller.
+struct WatchLiveButton: View {
+    let session: ChatSession
+
+    var body: some View {
+        if liveWatchKind(for: session.transcript) != nil {
+            CircleIconButton(
+                icon: .circlePlay,
+                label: String(localized: "Watch live"),
+                diameter: MaxTheme.Spacing.chromeButtonSize
+            ) {
+                session.requestLiveViewer()
+            }
+            .accessibilityIdentifier("chrome-watch-live")
+            .padding(.trailing, 8)
         }
     }
 }

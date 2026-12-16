@@ -8,20 +8,20 @@ from typing import Literal
 from uuid import uuid4
 
 from playwright.async_api import CDPSession, Page
-from pydantic import BaseModel
 
 from maxd.browser.driver.read import close_pages
 from maxd.browser.replay_store import RecipeStore
-from maxd.browser.service import BrowserServiceClosed
+from maxd.browser.service import BrowserErasing, BrowserServiceClosed
 from maxd.browser.teach_recording import TeachDraft, TeachIssue, TeachPhase
 from maxd.browser.teach_tab import TeachTab
+from maxd.response_model import ResponseModel
 
 LESSON_SECONDS = 600
 _FAILED_TAB_CLOSE_SECONDS = 2
 _LOG = logging.getLogger(__name__)
 
 
-class TeachState(BaseModel):
+class TeachState(ResponseModel):
     phase: TeachPhase | None = None
     lesson_id: str | None = None
     steps: int = 0
@@ -35,6 +35,10 @@ class TeachConflict(ValueError):
 
 class TeachUnavailable(RuntimeError):
     """The browser or lesson service can no longer start a lesson."""
+
+
+class TeachErasing(TeachUnavailable):
+    """The owner's erase runs; no lesson opens Chrome (recheck-386-r2)."""
 
 
 class TeachInvalidRecipe(ValueError):
@@ -79,6 +83,13 @@ class TeachService:
             review=draft.review_steps,
         )
 
+    def tab_open(self) -> bool:
+        """Whether a lesson tab is open, or a lesson call may be opening or
+        closing one right now: profile work refuses then rather than close
+        Chrome under the lesson (PR #418 review)."""
+        active = self._active
+        return self._lock.locked() or (active is not None and active.tab is not None)
+
     def _selected(self, lesson_id: str) -> _Lesson:
         active = self._active
         if active is None or active.id != lesson_id:
@@ -94,6 +105,8 @@ class TeachService:
             async with asyncio.timeout(15):
                 try:
                     page, cdp = await self._open_tab()
+                except BrowserErasing as error:
+                    raise TeachErasing from error
                 except BrowserServiceClosed as error:
                     raise TeachUnavailable from error
                 active = _Lesson(uuid4().hex, TeachDraft())
@@ -172,6 +185,13 @@ class TeachService:
             if task is not None and task is not asyncio.current_task():
                 task.cancel()
         await self._detach(active)
+
+    async def end_lesson(self) -> None:
+        """Drop the lesson in progress, if any, and stay open for the next one
+        (the owner erase: a draft holds what the owner did in the tab)."""
+        async with self._lock:
+            if self._active is not None:
+                await self._clear(self._active)
 
     async def close(self) -> None:
         async with self._lock:

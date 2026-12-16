@@ -8,7 +8,10 @@ import asyncio
 from pathlib import Path
 from typing import cast
 
+import pytest
+
 from maxd.browser.driver import BrowserConfig, ChromeSession
+from maxd.browser.profile.errors import BrowserInUseError
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from support.waits import HANG_GUARD_SECONDS
 
@@ -24,11 +27,17 @@ class _FakeSession:
     def has_page(self, run_id: str) -> bool:
         return run_id not in self.closed and not self.all_closed
 
+    def active_run(self) -> str | None:
+        return None
+
     async def start(self) -> None:
         return None
 
     async def close_page(self, run_id: str) -> None:
         self.closed.append(run_id)
+
+    async def hide_cursor(self, run_id: str) -> None:
+        return None
 
     async def close(self) -> None:
         self.all_closed = True
@@ -80,5 +89,25 @@ def test_a_closed_run_drops_its_lock() -> None:
         lock = service.actions("run-a")
         await service.close_run("run-a")
         assert service.actions("run-a") is not lock
+
+    asyncio.run(run())
+
+
+def test_profile_work_refuses_while_a_run_action_is_in_flight() -> None:
+    """Found in the task 555 review: profile work closed a run's session.
+
+    A run's first browser action holds its actions lock before its tab
+    exists, so the lock alone must refuse the import/sign-in window;
+    an idle session is still closed for the profile work.
+    """
+
+    async def run() -> None:
+        service = _service()
+        async with service.actions("run-a"):
+            with pytest.raises(BrowserInUseError):
+                async with service.profile_work(lambda: False):
+                    pass
+        async with service.profile_work(lambda: False):
+            pass
 
     asyncio.run(run())

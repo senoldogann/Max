@@ -34,7 +34,9 @@ enum MacConnection {
     /// being replaced hands over, nil at launch; it prepares the new chat
     /// before its start.
     @MainActor
-    static func connect(handover: ChatSessionHandover?) async -> MacConnection {
+    static func connect(
+        handover: ChatSessionHandover?, recoveringChat: ChatSession?
+    ) async -> MacConnection {
         let engineURL = Self.engineURL
         guard let liveBaseURL = liveWebSocketBaseURL(from: engineURL) else {
             preconditionFailure("no live WebSocket URL for \(engineURL)")
@@ -42,6 +44,16 @@ enum MacConnection {
         do {
             let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())
             let client = MaxClient(baseURL: engineURL, deviceToken: token, session: .shared, diagnostics: .shared)
+            if let recoveringChat {
+                switch await recoveringChat.retryOfflineChat(for: client, trigger: .engineBack) {
+                case .keepOffline:
+                    return .offline(recoveringChat)
+                case .recovered(let version):
+                    return ready(recoveringChat, client: client, token: token, liveBaseURL: liveBaseURL, server: version)
+                case .startReplacement:
+                    if Task.isCancelled { return .offline(recoveringChat) }
+                }
+            }
             return await connect(client: client, token: token, liveBaseURL: liveBaseURL, handover: handover)
         } catch {
             return .unavailable(localEngineProblem(for: error))
@@ -85,6 +97,13 @@ enum MacConnection {
             session.stopWatching()
             return .needsUpdate(side)
         }
+        return ready(session, client: client, token: token, liveBaseURL: liveBaseURL, server: server)
+    }
+
+    @MainActor
+    private static func ready(
+        _ session: ChatSession, client: MaxClient, token: String, liveBaseURL: URL, server: VersionOut?
+    ) -> MacConnection {
         // Reconfirm the current local row's key without blocking chat
         // startup. Foreground proof also checks the row before signing.
         Task {
@@ -102,7 +121,11 @@ enum MacConnection {
             client: LiveClient(session: .shared), baseURL: liveBaseURL, token: token,
             maxWidth: 1280, maxHeight: 800
         )
-        return .ready(session, live, desktop, GoalsSession(client: client), client)
+        // A goal the owner marks done plays the avatar's `goal_achieved`
+        // once, through the chat that owns the reactions.
+        let goals = GoalsSession(client: client)
+        goals.onGoalAchieved = { [weak session] in session?.addReaction(.goalAchieved) }
+        return .ready(session, live, desktop, goals, client)
     }
 
     /// The app's chat: replies spoken through the system voice, history cached

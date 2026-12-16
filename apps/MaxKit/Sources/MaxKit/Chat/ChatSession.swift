@@ -25,6 +25,9 @@ public final class ChatSession {
     /// True after text was put in the composer for the owner to finish, until the
     /// composer takes focus. See `insertIntoComposer(_:)`.
     public internal(set) var isComposerFocusRequested = false
+    /// The card the next message replies to, drawn as the chip above the
+    /// composer; see `ChatSessionReply.swift`.
+    public internal(set) var replyTarget: ChatReplyTarget?
     /// Why the last dictation start failed, shown under the composer.
     public internal(set) var dictationError: DictationError?
     /// Push-to-talk dictation into the draft. It never sends.
@@ -76,8 +79,42 @@ public final class ChatSession {
     /// Taps on the waiting caption, counted so the chat screen scrolls
     /// to the pending card on every tap, even a repeat.
     public internal(set) var pendingCardScrollRequests = 0
+    /// Whether the in-chat live card is on screen right now, as the chat
+    /// screen reports it. The mini player floats only while the card is
+    /// scrolled out of view, so the same picture never shows twice.
+    public internal(set) var liveCardVisible = false
+    /// Taps on the chrome's watch button, counted so the chat screen opens
+    /// the full viewer on every tap, even a repeat.
+    public internal(set) var liveViewerRequests = 0
 
     let client: MaxClient
+    /// The card pictures of this session's replies, loaded through
+    /// its client once the engine lists `card_media` (task 626).
+    public let cardImages: CardImageLoader
+    /// The attachment pictures and files of this session's messages,
+    /// loaded through its client once the engine lists `attachments`
+    /// (task 574), like `cardImages`.
+    public let attachmentLoader: AttachmentLoader
+    /// The composer's attachment chips, in pick order; see
+    /// `ChatSessionAttachments.swift`.
+    public internal(set) var pendingAttachments: [PendingAttachment] = []
+    /// Whether the engine lists `attachments` in its version
+    /// features. Nil before a version check, and on an engine that
+    /// has no features list; either way nothing attaches and a
+    /// picture's bytes are not requested (tasks 574 and 623).
+    var engineHasAttachments: Bool?
+    /// The attachment limits the engine last published; nil before
+    /// a version answer, when the design's table stands in.
+    var attachmentLimits: AttachmentLimitsOut?
+    /// The picked and prepared bytes behind each chip, keyed by
+    /// chip id, kept out of the chips' observed state.
+    @ObservationIgnored var attachmentWork: [UUID: AttachmentWork] = [:]
+    /// Each chip's prepare-and-upload task, for cancellation.
+    @ObservationIgnored var attachmentTasks: [UUID: Task<Void, Never>] = [:]
+    /// The conversation the chips belong to, set when the first
+    /// upload binds (creating a new chat's conversation on the
+    /// pick); nil while no chip has bound or none are held.
+    var attachmentConversationID: String?
     /// How a Full Auto loosening signs its device proof. Live against
     /// the client and this device's key; tests replace it with a stub.
     var proofFlow: DeviceProofFlow
@@ -209,10 +246,25 @@ public final class ChatSession {
     /// The engine's last version answer, kept so a guarded route's
     /// client method can check its capability before sending (the
     /// resume route, task 346). Nil before a version check.
-    var engineInfo: VersionOut?
+    var engineInfo: VersionOut? {
+        // One source for the attachments capability, whoever records
+        // the answer (task 623's tests set it directly); only the
+        // update-needed path overrides it, to false.
+        didSet {
+            engineHasAttachments = engineInfo?.features.map {
+                $0.contains(EngineFeature.attachments.rawValue)
+            }
+        }
+    }
     /// The message whose cut-off run a resume call is in flight for, so
     /// a second tap sends no second one and its button spins.
     public internal(set) var resumingMessageID: UUID?
+    /// Picture bytes already fetched, by attachment id, so scrolling
+    /// a picture out of the lazy transcript and back, or opening it
+    /// large, does not fetch it again. Bounded by bytes.
+    @ObservationIgnored var pictureCache = ChatPictureCache()
+    /// Picture fetches in flight, by id, so concurrent asks share one.
+    @ObservationIgnored var pictureLoads: [String: Task<Data, any Error>] = [:]
     /// The message a feed row or a finished run's push asked the chat
     /// to scroll to, resolved when its conversation opened; nil when
     /// the open named no run or the transcript holds no such turn.
@@ -227,6 +279,8 @@ public final class ChatSession {
     /// the chat they belong to; nil after a successful load, and whenever
     /// the chat goes lost.
     var reloadFailures: ChatReloadFailures?
+    /// The compatible version from a watch poll that completed this recovery.
+    var authenticatedRecovery: VersionOut?
     /// Whether the app is in the foreground. The watch pauses while it is
     /// not, so a backgrounded app sends no polls.
     var isForegroundActive = true
@@ -288,6 +342,8 @@ public final class ChatSession {
         lastReached: LastReachedStore?
     ) {
         self.client = client
+        self.cardImages = CardImageLoader(client: client)
+        self.attachmentLoader = AttachmentLoader(client: client)
         self.dictation = dictation
         self.proofFlow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
         self.speaker = speaker
@@ -335,6 +391,13 @@ public final class ChatSession {
     /// it is still on screen.
     public private(set) var liveBrowserModel: LiveViewModel?
 
+    /// The shared desktop stream for the chat's live card, the mini player
+    /// and the viewer, created when the desktop picture first shows. One
+    /// model for every view: they refcount its stream, so closing one never
+    /// stops another while it is still on screen.
+    // Internal set: `ChatSessionLiveWatch.swift` creates it.
+    public internal(set) var liveDesktopModel: DesktopLiveViewModel?
+
     /// The shared browser stream model, creating it on first use. Nil when the
     /// client has no live URL. The model lives with the session, so a new
     /// session after a reconnect never reuses a model bound to the old token.
@@ -355,6 +418,7 @@ public final class ChatSession {
     /// no control buttons and sends no input.
     public func syncLiveControl(to model: LiveViewModel) {
         model.controlRunID = runningRunID
+        model.helpPending = transcript.hasPendingHelp
         if let engineHasLiveRemoteInput {
             model.remoteInputAvailable = engineHasLiveRemoteInput
         }
@@ -368,6 +432,19 @@ public final class ChatSession {
     /// an older session keeps its history and shows the retry row instead.
     public var showsEmptyChat: Bool {
         showsChatEmptyState(transcript) && !isReadOnly
+    }
+
+    /// Takes over the shared browser stream of the session this one
+    /// replaces when maxd is back after a short restart, so an open
+    /// browser sheet keeps its stream; returns the model taken over, for
+    /// the caller to resume. Only on the same maxd and token; a session
+    /// that already has a model keeps its own.
+    public func adoptLiveBrowserModel(from previous: ChatSession) -> LiveViewModel? {
+        guard liveBrowserModel == nil, let model = previous.liveBrowserModel,
+            client.servesSameEndpoint(as: previous.client)
+        else { return nil }
+        liveBrowserModel = model
+        return model
     }
 
     /// Whether the ask-first switch can change the mode: in a known
@@ -384,6 +461,9 @@ public final class ChatSession {
         _ = beginSelection()
         // Nothing loads for a new chat; a load still in flight is stale now.
         isLoading = false
+        // The chips belong to the chat being left; their unclaimed
+        // uploads are deleted, never carried into the new chat.
+        clearPendingAttachments()
         detachReply()
         stopSpeaking()
         editingMessageID = nil
@@ -453,7 +533,7 @@ public final class ChatSession {
         case .textDelta(let text):
             speechBuffer += text
             enqueueSpeakable(language: language, isFinal: false)
-        case .toolCall, .approvalRequested, .secretRequested:
+        case .toolCall, .approvalRequested, .secretRequested, .helpRequested:
             // The reply pauses for a tool or the owner's decision; what it said so far is complete.
             enqueueSpeakable(language: language, isFinal: true)
         case .done:
@@ -462,7 +542,7 @@ public final class ChatSession {
             speaker.stop()
             speechBuffer = ""
         case .started, .usage, .approvalResolved, .toolStep, .secretResolved, .recoveryStep,
-            .stepRefused:
+            .stepRefused, .helpResolved:
             break
         }
     }
@@ -473,6 +553,13 @@ public final class ChatSession {
         for sentence in result.sentences {
             speaker.enqueue(sentence, language: language)
         }
+    }
+
+    /// Queues a one-shot reaction for the avatar, such as a goal the owner
+    /// just marked done in the goal menu. It plays once through
+    /// `reactionFinished(_:)`, like the reactions a run earns.
+    public func addReaction(_ reaction: AvatarReaction) {
+        transcript.pendingReactions.insert(reaction)
     }
 
     /// The avatar finished playing a reaction.

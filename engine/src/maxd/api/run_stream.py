@@ -2,17 +2,18 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, Callable, Generator
-from contextlib import aclosing, contextmanager, nullcontext
+from collections.abc import Callable, Generator
+from contextlib import aclosing, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from time import perf_counter
-from typing import Literal, cast
+from typing import Literal
 
 from maxd.agent.firing_frames import HOOK_FIRING_FRAME, SCHEDULED_FIRING_FRAME, with_firing_frame
 from maxd.agent.history import ToolUse, digest_tool_uses
 from maxd.agent.local_time import system_locale
+from maxd.agent.progress import SILENCE_LIMIT_SECONDS, SILENCE_MESSAGE
 from maxd.agent.prompt import (
     build_system_prompt,
     context_block,
@@ -21,22 +22,23 @@ from maxd.agent.prompt import (
 )
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
+from maxd.agent.taint import taints_conversation
 from maxd.agent.tools.schedule_actions import ScheduleAttempt, ScheduledActions
+from maxd.agent.tools.taint import mark_tainted
 from maxd.api.go_run import GoTools
+from maxd.api.run_silence import SilenceTimeout, watched_events
 from maxd.api.text_job import TextJobInvalid
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.run_lines import elapsed_ms, provider_call
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
-    SUBAGENT_TOOLS,
     ChatMessage,
     Done,
     Error,
     ErrorCode,
     McpConnection,
     Provider,
-    ProviderEvent,
     ProviderPrompt,
     RunEvent,
     StreamEvent,
@@ -50,10 +52,14 @@ from maxd.rich_items import MessageItem
 from maxd.schedules.due import DueSlot
 from maxd.settings import Settings
 from maxd.store import RunStore
-from maxd.tool_step_targets import stream_step
-from maxd.tool_steps import subagent_start_step, utc_now_iso
+from maxd.store.conversation_taint import ConversationTaintStore
+from maxd.tool_steps import stream_step, utc_now_iso
 
 logger = logging.getLogger(__name__)
+
+#: The CLI's own tools, as its parser names them, whose steps come from the stream:
+#: only a sub-agent start, since web search is Max's own MCP tool (task 351).
+STREAM_STEP_TOOLS = frozenset({"subagent"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,12 +75,22 @@ class RunToolAccess:
     tokens: RunTokens
     scheduled_actions: ScheduledActions | None = None
     private_diagnostics: bool = False
+    #: Whether its runs may start the provider's sub-agents (task 547): chat,
+    #: scheduled, hook and resume runs, never the memory tidy run or a skill run.
+    sub_agents: bool = False
 
     @contextmanager
     def lease(self, run: RunContext) -> Generator[McpConnection]:
+        # Before the token exists, so no call can reach the run without the flag set.
+        run.activity.sub_agents = self.sub_agents
         token = self.tokens.mint(run)
         try:
-            yield McpConnection(self.url, token, private_diagnostics=self.private_diagnostics)
+            yield McpConnection(
+                self.url,
+                token,
+                private_diagnostics=self.private_diagnostics,
+                sub_agents=self.sub_agents,
+            )
         finally:
             self.tokens.revoke(token)
 
@@ -136,9 +152,13 @@ def owner_prompt(
 
 
 def keep_event(event: StreamEvent) -> StreamEvent | None:
-    """Keep tool identity without skill proposal text or supplied replay values."""
-    if isinstance(event, ToolCall) and event.name in {"browser_action_run", "skill_propose"}:
-        return ToolCall(event.id, event.name)
+    """Keep tool identity without skill proposal text, replay values or Contacts queries."""
+    if isinstance(event, ToolCall) and event.name in {
+        "browser_action_run",
+        "skill_propose",
+        "contacts_lookup",
+    }:
+        return ToolCall(event.id, event.name, agent=event.agent, depth=event.depth)
     return event
 
 
@@ -203,19 +223,64 @@ class ToolLedger:
         if not self.keep:
             return
         call = self.calls.pop(event.id, None)
-        if call is not None and call.name == "skill_propose":
+        # Without a matching call we cannot tell whether the result is private.
+        if call is None:
             return
-        self.uses.append(
-            ToolUse(
-                call.name if call is not None else "tool",
-                call.arguments_json if call is not None else None,
-                event.text,
-                event.is_error,
+        if call.name == "skill_propose":
+            return
+        if call.name == "contacts_lookup":
+            self.uses.append(
+                ToolUse(call.name, None, "private details not retained", event.is_error)
             )
-        )
+            return
+        self.uses.append(ToolUse(call.name, call.arguments_json, event.text, event.is_error))
 
     def digest(self) -> str | None:
         return digest_tool_uses(self.uses) if self.keep else None
+
+
+def _stopped_outcome(run: RunContext) -> RunOutcome | None:
+    """The watchdog's stop as the run's outcome, else None. The launcher's
+    stop path normally ends it first (task 370); this fallback covers a run
+    with no sink, and the store keeps the terminal event to one."""
+    stopped = run.activity.stop_reason()
+    if stopped is None:
+        return None
+    return RunOutcome(Error("no_progress", stopped), "")
+
+
+async def _keep_event(
+    store: RunStore, run: RunContext, plan: RunPlan, ledger: ToolLedger, event: StreamEvent
+) -> StreamEvent | None:
+    """Persist what the plan keeps of one stream event, and return it."""
+    if isinstance(event, ToolCall):
+        # Before anything awaits: the MCP call this names may
+        # already be running, and its step reads the agent here.
+        run.activity.note_call_agent(event.id, event.agent, event.depth, event.agent_type)
+    kept = plan.keep(event)
+    if isinstance(kept, ToolCall):
+        # The digest records the kept call, so a redacted
+        # replay (keep_event) keeps its field values out of
+        # the digest too, not only out of the journal.
+        ledger.note_call(kept)
+    if kept is None:
+        return None
+    await persist_event(store, run.run_id, kept)
+    if isinstance(kept, ToolCall) and kept.name in STREAM_STEP_TOOLS:
+        # A sub-agent start never reaches the MCP server, so its
+        # step is built here from the stream's tool call: outcome
+        # unknown, no duration, never the sub-agent's instructions.
+        step = stream_step(kept.id, kept.name, utc_now_iso(), agent=kept.agent, depth=kept.depth)
+        await persist_event(store, run.run_id, step)
+    return kept
+
+
+def _reply_text(text: list[TextDelta], start: int) -> str:
+    """Join reply deltas without the separator for a discarded earlier turn."""
+    parts = [delta.text for delta in text[start:]]
+    if start and parts and text[start].starts_turn:
+        parts[0] = parts[0].removeprefix("\n\n")
+    return "".join(parts)
 
 
 async def stream_run(
@@ -226,9 +291,13 @@ async def stream_run(
     mcp: McpConnection | None,
     prompt: ProviderPrompt | None = None,
     attempt: ScheduleAttempt | None = None,
+    approval_waiting: Callable[[], bool] | None = None,
+    silence_limit: float = SILENCE_LIMIT_SECONDS,
 ) -> RunOutcome:
     store = RunStore(settings.database_path)
-    text: list[str] = []
+    text: list[TextDelta] = []
+    tail_start = 0
+    question_start: int | None = None
     ledger = ToolLedger(plan.keep_tool_digest)
     prompt = prompt if prompt is not None else plan.prompt()
     if plan.prompt_version is not None:
@@ -243,12 +312,16 @@ async def stream_run(
         if go is not None and isinstance(provider, OpenCodeGo)
         else provider.stream(prompt.history, system, mcp, plan.choice)
     )
-    cleanup = (
-        aclosing(cast(AsyncGenerator[ProviderEvent], events))
-        if (go is not None or plan.finish_private_reply is not None)
-        and isinstance(events, AsyncGenerator)
-        else nullcontext(events)
+    # The silence watch wraps the stream and closes it on the way out, so a
+    # run ended here (silence, progress stop, a private reply) never leaves
+    # the provider child running behind its terminal event.
+    watched = watched_events(
+        events,
+        run.activity,
+        approval_waiting if approval_waiting is not None else lambda: False,
+        silence_limit,
     )
+    cleanup = aclosing(watched)
     # One provider line per stream, whatever ends it. A raise gets the run's own code
     # (execute_run's ``malformed`` or ``transient``); a stop, watchdog or shutdown
     # cancel is ``interrupted``, and ``run_finalized`` says which of the three.
@@ -259,45 +332,52 @@ async def stream_run(
         async with cleanup as stream:
             async for event in stream:
                 if run.activity.turn_ended():
-                    # A question ended the reply. Stop reading here, so the text
-                    # before the question stays the body and every event after it
-                    # is dropped; the model is never trusted to stop by itself.
-                    return RunOutcome(Done(), "".join(text), run.activity.items())
+                    # The card is part of the answer, not another work step.
+                    # Keep its introduction and never read past the question.
+                    start = question_start if question_start is not None else tail_start
+                    return RunOutcome(Done(), _reply_text(text, start), run.activity.items())
+                stopped = _stopped_outcome(run)
+                if stopped is not None:
+                    code = "no_progress"
+                    return stopped
                 if isinstance(event, Done):
                     # A private reply is committed later, in the shielded
                     # commit step (_commit_outcome), with the run's outcome.
-                    return RunOutcome(event, "".join(text), run.activity.items(), ledger.digest())
+                    if plan.finish_private_reply is not None:
+                        reply = _reply_text(text, 0)
+                    else:
+                        tail = _reply_text(text, tail_start)
+                        reply = tail if tail.strip() else _reply_text(text, 0)
+                    return RunOutcome(event, reply, run.activity.items(), ledger.digest())
                 if isinstance(event, Error):
                     if plan.finish_private_reply is not None:
                         event = Error(event.code, "The provider could not complete this job.")
                     code = event.code
                     return RunOutcome(event, "")
+                if isinstance(event, ToolCall) and taints_conversation(event.name):
+                    # Max's tools mark before they run; this second mark covers
+                    # a tainting call the stream reports (web_search included)
+                    # before its result reaches the model's next step.
+                    await mark_tainted(ConversationTaintStore(settings.database_path), run)
                 if isinstance(event, ToolResult):
                     ledger.note_result(event)
                     continue
-                kept = plan.keep(event)
-                if isinstance(kept, ToolCall):
-                    # The digest records the kept call, so a redacted
-                    # replay (keep_event) keeps its field values out of
-                    # the digest too, not only out of the journal.
-                    ledger.note_call(kept)
-                if kept is None:
-                    continue
-                await persist_event(store, run.run_id, kept)
-                if isinstance(kept, ToolCall) and kept.name in SUBAGENT_TOOLS:
-                    await persist_event(
-                        store,
-                        run.run_id,
-                        subagent_start_step(kept.id, kept.name, utc_now_iso()),
-                    )
-                elif isinstance(kept, ToolCall) and kept.agent > 0:
-                    step = stream_step(kept.id, kept.name, kept.agent, kept.depth, utc_now_iso())
-                    if step is not None:
-                        await persist_event(store, run.run_id, step)
+                kept = await _keep_event(store, run, plan, ledger, event)
                 if isinstance(kept, TextDelta):
-                    text.append(kept.text)
+                    text.append(kept)
+                elif isinstance(kept, ToolCall):
+                    question_start = tail_start if kept.name == "ask_owner" else None
+                    tail_start = len(text)
+        stopped = _stopped_outcome(run)
+        if stopped is not None:
+            code = "no_progress"
+            return stopped
         code = "transient"
         return RunOutcome(Error("transient", "provider stream ended without a terminal event"), "")
+    except SilenceTimeout:
+        logger.warning("run_silent", extra={"run_id": run.run_id})
+        code = "timed_out"
+        return RunOutcome(Error("timed_out", SILENCE_MESSAGE), "")
     except asyncio.CancelledError:
         code = "interrupted"
         raise
@@ -308,4 +388,6 @@ async def stream_run(
         code = "transient"
         raise
     finally:
+        # A call the stream has not named by now never will be: refuse it at once.
+        run.activity.close_stream()
         write_line(provider_call(settings.provider, run.run_id, elapsed_ms(started), code))

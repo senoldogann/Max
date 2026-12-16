@@ -3,7 +3,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import Field
 
 from maxd.activity import (
     ActivityActionKind,
@@ -14,6 +14,8 @@ from maxd.activity import (
 )
 from maxd.api.approvals import ApprovalTitleArgsOut
 from maxd.approvals.types import ApprovalTitleKey
+from maxd.engine_message_copy import EngineMessageKind
+from maxd.response_model import ResponseModel
 from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.step_refused import RefusalReason
 from maxd.store.activity import ActivityStore
@@ -29,7 +31,7 @@ from maxd.tool_steps import (
 )
 
 
-class ActivityRefusalOut(BaseModel):
+class ActivityRefusalOut(ResponseModel):
     """The last step refused before any card in a run (task 387).
 
     ``reason`` is the closed refusal kind; ``title_key`` and
@@ -43,7 +45,7 @@ class ActivityRefusalOut(BaseModel):
     title_args: ApprovalTitleArgsOut = ApprovalTitleArgsOut()
 
 
-class ActivityItemOut(BaseModel):
+class ActivityItemOut(ResponseModel):
     """One activity timeline row: what Max did in a run, or is doing.
 
     ``approval_id`` names the approval a waiting or running run asked for
@@ -75,6 +77,9 @@ class ActivityItemOut(BaseModel):
     ``is_main_chat`` says the run belongs to the owner's main chat, so a
     row named by what was asked can still say which chat it came from.
     Older clients ignore both keys.
+
+    ``subagents`` counts the sub-agents the run started (task 547); their
+    work shows in ``actions``. Older clients ignore the key.
     """
 
     id: str
@@ -94,6 +99,7 @@ class ActivityItemOut(BaseModel):
     actions: list[ActivityActionKind]
     conversation_title: str | None
     is_main_chat: bool
+    subagents: int = 0
     #: The run was cut off and may be resumed (task 333); additive.
     can_resume: bool = False
     #: The last pre-card refusal in the run (task 387); additive.
@@ -102,9 +108,15 @@ class ActivityItemOut(BaseModel):
     #: older apps ignore them; ``None`` before they were recorded.
     outcome: str | None = None
     narrative: str | None = None
+    #: What ``outcome`` is when the engine wrote it itself (task 684):
+    #: the ideas run's fixed reply, so the apps localize the row's
+    #: second line. Absent otherwise, like ``preview_kind``.
+    outcome_kind: EngineMessageKind | None = Field(
+        default=None, exclude_if=lambda kind: kind is None
+    )
 
 
-class ToolStepCountsOut(BaseModel):
+class ToolStepCountsOut(ResponseModel):
     """How much a step touched, where the call itself said so."""
 
     results: int | None = None
@@ -113,7 +125,7 @@ class ToolStepCountsOut(BaseModel):
     items: int | None = None
 
 
-class ToolStepOut(BaseModel):
+class ToolStepOut(ResponseModel):
     """One recorded step: an account plus technical details, never
     raw arguments, secrets or page text (tasks 548 and 539)."""
 
@@ -130,7 +142,7 @@ class ToolStepOut(BaseModel):
     duration_ms: int | None
 
 
-class RunStepGroupOut(BaseModel):
+class RunStepGroupOut(ResponseModel):
     """One agent's steps: agent 0 is MAIN, 1.. are SUBAGENT 01.. in
     start order."""
 
@@ -138,7 +150,7 @@ class RunStepGroupOut(BaseModel):
     steps: list[ToolStepOut]
 
 
-class RunStepsOut(BaseModel):
+class RunStepsOut(ResponseModel):
     """A run's steps, grouped by agent (task 539)."""
 
     run_id: str
@@ -196,6 +208,7 @@ def register_activity(router: APIRouter, store: ActivityStore, run_store: RunSto
                 actions=list(item.actions),
                 conversation_title=item.conversation_title,
                 is_main_chat=item.is_main_chat,
+                subagents=item.subagents,
                 can_resume=item.can_resume,
                 refusal=(
                     ActivityRefusalOut(
@@ -208,6 +221,7 @@ def register_activity(router: APIRouter, store: ActivityStore, run_store: RunSto
                 ),
                 outcome=item.outcome,
                 narrative=item.narrative,
+                outcome_kind=item.outcome_kind,
             )
             for item in items
         ]

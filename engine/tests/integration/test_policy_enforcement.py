@@ -352,15 +352,15 @@ async def _blocked_calls(session: ClientSession, port: int, revision: str) -> No
     navigated = await session.call_tool(
         "browser_navigate", {"url": f"http://127.0.0.1:{port}/fixture"}
     )
-    assert navigated.isError and "web_browsing" in _text(navigated)
+    assert navigated.is_error and "web_browsing" in _text(navigated)
     acted = await session.call_tool(
         "desktop_act", {"steps": [{"action": "focus", "app": "test.editor"}]}
     )
-    assert acted.isError and "desktop_control" in _text(acted)
+    assert acted.is_error and "desktop_control" in _text(acted)
     wrote = await session.call_tool(
         "memory_write", {"file": "memory", "revision": revision, "content": "new\n"}
     )
-    assert wrote.isError and "memory" in _text(wrote)
+    assert wrote.is_error and "memory" in _text(wrote)
 
 
 def test_blocked_tools_over_real_local_mcp(tmp_path: Path) -> None:
@@ -410,7 +410,7 @@ def test_blocked_tools_over_real_local_mcp(tmp_path: Path) -> None:
                 mcp_http_client(fixture.token_for(run)) as authorized,
                 streamable_http_client(
                     f"http://127.0.0.1:{port}{MCP_PATH}", http_client=authorized
-                ) as (read, write, _),
+                ) as (read, write),
                 ClientSession(read, write) as session,
             ):
                 await session.initialize()

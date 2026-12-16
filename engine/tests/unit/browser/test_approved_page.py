@@ -9,7 +9,7 @@ import pytest
 from playwright.async_api import Page
 
 from maxd.action_identity import TARGET_CHANGED
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.browser.driver import BrowserConfig, ChromeSession
@@ -18,7 +18,7 @@ from maxd.browser.service import BrowserService
 from maxd.json_types import JsonObject
 from support.gates import FullAutoGate
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _ID = _RUN.run_id
 _PUBLIC = "https://shop.example/"
 
@@ -148,7 +148,7 @@ def test_redirect_after_gate(tmp_path: Path, tool: str, redirect: str, reason: s
             )
         assert result.is_error and reason in result.text
         assert "Private" not in result.text
-        assert browser.view(_ID).issued_ref("e2") is None
+        assert browser.view(_ID, str).issued_ref("e2") is None
 
     asyncio.run(run())
 
@@ -288,7 +288,7 @@ def test_same_name_downloads_each_enforce_cap(tmp_path: Path) -> None:
         page.fire("download", _Download(source))
         await session.files.finish(_ID, 1)
         assert (session.files.downloads_dir(_ID) / "file.txt").read_bytes() == b"small"
-        assert "Max saved it" in session.notices(_ID)[0]
+        assert "Max saved it" in str(session.notices(_ID)[0])
 
     asyncio.run(run())
 

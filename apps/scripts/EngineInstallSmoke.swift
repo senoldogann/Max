@@ -2,7 +2,9 @@
 // makes the updater's install decision, runs its uv commands and schema guard, backs the
 // database up, writes the install marker and switches the tree, but never launchctl, so the
 // owner's agent is not touched. An installed tree stays pending until the caller runs the
-// finish form after its health verdict, the app's order (task 364).
+// finish form after its health verdict, the app's order (task 364); after a failed verdict
+// the caller runs the rollback form instead, the app's EngineRollback with the engine
+// already stopped by the caller (task 394).
 import Darwin
 import Foundation
 
@@ -15,6 +17,15 @@ struct EngineInstallSmoke {
             try layout.finish()
             try layout.clearInstallMarker()
             print("finished")
+            return
+        }
+        if arguments.count == 4, arguments[1] == "rollback" {
+            let layout = EngineInstallLayout(root: URL(fileURLWithPath: arguments[2]))
+            let outcome = try EngineRollback(layout: layout).run(starting: arguments[3], now: Date()) {
+                FileHandle.standardError.write(Data(($0 + "\n").utf8))
+            }
+            let replaced = outcome.replacedDatabase?.lastPathComponent ?? "none"
+            print("rolled-back \(outcome.previousEngine) \(replaced)")
             return
         }
         precondition(arguments.count == 5, "usage: smoke <uv> <bundled engine> <home> <data root>")
@@ -53,14 +64,12 @@ struct EngineInstallSmoke {
         // its receipt, the install marker, then the switch. The tree
         // stays pending until the caller's health verdict and finish.
         try layout.activate(stage) {
-            if let backup = try EngineDatabaseBackup(root: layout.root)
-                .save(oldVersion: layout.build, now: Date())
-            {
-                try layout.recordDatabaseBackup(backup, in: stage)
-            }
-            try layout.writeInstallMarker(
-                EngineInstallMarker(build: build, databaseVersion: stored)
-            )
+            let backup = try EngineDatabaseBackup(root: layout.root).save(oldVersion: layout.build, now: Date())
+            if let backup { try layout.recordDatabaseBackup(backup, in: stage) }
+            try layout.writeInstallMarker(EngineInstallMarker(
+                build: build, databaseVersion: stored, databaseBackup: backup?.lastPathComponent,
+                rollingBack: false, databaseWasAbsent: stored == nil
+            ))
         }
         print("installed \(build)")
     }

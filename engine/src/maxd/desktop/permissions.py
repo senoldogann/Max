@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import Literal, Protocol, cast
 
+from maxd.contacts import ContactGrant, ContactStore, ContactUnavailable
+
 type Grant = Literal["granted", "denied"]
 type AutomationGrant = Literal["granted", "denied", "not_asked"]
 #: Calendar and Reminders, like Automation, can be never asked. Restricted
@@ -38,7 +40,8 @@ class Permissions:
     calendar: EventGrant
     reminders: EventGrant
     #: Full Disk Access lets Max read the Messages database (task 611).
-    full_disk_access: Grant = "denied"
+    full_disk_access: Grant
+    contacts: ContactGrant | None
 
 
 #: The one app Max scripts through Apple Events: Messages, to send (task 611).
@@ -52,6 +55,7 @@ def permission_report(
     reminders: EventGrant,
     full_disk_access: Grant = "denied",
     messages_automation: AutomationGrant | None = None,
+    contacts: ContactGrant | None = None,
 ) -> Permissions:
     """Map the preflight answers.
 
@@ -70,6 +74,7 @@ def permission_report(
         calendar,
         reminders,
         full_disk_access,
+        contacts,
     )
 
 
@@ -107,6 +112,11 @@ def read_permissions() -> Permissions:
     from maxd.messages.automation import messages_automation
     from maxd.messages.store import ChatDatabase
 
+    try:
+        contacts = ContactStore().authorization()
+    except ContactUnavailable:
+        contacts = None
+
     return permission_report(
         accessibility.AXIsProcessTrusted(),
         recording.CGPreflightScreenCaptureAccess(),
@@ -114,4 +124,5 @@ def read_permissions() -> Permissions:
         event_grant(authorization("reminders")),
         ChatDatabase().access(),
         messages_automation(),
+        contacts,
     )

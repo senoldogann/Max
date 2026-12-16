@@ -17,14 +17,21 @@ struct IOSSessions {
     static let none = IOSSessions(chat: nil, sideChats: nil, goals: nil, feed: nil, ideas: nil)
 
     /// The sessions for one client.
-    static func make(client: MaxClient) -> IOSSessions {
-        IOSSessions(
-            chat: ChatSession(
-                client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory(),
-                lastReached: LastReachedStore(defaults: .standard)
-            ),
+    ///
+    /// A goal the owner marks done plays the chat avatar's `goal_achieved`
+    /// once: the goals session reports it, and the chat owns the reaction
+    /// queue the avatar reads.
+    static func make(client: MaxClient, retainingChat: ChatSession?) -> IOSSessions {
+        let chat = retainingChat ?? ChatSession(
+            client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory(),
+            lastReached: LastReachedStore(defaults: .standard)
+        )
+        let goals = GoalsSession(client: client)
+        goals.onGoalAchieved = { [weak chat] in chat?.addReaction(.goalAchieved) }
+        return IOSSessions(
+            chat: chat,
             sideChats: SideChatList(client: client),
-            goals: GoalsSession(client: client),
+            goals: goals,
             feed: FeedSession(client: client, limit: 50),
             ideas: IdeasSession(client: client)
         )
@@ -35,7 +42,7 @@ struct IOSSessions {
     static func make(for connection: IOSConnection) -> IOSSessions {
         switch connection {
         case .connected(let client, _):
-            return make(client: client)
+            return make(client: client, retainingChat: nil)
         case .offline(let session, _):
             return IOSSessions(chat: session, sideChats: nil, goals: nil, feed: nil, ideas: nil)
         case .unpaired, .unavailable:

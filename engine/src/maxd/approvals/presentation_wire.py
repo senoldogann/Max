@@ -100,7 +100,10 @@ def presentation_from_json(raw: JsonValue) -> ApprovalPresentation | None:
     # A whole shell command chunks into more rows than a label card:
     # 2,000 characters, each at worst a six-character escape, chunked
     # at 280, plus folder and category, stays under 64 (review-424).
-    for detail in details[:64]:
+    # A mail draft's body is up to 20,000 characters (task 612) and
+    # chunks the same way, so a mail card can carry ~440 rows; 512
+    # leaves headroom for the address and subject rows (review-522-r2).
+    for detail in details[:512]:
         if not isinstance(detail, dict):
             return None
         label, value = detail.get("label"), detail.get("value")

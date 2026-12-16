@@ -1,13 +1,14 @@
 import Foundation
 
 /// Every visible item has its own identity in the lazy chat stack.
-/// The reply segment still being collected has no row: it pops in whole
-/// once it completes, and the typing indicator stands in until then.
+/// A collecting reply has no row during a live run. It appears when the
+/// segment completes, or as an unfinished answer after a connection loss.
 enum ChatTimelineRow: Identifiable, Equatable {
     enum ID: Hashable {
         case message(UUID)
         case approval(String)
         case secret(String)
+        case help(String)
         case recoveryStep(String)
         case refusedStep(UUID)
         /// The items under the last message share the scroll targets'
@@ -15,11 +16,13 @@ enum ChatTimelineRow: Identifiable, Equatable {
         case typingIndicator
         case runFailure
         case liveBrowserCard
+        case liveDesktopCard
     }
 
     case message(ChatMessage)
     case approval(ChatApproval)
     case secret(ChatSecretRequest)
+    case help(ChatHelpRequest)
     case recoveryStep(ChatRecoveryStep)
     case refusedStep(ChatRefusedStep)
 
@@ -28,6 +31,7 @@ enum ChatTimelineRow: Identifiable, Equatable {
         case .message(let message): .message(message.id)
         case .approval(let approval): .approval(approval.id)
         case .secret(let request): .secret(request.id)
+        case .help(let request): .help(request.id)
         case .recoveryStep(let step): .recoveryStep(step.id)
         case .refusedStep(let step): .refusedStep(step.id)
         }
@@ -37,11 +41,13 @@ enum ChatTimelineRow: Identifiable, Equatable {
 func chatTimelineRows(_ transcript: ChatTranscript) -> [ChatTimelineRow] {
     let approvals = Dictionary(grouping: transcript.approvals, by: \.afterMessageID)
     let secrets = Dictionary(grouping: transcript.secretRequests, by: \.afterMessageID)
+    let helps = Dictionary(grouping: transcript.helpRequests, by: \.afterMessageID)
     let steps = Dictionary(grouping: transcript.recoverySteps, by: \.afterMessageID)
     let refused = Dictionary(grouping: transcript.refusedSteps, by: \.afterMessageID)
     var rows = refused[nil, default: []].map(ChatTimelineRow.refusedStep)
     rows.append(contentsOf: approvals[nil, default: []].map(ChatTimelineRow.approval))
     rows.append(contentsOf: secrets[nil, default: []].map(ChatTimelineRow.secret))
+    rows.append(contentsOf: helps[nil, default: []].map(ChatTimelineRow.help))
 
     for message in transcript.messages where isChatReplyVisible(message, in: transcript) {
         rows.append(.message(message))
@@ -49,31 +55,33 @@ func chatTimelineRows(_ transcript: ChatTranscript) -> [ChatTimelineRow] {
         rows.append(contentsOf: refused[message.id, default: []].map(ChatTimelineRow.refusedStep))
         rows.append(contentsOf: approvals[message.id, default: []].map(ChatTimelineRow.approval))
         rows.append(contentsOf: secrets[message.id, default: []].map(ChatTimelineRow.secret))
+        rows.append(contentsOf: helps[message.id, default: []].map(ChatTimelineRow.help))
     }
     return rows
 }
 
-/// A reply shows only once its segment is complete; the owner's messages
-/// and finished replies always show.
+/// Live candidate text is provisional. If the connection drops, the
+/// current candidate stays readable but is still excluded from the cache.
 func isChatReplyVisible(_ message: ChatMessage, in transcript: ChatTranscript) -> Bool {
-    message.id != transcript.collectingReplyID
+    message.id != transcript.collectingReplyID || message.id == transcript.interruptedReplyID
 }
 
 /// The last item the owner can see, in the order the chat stack draws
-/// them: the rows, the typing dots, the run's failure, then the live
-/// browser card. Every scroll to the bottom aims here, so a bubble that
+/// them: the rows, the typing dots, the run's failure, then the
+/// live card. Every scroll to the bottom aims here, so a bubble that
 /// pops in above the card never pushes the card off screen.
 func chatScrollTarget(_ transcript: ChatTranscript) -> ChatTimelineRow.ID? {
     if showsLiveBrowserCard(transcript) { return .liveBrowserCard }
+    if showsLiveDesktopCard(transcript) { return .liveDesktopCard }
     if transcript.failure != nil { return .runFailure }
     if showsChatTypingRow(transcript) { return .typingIndicator }
     return chatTimelineRows(transcript).last?.id
 }
 
 /// Whether the typing dots have their own row under the last message:
-/// while they show, unless the live browser card already says Max is at work.
+/// while they show, unless a live card already says Max is at work.
 func showsChatTypingRow(_ transcript: ChatTranscript) -> Bool {
-    showsChatTypingIndicator(transcript) && !showsLiveBrowserCard(transcript)
+    showsChatTypingIndicator(transcript) && liveWatchKind(for: transcript) == nil
 }
 
 /// The typing dots stand in for the whole run — while Max works and while a
@@ -81,7 +89,7 @@ func showsChatTypingRow(_ transcript: ChatTranscript) -> Bool {
 /// or secret card asks its own question, so the dots step aside for it.
 func showsChatTypingIndicator(_ transcript: ChatTranscript) -> Bool {
     transcript.isRunning && !transcript.hasPendingApproval
-        && !transcript.hasPendingSecretRequest
+        && !transcript.hasPendingSecretRequest && !transcript.hasPendingHelp
 }
 
 /// Whether the transcript has nothing to show yet: no message, card, run
@@ -89,7 +97,8 @@ func showsChatTypingIndicator(_ transcript: ChatTranscript) -> Bool {
 /// loads, and with a quiet prompt in a new chat.
 func showsChatEmptyState(_ transcript: ChatTranscript) -> Bool {
     transcript.messages.isEmpty && transcript.approvals.isEmpty
-        && transcript.secretRequests.isEmpty && transcript.refusedSteps.isEmpty
+        && transcript.secretRequests.isEmpty && transcript.helpRequests.isEmpty
+        && transcript.refusedSteps.isEmpty
         && !transcript.isRunning
         && transcript.failure == nil
 }

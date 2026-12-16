@@ -25,37 +25,79 @@ public func approvalCategoryIcon(_ category: ApprovalCategory) -> MaxIcon {
     case .send: return .send
     case .delete: return .fileText
     case .systemSettings: return .settings
+    case .runCommands: return .laptop
     case .unknown: return .more
     }
 }
 
 /// The presentation of one approval row. A pending row is still the owner's
 /// to decide, so it carries the waiting tint; history reads by its outcome.
+/// The glyph is the connector or app kind the engine named, as on the chat
+/// card; an older engine that sent no icon reads by category.
 public func approvalRowPresentation(for approval: Approval) -> ApprovalRowPresentation {
     let statusText: String
     let statusColor: MaxTheme.ColorToken
     switch approval.status {
     case .pending:
-        statusText = String(localized: "Pending", bundle: .module)
+        statusText = String(localized: "Pending", table: "Approvals", bundle: .module)
         statusColor = .badgeYellow
     case .allowed:
-        statusText = String(localized: "Allowed", bundle: .module)
+        statusText = String(localized: "Allowed", table: "Shared", bundle: .module)
         statusColor = .statusGreen
     case .denied:
-        statusText = String(localized: "Denied", bundle: .module)
+        statusText = String(localized: "Denied", table: "Shared", bundle: .module)
         statusColor = .destructive
     case .expired:
-        statusText = String(localized: "Expired", bundle: .module)
+        statusText = String(localized: "Expired", table: "Shared", bundle: .module)
         statusColor = .textSecondary
     case .unknown:
-        statusText = String(localized: "Unknown", bundle: .module)
+        statusText = String(localized: "Unknown", table: "Shared", bundle: .module)
         statusColor = .textSecondary
     }
     return ApprovalRowPresentation(
         statusText: statusText,
         statusColor: statusColor,
-        icon: approvalCategoryIcon(approval.category)
+        icon: approval.icon.map(approvalIconGlyph)
+            ?? approvalCategoryIcon(approval.category)
     )
+}
+
+/// Where one approval acted, for the history rows: the site it touched, or
+/// the app by its known name, from the title arguments or the Site/App
+/// detail row. A target whose detail row is sensitive is never named;
+/// nil when the engine named none, so no place is invented.
+public func approvalTargetText(for approval: Approval) -> String? {
+    let sensitive = Set((approval.details ?? []).filter(\.sensitive).map(\.label))
+    if !sensitive.contains("Site"),
+        let site = approval.titleArgs?.site, let text = oneLineText(site)
+    {
+        return text
+    }
+    if !sensitive.contains("App"),
+        let app = approval.titleArgs?.app, let text = oneLineText(app)
+    {
+        return displayName(forBundleID: text)
+    }
+    for label in ["Site", "App"] where !sensitive.contains(label) {
+        let detail = approval.details?.first { $0.label == label }
+        if let detail, let text = oneLineText(detail.value) {
+            return label == "App" ? appDetailName(text) : text
+        }
+    }
+    return nil
+}
+
+/// The name in an App detail row: the engine writes "Name (bundle.id)",
+/// so the name wins; "(bundle.id)" or a bare id reads by display name.
+private func appDetailName(_ text: String) -> String {
+    if let open = text.range(of: " (", options: .backwards) {
+        let name = String(text[..<open.lowerBound])
+        if !name.isEmpty { return name }
+    }
+    if text.hasPrefix("("), text.hasSuffix(")") {
+        return displayName(forBundleID: String(text.dropFirst().dropLast()))
+    }
+    return displayName(forBundleID: text)
 }
 
 /// The headline of an approval in the lists: the same localized question
@@ -122,11 +164,11 @@ public func approvalSourceText(for approval: Approval, locale: Locale) -> String
         ?? fallbackApprovalSourceTitle(scheduled: approval.scheduleID != nil, locale: locale)
     if approval.scheduleID != nil {
         return String(
-            localized: LocalizedStringResource("Scheduled: \(title)", locale: locale, bundle: .module)
+            localized: LocalizedStringResource("Scheduled: \(title)", table: "Approvals", locale: locale, bundle: .module)
         )
     }
     return String(
-        localized: LocalizedStringResource("Chat: \(title)", locale: locale, bundle: .module)
+        localized: LocalizedStringResource("Chat: \(title)", table: "Approvals", locale: locale, bundle: .module)
     )
 }
 
@@ -135,11 +177,11 @@ public func approvalSourceText(for approval: Approval, locale: Locale) -> String
 private func fallbackApprovalSourceTitle(scheduled: Bool, locale: Locale) -> String {
     if scheduled {
         return String(
-            localized: LocalizedStringResource("Scheduled work", locale: locale, bundle: .module)
+            localized: LocalizedStringResource("Scheduled work", table: "Shared", locale: locale, bundle: .module)
         )
     }
     return String(
-        localized: LocalizedStringResource("New chat", locale: locale, bundle: .module)
+        localized: LocalizedStringResource("New chat", table: "Shared", locale: locale, bundle: .module)
     )
 }
 
@@ -185,6 +227,45 @@ public func approvalDetailRows(
     }
 }
 
+/// Whether a notification for this title kind may offer Allow, or must
+/// offer Open and Deny only (task 319 round 2). The notification body
+/// is only the summary, so an approval whose card promises the whole
+/// stored text -- a memory, goal or schedule write, the SOUL.md write
+/// among them -- is opened and read on the card, never allowed from
+/// the summary. The generic card and any kind this build does not know
+/// (including a missing kind from an older engine) open too:
+/// only the kinds whose summary names the whole action offer Allow.
+/// The engine applies the same rule to the push category; both apps
+/// apply it here, the Mac when posting, iOS when an Allow arrives.
+public func approvalNotificationOffersAllow(_ titleKey: ApprovalTitleKey?) -> Bool {
+    switch titleKey {
+    case .browserOpenSite, .browserReadSite, .browserUseControl, .browserSubmitForm,
+        .desktopReadApp, .desktopControlApp, .settingsChange, .goalRead:
+        return true
+    case .memoryAppend, .memoryEdit, .goalUpdate, .generic, .unknown, nil:
+        return false
+    }
+}
+
+/// Whether a pending-approval list row shows the approval's detail rows
+/// in full before its Allow button (task 319 round 3). A notification's
+/// Open lands on the approvals list, not the chat card, so for every
+/// kind whose notification may not offer Allow -- the summary alone
+/// does not name the whole action -- the list row itself must show
+/// what the owner is allowing, uncut, exactly as the card does.
+public func approvalListRowShowsDetails(_ titleKey: ApprovalTitleKey?) -> Bool {
+    !approvalNotificationOffersAllow(titleKey)
+}
+
+/// Whether an Allow tapped on a notification may decide the approval,
+/// from the title kind the notification carries (task 319 round 3).
+/// The Mac re-checks this when the action arrives, as iOS does: a
+/// notification an older app posted, with no title kind in it, opens
+/// the app instead of allowing from the summary alone.
+public func approvalNotificationAllowPermitted(titleKeyRawValue: String?) -> Bool {
+    approvalNotificationOffersAllow(titleKeyRawValue.map { ApprovalTitleKey(rawValue: $0) })
+}
+
 /// The value the card shows for one detail row: a mask for a sensitive
 /// value, words for an action id, and any other value verbatim. The App
 /// row keeps the exact bundle id: a name guessed from it can be wrong, so
@@ -195,8 +276,20 @@ private func approvalDetailValue(_ detail: ApprovalDetail, locale: Locale) -> St
     }
     switch detail.label {
     case "Action": return approvalActionLabel(detail.value, locale: locale)
+    case "Risky actions": return approvalModeLabel(detail.value, locale: locale)
     default: return detail.value
     }
+}
+
+/// A schedule card's mode row: the mode id in the words the schedule menu uses.
+private func approvalModeLabel(_ value: String, locale: Locale) -> String {
+    let key: String.LocalizationValue
+    switch value {
+    case "ask_risky": key = "Ask before risky actions"
+    case "full_auto": key = "Run without asking"
+    default: return value
+    }
+    return String(localized: LocalizedStringResource(key, table: "Schedules", locale: locale, bundle: .module))
 }
 
 private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
@@ -212,15 +305,25 @@ private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
     case "Typed text": key = "Typed text"
     case "File": key = "File"
     case "Goal": key = "Goal"
+    case "Title": key = "Title"
+    case "Prompt": key = "Prompt"
+    case "Progress note": key = "Progress note"
     case "When": key = "When"
     case "Location": key = "Location"
     case "Calendar": key = "Calendar"
     case "List": key = "List"
-    case "Category": key = "Category"
+    case "Timezone": key = "Timezone"
+    case "Goal category": key = "Goal category"
+    case "Status": key = "Status"
+    case "Schedule": key = "Schedule"
+    case "Risky actions":
+        return String(localized: LocalizedStringResource("Risky actions", table: "Schedules", locale: locale, bundle: .module))
+    case "Category":
+        return String(localized: LocalizedStringResource("Category", table: "Shared", locale: locale, bundle: .module))
     default: key = nil
     }
     guard let key else { return label }
-    return String(localized: LocalizedStringResource(key, locale: locale, bundle: .module))
+    return String(localized: LocalizedStringResource(key, table: "Approvals", locale: locale, bundle: .module))
 }
 
 /// The categories of one approval as one caption line for the lists, in
@@ -248,7 +351,7 @@ public func approvalCardRows(
     let categoryRows = categories.map { category in
         ApprovalDetailRow(
             label: String(
-                localized: LocalizedStringResource("Category", locale: locale, bundle: .module)
+                localized: LocalizedStringResource("Category", table: "Shared", locale: locale, bundle: .module)
             ),
             value: category.label(locale: locale)
         )

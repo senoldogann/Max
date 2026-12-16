@@ -37,11 +37,33 @@ def _called_routes() -> set[tuple[str, str]]:
         pattern = r'(?:method:\s*)?\.(get|post|put|patch|delete),\s*path:\s*"([^"]+)"'
         for match in re.finditer(pattern, source):
             called.add((_METHODS[match.group(1)], _template(match.group(2))))
-        for match in re.finditer(r'path\s*=\s*"(v1/[^"]+)"', source):
-            # The one call site that builds its path first: the
-            # policy category patch, whose method is on the next line.
-            called.add(("PATCH", _template(match.group(1))))
+        for match in re.finditer(r'download\(path:\s*"([^"]+)"', source):
+            # A download is a GET whose body the app saves, not decodes.
+            called.add(("GET", _template(match.group(1))))
+        built = list(re.finditer(r'path\s*=\s*"(v1/[^"]+)"', source))
+        for index, match in enumerate(built):
+            # A call site that builds its path first (the policy
+            # category patch, the attachment upload and read): the
+            # method is the one the following call passes that path
+            # with, read from the call and never assumed, so a PUT
+            # or GET built this way is not read as a PATCH the
+            # engine does not serve (task 574).
+            end = built[index + 1].start() if index + 1 < len(built) else len(source)
+            call = re.search(
+                r"(?:method:\s*)?\.(get|post|put|patch|delete),\s*path:\s*path\b",
+                source[match.end() : end],
+            )
+            assert call is not None, f"{path}: the built path {match.group(1)} is never called with"
+            called.add((_METHODS[call.group(1)], _template(match.group(1))))
     return called
+
+
+def test_the_scan_sees_a_download_call_site() -> None:
+    """Found merging main into the export-and-erase branch (task 457): the
+    archive download is built by ``download(path:)``, which the scan missed,
+    so ``GET /v1/privacy/export`` sat in NOT_CALLED while the app called it
+    and the contract gate excused it without a capability guard."""
+    assert ("GET", "/v1/privacy/export") in _called_routes()
 
 
 def _template(path: str) -> str:
@@ -163,6 +185,7 @@ _ALIASES = {
     "schedule-update": "schedules",
     "schedule-approval-mode": "schedules",
     "policy-category": "policy",
+    "permission-request": "permissions",
     "memory-write": "memory",
     "message-send-queued": "message-send",
     "secret-save": "secret-requests",
@@ -201,7 +224,10 @@ def test_every_response_enum_value_has_a_fixture_slot() -> None:
 
 
 def test_error_fixtures_cover_the_pairs_the_app_words() -> None:
-    source = (REPO / "apps/MaxKit/Sources/MaxKit/API/RunErrors.swift").read_text()
+    # The codes are in MaxKitCore, the copy that words each pair in MaxKit (task 651).
+    source = (REPO / "apps/MaxKit/Sources/MaxKitCore/API/RunErrors.swift").read_text() + (
+        REPO / "apps/MaxKit/Sources/MaxKit/API/RunErrorText.swift"
+    ).read_text()
     codes = set(re.findall(r'static let \w+ = Self\(rawValue: "([^"]+)"\)', source))
     codes.discard("cached_caption")
     assert codes == set(RUN_ERROR_CODES), (

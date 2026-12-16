@@ -1,0 +1,125 @@
+import MaxKit
+import SwiftUI
+
+/// Connecting to maxd from the Mac root (task 474): the thin adapter
+/// over the shared reconnect machine in MaxKit (task 433).
+extension MacRootView {
+    /// Whether the owner's retry is running or queued, for its spinner.
+    var isRetrying: Bool {
+        reconnectMachine.currentRequest?.isRetry == true
+            || reconnectMachine.pendingRequest?.isRetry == true
+    }
+
+    /// Asks the machine to connect; a request during an attempt queues
+    /// behind it instead of dropping (M96).
+    func connect(
+        request: MacConnectRequest = .connect(recoverOfflineChat: false, retry: false)
+    ) async {
+        guard case .run(let first) = reconnectMachine.apply(.request(request)) else { return }
+        await runConnects(from: first)
+    }
+
+    /// Runs the attempt let through and every request queued behind it.
+    /// Pending survives an unavailable ending (a new engine or an
+    /// erase, not a stale retry); if an engine change cancelled this
+    /// task, pending continues in a fresh one.
+    private func runConnects(from first: MacConnectRequest) async {
+        var next: MacConnectRequest? = first
+        while let request = next {
+            await performConnect(request)
+            guard case .run(let pending) = reconnectMachine.apply(
+                .finish(dropPending: false)
+            ) else { return }
+            if Task.isCancelled {
+                Task { await runConnects(from: pending) }
+                return
+            }
+            next = pending
+        }
+    }
+
+    /// Opens maxd and starts the chat; its first round is the one
+    /// version check. Handover is read before and again in
+    /// `finishConnect`, so text typed meanwhile is kept. Recovery
+    /// resolves against the chat offline at attempt start.
+    private func performConnect(_ request: MacConnectRequest) async {
+        let previous = connection.session
+        let recovery: ChatSession?
+        if request.recoversOfflineChat, case .offline(let session) = connection {
+            recovery = session
+        } else {
+            recovery = nil
+        }
+        let erasedAt = eraseGeneration
+        var next = await MacConnection.connect(handover: previous?.handover(), recoveringChat: recovery)
+        guard !Task.isCancelled else {
+            // A replacement may already be polling; the retained chat must keep watching.
+            if let replacement = next.session, replacement !== connection.session {
+                replacement.stopWatching()
+            }
+            return
+        }
+        guard eraseGeneration == erasedAt else {
+            // An erase ran meanwhile; this chat may have loaded and cached the erased one
+            // (recheck-386-r2), so its cached transcript is deleted too (recheck-386-r3).
+            // The previous chat was already forgotten by `afterOwnerErase()`.
+            if let replacement = next.session, replacement !== previous {
+                await replacement.forgetAfterOwnerErase()
+            }
+            return
+        }
+        // The live models held through the offline spell, and the open
+        // browser sheet's stream, carry into the reconnected chat.
+        next = adoptingHeldLive(next)
+        keepChatLiveBrowser(into: next)
+        switch next {
+        case .ready(_, _, _, _, let client):
+            activitySession = ActivitySession(client: client, limit: 50)
+            feedSession = FeedSession(client: client, limit: 50)
+            ideasSession = IdeasSession(client: client)
+            schedulesSession = SchedulesSession(client: client)
+            approvalsSession = ApprovalsSession(client: client)
+            sideChatList = SideChatList(client: client)
+        case .offline(let kept) where kept === previous:
+            guard connection.session === kept else { return }
+            finishConnect(next)
+            if kept.isConnected {
+                // A watch return arrived during the manual attempt; it
+                // queues behind this one and runs next.
+                await connect(request: .connect(recoverOfflineChat: true, retry: false))
+            }
+            return
+        case .offline:
+            // maxd is only away: the list sessions are kept, so an open
+            // editor sheet keeps the draft the owner typed while it
+            // restarts (task 304). The next ready connect rebuilds them.
+            break
+        case .starting, .needsUpdate, .unavailable:
+            dropSessions()
+        }
+        finishConnect(next)
+        await reloadSideChats()
+    }
+
+    func finishConnect(_ next: MacConnection) {
+        let current = connection.session
+        let replacement = next.session
+        if replacement === current {
+            connection = next
+            return
+        }
+        let handover = current?.handover()
+        current?.stopWatching()
+        connection = next
+        if let handover {
+            replacement?.finish(replacing: handover)
+        }
+    }
+
+    /// Runs the launch check again, keeping the offline chat. A second
+    /// tap while the retry runs or queues is a no-op.
+    func retry() {
+        guard !isRetrying else { return }
+        Task { await connect(request: .connect(recoverOfflineChat: true, retry: true)) }
+    }
+}

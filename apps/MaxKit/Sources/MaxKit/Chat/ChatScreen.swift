@@ -1,4 +1,8 @@
+import Combine
 import SwiftUI
+#if canImport(UIKit)
+    import UIKit
+#endif
 
 /// The chat column: the transcript, the run's failure if any, and the composer.
 ///
@@ -20,7 +24,8 @@ public struct ChatScreen: View {
     // Internal, not private: the composer area in
     // `ChatScreen+Composer.swift` reads the locale too.
     @Environment(\.locale) var locale
-    /// The open drawer hides the composer; it keeps its place so the transcript never moves.
+    /// The open drawer hides the composer and the jump-to-end circle; they keep
+    /// their place so the transcript never moves.
     @Environment(\.maxIsBehindDrawer) var isBehindDrawer
     /// The inspector's Live segment shows the stream instead of the
     /// card while it is open (decision 3319).
@@ -49,10 +54,16 @@ public struct ChatScreen: View {
     @State private var revealedPart: ChatReplyPartID?
     /// One body line at the owner's text size, for the reply budget.
     @ScaledMetric(relativeTo: .body) private var bodyLineHeight: CGFloat = 22
-    /// The full browser sheet, on the same shared model as the live card.
+    /// The full live viewer, on the same shared models as the live card.
     // Internal, not private: the sheet is presented from
-    // `ChatScreen+Composer.swift`.
-    @State var showingBrowserSheet = false
+    // `ChatScreen+Composer.swift`, and the mini player in
+    // `ChatScreen+Live.swift` reads it.
+    @State var showingLiveViewer = false
+    /// Which stream the viewer opens on: the picture the run offers.
+    @State var liveViewerChoice: LiveStreamChoice = .browser
+    /// The composer area's top edge in global coordinates, reported by
+    /// `composerArea`, so the mini player floats above it.
+    @State var composerTopY: CGFloat = .infinity
     /// Whether an empty chat centres the mascot above its prompt. The
     /// iPhone always does; the Mac stands it down while the inspector
     /// header shows the large mascot instead (task 537).
@@ -70,15 +81,35 @@ public struct ChatScreen: View {
 
     public var body: some View {
         transcript
+            .overlay {
+                liveMiniPlayerOverlay
+                    .opacity(isBehindDrawer ? 0 : 1)
+                    .accessibilityHidden(isBehindDrawer)
+                    .allowsHitTesting(!isBehindDrawer)
+            }
+            // The chrome's watch button asks for the full viewer; the
+            // screen that owns the sheet answers.
+            .onChange(of: session.liveViewerRequests) { _, _ in openLiveViewer() }
             .background(MaxTheme.ColorToken.background.color)
+            // Cards open their detail, links the in-app browser (task 642).
+            .chatProductCards(session: session)
+            #if canImport(UIKit)
+                // Picture bytes are the chat's largest memory; the system
+                // asking for memory back drops them (task 623).
+                .onReceive(
+                    NotificationCenter.default.publisher(
+                        for: UIApplication.didReceiveMemoryWarningNotification
+                    )
+                ) { _ in session.clearPictureCache() }
+            #endif
             // The notice travels with the alert, so its sentence stays on
             // screen while the alert closes.
             .alert(
-                Text(localized("Chat deleted")),
+                Text(localized("Chat deleted", table: "Chat")),
                 isPresented: noticeBinding,
                 presenting: session.notice
             ) { _ in
-                Button(String(localized: "OK", bundle: .module)) { session.dismissNotice() }
+                Button(String(localized: "OK", table: "Chat", bundle: .module)) { session.dismissNotice() }
             } message: { notice in
                 Text(verbatim: notice.text)
             }
@@ -101,7 +132,7 @@ public struct ChatScreen: View {
                 failureLine(failure, alignment: .leading)
                     .id(ChatTimelineRow.ID.runFailure)
             }
-            liveBrowserCard
+            liveCard
         }
     }
 
@@ -110,6 +141,7 @@ public struct ChatScreen: View {
             ScrollView {
                 transcriptContent
             }
+            .accessibilityIdentifier("chat-transcript-scroll")
             .overlay {
                 if session.showsEmptyChat {
                     ChatEmptyState(
@@ -126,10 +158,20 @@ public struct ChatScreen: View {
                         ChatJumpToEndButton { jumpToEnd(proxy) }
                             .padding(.bottom, 8)
                             .transition(.opacity)
+                            // Hidden on its own, not only with the screen behind
+                            // the drawer: a circle that was just used stayed in
+                            // the tree under a hidden container (task 483).
+                            .accessibilityHidden(
+                                DrawerCoveredControl.jumpToEnd.isCovered(
+                                    drawerOpen: isBehindDrawer
+                                )
+                            )
                     }
                 }
                 // Only the circle fades; the transcript itself never animates.
                 .animation(.easeOut(duration: 0.2), value: showsJumpToEnd)
+                .opacity(isBehindDrawer ? 0 : 1)
+                .allowsHitTesting(!isBehindDrawer)
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(sizeChangeAnchor.unitPoint, for: .sizeChanges)
@@ -157,9 +199,39 @@ public struct ChatScreen: View {
             // The Mac's 1 to 4 answer the newest waiting question, but only
             // while the composer does not hold the keyboard focus.
             .onKeyPress { press in answerWithDigit(press) }
+            // Command-R replies to the most recent replyable message
+            // (task 275), as Reply in Mail does; there is no message
+            // selection to name one. Disabled when there is none, so
+            // the key is never swallowed for nothing, and while the
+            // live viewer or the drawer covers the chat; the in-app
+            // browser sheet is its own window and keeps its reload.
+            .background {
+                #if os(macOS)
+                    Button("") { session.beginReplyToLatestMessage() }
+                        .keyboardShortcut("r", modifiers: .command)
+                        .disabled(
+                            !session.canReplyToLatestMessage || showingLiveViewer
+                                || isBehindDrawer
+                        )
+                        .opacity(0)
+                        .accessibilityLabel(Text(localized("Reply", table: "Push")))
+                        .accessibilityIdentifier("chat-reply-shortcut")
+                #endif
+            }
             // The transcript scrolls under the top chrome and under the composer; the
             // platform soft edge fades rows at both ends instead of cutting them off.
             .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+            #if os(macOS)
+                // The Mac's floating pills overlay the column with no
+                // bar of their own, so the first row rested under them
+                // and the soft top edge had nothing to draw under
+                // (task 682). A clear top bar the pills' height (12 pt
+                // padding, 36 pt pill) reserves the inset and lets the
+                // fade draw. iOS already has its chrome bar.
+                .safeAreaBar(edge: .top, spacing: 0) {
+                    Color.clear.frame(height: 48).allowsHitTesting(false)
+                }
+            #endif
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 composerArea
                     .opacity(isBehindDrawer ? 0 : 1)
@@ -190,6 +262,14 @@ public struct ChatScreen: View {
     /// was measured from. This is layout, not the scroll anchor's alignment
     /// role: on macOS that role draws the rows at the bottom while clicks
     /// still land where they would sit at the top.
+    private static var transcriptTopInset: CGFloat {
+        #if os(macOS)
+            MaxTheme.Spacing.macTranscriptTopInset
+        #else
+            MaxTheme.Spacing.screenMargin
+        #endif
+    }
+
     private var transcriptContent: some View {
         ZStack(alignment: .bottom) {
             Color.clear
@@ -198,7 +278,12 @@ public struct ChatScreen: View {
                 .accessibilityHidden(true)
             VStack(spacing: 0) {
                 timelineStack
-                    .padding(MaxTheme.Spacing.screenMargin)
+                    .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                    .padding(.bottom, MaxTheme.Spacing.screenMargin)
+                    // On the Mac the floating pills occupy the top 48 pt;
+                    // the first row starts below them (task 669). The
+                    // iPhone chrome already reserves its own safe area.
+                    .padding(.top, Self.transcriptTopInset)
                     .readableColumn()
                 ChatTranscriptEndMarker()
             }
@@ -237,6 +322,11 @@ public struct ChatScreen: View {
                 ),
                 card: request.status == .pending ? .secret(request.id) : nil
             )
+        case .help(let request):
+            pendingCardTracked(
+                OwnerHelpCard(request: request) { openLiveViewer() },
+                card: request.status == .pending ? .help(request.id) : nil
+            )
         }
     }
 
@@ -263,20 +353,27 @@ public struct ChatScreen: View {
     }
 
     /// Whether the message is a reply the owner can copy, share or hear.
-    private func offersReplyActions(_ message: ChatMessage) -> Bool {
+    /// Internal: the hover actions in `ChatScreen+HoverActions.swift` read it too.
+    func offersReplyActions(_ message: ChatMessage) -> Bool {
         !message.role.isOwner && !message.text.isEmpty
     }
 
-    /// The bubble, with the message's menu when this message can be revised.
-    /// A menu is attached only when it has something in it, so a chat that
-    /// cannot revise a message opens no empty menu.
+    /// The bubble with its menu and VoiceOver actions; the swipe is
+    /// on the bubble itself. A swipe is never the only way in: the
+    /// same Reply is in the menu, on Mac hover and as a custom action.
     @ViewBuilder
     private func messageBubble(_ message: ChatMessage) -> some View {
         let bubble = MessageBubble(
             message,
+            cardImages: session.cardImages,
+            attachments: session.attachmentLoader,
             popsIn: popsIn(message),
             partBudget: replyPartBudget,
             numberedQuestionID: numberedQuestionID(for: message),
+            // Behind the `attachments` version feature: before the
+            // check answers, and on an engine without it, a picture
+            // is its placeholder and no bytes are requested.
+            pictureLoader: session.pictureLoader,
             onChooseQuestion: { question, option in answer(question, option) },
             onPopped: {
                 // Mark it after the pop, so the mark cannot cut it short.
@@ -287,28 +384,67 @@ public struct ChatScreen: View {
             },
             onPartRevealed: { index in
                 revealedPart = ChatReplyPartID(messageID: message.id, index: index)
-            }
+            },
+            hoverActions: hoverActions(for: message),
+            onSwipeReply: session.canReply(to: message)
+                ? { session.beginReply(to: message) } : nil,
+            onGoToOriginal: { id in goToOriginal(id) }
         )
         .equatable()
-        if session.canRevise(message) || offersReplyActions(message) {
-            bubble.contextMenu { messageMenu(message) }
-        } else {
-            bubble
-        }
+        let canReply = session.canReply(to: message)
+        let originalID = message.replyQuote.flatMap { $0.deleted ? nil : $0.targetID }
+        bubble
+            .modifier(MessageMenu(
+                shown: canReply || originalID != nil || session.canRevise(message)
+                    || offersReplyActions(message)
+            ) { messageMenu(message) })
+            .accessibilityActions {
+                if canReply {
+                    Button(String(localized: "Reply", table: "Push", bundle: .module)) {
+                        session.beginReply(to: message)
+                    }
+                }
+                if let originalID {
+                    Button(String(localized: "Go to original", table: "Chat", bundle: .module)) {
+                        goToOriginal(originalID)
+                    }
+                }
+            }
     }
 
-    /// What the owner can do with one message: edit their own text, or ask for
-    /// another answer to the turn, from either side of it.
+    /// What the owner can do with one message. Internal: the hover
+    /// `ellipsis` menu shows these same items.
     @ViewBuilder
-    private func messageMenu(_ message: ChatMessage) -> some View {
+    func messageMenu(_ message: ChatMessage) -> some View {
+        if session.canReply(to: message) {
+            Button { session.beginReply(to: message) } label: {
+                Label {
+                    Text(localized("Reply", table: "Push"))
+                } icon: {
+                    MaxIcon.reply.image
+                }
+            }
+            #if os(macOS)
+                // Shown so the menu teaches the shortcut; in the chat
+                // itself Command-R replies to the latest message.
+                .keyboardShortcut("r", modifiers: .command)
+            #endif
+            .accessibilityIdentifier("chat-message-reply")
+        }
+        if let originalID = message.replyQuote.flatMap({ $0.deleted ? nil : $0.targetID }) {
+            Button { goToOriginal(originalID) } label: {
+                Text(localized("Go to original", table: "Chat"))
+            }
+            .accessibilityIdentifier("chat-message-go-to-original")
+        }
         if offersReplyActions(message) {
-            Button { copyToClipboard(MarkdownRenderCache.spokenText(for: message.text)) } label: { Text(localized("Copy text")) }
-            Button { copyToClipboard(message.text) } label: { Text(localized("Copy Markdown")) }
-            ShareLink(item: message.text) { Text(localized("Share")) }
+            Button { copyToClipboard(MarkdownRenderCache.spokenText(for: message.text)) } label: { Text(localized("Copy text", table: "Chat")) }
+            Button { copyToClipboard(message.text) } label: { Text(localized("Copy Markdown", table: "Chat")) }
+            ShareLink(item: message.text) { Text(localized("Share", table: "Chat")) }
             if session.isSpeakingReply {
-                Button { toggleReadAloud(message) } label: { Text(localized("Stop speaking")) }
+                Button { toggleReadAloud(message) } label: { Text(localized("Stop speaking", table: "Chat")) }
             } else {
-                Button { toggleReadAloud(message) } label: { Text(localized("Read Aloud")) }
+                Button { toggleReadAloud(message) } label: { Text(localized("Read Aloud", table: "Chat")) }
             }
         }
         if session.canRevise(message) {
@@ -316,7 +452,7 @@ public struct ChatScreen: View {
                 Button {
                     session.beginEditingMessage(message.id)
                 } label: {
-                    Text(localized("Edit"))
+                    Text(localized("Edit", table: "Shared"))
                 }
                 // The message's text goes into the composer, so it waits for an
                 // empty one: a half-typed message is never thrown away.
@@ -325,9 +461,17 @@ public struct ChatScreen: View {
             Button {
                 Task { await session.askAgain(messageID: message.id) }
             } label: {
-                Text(localized("Ask again"))
+                Text(localized("Ask again", table: "Chat"))
             }
         }
+    }
+
+    /// Scrolls to a reply's original through the same ask a feed row
+    /// or a push makes; a target no longer in the transcript simply
+    /// does not move.
+    func goToOriginal(_ id: UUID) {
+        session.scrollToMessageID = id
+        session.scrollRequestCount += 1
     }
 
     /// One message with what hangs under it: its time separator above, and
@@ -369,7 +513,7 @@ public struct ChatScreen: View {
                 // send a second resume (task 346).
                 MaxStateButton(
                     action: MaxStateAction(
-                        title: localized("Resume"),
+                        title: localized("Resume", table: "Chat"),
                         isRunning: session.resumingMessageID == message.id,
                         perform: { Task { await session.resumeRun(messageID: message.id) } }
                     )
@@ -380,7 +524,7 @@ public struct ChatScreen: View {
             if message.needsSendReview {
                 MaxStateButton(
                     action: MaxStateAction(
-                        title: localized("Review draft"), isRunning: false,
+                        title: localized("Review draft", table: "Chat"), isRunning: false,
                         perform: { session.reviewPendingMessage(message.id) }
                     )
                 )
@@ -412,11 +556,11 @@ public struct ChatScreen: View {
             runState: message.runState, runID: message.runID, isOffline: session.isReadOnly
         ) {
         case .waitingInLine:
-            MaxTheme.text(localized("Waiting in line"), style: .caption, color: .textSecondary)
+            MaxTheme.text(localized("Waiting in line", table: "Chat"), style: .caption, color: .textSecondary)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityIdentifier("chat-message-queued")
         case .waitingToSend:
-            MaxTheme.text(localized("Waiting to send"), style: .caption, color: .textSecondary)
+            MaxTheme.text(localized("Waiting to send", table: "Chat"), style: .caption, color: .textSecondary)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityIdentifier("chat-message-waiting-to-send")
         case nil:
@@ -499,8 +643,8 @@ public struct ChatScreen: View {
 
     /// Characters of reply text that fit one screen of the chat area:
     /// the transcript's height minus the top chrome and the composer,
-    /// the bubble's text width (the lane's 88% cap, at most 520 pt, minus
-    /// its padding), the body line height and an average glyph width.
+    /// the assistant text width (the column minus its margins, no
+    /// bubble padding since task 682), the line height and glyph width.
     /// Bucketed to 50 so a small resize does not re-split every reply.
     /// Before the first measurement, the platform's rough screen.
     private var replyPartBudget: Int {
@@ -516,7 +660,7 @@ public struct ChatScreen: View {
         #else
             let columnWidth = transcriptSize.width
         #endif
-        let bubbleTextWidth = min((columnWidth - 32) * 0.88, 520) - 32
+        let bubbleTextWidth = columnWidth - 32
         let budget = ReplyBubbleSplitter.characterBudget(
             visibleHeight: Double(transcriptSize.height - 240),
             bubbleWidth: Double(bubbleTextWidth),
@@ -532,32 +676,11 @@ public struct ChatScreen: View {
             && !poppedReplyIDs.contains(message.id)
     }
 
-    /// The live card as the transcript's last item: the run's browser, while
-    /// it is still going. Nothing when the run never browsed, or has ended.
-    @ViewBuilder
-    private var liveBrowserCard: some View {
-        if !liveViewShownElsewhere, showsLiveBrowserCard(session.transcript),
-            let model = session.liveBrowserModel,
-            let step = liveBrowserStepText(for: session.transcript, locale: locale)
-        {
-            #if os(macOS)
-            LiveBrowserCard(model: model, stepText: step, managesStream: false) {
-                showingBrowserSheet = true
-            }
-            .id(ChatTimelineRow.ID.liveBrowserCard)
-            #else
-            LiveBrowserCard(model: model, stepText: step) {
-                showingBrowserSheet = true
-            }
-            .id(ChatTimelineRow.ID.liveBrowserCard)
-            #endif
-        }
-    }
-
     private var typingIndicator: some View {
         TypingDots()
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(localized("Max is typing")))
+            .accessibilityLabel(Text(localized("Max is typing", table: "Chat")))
+            .accessibilityIdentifier("chat-typing-row")
     }
 
     private func failureLine(_ text: String, alignment: HorizontalAlignment) -> some View {
