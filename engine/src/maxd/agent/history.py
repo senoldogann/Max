@@ -45,12 +45,15 @@ _SUMMARY_PREFIX = "[Summary of earlier turns in this conversation]\n"
 _DIGEST_PREFIX = "\n\n[Tool record from that turn]\n"
 _OMITTED_SUMMARY_LINE = "[earlier summary lines omitted]"
 #: Tools whose record is a fixed line: their arguments and results hold
-#: the owner's mail (addresses, subjects, bodies), which history keeps
-#: none of, as a private run keeps no digest (review-522-r1).
+#: the owner's mail (addresses, subjects, bodies) or imported history
+#: (queries, titles), which history keeps none of, as a private run
+#: keeps no digest (review-522-r1).
 _FIXED_DIGESTS: dict[str, str] = {
     "mail_search": "searched Mail",
     "mail_read": "read one mail",
     "mail_draft": "saved a draft in Mail",
+    # The query and the titles it found are the owner's history (task 679).
+    "history_search": "searched browser history",
 }
 
 
@@ -110,7 +113,7 @@ def digest_tool_uses(uses: Sequence[ToolUse]) -> str | None:
     """A short record of a run's tool calls, or ``None`` when it made none.
 
     One line per call: the name, its arguments when it had any, and the
-    start of its result, errors marked; a Mail tool gets a fixed line
+    start of its result, errors marked; a fixed-digest tool gets a fixed line
     with no argument or result. Long results and long runs of
     calls are cut, with the cut named, so the record stays a digest and
     never a second copy of the tool output.
@@ -231,10 +234,21 @@ def build_history(
 ) -> HistoryWindow:
     """Keep recent turns verbatim before spending space on a summary.
 
+    ``summary`` and ``summary_through`` are the conversation's stored
+    summary and the id of the last message it covers; turns up to that id
+    are already folded and do not travel again. The newest ``keep_newest``
+    turns stay verbatim when they fit; the latest turn and every ``current``
+    turn never fold, so a regenerated answer still receives the question
+    whole when a steered correction is the latest turn (task 740). They
+    stay whole even above budget, and then no summary adds to them.
+
     Reuse a known watermark only before the protected suffix. A watermark
-    inside it could be from an earlier trim: rebuild the summary from the
-    older turns instead of sending any protected turn twice or omitting it.
-    The latest turn and every current turn stay whole even above budget.
+    inside it could be from an earlier trim, or one that names no stored
+    turn (the message is gone): rebuild the summary from the older turns
+    instead of sending any protected turn twice or omitting it. While the
+    total fits ``budget`` nothing folds; past it the oldest uncovered turns
+    fold one by one until it fits. The caller stores the returned summary
+    when ``folded``.
     """
     sizes = [_turn_size(turn) for turn in turns]
     reserved = _reserved_start(turns, sizes, budget, keep_newest)

@@ -28,6 +28,7 @@ READ_ONLY_TOOLS: frozenset[str] = frozenset(
         "goal_list",
         "schedule_list",
         "memory_recall",
+        "history_search",
         "calendar_events",
         "reminders_list",
         # ``present_items`` only puts cards on the reply; its picture
@@ -59,6 +60,7 @@ OUTWARD_TOOLS: frozenset[str] = frozenset(
         "schedule_delete",
         "memory_write",
         "memory_append",
+        "apple_script",
         "run_commands",
     }
 )

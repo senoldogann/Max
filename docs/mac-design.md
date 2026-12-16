@@ -382,9 +382,11 @@ Dark mode follows the appearance setting with the existing dark pairs. The Mac t
 | scrim | black 0.32 | behind modal cards and the overlay inspector |
 
 Type: the shared text styles stay, with two Mac additions. `macPageTitle` is 34 bold for page
-titles (the shared `screenTitle` resolves to the smaller Mac title size and stays for sheets).
+titles (the shared `screenTitle` resolves to the smaller Mac title size and stays for sheets),
+scaling with Dynamic Type relative to `largeTitle` from that 34 pt base.
 `macChatBody` is the chat text size: 16 regular with 1.45 line height, between the reference's
-17 and the Mac's 13 pt body, scaling with Dynamic Type like every style. Row titles, subtitles
+17 and the Mac's 13 pt body, scaling with Dynamic Type relative to `body` from that 16 pt base,
+like every style (task 670). Row titles, subtitles
 and captions keep `rowTitle`, `rowSubtitle` and `caption`. Section captions keep
 `sectionHeader`. No emoji in chrome; Lucide outline icons at 24 pt, stroke 1.75, as everywhere.
 

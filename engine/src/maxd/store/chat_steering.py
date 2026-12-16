@@ -20,6 +20,16 @@ _SKILL_RUN_AT_OR_BEFORE = (
     " WHERE q.conversation_id = r.conversation_id AND q.status = 'queued'"
     " AND q.rowid <= r.rowid"
 )
+# A queued owner turn in the same chat at or before ``r`` whose message
+# carries a file: steering delivers text only, so that turn must run as
+# its own turn for the file to reach the provider, and later messages
+# wait behind it (task 723).
+_FILE_TURN_AT_OR_BEFORE = (
+    "SELECT 1 FROM runs q JOIN messages fm ON fm.run_id = q.id AND fm.role = 'user'"
+    " JOIN attachments a ON a.message_id = fm.id"
+    " WHERE q.conversation_id = r.conversation_id AND q.status = 'queued'"
+    " AND q.schedule_id IS NULL AND q.rowid <= r.rowid"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,7 +56,10 @@ def claim_steered_messages(path: Path, run_id: str) -> list[SteeredMessage]:
     When nothing qualifies the list is empty and the queued runs start
     next, as they did before steering. A queued skill run (task 236) is
     never steered: the claim stops before the first one, so it and every
-    message after it start as their own turns, in order.
+    message after it start as their own turns, in order. The same holds
+    for the first queued turn whose message carries a file (task 723):
+    the note could carry only its text, so steering it would mark the
+    turn done without the file ever reaching the run.
     """
     now = datetime.now(UTC).isoformat()
     data = event_to_dict(Done())
@@ -71,6 +84,7 @@ def claim_steered_messages(path: Path, run_id: str) -> list[SteeredMessage]:
                 " WHERE r.conversation_id = ? AND r.status = 'queued'"
                 " AND r.schedule_id IS NULL AND r.id <> ?"
                 f" AND NOT EXISTS ({_SKILL_RUN_AT_OR_BEFORE})"
+                f" AND NOT EXISTS ({_FILE_TURN_AT_OR_BEFORE})"
                 " ORDER BY r.rowid, m.rowid",
                 (running[0], run_id),
             ).fetchall(),

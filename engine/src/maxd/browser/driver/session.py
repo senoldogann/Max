@@ -94,6 +94,11 @@ class ChromeSession(RunTabs):
     ) -> None:
         await self.close()
 
+    @property
+    def is_started(self) -> bool:
+        """Whether Chrome is up on the profile right now."""
+        return self._context is not None and self._browser_up()
+
     def generation(self, run_id: str) -> int:
         """How often this run's page was created or closed."""
         return self._pages.generation(run_id)

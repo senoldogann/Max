@@ -88,7 +88,10 @@ def test_regenerating_after_a_steer_keeps_the_question_file_and_text(
 
 def test_the_current_input_unit_never_folds() -> None:
     """Found by dot's audit of main d7a237a5 (task 740): only the newest
-    turn was kept from folding, not the question it corrects."""
+    turn was kept from folding, not the question it corrects.
+
+    Expectation changed by task 784: no summary when the current input alone
+    exceeds the budget."""
     turns = [
         HistoryTurn("old", "user", "o" * 30_000),
         HistoryTurn("question", "user", "q" * 30_000, current=True),
