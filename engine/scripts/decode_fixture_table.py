@@ -460,6 +460,7 @@ _STEP_KINDS = (
     *("goal_read", "goal_write", "schedule_read", "schedule_write", "file_read"),
     *("file_write", "file_move", "file_trash", "command_run", "approval_ask"),
     "subagent_start",
+    "unknown",
 )
 _STEP_REASONS = (
     *("owner_denied", "approval_expired", "already_asking", "policy_blocked"),
@@ -499,6 +500,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "owner_control",
             "hard_denied",
             "unshowable",
+            "unknown",
         ),
     ),
     _slot("activity", "[].refusal.title_key", _TITLE_KEYS),

@@ -33,7 +33,12 @@ from maxd.providers.base import (
 from maxd.secret_requests.types import SecretRequested, SecretResolved
 from maxd.secret_requests.types import kind_of as secret_kind_of
 from maxd.secret_requests.types import resolution_of as secret_resolution_of
-from maxd.step_refused import StepRefused, step_refused_from_dict, step_refused_to_dict
+from maxd.step_refused import (
+    ArchivedStepRefused,
+    StepRefused,
+    replay_step_refused,
+    step_refused_to_dict,
+)
 from maxd.tool_steps import ToolStepEvent, replay_tool_step, tool_step_to_dict
 
 
@@ -136,7 +141,7 @@ def event_to_dict(event: RunEvent) -> JsonObject:
             return {"type": "approval_resolved", "approval_id": key, "status": status}
         case ToolStepEvent() as step:
             return tool_step_to_dict(step)
-        case StepRefused() as refused:
+        case StepRefused() | ArchivedStepRefused() as refused:
             return step_refused_to_dict(refused)
         case RecoveryStep(id=step_id, channel=channel, failed=failed):
             return {"type": "recovery_step", "id": step_id, "channel": channel, "failed": failed}
@@ -396,7 +401,7 @@ def event_from_dict(data: JsonObject) -> RunEvent:
         case "tool_step":
             return replay_tool_step(data)
         case "step_refused":
-            return step_refused_from_dict(data)
+            return replay_step_refused(data)
         case "recovery_step":
             return _recovery_step_from(data)
         case "secret_requested":

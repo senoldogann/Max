@@ -157,11 +157,19 @@ public struct ChatStatusLine: Equatable, Sendable {
     /// for. Only the waiting caption does; a normal status is not a
     /// button.
     public var scrollsToPendingCard: Bool
+    /// Whether a run is actively working behind the words: only then
+    /// does the line wear the shimmer sweep (task 902). A waiting or
+    /// disconnected line is static.
+    public var isRunActive: Bool
 
-    public init(text: String, needsApproval: Bool, scrollsToPendingCard: Bool) {
+    public init(
+        text: String, needsApproval: Bool, scrollsToPendingCard: Bool,
+        isRunActive: Bool = false
+    ) {
         self.text = text
         self.needsApproval = needsApproval
         self.scrollsToPendingCard = scrollsToPendingCard
+        self.isRunActive = isRunActive
     }
 }
 
@@ -200,7 +208,8 @@ public func chatStatusLine(
     guard transcript.isRunning, let tool = transcript.activeToolName,
         let text = liveToolText(forTool: tool, host: transcript.browserHost, locale: locale)
     else { return nil }
-    return ChatStatusLine(text: text, needsApproval: false, scrollsToPendingCard: false)
+    return ChatStatusLine(
+        text: text, needsApproval: false, scrollsToPendingCard: false, isRunActive: true)
 }
 
 /// The waiting-on-the-owner line on its own, for a status surface that

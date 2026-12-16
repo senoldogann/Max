@@ -74,14 +74,15 @@ extension ChatScreen {
                 .background(alignment: .top) {
                     ComposerMascotCompanion(
                         mode: resolveComposerMascotMode(
-                            isRunning: session.runningRunID != nil,
-                            isComposerFocused: composerFocused,
+                            draftText: session.draft,
                             isBehindDrawer: isBehindDrawer,
                             isReadOnly: session.isReadOnly
                         ),
                         draftLength: session.draft.count
                     )
-                    .offset(y: -46)
+                    // Only the bottom few points sit behind the rim;
+                    // the whole face stays above the composer.
+                    .offset(y: -(ComposerMascotCompanion.height - 6))
                 }
             }
             dictationStatus
