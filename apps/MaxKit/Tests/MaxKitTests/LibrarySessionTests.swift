@@ -90,6 +90,30 @@ final class LibrarySessionTests: XCTestCase {
         XCTAssertNil(session.failure)
     }
 
+    /// A full first page may hide older items, so the screen can
+    /// offer Load More; a page that comes back short of the grown
+    /// limit is the end, and asking again sends nothing (dot's
+    /// audit of #1007: the filtered-empty state stopped there).
+    func testCanLoadMoreEndsOnAShortPage() async throws {
+        let (client, requests, host) = HeldEngine.makeEngine()
+        defer { HeldEngine.release(host: host) }
+        let session = LibrarySession(client: client, limit: 2)
+
+        let load = Task { await session.load() }
+        try await answer(requests, "GET /v1/version", body: Self.versionJSON(features: ["library"]))
+        try await answer(requests, "GET /v1/library", body: Self.twoItemsJSON)
+        await load.value
+        XCTAssertTrue(session.canLoadMore)
+
+        let more = Task { await session.loadMore() }
+        try await answer(requests, "GET /v1/library", body: Self.threeItemsJSON)
+        await more.value
+        XCTAssertFalse(session.canLoadMore)
+
+        await session.loadMore()
+        XCTAssertFalse(requests.hasArrived("GET /v1/library"), "load-more asked past the end")
+    }
+
     /// Answers the next request with this key, failing the test when the
     /// client never sent it.
     private func answer(

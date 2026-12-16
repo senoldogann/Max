@@ -7876,6 +7876,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/MessageDraftItem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OfficeFileItem"
                     }
                   ],
                   "discriminator": {
@@ -7885,6 +7888,7 @@
                       "mail_draft": "#/components/schemas/MailDraftItem",
                       "mail_reply": "#/components/schemas/MailReplyItem",
                       "message_draft": "#/components/schemas/MessageDraftItem",
+                      "office_file": "#/components/schemas/OfficeFileItem",
                       "page": "#/components/schemas/PageItem",
                       "question": "#/components/schemas/QuestionItem"
                     }
@@ -8080,6 +8084,90 @@
         ],
         "title": "NeverAskPatchBody",
         "description": "The Never ask switch (task 830); extra fields are refused and a\nnon-boolean ``enabled`` never coerces. ``proof`` rides beside it\nonly when turning the mode on, like a category loosening."
+      },
+      "OfficeFileItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "const": "office_file",
+            "title": "Type"
+          },
+          "fallback": {
+            "type": "string",
+            "maxLength": 8192,
+            "title": "Fallback",
+            "default": ""
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "docx",
+              "xlsx",
+              "pptx"
+            ],
+            "title": "Format"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "created",
+              "edited",
+              "appended"
+            ],
+            "title": "Action"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Summary",
+            "default": ""
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 1024,
+            "title": "Path",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "fallback",
+          "name",
+          "format",
+          "action",
+          "summary",
+          "size_bytes",
+          "path"
+        ],
+        "title": "OfficeFileItem",
+        "description": "One entry of the stored array: an office file Max wrote (task 865).\n\n``path`` is the file's place on the Mac, shortened to ``~/...`` when it\nsits under the owner's home. The Mac card opens it or shows it in\nFinder; the iPhone card only copies the path, because the file itself\nlives on the Mac."
       },
       "PageItem": {
         "properties": {

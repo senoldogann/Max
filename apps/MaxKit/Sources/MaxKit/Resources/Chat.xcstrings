@@ -233,6 +233,22 @@
         }
       }
     },
+    "Appended" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appended"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eklendi"
+          }
+        }
+      }
+    },
     "Ask again" : {
       "localizations" : {
         "en" : {
@@ -621,6 +637,22 @@
         }
       }
     },
+    "Copy path" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy path"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yolu kopyala"
+          }
+        }
+      }
+    },
     "Copy picture" : {
       "localizations" : {
         "en" : {
@@ -733,6 +765,22 @@
         }
       }
     },
+    "Created" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Created"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oluşturuldu"
+          }
+        }
+      }
+    },
     "Delete this chat?" : {
       "localizations" : {
         "en" : {
@@ -793,6 +841,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mail’de taslak"
+          }
+        }
+      }
+    },
+    "Edited" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edited"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düzenlendi"
           }
         }
       }
@@ -1281,6 +1345,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yalnızca tam bu adres. Alt alan adları ve adresin başındaki bölüm değişirse yine sorar; İzinler bölümünden kaldırabilirsin."
+          }
+        }
+      }
+    },
+    "Open" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aç"
           }
         }
       }
@@ -1961,6 +2041,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ayrıntıları göster"
+          }
+        }
+      }
+    },
+    "Show in Finder" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show in Finder"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder’da Göster"
           }
         }
       }

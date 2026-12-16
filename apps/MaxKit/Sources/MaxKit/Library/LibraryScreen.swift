@@ -123,19 +123,23 @@ public struct LibraryScreen: View {
                 MaxInlineError(message: failure, action: retry)
                     .padding(.bottom, 8)
             }
+            // The loaded window may hold no match while older items
+            // do: say so and offer Load More, instead of stopping
+            // on "Nothing matches" (dot's audit of #1007).
             MaxStateView(
                 icon: .library,
                 title: localized("Nothing matches this filter", table: "Library"),
-                message: localized(
-                    "Try another filter to see the rest of the library.", table: "Library"
-                ),
+                message: session.canLoadMore
+                    ? localized("Older items are not loaded yet.", table: "Library")
+                    : localized(
+                        "Try another filter to see the rest of the library.",
+                        table: "Library"
+                    ),
                 action: nil
             )
             .accessibilityIdentifier("library-filtered-empty")
-            .onAppear {
-                // The first page may hold no match while older items
-                // do; grow the window once per appearance.
-                Task { await session.loadMore() }
+            if session.canLoadMore || session.isLoadingMore {
+                loadMoreButton
             }
         } else {
             if let failure = session.failure {
@@ -177,6 +181,38 @@ public struct LibraryScreen: View {
                 .background(MaxTheme.ColorToken.background.color)
             }
         }
+    }
+
+    /// The explicit way past the loaded window, with its progress:
+    /// while a page loads the label gives way to a spinner and the
+    /// button cannot fire twice.
+    private var loadMoreButton: some View {
+        Button {
+            Task { await session.loadMore() }
+        } label: {
+            Group {
+                if session.isLoadingMore {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    MaxTheme.text(
+                        localized("Load more", table: "Library"),
+                        style: .namePill, color: .textPrimary
+                    )
+                }
+            }
+            .padding(.horizontal, 20)
+            .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
+            .background {
+                Capsule().fill(MaxTheme.ColorToken.surfaceMuted.color)
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(session.isLoadingMore)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 4)
+        .accessibilityIdentifier("library-load-more")
     }
 
     private var retry: MaxStateAction {
