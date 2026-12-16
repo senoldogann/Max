@@ -352,12 +352,10 @@ public actor MaxClient {
         )
     }
 
-    /// Allows or denies one pending approval, carrying the device
-    /// `proof` when maxd requires one (task 215). maxd answers 403
-    /// `needs_device_proof` when this device has a proof key and the
-    /// proof is missing or invalid, 403 `needs_device_key` for an allow
-    /// from a paired device with no key while another device has one,
-    /// and 409 when the approval is no longer pending or its run has ended.
+    /// Allows or denies one pending approval. Plain approvals are
+    /// bearer-only (task 717): no proof is sent and no biometric prompt
+    /// runs; `proof` stays for a site-rule allow (task 246). maxd answers
+    /// 409 when the approval is no longer pending or its run has ended.
     /// `timeout` bounds the POST (`approvalDecisionTimeout(origin:)`); nil
     /// keeps the URL loading default every other write keeps.
     public func decideApproval(
