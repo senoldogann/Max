@@ -33,11 +33,14 @@ class _Sender:
     def __init__(self) -> None:
         self.entered, self.release = asyncio.Event(), asyncio.Event()
         self.calls: list[tuple[Recipient, str]] = []
+        self.failure: Exception | None = None
 
     async def send(self, recipient: Recipient, text: str) -> None:
         self.calls.append((recipient, text))
         self.entered.set()
         await self.release.wait()
+        if self.failure is not None:
+            raise self.failure
 
 
 class _Case:
@@ -138,7 +141,7 @@ def test_erase_first_refuses_send_without_claim(
 
 @pytest.mark.parametrize("cancel", [False, True])
 def test_erase_drains_started_delivery_and_its_settle(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cancel: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, cancel: bool
 ) -> None:
     async def scenario() -> None:
         case = _Case(tmp_path, monkeypatch)
@@ -166,6 +169,7 @@ def test_erase_drains_started_delivery_and_its_settle(
             assert (await case.send(client)).status_code == 404
         assert case.sender.calls == [(Recipient("handle", _TO), _TEXT)]
         assert case.status_at_erase == ["sent"]
+        assert not any(r.name == message_drafts.__name__ for r in caplog.records)
 
     asyncio.run(scenario())
 
@@ -177,10 +181,11 @@ def _hold_claim(
 
     def hold[**P, T](admit: Callable[P, T]) -> Callable[P, T]:
         def paused(*args: P.args, **kwargs: P.kwargs) -> T:
-            draft = admit(*args, **kwargs)
-            entered.set()
-            assert release.wait(HANG_GUARD_SECONDS)
-            return draft
+            try:
+                return admit(*args, **kwargs)
+            finally:
+                entered.set()
+                assert release.wait(HANG_GUARD_SECONDS)
 
         return paused
 
@@ -245,5 +250,109 @@ def test_erase_before_dispatch_restores_pending_before_erasing(
                 _assert_refused(await sending)
             case.assert_erased(await erasing)
         assert case.sender.calls == [] and case.status_at_erase == ["pending"]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("failure_type", "field", "value"),
+    [(TimeoutError, "status_code", 409), (RuntimeError, "failure_type", "RuntimeError")],
+)
+def test_cancelled_send_does_not_return_its_later_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    failure_type: type[Exception],
+    field: str,
+    value: int | str,
+) -> None:
+    """Task 944, #1116 review: the request's cancellation used to lose to the child error."""
+
+    async def scenario() -> None:
+        case = _Case(tmp_path, monkeypatch)
+        case.sender.failure = failure_type("synthetic private error text")
+        async with case.client() as client:
+            sending = asyncio.create_task(case.send(client))
+            try:
+                await case.sender.entered.wait()
+                sending.cancel("original cancellation")
+                await asyncio.sleep(0)  # Let the caller start draining before the second cancel.
+                assert not sending.done()
+                sending.cancel("later cancellation")
+            finally:
+                case.sender.release.set()
+            with pytest.raises(asyncio.CancelledError, match="original cancellation") as cancelled:
+                await sending
+            assert cancelled.value.args == ("original cancellation",)
+        assert case.sender.calls == [(Recipient("handle", _TO), _TEXT)]
+        assert case.status() == "delivery_unknown"
+        records = [r for r in caplog.records if r.name == message_drafts.__name__]
+        assert [r.getMessage() for r in records] == ["draft_send_failed_after_cancellation"]
+        assert getattr(records[0], field) == value
+        assert records[0].exc_info is None
+        for private in (_TO, _TEXT, case.draft.id, "synthetic private error text"):
+            assert private not in repr(vars(records[0]))
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("missing", "status", "detail"),
+    [(True, 404, "message draft not found"), (False, 409, {"code": "draft_changed"})],
+)
+def test_erase_does_not_mask_an_already_refused_claim(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    missing: bool,
+    status: int,
+    detail: str | dict[str, str],
+) -> None:
+    """Task 944, #1116 review: erase used to replace a real admission failure."""
+
+    async def scenario() -> None:
+        case = _Case(tmp_path, monkeypatch)
+        wait, release = _hold_claim(monkeypatch)
+        case.sender.release.set()
+        draft_id = "missing" if missing else case.draft.id
+        async with case.client() as client, asyncio.TaskGroup() as group:
+            sending = group.create_task(
+                client.post(f"/v1/message-drafts/{draft_id}/send", json={"revision": "0" * 64})
+            )
+            try:
+                await wait()
+                erasing = group.create_task(case.erase(client))
+                await case.quiet.wait()
+            finally:
+                release()
+            answer = await sending
+            assert (answer.status_code, answer.json()["detail"]) == (status, detail)
+            case.assert_erased(await erasing)
+        assert case.sender.calls == [] and case.status_at_erase == ["pending"]
+
+    asyncio.run(scenario())
+
+
+def test_edit_and_discard_cannot_put_an_erased_draft_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 944, #1116 review: draft management can only update an existing row."""
+
+    async def scenario() -> None:
+        case = _Case(tmp_path, monkeypatch)
+        case.release_quiet.clear()
+        path = f"/v1/message-drafts/{case.draft.id}"
+        edit = {"text": "Synthetic edited text"}
+        async with case.client() as client, asyncio.TaskGroup() as group:
+            erasing = group.create_task(case.erase(client))
+            try:
+                await case.quiet.wait()
+                assert (await client.put(path, json=edit)).status_code == 200
+                assert (await client.delete(path)).status_code == 200
+            finally:
+                case.release_quiet.set()
+            case.assert_erased(await erasing)
+            assert (await client.put(path, json=edit)).status_code == 404
+            assert (await client.delete(path)).status_code == 404
+        assert case.status() == "absent" and case.sender.calls == []
 
     asyncio.run(scenario())
