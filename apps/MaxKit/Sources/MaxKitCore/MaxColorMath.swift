@@ -26,10 +26,22 @@ public enum MaxContrast {
         return (max(a, b) + 0.05) / (min(a, b) + 0.05)
     }
 
+    /// WCAG relative luminance of an sRGB color, channels in 0...1.
+    public static func luminance(red: Double, green: Double, blue: Double) -> Double {
+        0.2126 * linearized(min(max(red, 0), 1))
+            + 0.7152 * linearized(min(max(green, 0), 1))
+            + 0.0722 * linearized(min(max(blue, 0), 1))
+    }
+
+    /// The contrast ratio between two relative luminances.
+    public static func ratio(textLuminance: Double, backgroundLuminance: Double) -> Double {
+        (max(textLuminance, backgroundLuminance) + 0.05)
+            / (min(textLuminance, backgroundLuminance) + 0.05)
+    }
+
     private static func relativeLuminance(_ hex: String) -> Double {
         let rgb = MaxHex.components(hex)
-        return 0.2126 * linearized(rgb.red) + 0.7152 * linearized(rgb.green)
-            + 0.0722 * linearized(rgb.blue)
+        return luminance(red: rgb.red, green: rgb.green, blue: rgb.blue)
     }
 
     private static func linearized(_ component: Double) -> Double {
