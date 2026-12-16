@@ -84,6 +84,11 @@ KIND_RUN_BLOCKED = "run_blocked"
 KIND_SOUL_CHANGED = "soul_changed"
 KIND_RUN_FAILED = "run_failed"
 KIND_SCHEDULE_DISABLED = "schedule_disabled"
+KIND_BACKGROUND = "background"
+
+#: What a background wake-up says changed (task 407). The app refreshes
+#: what the event names; the payload carries ids only, never content.
+BackgroundEvent = Literal["reply", "approval", "secret_request", "run_ended"]
 
 
 def cut_on_word(text: str, limit: int) -> str:
@@ -379,6 +384,40 @@ def disabled_payload(
     return _failed_payload(
         run_id, conversation_id, schedule_id, title, DISABLED_BODY_KEY, KIND_SCHEDULE_DISABLED
     )
+
+
+def background_payload(
+    event: BackgroundEvent,
+    *,
+    badge: int | None = None,
+    conversation_id: str | None = None,
+    approval_id: str | None = None,
+    request_id: str | None = None,
+    run_id: str | None = None,
+) -> JsonObject:
+    """A silent wake-up (task 407): refresh what ``event`` names.
+
+    No alert, no sound and no text of any kind: the builders take ids
+    and the event, so no reply, summary or secret can ride along. The
+    badge is the needs-you count at send time when the caller knows
+    it; without one the key is absent and the phone keeps its badge,
+    which is safer than clearing it with a count nobody computed.
+    """
+    aps: JsonObject = {"content-available": 1}
+    if badge is not None:
+        if badge < 0:
+            raise ValueError("badge count cannot be negative")
+        aps["badge"] = badge
+    payload: JsonObject = {"aps": aps, "kind": KIND_BACKGROUND, "event": event}
+    for key, value in (
+        ("conversation_id", conversation_id),
+        ("approval_id", approval_id),
+        ("request_id", request_id),
+        ("run_id", run_id),
+    ):
+        if value is not None:
+            payload[key] = value
+    return payload
 
 
 def with_badge(payload: JsonObject, badge: int) -> JsonObject:

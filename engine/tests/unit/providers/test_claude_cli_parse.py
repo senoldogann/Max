@@ -364,7 +364,7 @@ def test_a_recorded_cli_web_search_is_never_taken_for_max_web_search() -> None:
     text = "".join(delta.text for delta in deltas)
     assert text.startswith("I couldn't find a reliable forecast for Ankara")
     assert "[timeanddate.com Ankara](https://www.timeanddate.com/weather/turkey/ankara)" in text
-    assert events[-2:] == [Usage(input_tokens=5005, output_tokens=300), Done()]
+    assert events[-2:] == [Usage(input_tokens=5005, output_tokens=300), Done(ttft_ms=1404)]
 
 
 def _fixture_events(name: str) -> list[object]:
