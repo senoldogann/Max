@@ -48,6 +48,7 @@ public struct PolicyFailure: Error, Equatable, Sendable {
         case unknownCategory = "unknown_category"
         case unknownChoice = "unknown_choice"
         case preconditionRequired = "precondition_required"
+        case unknownSiteRule = "unknown_site_rule"
         case unexpected
     }
 
