@@ -97,11 +97,14 @@ def test_every_registered_tool_is_classified() -> None:
         ("desktop_look", "app_read"),
         ("desktop_act", "app_act"),
         ("desktop_apps", "app_read"),
+        ("desktop_clipboard_read", "app_read"),
+        ("desktop_clipboard_write", "app_act"),
         ("calendar_events", "calendar_read"),
         ("reminders_list", "calendar_read"),
         ("mail_search", "app_read"),
         ("mail_read", "app_read"),
         ("mail_draft", "app_act"),
+        ("contacts_lookup", "app_read"),
         ("memory_recall", "memory_search"),
         ("memory_append", "memory_write"),
         ("goal_list", "goal_read"),
@@ -128,6 +131,13 @@ def test_each_tool_maps_to_its_kind(tool: str, kind: str | None) -> None:
 
 def test_a_soul_write_is_its_own_kind() -> None:
     assert step_kind("memory_write", {"file": "soul"}) == "soul_write"
+
+
+def test_an_identity_write_is_its_own_kind() -> None:
+    """Found by review-423: an IDENTITY.md write was reported as a
+    memory_write step instead of the identity_write kind main reserves."""
+    assert step_kind("memory_write", {"file": "identity"}) == "identity_write"
+    assert step_kind("memory_write", {"file": "memory"}) == "memory_write"
     assert step_kind("memory_write", {"file": "memory"}) == "memory_write"
     assert step_kind("memory_write", {}) == "memory_write"
 
@@ -147,6 +157,9 @@ def test_a_tool_without_a_kind_raises() -> None:
         ("https://user:password@example.com:8443/x", "example.com"),
         ("https://münchen.de/", "xn--mnchen-3ya.de"),
         ("https://xn--mnchen-3ya.de/", "xn--mnchen-3ya.de"),
+        # A lookalike stays punycode (security review of PR 628).
+        ("https://xn--pple-43d.com/", "xn--pple-43d.com"),
+        ("https://\u0430pple.com/", "xn--pple-43d.com"),
     ],
 )
 def test_a_url_gives_its_host_only(url: str, host: str) -> None:
@@ -171,6 +184,13 @@ def test_a_url_gives_its_host_only(url: str, host: str) -> None:
         "https://nas/",
         "https://printer.local/",
         "https://wiki.internal/",
+        # A browser folds these to a loopback or local name; a step may
+        # not name one (review-553 finding 1).
+        "https://127.0.0.1\u3164/",
+        "https://169.254.169.254\uffa0/",
+        "https://127.0.0.1\U000e0100/",
+        "https://\U0001d7cf\U0001d7ce\U0001d7d9.\U0001d7ce.\U0001d7ce.\U0001d7cf/",
+        "https://foo.\U0001f13b\U0001f13e\U0001f132\U0001f130\U0001f13b/",
         # Malformed and non-string values give nothing.
         "not a url",
         "https://exa mple.com/",
@@ -236,6 +256,7 @@ def test_an_app_value_that_is_not_a_name_gives_none(value: object) -> None:
         # Several files: the count says how many, no name is singled out.
         ("browser_upload", {"files": ["/a/one.pdf", "/b/two.pdf"]}, None),
         ("browser_upload", {"files": []}, None),
+        ("memory_write", {"file": "identity", "content": "secret"}, "IDENTITY.md"),
         ("memory_write", {"file": "soul", "content": "secret"}, "SOUL.md"),
         ("memory_write", {"file": "memory", "content": "secret"}, "MEMORY.md"),
         ("memory_write", {"file": "other"}, None),
@@ -266,6 +287,7 @@ def test_an_app_value_that_is_not_a_name_gives_none(value: object) -> None:
         ("schedule_create", {"prompt": "secret prompt"}, None),
         ("calendar_events", {"from": "2026-12-14", "to": "2026-12-15"}, None),
         ("reminders_list", {}, None),
+        ("contacts_lookup", {"name": "Fixture Person", "field": "email"}, None),
         ("present_items", {"items": [{"title": "Secret card"}]}, None),
         ("ask_owner", {"question": "Secret question?"}, None),
         # The extension folder and id, and the secret card's copy, are

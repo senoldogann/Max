@@ -13,6 +13,7 @@ from playwright.async_api import Error as PlaywrightError
 from pydantic import ValidationError
 
 from maxd.agent.local_time import system_locale
+from maxd.browser.cdp import cdp_on
 from maxd.browser.replay_recipe import ReplayStep
 from maxd.browser.teach_recording import TeachDraft, TeachIssue, TeachPhase
 from maxd.browser.teach_script import TEACH_SCRIPT
@@ -57,10 +58,10 @@ class TeachTab:
         tree = await self._send("Page.getFrameTree", {})
         frame = cast(JsonObject, cast(JsonObject, tree["frameTree"])["frame"])
         self._frame = cast(str, frame["id"])
-        self.cdp.on("Runtime.executionContextCreated", self._created)
-        self.cdp.on("Runtime.executionContextDestroyed", self._destroyed)
-        self.cdp.on("Runtime.executionContextsCleared", self._cleared)
-        self.cdp.on("Runtime.bindingCalled", self._reported)
+        cdp_on(self.cdp, "Runtime.executionContextCreated", self._created)
+        cdp_on(self.cdp, "Runtime.executionContextDestroyed", self._destroyed)
+        cdp_on(self.cdp, "Runtime.executionContextsCleared", self._cleared)
+        cdp_on(self.cdp, "Runtime.bindingCalled", self._reported)
         self.page.on("framenavigated", self._navigated)
         self.page.on("frameattached", self._nested)
         self.page.on("popup", self._popup)

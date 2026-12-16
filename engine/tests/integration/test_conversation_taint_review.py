@@ -16,7 +16,7 @@ import pytest
 
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
-from maxd.agent.taint import CONDITIONAL_TAINT, TOOL_TRUST
+from maxd.agent.taint import CONDITIONAL_TAINT, TOOL_TRUST, asks_when_tainted
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.memory import MemoryTools
@@ -50,7 +50,7 @@ def _chat_run(settings: Settings, tainted: bool) -> tuple[str, RunContext]:
     if tainted:
         ConversationTaintStore(settings.database_path).mark_run(record.id)
     return chat.id, RunContext(
-        record.id, "full_auto", None, record.conversation_id, ConversationTaint(tainted)
+        record.id, "full_auto", None, record.require_conversation_id(), ConversationTaint(tainted)
     )
 
 
@@ -65,8 +65,12 @@ def test_every_registered_tool_is_classified(tmp_path: Path) -> None:
     memory = MemoryTools(files, gate, tmp_path / "memory-backups", settings.database_path)
     registry = tool_registry(settings, browser, desktop, gate, memory)
     names = [spec.name for spec in registry.specs]
-    # 31 at the #312 merge base, plus vault_list, fill_secret and
-    # present_page from main.
+    # Task 631: the clipboard tools are classified too; a read taints,
+    # a write is trusted and asks only in a tainted chat.
+    assert {"desktop_clipboard_read", "desktop_clipboard_write"}.issubset(names)
+    assert TOOL_TRUST["desktop_clipboard_read"] == "untrusted"
+    assert TOOL_TRUST["desktop_clipboard_write"] == "trusted"
+    assert asks_when_tainted("desktop_clipboard_write", True)
     unclassified = [name for name in names if name not in TOOL_TRUST]
     assert unclassified == [], f"classify these in TOOL_TRUST: {unclassified}"
     # Conditional cannot park a tool: each one names its rule and the
@@ -80,8 +84,19 @@ def test_every_registered_tool_is_classified(tmp_path: Path) -> None:
         assert f"def {test_name}(" in sources, f"{name}: missing {test_name}"
 
 
-@pytest.mark.parametrize("tool", ["browser_look", "web_search", "watch_video"])
-def test_a_browser_tool_through_the_real_registry_taints(tmp_path: Path, tool: str) -> None:
+@pytest.mark.parametrize(
+    ("tool", "taints"),
+    [
+        ("browser_look", True),
+        ("web_search", True),
+        ("watch_video", True),
+        ("desktop_clipboard_read", True),
+        ("desktop_clipboard_write", False),
+    ],
+)
+def test_a_source_tool_through_the_real_registry_taints(
+    tmp_path: Path, tool: str, taints: bool
+) -> None:
     """Removing the ``.wrapped(tainting(...))`` line in main.py fails this.
 
     ``web_search``, ``watch_video`` and ``generate_image`` were found
@@ -104,11 +119,11 @@ def test_a_browser_tool_through_the_real_registry_taints(tmp_path: Path, tool: s
         chat_id, run = _chat_run(settings, False)
         _ = tokens.mint(run)
         # An invalid call still goes through the real handler and comes
-        # back an error; the mark lands before the handler runs.
+        # back an error; a source is marked before its handler runs.
         result = await registry.call(run, tool, {"bogus": 1})
         assert result.is_error
-        assert run.taint.is_set()
-        assert ConversationTaintStore(settings.database_path).is_tainted(chat_id)
+        assert run.taint.is_set() is taints
+        assert ConversationTaintStore(settings.database_path).is_tainted(chat_id) is taints
         await desktop.close()
 
     asyncio.run(scenario())

@@ -9,9 +9,10 @@ import SwiftUI
 /// Simulator shares the Mac's loopback and filesystem, so without a pairing
 /// a Simulator build reads the same local device token file the Mac app
 /// reads and connects to maxd on loopback; the lead passes the data
-/// directory with `SIMCTL_CHILD_MAX_DATA_DIR`, and the UI tests a test
-/// maxd's port with `MAX_PORT` (`LocalEngine`). That code is compiled only
-/// for the Simulator, so a device build has no path to the token file.
+/// directory with `SIMCTL_CHILD_MAX_DATA_DIR` and the UI tests a test
+/// maxd's port with `MAX_PORT` (`LocalEngine`). Both are read only with
+/// `MAX_TEST_MODE=1` (`TestEnvironment`). That code is compiled only for the
+/// Simulator, so a device build has no path to the token file.
 enum IOSConnection {
     /// The client and the device token it holds, kept so a reconnect can
     /// tell a fresh token from the one maxd just rejected.
@@ -196,13 +197,14 @@ enum IOSConnection {
 
 extension IOSConnection {
     /// The connection as the key a sheet follows, from MaxKit: a live one
-    /// with its token, one that is only away, or one only the owner can
-    /// bring back. A reconnect to the same engine still reads as a change
-    /// once it was away.
+    /// with its token and endpoint, one that is only away, or one only
+    /// the owner can bring back. A reconnect to the same engine still
+    /// reads as a change once it was away, and one onto another endpoint
+    /// reads as a change even while it stays connected.
     var key: ConnectionKey {
         switch self {
-        case .connected(_, let token):
-            return ConnectionKey(phase: .connected, token: token)
+        case .connected(let client, let token):
+            return ConnectionKey(phase: .connected, token: token, endpoint: client.endpoint)
         case .offline:
             return ConnectionKey(phase: .offline, token: nil)
         case .unpaired, .unavailable:
