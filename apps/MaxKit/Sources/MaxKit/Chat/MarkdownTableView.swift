@@ -12,6 +12,7 @@ struct MarkdownTableView: View {
     let table: StyledMarkdownTable
     let foreground: Color
     var textStyle = MaxTheme.TextStyle.body
+    var blockSurface: Color = MaxTheme.ColorToken.background.color
 
     @Environment(\.displayScale) private var displayScale
     @ScaledMetric(relativeTo: .body) private var cellHorizontalPadding: CGFloat = 12
@@ -30,13 +31,13 @@ struct MarkdownTableView: View {
             }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         }
-        .background(MaxTheme.ColorToken.background.color, in: shape)
+        .background(blockSurface, in: shape)
         .clipShape(shape)
         .overlay {
             shape.strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: hairline)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(localized("Table")))
+        .accessibilityLabel(Text(localized("Table", table: "Chat")))
     }
 
     private var hairline: CGFloat {
@@ -77,8 +78,8 @@ struct MarkdownTableView: View {
 
     private func cellPosition(_ cell: MarkdownTableCellItem) -> LocalizedStringResource {
         cell.row == 0
-            ? localized("Column \(cell.column)")
-            : localized("Row \(cell.row), column \(cell.column)")
+            ? localized("Column \(cell.column)", table: "Chat")
+            : localized("Row \(cell.row), column \(cell.column)", table: "Chat")
     }
 
     private func textAlignment(_ alignment: MarkdownColumnAlignment) -> TextAlignment {

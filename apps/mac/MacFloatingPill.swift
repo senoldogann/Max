@@ -1,21 +1,6 @@
 import MaxKit
 import SwiftUI
 
-extension View {
-    /// The floating pill dress of `docs/mac-design.md`: a `surface`
-    /// capsule with a hairline and the soft pill shadow.
-    func macFloatingPill() -> some View {
-        background(MaxTheme.ColorToken.surface.color, in: Capsule())
-            .overlay {
-                Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
-            }
-            .shadow(
-                color: .black.opacity(MaxTheme.Shadow.pillOpacity),
-                radius: MaxTheme.Shadow.pillRadius, y: MaxTheme.Shadow.pillY
-            )
-    }
-}
-
 /// The "Chats" pill at the chat column's top-left: opens the chat list
 /// panel over the chat.
 struct MacChatsPill: View {
@@ -31,7 +16,7 @@ struct MacChatsPill: View {
             .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
             .padding(.horizontal, 14)
             .frame(height: 36)
-            .macFloatingPill()
+            .maxGlassSurface(Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -61,7 +46,7 @@ struct MacInspectorTogglePill: View {
             MaxIcon.panelRight.view(size: 16)
                 .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .frame(width: 36, height: 36)
-                .macFloatingPill()
+                .maxGlassSurface(Capsule())
                 .contentShape(Circle())
                 .accessibilityHidden(true)
         }
@@ -121,10 +106,12 @@ struct MacStatusPill: View {
                     color: statusLine?.needsApproval == true ? .link : .textPrimary
                 )
                 .lineLimit(1)
+                .truncationMode(.middle)
             }
             .padding(.horizontal, 14)
+            .frame(maxWidth: MaxTheme.Spacing.macStatusPillMaxWidth)
             .frame(height: 36)
-            .macFloatingPill()
+            .maxGlassSurface(Capsule())
             .contentShape(Capsule())
         } primaryAction: {
             switch approvalTap {
@@ -135,7 +122,6 @@ struct MacStatusPill: View {
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .fixedSize()
         .accessibilityLabel(Text(verbatim: statusText))
         .accessibilityIdentifier("mac-status-pill")
     }

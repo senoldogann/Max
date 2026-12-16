@@ -1,6 +1,7 @@
 """Round-3 review findings on the shell tools (task 321, msg 3928)."""
 
 import asyncio
+import tempfile
 import time
 from pathlib import Path
 from typing import cast
@@ -11,6 +12,7 @@ from maxd.shell import runner as runner_module
 from maxd.shell.classify import ShellKind, classify_shell
 from maxd.shell.output import OutputWindow
 from maxd.shell.runner import ShellRunner
+from maxd.store.push_preferences import PushPreferenceStore
 from support.waits import HANG_GUARD_SECONDS
 
 
@@ -97,7 +99,7 @@ def test_kill_and_wait_is_bounded_when_a_descendant_holds_stdout(
     assert asyncio.run(scenario()) is True
 
 
-def test_the_notifier_wires_the_command_kind_to_the_open_category() -> None:
+def test_the_notifier_wires_the_command_kind_to_the_open_category(tmp_path: Path) -> None:
     """review-424-r3: the engine notifier itself, not only the payload
     helper, posts APPROVAL_OPEN for a command-kind approval and keeps
     APPROVAL for other cards."""
@@ -106,10 +108,14 @@ def test_the_notifier_wires_the_command_kind_to_the_open_category() -> None:
     from maxd.notify.notifier import PushNotifier, drain
     from maxd.notify.sender import PushOptions
     from maxd.run_watchers import RunWatchers
+    from maxd.settings import Settings
     from maxd.store import DeviceTokenStore
     from maxd.store.goals import ScheduleStore
 
     sent: list[JsonObject] = []
+    # Every push reads the needs-you badge from the store (task 334).
+    store_path = Settings(data_dir=tmp_path).database_path
+    DeviceTokenStore(store_path).initialize()
 
     class FakeSender:
         async def send(
@@ -123,6 +129,8 @@ def test_the_notifier_wires_the_command_kind_to_the_open_category() -> None:
             return None
 
     class FakeDevices:
+        database_path = store_path
+
         def push_targets(self) -> list[object]:
             from types import SimpleNamespace
 
@@ -132,7 +140,10 @@ def test_the_notifier_wires_the_command_kind_to_the_open_category() -> None:
             del token
 
     def approval(details: tuple[ApprovalDetail, ...]) -> Approval:
+        # A title key whose push may offer Allow (task 319), so only the
+        # command row decides the category here.
         return Approval(
+            title_key="browser_open_site",
             id="a1",
             run_id="run-1",
             tool="shell_run",
@@ -154,6 +165,7 @@ def test_the_notifier_wires_the_command_kind_to_the_open_category() -> None:
             cast("ScheduleStore", object()),
             60,
             RunWatchers(),
+            PushPreferenceStore(Path(tempfile.gettempdir()) / "max-review424-r3" / "maxd.sqlite3"),
         )
         await notifier.approval_needed(
             approval((ApprovalDetail("Command", "rm x", kind="command"),))
@@ -172,7 +184,7 @@ def test_deleting_a_chat_kills_its_background_jobs(tmp_path: Path) -> None:
     import os
     import stat
 
-    from maxd.agent.run_context import RunContext
+    from maxd.agent.run_context import ConversationTaint, RunContext
     from maxd.agent.tools.shell import ShellTools
     from support.gates import FullAutoGate
 
@@ -205,7 +217,7 @@ def test_deleting_a_chat_kills_its_background_jobs(tmp_path: Path) -> None:
 
     async def scenario() -> None:
         registry = tools.registry()
-        run = RunContext("r3-run", "full_auto", None, "doomed-chat")
+        run = RunContext("r3-run", "full_auto", None, "doomed-chat", ConversationTaint(False))
         started = await registry.call(
             run,
             "shell_run",

@@ -26,12 +26,12 @@ public enum MenuBarStatus: Equatable, Sendable {
     public var title: String {
         switch self {
         case .unknown: return "Max"
-        case .idle: return String(localized: "Max is idle", bundle: .module)
+        case .idle: return String(localized: "Max is idle", table: "MenuBar", bundle: .module)
         case .working(let count):
-            return String(localized: "Max is working · \(count) tasks", bundle: .module)
+            return String(localized: "Max is working · \(count) tasks", table: "MenuBar", bundle: .module)
         case .needsYou(let count):
-            return String(localized: "Max needs you · \(count) approvals", bundle: .module)
-        case .notRunning: return String(localized: "Max is not running", bundle: .module)
+            return String(localized: "Max needs you · \(count) approvals", table: "MenuBar", bundle: .module)
+        case .notRunning: return String(localized: "Max is not running", table: "MenuBar", bundle: .module)
         }
     }
 
@@ -91,7 +91,43 @@ public func dockBadgeLabel(needsYou: Int) -> String? {
     needsYou > 0 ? String(needsYou) : nil
 }
 
+/// The menu bar run line's phase: the Mac's half of the Live Activity's
+/// phase (task 617), from the runs and approvals the poller already
+/// fetches. An active run is only ever starting, working or asking.
+public enum MenuBarRunPhase: Equatable, Sendable {
+    case starting
+    case working
+    case asking
+
+    public var title: String {
+        switch self {
+        case .starting: return String(localized: "Starting", bundle: .module)
+        case .working: return String(localized: "Working", bundle: .module)
+        case .asking: return String(localized: "Waiting for you", bundle: .module)
+        }
+    }
+
+    /// A locale-independent token, for UI tests.
+    public var accessibilityToken: String {
+        switch self {
+        case .starting: return "starting"
+        case .working: return "working"
+        case .asking: return "asking"
+        }
+    }
+}
+
+/// The newest active run's phase, or nil when none is in flight. A waiting
+/// approval outranks it; queued is starting, an unknown status working.
+public func menuBarRunPhase(activeRuns: [ActiveRun], needsYou: Int) -> MenuBarRunPhase? {
+    guard let newest = activeRuns.max(by: { $0.createdAt < $1.createdAt }) else {
+        return needsYou > 0 ? .asking : nil
+    }
+    guard needsYou <= 0 else { return .asking }
+    return newest.status == .queued ? .starting : .working
+}
+
 /// The question the inline confirmation asks before it stops every run.
 public func stopEverythingQuestion(count: Int) -> String {
-    String(localized: "Stop \(count) tasks?", bundle: .module)
+    String(localized: "Stop \(count) tasks?", table: "MenuBar", bundle: .module)
 }

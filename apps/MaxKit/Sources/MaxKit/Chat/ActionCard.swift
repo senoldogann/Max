@@ -36,10 +36,7 @@ public struct ActionCard: View {
             actionButton
         }
         .padding(Self.cardPadding)
-        .background(
-            MaxTheme.ColorToken.surface.color,
-            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-        )
+        .chatCardSurface(stroke: false)
     }
 
     private var header: some View {
@@ -54,7 +51,7 @@ public struct ActionCard: View {
 
     private var actionButton: some View {
         ChatCardButton(
-            title: isDone ? localized("Done") : actionTitle,
+            title: isDone ? localized("Done", table: "Shared") : actionTitle,
             fill: .surfaceMuted, ink: isDone ? .textTertiary : .textPrimary,
             action: action
         )
