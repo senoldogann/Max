@@ -581,6 +581,9 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// Editing a sent message and asking for another answer: the
     /// `…/messages/{id}/edit` and `…/regenerate` routes.
     case messageEdit = "message_edit"
+    /// Message draft card actions: `POST /v1/message-drafts/{draft_id}/send`,
+    /// `PUT` and `DELETE /v1/message-drafts/{draft_id}` (task 866).
+    case messageDrafts = "message_drafts"
     /// Stored message attachments: the `PUT`/`GET`/`DELETE
     /// …/attachments/{id}` routes, `attachment_ids` on a posted message,
     /// and the `attachments` rows a message carries, drawn pictures

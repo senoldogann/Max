@@ -99,7 +99,9 @@ final class MessageBubbleLayoutTests: XCTestCase {
     private func block(for message: ChatMessage) -> MessageCardsBlock {
         MessageCardsBlock(
             message: message, cardImages: nil,
-            numberedQuestionID: nil, onChooseQuestion: { _, _ in }
+            numberedQuestionID: nil, canActOnDrafts: false,
+            onChooseQuestion: { _, _ in },
+            onMessageDraftAction: { _, _ in throw CancellationError() }
         )
     }
 }

@@ -139,6 +139,7 @@ func replySnippet(_ text: String) -> String {
 func messageReplyTarget(for message: ChatMessage, conversationID: String) -> ChatReplyTarget {
     let named = message.cardLists.first?.cards.first?.title
         ?? message.questions.first?.question ?? message.mailCards.first?.subject
+        ?? message.messageDraftCards.first?.preview
         ?? (message.pictures.isEmpty
             ? "" : String(localized: "Picture", table: "Chat", bundle: .module))
     let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
