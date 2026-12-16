@@ -57,14 +57,15 @@ public enum MenuBarStatus: Equatable, Sendable {
         }
     }
 
-    /// The tint of the glyph. The status words stay `textPrimary`, so an
-    /// idle Max does not read as disabled.
-    public var tint: MaxTheme.ColorToken {
+    /// The status dot badged on the monochrome glyph in the panel, or
+    /// nil before the first poll, when nothing is known yet. The glyph
+    /// and the status words stay `textPrimary`.
+    public var statusDot: MaxTheme.ColorToken? {
         switch self {
-        case .unknown: return .textTertiary
-        case .idle: return .textSecondary
+        case .unknown: return nil
+        case .idle: return .statusGreen
         case .working: return .statusBlue
-        case .needsYou: return .badgeYellow
+        case .needsYou: return .statusAmber
         case .notRunning: return .destructive
         }
     }
@@ -89,6 +90,42 @@ public func menuBarStatus(
 /// of zero clears the badge instead of drawing a "0".
 public func dockBadgeLabel(needsYou: Int) -> String? {
     needsYou > 0 ? String(needsYou) : nil
+}
+
+/// The menu bar run line's phase: the Mac's half of the Live Activity's
+/// phase (task 617), from the runs and approvals the poller already
+/// fetches. An active run is only ever starting, working or asking.
+public enum MenuBarRunPhase: Equatable, Sendable {
+    case starting
+    case working
+    case asking
+
+    public var title: String {
+        switch self {
+        case .starting: return String(localized: "Starting", bundle: .module)
+        case .working: return String(localized: "Working", bundle: .module)
+        case .asking: return String(localized: "Waiting for you", bundle: .module)
+        }
+    }
+
+    /// A locale-independent token, for UI tests.
+    public var accessibilityToken: String {
+        switch self {
+        case .starting: return "starting"
+        case .working: return "working"
+        case .asking: return "asking"
+        }
+    }
+}
+
+/// The newest active run's phase, or nil when none is in flight. A waiting
+/// approval outranks it; queued is starting, an unknown status working.
+public func menuBarRunPhase(activeRuns: [ActiveRun], needsYou: Int) -> MenuBarRunPhase? {
+    guard let newest = activeRuns.max(by: { $0.createdAt < $1.createdAt }) else {
+        return needsYou > 0 ? .asking : nil
+    }
+    guard needsYou <= 0 else { return .asking }
+    return newest.status == .queued ? .starting : .working
 }
 
 /// The question the inline confirmation asks before it stops every run.

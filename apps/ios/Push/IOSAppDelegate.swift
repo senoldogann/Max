@@ -5,6 +5,7 @@ import UIKit
 /// before launch finishes and a tap that cold-launches Max is heard.
 final class IOSAppDelegate: NSObject, UIApplicationDelegate {
     let push = PushRegistrar(defaults: .standard)
+    let background = IOSBackgroundRefresh()
 
     func application(
         _ application: UIApplication,
@@ -13,7 +14,19 @@ final class IOSAppDelegate: NSObject, UIApplicationDelegate {
         // A shake opens the problem report, even while typing, so it
         // must not also offer undo.
         application.applicationSupportsShakeToEdit = false
+        // BGTaskScheduler handlers register before launch finishes.
+        background.register()
+        background.schedule()
         return true
+    }
+
+    /// A silent wake-up push (task 407); alert pushes are not this handler's.
+    func application(
+        _ application: UIApplication,
+        didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+        fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+    ) {
+        background.handleRemoteNotification(userInfo: userInfo, completion: completionHandler)
     }
 
     func application(

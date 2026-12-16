@@ -213,7 +213,7 @@ async def _owner_holds(
     for name, arguments in calls:
         refused = await tools.call(run, name, arguments)
         assert refused.is_error and refused.text.startswith(OWNER), (name, refused.text)
-        assert "Wait until the owner hands control back" in refused.text
+        assert "Repeat the call; do not answer, ask or finish" in refused.text
     assert driver.applied == []
     looked = await tools.call(run, "browser_look", {})
     assert not looked.is_error and "Count: 0" in looked.text

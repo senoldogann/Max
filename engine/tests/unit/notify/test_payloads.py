@@ -19,6 +19,7 @@ from maxd.notify.payloads import (
     MAX_PAYLOAD_BYTES,
     approval_payload,
     approval_push_category,
+    background_payload,
     blocked_payload,
     cut_on_word,
     disabled_payload,
@@ -26,6 +27,7 @@ from maxd.notify.payloads import (
     finished_payload,
     payload_size,
     soul_changed_payload,
+    with_badge,
 )
 
 
@@ -117,7 +119,7 @@ def test_a_finished_run_matches_the_contract_exactly() -> None:
 
 def test_a_finished_run_without_a_prompt_or_reply_uses_localized_fallbacks() -> None:
     payload = finished_payload("run-1", "conv-1", None, None)
-    assert _alert(payload) == {"title-loc-key": "Scheduled work", "body-loc-key": "Finished."}
+    assert _alert(payload) == {"title-loc-key": "Scheduled work", "loc-key": "Finished."}
     assert _aps(payload)["category"] == FINISHED_CATEGORY
     assert payload["kind"] == "run_finished"
     assert payload_size(payload) <= MAX_PAYLOAD_BYTES
@@ -125,7 +127,7 @@ def test_a_finished_run_without_a_prompt_or_reply_uses_localized_fallbacks() -> 
 
 def test_a_finished_run_without_a_reply_keeps_its_prompt_title() -> None:
     payload = finished_payload("run-1", "conv-1", "Check the inbox", None)
-    assert _alert(payload) == {"title": "Check the inbox", "body-loc-key": "Finished."}
+    assert _alert(payload) == {"title": "Check the inbox", "loc-key": "Finished."}
 
 
 def test_a_blocked_run_matches_the_contract_exactly() -> None:
@@ -177,7 +179,7 @@ def test_a_failed_run_matches_the_contract_exactly() -> None:
         "aps": {
             "alert": {
                 "title": "Check the inbox",
-                "body-loc-key": "This scheduled run failed.",
+                "loc-key": "This scheduled run failed.",
             },
             "sound": "default",
             "interruption-level": "active",
@@ -195,7 +197,7 @@ def test_a_disabled_schedule_pushes_the_final_localized_body() -> None:
     payload = disabled_payload("run-1", "conv-1", "schedule-1", None)
     assert _alert(payload) == {
         "title-loc-key": "Scheduled work",
-        "body-loc-key": "It failed 10 times in a row, so Max turned this schedule off.",
+        "loc-key": "It failed 10 times in a row, so Max turned this schedule off.",
     }
     assert payload["kind"] == "schedule_disabled"
     assert payload["run_id"] == "run-1" and payload["conversation_id"] == "conv-1"
@@ -266,3 +268,43 @@ def test_every_category_is_placed_in_or_out_of_the_known_set() -> None:
     not_yet = CATEGORIES_NOT_YET_KNOWN_TO_SUPPORTED_APPS
     assert not known & not_yet
     assert known | not_yet == set(APPROVAL_CATEGORIES)
+
+
+def test_a_background_push_carries_only_ids_and_the_badge() -> None:
+    """Task 407: a wake-up names its event and ids, never any content."""
+    payload = background_payload(
+        "approval", badge=2, conversation_id="conv-1", approval_id="approval-1", run_id="run-1"
+    )
+    assert payload == {
+        "aps": {"content-available": 1, "badge": 2},
+        "kind": "background",
+        "event": "approval",
+        "conversation_id": "conv-1",
+        "approval_id": "approval-1",
+        "run_id": "run-1",
+    }
+    assert payload_size(payload) <= MAX_PAYLOAD_BYTES
+
+
+def test_a_background_push_omits_the_ids_and_badge_it_has_not_got() -> None:
+    payload = background_payload("run_ended", conversation_id="conv-1", run_id="run-1")
+    assert payload == {
+        "aps": {"content-available": 1},
+        "kind": "background",
+        "event": "run_ended",
+        "conversation_id": "conv-1",
+        "run_id": "run-1",
+    }
+
+
+def test_with_badge_sets_the_badge_on_a_copy_of_the_payload() -> None:
+    """Task 334: the badge rides in aps and leaves the built payload alone."""
+    payload = soul_changed_payload("run-1", "conv-1")
+    badged = with_badge(payload, 3)
+    assert _aps(badged)["badge"] == 3
+    assert "badge" not in _aps(payload)
+    assert _alert(badged) == _alert(payload)
+    assert badged["kind"] == payload["kind"] and badged["run_id"] == payload["run_id"]
+    assert payload_size(badged) <= MAX_PAYLOAD_BYTES
+    zero = with_badge(payload, 0)
+    assert _aps(zero)["badge"] == 0

@@ -90,7 +90,13 @@ class ScheduledActions:
         values = record.recipe.from_goal(due.schedule.prompt)
         if values is None:
             return None
+        # The replay runs outside dispatch_tool, so it waits out an owner
+        # hold itself, before and after: the provider turn must not
+        # start while the owner holds the run (task 597 review).
+        control = self.runner.browser.owner_control
+        await control.wait_until_free(run.run_id)
         result = await self.runner.replay(run, record.recipe, values)
+        await control.wait_until_free(run.run_id)
         return ScheduleAttempt(record, not result.is_error)
 
     def _store_done(

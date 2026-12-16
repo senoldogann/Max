@@ -19,6 +19,7 @@ def test_approval_run_events_match_maxkit_wire_shape() -> None:
         title_args=ApprovalTitleArgs(file="SOUL.md"),
         icon="memory",
         details=(ApprovalDetail("File", "SOUL.md"),),
+        scope_offered=True,
     )
     resolved = ApprovalResolved("approval-id", "expired")
     for event, expected in (
@@ -41,9 +42,11 @@ def test_approval_run_events_match_maxkit_wire_shape() -> None:
                     "username": "",
                 },
                 "icon": "memory",
+                "scope_offered": True,
                 "details": [
                     {"label": "File", "value": "SOUL.md", "sensitive": False, "kind": "detail"}
                 ],
+                "always_allow_site": None,
             },
         ),
         (
@@ -82,7 +85,9 @@ def test_approval_requested_without_presentation_still_parses() -> None:
             "username": "",
         },
         "icon": "generic",
+        "scope_offered": False,
         "details": [],
+        "always_allow_site": None,
     }
 
     # An unknown title kind from a newer engine reads as generic, and an

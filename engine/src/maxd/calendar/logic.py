@@ -160,7 +160,7 @@ def _event_line(event: CalendarEvent, zone: tzinfo) -> str:
     start = event.start.astimezone(zone)
     end = event.end.astimezone(zone)
     if event.all_day:
-        when = f"{start:%Y-%m-%d} all day"
+        when = _all_day_text(start, end)
     elif start.date() == end.date():
         when = f"{start:%Y-%m-%d %H:%M}-{end:%H:%M}"
     else:
@@ -169,6 +169,20 @@ def _event_line(event: CalendarEvent, zone: tzinfo) -> str:
     if event.location:
         line += f" @ {event.location}"
     return line
+
+
+def _all_day_text(start: datetime, end: datetime) -> str:
+    """An all-day span by its first and last day, both in the owner's zone.
+
+    EventKit ends an all-day event at the last day's 23:59:59 or the next
+    midnight, so the days covered are the wall-clock span rounded up; a
+    three-day absence names its last day instead of reading as one day.
+    """
+    days = max(1, -(-(end - start) // timedelta(days=1)))
+    last_day = start.date() + timedelta(days=days - 1)
+    if last_day > start.date():
+        return f"{start:%Y-%m-%d} to {last_day:%Y-%m-%d} all day"
+    return f"{start:%Y-%m-%d} all day"
 
 
 def format_reminders(reminders: tuple[Reminder, ...], now: datetime, zone: tzinfo) -> str:
