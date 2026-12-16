@@ -691,6 +691,22 @@
         }
       }
     },
+    "Show in Finder" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show in Finder"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder’da Göster"
+          }
+        }
+      }
+    },
     "Simple commands like “open Safari” run at once, without the model. Your SOUL.md rules do not apply to them." : {
       "localizations" : {
         "en" : {

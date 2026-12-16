@@ -8,8 +8,9 @@ Part of [Max architecture: agent and approvals](../agent.md).
   while Inherit follows the mode. The one exception to every "asks in every mode" rule on this page
   and in the docs it links is [Never ask](../../never-ask.md) (task 830, the owner's decision): while it
   is on, every ask (policy Ask, Ask Risky, taint asks, the always-ask paths, schedule asks) runs as Allow
-  with no card, and pending cards resolve as allowed. Block still refuses, the hard refusals stay, and an
-  owner Deny or an expired card earlier in a run still refuses the rest of that run. Block refuses without asking; Ask pauses for a
+  with no card, and pending cards resolve as allowed. Block still refuses, the hard refusals stay, and the
+  same action the owner denied earlier in a run, under an unchanged policy, still refuses when checked
+  again after Never ask is turned on. Block refuses without asking; Ask pauses for a
   decision. Each check, and the per-step `live` re-check inside a multi-step act,
   reads the policy and the run state in one statement on one connection, off the
   event loop, so a locked database waits in a thread instead of holding the loop.
