@@ -24,3 +24,9 @@ Part of [Max architecture: engine and API](../engine-api.md).
   the failure is logged as `run_end_line_unbuilt` and counted. A failed sink write never fails a run; failed
   writes and unbuilt lines are counted apart (`failed_writes`, `unbuilt_lines`, their sum `failures`) so a
   manifest reader can tell a broken file from a line that was never built.
+  The same rollup writes a daily file, `daily-rollup.jsonl` (0600), with one row per UTC day:
+  `day`, `responses_5xx` and `restarts` only; it keeps no request id, method, route, status,
+  code or duration. A 5xx is one `request_answered` line with status 500-599. Each maxd start
+  after taking the data-directory lock counts one restart, including a first start or a start
+  that then fails. Daily rows keep 30 days and follow the request rollup's failure accounting;
+  the request rollup worker updates them, never the HTTP response path.
