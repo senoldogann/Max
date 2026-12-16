@@ -428,9 +428,8 @@ use until steps 5 and 7 land; the scrim token is in use behind the overlay inspe
 Components: `AvatarView`, `Composer` (the 64 pt pill height and shadow on the Mac),
 `MessageBubble` (radius and text style as parameters), the MaxKit screens and sessions, and
 `AppearanceSettings` tokens. The Mac components, each in its own file under the 400-line rule:
-`MacRail`, `MacFloatingPill` (status), `MacCommandPalette`, and `MacInspector` with
-its segment views. `MacPageFrame` (title, column, ellipsis) and `MacSettingsCard`
-do not exist yet (steps 5 and 7). `MacRootView` is the frame that
+`MacRail`, `MacFloatingPill` (status), `MacCommandPalette`, `MacPageFrame` (title, column,
+ellipsis), `MacSettingsCard`, and `MacInspector` with its segment views. `MacRootView` is the frame that
 composes rail, column and inspector; `Destination` and `InspectorPanel` carry their cases,
 including `InspectorPanel.activity`.
 
