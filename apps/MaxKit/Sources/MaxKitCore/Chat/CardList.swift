@@ -34,6 +34,11 @@ public struct RichCard: Identifiable, Hashable, Sendable {
         self.place = place
     }
 
+    /// What the card is, for the outline icon it draws without a picture (task 882).
+    package var kind: CardKind {
+        CardKind(price: price, originalPrice: originalPrice, url: url)
+    }
+
     /// The letter tile a card without an image draws.
     public var initial: String {
         let source = subtitle.isEmpty ? title : subtitle
