@@ -137,6 +137,13 @@ final class SideChatTests: XCTestCase {
         XCTAssertEqual(row.preview, "First line second line")
     }
 
+    /// Task 899: the inspector and drawer share the reply subtitle.
+    func testMarkupInTheLastReplyDoesNotReachTheRow() {
+        let chat = conversation("a", preview: "Bu, **büyük bir başlık**.")
+        let row = drawerSideChat(from: chat, locale: Locale(identifier: "tr"))
+        XCTAssertEqual(row.preview, "Bu, büyük bir başlık.")
+    }
+
     func testAnEmptyPreviewIsNil() {
         XCTAssertNil(drawerSideChat(from: conversation("a", preview: " \n "), locale: Locale(identifier: "en_US")).preview)
         XCTAssertNil(drawerSideChat(from: conversation("b", preview: nil), locale: Locale(identifier: "en_US")).preview)
