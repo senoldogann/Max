@@ -35,6 +35,11 @@ struct MarkdownBlocksView: View {
     /// screen background; an assistant reply, whose text has no bubble
     /// (task 682), passes the card surface so blocks still read.
     var blockSurface: Color = MaxTheme.ColorToken.background.color
+    /// True in a document viewer: rows lay out as they scroll into
+    /// view, so opening a long file never lays out every row first
+    /// (task 853). Chat bubbles keep the eager stack their height
+    /// measurement rests on.
+    var lazyRows = false
 
     var body: some View {
         MarkdownRowsView(
@@ -45,7 +50,8 @@ struct MarkdownBlocksView: View {
             headingScale: headingScale,
             foreground: foreground,
             textStyle: textStyle,
-            blockSurface: blockSurface
+            blockSurface: blockSurface,
+            lazyRows: lazyRows
         )
     }
 }
@@ -58,6 +64,7 @@ struct MarkdownRowsView: View {
     let foreground: Color
     var textStyle = MaxTheme.TextStyle.body
     var blockSurface: Color = MaxTheme.ColorToken.background.color
+    var lazyRows = false
 
     @ScaledMetric(relativeTo: .body) private var lineSpacing: CGFloat = 1
     /// The Mac chat size and its line spacing, scaling with Dynamic
@@ -82,11 +89,17 @@ struct MarkdownRowsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                blockView(row.block)
-                    .padding(.top, row.spacingAbove)
-            }
+        if lazyRows {
+            LazyVStack(alignment: .leading, spacing: 0) { rowViews }
+        } else {
+            VStack(alignment: .leading, spacing: 0) { rowViews }
+        }
+    }
+
+    private var rowViews: some View {
+        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+            blockView(row.block)
+                .padding(.top, row.spacingAbove)
         }
     }
 

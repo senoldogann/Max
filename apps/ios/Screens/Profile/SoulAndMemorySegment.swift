@@ -21,6 +21,8 @@ struct SoulAndMemorySegment: View {
     private var soul: MemoryDocumentSession { documents.soul }
     private var memory: MemoryDocumentSession { documents.memory }
     @State private var viewing: MemoryDocumentSession?
+    /// When the card was tapped, for the open-time log (task 853).
+    @State private var tappedAt: Date?
     @State private var renaming = false
     @State private var renameDraft = ""
     /// A tapped soul_changed push asked for SOUL.md itself, so the shared
@@ -107,6 +109,7 @@ struct SoulAndMemorySegment: View {
             MemoryDocumentEditor(session: session) { viewing = nil }
                 .background(MaxTheme.ColorToken.background.color)
                 .accessibilityIdentifier("memory-viewer-\(session.file.rawValue)")
+                .onAppear { logMemoryViewerOpen(file: session.file, tappedAt: tappedAt) }
         }
     }
 
@@ -186,6 +189,7 @@ struct SoulAndMemorySegment: View {
     /// note, the Edit capsule and the more menu live there.
     private var editButton: some View {
         Button {
+            tappedAt = Date()
             viewing = identity
         } label: {
             HStack(spacing: 8) {
@@ -219,6 +223,7 @@ struct SoulAndMemorySegment: View {
                 now: Date(), calendar: .current, locale: .current
             )
         ) {
+            tappedAt = Date()
             viewing = session
         }
     }

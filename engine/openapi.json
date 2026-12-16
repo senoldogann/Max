@@ -7376,12 +7376,20 @@
               }
             ],
             "title": "Next Before"
+          },
+          "passes_last_24h": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryPassCountOut"
+            },
+            "type": "array",
+            "title": "Passes Last 24H"
           }
         },
         "type": "object",
         "required": [
           "changes",
-          "next_before"
+          "next_before",
+          "passes_last_24h"
         ],
         "title": "MemoryChangesOut"
       },
@@ -7437,6 +7445,30 @@
           "soul",
           "memory"
         ]
+      },
+      "MemoryPassCountOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "status",
+          "count"
+        ],
+        "title": "MemoryPassCountOut",
+        "description": "Runs of one memory pass kind in one status, last 24 hours."
       },
       "MessageAttachmentOut": {
         "properties": {

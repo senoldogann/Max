@@ -18,6 +18,8 @@ struct MemoryInspector: View {
     private var memory: MemoryDocumentSession { documents.memory }
     @State private var identity: MemoryDocumentSession
     @State private var viewing: MemoryDocumentSession?
+    /// When the card was tapped, for the open-time log (task 853).
+    @State private var tappedAt: Date?
     private let client: MaxClient
     @State private var renaming = false
     @State private var renameDraft = ""
@@ -70,6 +72,7 @@ struct MemoryInspector: View {
         .sheet(item: $viewing) { session in
             MemoryDocumentSheet(session: session)
                 .accessibilityIdentifier("memory-viewer-\(session.file.rawValue)")
+                .onAppear { logMemoryViewerOpen(file: session.file, tappedAt: tappedAt) }
         }
     }
 
@@ -156,6 +159,7 @@ struct MemoryInspector: View {
                 now: Date(), calendar: .current, locale: .current
             )
         ) {
+            tappedAt = Date()
             viewing = session
         }
     }

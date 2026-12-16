@@ -5,7 +5,8 @@ forgotten entry's row carries no text, a SOUL.md owner save never
 shows, and the route sits behind the ``memory_changes`` feature.
 """
 
-from datetime import UTC, datetime
+import sqlite3
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
@@ -211,3 +212,40 @@ def test_recent_changes_requires_a_device(tmp_path: Path) -> None:
     client, _headers = _client(tmp_path)
     with client:
         assert client.get("/v1/memory-changes").status_code == 401
+
+
+def test_memory_changes_reports_memory_passes_in_the_last_24_hours(tmp_path: Path) -> None:
+    """Task 836: diagnostics counts reflection and review passes.
+
+    Found by the unmeasured audit: no surface said whether the memory
+    passes ever ran. The counts come from the runs table, grouped by
+    kind and status, over the last 24 hours only.
+    """
+    client, headers = _client(tmp_path)
+    with client:
+        now = datetime.now(UTC)
+        rows = [
+            ("r1", "memory_reflection", "completed", now - timedelta(hours=1)),
+            ("r2", "memory_reflection", "completed", now - timedelta(hours=2)),
+            ("r3", "memory_reflection", "failed", now - timedelta(hours=3)),
+            ("r4", "memory_review", "completed", now - timedelta(hours=4)),
+            ("r5", "memory_review", "completed", now - timedelta(hours=25)),
+            ("r6", "chat", "completed", now - timedelta(hours=1)),
+        ]
+        with sqlite3.connect(tmp_path / "maxd.sqlite3") as connection:
+            connection.executemany(
+                "INSERT INTO runs (id, conversation_id, status, created_at, kind)"
+                " VALUES (?, NULL, ?, ?, ?)",
+                [
+                    (row_id, status, created.isoformat(), kind)
+                    for row_id, kind, status, created in rows
+                ],
+            )
+
+        response = client.get("/v1/memory-changes", headers=headers)
+        assert response.status_code == 200
+        assert response.json()["passes_last_24h"] == [
+            {"kind": "memory_reflection", "status": "completed", "count": 2},
+            {"kind": "memory_reflection", "status": "failed", "count": 1},
+            {"kind": "memory_review", "status": "completed", "count": 1},
+        ]
