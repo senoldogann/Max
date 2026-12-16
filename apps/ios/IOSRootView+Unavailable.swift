@@ -24,6 +24,7 @@ extension IOSRootView {
                 avatarState: .sleeping,
                 statusLine: .notConnected,
                 onOpen: nil,
+                onEditName: nil,
                 onCaptionTap: nil
             )
             .padding(.top, MaxTheme.Spacing.chromeTopPadding)
@@ -47,7 +48,7 @@ extension IOSRootView {
             )
         case .tryAgain:
             return IOSUnavailableButton(
-                title: "Try again", isRunning: reconnectGate.isConnecting,
+                title: "Try again", isRunning: reconnectMachine.isConnecting,
                 perform: { Task { await reconnect(trigger: .engineBack) } }
             )
         case nil:

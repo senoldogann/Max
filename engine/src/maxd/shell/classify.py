@@ -23,6 +23,7 @@ no kind, so its wrapper still asks.
 
 import re
 import shlex
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from maxd.shell.command_word import Embedded, unwrap
@@ -35,10 +36,17 @@ from maxd.shell.patterns import (
     is_send,
     redirect_writes,
 )
-from maxd.shell.quoting import for_shlex
-from maxd.shell.substitution import substitutions
+from maxd.shell.quoting import comment_views, for_shlex, format_for_shlex
+from maxd.shell.substitution import scan_expansions
 
-__all__ = ["SAFE_COMMANDS", "ShellKind", "ShellVerdict", "classify_shell", "primary_kind"]
+__all__ = [
+    "SAFE_COMMANDS",
+    "ShellKind",
+    "ShellVerdict",
+    "classify_shell",
+    "primary_kind",
+    "segment_words",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +166,9 @@ _SEPARATORS = frozenset(
     }
 )
 
+#: Characters shlex may merge when a group immediately follows an operator.
+_GROUP_PUNCTUATION = frozenset(";|&()")
+
 #: Primary-kind precedence: most specific card summary first (r4).
 _PRIMARY_ORDER: tuple[ShellKind, ...] = (
     "refused",
@@ -190,23 +201,54 @@ def _verdict(kinds: frozenset[ShellKind]) -> ShellVerdict:
     return ShellVerdict(kinds, reason)
 
 
-def _segments(command: str) -> list[list[str]] | None:
-    """Segments of words split on shell separators; ``None`` when the
-    line does not tokenize (nothing unreadable is ever safe)."""
-    lexer = shlex.shlex(for_shlex(command), posix=True, punctuation_chars=";|&<>()`")
+def _words(line: str) -> list[str] | None:
+    lexer = shlex.shlex(line, posix=True, punctuation_chars=";|&<>()`")
     lexer.whitespace_split = True
     lexer.commenters = ""
     try:
-        words = list(lexer)
+        return list(lexer)
     except ValueError:
         return None
+
+
+def _legacy_separator(word: str) -> bool:
+    return word in _SEPARATORS
+
+
+def _operator_run(word: str) -> bool:
+    return _legacy_separator(word) or (bool(word) and _GROUP_PUNCTUATION.issuperset(word))
+
+
+def _split_words(words: list[str], is_separator: Callable[[str], bool]) -> list[list[str]]:
     segments: list[list[str]] = [[]]
     for word in words:
-        if word in _SEPARATORS:
+        if is_separator(word):
             segments.append([])
         else:
             segments[-1].append(word)
     return [segment for segment in segments if segment]
+
+
+def segment_words(command: str) -> list[list[str]] | None:
+    """Return the normalized groups, or None when tokenization fails."""
+    words = _words(for_shlex(command))
+    return None if words is None else _split_words(words, _operator_run)
+
+
+def _segment_views(command: str) -> list[list[list[str]] | None]:
+    views: list[list[list[str]] | None] = []
+    for line in comment_views(command):
+        words = _words(format_for_shlex(line))
+        if words is None:
+            views.append(None)
+            continue
+        # shlex has removed quoting. Preserve the legacy view rather than
+        # letting a possible quoted punctuation argument erase a label.
+        for rule in (_legacy_separator, _operator_run):
+            segments = _split_words(words, rule)
+            if segments not in views:
+                views.append(segments)
+    return views
 
 
 def _is_safe_segment(words: list[str]) -> bool:
@@ -317,15 +359,29 @@ def _classify(command: str, depth: int, seen: frozenset[str]) -> ShellVerdict:
     if re.search(r"\bsudo\b", command):
         # Raw sweep (r5): unreadable quoting cannot hide sudo.
         return _verdict(frozenset({"refused"}))
-    segments = _segments(command)
-    if segments is None:
-        if re.search(r"\bosascript\b", command):
-            return _verdict(frozenset({"always_ask"}))
-        return ShellVerdict(
-            frozenset({"run_commands"}), "A command the classification cannot read."
-        )
-    if _is_safe(command, segments):
+    views = _segment_views(command)
+    if all(view is not None and _is_safe(command, view) for view in views):
         return _verdict(frozenset({"safe"}))
+    kinds: set[ShellKind] = set()
+    for view in views:
+        if view is None:
+            kinds.add("run_commands")
+            if re.search(r"\bosascript\b", command):
+                kinds.add("always_ask")
+        else:
+            kinds |= _segment_labels(view, depth, seen)
+    expansions = scan_expansions(command)
+    for body in expansions.bodies:
+        kinds |= _nested_kinds(body, depth, seen)
+    if expansions.opaque_evaluation:
+        kinds.update(("delete", "send", "run_commands"))
+    kinds.discard("safe")  # safe is whole-line only (review-424-r5)
+    if "refused" in kinds:
+        return _verdict(frozenset({"refused"}))
+    return _verdict(frozenset(kinds or {"run_commands"}))
+
+
+def _segment_labels(segments: list[list[str]], depth: int, seen: frozenset[str]) -> set[ShellKind]:
     kinds: set[ShellKind] = set()
     find_open = False
     for segment in segments:
@@ -340,9 +396,4 @@ def _classify(command: str, depth: int, seen: frozenset[str]) -> ShellVerdict:
         find_open = (name == "find" or (find_open and segment[0].startswith("-"))) and any(
             word in arguments or word in segment for word in ("-exec", "-execdir", "-ok", "-okdir")
         )
-    for body in substitutions(command):  # "$(rm f)" too (review-424-r6)
-        kinds |= _nested_kinds(body, depth, seen)
-    kinds.discard("safe")  # safe is whole-line only (review-424-r5)
-    if "refused" in kinds:
-        return _verdict(frozenset({"refused"}))
-    return _verdict(frozenset(kinds or {"run_commands"}))
+    return kinds

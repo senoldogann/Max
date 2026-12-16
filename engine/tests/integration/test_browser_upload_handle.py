@@ -93,7 +93,7 @@ def test_an_iframe_that_navigates_after_the_recheck_gets_no_file(
         try:
             ask_risky = fixture.run("ask_risky")
             await service.session()
-            await service.view(ask_risky.run_id).navigate(outer_url + "/")
+            await service.view(ask_risky.run_id, str).navigate(outer_url + "/")
             view = await wait_attachment(service, ask_risky)
             # Kept from before: service.session() takes the session lock
             # the fill may already hold, which deadlocked this test on
@@ -112,7 +112,7 @@ def test_an_iframe_that_navigates_after_the_recheck_gets_no_file(
             assert fixture.broker.decide(approval.id, True, fixture.device_id, None) is not None
             refused = await asyncio.wait_for(asking, 15)
             assert refused.is_error and "changed while waiting" in refused.text, refused.text
-            look = await service.view(ask_risky.run_id).look()
+            look = await service.view(ask_risky.run_id, str).look()
             assert "nothing chosen" in look and "notes.txt" not in look, look
         finally:
             await service.close()
@@ -142,7 +142,7 @@ def test_a_run_stopped_during_the_frame_read_uploads_nothing(
         try:
             ask_risky = fixture.run("ask_risky")
             await service.session()
-            await service.view(ask_risky.run_id).navigate(outer_url + "/")
+            await service.view(ask_risky.run_id, str).navigate(outer_url + "/")
             view = await wait_attachment(service, ask_risky)
             asking = asyncio.create_task(
                 files.upload(
@@ -156,7 +156,7 @@ def test_a_run_stopped_during_the_frame_read_uploads_nothing(
             release.set()
             refused = await asyncio.wait_for(asking, 15)
             assert refused.is_error and "run has ended" in refused.text, refused.text
-            assert "nothing chosen" in await service.view(ask_risky.run_id).look()
+            assert "nothing chosen" in await service.view(ask_risky.run_id, str).look()
         finally:
             release.set()
             await service.close()
@@ -189,7 +189,7 @@ def test_the_owner_taking_control_during_the_frame_read_uploads_nothing(
         try:
             ask_risky = fixture.run("ask_risky")
             await service.session()
-            await service.view(ask_risky.run_id).navigate(outer_url + "/")
+            await service.view(ask_risky.run_id, str).navigate(outer_url + "/")
             view = await wait_attachment(service, ask_risky)
             asking = asyncio.create_task(
                 tools.call(
@@ -205,7 +205,7 @@ def test_the_owner_taking_control_during_the_frame_read_uploads_nothing(
             release.set()
             refused = await asyncio.wait_for(asking, 15)
             assert refused.is_error and "run has ended" in refused.text, refused.text
-            assert "nothing chosen" in await service.view(ask_risky.run_id).look()
+            assert "nothing chosen" in await service.view(ask_risky.run_id, str).look()
         finally:
             release.set()
             await desktop.close()
@@ -241,7 +241,7 @@ def test_the_owner_taking_control_during_a_busy_frame_uploads_nothing(
         try:
             ask_risky = fixture.run("ask_risky")
             await service.session()
-            await service.view(ask_risky.run_id).navigate(outer_url + "/")
+            await service.view(ask_risky.run_id, str).navigate(outer_url + "/")
             view = await wait_attachment(service, ask_risky)
             page = (await service.session()).page_of(ask_risky.run_id)
             assert page is not None
@@ -259,7 +259,7 @@ def test_the_owner_taking_control_during_a_busy_frame_uploads_nothing(
             service.owner_control.take_over(ask_risky.run_id, "phone")
             refused = await asyncio.wait_for(asking, 15)
             assert refused.is_error and "run has ended" in refused.text, refused.text
-            assert "nothing chosen" in await service.view(ask_risky.run_id).look()
+            assert "nothing chosen" in await service.view(ask_risky.run_id, str).look()
         finally:
             await desktop.close()
             await service.close()
@@ -304,7 +304,7 @@ def test_a_sandboxed_http_iframe_shows_its_true_site(tmp_path: Path) -> None:
             assert fixture.broker.decide(approval.id, True, fixture.device_id, None) is not None
             sent = await asyncio.wait_for(asking, 15)
             assert not sent.is_error, sent.text
-            assert "notes.txt:17" in await service.view(ask_risky.run_id).look()
+            assert "notes.txt:17" in await service.view(ask_risky.run_id, str).look()
         finally:
             await service.close()
             inner_server.shutdown()

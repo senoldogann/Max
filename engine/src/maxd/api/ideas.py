@@ -13,7 +13,8 @@ from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.not_started import not_started
 from maxd.api.responses import CreatedRun
 from maxd.api.run_launch import RunLauncher
-from maxd.engine_closing import EngineClosing
+from maxd.engine_closing import EngineClosing, EngineErasing
+from maxd.erase_generation import ERASE_GENERATION
 from maxd.ideas.models import StoredIdea
 from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS
 from maxd.ideas.store import IdeaStoreError
@@ -96,6 +97,7 @@ def _accept(
     spec = idea.spec
     launcher = ideas.launcher
     if spec.kind == "schedule":
+        launcher.refuse_when_closing()
         try:
             provider = schedule_provider(launcher.settings.provider)
         except UnsupportedScheduleProviderError:
@@ -189,12 +191,23 @@ def register_ideas(
 
     @router.post("/v1/ideas/{idea_id}/accept")
     async def accept_idea(idea_id: str) -> AcceptedChatIdea | AcceptedScheduleIdea:
+        # No idea accept while the owner's erase runs: the idea it would take
+        # belongs to the data being removed (recheck-386-r3).
+        try:
+            ideas.launcher.erase_gate.refuse()
+        except EngineErasing as error:
+            raise not_started(error) from None
+        read_at = ERASE_GENERATION.current()
         idea = await take(idea_id)
+        if ERASE_GENERATION.moved_since(read_at):
+            # The erase removed the ideas this accept took from; never restore
+            # or dispatch an erased idea.
+            raise HTTPException(404, detail="Idea not found.")
         try:
             return _accept(ideas, idea, schedules, changed)
         except EngineClosing as error:
-            await _off_loop(lambda: ideas.store.restore(idea, MORNING_SUMMARY_VARIANTS))
+            await _off_loop(lambda: ideas.store.restore(idea, MORNING_SUMMARY_VARIANTS, read_at))
             raise not_started(error) from None
         except Exception:
-            await _off_loop(lambda: ideas.store.restore(idea, MORNING_SUMMARY_VARIANTS))
+            await _off_loop(lambda: ideas.store.restore(idea, MORNING_SUMMARY_VARIANTS, read_at))
             raise

@@ -159,7 +159,7 @@ class ReplayRunner:
         expected = {step.parameter for step in recipe.inputs()}
         if set(values) != expected:
             return ToolResult("Provide exactly the named fields before replay can start.", True)
-        view = self.browser.view(run.run_id)
+        view = self.browser.view(run.run_id, run.activity.redact)
         start = recipe.batches[0].before.url
         releases = self.browser.owner_control.get(run.run_id).releases
         opened = await self.browser_tools.call(run, "browser_navigate", {"url": start})
@@ -205,7 +205,7 @@ class ReplayRunner:
     ) -> ToolResult:
         # Keep the owner-control guard and its fresh-view stamp on both calls.
         page = await self.browser_tools.call(run, "browser_look", {})
-        view = self.browser.view(run.run_id)
+        view = self.browser.view(run.run_id, run.activity.redact)
         control = self.browser.owner_control.get(run.run_id)
         if control.owners or control.releases != releases:
             return ToolResult("Replay stopped after a control handoff.\n" + page.text, True)

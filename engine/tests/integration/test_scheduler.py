@@ -228,7 +228,7 @@ def test_a_finished_schedule_opens_its_own_chat_and_feed_shows_the_final_turn(
                 assert scheduled.status_code == 200
                 assert [(message["role"], message["text"]) for message in scheduled.json()] == [
                     ("user", "Review weekly notes"),
-                    ("assistant", "I will check the notes.\n\nThe weekly notes are ready."),
+                    ("assistant", "The weekly notes are ready."),
                 ]
 
     asyncio.run(scenario())
