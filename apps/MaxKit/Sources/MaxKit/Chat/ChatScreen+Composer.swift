@@ -71,7 +71,7 @@ extension ChatScreen {
                     onRemoveAttachment: { session.removePendingAttachment(id: $0) },
                     onRetryAttachment: { session.retryPendingAttachment(id: $0) },
                     canSend: session.canSendDraft,
-                    neverAskOn: neverAskPillVisible(session.neverAskOn)
+                    neverAsk: session.neverAskIndicator
                 )
                 .disabled(!session.canCompose)
                 .background(alignment: .top) {

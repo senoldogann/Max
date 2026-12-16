@@ -249,6 +249,11 @@ public func neverAskTitle(locale: Locale) -> String {
     policySentence("Never ask", locale: locale)
 }
 
+/// The pill's words while the mode is unverified (task 933).
+public func neverAskCheckingTitle(locale: Locale) -> String {
+    policySentence("Never ask: checking", locale: locale)
+}
+
 /// The line under the switch: what the mode does, and its one limit.
 public func neverAskDetail(locale: Locale) -> String {
     policySentence(

@@ -145,16 +145,26 @@ public struct PermissionPolicyScreen: View {
 
     // MARK: - Loading and changing
 
+    /// Shows an answered policy and records it, with its revision,
+    /// for the composer's Never ask pill (task 933). Every answered
+    /// policy goes through here.
+    func adopt(_ answered: PermissionPolicy) {
+        policy = answered
+        NeverAskIndicatorStore.shared.record(answered, endpoint: client.endpoint)
+    }
+
     func load() async {
         guard !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
         refreshAvailability()
         do {
-            policy = try await client.policy()
+            adopt(try await client.policy())
             failure = nil
         } catch {
             if !Task.isCancelled {
+                // Unverified until a read answers: pill says checking.
+                NeverAskIndicatorStore.shared.recordFailure(endpoint: client.endpoint)
                 failure = failureText(for: error)
             }
         }
@@ -196,11 +206,11 @@ public struct PermissionPolicyScreen: View {
         defer { changing = nil }
         do {
             if isLoosening(category: category, newChoice: choice) {
-                policy = try await loosen(category, to: choice, revision: revision)
+                adopt(try await loosen(category, to: choice, revision: revision))
             } else {
-                policy = try await client.setPolicyChoice(
+                adopt(try await client.setPolicyChoice(
                     choice, for: category.id, revision: revision, proof: nil
-                )
+                ))
             }
             notice = nil
         } catch let error as MaxClientError {
@@ -228,7 +238,7 @@ public struct PermissionPolicyScreen: View {
         defer { removing = nil }
         do {
             let engine = try await loadedEngine()
-            policy = try await client.removeSiteRule(rule, revision: revision, engine: engine)
+            adopt(try await client.removeSiteRule(rule, revision: revision, engine: engine))
             notice = nil
         } catch is EngineCapabilityMissing {
             notice = policySiteRuleRemoveUnavailableMessage(locale: locale)
@@ -334,9 +344,10 @@ public struct PermissionPolicyScreen: View {
         }
         if policyRefusalReloads(refusal.reason) {
             if let latest = try? await client.policy() {
-                policy = latest
+                adopt(latest)
                 notice = policyStaleRevisionMessage(locale: locale)
             } else {
+                NeverAskIndicatorStore.shared.recordFailure(endpoint: client.endpoint)
                 notice = failureText(for: error)
             }
             return

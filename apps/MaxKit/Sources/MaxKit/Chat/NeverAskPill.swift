@@ -1,25 +1,27 @@
 import SwiftUI
 
-/// The persistent Never ask indicator inside the composer (task 830,
-/// docs/never-ask.md): a `statusGreen` dot and the mode's name on a
-/// soft green capsule, the mockup's pill. It is the one always-visible
-/// sign that approval cards are off, so it reads as a state, never a
-/// control: no tap, and VoiceOver hears the name once, through the
-/// identifier the UI tests assert on. The composer shows it only
-/// while the policy says the mode is on (`neverAskPillVisible`).
+/// The Never ask indicator (tasks 830, 933): green dot and name
+/// on a soft green capsule, a state never a control. Checking
+/// keeps the green (the mode may be on) under its own identifier;
+/// words are `textPrimary` (green on the tint is ~4.3:1).
 struct NeverAskPill: View {
+    let indicator: NeverAskIndicator
+
     @Environment(\.locale) private var locale
+
+    private var title: String {
+        indicator == .checking
+            ? neverAskCheckingTitle(locale: locale) : neverAskTitle(locale: locale)
+    }
 
     var body: some View {
         HStack(spacing: 6) {
             Circle()
                 .fill(MaxTheme.ColorToken.statusGreen.color)
                 .frame(width: 7, height: 7)
-            MaxTheme.verbatim(
-                neverAskTitle(locale: locale), style: .caption, color: .statusGreen
-            )
-            .lineLimit(1)
-            .fixedSize()
+            MaxTheme.verbatim(title, style: .caption, color: .textPrimary)
+                .lineLimit(1)
+                .fixedSize()
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
@@ -27,7 +29,9 @@ struct NeverAskPill: View {
             MaxTheme.ColorToken.statusGreen.color.opacity(0.12), in: Capsule()
         )
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: neverAskTitle(locale: locale)))
-        .accessibilityIdentifier("composer-never-ask-pill")
+        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityIdentifier(
+            indicator == .checking ? "composer-never-ask-checking" : "composer-never-ask-pill"
+        )
     }
 }
