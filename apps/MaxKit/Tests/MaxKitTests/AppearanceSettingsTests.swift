@@ -239,7 +239,6 @@ final class AppearanceSettingsTests: XCTestCase {
         let defaults = try makeDefaults()
         let store = AppearanceSettingsStore(defaults: defaults, arguments: [])
         store.settings.chatTheme = .teal
-        store.settings.customBubbleColor = "#12AB34"
         store.settings.messageBubbles = .none
         store.settings.avatarSize = .large
         store.settings.avatarBackground = .swatch(.rose)
@@ -253,6 +252,26 @@ final class AppearanceSettingsTests: XCTestCase {
             defaults.string(forKey: AppearanceSettingsStore.legacyModeKey),
             "the mode-only key is not written once the JSON exists"
         )
+    }
+
+    /// A picked bubble color (task 906) persists in the JSON and drives the
+    /// bubble after a reload, while the accent stays the preset's. Found by
+    /// the merge queue: the store test above expected the preset bubble
+    /// while also setting a custom color.
+    @MainActor
+    func testStorePersistsCustomBubbleColor() throws {
+        let defaults = try makeDefaults()
+        let store = AppearanceSettingsStore(defaults: defaults, arguments: [])
+        store.settings.chatTheme = .teal
+        store.settings.customBubbleColor = "#12AB34"
+
+        let reloaded = AppearanceSettingsStore(defaults: defaults, arguments: [])
+        XCTAssertEqual(reloaded.settings.customBubbleColor, "#12AB34")
+        XCTAssertEqual(
+            reloaded.tokens.userBubble, MaxTheme.ColorPair(light: "#12AB34", dark: "#12AB34")
+        )
+        XCTAssertEqual(reloaded.tokens.accent, MaxTheme.ChatSwatch.teal.accent)
+        XCTAssertEqual(try storedSettings(defaults), store.settings)
     }
 
     /// Only the mode-only key: it becomes the mode, everything else
