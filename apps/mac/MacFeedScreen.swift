@@ -4,7 +4,7 @@ import SwiftUI
 /// The feed page's content inside the Mac page frame
 /// (`docs/mac-design.md` step 6): finished scheduled work, newest
 /// first, grouped by day under the activity timeline's headers, each
-/// post row in the activity-row pattern — the 40 pt status tile, the
+/// post row in the activity-row pattern — the bare 40 pt status icon, the
 /// title, a one-line result and the finish time — in the page column.
 /// Task 662 makes it a post row for the data the engine sends today:
 /// time and ellipsis at the title's right, the result, a Discuss
@@ -111,7 +111,19 @@ struct MacFeedScreen: View {
     }
 }
 
-/// One post row: the clock tile tinted by the run's status, the
+/// The bare monochrome icon of a Mac feed or idea row: an 18 pt glyph in
+/// the 40 pt column, with its status dot badged at the glyph's corner.
+struct MacRowIcon: View {
+    let icon: MaxIcon
+    var ink: MaxTheme.ColorToken = .textPrimary
+    var statusDot: MaxTheme.ColorToken? = nil
+
+    var body: some View {
+        MaxRowIcon(icon: icon, ink: ink, statusDot: statusDot, glyphSize: MaxTheme.Spacing.tileIconSize)
+    }
+}
+
+/// One post row: the bare clock icon marked by the run's status dot, the
 /// title (two lines) with the finish time and an ellipsis menu at
 /// its right, the result under it (four lines, as on the iPhone)
 /// and a Discuss capsule opening the run's home chat — the row's
@@ -124,7 +136,7 @@ private struct MacFeedRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            MaxRowTile(icon: row.icon, tint: row.tint, size: .mac)
+            MacRowIcon(icon: row.icon, statusDot: row.statusDot)
             VStack(alignment: .leading, spacing: 6) {
                 Button(action: onOpen) {
                     VStack(alignment: .leading, spacing: 6) {

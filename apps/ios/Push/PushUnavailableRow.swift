@@ -16,7 +16,7 @@ struct PushUnavailableRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            MaxRowTile(icon: .bell, tint: .textPrimary)
+            RowIcon(icon: .bell)
             VStack(alignment: .leading, spacing: 4) {
                 MaxTheme.text(
                     LocalizedStringResource("Notifications", table: table),

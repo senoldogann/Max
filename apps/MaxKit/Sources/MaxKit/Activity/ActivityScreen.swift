@@ -1,8 +1,7 @@
 import SwiftUI
 
 /// The activity column: what Max did, newest first, under "Today",
-/// "Yesterday" and date headers, with a tinted icon circle per row
-/// (44 pt, and 40 pt on the Mac page, the Feed tile's column).
+/// "Yesterday" and date headers, with a bare icon and status dot per row.
 ///
 /// Every row opens something: a row waiting on an approval opens that approval
 /// through `onOpenApproval`, and every other row opens its run sheet (task
@@ -47,9 +46,9 @@ public struct ActivityScreen: View {
 
     /// The screen inside the Mac page frame: no title or toolbar of
     /// its own (the frame's ellipsis holds Refresh), the page column,
-    /// two-line row titles over one-line results and the 40 pt
-    /// circle, as the timeline page draws them (task 662); the
-    /// inspector glance keeps one-line titles and the 44 pt circle.
+    /// two-line row titles over one-line results, as the timeline
+    /// page draws them (task 662); the inspector glance keeps
+    /// one-line titles.
     public init(
         framedSession session: ActivitySession,
         onOpenApproval: @escaping (String) -> Void,
@@ -209,7 +208,7 @@ public struct ActivityScreen: View {
     }
 }
 
-/// One timeline row: the tinted icon circle, what was asked with the time
+/// One timeline row: the bare icon with its status dot, what was asked with the time
 /// beside it, and which chat it came from and what Max did under it.
 ///
 /// Every row is a button: a row carrying an approval id opens that approval,
@@ -222,17 +221,10 @@ private struct ActivityRow: View {
     let detailLineLimit: Int
     /// The Mac timeline page, not the inspector glance or the
     /// phone: the title may take two lines there (one elsewhere,
-    /// where the column is narrow) and the circle is the page
-    /// rows' 40 pt, matching the Feed and Ideas tile column.
+    /// where the column is narrow).
     let isPage: Bool
     let onOpenApproval: (String) -> Void
     let onOpenRun: () -> Void
-
-    private var circle: CGFloat {
-        isPage ? ActivityRowMetrics.pageCircle : ActivityRowMetrics.circle
-    }
-
-    private var glyph: CGFloat { circle / 2 }
 
     var body: some View {
         if let approvalID = item.approvalID {
@@ -278,14 +270,10 @@ private struct ActivityRow: View {
         let timeText = activityRowTimeText(item.time, calendar: .current, locale: .current)
         let detailText = secondText
         return HStack(alignment: .top, spacing: 12) {
-            style.icon.image
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: glyph, height: glyph)
-                .foregroundStyle(style.tint.color)
-                .frame(width: circle, height: circle)
-                .background(style.fill.color.opacity(style.fillOpacity), in: Circle())
+            MaxRowIcon(
+                icon: style.icon, statusDot: style.statusDot,
+                glyphSize: ActivityRowMetrics.glyph
+            )
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     MaxTheme.verbatim(rowTitleText, style: .rowTitle)
@@ -305,8 +293,8 @@ private struct ActivityRow: View {
                         .lineLimit(2)
                 }
             }
-            // Centers a one-line row on its circle; a taller row starts level with it.
-            .frame(maxWidth: .infinity, minHeight: circle, alignment: .leading)
+            // Centers a one-line row on its icon column; a taller row starts level with it.
+            .frame(maxWidth: .infinity, minHeight: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
         }
         .padding(.vertical, ActivityRowMetrics.vertical)
         .contentShape(Rectangle())
@@ -341,11 +329,9 @@ private struct ActivityRow: View {
     }
 }
 
-/// The measures of one activity row, from `docs/design/profile.md` "Profile sheet";
-/// the Mac page's circle is 40 pt with a 20 pt glyph (task 662).
+/// The measures of one activity row, from `docs/design/profile.md` "Profile sheet".
 private enum ActivityRowMetrics {
-    static let circle: CGFloat = 44
-    static let pageCircle: CGFloat = 40
+    static let glyph: CGFloat = 22
     static let vertical: CGFloat = 10
 }
 
