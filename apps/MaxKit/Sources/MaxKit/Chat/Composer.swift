@@ -267,7 +267,7 @@ public struct Composer: View {
         } label: {
             target(icon(.plus, color: MaxTheme.ColorToken.textSecondary.color))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .menuIndicator(.hidden)
         .disabled(isRecording || coveredByDrawer)
         .accessibilityLabel(Text(localized("Add an attachment", table: "Chat"))).accessibilitySortPriority(3)
@@ -328,7 +328,7 @@ public struct Composer: View {
             Button(action: onMic) {
                 target(icon(.microphone, color: MaxTheme.ColorToken.destructive.color))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.maxPlain)
             .accessibilityLabel(Text(localized("Stop dictation", table: "Chat")))
             .accessibilityIdentifier("chat-composer-stop")
         case let .waiting(wait):
@@ -343,14 +343,14 @@ public struct Composer: View {
                         )
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.maxPlain)
             .accessibilityLabel(Text(localized("Send", table: "Shared")))
             .accessibilityIdentifier("chat-composer-send")
         case .record:
             Button(action: onMic) {
                 target(icon(.microphone, color: MaxTheme.ColorToken.textSecondary.color))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.maxPlain)
             .accessibilityLabel(Text(localized("Record a voice message", table: "Chat")))
             .accessibilityIdentifier("chat-composer-record")
         case .stopReply:
@@ -366,7 +366,7 @@ public struct Composer: View {
         Button(action: {}) {
             target(ComposerWaitingGlyph(wait: wait))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .disabled(!micLook.acceptsTap)
         .accessibilityLabel(Text(wait.label))
         .accessibilityIdentifier(wait.identifier)
@@ -385,7 +385,7 @@ public struct Composer: View {
                         )
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityLabel(Text(localized("Stop the reply", table: "Chat")))
         .accessibilityIdentifier("chat-stop-reply")
     }

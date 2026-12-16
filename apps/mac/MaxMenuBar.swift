@@ -197,6 +197,7 @@ struct MenuRowButtonStyle: ButtonStyle {
                 )
                 .contentShape(Rectangle())
                 .onHover { isHovered = $0 }
+                .maxPointerCursor()
         }
     }
 }

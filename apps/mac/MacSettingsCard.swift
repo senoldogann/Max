@@ -70,13 +70,10 @@ struct MacSettingsCard: View {
     private var closeButton: some View {
         Button(action: onClose) {
             MaxIcon.close.view(size: 16)
-                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .frame(width: 28, height: 28)
-                .background(MaxTheme.ColorToken.surfaceMuted.color, in: Circle())
-                .contentShape(Circle())
                 .accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxIconQuiet)
         .padding(12)
         .help(Text("Close settings"))
         .accessibilityLabel(Text("Close settings"))
@@ -145,7 +142,7 @@ extension MacSettingsView {
             }
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityLabel(pane.title)
         .accessibilityAddTraits(pane == selection ? .isSelected : [])
         .accessibilityIdentifier("settings-section-\(pane.rawValue)")

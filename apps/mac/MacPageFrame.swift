@@ -79,7 +79,7 @@ struct MacPageFrame<Trailing: View, MenuContent: View, Content: View>: View {
                 .contentShape(Circle())
         }
         .menuIndicator(.hidden)
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityLabel(Text("Page actions"))
         .accessibilityIdentifier("\(identifier)-menu")
     }

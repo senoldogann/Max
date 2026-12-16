@@ -48,7 +48,7 @@ public struct MailCardBlock: View {
                     )
                     .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.maxPlain)
             .accessibilityIdentifier("mail-card-open")
         }
         .padding(12)

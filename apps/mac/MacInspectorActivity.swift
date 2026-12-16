@@ -94,7 +94,7 @@ struct MacInspectorActivity: View {
             .frame(minHeight: 36)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityLabel(summaryTitle)
         .accessibilityValue(
             schedulesExpanded
@@ -186,7 +186,7 @@ struct MacInspectorActivity: View {
             .padding(.vertical, 8)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityHint(Text("Opens the Schedules page"))
         .accessibilityIdentifier("inspector-schedule-row")
     }
@@ -222,7 +222,7 @@ struct MacInspectorActivity: View {
                 .frame(minHeight: 36)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityIdentifier("inspector-see-all-schedules")
     }
 }

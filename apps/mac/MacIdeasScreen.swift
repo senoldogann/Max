@@ -131,7 +131,7 @@ private struct MacIdeaRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .contextMenu {
             Button("Hide", action: onHide)
                 .disabled(isBusy)

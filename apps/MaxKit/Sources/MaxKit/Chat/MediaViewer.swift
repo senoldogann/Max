@@ -137,7 +137,7 @@ struct MediaViewer: View {
                     .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.maxPlain)
         }
         .padding(MaxTheme.Spacing.screenMargin)
     }
@@ -209,7 +209,7 @@ struct MediaViewer: View {
         } label: {
             barLabel(icon: .download, title: saveTitle)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .disabled(isSaving)
         .accessibilityIdentifier("chat-media-save")
     }
@@ -228,7 +228,7 @@ struct MediaViewer: View {
             ShareLink(item: tempFileURL) {
                 barLabel(icon: .share, title: localized("Share", table: "Chat"))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.maxPlain)
             .accessibilityIdentifier("chat-media-share")
         }
     }

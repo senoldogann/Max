@@ -40,7 +40,7 @@ struct SkillComposerLane: View {
                     MaxTheme.text(localized("Send as text", table: "Chat"), style: .caption)
                         .frame(minHeight: MaxTheme.Spacing.minTouchTarget, alignment: .leading)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.maxPlain)
                 .accessibilityIdentifier("chat-skill-send-as-text")
             }
         }
@@ -80,7 +80,7 @@ struct SkillComposerLane: View {
                                 .frame(maxWidth: .infinity, minHeight: MaxTheme.Spacing.minTouchTarget, alignment: .leading)
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.maxPlain)
                             .accessibilityIdentifier("chat-skill-option-\(item.slug)")
                         }
                     }

@@ -347,7 +347,8 @@ public struct MessageBubble: View {
                     } label: {
                         MessageHoverButtonLabel(icon: .more)
                     }
-                    .menuStyle(.borderlessButton)
+                    .menuStyle(.button)
+                    .buttonStyle(.maxIconQuiet)
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .accessibilityLabel(Text(localized("Message actions", table: "Chat")))

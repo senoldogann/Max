@@ -108,7 +108,7 @@ struct VideoViewer: View {
                     .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.maxPlain)
             .accessibilityIdentifier("chat-video-retry")
         }
         .padding(MaxTheme.Spacing.screenMargin)
@@ -164,7 +164,7 @@ struct VideoViewer: View {
             VideoPlayPauseCircle(isPlaying: isPlaying)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityLabel(
             Text(isPlaying ? localized("Pause video", table: "Chat") : localized("Play video", table: "Chat"))
         )
@@ -207,7 +207,7 @@ struct VideoViewer: View {
             .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityIdentifier("chat-video-share")
     }
 

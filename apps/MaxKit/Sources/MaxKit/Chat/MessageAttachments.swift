@@ -218,7 +218,7 @@ private struct MessageImageAttachment: View {
                     RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard, style: .continuous)
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityLabel(Text(verbatim: spokenLabel))
         .accessibilityIdentifier("chat-message-image")
         .task(id: loadKey) { await load() }
@@ -344,7 +344,7 @@ private struct MessageFileAttachment: View {
             )
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .disabled(isLoading)
         .accessibilityLabel(Text(verbatim: spokenLabel))
         .accessibilityIdentifier("chat-message-file")

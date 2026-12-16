@@ -216,7 +216,7 @@ struct MessageVideoAttachment: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.maxPlain)
             .accessibilityLabel(Text(verbatim: spokenLabel))
             .accessibilityIdentifier("chat-message-video-player")
             .onReceive(
@@ -231,7 +231,7 @@ struct MessageVideoAttachment: View {
             }
         } else {
             Button { playAttempt += 1 } label: { placeholderSurface }
-            .buttonStyle(.plain)
+            .buttonStyle(.maxPlain)
             .disabled(isLoadingFile)
             .accessibilityLabel(Text(verbatim: spokenLabel))
             .accessibilityIdentifier("chat-message-video")

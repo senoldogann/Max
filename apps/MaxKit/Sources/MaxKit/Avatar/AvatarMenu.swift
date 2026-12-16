@@ -86,7 +86,7 @@ public struct AvatarMenu<Content: View>: View {
         #if os(macOS)
         .menuStyle(.borderlessButton)
         #else
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         #endif
     }
 

@@ -18,7 +18,7 @@ import SwiftUI
         }
     }
 
-    /// The Mac's sideways-row arrow: a chrome circle that shows while the row
+    /// The Mac's sideways-row arrow: a plain chrome glyph that shows while the row
     /// is hovered or the arrow itself is focused, so the keyboard reveals it
     /// too. Disabled at either end, dimmed rather than gone.
     struct CardArrowButton: View {
@@ -33,15 +33,13 @@ import SwiftUI
         var body: some View {
             Button(action: action) {
                 icon.view(size: MaxTheme.Spacing.cardArrowIconSize)
-                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                     .frame(
                         width: MaxTheme.Spacing.chromeButtonSize,
                         height: MaxTheme.Spacing.chromeButtonSize
                     )
-                    .maxRaisedSurface(Circle(), fill: .surface, border: .separator)
-                    .contentShape(Circle())
             }
-            .buttonStyle(MaxPressedOpacityStyle())
+            .buttonStyle(.maxIconChrome)
+            .focusEffectDisabled()
             .disabled(!enabled)
             .focused($focused)
             .opacity(hovering || focused ? (enabled ? 1 : 0.4) : 0)

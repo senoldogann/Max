@@ -77,7 +77,7 @@ struct MacSchedulesPage: View {
                 )
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityLabel(Text("Create a schedule"))
         .accessibilityIdentifier("schedules-create")
     }

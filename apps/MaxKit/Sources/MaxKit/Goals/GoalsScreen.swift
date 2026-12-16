@@ -155,7 +155,7 @@ public struct GoalsScreen: View {
                 .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.maxPlain)
             .accessibilityValue(
                 showCompleted ? Text(localized("Expanded", table: "Goals")) : Text(localized("Collapsed", table: "Goals"))
             )

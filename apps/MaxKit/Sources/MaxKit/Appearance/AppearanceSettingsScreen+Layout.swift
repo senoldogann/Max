@@ -104,7 +104,7 @@ extension AppearanceSettingsScreen {
                     }
                     .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.maxPlain)
                 .accessibilityLabel(choice.title)
                 .accessibilityAddTraits(store.settings.mode == choice ? .isSelected : [])
                 .accessibilityIdentifier("appearance-mode-\(choice.rawValue)")
@@ -172,7 +172,7 @@ extension AppearanceSettingsScreen {
                 .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.maxPlain)
             .accessibilityLabel(Text(localized("Size", table: "Appearance")))
             .accessibilityValue(store.settings.avatarSize.title)
         }

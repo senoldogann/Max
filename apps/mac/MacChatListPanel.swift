@@ -161,7 +161,7 @@ struct MacChatListPanel: View {
                         .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.maxPlain)
                 .help("Clear search")
                 .accessibilityLabel("Clear search")
             }
@@ -242,7 +242,7 @@ struct MacChatListPanel: View {
             .macRowSelection(isSelected)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .contextMenu {
             Button("Rename…") { beginRename(chat) }
                 .accessibilityIdentifier("chats-panel-rename")
@@ -277,7 +277,7 @@ struct MacChatListPanel: View {
             .frame(height: 40)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityLabel(Text("New chat"))
         .accessibilityIdentifier("chats-panel-new-chat")
     }

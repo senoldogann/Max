@@ -47,7 +47,7 @@ public struct ChatCardButton: View {
                 .background(fill.color, in: Capsule())
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
     }
 
     private var label: Text {

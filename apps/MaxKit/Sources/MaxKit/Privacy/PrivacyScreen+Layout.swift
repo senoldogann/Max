@@ -277,7 +277,7 @@ extension PrivacyScreen {
             .settingsRowFrame()
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .disabled(isExporting)
         .accessibilityIdentifier("privacy-download")
     }
@@ -314,7 +314,7 @@ extension PrivacyScreen {
             .settingsRowFrame()
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .disabled(!confirmationMatches || isErasing)
         .accessibilityIdentifier("privacy-erase")
     }

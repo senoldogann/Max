@@ -226,7 +226,7 @@ public struct SchedulesScreen: View {
                     )
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.maxPlain)
             .accessibilityLabel(Text(localized("Create a schedule", table: "Shared")))
             .accessibilityIdentifier("schedules-create")
         }

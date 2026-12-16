@@ -13,28 +13,20 @@ struct MessageHoverButton: View {
         Button(action: action) {
             MessageHoverButtonLabel(icon: icon)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxIconQuiet)
         .accessibilityLabel(Text(label))
         .accessibilityIdentifier(identifier)
     }
 }
 
-/// One hover button's drawing: a small `surface` circle with the
-/// hairline and the floating pills' shadow, so it reads over the
-/// transcript and over a bubble it overlaps on a narrow window.
+/// One hover button's drawing: a plain 16 pt glyph in a 28 pt target,
+/// no plate (task 794); `MaxIconButtonStyle` gives it its ink.
 struct MessageHoverButtonLabel: View {
     let icon: MaxIcon
 
     var body: some View {
         icon.view(size: 16)
-            .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
             .frame(width: 28, height: 28)
-            .maxRaisedSurface(
-                Circle(), fill: .surface, border: .separator,
-                shadowOpacity: MaxTheme.Shadow.pillOpacity,
-                shadowRadius: MaxTheme.Shadow.pillRadius,
-                shadowY: MaxTheme.Shadow.pillY
-            )
-            .contentShape(Circle())
+            .contentShape(Rectangle())
     }
 }

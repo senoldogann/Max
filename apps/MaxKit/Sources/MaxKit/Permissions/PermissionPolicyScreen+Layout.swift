@@ -167,7 +167,7 @@ extension PermissionPolicyScreen {
                 } label: {
                     phoneMenuLabel(category)
                 }
-                .buttonStyle(.plain),
+                .buttonStyle(.maxPlain),
                 category: category
             )
         }

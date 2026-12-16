@@ -39,7 +39,7 @@ public struct QuestionBlock: View {
                     } label: {
                         row(option, index: index)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.maxPlain)
                     // A button is already one element; its label replaces the
                     // row's texts, so VoiceOver reads one option at a time.
                     .accessibilityLabel(Text(spoken(option, index: index)))

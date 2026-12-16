@@ -79,7 +79,7 @@ struct LiveControlControls: View {
                 .maxGlassSurface(Capsule(), fill: .surfaceMuted)
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityIdentifier(identifier)
     }
 

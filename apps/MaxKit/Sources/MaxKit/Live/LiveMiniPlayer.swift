@@ -268,7 +268,7 @@ public struct LiveMiniPlayer: View {
                 )
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityLabel(Text(localized("Hide the live picture", table: "Live")))
         .accessibilityHidden(
             DrawerCoveredControl.liveMiniFold.isCovered(drawerOpen: isBehindDrawer)
@@ -290,7 +290,7 @@ public struct LiveMiniPlayer: View {
                 .maxRaisedSurface(Circle(), fill: .surface, border: .separator)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityLabel(Text(localized("Open full screen", table: "Live")))
         .accessibilityHidden(
             DrawerCoveredControl.liveMiniMaximize.isCovered(drawerOpen: isBehindDrawer)

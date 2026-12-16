@@ -193,7 +193,7 @@ private struct ActivityRow: View {
             } label: {
                 rowContent
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.maxPlain)
             .accessibilityHint(Text(localized("Opens the approval", table: "ActivityActions")))
             .accessibilityIdentifier("activity-row-approval")
         } else {
@@ -202,7 +202,7 @@ private struct ActivityRow: View {
             } label: {
                 rowContent
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.maxPlain)
             .accessibilityHint(Text(localized("Opens the run", table: "ActivityActions")))
             .accessibilityIdentifier("activity-row")
         }

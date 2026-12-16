@@ -216,7 +216,7 @@ private struct AttachmentChip: View {
                 .frame(minHeight: controlHeight)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityIdentifier("chat-attachment-retry")
     }
 
@@ -227,7 +227,7 @@ private struct AttachmentChip: View {
                 .frame(width: controlHeight, height: controlHeight)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityLabel(Text(localized("Remove attachment", table: "Chat")))
         .accessibilityIdentifier("chat-attachment-remove")
     }

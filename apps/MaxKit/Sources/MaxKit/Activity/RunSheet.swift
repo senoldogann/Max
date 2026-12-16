@@ -83,7 +83,7 @@ struct RunSheet: View {
                         } label: {
                             stepRow(step)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.maxPlain)
                         .accessibilityIdentifier("run-step-row")
                         .accessibilityHint(Text(localized("Opens step details", table: "ActivityActions")))
                     }

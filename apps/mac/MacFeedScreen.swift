@@ -126,7 +126,7 @@ private struct MacFeedRow: View {
             .padding(.vertical, MaxTheme.Spacing.listRowVertical)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityElement(children: .combine)
     }
 }

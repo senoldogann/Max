@@ -81,7 +81,7 @@ public struct CardsBlock: View {
                 } label: {
                     row(card)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.maxPlain)
                 // A button is already one element; its label replaces the
                 // row's texts, so VoiceOver stops once per card.
                 .accessibilityLabel(Text(spoken(card)))
@@ -151,7 +151,7 @@ public struct CardsBlock: View {
                     } label: {
                         face(card)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.maxPlain)
                     .accessibilityLabel(Text(spoken(card)))
                     .accessibilityIdentifier("chat-card-\(index)")
                     .cardReplyAction(card, in: list, actions: actions)
@@ -192,6 +192,7 @@ public struct CardsBlock: View {
             // The arrows are real buttons in the key loop; the row itself
             // also answers the arrow keys while it has focus.
             .focusable()
+            .focusEffectDisabled()
             .onKeyPress(.leftArrow) {
                 scroll(by: -1)
                 return .handled

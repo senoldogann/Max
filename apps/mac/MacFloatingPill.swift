@@ -19,7 +19,7 @@ struct MacChatsPill: View {
             .maxGlassSurface(Capsule())
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .help(Text("Chats"))
         .accessibilityLabel(Text("Chats"))
         .accessibilityIdentifier("mac-chats-pill")
@@ -50,7 +50,7 @@ struct MacInspectorTogglePill: View {
                 .contentShape(Circle())
                 .accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .help(isInspectorShown ? Text("Hide panel") : Text("Show panel"))
         .accessibilityLabel(isInspectorShown ? Text("Hide panel") : Text("Show panel"))
         .accessibilityIdentifier(isInspectorShown ? "inspector-hide" : "inspector-show")

@@ -164,7 +164,7 @@ public struct AppearanceSettingsScreen: View {
             .frame(minWidth: 56)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier(identifier)
@@ -190,7 +190,7 @@ public struct AppearanceSettingsScreen: View {
             .padding(.horizontal, AppearanceMetrics.rowHorizontal)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

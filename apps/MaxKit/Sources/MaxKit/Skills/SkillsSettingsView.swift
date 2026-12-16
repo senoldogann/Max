@@ -150,7 +150,7 @@ public struct SkillsSettingsView: View {
             #endif
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityIdentifier("skills-row-\(skill.slug)")
     }
 
@@ -212,6 +212,7 @@ private struct SkillCapsuleLabel: View {
             .background(fill, in: Capsule())
             .contentShape(Capsule())
             .opacity(isEnabled ? (isPressed ? 0.7 : 1) : 0.5)
+            .maxPointerCursor()
     }
 }
 

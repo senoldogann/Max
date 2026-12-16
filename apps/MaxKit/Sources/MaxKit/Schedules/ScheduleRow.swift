@@ -103,7 +103,7 @@ struct ScheduleRow: View {
                 .accessibilityLabel(menuLabel)
         }
         .menuIndicator(.hidden)
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         // The 44 pt target reaches past the row's text column on the right.
         .padding(.trailing, -10)
         .accessibilityLabel(menuLabel)
