@@ -5,7 +5,7 @@ under a safe, unique name and reported with its size; Chrome's progress
 events cancel one past the cap mid-transfer, and the finished size is
 checked again before the copy. Max never opens a download. Where the
 file came from is kept under the name it got, with the kept file's
-device and inode (task 398; see ``_source_url``), so an upload can tell
+device and inode (task 398; see ``source_url``), so an upload can tell
 whether the very file that was kept is going back to its site; only
 that URL's origin is ever derived from it.
 A file chooser is intercepted, so no native dialog appears: it waits as
@@ -20,7 +20,6 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from pathlib import Path
 from typing import cast
-from urllib.parse import urlsplit
 
 from playwright.async_api import (
     CDPSession,
@@ -28,26 +27,25 @@ from playwright.async_api import (
     ElementHandle,
     FileChooser,
     FilePayload,
-    Locator,
     Page,
 )
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.browser.cdp import cdp_on
-from maxd.browser.driver.act import resolve_ref
 from maxd.browser.driver.drop import PageDrops
 from maxd.browser.driver.files_logic import (
     chooser_notice,
-    clip_to_viewport,
     failed_notice,
     is_safe_run_id,
     over_cap,
     safe_file_name,
     saved_notice,
+    source_url,
     still_downloading_notice,
     too_large_notice,
     unique_name,
 )
+from maxd.browser.driver.files_screenshots import RunScreenshots
 from maxd.browser.driver.inputs import FileInputCheck, FileInputs, InputFrame
 from maxd.browser.driver.shutdown import DRIVER_STOP_TIMEOUT_SECONDS, bounded_step
 from maxd.browser.driver.types import (
@@ -56,7 +54,6 @@ from maxd.browser.driver.types import (
     ElementRef,
     UploadRefusal,
 )
-from maxd.browser.labels import REMOVE_OVERLAY_SCRIPT, RefMark, overlay_script
 from maxd.json_types import JsonObject, JsonValue
 
 _LOG = logging.getLogger(__name__)
@@ -79,35 +76,6 @@ def _logged[T](task: "asyncio.Task[T]") -> None:
         _LOG.warning("browser_files_step_failed", extra={"error": str(error)})
 
 
-def _source_url(download: Download) -> str | None:
-    """The URL a download came from, for its origin, or ``None`` (task 398).
-
-    An http(s) or ``file:`` download came from the site that served
-    it, not the page that linked to it: site B linking to site A's
-    statement leaves the tab on B, and the file is A's all the same;
-    a redirecting URL is the serving site's by the time it starts. A
-    ``blob:`` download carries its maker's origin inside its URL
-    (``blob:<origin>/<id>``), that frame's origin even inside a
-    cross-origin iframe. A ``data:`` download is always unknown:
-    its URL names no site, and the download event does not say which
-    frame or window made it, so the tab it lands in cannot be
-    credited with it -- not even when every frame in the tab is one
-    site's, because another window can navigate an adopted popup to
-    a ``data:`` download while the popup still shows that site, and
-    a snapshot of the tab races that navigation anyway. Crediting
-    the top page would let site A's file go back to site B unasked.
-    Any other scheme is unknown too.
-    """
-    scheme = urlsplit(download.url).scheme.lower()
-    if scheme in ("http", "https", "file"):
-        return download.url
-    if scheme == "blob":
-        inner = download.url[len("blob:") :]
-        if urlsplit(inner).scheme.lower() in ("http", "https", "file"):
-            return inner
-    return None
-
-
 async def _discard(download: Download) -> None:
     try:
         await download.cancel()
@@ -115,7 +83,7 @@ async def _discard(download: Download) -> None:
         await download.delete()
 
 
-class RunFiles:
+class RunFiles(RunScreenshots):
     """Per-run downloads into the run's folder, and its pending file chooser."""
 
     def __init__(self, config: BrowserConfig, note: Callable[[str, str], None]) -> None:
@@ -136,7 +104,7 @@ class RunFiles:
         self._track_sessions: dict[Page, CDPSession] = {}
         #: Run id -> kept file name -> (source URL or ``None``, the
         #: kept file's device, its inode), the URL read when the
-        #: download started (task 398; see ``_source_url``). The
+        #: download started (task 398; see ``source_url``). The
         #: identity is part of the record: a different file later
         #: renamed over the kept name is not the download.
         self._download_sources: dict[str, dict[str, tuple[str | None, int, int]]] = {}
@@ -271,74 +239,6 @@ class RunFiles:
         del self._choosers[run_id]
         await self._inputs.answer_chooser(chooser, files, refusal, detached)
 
-    async def screenshot(self, page: Page, marks: tuple[RefMark, ...] = ()) -> bytes:
-        """A PNG of the page's viewport, carrying the snapshot's ref marks (task 559).
-
-        The badges are a page overlay drawn for the shot and removed right
-        after, on every path, so the page the owner sees is left as it was.
-        """
-        if not marks:
-            return await page.screenshot(type="png", timeout=self._timeout_ms)
-        await page.evaluate(overlay_script(marks))
-        try:
-            return await page.screenshot(type="png", timeout=self._timeout_ms)
-        finally:
-            with suppress(PlaywrightError):
-                await page.evaluate(REMOVE_OVERLAY_SCRIPT)
-
-    async def screenshot_masked(self, page: Page, mask: list[Locator]) -> bytes:
-        """A PNG of the page's viewport with the secret fields covered.
-
-        ``mask`` covers the secret fields (task 310): a masked shot
-        never shows a filled value, even one the page rendered. The
-        mask is required, never optional: an unmasked shot of a run
-        with a registered secret is a different call, not a default.
-        """
-        return await page.screenshot(type="png", timeout=self._timeout_ms, mask=mask)
-
-    async def element_screenshot(self, page: Page, ref: str, issued: ElementRef) -> bytes:
-        """A PNG of one element of the latest view, clipped to the viewport (task 327).
-
-        A tall element is shot as its visible part only.
-        """
-        locator = await resolve_ref(page, ref, {ref: issued}, self._timeout_ms)
-        await locator.scroll_into_view_if_needed(timeout=self._timeout_ms)
-        box = await locator.bounding_box(timeout=self._timeout_ms)
-        if box is None:
-            raise BrowserDriverError(f"ref {ref} has no box on the page; look again")
-        width, height = await self._viewport(page)
-        clipped = clip_to_viewport(
-            (box["x"], box["y"], box["width"], box["height"]), float(width), float(height)
-        )
-        if clipped is None:
-            raise BrowserDriverError(f"ref {ref} is outside the viewport; look again")
-        x, y, clip_width, clip_height = clipped
-        return await page.screenshot(
-            type="png",
-            timeout=self._timeout_ms,
-            clip={"x": x, "y": y, "width": clip_width, "height": clip_height},
-        )
-
-    async def _viewport(self, page: Page) -> tuple[float, float]:
-        """The tab's viewport in CSS pixels, from CDP (task 327).
-
-        ``window.innerWidth`` is the page's own world and a page can
-        redefine it; the layout metrics cannot be talked into a size.
-        """
-        cdp = await page.context.new_cdp_session(page)
-        try:
-            metrics = await cast(_Send, cdp.send)("Page.getLayoutMetrics", {})
-        finally:
-            with suppress(PlaywrightError):
-                await cdp.detach()
-        viewport = metrics.get("cssLayoutViewport")
-        if not isinstance(viewport, dict):
-            raise BrowserDriverError("the browser did not report the tab's size; look again")
-        width, height = viewport.get("clientWidth"), viewport.get("clientHeight")
-        if not isinstance(width, int | float) or not isinstance(height, int | float):
-            raise BrowserDriverError("the browser did not report the tab's size; look again")
-        return float(width), float(height)
-
     async def input_frame(self, page: Page, ref: str, issued: ElementRef) -> InputFrame:
         """The frame holding the element ``ref`` names, with its handle (see inputs.py)."""
         return await self._inputs.input_frame(page, ref, issued)
@@ -370,15 +270,6 @@ class RunFiles:
     ) -> None:
         """Drop ``files`` on the captured drop zone (task 504, see drop.py)."""
         await self._drops.give(handle, files, refusal)
-
-    def save_screenshot(self, run_id: str, png: bytes) -> Path:
-        """Write a PNG into the run's screenshots folder under the next free number."""
-        folder = self.run_dir(run_id) / "screenshots"
-        folder.mkdir(parents=True, exist_ok=True)
-        number = len(list(folder.glob("screenshot-*.png"))) + 1
-        path = folder / f"screenshot-{number}.png"
-        path.write_bytes(png)
-        return path
 
     async def forget_page(self, run_id: str, page: Page) -> None:
         """One tab is gone: stop watching it, drop its chooser and its
@@ -428,7 +319,7 @@ class RunFiles:
         name = safe_file_name(download.suggested_filename)
         # Where the file came from, read now, when the download
         # starts: the tab may navigate while it is still arriving.
-        source = _source_url(download)
+        source = source_url(download.url)
         task = asyncio.ensure_future(self._save(run_id, page, download, name, source))
         saving = self._saving.setdefault(run_id, {})
         saving[task] = name
