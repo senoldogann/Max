@@ -391,6 +391,10 @@ and uses the no-network sandbox. After a controlled stop the helper must reap it
 killing the helper alone reports unverified child cleanup. General command launch and model-facing I/O
 remain out of scope until device-side isolation, output masking, and whole-session cleanup are proven.
 
+A separate unregistered output adapter converts terminal bytes to inert text. It drops terminal control
+sequences across reads, masks supplied known secrets before clipping the head/tail window, then uses the
+existing untrusted-output fence. It does not expose a live terminal or identify unknown secrets.
+
 ## File tools (task 322)
 
 The file tools are `file_read`, `file_write`, `file_edit`, `file_list` and `file_trash`.
