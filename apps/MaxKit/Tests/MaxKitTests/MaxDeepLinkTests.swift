@@ -99,6 +99,29 @@ final class MaxDeepLinkTests: XCTestCase {
         XCTAssertNil(decode("max://show/chat/extra"))
     }
 
+    // MARK: - Conversation links (task 617)
+
+    func testConversationLinkRoundTripsWithAndWithoutARun() {
+        for link in [
+            MaxDeepLink.conversation("chat-1", runID: "run-2"),
+            MaxDeepLink.conversation("chat-1", runID: nil),
+        ] {
+            XCTAssertEqual(MaxDeepLink(url: link.url), link)
+        }
+        XCTAssertEqual(
+            MaxDeepLink.conversation("chat-1", runID: "run-2").url.absoluteString,
+            "max://conversation/chat-1?run=run-2")
+    }
+
+    func testRefusesAConversationLinkThatNamesNothingClear() {
+        XCTAssertNil(decode("max://conversation"))
+        XCTAssertNil(decode("max://conversation/"))
+        XCTAssertNil(decode("max://conversation/chat-1/extra"))
+        XCTAssertNil(decode("max://conversation/chat-1?run="))
+        XCTAssertNil(decode("max://conversation/chat-1?run=a&run=b"))
+        XCTAssertNil(decode("max://conversation/chat-1?other=a"))
+    }
+
     // MARK: - Spelling rules
 
     func testSchemeAndHostAreCaseInsensitive() {
