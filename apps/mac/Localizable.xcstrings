@@ -529,6 +529,22 @@
         }
       }
     },
+    "Chrome sign-ins can't be imported. Choose Open sign-in window to sign in directly in Max's browser." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome sign-ins can't be imported. Choose Open sign-in window to sign in directly in Max's browser."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome oturumları içe aktarılamıyor. Doğrudan Max tarayıcısında oturum açmak için Oturum açma penceresini aç’ı seç."
+          }
+        }
+      }
+    },
     "Claude" : {
       "localizations" : {
         "en" : {
@@ -667,22 +683,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bağlı"
-          }
-        }
-      }
-    },
-    "Your Max browser profile stays unchanged." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your Max browser profile stays unchanged."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max tarayıcı profilin değişmez."
           }
         }
       }
@@ -1407,22 +1407,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chrome oturumların içe aktarılsın mı?"
-          }
-        }
-      }
-    },
-    "Chrome sign-ins can't be imported. Choose Open sign-in window to sign in directly in Max's browser." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chrome sign-ins can't be imported. Choose Open sign-in window to sign in directly in Max's browser."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chrome oturumları içe aktarılamıyor. Doğrudan Max tarayıcısında oturum açmak için Oturum açma penceresini aç’ı seç."
           }
         }
       }
@@ -4445,6 +4429,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mac’inin Tailscale adresi ve Tailscale’in Max’e ilettiği port. 443, 10000 ve 8770 portları kullanılamaz."
+          }
+        }
+      }
+    },
+    "Your Max browser profile stays unchanged." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Max browser profile stays unchanged."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max tarayıcı profilin değişmez."
           }
         }
       }
