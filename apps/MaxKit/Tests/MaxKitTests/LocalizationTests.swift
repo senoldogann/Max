@@ -29,13 +29,6 @@ final class LocalizationTests: XCTestCase {
         assertTurkishCoverage(strings, name: "MaxKitShare")
     }
 
-    func testMaxKitShareCatalogHasTurkishForEveryKey() throws {
-        let strings = try catalogStrings(
-            at: "Sources/MaxKitShare/Resources/Localizable.xcstrings"
-        )
-        assertTurkishCoverage(strings, name: "MaxKitShare")
-    }
-
     func testIOSCatalogHasTurkishForEveryKey() throws {
         let strings = try catalogStrings(at: "../ios/Localizable.xcstrings")
         assertTurkishCoverage(strings, name: "iOS")
