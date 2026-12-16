@@ -56,6 +56,7 @@ extension AppearanceSettingsScreen {
         }
         Section {
             chatThemeSwatches
+            customBubbleColorPicker
         } header: {
             Text(localized("Chat theme", table: "Appearance"))
         }
@@ -136,7 +137,13 @@ extension AppearanceSettingsScreen {
             VStack(spacing: MaxTheme.Spacing.sectionGap) {
                 AppearancePreview()
                 phoneSection(localized("Chat theme", table: "Appearance")) {
-                    chatThemeSwatches
+                    VStack(spacing: 0) {
+                        chatThemeSwatches
+                        AppearanceDivider()
+                        customBubbleColorPicker
+                            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                            .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)
+                    }
                 }
                 phoneSection(localized("Message bubbles", table: "Appearance")) {
                     messageBubblesSegmented(expands: true)

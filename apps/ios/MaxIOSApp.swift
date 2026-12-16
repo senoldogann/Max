@@ -19,7 +19,7 @@ struct MaxIOSApp: App {
             IOSAppRoot(launch: launch, push: appDelegate.push)
                 .appearanceSettings(appearance)
                 .tint(Color(pair: appearance.tokens.accent))
-                // Every switch gets a green track: the ink tint would put the
+                // Every switch gets the soft sage track: the ink tint would put the
                 // white knob on a near-white track in dark mode.
                 .toggleStyle(.maxSwitch)
                 // The window carries the choice, not `preferredColorScheme`:
