@@ -6,7 +6,7 @@ from typing import Literal, cast
 from maxd.json_types import JsonObject
 
 #: The eight permission categories (docs/permissions.md), in catalog order.
-type ApprovalCategory = Literal[
+ApprovalCategoryValue = Literal[
     "web_browsing",
     "desktop_control",
     "memory",
@@ -16,6 +16,8 @@ type ApprovalCategory = Literal[
     "system_settings",
     "run_commands",
 ]
+type ApprovalCategory = ApprovalCategoryValue
+
 APPROVAL_CATEGORIES: tuple[ApprovalCategory, ...] = (
     "web_browsing",
     "desktop_control",

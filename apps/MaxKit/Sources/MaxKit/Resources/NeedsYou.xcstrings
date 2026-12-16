@@ -1,6 +1,22 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Approvals, questions and blocked runs will show up here when they need you." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approvals, questions and blocked runs will show up here when they need you."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylar, sorular ve engellenen işler sana ihtiyaç duyduğunda burada görünür."
+          }
+        }
+      }
+    },
     "Blocked runs" : {
       "localizations" : {
         "en" : {
@@ -29,6 +45,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Senden istenenler"
+          }
+        }
+      }
+    },
+    "Nothing waits on you" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing waits on you"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seni bekleyen bir şey yok"
           }
         }
       }

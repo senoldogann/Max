@@ -28,7 +28,7 @@ public func newFinishedRuns(seenIDs: Set<String>, items: [FeedItem]) -> [FeedIte
 
 /// The title and body the app shows for one newly finished run.
 ///
-/// The title is the run's prompt as it arrived, or the app's localized
+/// The title is a preview of the run's prompt, or the app's localized
 /// "Scheduled work" when the engine kept only its English fallback. A finished
 /// run shows its reply; a run that ended without one says "Finished." instead.
 /// A failed or interrupted run shows the localized error, so the engine's
@@ -37,12 +37,9 @@ public func runFinishedNotification(
     _ item: FeedItem, locale: Locale
 ) -> RunFinishedNotification {
     let title = feedTitleText(for: item, locale: locale)
-    guard item.status == .done else {
-        return RunFinishedNotification(title: title, body: feedSummaryText(for: item, locale: locale))
-    }
-    let reply = item.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+    let reply = feedSummaryText(for: item, locale: locale)
     let body =
-        reply.isEmpty
+        item.status == .done && reply.isEmpty
         ? String(localized: LocalizedStringResource("Finished.", table: "Feed", locale: locale, bundle: .module))
         : reply
     return RunFinishedNotification(title: title, body: body)

@@ -52,6 +52,7 @@ from maxd.json_logging import configure_logging
 from maxd.live.help import HelpBroker
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.backups import BACKUP_DIR_NAME
+from maxd.notify.presence import ClientPresence
 from maxd.notify.service import build_notifier
 from maxd.private_data import ensure_private_data_dir, tighten_private_files
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
@@ -207,6 +208,9 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             executable=claude,
             cwd=config.cwd,
         )
+        # One presence object for both sides (task 884): the live socket
+        # reports foreground clients into it, the notifier reads it.
+        presence = ClientPresence()
         app = create_app_with_maintenance(
             settings,
             claude_provider,
@@ -215,6 +219,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             MemoryMaintenance(memory_tools.writer),
             secret_broker,
             shell_tools,
+            presence=presence,
         )
         # Pushes are off unless the key id, the team id, the topic and the key
         # are all present; this logs which one is missing and never fails.
@@ -229,6 +234,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             cast(RunWatchers, app.state.run_watchers),
             secret_broker,
             help_broker,
+            presence=presence,
         )
         if notifier is not None:
             memory_tools.on_standing_change(notifier.standing_changed)

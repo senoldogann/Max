@@ -15,11 +15,14 @@ struct CardPicture: View {
     /// The kind icon's side, in points; a site icon draws at twice this.
     let iconSize: CGFloat
 
-    @State private var picture: CGImage?
-    @State private var load: CardPictureLoad = .pending
+    /// Keyed by `loadKey` (task 894): a reused view clears the
+    /// previous card's picture the moment its key changes, and a
+    /// fetch that answers late for an old key never publishes.
+    @State private var slot = CardPictureSlot<CGImage>()
 
     private var content: CardPictureContent {
-        CardPictureContent(hasImage: card.imageID != nil, load: load, kind: card.kind)
+        CardPictureContent(
+            hasImage: card.imageID != nil, load: slot.load(for: loadKey), kind: card.kind)
     }
 
     var body: some View {
@@ -36,13 +39,13 @@ struct CardPicture: View {
         case .waiting:
             EmptyView()
         case .photo:
-            if let picture {
+            if let picture = slot.picture(for: loadKey) {
                 Image(decorative: picture, scale: 1)
                     .resizable()
                     .scaledToFill()
             }
         case .siteIcon:
-            if let picture {
+            if let picture = slot.picture(for: loadKey) {
                 Image(decorative: picture, scale: 1)
                     .resizable()
                     .interpolation(.high)
@@ -64,15 +67,22 @@ struct CardPicture: View {
     }
 
     private func fetch() async {
+        // The task is cancelled when the key changes; a cancelled
+        // fetch that starts late must not turn the slot back to its
+        // old key, and one that answers late must not publish.
+        guard !Task.isCancelled else { return }
+        let key = loadKey
+        slot.begin(key: key)
         guard let imageID = card.imageID, let images, images.isAvailable else {
-            picture = nil
-            load = .unavailable
+            slot.markUnavailable(key: key)
             return
         }
-        if picture == nil { load = .pending }
         let found = await images.picture(id: imageID)
-        picture = found
-        load = found.map { .loaded(width: $0.width, height: $0.height) } ?? .unavailable
+        guard !Task.isCancelled else { return }
+        slot.publish(
+            found,
+            load: found.map { .loaded(width: $0.width, height: $0.height) } ?? .unavailable,
+            for: key)
     }
 }
 

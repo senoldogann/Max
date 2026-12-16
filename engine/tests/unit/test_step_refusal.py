@@ -173,8 +173,8 @@ def test_step_refused_event_round_trips() -> None:
         "title_args": {"site": "mail.example", "app": "", "control": "", "goal": "", "file": ""},
     }
     assert event_from_dict(data) == event
-    with pytest.raises(ValueError, match="unknown step refusal reason"):
-        event_from_dict({**data, "reason": "bogus"})
+    with pytest.raises(ValueError, match="invalid persisted enum token"):
+        event_from_dict({**data, "reason": "free text"})
 
 
 def test_activity_row_carries_the_last_refusal() -> None:

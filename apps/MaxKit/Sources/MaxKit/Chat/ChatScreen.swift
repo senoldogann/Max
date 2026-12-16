@@ -275,8 +275,10 @@ public struct ChatScreen: View {
                 // fade draw. iOS already has its chrome bar. With the
                 // inspector closed, a chat with messages shows the mascot
                 // on the pills' centre line, the iPhone header's place
-                // (task 795).
-                .modifier(ChatMacTopBar(session: session, showsMascot: mascotPlacement == .chatHeader))
+                // (task 795); open, the mascot is in the inspector
+                // header and the bar keeps only the pills' height
+                // (task 897).
+                .modifier(ChatMacTopBar(session: session, placement: mascotPlacement))
             #endif
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 composerArea

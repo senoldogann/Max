@@ -11,11 +11,14 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+from maxd.providers.base import Done
 from maxd.rich_items import encode_items, message_draft_item
-from maxd.store import ConversationStore, db
+from maxd.store import ConversationStore, Run, RunStore, db
+from maxd.store.chat_queue import claim_next_chat_message, finish_chat_message
 from maxd.store.conversation_delete import delete_conversation
 from maxd.store.message_drafts import MessageDraftStore
 from maxd.store.message_revise import revise_message
+from maxd.store.run_resume import claim_manual_resume
 
 
 class _Chat:
@@ -41,6 +44,19 @@ class _Chat:
             return owner, None, draft.id
         items = encode_items([message_draft_item(draft.id, draft.recipient, draft.text)])
         return owner, self._message("assistant", "drafted", run_id, items), draft.id
+
+    def start_resume(self, parent: str) -> Run:
+        child = claim_manual_resume(self.path, parent, "Continue", "fake")
+        assert child is not None
+        run = claim_next_chat_message(self.path, self.id)
+        assert run is not None and run.id == child
+        return run
+
+    def failed_resume(self, parent: str) -> tuple[str, str]:
+        run = self.start_resume(parent)
+        draft = self.drafts.create(self.id, run.id, "+15551234567", "Still on my way")
+        assert RunStore(self.path).try_interrupt_run(run.id, "interrupted")
+        return run.id, draft.id
 
     def revise(self, message_id: str, text: str | None) -> None:
         assert revise_message(self.path, self.attachments, self.id, message_id, text, "fake", None)
@@ -143,3 +159,52 @@ def test_deleting_the_chat_deletes_its_drafts(tmp_path: Path) -> None:
 
     with closing(sqlite3.connect(chat.path)) as connection:
         assert connection.execute("SELECT COUNT(*) FROM message_drafts").fetchone() == (0,)
+
+
+def test_edit_drops_only_pending_drafts_of_the_revised_resume_chain(tmp_path: Path) -> None:
+    """Task 896, review of #1047: interrupted attempts have no message of their own."""
+    chat = _Chat(tmp_path)
+    _, _, earlier = chat.turn("run-a", replied=False)
+    _, kept = chat.failed_resume("run-a")
+    owner, _, initial = chat.turn("run-b", replied=False)
+    first, middle = chat.failed_resume("run-b")
+    last, pending = chat.failed_resume(first)
+    closed = chat.drafts.create(chat.id, last, "+15551234567", "Not pending")
+    with closing(sqlite3.connect(chat.path)) as connection, connection:
+        connection.execute("UPDATE message_drafts SET status = 'sent' WHERE id = ?", (closed.id,))
+
+    chat.revise(owner, "edited")
+
+    assert chat.pending() == {earlier, kept}
+    for draft_id in (initial, middle, pending):
+        assert chat.drafts.get(draft_id) is None
+    saved = chat.drafts.get(closed.id)
+    assert saved is not None and saved.status == "sent"
+
+
+def test_ask_again_drops_a_failed_attempts_draft_before_the_final_reply(tmp_path: Path) -> None:
+    """Task 896, review of #1047: a reply can skip an intermediate attempt's draft."""
+    chat = _Chat(tmp_path)
+    chat.turn("run-a", replied=False)
+    first, middle = chat.failed_resume("run-a")
+    final = chat.start_resume(first)
+    assert finish_chat_message(chat.path, final, Done(), "finished")
+    owner, reply = chat.chats.list_messages(chat.id)
+    assert reply.role == "assistant"
+
+    chat.revise(reply.id, None)
+
+    assert chat.drafts.get(middle) is None
+    assert [m.id for m in chat.chats.list_messages(chat.id)] == [owner.id]
+
+
+def test_an_earlier_edit_also_drops_a_later_attempts_draft(tmp_path: Path) -> None:
+    """Task 896, review of #1047: the cut includes later turns and their attempts."""
+    chat = _Chat(tmp_path)
+    owner, _, _ = chat.turn("run-a", replied=True)
+    chat.turn("run-b", replied=False)
+    _, pending = chat.failed_resume("run-b")
+
+    chat.revise(owner, "edited")
+
+    assert chat.drafts.get(pending) is None
