@@ -123,16 +123,3 @@ func chatReplyQuote(from out: ReplyToOut) -> ChatReplyQuote {
         targetID: try? uuid(fromHex: out.messageID)
     )
 }
-
-/// What "Buy with Max" does with the composer as it stands. It sends at once
-/// only when nothing the owner typed or is reviewing would be replaced;
-/// otherwise the request goes into the composer for the owner to send.
-enum BuyWithMaxAction: Equatable {
-    case sendNow
-    case putInComposer
-}
-
-func buyWithMaxAction(draft: String, isEditing: Bool, isReviewingPost: Bool) -> BuyWithMaxAction {
-    let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    return empty && !isEditing && !isReviewingPost ? .sendNow : .putInComposer
-}

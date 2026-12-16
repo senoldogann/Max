@@ -28,6 +28,9 @@ struct MacInspector: View {
     let activitySession: ActivitySession?
     let schedulesSession: SchedulesSession?
     let approvalsSession: ApprovalsSession?
+    /// The root's Soul and Memory sessions; nil before the first
+    /// connect builds them.
+    let memoryDocuments: MemoryDocumentsSession?
     let chatSession: ChatSession
     let highlightedApprovalID: String?
     let onClose: () -> Void
@@ -140,7 +143,12 @@ struct MacInspector: View {
                 livePanel
             }
         case .memory:
-            MemoryInspector(client: client)
+            if let memoryDocuments {
+                MemoryInspector(documents: memoryDocuments, client: client)
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
     }
 

@@ -3,6 +3,9 @@
 import asyncio
 import json
 import logging
+import threading
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
@@ -17,6 +20,7 @@ from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.api import create_app
 from maxd.api.app import MemoryMaintenance, create_app_with_maintenance
+from maxd.api.auth import API_VERSION
 from maxd.api.listeners import Listeners
 from maxd.approvals.broker import ApprovalBroker
 from maxd.browser.driver import BrowserConfig
@@ -32,6 +36,7 @@ from maxd.store import ConversationStore, DeviceTokenStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.memory_history import MemoryHistoryStore
 from maxd.store.policy import PolicyStore
+from support.waits import HANG_GUARD_SECONDS
 
 
 def _snapshot(path: Path) -> list[dict[str, object]]:
@@ -45,6 +50,44 @@ def _request_records(records: list[dict[str, object]]) -> list[dict[str, object]
     return [record for record in records if record["message"] == "http_request"]
 
 
+@contextmanager
+def _locked(*handlers: logging.Handler) -> Generator[None]:
+    """Hold handler locks (in the given order) for one atomic read."""
+    for handler in handlers:
+        handler.acquire()
+    try:
+        yield
+    finally:
+        for handler in reversed(handlers):
+            handler.release()
+
+
+class _RequestRecords(logging.Handler):
+    """Counts ``http_request`` records as they pass the root handlers.
+
+    Appended after the stdout and file handlers, so when ``done`` is set
+    the expected records are already written to both sinks. The test waits
+    on this event instead of assuming the sinks are settled the moment the
+    last response returns: another thread in the same xdist worker can
+    still log through the root handlers, and reading the file and then
+    stdout without the handler locks compares two different instants (or
+    tears a line another thread is mid-emit on), which is how this test
+    flaked in landq (task 825).
+    """
+
+    def __init__(self, expected: int) -> None:
+        super().__init__()
+        self._expected = expected
+        self._seen = 0
+        self.done = threading.Event()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.msg == "http_request":
+            self._seen += 1
+            if self._seen >= self._expected:
+                self.done.set()
+
+
 def test_request_logs_are_selective_and_safe_on_both_listeners(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -54,7 +97,7 @@ def test_request_logs_are_selective_and_safe_on_both_listeners(
     app = create_app(settings, None)
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
     conversation = ConversationStore(settings.database_path).create_conversation("Original")
-    headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+    headers = {"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
     listener = Listeners(app, app.state.tailnet_app, settings.tailnet_port)
 
     @app.get("/fixture/failure/{value}")
@@ -64,6 +107,20 @@ def test_request_logs_are_selective_and_safe_on_both_listeners(
     @app.get("/fixture/exception/{value}")
     async def exception(value: str) -> None:
         raise RuntimeError(value)
+
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
+    monkeypatch.setattr(logging.getLogger("httpx"), "disabled", True)
+    configure_logging(logging.INFO, settings.log_dir)
+    stdout_handler, file_handler = root.handlers
+    waiter = _RequestRecords(5)
+    root.addHandler(waiter)
+    log_path = settings.log_dir / "maxd.log"
+
+    def snapshot() -> list[dict[str, object]]:
+        with _locked(file_handler):
+            file_handler.flush()
+            return _snapshot(log_path)
 
     async def scenario() -> None:
         async with (
@@ -81,7 +138,7 @@ def test_request_logs_are_selective_and_safe_on_both_listeners(
             ).status_code == 200
             assert (await phone.get("/v1/approvals", headers=headers)).status_code == 200
             assert (await phone.get("/v1/approvals", headers=_WRONG)).status_code == 401
-            assert _snapshot(settings.log_dir / "maxd.log") == []
+            assert snapshot() == []
             result = await phone.patch(
                 f"/v1/conversations/{conversation.id}?q=private-query",
                 json={"title": "private-body"},
@@ -93,14 +150,18 @@ def test_request_logs_are_selective_and_safe_on_both_listeners(
             assert (await mac.get("/fixture/failure/private-id")).status_code == 503
             assert (await mac.get("/fixture/exception/private-exception")).status_code == 500
 
-    root = logging.getLogger()
-    handlers, level = root.handlers[:], root.level
-    monkeypatch.setattr(logging.getLogger("httpx"), "disabled", True)
-    configure_logging(logging.INFO, settings.log_dir)
     try:
         asyncio.run(scenario())
-        records = _snapshot(settings.log_dir / "maxd.log")
-        output = capsys.readouterr()
+        assert waiter.done.wait(HANG_GUARD_SECONDS), (
+            "the fifth http_request record never reached both log sinks"
+        )
+        # One instant for both sinks: holding both handler locks keeps a
+        # concurrent emitter out while the file and stdout are read.
+        with _locked(stdout_handler, file_handler):
+            stdout_handler.flush()
+            file_handler.flush()
+            records = _snapshot(log_path)
+            output = capsys.readouterr()
         assert output.err == ""
         assert [json.loads(line) for line in output.out.splitlines()] == records
         requests = _request_records(records)
@@ -133,7 +194,7 @@ def test_request_logs_are_selective_and_safe_on_both_listeners(
         root.setLevel(level)
 
 
-_WRONG = {"X-Max-API": "3", "Authorization": "Bearer private-wrong-token"}
+_WRONG = {"X-Max-API": str(API_VERSION), "Authorization": "Bearer private-wrong-token"}
 
 
 def test_only_mcp_server_errors_write_access_records(
@@ -187,7 +248,7 @@ def test_only_mcp_server_errors_write_access_records(
                     )
                 )
                 headers = {
-                    "X-Max-API": "3",
+                    "X-Max-API": str(API_VERSION),
                     "Authorization": f"Bearer {token}",
                     "Accept": "application/json, text/event-stream",
                 }

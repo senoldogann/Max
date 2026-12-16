@@ -34,6 +34,12 @@ class ToolTarget:
     key: str | None = None
     text: str | None = field(default=None, repr=False)
     fields: tuple[str, ...] = ()
+    #: When a calendar or reminder write lands, and which calendar or list it
+    #: goes into, both already formatted for the card; None for every other tool.
+    when: str | None = None
+    place: str | None = None
+    #: Where a calendar event happens, as the owner gave it (review-429).
+    location: str | None = None
     #: What a whole-file memory write changes, for the card.
     change: LineChange | LineCounts | None = field(default=None, repr=False)
     #: The page was served from a local address though its URL names a public host.

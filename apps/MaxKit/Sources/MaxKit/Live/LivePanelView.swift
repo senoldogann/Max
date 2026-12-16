@@ -109,14 +109,8 @@ public struct LivePanelView: View {
     /// the action opens, and the action keeps its identifiers.
     private var previewEmptyState: some View {
         return VStack(spacing: 0) {
-            MaxIcon.monitor.image
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
-                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                .frame(width: MaxStateMetrics.iconCircle, height: MaxStateMetrics.iconCircle)
-                .background(MaxTheme.ColorToken.surfaceMuted.color, in: Circle())
+            MaxIcon.monitor.view(size: MaxTheme.Spacing.rowIconSize)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .accessibilityHidden(true)
             MaxTheme.text(localized("Nothing live yet", table: "Live"), style: .rowTitle)
                 .multilineTextAlignment(.center)

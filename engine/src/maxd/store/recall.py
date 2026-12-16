@@ -10,11 +10,13 @@ activity (task 775), and a conversation's snippets cover distinct
 terms before repeating one, so a later correction carrying the rare
 term is not crowded out by earlier tentative matches.
 
-Only the owner's chats are eligible: a conversation needs a chat run
-(``prompt_version`` recorded, no schedule) and must not be a
-scheduled run's chat, an engine conversation (memory tidy, ideas:
-their runs record no prompt version) or the current conversation.
-A deleted chat has no rows, so it cannot come back.
+Only the owner's chats are eligible: a conversation must be of kind
+``chat`` with a chat run (``prompt_version`` recorded, no schedule),
+so a dedicated schedule chat, an engine conversation (memory tidy,
+ideas) and the current conversation stay out. A reminder that fires
+inside an owner chat hides only its own generated event and the turns
+linked to that run, never the chat or the owner's genuine turns
+(task 774). A deleted chat has no rows, so it cannot come back.
 """
 
 import sqlite3
@@ -182,16 +184,19 @@ def _rows(
             SELECT c.id, c.tainted, c.title,
                    (SELECT m2.text FROM messages m2
                      WHERE m2.conversation_id = c.id AND m2.role = 'user'
+                       AND m2.kind IS NULL
                      ORDER BY m2.created_at, m2.id LIMIT 1),
                    (SELECT max(m3.created_at) FROM messages m3
                      WHERE m3.conversation_id = c.id) AS last_at,
                    m.text
             FROM conversations c
             JOIN messages m ON m.conversation_id = c.id
-            WHERE c.id IS NOT (SELECT conversation_id FROM runs WHERE id = ?)
+            WHERE c.kind = 'chat'
+              AND c.id IS NOT (SELECT conversation_id FROM runs WHERE id = ?)
               AND EXISTS (SELECT 1 FROM runs r WHERE r.conversation_id = c.id
                             AND r.prompt_version IS NOT NULL AND r.schedule_id IS NULL)
-              AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.conversation_id = c.id
+              AND m.kind IS NULL
+              AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.id = m.run_id
                                 AND r.schedule_id IS NOT NULL)
               AND (({message_match}) OR ({title_match}))
             ORDER BY last_at DESC, c.id DESC, m.created_at, m.id

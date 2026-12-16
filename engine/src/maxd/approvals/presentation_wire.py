@@ -9,6 +9,7 @@ malformed, reads as absent and the caller derives a card instead.
 
 import unicodedata
 
+from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.summary import clean_label
 from maxd.approvals.types import (
     ApprovalDetail,
@@ -45,7 +46,8 @@ def title_args_from_json(raw: JsonValue) -> ApprovalTitleArgs:
     return ApprovalTitleArgs(
         site=arg("site", 254),
         app=arg("app", 160),
-        control=arg("control", 100),
+        # A calendar write names its item by its whole 200-character title (review-429).
+        control=arg("control", 200),
         goal=arg("goal", 100),
         file=arg("file", 40),
         entry=arg("entry", 100),
@@ -80,6 +82,42 @@ def _stored_value(value: str) -> str:
     row stays under the 300 characters it was written under.
     """
     return "".join(char for char in value if unicodedata.category(char)[0] != "C")[:300]
+
+
+def stored_target(target: JsonObject) -> ToolTarget:
+    """The target fields a stored approval row carries."""
+    fields = target.get("fields")
+    text_length = target.get("text_length")
+    return ToolTarget(
+        url=f"https://{target['host']}"
+        if isinstance(target.get("host"), str) and target["host"]
+        else "",
+        action=str(target.get("action") or ""),
+        role=str(target["role"]) if isinstance(target.get("role"), str) else None,
+        name=str(target["name"]) if isinstance(target.get("name"), str) else None,
+        app_bundle_id=str(target["bundle_id"])
+        if isinstance(target.get("bundle_id"), str)
+        else None,
+        key=str(target["key"]) if isinstance(target.get("key"), str) else None,
+        when=str(target["when"]) if isinstance(target.get("when"), str) else None,
+        place=str(target["place"]) if isinstance(target.get("place"), str) else None,
+        text="•" * text_length if isinstance(text_length, int) else None,
+        fields=tuple(field for field in fields if isinstance(field, str))
+        if isinstance(fields, list)
+        else (),
+        fill_entry_label=str(target["fill_entry_label"])
+        if isinstance(target.get("fill_entry_label"), str)
+        else None,
+        fill_username=str(target["fill_username"])
+        if isinstance(target.get("fill_username"), str)
+        else None,
+        fill_field_ref=str(target["fill_field_ref"])
+        if isinstance(target.get("fill_field_ref"), str)
+        else None,
+        fill_kind=str(target["fill_kind"]) if isinstance(target.get("fill_kind"), str) else None,
+        command=str(target["command"]) if isinstance(target.get("command"), str) else None,
+        cwd=str(target["cwd"]) if isinstance(target.get("cwd"), str) else None,
+    )
 
 
 def presentation_from_json(raw: JsonValue) -> ApprovalPresentation | None:
