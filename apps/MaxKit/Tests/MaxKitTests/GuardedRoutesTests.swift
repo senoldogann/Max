@@ -171,6 +171,11 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: "PUT /v1/push-preferences/blocked") { client, engine in
                 _ = try await client.setPushPreference(kind: .blocked, enabled: false, engine: engine)
             }
+        case "DELETE /v1/policy/site-rules/{scheme}/{host}":
+            return GuardedCall(request: "DELETE /v1/policy/site-rules/https/example.com") { client, engine in
+                let rule = SiteRule(scheme: "https", host: "example.com")
+                _ = try await client.removeSiteRule(rule, revision: 1, engine: engine)
+            }
         default:
             return nil
         }

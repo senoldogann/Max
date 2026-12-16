@@ -604,6 +604,9 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// The push switches: `GET /v1/push-preferences` and `PUT
     /// /v1/push-preferences/{kind}`, behind the Notifications pane (task 334).
     case pushPreferences = "push_preferences"
+    /// Per-site Web rules: the card's always-allow offer and
+    /// `DELETE /v1/policy/site-rules/{scheme}/{host}` (task 246).
+    case alwaysAllowSite = "always_allow_site"
     /// Live Activity token routes (task 617).
     case liveActivity = "live_activity"
 }
