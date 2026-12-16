@@ -62,7 +62,7 @@ def test_a_finished_run_without_a_schedule_pushes_the_localized_title(tmp_path: 
         await wait_sends(fixture.sender, 1)
         assert len(fixture.sender.sent) == 1
         [_, _, _, payload] = fixture.sender.sent[0]
-        assert alert(payload) == {"title-loc-key": "Scheduled work", "body-loc-key": "Finished."}
+        assert alert(payload) == {"title-loc-key": "Scheduled work", "loc-key": "Finished."}
         assert payload["run_id"] == "run-1"
 
     asyncio.run(scenario())
@@ -131,7 +131,7 @@ def test_a_no_progress_or_silent_failure_pushes_no_engine_reason(tmp_path: Path)
             assert payload["kind"] == "run_failed"
             assert alert(payload) == {
                 "title-loc-key": "Scheduled work",
-                "body-loc-key": "This scheduled run failed.",
+                "loc-key": "This scheduled run failed.",
             }
             assert error.message not in str(payload)
 
@@ -160,7 +160,7 @@ def test_a_chat_the_watchdog_stopped_pushes_a_fixed_body_without_the_tool(
         [(_, _, _, payload)] = fixture.sender.sent
         assert payload["kind"] == "run_finished"
         assert alert(payload) == {
-            "body-loc-key": "Stopped: Max kept repeating the same step without getting further."
+            "loc-key": "Stopped: Max kept repeating the same step without getting further."
         }
         assert "shell_poll" not in json.dumps(payload)
 
@@ -289,10 +289,10 @@ def test_the_first_failure_pushes_the_streak_stays_silent_and_the_tenth_turns_it
         first, final = fixture.sender.sent
         assert alert(first[3]) == {
             "title": PROMPT,
-            "body-loc-key": "This scheduled run failed.",
+            "loc-key": "This scheduled run failed.",
         }
         assert first[3]["schedule_id"] == schedule.id
-        assert alert(final[3])["body-loc-key"] == (
+        assert alert(final[3])["loc-key"] == (
             "It failed 10 times in a row, so Max turned this schedule off."
         )
 

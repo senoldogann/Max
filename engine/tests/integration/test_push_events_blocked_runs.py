@@ -161,7 +161,7 @@ def test_a_timed_out_scheduled_run_counts_and_pushes(tmp_path: Path) -> None:
         assert stored.consecutive_failures == 1
         [_, _, _, payload] = fixture.sender.sent[0]
         assert payload["kind"] == "run_failed"
-        assert alert(payload)["body-loc-key"] == "This scheduled run failed."
+        assert alert(payload)["loc-key"] == "This scheduled run failed."
         await launcher.close()
 
     asyncio.run(scenario())
