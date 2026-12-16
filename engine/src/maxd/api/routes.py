@@ -127,6 +127,10 @@ VERSION_FEATURES: tuple[str, ...] = (
     "run_artifacts",
     "permission_request",
     "library",
+    # ``memory_changes``: ``GET /v1/memory-changes`` lists committed
+    # MEMORY.md changes; the Recent changes list shows only when this
+    # name is listed (task 545).
+    "memory_changes",
     "turn_location",
     "chrome_history",
     #: ``provider_models``: ``GET /v1/providers/{provider_id}/models`` lists the

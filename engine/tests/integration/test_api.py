@@ -104,6 +104,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "run_artifacts",
                 "permission_request",
                 "library",
+                "memory_changes",
                 "turn_location",
                 "chrome_history",
                 "provider_models",
