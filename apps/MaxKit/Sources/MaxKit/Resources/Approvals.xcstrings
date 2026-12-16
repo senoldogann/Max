@@ -1025,6 +1025,22 @@
         }
       }
     },
+    "Creating a schedule" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creating a schedule"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamanlama oluşturma"
+          }
+        }
+      }
+    },
     "Delete a schedule" : {
       "localizations" : {
         "en" : {
@@ -1037,6 +1053,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zamanlamayı sil"
+          }
+        }
+      }
+    },
+    "Deleting a schedule" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleting a schedule"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamanlama silme"
           }
         }
       }
@@ -1261,6 +1293,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max buna hiç izin vermiyor"
+          }
+        }
+      }
+    },
+    "Needs desktop" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Needs desktop"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masaüstü gerekiyor"
           }
         }
       }
@@ -1655,6 +1703,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Seçme"
+          }
+        }
+      }
+    },
+    "Should Max create a schedule?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Should Max create a schedule?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bir zamanlama oluştursun mu?"
+          }
+        }
+      }
+    },
+    "Should Max delete a schedule?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Should Max delete a schedule?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bir zamanlamayı silsin mi?"
           }
         }
       }

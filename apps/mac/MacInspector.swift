@@ -1,8 +1,9 @@
 import MaxKit
 import SwiftUI
 
-/// The inspector of `docs/mac-design.md` step 4: the header (avatar,
-/// name, connection state), the icon segment bar, then the chosen
+/// The inspector of `docs/mac-design.md` step 4: the header (name,
+/// rename pencil, connection state only when something is wrong), the
+/// icon segment bar, then the chosen
 /// segment — Activity, Approvals, Live view, Soul and Memory — all on
 /// the window background so the three read as one place.
 ///
@@ -10,7 +11,8 @@ import SwiftUI
 /// edge (task 797), pushing the column on wide windows, overlaying with
 /// a scrim below 934 pt; the segments reflow to the width. This view only draws
 /// the panel and its close `x`; `Esc` and the toggles live with the root
-/// and the rail. The header avatar opens its menu; no pencil badge.
+/// and the rail. The mascot itself stays in the chat header (task
+/// 854); the header's pencil opens the Memory segment to rename.
 struct MacInspector: View {
     @Binding var panel: InspectorPanel
     /// A hidden inspector keeps its content alive in some frames, so
@@ -60,28 +62,43 @@ struct MacInspector: View {
         .accessibilityIdentifier("inspector-panel")
     }
 
-    /// The avatar large, the name bold under it, and the connection
-    /// state: the color on the dot, the words in `textSecondary` (the
-    /// dot tokens fail AA as text). While this header shows, the status
-    /// pill and the rail avatar's dot stand down (decision 3317).
+    /// The name bold with its rename pencil, and the connection state
+    /// only when something is wrong (task 854): connected says
+    /// nothing. The pencil opens the Memory segment, where renaming
+    /// lives. While this header shows, the status pill and the rail
+    /// avatar's dot stand down (decision 3317).
     private var header: some View {
         ZStack(alignment: .topTrailing) {
             VStack(spacing: 6) {
-                MacInspectorAvatar(session: chatSession) { panel = .memory }
-                MaxTheme.verbatim("Max", style: .profileName)
                 HStack(spacing: 6) {
-                    Circle()
-                        .fill(connectionState.dotToken.color)
-                        .frame(width: 8, height: 8)
-                        .accessibilityHidden(true)
-                    MaxTheme.verbatim(
-                        connectionState.title, style: .rowSubtitle,
-                        color: .textSecondary
-                    )
+                    MaxTheme.verbatim("Max", style: .profileName)
+                    Button {
+                        panel = .memory
+                    } label: {
+                        MaxIcon.pencil.view(size: 14)
+                            .frame(width: 28, height: 28)
+                            .accessibilityHidden(true)
+                    }
+                    .buttonStyle(MaxIconButtonStyle.quiet)
+                    .help(Text("Rename"))
+                    .accessibilityLabel(Text("Rename"))
+                    .accessibilityIdentifier("inspector-rename")
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(connectionState.title)
-                .accessibilityIdentifier("inspector-status")
+                if connectionState != .connected {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(connectionState.dotToken.color)
+                            .frame(width: 8, height: 8)
+                            .accessibilityHidden(true)
+                        MaxTheme.verbatim(
+                            connectionState.title, style: .rowSubtitle,
+                            color: .textSecondary
+                        )
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(connectionState.title)
+                    .accessibilityIdentifier("inspector-status")
+                }
             }
             .frame(maxWidth: .infinity)
             .padding(.top, 20)
@@ -293,37 +310,14 @@ struct MacInspector: View {
 }
 
 extension MacConnectionState {
-    /// The state in words, for the inspector header.
+    /// The state in words, for the inspector header. Connected is
+    /// never shown (task 854), so it has no words.
     var title: String {
         switch self {
-        case .connected: return String(localized: "Connected")
+        case .connected: return ""
         case .reconnecting: return String(localized: "Reconnecting…")
         case .notRunning: return String(localized: "Not running")
         }
-    }
-}
-
-/// The header avatar (~120 pt) in its own view, so a run moving on redraws
-/// only it. Clicking opens the avatar menu (`AvatarMenu`); the rail toggles.
-private struct MacInspectorAvatar: View {
-    let session: ChatSession
-    let onEditName: () -> Void
-    @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
-
-    var body: some View {
-        AvatarMenu(onEditName: onEditName) {
-            AvatarView(
-                state: session.avatarState, size: 120,
-                background: appearance.tokens.avatarBackground.map { Color(pair: $0) },
-                onReactionFinished: { state in session.reactionFinished(state) })
-            // Label on the picture too, the menu's only content (ScheduleRow).
-            .accessibilityLabel(Text(verbatim: "Max"))
-            .accessibilityIdentifier(ChatMascotPlacement.inspector.accessibilityIdentifier)
-        }
-        .help(Text("Soul, memory and avatar background"))
-        .accessibilityLabel(Text(verbatim: "Max"))
-        .accessibilityHint(Text("Soul, memory and avatar background"))
-        .accessibilityIdentifier("inspector-avatar-menu")
     }
 }
 

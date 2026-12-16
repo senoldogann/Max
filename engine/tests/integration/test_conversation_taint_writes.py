@@ -60,8 +60,8 @@ def test_a_tainted_schedule_write_asks_as_memory_with_the_prompt_on_the_card(
         # Memory first; the schedule's own System settings category stays (task 326).
         assert card.category == "memory"
         assert card.categories == ("memory", "system_settings")
-        # The schedule card is the generic title with the prompt on its own row.
-        assert card.title_key == "generic"
+        # Task 802: the schedule card names the create action.
+        assert card.title_key == "schedule_create"
         rows = {detail.label: detail.value for detail in card.details}
         assert rows["Schedule"] == prompt
         assert fixture.broker.decide(card.id, True, fixture.device_id, None) is not None
@@ -73,8 +73,8 @@ def test_a_tainted_schedule_write_asks_as_memory_with_the_prompt_on_the_card(
 def test_the_schedule_card_shows_goal_and_desktop_as_saved(tmp_path: Path) -> None:
     """Astra's PR #312 review: goal_id and needs_desktop were not on the card.
 
-    Changing either field changes the card, a missing goal reads as an
-    explicit "no goal", and every card value matches the saved row.
+    Changing either field changes the card, a missing goal is left off
+    the card, and every card value matches the saved row.
     """
 
     async def scenario() -> None:
@@ -103,7 +103,7 @@ def test_the_schedule_card_shows_goal_and_desktop_as_saved(tmp_path: Path) -> No
             [card] = pending
             rows = {detail.label: detail.value for detail in card.details}
             cards.append(rows)
-            assert rows["Goal ID"] == (goal if goal is not None else "no goal")
+            assert rows.get("Goal") == goal and "Goal ID" not in rows
             assert rows["Needs desktop"] == str(desktop).lower()
             assert fixture.broker.decide(card.id, True, fixture.device_id, None) is not None
             assert not (await task).is_error
@@ -114,7 +114,7 @@ def test_the_schedule_card_shows_goal_and_desktop_as_saved(tmp_path: Path) -> No
             ]
             assert saved.goal_id == goal
             assert saved.needs_desktop is desktop
-            assert rows["Goal ID"] == (saved.goal_id or "no goal")
+            assert rows.get("Goal") == saved.goal_id
             assert rows["Needs desktop"] == str(saved.needs_desktop).lower()
         # Each field on its own changes the card the owner approves.
         assert cards[0] != cards[1] and cards[1] != cards[2] and cards[0] != cards[3]

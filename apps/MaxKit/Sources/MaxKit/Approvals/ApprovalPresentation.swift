@@ -232,7 +232,7 @@ public func approvalNotificationOffersAllow(_ titleKey: ApprovalTitleKey?) -> Bo
         .desktopReadApp, .desktopControlApp, .settingsChange, .goalRead:
         return true
     case .memoryAppend, .memoryEdit, .goalUpdate, .calendarCreateEvent, .calendarCreateReminder,
-        .generic, .unknown, nil:
+        .scheduleCreate, .scheduleDelete, .generic, .unknown, nil:
         return false
     }
 }
@@ -274,6 +274,7 @@ func approvalDetailValue(_ detail: ApprovalDetail, locale: Locale) -> String {
     switch detail.label {
     case "Action": return approvalActionLabel(detail.value, locale: locale)
     case "Risky actions": return approvalModeLabel(detail.value, locale: locale)
+    case "When": return approvalScheduleWhenText(detail.value, locale: locale)
     default: return detail.value
     }
 }
@@ -311,6 +312,7 @@ public func approvalDetailLabelText(_ label: String, locale: Locale) -> String {
     case "Goal category": key = "Goal category"
     case "Status": key = "Status"
     case "Schedule": key = "Schedule"
+    case "Needs desktop": key = "Needs desktop"
     case "Risky actions":
         return String(localized: LocalizedStringResource("Risky actions", table: "Schedules", locale: locale, bundle: .module))
     case "Category":

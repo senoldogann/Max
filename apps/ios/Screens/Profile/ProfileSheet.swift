@@ -227,17 +227,15 @@ struct ProfileSheet: View {
         ProfileSheetAvatar(chatSession: chatSession)
     }
 
-    /// A short status only: the green bolt and "Connected", or a muted plug
-    /// and "Not connected" / "Not paired". Why there is no connection is
-    /// said once, by the segment below, never twice.
+    /// A short status only when something is wrong (task 854): a muted
+    /// plug and "Not connected" / "Not paired". Connected says
+    /// nothing. Why there is no connection is said once, by the
+    /// segment below, never twice.
     @ViewBuilder
     private var connectionStatus: some View {
         switch connection {
         case .connected:
-            statusLine(
-                icon: .zapFilled, ink: .cardText, badge: .statusGreen,
-                label: "Connected", labelColor: .textPrimary
-            )
+            EmptyView()
         case .unpaired:
             statusLine(
                 icon: .plug, ink: .textSecondary, badge: .surfaceMuted,

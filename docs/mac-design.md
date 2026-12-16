@@ -57,16 +57,16 @@ The rail is 84 pt wide, separated from the content by a hairline (`separator`). 
 bottom:
 
 - **Avatar.** Max's round avatar (the appearance setting's size is capped at 56 pt in the rail),
-  centered, shown only where no large mascot does — a page with the inspector closed (owner,
-  2026-12-16, task 795). In chat the mascot is in the chat or the inspector header, so the rail
+  centered, shown only where no large mascot does — off the chat (owner, 2026-12-16, task 854,
+  superseding task 795). In chat the mascot is in the chat itself, so the rail
   keeps the avatar's empty space (the destinations do not move) and ⌘I; the chat column's toggle
   pill and the panel's close `x` are the visible way to the inspector. Where the avatar shows,
   clicking it opens the inspector on its header segment (below). One place per thing (the
   owner's decision, task 262): on those pages, where the status pill is not visible (Feed,
   Ideas, Goals, Activity, Schedules), a status dot on its lower-right edge carries connection
   state: `statusGreen` connected, `statusAmber` reconnecting, `destructive` not running. In
-  chat the status pill carries the state instead, and the inspector header while the inspector
-  is open.
+  chat the status pill carries the state instead; the inspector header names it only when
+  something is wrong, never "Connected" (task 854).
 - **Destinations, vertically centered**, 24 pt Lucide outline icons, no text labels:
   Chat (`message-circle`), Search (`search`), Feed (`newspaper`), Ideas (`lightbulb`),
   Goals (`square-check`), Activity (`list`), Schedules (`clock-3`), then a thin divider and
@@ -98,15 +98,16 @@ The chat is the home screen and the one the reference leads with.
   the approval accent). When idle and connected it reads "Connected" with a green dot; clicking
   it opens the inspector. On "Approval needed" a card waiting in the open chat scrolls into
   view instead, and only an approval from another chat opens the inspector's Approvals
-  segment. While the inspector is open the pill is hidden: its header shows the status. This
+  segment. While the inspector is open the pill is hidden. This
   is the status line's home. The Reconnect action lives in this pill's menu when disconnected.
 - **Header.** None on the Mac (the owner's one-place decision, task 262, superseding decision
-  6 below): no name pill at the top of the chat. The mascot has one place at a time (owner,
-  2026-12-16, task 795): the inspector header while the panel is open; while it is closed, the
-  chat itself, as on the iPhone — centred above the quiet prompt of an empty chat, bobbing
-  gently and still under Reduce Motion (task 537), and at the top centre of the column once the
-  chat has messages, capped at the rail's 56 pt over the clear top bar the pills stand on, the
-  rows scrolling under it. The rail avatar stands down in both states (see Avatar above).
+  6 below): no name pill at the top of the chat. The mascot stays in the chat (owner,
+  2026-12-16, task 854, superseding task 795), inspector open or closed, as on the iPhone —
+  centred above the quiet prompt of an empty chat, bobbing gently and still under Reduce Motion
+  (task 537), and at the top centre of the column once the chat has messages, at the size chosen
+  in Appearance settings (56 to 112 pt); the clear top bar the pills stand on grows to that size
+  and holds it, so the transcript never jumps. The inspector header carries the name and rename
+  pencil only. The rail avatar stands down in chat (see Avatar above).
 - **Column.** The transcript is centered, maximum 720 pt wide. Date separators are centered
   `caption` timestamps between groups, as today.
 - **Bubbles.** Which side wears a bubble is the Message bubbles appearance setting (task 805): Only
@@ -186,13 +187,10 @@ edge of the chat column, which sits beside the panel in both its states. On wide
 the content column; below 934 pt it overlays with a scrim. A close `x` sits top-right; `Esc`
 closes it.
 
-Header: the avatar large (120 pt on the Mac; the reference draws ~150) with an edit pencil
-badge (hidden until avatar editing exists), the name in bold under it, and a green "Connected"
-status line — or the actual state, in its token color, when not connected. The header's close `x`
-is a plain icon, like the panel toggle. Clicking the header
-avatar opens the same menu as the iPhone's: "Soul and Memory" (the inspector's Memory segment)
-and "Background color" (the Appearance avatar background choices, checked on the current one);
-the rail avatar toggles the panel where it shows, ⌘I everywhere. Under the header, a glass segmented control with icon
+Header: the name in bold with its rename pencil (opening the Memory segment), and a status line
+only when not connected, in its token color — never "Connected" (task 854). The mascot stays in
+the chat header at the chosen size; the rail avatar toggles the panel where it shows, ⌘I
+everywhere. The header's close `x` is a plain icon, like the panel toggle. Under the header, a glass segmented control with icon
 tabs (the waiting count badged on Approvals), in this order:
 
 1. **Activity** (`list`): the schedules summary first — "N scheduled tasks", collapsible with a

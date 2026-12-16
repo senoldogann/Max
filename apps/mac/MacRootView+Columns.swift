@@ -291,10 +291,7 @@ extension MacRootView {
     /// update and not-running screens no chat mascot shows, so the
     /// rail keeps its own (task 795).
     private var railMascotIsShown: Bool {
-        railShowsMascot(
-            isChatShown: chatColumnIsShown,
-            inspectorIsOpen: showInspector && inspectorAvailable
-        )
+        railShowsMascot(isChatShown: chatColumnIsShown)
     }
 
     private var chatColumnIsShown: Bool {
@@ -305,15 +302,13 @@ extension MacRootView {
         }
     }
 
-    /// The chat column with the mascot where the window's state puts
-    /// it: the inspector header while that panel is open; while it is
-    /// closed, the middle of an empty chat or the top centre of one
-    /// with messages. The rail mascot stands down in both states, so
-    /// it never shows twice (task 795).
-    private func chatColumn(session: ChatSession, hasInspector: Bool) -> ChatScreen {
+    /// The chat column with the mascot in the chat, inspector open or
+    /// closed (task 854): the middle of an empty chat or the top
+    /// centre of one with messages. The rail mascot stands down, so
+    /// it never shows twice.
+    private func chatColumn(session: ChatSession) -> ChatScreen {
         let placement = chatMascotPlacement(
             isChatShown: selection == .chat,
-            inspectorIsOpen: hasInspector && showInspector,
             showsEmptyChat: session.showsEmptyChat
         )
         return ChatScreen(session: session, mascotPlacement: placement)
@@ -325,7 +320,7 @@ extension MacRootView {
         // Connection moves are promoted by the stable root
         // (`MacRootView`), so recovery is seen from every destination
         // (task 728, item 2).
-        chatColumn(session: session, hasInspector: true)
+        chatColumn(session: session)
     }
 
     /// The chat on its cached history. Its own line under the composer
@@ -336,7 +331,7 @@ extension MacRootView {
         // retry that reaches maxd is promoted by the stable root, so
         // Goals and Live come back even from another destination
         // (task 728, item 2).
-        chatColumn(session: session, hasInspector: false)
+        chatColumn(session: session)
     }
 
     /// The schedules screen, or a short wait while its session is made.

@@ -132,12 +132,13 @@ enum E2EHarness {
         static let ideaRow = "idea-row"
         /// The ask-first switch, on the Mac inspector and the iOS profile.
         static let askFirstSwitch = "ask-first-switch"
-        /// Mac mascot places (`ChatMascotPlacement`): the inspector
-        /// header while it is open; while closed, the empty chat's
-        /// middle or the top centre of a chat with messages. The
-        /// rail's smaller mascot shows only on a page with the panel
-        /// closed, so it is absent throughout these chat tests.
-        static let mascotInspector = "mascot-inspector"
+        /// Mac mascot places (`ChatMascotPlacement`): the empty
+        /// chat's middle or the top centre of a chat with messages,
+        /// inspector open or closed (task 854). The rail's smaller
+        /// mascot shows only off the chat, so it is absent throughout
+        /// these chat tests. The inspector's connection status shows
+        /// only when something is wrong, never when connected.
+        static let inspectorStatus = "inspector-status"
         static let mascotChatEmpty = "mascot-chat-empty"
         static let mascotChatHeader = "mascot-chat-header"
         static let railAvatar = "rail-avatar"
