@@ -29,10 +29,10 @@ Part of [Max design language](../design.md).
   chrome bar does the same. A tool call clears provisional reply text, not the live view or a card asking
   the owner. The reply shows the final answer; when the model ends without one, the app reloads the
   engine's stored fallback. A
-  failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
+  failure under a message is a 14 pt `textPrimary` `circle-alert` with the sentence in `caption` `textSecondary`, on
   the side of the message it belongs to. A step refused before any approval card (a policy block, an unreadable
   policy, the owner holding control, a hard deny, or a step that cannot be shown safely on a card) is one row where
-  it was refused, drawn like a resolved approval card: the `surface` card, the category's icon tile (the shield when
+  it was refused, drawn like a resolved approval card: the `surface` card, the category's bare icon (the shield when
   the refusal carries no category), the step named as its card would have named it, and the reason in a `caption`
   `textSecondary` line under it, where a resolved card says "Denied" — a policy block naming its categories. No
   buttons: there is nothing to decide. Equal adjacent rows collapse into one. An empty chat shows a spinner while it loads and, in a new chat, the
@@ -54,7 +54,8 @@ Part of [Max design language](../design.md).
   probably is (the phone offline, Tailscale off, the Mac asleep, or the Mac off the network, with the last time it
   answered), when the chat was saved, and offers "Tekrar dene" as a state capsule. Each sentence of that line starts with a capital in the
   language's own casing, so a saved time such as "şimdi" never opens one. Action cards inside the chat (a
-  connector added, a scheduled task created) are `surface` cards with a leading icon tile, title, caption and a
+  connector added, a scheduled task created) are `surface` cards with a leading bare icon in the 40 pt
+  column, title, caption and a
   full-width capsule button. If Max is busy, an owner message still appears immediately with a quiet
   "Waiting in line" caption. The caption disappears when work starts; the current reply stays above
   the waiting turn. Mac and iPhone use the same timeline and send behavior. Swiping a message right on the phone replies to it: the chip above the composer names who it
@@ -75,8 +76,8 @@ Part of [Max design language](../design.md).
   above it, with a "Cancel" capsule that gives the composer back; sending replaces the message and Max answers
   it again.
   While a run in this chat drives the browser or uses the Mac, the transcript's last item is one live card for the
-  picture it used most recently: a globe or monitor header with the "Browser" or "Desktop" title and the current step
-  in a 48 pt tile, the live frame at the stream's aspect ratio, and an "Open browser" / "Open desktop" `surfaceMuted`
+  picture it used most recently: a bare `textPrimary` globe or monitor in the 40 pt column with the "Browser" or "Desktop" title and
+  the current step, the live frame at the stream's aspect ratio, and an "Open browser" / "Open desktop" `surfaceMuted`
   capsule that opens the full live viewer on the same shared stream. The card shows only while the run is active
   or waiting on the owner, and goes away when the reply pops in; a run from another chat never shows its card here.
   The card has no animated transitions, and VoiceOver reads its header as "Browser, \<step\>".

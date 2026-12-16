@@ -5,7 +5,7 @@ import SwiftUI
 /// (`docs/mac-design.md` step 6): Max's suggestions from the owner's
 /// goals, grouped by the day they were made under the activity
 /// timeline's headers, each row in the activity-row pattern — the
-/// 40 pt tile, the title, a one-line why and the time — in the page
+/// 40 pt bare icon, the title, a one-line why and the time — in the page
 /// column. The frame supplies the title, the "New ideas" pill beside
 /// it and the ellipsis Refresh.
 ///
@@ -122,7 +122,7 @@ struct MacIdeasScreen: View {
     }
 }
 
-/// One idea row in the activity-row pattern: the tile, the title
+/// One idea row in the activity-row pattern: the bare icon, the title
 /// with the time beside it and the one-line why under it, as one
 /// plain button over the whole row. A right click, or a VoiceOver
 /// action, hides the idea; the accessibility label keeps the whole
@@ -137,7 +137,7 @@ private struct MacIdeaRow: View {
     var body: some View {
         Button(action: onOpen) {
             HStack(alignment: .top, spacing: 12) {
-                MacRowTile(icon: row.icon, tint: row.tint)
+                MacRowIcon(icon: row.icon, ink: row.ink, statusDot: row.statusDot)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         MaxTheme.verbatim(row.title, style: .rowTitle)
