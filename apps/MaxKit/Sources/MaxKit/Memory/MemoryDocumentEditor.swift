@@ -57,7 +57,7 @@ public struct MemoryDocumentEditor: View {
                     session.beginEdit()
                     showingEditor = true
                 }
-                .disabled(session.document == nil || session.working || session.conflict)
+                .disabled(session.document == nil || session.working || (session.conflict && !session.editing))
             }
         }
     }
@@ -162,7 +162,7 @@ private struct MemoryDocumentNotice: View {
                 ? localized("Discard draft and reload", table: "Memory") : localized("Reload", table: "Memory"),
             isRunning: session.working
         ) {
-            Task { await session.load() }
+            Task { await session.load(discardingDraft: true) }
         }
     }
 }

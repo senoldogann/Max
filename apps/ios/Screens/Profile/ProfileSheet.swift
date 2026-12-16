@@ -28,6 +28,10 @@ struct ProfileSheet: View {
     @State private var activitySession: ActivitySession?
     @State private var schedulesSession: SchedulesSession?
     @State private var approvalsSession: ApprovalsSession?
+    /// The Soul and Memory sessions, kept here rather than in their
+    /// segment so a draft survives a segment switch and an offline
+    /// spell; the reconnect adopts its client into them (task 728).
+    @State private var memoryDocuments: MemoryDocumentsSession?
     /// The top bar's plus asked the Schedules segment for its empty editor.
     @State private var creatingSchedule = false
     /// The client the Live view segment last ran on, kept through an
@@ -58,6 +62,7 @@ struct ProfileSheet: View {
         _schedulesSession = State(initialValue: sessions.schedules)
         _approvalsSession = State(initialValue: sessions.approvals)
         if case .connected(let client, _) = connection {
+            _memoryDocuments = State(initialValue: MemoryDocumentsSession(client: client))
             _liveClient = State(initialValue: client)
         }
     }
@@ -96,6 +101,15 @@ struct ProfileSheet: View {
         approvalsSession = sessions.approvals
         if case .connected(let client, _) = connection {
             liveClient = client
+            // The same sessions on the new client, so a draft typed
+            // before the offline spell saves against its base hash.
+            if let memoryDocuments {
+                memoryDocuments.adopt(client: client)
+            } else {
+                memoryDocuments = MemoryDocumentsSession(client: client)
+            }
+        } else {
+            memoryDocuments = nil
         }
         liveOpen = LiveOfflineHold.surfaces(open: liveOpen, phase: connection.livePhase)
         if liveOpen.isEmpty, !connection.isConnected {
@@ -279,9 +293,12 @@ struct ProfileSheet: View {
                 unavailable
             }
         case .soulAndMemory:
-            if case .connected(let client, _) = connection {
+            // One branch while the sessions exist, connected or only
+            // away, so an open editor and its draft survive the
+            // offline switch, as the schedules editor does (task 728).
+            if let memoryDocuments {
                 SoulAndMemorySegment(
-                    client: client, opensSOULFile: initialSoulFile == .soul
+                    documents: memoryDocuments, opensSOULFile: initialSoulFile == .soul
                 )
             } else {
                 unavailable

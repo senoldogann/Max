@@ -7,14 +7,13 @@ import SwiftUI
 /// a retry under them, as the iPhone profile does.
 struct MemoryInspector: View {
     @Environment(\.scenePhase) private var scenePhase
-    @State private var soul: MemoryDocumentSession
-    @State private var memory: MemoryDocumentSession
+    /// Owned by the root, not this panel: closing the inspector,
+    /// switching its segment or going offline removes this view, and
+    /// the draft being edited must survive all three (task 728).
+    let documents: MemoryDocumentsSession
+    private var soul: MemoryDocumentSession { documents.soul }
+    private var memory: MemoryDocumentSession { documents.memory }
     @State private var viewing: MemoryDocumentSession?
-
-    init(client: MaxClient) {
-        _soul = State(initialValue: MemoryDocumentSession(file: .soul, client: client))
-        _memory = State(initialValue: MemoryDocumentSession(file: .memory, client: client))
-    }
 
     var body: some View {
         ScrollView {
