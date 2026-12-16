@@ -209,6 +209,17 @@ public struct MessageBubble: View {
             if !part.isEmpty {
                 content(part)
             }
+            if isLast, let location = message.location {
+                // The approximate location this turn carried (task 460):
+                // a quiet chip under the owner's words, on both apps.
+                HStack(spacing: 4) {
+                    MaxIcon.globe.view(size: 12)
+                    Text(verbatim: location.chipText)
+                        .font(.caption)
+                }
+                .foregroundStyle(foregroundColor.opacity(0.75))
+                .accessibilityIdentifier("chat-message-location")
+            }
             if isLast {
                 if !message.pictures.isEmpty {
                     ChatMessagePictures(pictures: message.pictures, role: message.role, loader: pictureLoader)
@@ -402,14 +413,19 @@ public struct MessageBubble: View {
         if message.text.isEmpty {
             return ""
         }
+        let spoken: String
         if message.role.isOwner, let quote = message.replyQuote {
-            return String(
+            spoken = String(
                 localized: "You, replying to \(replyQuoteSpokenTitle(quote)): \(message.text)", table: "Chat", bundle: .module
             )
+        } else {
+            spoken = message.role.isOwner
+                ? String(localized: "You: \(message.text)", table: "Chat", bundle: .module)
+                : MarkdownRenderCache.spokenText(for: message.text)
         }
-        return message.role.isOwner
-            ? String(localized: "You: \(message.text)", table: "Chat", bundle: .module)
-            : MarkdownRenderCache.spokenText(for: message.text)
+        guard let location = message.location else { return spoken }
+        let chip = String(localized: "Approximate location", bundle: .module)
+        return "\(spoken). \(chip): \(location.chipText)"
     }
 
 }

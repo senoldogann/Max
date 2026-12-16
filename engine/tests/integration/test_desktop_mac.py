@@ -204,7 +204,7 @@ def test_textedit_look_type_and_read(tmp_path: Path) -> None:
         driver = MacDriver(tmp_path / "data")
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             ref = await _editor_ref(tools, marker)
             result = await tools.call(
                 RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False)),
@@ -254,7 +254,7 @@ def test_textedit_type_into_a_protected_document_is_refused(tmp_path: Path) -> N
     async def type_into() -> tuple[bool, str]:
         service = DesktopService(MacDriver(data_dir), monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             ref = await _editor_ref_or_skip(tools, marker)
             result = await tools.call(
                 RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False)),
@@ -288,7 +288,7 @@ def test_open_starts_textedit_and_a_named_look_sees_its_window(tmp_path: Path) -
     async def scenario() -> None:
         service = DesktopService(MacDriver(tmp_path / "data"), monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             opened = await tools.call(
                 RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False)),
                 "desktop_act",
@@ -341,7 +341,7 @@ def test_open_with_a_wrong_case_bundle_id_starts_textedit(tmp_path: Path) -> Non
     async def scenario() -> None:
         service = DesktopService(MacDriver(tmp_path / "data"), monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             opened = await tools.call(
                 RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False)),
                 "desktop_act",
@@ -369,7 +369,7 @@ def test_open_by_a_refused_name_is_refused_and_launches_nothing(tmp_path: Path) 
     async def scenario() -> None:
         service = DesktopService(MacDriver(tmp_path / "data"), monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             result = await tools.call(
                 RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False)),
                 "desktop_act",
@@ -394,7 +394,7 @@ def test_replace_textedit_value_and_verify_new_text_in_the_same_window(tmp_path:
     async def scenario() -> None:
         service = DesktopService(MacDriver(tmp_path / "data"), monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             ref = await _editor_ref(tools, previous)
             result = await tools.call(
                 RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False)),

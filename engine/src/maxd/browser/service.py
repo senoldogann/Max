@@ -1,10 +1,18 @@
-"""One browser profile for Max tools and the live view, one tab per run."""
+"""Max's Chrome for the tools and the live view, one tab per run.
+
+Several profiles, one in use (task 556): the choice persists in the data
+directory, switching closes the current Chrome and the next browser work
+starts on the chosen profile, whose own user data directory carries its
+own profile lock.
+"""
 
 import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncGenerator, Callable
+from dataclasses import replace
 from pathlib import Path
+from time import monotonic
 
 from playwright.async_api import CDPSession, Page
 
@@ -14,7 +22,9 @@ from maxd.browser.driver.fill_secret import FillSecretResult, field_autocomplete
 from maxd.browser.driver.types import ElementRef
 from maxd.browser.profile.errors import BrowserInUseError, BrowserLessonOpenError
 from maxd.browser.profile.holder import refuse_launch_over_held_profile
+from maxd.browser.profiles import INCOGNITO_PROFILE, ProfileStore, ProfileView
 from maxd.browser.view import BrowserView
+from maxd.desktop.escape_stop import EscapeStop
 from maxd.erase_gate import EraseGate
 from maxd.live.handoff import OwnerControl
 from maxd.safari.desk import SafariDesk
@@ -30,6 +40,10 @@ HANDOFF_KEEP_SECONDS = 600.0
 #: not wait for them, and the bound only guards against a wedged session
 #: close holding exit open.
 CLOSE_TIMEOUT_SECONDS = 7.0
+
+#: The refusal while a run is using the browser, shared by the profile
+#: work and the profile switch: neither closes Chrome under a run.
+_BROWSER_IN_USE = "Max is using the browser for a task; stop it or wait, then try again"
 
 
 class BrowserServiceClosed(RuntimeError):
@@ -52,6 +66,11 @@ class BrowserService:
         self._lifecycle = asyncio.Lock()
         self._run_locks: dict[str, asyncio.Lock] = {}
         self._config = config
+        data_dir = config.data_dir if config.data_dir is not None else config.profile_dir.parent
+        self._profiles = ProfileStore(data_dir, config.profile_dir)
+        if session is None:
+            config = self._config_for(self._profiles.in_use())
+            self._config = config
         self._session = session if session is not None else ChromeSession(config)
         self._views: dict[str, BrowserView] = {}
         self._keep: dict[str, asyncio.Task[None]] = {}
@@ -64,6 +83,7 @@ class BrowserService:
         #: live route and the run's tools share this service, and a run's end
         #: reaches it through ``close_run``.
         self.owner_control = OwnerControl()
+        self.escape_stop = EscapeStop(monotonic)
         #: Each run's tab in the owner's Safari (task 634). It lives here for
         #: the same reason: a run's end forgets its tab through ``close_run``.
         self.safari = SafariDesk()
@@ -199,9 +219,7 @@ class BrowserService:
                 # the erase is removing (PR #418 review).
                 raise BrowserErasing("Max is erasing its data; try again when it is done")
             if self._run_in_browser():
-                raise BrowserInUseError(
-                    "Max is using the browser for a task; stop it or wait, then try again"
-                )
+                raise BrowserInUseError(_BROWSER_IN_USE)
             if lesson_open():
                 raise BrowserLessonOpenError(
                     "a browser lesson is open; finish or discard it, then try again"
@@ -209,6 +227,56 @@ class BrowserService:
             self._forget_tabs()
             await self._session.close()
             yield
+
+    def _config_for(self, name: str) -> BrowserConfig:
+        """The launch config for profile ``name``: its own directory (and
+        so its own profile lock), its zoom, Incognito's emptying."""
+        return replace(
+            self._config,
+            profile_dir=self._profiles.profile_dir(name),
+            zoom_percent=self._profiles.zoom_percent(name),
+            incognito=name == INCOGNITO_PROFILE,
+        )
+
+    async def profiles(self) -> tuple[ProfileView, ...]:
+        """Default, Incognito and the added profiles, one in use."""
+        return await asyncio.to_thread(self._profiles.list_profiles)
+
+    async def add_profile(self, name: str) -> tuple[ProfileView, ...]:
+        return await asyncio.to_thread(self._profiles.add, name)
+
+    async def delete_profile(self, name: str) -> tuple[ProfileView, ...]:
+        async with self._lifecycle:
+            return await asyncio.to_thread(self._profiles.delete, name)
+
+    async def set_profile_zoom(self, name: str, percent: int) -> tuple[ProfileView, ...]:
+        """Set a profile's zoom; it draws at it from its next start, so a
+        Chrome already running on it is left as it is."""
+        async with self._lifecycle:
+            views = await asyncio.to_thread(self._profiles.set_zoom, name, percent)
+            if name == self._profiles.in_use():
+                self._config = replace(self._config, zoom_percent=percent)
+            return views
+
+    async def set_profile(self, name: str) -> tuple[ProfileView, ...]:
+        """Switch the profile in use: the current Chrome closes (its tabs
+        with it) and the next browser work starts on ``name``. The choice
+        persists, so a restart comes back on the same profile. While a
+        run is using the browser this refuses with
+        :class:`BrowserInUseError` and closes and persists nothing — a
+        run must never lose its page under it, as in ``profile_work``."""
+        async with self._lifecycle:
+            if self._closed:
+                raise BrowserServiceClosed("Max browser service is closed")
+            await asyncio.to_thread(self._profiles.known, name)
+            if self._run_in_browser():
+                raise BrowserInUseError(_BROWSER_IN_USE)
+            views = await asyncio.to_thread(self._profiles.select, name)
+            self._forget_tabs()
+            await self._session.close()
+            self._config = self._config_for(name)
+            self._session = ChromeSession(self._config)
+            return views
 
     async def field_autocomplete(self, run_id: str, ref: str, expected: ElementRef) -> str | None:
         """The field's autocomplete attribute, read before any secret (task 376)."""

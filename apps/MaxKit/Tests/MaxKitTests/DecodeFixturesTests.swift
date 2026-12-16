@@ -190,6 +190,12 @@ final class DecodeFixturesTests: XCTestCase {
         }
     }
 
+    /// The location opt-in, mirrored here because this file also
+    /// compiles against older apps that have no such model (task 460).
+    private struct TurnLocationSettingMirror: Decodable {
+        let enabled: Bool
+    }
+
     private struct SchedulerHoldMirror: Decodable {
         let paused: Bool
         let updatedAt: String?
@@ -491,7 +497,11 @@ final class DecodeFixturesTests: XCTestCase {
             _ = try decoder.decode(ConversationChangeMirror.self, from: data)
         case "EngineSettingsSaved":
             _ = try decoder.decode(EngineSettingsSavedMirror.self, from: data)
+        case "DailyIdeaNotificationSettings":
+            _ = try decoder.decode(DailyIdeaNotificationSettings.self, from: data)
         case "SchedulerHold": _ = try decoder.decode(SchedulerHoldMirror.self, from: data)
+        case "TurnLocationSetting":
+            _ = try decoder.decode(TurnLocationSettingMirror.self, from: data)
         case "PrivacySummary": _ = try decoder.decode(PrivacySummaryMirror.self, from: data)
         case "EraseReport": _ = try decoder.decode(EraseReportMirror.self, from: data)
         case "ChromeHistoryStatus":

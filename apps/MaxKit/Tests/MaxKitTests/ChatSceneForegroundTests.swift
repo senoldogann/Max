@@ -58,6 +58,7 @@ final class ChatSceneForegroundTests: DeletedChatTestCase {
     func testReplacementInheritsAnInactiveObservationMadeDuringReconnect() async throws {
         let (old, store) = try makeSession()
         let replacement = makeSuccessor(of: old, store: store)
+        replacement.watchInterval = .milliseconds(10)
         let scene = ChatSceneForeground()
         scene.sceneChanged(isActive: true)
 

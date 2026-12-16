@@ -298,7 +298,7 @@ def _capture_conversation_change(client: Client, capture: Capture, conversation_
 # A 1x1 transparent PNG: the picture the attachment capture stores
 # and reads back, so the fixture is a real image's bytes.
 _FIXTURE_PNG = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII="
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNgAAIAAAUAAen63NgAAAAASUVORK5CYII="
 )
 
 
@@ -397,9 +397,38 @@ def _capture_chat(client: Client, capture: Capture) -> None:
         )
     )
     _wait_state(client, throwaway, text(queued, "run_id"), ("done", "error"))
+    _capture_located_send(client, capture, throwaway)
     _events(client, capture, text(sent, "run_id"))
     _capture_run_steps(client, capture, text(sent, "run_id"))
+    _capture_live_activity_tokens(client, capture, text(sent, "run_id"))
     call(client, "conversation-delete", f"/v1/conversations/{throwaway}", None, {})
+
+
+def _capture_located_send(client: Client, capture: Capture, throwaway: str) -> None:
+    """A send carrying the phone's location (task 460), behind
+    `turn_location`; an older baseline has no such route, so its
+    fixture is copied from the queued send and marked synthesised."""
+    features = as_object(capture.bodies["version"]).get("features")
+    if not isinstance(features, list) or "turn_location" not in features:
+        capture.synthesise("message-send-located", "message-send-queued")
+        return
+    client.request("PUT", "/v1/turn-location", {"enabled": True}, {})
+    try:
+        located = as_object(
+            capture.call(
+                client,
+                "message-send-located",
+                f"/v1/conversations/{throwaway}/located-messages/{uuid.uuid4()}",
+                {
+                    "text": "Fixture located question.",
+                    "location": {"latitude": 65.01, "longitude": 25.47, "accuracy_m": 812},
+                },
+                {},
+            )
+        )
+        _wait_state(client, throwaway, text(located, "run_id"), ("done", "error"))
+    finally:
+        client.request("PUT", "/v1/turn-location", {"enabled": False}, {})
 
 
 def _capture_run_steps(client: Client, capture: Capture, run_id: str) -> None:
@@ -410,6 +439,27 @@ def _capture_run_steps(client: Client, capture: Capture, run_id: str) -> None:
         capture.call(client, "run-steps", f"/v1/runs/{run_id}/steps", None, {})
     else:
         capture.synthesise_body("run-steps", {"run_id": run_id, "groups": []})
+
+
+def _capture_live_activity_tokens(client: Client, capture: Capture, run_id: str) -> None:
+    """The Live Activity token uploads (task 617), behind ``live_activity``;
+    an older baseline has no such routes, so their 204 answers are built here."""
+    features = as_object(capture.bodies["version"]).get("features")
+    token: JsonObject = {"token": "cd" * 32, "environment": "sandbox"}
+    start = "/v1/devices/me/live-activity-start-token"
+    if isinstance(features, list) and "live_activity" in features:
+        capture.call(client, "live-activity-start-token", start, token, {})
+        capture.call(
+            client, "live-activity-run-token", f"/v1/runs/{run_id}/live-activity-token", token, {}
+        )
+        capture.call(client, "live-activity-start-token-clear", start, None, {})
+    else:
+        for name in (
+            "live-activity-start-token",
+            "live-activity-run-token",
+            "live-activity-start-token-clear",
+        ):
+            capture.synthesise_body(name, {"status": 204}, 204)
 
 
 def _capture_revisions(client: Client, capture: Capture) -> None:
@@ -643,6 +693,10 @@ def capture_schedules(client: Client, capture: Capture) -> None:
     capture.synthesise_body(
         "scheduler-hold-set", {"paused": True, "updated_at": "2026-01-02T03:04:05Z"}
     )
+    # The location opt-in (task 460): the read is real where present; setting is
+    # synthesised so the capture leaves it as it found it.
+    _capture_json_get(client, capture, "turn-location", "/v1/turn-location")
+    capture.synthesise_body("turn-location-set", {"enabled": True})
 
 
 # One secret card as the routes answer it. The seeded engine has no
@@ -704,19 +758,17 @@ _NEEDS_YOU_BODY: JsonObject = {
 def _capture_needs_you(client: Client, capture: Capture) -> None:
     """The Needs you list, live where it carries rows.
 
-    A seeded engine may have nothing waiting yet, and a baseline engine
-    predates the route and answers 404. Both record the three-row body,
-    so the list fixture always decodes and covers every kind.
+    A seeded engine may have nothing waiting yet; it records the
+    three-row body, so the list fixture always decodes and covers every
+    kind. A baseline engine predates the route and is listed in
+    ``omitted_gets``. Any other answer, including a 404, is an error and
+    is not masked with a synthetic body.
     """
-    try:
-        status, answer = http_status_json(
-            "GET", client.base_url + "/v1/needs-you", None, client.headers(client.token)
-        )
-    except ApiError as error:
-        if error.status != 404:
-            raise
-        capture.synthesise_body("needs-you", _NEEDS_YOU_BODY)
+    if "needs-you" in capture.omitted_gets:
         return
+    status, answer = http_status_json(
+        "GET", client.base_url + "/v1/needs-you", None, client.headers(client.token)
+    )
     if status != 200:
         raise ApiError(f"GET /v1/needs-you answered {status}, expected 200", status=status)
     route = next(item for item in ROUTES if item.name == "needs-you")
@@ -742,6 +794,8 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
     _capture_json_get(client, capture, "settings", "/v1/settings")
     capture.synthesise_body("settings-save", {"restart_follows": True, "path": "settings.json"})
     capture.synthesise_body("settings-claude", {"status": 200})
+    _capture_json_get(client, capture, "daily-idea-setting", "/v1/settings/daily-ideas")
+    capture.synthesise_body("daily-idea-setting-save", {"status": 204}, status=204)
     capture.synthesise_body(
         "privacy",
         {
@@ -758,6 +812,12 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
     # so the history answers are synthesised, never called.
     capture.synthesise_body(
         "chrome-history", {"consent": False, "imported_count": 0, "imported_at": None}
+    )
+    # A delete is synthesised like the import: the baseline engine has
+    # no such route, and its answer is the empty, tick-off status.
+    capture.synthesise_body(
+        "chrome-history-delete",
+        {"consent": False, "imported_count": 0, "imported_at": None},
     )
     capture.synthesise_body(
         "chrome-history-consent",
