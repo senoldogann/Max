@@ -1,10 +1,22 @@
-"""One name-scoped, read-only Contacts query. This adapter never asks for a grant."""
+"""One name-scoped, read-only Contacts query, and the setup grant request.
 
+The lookup never asks for a grant; only ``request_access``, called from
+Mac setup through the local permissions route, may prompt (task 857).
+"""
+
+import logging
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from importlib import import_module
+from threading import Event
 from typing import Literal, Protocol, cast
+
+logger = logging.getLogger(__name__)
+
+#: How long the setup request may block its thread on an unanswered
+#: prompt, matching the EventKit request in the calendar adapter.
+_WAIT_SECONDS = 85.0
 
 type ContactGrant = Literal["granted", "limited", "denied", "not_asked"]
 type ContactField = Literal["phone", "email"]
@@ -53,10 +65,20 @@ class _ContactClass(Protocol):
     def predicateForContactsMatchingName_(self, name: str) -> object: ...
 
 
+class NativeError(Protocol):
+    """The slice of NSError that is safe to log: no message, no user info."""
+
+    def domain(self) -> str: ...
+    def code(self) -> int: ...
+
+
 class _Store(Protocol):
     def unifiedContactsMatchingPredicate_keysToFetch_error_(
         self, predicate: object, keys: tuple[str, ...], error: None
-    ) -> tuple[Sequence[_Contact] | None, object | None]: ...
+    ) -> tuple[Sequence[_Contact] | None, NativeError | None]: ...
+    def requestAccessForEntityType_completionHandler_(
+        self, entity: int, handler: Callable[[bool, NativeError | None], None]
+    ) -> None: ...
 
 
 class _StoreAllocation(Protocol):
@@ -102,6 +124,16 @@ def _authorization(framework: ContactsFramework) -> ContactGrant:
     return "denied"
 
 
+def _log_error(what: str, error: NativeError | None) -> None:
+    """Name a native failure by domain and code only (task 857).
+
+    The prompt once failed silently on the owner's Mac; the error's
+    message and user info stay out of the log, as they may name contacts.
+    """
+    if error is not None:
+        logger.warning("Contacts %s failed: domain %s, code %s", what, error.domain(), error.code())
+
+
 def _require_access(framework: ContactsFramework) -> None:
     if _authorization(framework) not in ("granted", "limited"):
         raise ContactAccessError(
@@ -129,6 +161,30 @@ class ContactStore:
     def authorization(self) -> ContactGrant:
         return _authorization(self._framework())
 
+    def request_access(self) -> ContactGrant:
+        """Ask for the grant from setup, then report where it stands.
+
+        Only a never-asked grant prompts: a denied one can only change
+        in System Settings, and a granted or limited one needs nothing.
+        An unanswered prompt reports ``not_asked`` again, never denied.
+        """
+        framework = self._framework()
+        state = _authorization(framework)
+        if state != "not_asked":
+            return state
+        done = Event()
+
+        def completion(_granted: bool, error: NativeError | None) -> None:
+            _log_error("request", error)
+            done.set()
+
+        store = framework.CNContactStore.alloc().init()
+        store.requestAccessForEntityType_completionHandler_(
+            framework.CNEntityTypeContacts, completion
+        )
+        done.wait(_WAIT_SECONDS)
+        return _authorization(framework)
+
     def lookup(self, name: str, field: ContactField) -> ContactMatches:
         framework = self._framework()
         _require_access(framework)
@@ -151,6 +207,7 @@ class ContactStore:
         # Revocation during the fetch must not appear as a successful empty match.
         _require_access(framework)
         if rows is None or error is not None:
+            _log_error("lookup", error)
             raise ContactUnavailable("Contacts could not be read from macOS.")
         return ContactMatches(
             tuple(_contact(row, field) for row in rows[:MAX_CONTACTS]),
