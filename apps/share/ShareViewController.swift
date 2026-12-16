@@ -127,13 +127,15 @@ final class ShareModel {
         var problems: [String] = []
         for provider in items.flatMap({ $0.attachments ?? [] }) {
             do {
-                if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                    // loadFileRepresentation copies into the container, so
-                    // the sandbox can read what another app shared; the copy
-                    // is read inside the handler, before the system deletes it.
-                    switch try await loadFile(
-                        provider, typeIdentifier: UTType.fileURL.identifier
-                    ) {
+                // A movie first: it also conforms to fileURL, and loading
+                // it as one can hand back an address the sandbox cannot
+                // read. loadFileRepresentation copies into the container;
+                // the copy is read inside the handler, before the system
+                // deletes it.
+                if let fileType = [UTType.movie, UTType.fileURL].first(where: {
+                    provider.hasItemConformingToTypeIdentifier($0.identifier)
+                }) {
+                    switch try await loadFile(provider, typeIdentifier: fileType.identifier) {
                     case let .refused(refusal, name):
                         problems.append(refusal.message(fileName: name))
                     case let .read(name, contentType, kind, data):
@@ -166,8 +168,8 @@ final class ShareModel {
                         kind: .image, data: data, admission: &admission, problems: &problems
                     )
                 } else {
-                    // A movie or anything else maxd cannot take: say so
-                    // instead of dropping it silently.
+                    // Anything else maxd cannot take: say so instead of
+                    // dropping it silently.
                     problems.append(
                         ShareAdmissionRefusal.unsupported.message(fileName: provider.suggestedName ?? "")
                     )
