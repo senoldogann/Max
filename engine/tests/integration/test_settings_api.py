@@ -56,6 +56,14 @@ def _restarts(app: FastAPI) -> list[bool]:
     return calls
 
 
+def _phone_auth(app: FastAPI) -> dict[str, str]:
+    paired = DeviceTokenStore(cast(Settings, app.state.settings).database_path)
+    return {
+        "X-Max-API": str(API_VERSION),
+        "Authorization": f"Bearer {paired.create_device_token('phone')}",
+    }
+
+
 def _bound() -> socket.socket:
     """A loopback listener on a free port, kept open and handed to the server:
     closing it and binding the number again would race with other tests."""
@@ -363,6 +371,97 @@ def test_previous_settings_route_keeps_its_request_shape(tmp_path: Path) -> None
 
     asyncio.run(check())
     assert not (tmp_path / FILE).exists()
+
+
+def test_phone_reads_and_writes_only_the_claude_choice(tmp_path: Path) -> None:
+    (tmp_path / FILE).write_text(json.dumps(FULL), encoding="utf-8")
+    app, _auth = _app(tmp_path)
+    phone_auth = _phone_auth(app)
+    calls = _restarts(app)
+
+    async def check() -> None:
+        async with _client(cast(FastAPI, app.state.tailnet_app)) as phone, _client(app) as mac:
+            assert (await phone.get("/v1/settings/claude-choice")).status_code == 401
+            read = await phone.get("/v1/settings/claude-choice", headers=phone_auth)
+            assert read.status_code == 200
+            assert read.json() == {"claude_model": "haiku", "claude_effort": "low"}
+            saved = await phone.put(
+                "/v1/settings/claude-choice",
+                headers=phone_auth,
+                json={"claude_model": "sonnet", "claude_effort": "high"},
+            )
+            assert saved.status_code == 200
+            assert saved.json() == {"claude_model": "sonnet", "claude_effort": "high"}
+            cleared = await phone.put(
+                "/v1/settings/claude-choice",
+                headers=phone_auth,
+                json={"claude_model": "", "claude_effort": "default"},
+            )
+            assert cleared.status_code == 200
+            # The Mac-only settings routes stay on the Mac listener and token.
+            assert (await phone.get("/v1/settings", headers=phone_auth)).status_code == 404
+            assert (
+                await phone.put(
+                    "/v1/settings/claude", headers=phone_auth, json={"claude_model": "haiku"}
+                )
+            ).status_code == 404
+            assert (
+                await mac.put(
+                    "/v1/settings/claude", headers=phone_auth, json={"claude_model": "haiku"}
+                )
+            ).status_code == 403
+
+    asyncio.run(check())
+    assert calls == [True, True]
+    assert json.loads((tmp_path / FILE).read_text(encoding="utf-8")) == {
+        **FULL,
+        "claude_model": "",
+        "claude_effort": "default",
+    }
+
+
+def test_phone_claude_choice_route_refuses_other_settings_fields(tmp_path: Path) -> None:
+    path = tmp_path / FILE
+    path.write_text(json.dumps(FULL), encoding="utf-8")
+    before = path.read_bytes()
+    app, _auth = _app(tmp_path)
+    phone_auth = _phone_auth(app)
+    calls = _restarts(app)
+    extras = {
+        "provider": "opencode-go",
+        "opencode_go_model": "glm",
+        "public_url": "https://evil.test",
+        "tailnet_port": 9001,
+        "apns_key_id": "KEY",
+        "apns_team_id": "TEAM",
+        "apns_topic": "topic",
+        "instant_commands": 0,
+        "path": "/tmp/claude",
+    }
+
+    async def check() -> None:
+        async with _client(cast(FastAPI, app.state.tailnet_app)) as phone:
+            for key, value in extras.items():
+                body = {"claude_model": "haiku", "claude_effort": "low", key: value}
+                refused = await phone.put(
+                    "/v1/settings/claude-choice", headers=phone_auth, json=body
+                )
+                assert refused.status_code == 422, key
+            for body in (
+                {"claude_model": "opus; rm -rf /", "claude_effort": "low"},
+                {"claude_model": "haiku", "claude_effort": "max"},
+                {"claude_model": "haiku"},
+            ):
+                refused = await phone.put(
+                    "/v1/settings/claude-choice", headers=phone_auth, json=body
+                )
+                assert refused.status_code == 422, body
+            read = await phone.get("/v1/settings/claude-choice", headers=phone_auth)
+            assert set(read.json()) == {"claude_model", "claude_effort"}
+
+    asyncio.run(check())
+    assert calls == []
+    assert path.read_bytes() == before
 
 
 def test_instant_commands_switch_answers_a_paired_phone(tmp_path: Path) -> None:

@@ -1,10 +1,11 @@
 """Settings routes: read the running values, save the file, restart the engine.
 
 Only the Mac listener mounts the settings routes; the phone listener
-answers 404. The one exception is the instant-commands switch (task
-698), a device route both listeners serve, guarded by the version
-answer's ``message_source``. Only maxd writes
-``<data_dir>/settings.json``, so the app never has to validate or
+answers 404. Two exceptions are device routes both listeners serve: the
+instant-commands switch (task 698), guarded by the version answer's
+``message_source``, and the Claude model choice (task 629), guarded by
+``claude_choice_phone`` and limited to the two Claude fields. Only maxd
+writes ``<data_dir>/settings.json``, so the app never has to validate or
 serialize anything itself.
 """
 
@@ -127,6 +128,22 @@ class ClaudeSettingsBody(BaseModel):
 
     claude_model: str | None = None
     claude_effort: str | None = None
+
+
+class ClaudeChoiceOut(BaseModel):
+    """The one phone-readable Claude choice: model and effort, nothing else."""
+
+    claude_model: str
+    claude_effort: str
+
+
+class ClaudeChoiceBody(BaseModel):
+    """The phone write: only the Claude model and effort, both required."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    claude_model: str
+    claude_effort: str
 
 
 def _values(settings: Settings) -> dict[str, str | int | None]:
@@ -254,6 +271,33 @@ def _save(
         ) from None
     restart.request()
     return SettingsPutOut(restart_follows=True, path=str(path))
+
+
+def register_claude_choice(
+    router: APIRouter, settings: Settings, runs: RunStore, restart: RestartSignal
+) -> None:
+    """Mount the phone-writable Claude choice on the device router (task 629).
+
+    Same device token as the rest of the phone API. Reads and writes only
+    ``claude_model`` and ``claude_effort``: never the settings file's other
+    fields, a path, or a CLI argument. The Mac's ``/v1/settings`` routes
+    stay local to the Mac listener. The app reaches these routes only when
+    the version answer reports ``claude_choice_phone``.
+    """
+
+    @router.get("/v1/settings/claude-choice")
+    async def get_claude_choice() -> ClaudeChoiceOut:
+        return ClaudeChoiceOut(
+            claude_model=settings.claude_model, claude_effort=settings.claude_effort
+        )
+
+    @router.put("/v1/settings/claude-choice")
+    async def put_claude_choice(body: ClaudeChoiceBody) -> ClaudeChoiceOut:
+        values = _checked({"claude_model": body.claude_model, "claude_effort": body.claude_effort})
+        _save(settings, runs, restart, values, False)
+        return ClaudeChoiceOut(
+            claude_model=str(values["claude_model"]), claude_effort=str(values["claude_effort"])
+        )
 
 
 def register_instant_commands(

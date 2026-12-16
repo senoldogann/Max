@@ -119,9 +119,17 @@ def test_categories_follow_the_action() -> None:
     assert file_category("read") is None
 
 
-def test_only_the_six_file_tools_count_as_file_tools() -> None:
+def test_only_the_named_file_tools_count_as_file_tools() -> None:
     """A future tool or connector named file_* still meets the risk classifier."""
-    for name in ("file_read", "file_list", "file_write", "file_edit", "file_trash", "file_undo"):
+    for name in (
+        "file_read",
+        "file_list",
+        "file_write",
+        "file_edit",
+        "file_trash",
+        "file_undo",
+        "office_file",
+    ):
         assert is_file_tool(name)
     assert not is_file_tool("file_upload")
     assert not is_file_tool("file_pay_invoice")

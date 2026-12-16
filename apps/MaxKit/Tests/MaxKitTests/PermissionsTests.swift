@@ -215,6 +215,20 @@ final class PermissionsTests: XCTestCase {
             englishString("Lets Max read your reminders.", table: "Permissions"), "Lets Max read your reminders."
         )
     }
+
+    /// Task 870: dictation's refused microphone opens the Microphone
+    /// pane, and Full Disk Access can show MaxAgent in Finder.
+    func testMicrophonePaneAndMaxAgentPath() {
+        XCTAssertEqual(PermissionPane.microphone.settingsURL?.query, "Privacy_Microphone")
+        XCTAssertNil(PermissionRequestKind(pane: .microphone))
+        #if os(macOS)
+        XCTAssertEqual(microphoneSettingsURL, PermissionPane.microphone.settingsURL)
+        XCTAssertEqual(
+            maxAgentAppURL(bundleURL: URL(fileURLWithPath: "/Applications/Max.app")).path,
+            "/Applications/Max.app/Contents/Library/LoginItems/MaxAgent.app"
+        )
+        #endif
+    }
 }
 
 /// The catalog's English value for a key, so a test can pin the key's

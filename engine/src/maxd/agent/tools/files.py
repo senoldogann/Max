@@ -39,6 +39,7 @@ from maxd.agent.tools.file_steps import (
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.gate_categories import applicable_categories
 from maxd.agent.tools.gate_refusals import step_refusal
+from maxd.agent.tools.office_file import office_file
 from maxd.agent.tools.registry import Handler, JsonObject, ToolRegistry, ToolResult
 from maxd.agent.tools.taint import WITHHELD
 from maxd.approvals.file_card import review_cut
@@ -116,6 +117,7 @@ class FileTools:
             "file_edit": self.edit,
             "file_trash": self.trash,
             "file_undo": self.undo,
+            "office_file": self.office,
         }
         return ToolRegistry(tuple((spec, handlers[spec.name]) for spec in file_specs()))
 
@@ -338,6 +340,9 @@ class FileTools:
             lambda place: lambda: preview_undo(place.path, self._journal),
             work,
         )
+
+    async def office(self, run: RunContext, arguments: JsonObject) -> ToolResult:
+        return await office_file(self._change, self._journal, run, arguments)
 
     async def trash(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:

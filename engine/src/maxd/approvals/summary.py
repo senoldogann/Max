@@ -188,6 +188,12 @@ def target_details(target: ToolTarget) -> JsonObject:
         "fill_username": clean_label(target.fill_username, 100),
         "fill_field_ref": clean_label(target.fill_field_ref, 32),
         "fill_kind": clean_label(target.fill_kind, 32),
+        # A card fill's payment facts (task 311): brand + last4, the
+        # field-frame host and the amount as shown; never the number.
+        "fill_card_brand": clean_label(target.fill_card_brand, 32),
+        "fill_card_last4": clean_label(target.fill_card_last4, 4),
+        "fill_frame_host": clean_label(target.fill_frame_host, 160),
+        "fill_amount": clean_label(target.fill_amount, 80),
         # A shell command is what the owner approves, so the audit row
         # stores it whole and exactly as written (the tool caps its
         # length); the card and summary show it visibly (review-424).
@@ -212,7 +218,7 @@ def approval_summary(category: ApprovalCategory, details: JsonObject) -> str:
         username = details.get("fill_username")
         host = details.get("host")
         fill_kind = details.get("fill_kind")
-        what = {"address": "address", "personal_info": "personal info"}.get(
+        what = {"address": "address", "personal_info": "personal info", "card": "card"}.get(
             fill_kind if isinstance(fill_kind, str) else "", "password"
         )
         if isinstance(label, str) and label:

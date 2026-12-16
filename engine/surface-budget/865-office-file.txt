@@ -1,0 +1,1 @@
++1656 task 865: office_file joined the surface; one tool for .docx/.xlsx/.pptx create and edit, and its description carries the action and content shapes the handler validates, so cutting it would leave the model guessing field names.

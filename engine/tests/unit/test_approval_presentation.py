@@ -508,6 +508,32 @@ def test_a_fill_secret_card_names_the_saved_login_not_a_control() -> None:
     assert presentation_from_stored("fill_secret", "web_browsing", saved) == card
 
 
+def test_a_card_fill_card_shows_brand_last4_hosts_and_amount() -> None:
+    """Task 311: the payment card names merchant and field-frame host,
+    brand + last4, and the amount as shown — or that none was shown,
+    never an invented one. Wording is "may sign in or charge"."""
+    target = ToolTarget(
+        "https://shop.example/checkout",
+        "fill_secret",
+        "textbox",
+        "Card number",
+        fill_entry_label="Visa",
+        fill_field_ref="e5",
+        fill_kind="card",
+        fill_card_brand="visa",
+        fill_card_last4="4242",
+        fill_frame_host="js.stripe.com",
+    )
+    card = approval_presentation("fill_secret", "payment", target)
+    rows = {detail.label: detail.value for detail in card.details}
+    assert rows["Site"] == "shop.example"
+    assert rows["Card"] == "visa ending 4242"
+    assert rows["Card field site"] == "js.stripe.com"
+    assert rows["Amount"] == "amount not shown on page"
+    assert rows["Category"] == "Payment"
+    assert "may sign in or charge" in rows["Effect"]
+
+
 def test_a_cross_site_upload_card_names_where_the_download_came_from() -> None:
     """Task 398: a run download given to another site asks with both
     sites on the card, one Downloaded from row per distinct origin;
