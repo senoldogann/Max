@@ -369,7 +369,10 @@ struct MediaViewer: View {
     #if os(iOS)
         /// Library save (task 923): authorize, recheck, save staged.
         private func saveLibraryToPhotos(_ libraryExport: LibraryViewerExport) async {
-            guard !isSaving, !libraryExport.isGone else { return }
+            // This presentation's identity: a prompt or fetch that
+            // lands after a close/reopen saves and says nothing.
+            let presentation = libraryExport.presentation
+            guard !isSaving, libraryExport.isCurrent(presentation) else { return }
             libraryExport.clearCaption()
             isSaving = true
             defer { isSaving = false }
@@ -378,8 +381,12 @@ struct MediaViewer: View {
                     let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
                     return status == .authorized || status == .limited
                 },
-                isCurrent: { !libraryExport.isGone },
-                prepare: { await libraryExport.prepareForSave(clear: clearForLibraryRefusal, dismiss: { dismiss() }) },
+                isCurrent: { libraryExport.isCurrent(presentation) },
+                prepare: {
+                    await libraryExport.prepareForSave(
+                        presentation: presentation,
+                        clear: clearForLibraryRefusal, dismiss: { dismiss() })
+                },
                 save: { url in
                     guard let staged = try? Data(contentsOf: url), let photo = UIImage(data: staged)
                     else { return false }
@@ -390,6 +397,7 @@ struct MediaViewer: View {
                         return true
                     } catch { return false }
                 })
+            guard libraryExport.isCurrent(presentation) else { return }
             switch outcome {
             case .saved: showCaption(String(localized: "Saved to Photos", table: "Chat", bundle: .module))
             case .denied, .failed:
@@ -402,8 +410,11 @@ struct MediaViewer: View {
     #if os(macOS)
         /// Library save (task 923): panel opens only on fresh bytes.
         private func saveFromLibrary(_ libraryExport: LibraryViewerExport) async {
+            let presentation = libraryExport.presentation
             guard let url = await libraryExport.prepareForSave(
-                clear: clearForLibraryRefusal, dismiss: { dismiss() }) else { return }
+                presentation: presentation,
+                clear: clearForLibraryRefusal, dismiss: { dismiss() }),
+                libraryExport.isCurrent(presentation) else { return }
             libraryExport.clearCaption()
             exportData = try? Data(contentsOf: url)
             if exportData != nil { isExporting = true }

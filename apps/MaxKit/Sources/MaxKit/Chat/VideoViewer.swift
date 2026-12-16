@@ -28,6 +28,8 @@ struct VideoViewer: View {
     /// The bubble's last download failed: the first load here
     /// retries past the failure memory instead of failing fast.
     let forceRefresh: Bool
+    /// Library-opened only (task 923): Share rechecks first.
+    var libraryExport: LibraryViewerExport? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var player: AVPlayer?
@@ -41,6 +43,11 @@ struct VideoViewer: View {
     @State private var wasPlayingBeforeScrub = false
     @State private var failed = false
     @State private var loadAttempt = 0
+    /// Where playback resumes after a library Share (task 923).
+    @State private var shareResumeTime: Double?
+    #if os(iOS)
+        @State private var shareItem: LibraryShareItem?
+    #endif
     @State private var clock = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -58,10 +65,21 @@ struct VideoViewer: View {
             .frame(minWidth: 720, minHeight: 560)
         #endif
         .task(id: loadAttempt) { await load() }
+        .onAppear { libraryExport?.viewerAppeared() }
         .onReceive(clock) { _ in
             refreshClock()
         }
-        .onDisappear { tearDown() }
+        .onDisappear {
+            #if os(iOS)
+                guard shareItem == nil else { return }
+            #endif
+            libraryExport?.viewerDisappeared()
+            tearDown()
+        }
+        #if os(iOS)
+            .onChange(of: libraryExport?.shareItem?.id) { _, _ in shareItem = libraryExport?.shareItem }
+            .sheet(item: $shareItem) { LibraryShareSheet(url: $0.url) }
+        #endif
     }
 
     @ViewBuilder
@@ -127,7 +145,14 @@ struct VideoViewer: View {
                 Spacer(minLength: 8)
             }
             Spacer(minLength: 0)
-            if player != nil {
+            if let caption = libraryExport?.caption {
+                Text(verbatim: caption)
+                    .font(MaxTheme.TextStyle.caption.font)
+                    .foregroundStyle(MaxTheme.ColorToken.cardText.color)
+                    .multilineTextAlignment(.center)
+                    .padding(.bottom, 4)
+            }
+            if player != nil || (libraryExport?.isPreparing ?? false) || libraryExport?.caption != nil {
                 playbackBar
             }
         }
@@ -147,7 +172,9 @@ struct VideoViewer: View {
             } else {
                 Spacer(minLength: 8)
             }
-            if let shareURL {
+            if let libraryExport {
+                libraryShareButton(libraryExport)
+            } else if let shareURL {
                 shareButton(shareURL)
             }
         }
@@ -170,6 +197,7 @@ struct VideoViewer: View {
         }
         .buttonStyle(.plain)
         .maxPointerCursor()
+        .disabled(player == nil)
         .accessibilityLabel(
             Text(isPlaying ? localized("Pause video", table: "Chat") : localized("Play video", table: "Chat"))
         )
@@ -217,6 +245,35 @@ struct VideoViewer: View {
         .accessibilityIdentifier("chat-video-share")
     }
 
+    private func libraryShareButton(_ libraryExport: LibraryViewerExport) -> some View {
+        LibraryViewerShareButton(export: libraryExport, identifier: "chat-video-share",
+                                 isDisabled: player == nil) {
+            Task {
+                await libraryExport.share(
+                    releasePlayback: releasePlaybackForExport, reload: reloadAfterShare,
+                    clear: clearForLibraryRefusal, dismiss: { dismiss() })
+            }
+        }
+    }
+
+    /// Library Share (task 923): save place, end player and lease.
+    private func releasePlaybackForExport() {
+        shareResumeTime = currentTime
+        tearDown()
+    }
+
+    /// Player back after Share, paused at the saved place.
+    private func reloadAfterShare() {
+        failed = false
+        loadAttempt += 1
+    }
+
+    /// Refusal (task 923): drop the resume place too.
+    private func clearForLibraryRefusal() {
+        shareResumeTime = nil
+        tearDown()
+    }
+
     private var closeButton: some View {
         Button {
             dismiss()
@@ -259,17 +316,22 @@ struct VideoViewer: View {
         let player = AVPlayer(url: lease.url)
         self.player = player
         rateObservation = InlineVideoPlayback.shared.watch(player) { isPlaying = $0 }
-        if startTime > 0 {
+        let resumeTime = shareResumeTime ?? startTime
+        if resumeTime > 0 {
             await player.seek(
-                to: CMTime(seconds: startTime, preferredTimescale: 600),
+                to: CMTime(seconds: resumeTime, preferredTimescale: 600),
                 toleranceBefore: .zero, toleranceAfter: .zero
             )
-            currentTime = startTime
+            currentTime = resumeTime
         }
-        if !Task.isCancelled {
+        if !Task.isCancelled, shareResumeTime == nil {
             startPlaying(player)
         }
-        await prepareShareCopy(of: lease.url)
+        shareResumeTime = nil
+        // Library Share stages fresh at tap time (923).
+        if libraryExport == nil {
+            await prepareShareCopy(of: lease.url)
+        }
     }
 
     /// The share sheet's copy, under the attachment's own safe
