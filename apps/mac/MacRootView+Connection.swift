@@ -91,6 +91,7 @@ extension MacRootView {
             ideasSession = IdeasSession(client: client)
             schedulesSession = SchedulesSession(client: client)
             approvalsSession = ApprovalsSession(client: client)
+            librarySession = LibrarySession(client: client, limit: 50)
             // The same sessions on the new client, so a draft typed
             // before the offline spell saves against its base hash.
             if let memoryDocuments {
