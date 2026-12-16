@@ -217,6 +217,16 @@ public func scheduledRunMessageID(in messages: [ChatMessage], runID: String?) ->
     return messages.first { $0.runID == runID }?.id
 }
 
+/// The message a library item's "Go to chat" scrolls to (task 914):
+/// the carrying message the listing names, when the transcript holds
+/// it. Nil for no id, an id that is not the engine's hex shape, or a
+/// message the transcript does not hold, and the chat lands at its
+/// end instead of stranding the owner mid-chat.
+public func libraryMessageID(in messages: [ChatMessage], hexID: String?) -> UUID? {
+    guard let hexID, let id = try? uuid(fromHex: hexID) else { return nil }
+    return messages.first { $0.id == id }?.id
+}
+
 /// The schedule glyph a schedule's home chat carries in the chat list
 /// (task 596): icon only, in a fixed trailing slot, so the chip's words no
 /// longer push one row's title out of line with the next. The hosting

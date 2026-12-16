@@ -81,6 +81,22 @@ def test_every_stored_kind_lists_with_its_item_kind(tmp_path: Path, kind: Attach
     ]
 
 
+def test_the_listing_carries_the_carrying_message_id(tmp_path: Path) -> None:
+    """Task 914: "Go to chat" scrolls to the message that carried the item."""
+    path = _store(tmp_path, [("a", "image", "image/png", "2026-12-01T10:00:00+00:00")])
+    with closing(connect(path)) as db:
+        db.execute(
+            "INSERT INTO messages (id, conversation_id, role, text, created_at)"
+            " VALUES ('msg-1', 'chat', 'user', 'hi', '2026-12-01T10:00:00+00:00')"
+        )
+        db.execute("UPDATE attachments SET message_id = 'msg-1' WHERE id = 'a'")
+        db.commit()
+    listing = library_store.list_library(path, 5)
+    assert [(entry.id, entry.conversation_id, entry.message_id) for entry in listing] == [
+        ("a", "chat", "msg-1")
+    ]
+
+
 def test_tied_created_times_break_by_id_descending(tmp_path: Path) -> None:
     """Found by dot's audit of main d7a237a5 (task 731)."""
     tied = "2026-12-01T10:00:00+00:00"

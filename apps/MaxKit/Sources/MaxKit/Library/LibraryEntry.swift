@@ -95,6 +95,8 @@ extension LibraryMappingError: LocalizedError {
 /// The wire names are snake case. A kind or source this build does not know
 /// decodes as `.unknown` instead of failing the whole list. `conversationID`
 /// names the chat the file belongs to; nil when a later source has none.
+/// `messageID` names the message that carried it (task 914); nil until a
+/// message claims it, and absent from an older engine's listing.
 public struct LibraryEntry: Identifiable, Equatable, Sendable {
     public var id: String
     public var kind: LibraryKind
@@ -104,6 +106,7 @@ public struct LibraryEntry: Identifiable, Equatable, Sendable {
     public var size: Int
     public var createdAt: Date
     public var conversationID: String?
+    public var messageID: String?
 
     public init(
         id: String,
@@ -113,7 +116,8 @@ public struct LibraryEntry: Identifiable, Equatable, Sendable {
         contentType: String,
         size: Int,
         createdAt: Date,
-        conversationID: String?
+        conversationID: String?,
+        messageID: String? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -123,6 +127,7 @@ public struct LibraryEntry: Identifiable, Equatable, Sendable {
         self.size = size
         self.createdAt = createdAt
         self.conversationID = conversationID
+        self.messageID = messageID
     }
 
     enum CodingKeys: String, CodingKey {
@@ -134,6 +139,7 @@ public struct LibraryEntry: Identifiable, Equatable, Sendable {
         case size
         case createdAt = "created_at"
         case conversationID = "conversation_id"
+        case messageID = "message_id"
     }
 }
 
@@ -155,7 +161,8 @@ extension LibraryEntry: Decodable {
             contentType: try container.decode(String.self, forKey: .contentType),
             size: try container.decode(Int.self, forKey: .size),
             createdAt: createdAt,
-            conversationID: try container.decodeIfPresent(String.self, forKey: .conversationID)
+            conversationID: try container.decodeIfPresent(String.self, forKey: .conversationID),
+            messageID: try container.decodeIfPresent(String.self, forKey: .messageID)
         )
     }
 }
@@ -204,4 +211,24 @@ public func splitLibraryItems(
         }
     }
     return (files, media)
+}
+
+/// Where a library item's "Go to chat" lands (task 914): the chat it
+/// came from, and the message that carried it when the listing names
+/// one. Nil target, no button; nil message, the chat opens at its end.
+public struct LibraryChatTarget: Equatable, Sendable {
+    public var conversationID: String
+    public var messageID: String?
+
+    public init(conversationID: String, messageID: String?) {
+        self.conversationID = conversationID
+        self.messageID = messageID
+    }
+}
+
+extension LibraryEntry {
+    /// The chat this item opens, or nil when it belongs to none.
+    public var chatTarget: LibraryChatTarget? {
+        conversationID.map { LibraryChatTarget(conversationID: $0, messageID: messageID) }
+    }
 }

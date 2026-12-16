@@ -301,9 +301,10 @@ public final class ChatSession {
     @ObservationIgnored var pictureCache = ChatPictureCache()
     /// Picture fetches in flight, by id, so concurrent asks share one.
     @ObservationIgnored var pictureLoads: [String: Task<Data, any Error>] = [:]
-    /// The message a feed row or a finished run's push asked the chat
-    /// to scroll to, resolved when its conversation opened; nil when
-    /// the open named no run or the transcript holds no such turn.
+    /// The message a feed row, a finished run's push or a library
+    /// item's "Go to chat" asked the chat to scroll to, resolved
+    /// when its conversation opened; nil when the open named none
+    /// or the transcript holds no such message.
     /// `scrollRequestCount` advances with every ask, so opening the
     /// chat already on screen scrolls again.
     public internal(set) var scrollToMessageID: UUID?

@@ -200,7 +200,12 @@ extension ChatSession {
     /// push name their run, so the owner lands on that run in the
     /// schedule's home chat instead of the chat's end (task 567). A
     /// run the transcript does not hold lands at the end, as today.
-    public func open(conversationID id: String, scrollToRunID runID: String? = nil) async {
+    /// A library item names its carrying message instead (task 914);
+    /// one the transcript does not hold likewise lands at the end.
+    public func open(
+        conversationID id: String, scrollToRunID runID: String? = nil,
+        scrollToMessageID messageID: String? = nil
+    ) async {
         let ticket = beginSelection()
         selectingConversationID = id
         isLoading = true
@@ -237,6 +242,16 @@ extension ChatSession {
         if let runID {
             scrollToMessageID = scheduledRunMessageID(in: messages, runID: runID)
             scrollRequestCount += 1
+        } else if let messageID {
+            // Only a resolved message asks for a scroll; an
+            // unresolved one leaves the ask empty, so the chat
+            // lands at its end (task 914).
+            scrollToMessageID = libraryMessageID(in: messages, hexID: messageID)
+            if scrollToMessageID != nil { scrollRequestCount += 1 }
+        } else {
+            // No ask this open: a stale one from an earlier open
+            // must not land this chat mid-transcript.
+            scrollToMessageID = nil
         }
         connection = .live
         cacheSavedAt = nil

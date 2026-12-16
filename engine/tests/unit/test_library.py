@@ -19,6 +19,7 @@ def _row(
     name: str,
     media_type: str,
     byte_size: int,
+    message_id: str | None = None,
 ) -> LibraryRow:
     return LibraryRow(
         id=key,
@@ -29,6 +30,7 @@ def _row(
         byte_size=byte_size,
         created_at=created_at,
         run_id=run_id,
+        message_id=message_id,
     )
 
 
@@ -45,7 +47,16 @@ def test_source_maps_an_upload_to_you_and_a_drawn_row_to_max() -> None:
 
 
 def test_item_carries_the_row_fields_and_the_mapped_ones() -> None:
-    row = _row("key", "2026-12-01T10:00:00+00:00", "text", None, "notes.txt", "text/plain", 7)
+    row = _row(
+        "key",
+        "2026-12-01T10:00:00+00:00",
+        "text",
+        None,
+        "notes.txt",
+        "text/plain",
+        7,
+        message_id="msg-1",
+    )
     assert item(row) == LibraryItem(
         id="key",
         kind="file",
@@ -55,6 +66,7 @@ def test_item_carries_the_row_fields_and_the_mapped_ones() -> None:
         size=7,
         created_at="2026-12-01T10:00:00+00:00",
         conversation_id="chat",
+        message_id="msg-1",
     )
 
 

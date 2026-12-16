@@ -301,10 +301,12 @@ struct MacRootView: View {
 
     /// Opens one side chat in the Chat destination, then reloads so its
     /// title and preview are current.
-    func openSideChat(_ id: String, runID: String? = nil) {
+    func openSideChat(_ id: String, runID: String? = nil, messageID: String? = nil) {
         selection = .chat
         Task {
-            await connection.session?.open(conversationID: id, scrollToRunID: runID)
+            await connection.session?.open(
+                conversationID: id, scrollToRunID: runID, scrollToMessageID: messageID
+            )
             await reloadSideChats()
         }
     }

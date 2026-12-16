@@ -202,7 +202,7 @@ struct IOSRootView: View {
             profileSoulFile: $profileSoulFile,
             profileReportSelection: $profileReportSelection,
             isSettingsPresented: $isSettingsPresented,
-            onOpenConversation: { openConversation($0) },
+            onOpenConversation: { openConversation($0, messageID: $1) },
             onUnpaired: { Task { await leavePairing() } },
             unavailableButton: { dismissSheet in
                 unavailableButton(for: connection.unavailableAction, dismissSheet: dismissSheet)
@@ -521,9 +521,15 @@ struct IOSRootView: View {
 
     /// Opens one conversation in the Chat tab, from a feed row, an
     /// accepted chat idea or a finished run's push.
-    private func openConversation(_ id: String, runID: String? = nil) {
+    private func openConversation(
+        _ id: String, runID: String? = nil, messageID: String? = nil
+    ) {
         selection = .chat
-        Task { await chatSession?.open(conversationID: id, scrollToRunID: runID) }
+        Task {
+            await chatSession?.open(
+                conversationID: id, scrollToRunID: runID, scrollToMessageID: messageID
+            )
+        }
     }
 
     /// Switches to the chat with `text` in the composer for the owner to

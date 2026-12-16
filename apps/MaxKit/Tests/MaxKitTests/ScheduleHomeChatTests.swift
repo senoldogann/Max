@@ -173,4 +173,21 @@ final class ScheduleHomeChatTests: XCTestCase {
         XCTAssertNil(scheduledRunMessageID(in: [event, reply], runID: nil))
         XCTAssertNil(scheduledRunMessageID(in: [event, reply], runID: ""))
     }
+
+    /// Task 914: a library item's carrying message resolves only
+    /// when the transcript holds it; anything else lands at the
+    /// chat's end.
+    func testLibraryMessageIDResolvesOnlyAMessageTheTranscriptHolds() throws {
+        let id = try XCTUnwrap(UUID(uuidString: "12345678-1234-1234-1234-1234567890AB"))
+        let carrying = ChatMessage(
+            id: id, role: .user, text: "photo",
+            date: try isoDate("2026-12-14T08:30:00Z"), failure: nil
+        )
+        let hex = "123456781234123412341234567890ab"
+        XCTAssertEqual(libraryMessageID(in: [carrying], hexID: hex), id)
+        XCTAssertNil(libraryMessageID(in: [], hexID: hex))
+        XCTAssertNil(libraryMessageID(in: [carrying], hexID: nil))
+        XCTAssertNil(libraryMessageID(in: [carrying], hexID: "msg-1"))
+        XCTAssertNil(libraryMessageID(in: [carrying], hexID: ""))
+    }
 }
