@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The shared empty, failure and offline states of `docs/design.md`,
+/// The shared empty, failure and offline states of `docs/design/states.md`,
 /// "States": one look for every screen on both platforms, so a failed load
 /// never shows up as a red paragraph with a plain-text retry.
 
@@ -98,6 +98,38 @@ public struct MaxStateView: View {
     }
 }
 
+/// The small empty state for a narrow panel segment (the Mac
+/// inspector's): a 40 pt icon circle and one line.
+public struct MaxCompactStateView: View {
+    private let icon: MaxIcon
+    private let title: LocalizedStringResource
+    @Environment(\.maxStateFill) private var fill
+
+    public init(icon: MaxIcon, title: LocalizedStringResource) {
+        self.icon = icon
+        self.title = title
+    }
+
+    public var body: some View {
+        HStack(spacing: 10) {
+            icon.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 20, height: 20)
+                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                .frame(width: 40, height: 40)
+                .background(fill.color, in: Circle())
+                .accessibilityHidden(true)
+            MaxTheme.text(title, style: .rowSubtitle)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .contain)
+    }
+}
+
 /// A failure that keeps the rows already on screen: one line under the
 /// screen title with a small alert glyph, the owner-facing sentence, and a
 /// "Try again" text button.
@@ -150,7 +182,7 @@ public struct MaxInlineError: View {
     }
 }
 
-/// The muted capsule every state action uses: 44 pt tall, the label in the
+/// The glass capsule every state action uses: 44 pt tall, the label in the
 /// name-pill style, a spinner in place of the label while it runs.
 struct MaxStateButton: View {
     let action: MaxStateAction
@@ -167,7 +199,7 @@ struct MaxStateButton: View {
             }
             .padding(.horizontal, 20)
             .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
-            .background(fill.color, in: Capsule())
+            .maxGlassSurface(Capsule(), fill: fill)
             .contentShape(Capsule())
         }
         .buttonStyle(MaxPressedOpacityStyle())
@@ -192,7 +224,7 @@ extension EnvironmentValues {
     @Entry public var maxStateFill: MaxTheme.ColorToken = .surfaceMuted
 }
 
-/// The measures of the shared states, from `docs/design.md`, "States".
+/// The measures of the shared states, from `docs/design/states.md`, "States".
 public enum MaxStateMetrics {
     public static let iconCircle: CGFloat = 56
     public static let textWidth: CGFloat = 320

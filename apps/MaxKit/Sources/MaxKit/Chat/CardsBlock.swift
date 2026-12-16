@@ -1,16 +1,19 @@
 import SwiftUI
 
-/// The result cards under a reply (`docs/design.md`, "Result cards").
+/// The result cards under a reply (`docs/design/result-cards.md`, "Result cards").
 ///
-/// One card keeps the full-width row v1 drew: a letter tile, the title, the
-/// site, the price and a chevron. Two or more cards draw side by side in one
-/// horizontal row, so a product list is scanned in place instead of stacking
-/// to the end of the screen; the next card peeks at the edge. The iPhone
+/// One card keeps the full-width row: its picture when it has one, the title,
+/// the site, the price and a chevron, with no letter tile otherwise
+/// (task 683). Two or more cards draw side by side in one horizontal row,
+/// so a product list is scanned in place instead of stacking to the end of the screen; the next card peeks at the edge. The iPhone
 /// snaps to a card; the Mac shows arrows on hover and scrolls with the
 /// trackpad. A card is one button that opens the product detail (task 642)
 /// when the chat provides `maxCardActions`, and its link otherwise.
 public struct CardsBlock: View {
     private let list: CardList
+    /// Where a card's fetched picture loads from, or nil in previews:
+    /// every card then draws its letter tile.
+    private let images: CardImageLoader?
 
     @Environment(\.openURL) private var openURL
     @Environment(\.maxCardActions) private var actions
@@ -33,12 +36,23 @@ public struct CardsBlock: View {
         @State private var maxOffset: CGFloat = .infinity
     #endif
 
-    public init(_ list: CardList) {
+    public init(_ list: CardList, images: CardImageLoader? = nil) {
         self.list = list
+        self.images = images
     }
 
     private var look: CardRowLook {
         CardRowLook(cardCount: list.cards.count)
+    }
+
+    /// Whether any card in the row carries an image (task 683): it decides
+    /// whether a card without one keeps an empty top or goes compact.
+    private var rowHasImage: Bool {
+        list.cards.contains { !($0.imageID ?? "").isEmpty }
+    }
+
+    private func pictureLook(_ card: RichCard) -> CardPictureLook {
+        CardPictureLook(hasImage: !(card.imageID ?? "").isEmpty, rowHasImage: rowHasImage)
     }
 
     /// The scaled width, capped to the row: at accessibility sizes the phone
@@ -80,7 +94,9 @@ public struct CardsBlock: View {
 
     private func row(_ card: RichCard) -> some View {
         HStack(spacing: 12) {
-            tile(card)
+            if !(card.imageID ?? "").isEmpty {
+                tile(card)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(card.title)
                     .font(MaxTheme.TextStyle.rowTitle.font)
@@ -100,35 +116,20 @@ public struct CardsBlock: View {
                     .monospacedDigit()
                     .foregroundStyle(MaxTheme.TextStyle.rowTitle.colorToken.color)
             }
-            Image(systemName: "chevron.right")
-                .font(.caption)
+            MaxIcon.disclosure.view(size: MaxTheme.Spacing.captionIconSize)
                 .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
+                .accessibilityHidden(true)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(cardFill, in: cardShape)
-        // The bubble behind the card uses the same fill, so a hairline outline
-        // is what shows where one card ends and the next begins.
-        .overlay(cardShape.stroke(MaxTheme.ColorToken.controlStroke.color, lineWidth: 1))
-        .contentShape(cardShape)
+        .chatCardSurface()
     }
 
-    /// The v1 letter tile: the site's initial until the card carries an image
-    /// (the engine writes no media id yet, `docs/rich-replies.md`).
+    /// The card's picture slot: its fetched picture, or the site's initial
+    /// while it loads and when it cannot be had (task 626). Only a card that
+    /// carries an image id gets one; a card without it draws no tile (task 683).
     private func tile(_ card: RichCard) -> some View {
-        RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-            .fill(MaxTheme.ColorToken.assistantBubble.color)
-            .overlay(
-                Text(card.initial)
-                    .font(MaxTheme.TextStyle.rowTitle.font)
-                    .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
-            )
-            .frame(width: tileSize, height: tileSize)
-            .overlay(
-                RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-                    .stroke(MaxTheme.ColorToken.controlStroke.color, lineWidth: 1)
-            )
-            .accessibilityHidden(true)
+        CardTile(card: card, images: images, size: tileSize)
     }
 
     private var tileSize: CGFloat {
@@ -157,6 +158,11 @@ public struct CardsBlock: View {
                 }
             }
             .scrollTargetLayout()
+            #if os(macOS)
+                // The arrows sit in these margins, never over card text
+                // (task 683): one chrome circle plus a breath each side.
+                .padding(.horizontal, MaxTheme.Spacing.chromeButtonSize + 8)
+            #endif
         }
         .scrollIndicators(.hidden)
         .scrollPosition(id: $position, anchor: .leading)
@@ -198,11 +204,24 @@ public struct CardsBlock: View {
         .cardRowContainer(label: containerLabel)
     }
 
-    /// One card of the sideways row: the picture on top, then the title at
-    /// most two lines, the price and the site name.
+    /// One card of the sideways row: the picture on top when the card or
+    /// the row has one, then the title at most two lines, the price in
+    /// headline and the site name in caption. A row with no image at all
+    /// is compact text cards (task 683).
     private func face(_ card: RichCard) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            picture(card)
+            switch pictureLook(card) {
+            case .picture:
+                picture(card)
+            case .emptyTop:
+                // Same height as a picture, nothing in it: the engine
+                // sends no favicon for cards yet (task 683).
+                Color.clear
+                    .frame(height: cardWidth * CardRowMetrics.pictureRatio)
+                    .accessibilityHidden(true)
+            case .none:
+                EmptyView()
+            }
             VStack(alignment: .leading, spacing: 3) {
                 Text(card.title)
                     .font(MaxTheme.TextStyle.rowTitle.font)
@@ -226,15 +245,14 @@ public struct CardsBlock: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(width: cardWidth, alignment: .leading)
-        .background(cardFill, in: cardShape)
+        .chatCardSurface()
         .clipShape(cardShape)
-        .overlay(cardShape.stroke(MaxTheme.ColorToken.controlStroke.color, lineWidth: 1))
-        .contentShape(cardShape)
     }
 
-    /// The picture area. The engine keeps a card's image as a media id, and
-    /// no card carries one yet (`docs/rich-replies.md`); until then the site's
-    /// initial on `surfaceMuted` is the picture, not a hole in the card.
+    /// The picture area of a card that carries an image id. The engine
+    /// keeps a card's image as a media id and the app does not read it yet
+    /// (`docs/rich-replies.md`); until then the site's initial on
+    /// `surfaceMuted` stands where that card's picture will.
     private func picture(_ card: RichCard) -> some View {
         ZStack {
             Rectangle()
@@ -245,10 +263,6 @@ public struct CardsBlock: View {
         }
         .frame(height: cardWidth * CardRowMetrics.pictureRatio)
         .accessibilityHidden(true)
-    }
-
-    private var cardFill: Color {
-        MaxTheme.ColorToken.assistantBubble.color
     }
 
     private var cardShape: RoundedRectangle {
@@ -311,16 +325,16 @@ public struct CardsBlock: View {
     // MARK: - Spoken text
 
     private var containerLabel: String {
-        String(localized: "Cards, \(list.cards.count)", bundle: .module)
+        String(localized: "Cards, \(list.cards.count)", table: "Chat", bundle: .module)
     }
 
     #if os(macOS)
         private var previousLabel: String {
-            String(localized: "Previous card", bundle: .module)
+            String(localized: "Previous card", table: "Chat", bundle: .module)
         }
 
         private var nextLabel: String {
-            String(localized: "Next card", bundle: .module)
+            String(localized: "Next card", table: "Chat", bundle: .module)
         }
     #endif
 
@@ -331,8 +345,8 @@ public struct CardsBlock: View {
         if !card.price.isEmpty { parts.append(card.price) }
         parts.append(
             actions == nil
-                ? String(localized: "Open browser", bundle: .module)
-                : String(localized: "Show details", bundle: .module)
+                ? String(localized: "Open browser", table: "Shared", bundle: .module)
+                : String(localized: "Show details", table: "Chat", bundle: .module)
         )
         return parts.joined(separator: ", ")
     }
@@ -345,6 +359,55 @@ public struct CardsBlock: View {
         } else {
             openURL(list.cards[index].url)
         }
+    }
+}
+
+/// One card's picture slot: the fetched picture when it loads, the
+/// site's initial while it loads and when it cannot be had, so the
+/// row never has a hole and never shifts (task 626). Decorative: the
+/// card's spoken label already names it.
+private struct CardTile: View {
+    let card: RichCard
+    let images: CardImageLoader?
+    let size: CGFloat
+
+    @State private var picture: CGImage?
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
+            .fill(MaxTheme.ColorToken.surfaceMuted.color)
+            .overlay {
+                if let picture {
+                    Image(decorative: picture, scale: 1)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Text(card.initial)
+                        .font(MaxTheme.TextStyle.rowTitle.font)
+                        .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
+                }
+            }
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
+                    .stroke(MaxTheme.ColorToken.controlStroke.color, lineWidth: 1)
+            )
+            .accessibilityHidden(true)
+            .task(id: loadKey) { await load() }
+    }
+
+    /// Reloads when the card or the engine's capability changes: a
+    /// version answer arriving after first paint must not leave the
+    /// letter tile up for good.
+    private var loadKey: String {
+        "\(card.imageID ?? "")|\(images?.isAvailable == true)"
+    }
+
+    private func load() async {
+        picture = nil
+        guard let images, let imageID = card.imageID else { return }
+        picture = await images.picture(id: imageID)
     }
 }
 

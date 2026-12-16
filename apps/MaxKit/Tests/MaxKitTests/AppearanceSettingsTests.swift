@@ -17,8 +17,9 @@ final class AppearanceSettingsTests: XCTestCase {
         XCTAssertEqual(settings.avatarBackground, .system)
 
         let tokens = AppearanceTokens(settings: settings)
-        XCTAssertEqual(tokens.userBubble, MaxTheme.ColorToken.userBubble.pair)
-        XCTAssertEqual(tokens.onUserBubble, MaxTheme.ColorToken.background.pair)
+        // Ink is soft since task 682: pale grey bubble, primary text.
+        XCTAssertEqual(tokens.userBubble, MaxTheme.ColorPair(light: "#EFEFF1", dark: "#2C2C2E"))
+        XCTAssertEqual(tokens.onUserBubble, MaxTheme.ColorToken.textPrimary.pair)
         XCTAssertEqual(tokens.accent, MaxTheme.ColorToken.textPrimary.pair)
         XCTAssertEqual(tokens.avatarDiameter, MaxTheme.Spacing.avatarSize)
         XCTAssertNil(tokens.avatarBackground)

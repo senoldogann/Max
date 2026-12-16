@@ -2,19 +2,22 @@
 
 import asyncio
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
-from maxd.agent.run_context import RunActivity, RunContext
+from maxd.agent.run_context import ConversationTaint, RunActivity, RunContext
 from maxd.agent.tools.present import PresentItems
 from maxd.agent.tools.registry import JsonObject, ToolResult
+from maxd.net.fetch import FetchAuthorizer
 from maxd.providers.base import Done
-from maxd.rich_items import ITEMS_SCHEMA, Card, CardsItem, decode_items, stored_reply
+from maxd.rich_items import ITEMS_SCHEMA, Card, CardImage, CardsItem, decode_items, stored_reply
 from maxd.store import ConversationStore, RunStore
+from support.gates import FullAutoGate
 
 
 def _run() -> RunContext:
-    return RunContext("run-1", "full_auto", None, "fixture-chat")
+    return RunContext("run-1", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 def _card(url: str = "https://shop.example/1") -> dict[str, object]:
@@ -67,6 +70,34 @@ def test_only_https_card_urls_are_accepted() -> None:
     assert result.is_error is True
     assert "https" in result.text
     assert run.activity.items() == ()
+
+
+class _Pictures:
+    """A picture source that names one card's picture, as the engine's does."""
+
+    async def for_cards(
+        self, cards: Sequence[tuple[str, str | None]], authorize: FetchAuthorizer
+    ) -> list[CardImage | None]:
+        assert len(cards) == 2
+        assert await authorize(cards[0][0])
+        return [CardImage(kind="media", id="a" * 64), None]
+
+
+def test_resolved_pictures_travel_on_the_stored_cards() -> None:
+    """Task 626: a card carries the picture resolved for it, and one without keeps none."""
+    run = _run()
+    tool = PresentItems(_Pictures(), FullAutoGate())
+    result = asyncio.run(
+        tool.call(
+            run,
+            cast(JsonObject, {"items": [_card(), _card("https://shop.example/2")]}),
+        )
+    )
+    assert result.is_error is False
+    item = run.activity.items()[0]
+    assert isinstance(item, CardsItem)
+    assert item.cards[0].image == CardImage(kind="media", id="a" * 64)
+    assert item.cards[1].image is None
 
 
 def test_another_call_in_flight_means_draw_it_from_the_results() -> None:

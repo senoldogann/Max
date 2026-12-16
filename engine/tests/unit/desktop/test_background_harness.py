@@ -127,7 +127,7 @@ class AXStub:
                 return 0, FakeAXValue((width, height), self.kAXValueCGSizeType)
         return 0, None
 
-    def AXUIElementGetPid(self, element: object) -> tuple[int, int]:
+    def AXUIElementGetPid(self, element: object, out: None) -> tuple[int, int]:
         return 0, self.focused_app_pid
 
     def AXValueGetType(self, raw: object) -> int:
@@ -191,7 +191,7 @@ class PathsDesk:
         monkeypatch.setattr(self.driver, "_pid", 7)
         monkeypatch.setattr(self.driver, "_elements", {42: (self.element, self.node)})
 
-        def guard(*args: object) -> AxNode:
+        def guard(*args: object, tainted: bool = False) -> AxNode:
             return self.node
 
         def noop(*args: object) -> None:

@@ -4,15 +4,15 @@ from pathlib import Path
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.api.run_launch import RunToolAccess
 
 
 def test_run_tokens_are_single_run_and_revocable() -> None:
     tokens = RunTokens()
-    one = RunContext("one", "full_auto", None, "fixture-chat")
-    two = RunContext("two", "ask_risky", "schedule", "fixture-chat")
+    one = RunContext("one", "full_auto", None, "fixture-chat", ConversationTaint(False))
+    two = RunContext("two", "ask_risky", "schedule", "fixture-chat", ConversationTaint(False))
     first = tokens.mint(one)
     second = tokens.mint(two)
     assert first != second and len(first) == len(second) == 43
@@ -34,7 +34,7 @@ def test_cancelled_run_lease_is_revoked(tmp_path: Path) -> None:
             "http://127.0.0.1:8770/mcp",
             tokens,
         )
-        run = RunContext("fixture", "full_auto", None, "fixture-chat")
+        run = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
         ready: asyncio.Queue[str] = asyncio.Queue()
 
         async def running() -> None:
