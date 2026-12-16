@@ -45,7 +45,10 @@ mutate engine state:
    iOS ideas tests.
 4. The bubbles fixture (`fixtures/long-reply.json`, `MAX_E2E_BUBBLES=1`) per
    platform: one ~1,800-character reply, counted as two or three part bubbles by
-   accessibility identifier (task 575).
+   accessibility identifier (task 575). Then the long-chat fixture
+   (`fixtures/long-chat.json`, `MAX_E2E_LONG_CHAT=1`) per platform: the
+   test seeds 108 messages over the API, sends one more, and checks the
+   reply's part is on screen (task 881).
 5. The attachments phase per platform (`MAX_E2E_ATTACHMENTS=1`): a fresh
    maxd on the chat fixture each, because seeding the image message
    consumes one scripted turn and leaves a chat behind (task 574).

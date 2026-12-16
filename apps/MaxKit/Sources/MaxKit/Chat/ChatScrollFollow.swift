@@ -163,12 +163,16 @@ func chatScrollStep(
         restingMovesMayBeOwner: restingMovesMayBeOwner
     )
     let scrollsToEnd = keepsEnd && state.selfScrolls < chatScrollSelfScrollLimit
-    let endInView = chatIsAtBottom(new)
+    // Past the end at rest, the owner sees nothing: they read at the end
+    // again, and the end is not in view until a scroll lands there.
+    let restsPastEnd = driver == .atRest && chatScrollRestsPastEnd(new)
+    let endInView = chatIsAtBottom(new) && !restsPastEnd
+    let reads = chatReadsAtBottom(
+        from: old, to: new, wasAtBottom: state.atBottom, driver: driver, drag: drag,
+        restingMovesMayBeOwner: restingMovesMayBeOwner
+    )
     let next = ChatScrollState(
-        atBottom: chatReadsAtBottom(
-            from: old, to: new, wasAtBottom: state.atBottom, driver: driver, drag: drag,
-            restingMovesMayBeOwner: restingMovesMayBeOwner
-        ),
+        atBottom: reads || restsPastEnd,
         showsJumpToEnd: chatShowsJumpToEnd(new, isShowing: state.showsJumpToEnd),
         scrollingToEnd: state.scrollingToEnd && !endInView,
         selfScrolls: endInView ? 0 : state.selfScrolls + (scrollsToEnd ? 1 : 0)

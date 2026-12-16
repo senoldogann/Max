@@ -391,7 +391,7 @@ run_cadence() {
 
 # The Mac phases, in order. Each one is recorded; none stops the others.
 # Every phase needs the Mac build, so a failed build leaves them not run.
-MAC_PHASE_COUNT=16
+MAC_PHASE_COUNT=17
 run_mac_phases() {
   chat="$apps_dir/uitests/fixtures/chat-reply.json"
   run_recorded_phase "$phase_results" "" mac-build build_mac
@@ -412,6 +412,8 @@ run_mac_phases() {
     run_phase "$apps_dir/uitests/fixtures/ideas.json" mac_ideas
   run_recorded_phase "$phase_results" "$blocker" mac-bubbles \
     run_phase "$apps_dir/uitests/fixtures/long-reply.json" mac_bubbles
+  run_recorded_phase "$phase_results" "$blocker" mac-long-chat \
+    run_phase "$apps_dir/uitests/fixtures/long-chat.json" mac_long_chat
   run_recorded_phase "$phase_results" "$blocker" mac-attachments \
     run_phase "$chat" mac_attachments
   run_recorded_phase "$phase_results" "$blocker" mac-pictures \
@@ -427,7 +429,7 @@ run_mac_phases() {
 # The iOS phases, in order. They need the iOS build and the booted
 # simulator. The boot is waited for here, not in a phase's subshell: only
 # the shell that started it can wait for it.
-IOS_PHASE_COUNT=11
+IOS_PHASE_COUNT=12
 run_ios_phases() {
   chat="$apps_dir/uitests/fixtures/chat-reply.json"
   run_recorded_phase "$phase_results" "" ios-build build_ios
@@ -455,6 +457,8 @@ run_ios_phases() {
     run_phase "$apps_dir/uitests/fixtures/ideas.json" ios_ideas
   run_recorded_phase "$phase_results" "$blocker" ios-bubbles \
     run_phase "$apps_dir/uitests/fixtures/long-reply.json" ios_bubbles
+  run_recorded_phase "$phase_results" "$blocker" ios-long-chat \
+    run_phase "$apps_dir/uitests/fixtures/long-chat.json" ios_long_chat
   run_recorded_phase "$phase_results" "$blocker" ios-attachments \
     run_phase "$chat" ios_attachments
   run_recorded_phase "$phase_results" "$blocker" ios-pictures \

@@ -224,6 +224,72 @@ final class ChatScrollFollowTests: XCTestCase {
         XCTAssertFalse(chatDragKeepsEnd(fromFall!, to: rested))
     }
 
+    /// Task 881, the owner's iPhone: right after a send in a 109-message
+    /// chat the reply landed and the transcript showed only empty space,
+    /// with no jump circle, until the owner scrolled. Lazy rows took their
+    /// real heights under a resting offset and the content shrank below
+    /// it. Only a scroll coming to rest brought such an offset back, and
+    /// none came; the geometry change itself must land at the end, whether
+    /// the owner read at the end or followed a reply part (anchor top).
+    func testLayoutLeavingTheOffsetPastTheEndLandsAtTheEnd() {
+        let atEnd = keyboardDown(offset: 1_158)
+        var shrunk = atEnd
+        shrunk.contentHeight = 900
+        XCTAssertTrue(chatScrollRestsPastEnd(shrunk))
+        for wasAtBottom in [true, false] {
+            var state = chatScrollStateAtEnd
+            state.atBottom = wasAtBottom
+            let step = chatScrollStep(
+                from: atEnd, to: shrunk, state: state, motion: .idle, drag: nil, restingMovesMayBeOwner: platformMoves
+            )
+            XCTAssertTrue(step.scrollsToEnd, "a blank transcript at rest scrolls back to the end")
+            XCTAssertTrue(step.state.atBottom, "the owner reads at the end again")
+            XCTAssertFalse(step.state.showsJumpToEnd)
+            XCTAssertTrue(chatScrollSettlesNow(step.state, motion: .idle, metrics: shrunk))
+        }
+        // Landed: the end is in view and nothing more scrolls.
+        var landed = shrunk
+        landed.contentOffsetY = shrunk.contentHeight - shrunk.topInset - shrunk.containerHeight
+        let settled = chatScrollStep(
+            from: shrunk, to: landed, state: chatScrollStateAtEnd, motion: .idle, drag: nil,
+            restingMovesMayBeOwner: platformMoves
+        )
+        XCTAssertFalse(settled.scrollsToEnd)
+        XCTAssertEqual(settled.state.selfScrolls, 0)
+    }
+
+    /// The bounce past the end under the owner's finger is theirs: the
+    /// transcript never scrolls itself mid-drag, and the rest decides.
+    func testABouncePastTheEndUnderTheFingerScrollsNothing() {
+        let atEnd = keyboardDown(offset: 1_158)
+        let bounced = keyboardDown(offset: 1_158 + 120)
+        XCTAssertTrue(chatScrollRestsPastEnd(bounced))
+        let step = chatScrollStep(
+            from: atEnd, to: bounced, state: chatScrollStateAtEnd, motion: .owner, drag: nil,
+            restingMovesMayBeOwner: platformMoves
+        )
+        XCTAssertFalse(step.scrollsToEnd)
+    }
+
+    /// An offset past the end that a scroll cannot fix stops after the
+    /// usual few self-scrolls instead of re-running the transcript forever.
+    func testAnOffsetPastTheEndScrollsAFewTimesAtMost() {
+        var state = chatScrollStateAtEnd
+        var old = keyboardDown(offset: 1_158)
+        var scrolls = 0
+        for frame in 0..<50 {
+            var new = old
+            new.contentHeight = frame.isMultiple(of: 2) ? 900 : 880
+            let step = chatScrollStep(from: old, to: new, state: state, motion: .idle, drag: nil, restingMovesMayBeOwner: false)
+            scrolls += step.scrollsToEnd ? 1 : 0
+            state = step.state
+            old = new
+        }
+        XCTAssertEqual(scrolls, chatScrollSelfScrollLimit)
+    }
+
+    private var platformMoves: Bool { chatScrollRestingMovesMayBeOwner }
+
     private func keyboardDown(offset: Double) -> ChatScrollMetrics {
         ChatScrollMetrics(contentOffsetY: offset, containerHeight: 553, contentHeight: 1_883, topInset: 172, bottomInset: 149)
     }
