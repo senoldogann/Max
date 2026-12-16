@@ -55,10 +55,14 @@ public final class FeedSession {
 
     private let client: MaxClient
     private let limit: Int
+    /// The feed's pictures, loaded and decoded through the same media
+    /// store and cache as chat cards (task 909).
+    public let cardImages: CardImageLoader
 
     public init(client: MaxClient, limit: Int) {
         self.client = client
         self.limit = limit
+        self.cardImages = CardImageLoader(client: client)
     }
 
     /// Whether the draft differs from the stored prompt.
@@ -89,6 +93,7 @@ public final class FeedSession {
     private func loadPrompt() async {
         do {
             let info = try await client.serverInfo()
+            cardImages.record(engine: info)
             guard info.supports(.feedGenerate) else { return }
             let stored = try await client.feedPrompt(engine: info)
             engine = info

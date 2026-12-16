@@ -111,22 +111,45 @@ def card_media_ids(items_json_rows: Iterable[str | None]) -> set[str]:
     return found
 
 
+def feed_media_ids(
+    connection: sqlite3.Connection,
+    *,
+    conversation_id: str | None = None,
+    exclude_conversation: str | None = None,
+) -> set[str]:
+    """The media ids present runs still name as Feed pictures (task 928).
+
+    ``conversation_id`` limits the scan to that chat's runs; otherwise
+    ``exclude_conversation`` drops the runs of the chat being deleted.
+    """
+    query = "SELECT feed_picture_id FROM runs WHERE feed_picture_id IS NOT NULL"
+    params: tuple[str, ...] = ()
+    if conversation_id is not None:
+        query += " AND conversation_id = ?"
+        params = (conversation_id,)
+    elif exclude_conversation is not None:
+        query += " AND (conversation_id IS NULL OR conversation_id != ?)"
+        params = (exclude_conversation,)
+    rows = cast("list[tuple[str | None]]", connection.execute(query, params).fetchall())
+    return {row[0] for row in rows if row[0]}
+
+
 def delete_orphaned_media(
     connection: sqlite3.Connection,
     media_ids: Iterable[str],
     exclude_conversation: str | None,
 ) -> list[str]:
-    """Delete media rows no remaining message's cards reference.
+    """Delete media rows no remaining message card or Feed run references.
 
     Runs inside the caller's transaction before or after its messages go:
     the candidate ids minus every id a message still present in another
-    conversation references lose their ``media`` rows here; the file names
-    come back for unlinking after the commit. A file name that is not one
-    of the media store's own random names is never unlinked. A picture
-    another chat's run is presenting right now but has not stored in a
-    message yet can be caught by this: its card then answers 404 and draws
-    its letter tile, and the next card for the same address stores it
-    again under a new id.
+    conversation or a present run's Feed picture names lose their ``media``
+    rows here; the file names come back for unlinking after the commit. A
+    file name that is not one of the media store's own random names is
+    never unlinked. A picture another chat's run is presenting right now but
+    has not stored in a message yet can be caught by this: its card then
+    answers 404 and draws its letter tile, and the next card for the same
+    address stores it again under a new id.
     """
     candidates = set(media_ids)
     if not candidates:
@@ -140,7 +163,9 @@ def delete_orphaned_media(
             "SELECT items_json FROM messages WHERE conversation_id != ? AND items_json IS NOT NULL",
             (exclude_conversation,),
         ).fetchall()
-    referenced = card_media_ids(row[0] for row in rows)
+    referenced = card_media_ids(row[0] for row in rows) | feed_media_ids(
+        connection, exclude_conversation=exclude_conversation
+    )
     files: list[str] = []
     for media_id in sorted(candidates - referenced):
         row = connection.execute("SELECT file FROM media WHERE id = ?", (media_id,)).fetchone()

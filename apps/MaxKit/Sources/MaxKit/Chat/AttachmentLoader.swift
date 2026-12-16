@@ -32,13 +32,13 @@ public final class AttachmentLoader {
     /// estimated-byte cap.
     private var thumbnailOrder: [String] = []
     private var cachedThumbnailByteCount = 0
-    private var thumbnailTasks: [String: Task<CGImage?, Never>] = [:]
+    private var thumbnailTasks: [String: (task: Task<CGImage?, Never>, generation: Int)] = [:]
     var thumbnailFailedAt: [String: Date] = [:]
     private var bytesCache: [String: Data] = [:]
     /// Cached ids oldest first, for eviction under the byte cap.
     private var bytesOrder: [String] = []
     private var cachedByteCount = 0
-    private var bytesTasks: [String: Task<Data?, Never>] = [:]
+    private var bytesTasks: [String: (task: Task<Data?, Never>, generation: Int)] = [:]
     private var bytesFailedAt: [String: Date] = [:]
     // The video session cache and its in-flight downloads, worked
     // by the extension in `AttachmentLoaderVideo.swift`; internal
@@ -57,7 +57,12 @@ public final class AttachmentLoader {
     var videoCacheDeleteWhenUnused: Set<String> = []
     var videoDownloads: [String: VideoDownload] = [:]
     var videoFailedAt: [String: Date] = [:]
-    var posterTasks: [String: Task<CGImage?, Never>] = [:]
+    /// Ids revoked as gone/unpaired (task 893), and a revoke
+    /// count per id so a fresh fetch spots a revoke landing
+    /// during it. A fetch the engine answers clears the id.
+    var revokedIDs: Set<String> = []
+    var revokeGenerations: [String: Int] = [:]
+    var posterTasks: [String: (task: Task<CGImage?, Never>, generation: Int)] = [:]
     /// This session's video cache directory, removed with the
     /// loader; created on the first download, not before.
     let videoCacheDirectory = FileManager.default.temporaryDirectory
@@ -112,7 +117,11 @@ public final class AttachmentLoader {
             touchBytes(id)
             return cached
         }
-        if let task = bytesTasks[id] { return await task.value }
+        let generation = revokeGenerations[id] ?? 0
+        if let shared = bytesTasks[id] {
+            let data = await shared.task.value
+            return (revokeGenerations[id] ?? 0) == shared.generation ? data : nil
+        }
         if forceRefresh {
             bytesFailedAt[id] = nil
         } else if recentlyFailed(bytesFailedAt[id]) {
@@ -123,16 +132,61 @@ public final class AttachmentLoader {
         let task = Task<Data?, Never> {
             try? await client.attachmentData(id: id)
         }
-        bytesTasks[id] = task
+        bytesTasks[id] = (task, generation)
         let data = await task.value
         bytesTasks[id] = nil
+        // A revoke landed during the fetch: its late answer is
+        // dropped, never stored or served (task 893 review).
+        guard (revokeGenerations[id] ?? 0) == generation else { return nil }
         if let data {
+            // Engine answered: item is live, earlier revoke ends.
+            revokedIDs.remove(id)
             storeBytes(data, id: id)
             bytesFailedAt[id] = nil
         } else {
             bytesFailedAt[id] = .now
         }
         return data
+    }
+
+    /// Bytes fetched from the engine now, never cache or failure
+    /// memory (task 893): the library export's recheck. Success
+    /// replaces the cache; failure, or a revoke landing during
+    /// the fetch, drops everything cached for the id.
+    func freshBytes(id: String) async -> Data? {
+        guard isAvailable else { revoke(id: id); return nil }
+        revokedIDs.remove(id)
+        let generation = revokeGenerations[id] ?? 0
+        let data = try? await client.attachmentData(id: id, fresh: true)
+        guard let data, (revokeGenerations[id] ?? 0) == generation else {
+            revoke(id: id)
+            bytesFailedAt[id] = .now
+            return nil
+        }
+        evictBytes(id: id)
+        evictThumbnails(id: id)
+        storeBytes(data, id: id)
+        bytesFailedAt[id] = nil
+        return data
+    }
+
+    /// Drops cached bytes for `id` (for `revoke(id:)`).
+    func evictBytes(id: String) {
+        if let kept = bytesCache.removeValue(forKey: id) {
+            cachedByteCount -= kept.count
+        }
+        bytesOrder.removeAll { $0 == id }
+    }
+
+    /// Drops cached thumbnails/poster for `id` (`id@size`,
+    /// `id@poster`), so its preview cannot be drawn again.
+    func evictThumbnails(id: String) {
+        for key in Array(thumbnails.keys) where key.hasPrefix("\(id)@") {
+            if let kept = thumbnails.removeValue(forKey: key) {
+                cachedThumbnailByteCount -= estimatedThumbnailBytes(kept)
+            }
+            thumbnailOrder.removeAll { $0 == key }
+        }
     }
 
     /// One image attachment decoded and downsampled to a longest
@@ -149,7 +203,11 @@ public final class AttachmentLoader {
             touchThumbnail(key)
             return thumbnail
         }
-        if let task = thumbnailTasks[key] { return await task.value }
+        let generation = revokeGenerations[id] ?? 0
+        if let shared = thumbnailTasks[key] {
+            let thumbnail = await shared.task.value
+            return (revokeGenerations[id] ?? 0) == shared.generation ? thumbnail : nil
+        }
         if recentlyFailed(thumbnailFailedAt[key]) { return nil }
         guard isAvailable else { return nil }
         let task = Task<CGImage?, Never> { [weak self] in
@@ -158,13 +216,16 @@ public final class AttachmentLoader {
                 cardThumbnail(data, maxPixelSize: maxPixelSize)
             }.value
         }
-        thumbnailTasks[key] = task
+        thumbnailTasks[key] = (task, generation)
         let thumbnail = await task.value
         thumbnailTasks[key] = nil
+        guard (revokeGenerations[id] ?? 0) == generation else { return nil }
         if let thumbnail {
             storeThumbnail(thumbnail, key: key)
             thumbnailFailedAt[key] = nil
-        } else {
+        } else if !revokedIDs.contains(id) {
+            // A nil from a fetch a revoke invalidated is not a
+            // failure to remember for a minute (task 893 review).
             thumbnailFailedAt[key] = .now
         }
         return thumbnail
