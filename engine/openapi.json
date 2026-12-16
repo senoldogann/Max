@@ -2587,6 +2587,73 @@
         }
       }
     },
+    "/v1/push-preferences": {
+      "get": {
+        "summary": "Get Push Preferences",
+        "operationId": "get_push_preferences_v1_push_preferences_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushPreferencesOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/push-preferences/{kind}": {
+      "put": {
+        "summary": "Put Push Preference",
+        "operationId": "put_push_preference_v1_push_preferences__kind__put",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Kind"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushPreferenceBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushPreferencesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/devices/self/proof-key": {
       "put": {
         "summary": "Put Proof Key",
@@ -2647,6 +2714,82 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/browser/import-chrome": {
+      "post": {
+        "summary": "Import Chrome",
+        "operationId": "import_chrome_v1_browser_import_chrome_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportChromeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChromeImportOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/browser/sign-in-window": {
+      "post": {
+        "summary": "Sign In Window",
+        "operationId": "sign_in_window_v1_browser_sign_in_window_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInWindowBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInWindowOut"
+                }
               }
             }
           },
@@ -4664,6 +4807,45 @@
         "title": "ChromeHistoryStatusOut",
         "description": "The tick and the snapshot's size; counts and a date only."
       },
+      "ChromeImportOut": {
+        "properties": {
+          "source_profile": {
+            "type": "string",
+            "title": "Source Profile"
+          },
+          "readable_cookies": {
+            "type": "integer",
+            "title": "Readable Cookies"
+          },
+          "copied": {
+            "items": {
+              "$ref": "#/components/schemas/CopiedFileOut"
+            },
+            "type": "array",
+            "title": "Copied"
+          },
+          "staging_left": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Staging Left"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_profile",
+          "readable_cookies",
+          "copied",
+          "staging_left"
+        ],
+        "title": "ChromeImportOut",
+        "description": "What importing the owner's Chrome sign-ins did.\n\n``readable_cookies`` is how many cookies Max's Chrome could read\nback from the profile after the copy \u2014 the check that ends the\nimport. Cookie values are never part of it."
+      },
       "ClaudeSettingsBody": {
         "properties": {
           "claude_model": {
@@ -4869,6 +5051,25 @@
         "type": "object",
         "title": "ConversationPatchBody",
         "description": "Body of PATCH /v1/conversations/{id}: a new name, a new approval mode, or both.\n\nThe name is trimmed before its length is checked. Ask Risky to Full\nAuto is a loosening (``docs/device-proof.md`` section 4): it carries\na proof and no other change."
+      },
+      "CopiedFileOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "byte_size": {
+            "type": "integer",
+            "title": "Byte Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "byte_size"
+        ],
+        "title": "CopiedFileOut",
+        "description": "One file a sign-in import copied: its name and size, never contents."
       },
       "CreateConversationBody": {
         "properties": {
@@ -5875,6 +6076,19 @@
           "created_at"
         ],
         "title": "IdeaOut"
+      },
+      "ImportChromeBody": {
+        "properties": {
+          "source_profile": {
+            "type": "string",
+            "maxLength": 128,
+            "title": "Source Profile",
+            "default": "Default"
+          }
+        },
+        "type": "object",
+        "title": "ImportChromeBody",
+        "description": "Body of POST /v1/browser/import-chrome."
       },
       "LibraryItemOut": {
         "properties": {
@@ -6898,6 +7112,80 @@
           "sandbox",
           "production"
         ]
+      },
+      "PushKind": {
+        "type": "string",
+        "enum": [
+          "approval",
+          "finished",
+          "blocked",
+          "question"
+        ]
+      },
+      "PushLockReason": {
+        "type": "string",
+        "const": "approval_waiting"
+      },
+      "PushPreferenceBody": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "PushPreferenceBody",
+        "description": "A switch move: the new value and nothing else."
+      },
+      "PushPreferenceOut": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/PushKind"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "locked": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PushLockReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "enabled",
+          "locked"
+        ],
+        "title": "PushPreferenceOut",
+        "description": "One switch: its saved value, and why it cannot move when it cannot."
+      },
+      "PushPreferencesOut": {
+        "properties": {
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/PushPreferenceOut"
+            },
+            "type": "array",
+            "title": "Kinds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kinds"
+        ],
+        "title": "PushPreferencesOut",
+        "description": "The four switches, in the order the apps show them."
       },
       "PushTokenBody": {
         "properties": {
@@ -8323,6 +8611,51 @@
         ],
         "title": "SettingsPutOut",
         "description": "The saved file. The engine stops after this response and starts again."
+      },
+      "SignInWindowBody": {
+        "properties": {
+          "url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "title": "SignInWindowBody",
+        "description": "Body of POST /v1/browser/sign-in-window."
+      },
+      "SignInWindowOut": {
+        "properties": {
+          "opened": {
+            "type": "boolean",
+            "title": "Opened"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "opened",
+          "reason"
+        ],
+        "title": "SignInWindowOut",
+        "description": "Whether the sign-in window's Chrome took Max's profile.\n\n``opened`` is true only once that Chrome holds the profile; when the\nbounded wait for its lock runs out, ``opened`` is false and ``reason``\nnames why (``window_hold_timeout``) instead of claiming a window that\nmay never have started (task 555, PR #418 follow-up)."
       },
       "SkillProposalCard": {
         "properties": {
