@@ -37,7 +37,6 @@
     or updating one pinned to another provider is refused, and a body that omits the provider gets the
     configured one. No other providers until the owner asks.
 
-
 - **A run without a model (task 691):** the instant provider implements the provider stream
   contract with no model at all for an admitted owner command, calling `desktop_act` over the
   run's own MCP connection. It is not a configured provider and never substitutes for one: a

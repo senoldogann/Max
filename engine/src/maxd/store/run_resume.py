@@ -60,6 +60,8 @@ _MANUAL_AVAILABLE = (
     "NOT EXISTS (SELECT 1 FROM run_resumes WHERE original_run_id = runs.id"
     f" AND NOT ({OWNER_STOPPED_RETRY}))"
 )
+#: An instant run is never resumable (task 691): no replay of its step.
+_NOT_INSTANT = "runs.instant = 0"
 
 
 @dataclass(frozen=True, slots=True)

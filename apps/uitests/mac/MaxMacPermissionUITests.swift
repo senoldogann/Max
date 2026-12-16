@@ -19,6 +19,7 @@ final class MaxMacPermissionUITests: XCTestCase {
     func testTightenSendToBlock() async throws {
         let app = try launchPermissions()
         try PermissionFlow.assertRows(in: app)
+        try PermissionFlow.assertNoSiteRules(in: app)
         try PermissionFlow.assertEscStopRow(in: app)
 
         try PermissionFlow.openMenu("send", choice: "inherit", in: app)

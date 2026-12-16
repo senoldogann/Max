@@ -7,6 +7,10 @@ import SwiftUI
 /// hidden, only folded; VoiceOver always hears the full target. No
 /// shield tile, no category row, and no folder row while the folder
 /// is the owner's home folder.
+/// A card carrying the per-site Web offer (task 246) also offers always
+/// allowing that exact `scheme://host`; the option names the address it
+/// would store, never a bare host, so it cannot read as covering
+/// subdomains or the other scheme.
 ///
 /// Once decided the card folds away: an allowed approval has no row
 /// in the chat at all (`chatTimelineRows`), and a denied or expired
@@ -22,14 +26,14 @@ import SwiftUI
 /// it never offers to allow it.
 public struct ApprovalCard: View {
     private let approval: ChatApproval
-    private let onDecide: (Bool, ApprovalScope?) -> Void
+    private let onDecide: (ApprovalCardDecision) -> Void
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isExpanded = false
 
     public init(
-        approval: ChatApproval, onDecide: @escaping (Bool, ApprovalScope?) -> Void
+        approval: ChatApproval, onDecide: @escaping (ApprovalCardDecision) -> Void
     ) {
         self.approval = approval
         self.onDecide = onDecide
@@ -94,7 +98,7 @@ public struct ApprovalCard: View {
             ApprovalFullTextReader(
                 approvalID: approval.id, details: approval.details,
                 fullText: approval.fullText,
-                onDecide: { allow in onDecide(allow, allow && approval.scopeOffered ? .once : nil) }
+                onDecide: { allow in onDecide(allow ? .allow : .deny) }
             )
             if !offersAllow {
                 MaxTheme.text(
@@ -188,7 +192,7 @@ public struct ApprovalCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Button {
-                    onDecide(false, nil)
+                    onDecide(.deny)
                 } label: {
                     MaxTheme.text(localized("Deny", table: "Chat"), style: .body, color: .textPrimary)
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -199,7 +203,7 @@ public struct ApprovalCard: View {
                 .disabled(approval.isDeciding)
                 .accessibilityIdentifier("approval-card-deny")
                 ChatCardButton(title: localized("Allow", table: "Shared"), fill: .link, ink: nil) {
-                    onDecide(true, approval.scopeOffered ? .once : nil)
+                    onDecide(.allow)
                 }
                 .disabled(approval.isDeciding || !offersAllow || !fullTextGateOpen)
                 .accessibilityHint(
@@ -214,13 +218,29 @@ public struct ApprovalCard: View {
                 ChatCardButton(
                     title: localized("Allow for this run", table: "Chat"),
                     fill: .surfaceMuted, ink: .textPrimary
-                ) { onDecide(true, .run) }
+                ) { onDecide(.allowForRun) }
                 .disabled(approval.isDeciding || !offersAllow || !fullTextGateOpen)
                 .accessibilityIdentifier("approval-card-allow-run")
                 MaxTheme.text(
                     localized("Mac control only, until this run ends. Sending, deleting and payments still ask.", table: "Chat"),
                     style: .caption, color: .textSecondary
                 )
+            }
+            if offersAllow, let site = approval.alwaysAllowSite {
+                ChatCardButton(
+                    title: localized("Always allow \(site)", table: "Chat"),
+                    fill: .surfaceMuted, ink: .textPrimary
+                ) { onDecide(.alwaysAllowSite) }
+                .disabled(approval.isDeciding || !offersAllow || !fullTextGateOpen)
+                .accessibilityIdentifier("approval-card-always-allow-site")
+                MaxTheme.text(
+                    localized(
+                        "Only this exact address. Subdomains and the other scheme still ask, and you can remove it in Permissions.",
+                        table: "Chat"
+                    ),
+                    style: .caption, color: .textSecondary
+                )
+                .accessibilityIdentifier("approval-card-always-allow-site-note")
             }
         }
     }

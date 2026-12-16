@@ -209,19 +209,41 @@ public actor ShareDrain {
         guard case .http(let status, let body) = error as? MaxClientError
         else { return .deferred }
         let refusal: ShareRefusal
-        switch (phase, status) {
-        case (_, 413):
-            refusal = ShareRefusal(code: .tooLarge, retryable: false)
-        case (.upload, 422):
-            refusal = ShareRefusal(code: .unsupportedType, retryable: false)
-        case (.send, 422) where body.contains("cannot read a"):
-            // The one retryable 422; the uploads just landed in
-            // this chat, so unavailable is not the alternative.
+        // The engine's machine code decides (task 672); the
+        // English sentence beside it is never matched. The 413
+        // codes predate the 422 ones and keep their names.
+        switch EngineRefusalEnvelope.code(in: body) {
+        case "provider_refused":
             refusal = ShareRefusal(code: .providerRefused, retryable: true)
-        case (.send, 422), (_, 404), (_, 409):
+        case "unsupported_type":
+            refusal = ShareRefusal(code: .unsupportedType, retryable: false)
+        case "unavailable":
             refusal = ShareRefusal(code: .unavailable, retryable: false)
+        case "too_large", "attachment_too_large", "attachment_too_many_pages",
+            "attachment_image_too_large", "attachment_message_too_large",
+            "attachment_message_too_many_pages":
+            refusal = ShareRefusal(code: .tooLarge, retryable: false)
         default:
-            return .deferred
+            // No code: an engine older than task 672, or a refusal
+            // the status already names (404, 409, 413). The status
+            // decides. A codeless send 422 reads as the retryable
+            // provider refusal: the uploads just landed in this
+            // chat, so unavailable is the unlikely reading, and a
+            // permanent refusal would take Try again away from a
+            // share a provider switch can still send; retrying an
+            // unavailable one only refuses again, Dismiss stays.
+            switch (phase, status) {
+            case (_, 413):
+                refusal = ShareRefusal(code: .tooLarge, retryable: false)
+            case (.upload, 422):
+                refusal = ShareRefusal(code: .unsupportedType, retryable: false)
+            case (.send, 422):
+                refusal = ShareRefusal(code: .providerRefused, retryable: true)
+            case (_, 404), (_, 409):
+                refusal = ShareRefusal(code: .unavailable, retryable: false)
+            default:
+                return .deferred
+            }
         }
         return record(refusal, state: state, payload: payload)
     }
@@ -235,5 +257,22 @@ public actor ShareDrain {
         // A failed write just refuses again next drain.
         try? inbox.saveDrainState(refused, for: payload)
         return .refused
+    }
+}
+
+/// The coded refusal an upload or send error carries in its
+/// detail (task 672): `{"detail": {"code": …, "error": …}}`.
+/// The code is optional in the decode, so an older engine's
+/// sentence-only detail reads as no code and the status decides;
+/// listed in optional-response-fields.json.
+struct EngineRefusalEnvelope: Decodable {
+    struct Detail: Decodable {
+        let code: String?
+    }
+
+    let detail: Detail?
+
+    static func code(in body: String) -> String? {
+        try? JSONDecoder().decode(Self.self, from: Data(body.utf8)).detail?.code
     }
 }

@@ -4,7 +4,8 @@ Creating a rule loosens the policy, so these run the real
 ``ApprovalStore.decide`` and ``ApprovalGate`` with the feature flag
 patched on (security review of PR #647, finding 1): the proof binding,
 the keyless-device refusal, the offer revalidation, the match limits
-and the Web Block precedence. One case keeps the flag off, as shipped.
+and the Web Block precedence. The flag ships on with the card option
+(task 246); one case patches it off and keeps that path covered.
 """
 
 import asyncio
@@ -296,14 +297,23 @@ def test_a_web_block_wins_over_a_stored_rule(tmp_path: Path, flag_on: None) -> N
     asyncio.run(scenario())
 
 
-def test_with_the_flag_off_the_rule_flag_stores_nothing(tmp_path: Path) -> None:
-    """As shipped: no offer on the card, ``always_allow_site`` stores no row."""
+def test_with_the_flag_off_the_rule_flag_stores_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Flag patched off: no offer on the card, ``always_allow_site`` stores no row.
+
+    The shipped default is on (the card option ships with #674); the off
+    path stays covered by patching the flag, not by shipping it off.
+    """
+    assert site_rules_module.ALWAYS_ALLOW_SITE_ENABLED is True
+    monkeypatch.setattr(site_rules_module, "ALWAYS_ALLOW_SITE_ENABLED", False)
 
     async def scenario() -> None:
         assert not site_rules_module.ALWAYS_ALLOW_SITE_ENABLED
         fixture = _web_ask_fixture(tmp_path)
         key = _enroll_key(fixture, fixture.device_id)
         card, task = await _ask_web(fixture, _NEWS)
+        assert card.always_allow_site is None
         plain = _proof(fixture, key, fixture.device_id, card.id, "allowed")
         assert (
             fixture.broker.decide(card.id, True, fixture.device_id, plain, None, True) is not None

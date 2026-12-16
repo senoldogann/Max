@@ -126,6 +126,14 @@ struct ProfileSheet: View {
         }
     }
 
+    /// The current client while connected, nil while offline.
+    private var connectedClient: MaxClient? {
+        if case .connected(let client, _) = connection {
+            return client
+        }
+        return nil
+    }
+
     /// The client the Live view segment runs on: the current one while
     /// connected; while offline, the last one, but only when the segment
     /// has a stream open (`LiveOfflineHold`), so its sheet and streams
@@ -320,7 +328,8 @@ struct ProfileSheet: View {
             if let memoryDocuments, let identitySession {
                 SoulAndMemorySegment(
                     documents: memoryDocuments, identity: identitySession,
-                    opensSOULFile: initialSoulFile == .soul
+                    opensSOULFile: initialSoulFile == .soul,
+                    client: connectedClient
                 )
             } else {
                 unavailable

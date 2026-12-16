@@ -9,17 +9,19 @@ with the provider call id in the MCP ``_meta``. Gate, taint, tool steps
 and refusals are therefore exactly the CLI call's; nothing here calls
 native input directly.
 
-A chord takes no ``desktop_look`` of its own: the act reads the front
-window internally and refuses Max itself, a terminal, a script editor and
-a code editor, and its result leads with the front application's
-localized name, which the reply uses. A click, fill or scroll (task 697)
-does a look, then a
-``desktop_search`` over the full window in this run, and acts only on
-the one element ``resolve.match_ax`` names uniquely. A miss there is
-the one fallback: no instant step has run yet, so the message goes to
-the normal model provider in this same run. Every other resolve
-failure or refusal ends the run with that message; the model is never
-started after an instant step, and nothing replays.
+A chord takes no ``desktop_look`` of its own, so the taint rule is
+untouched. Its ``desktop_act`` holds the live front app inside the
+desktop layer and refuses Max itself, a terminal, a script editor or a
+code editor before any key is sent; the reply names the app from the
+front application's metadata, which ``desktop_act`` leaves in the run's
+:class:`FrontAppNote`, never from screen content. A click, fill or
+scroll (task 697) does a look, then a ``desktop_search`` over the full
+window in this run, and acts only on the one element
+``resolve.match_ax`` names uniquely. A miss there is the one fallback:
+no instant step has run yet, so the message goes to the normal model
+provider in this same run. Every other resolve failure or refusal ends
+the run with that message; the model is never started after an instant
+step, and nothing replays.
 SOUL.md and MEMORY.md standing rules reach only the model, so they do
 not reach this path; the ``instant_commands`` setting turns it off.
 """
@@ -36,7 +38,7 @@ from mcp.types import CallToolResult, TextContent
 from maxd.agent.gate.vocabulary import INSTANT_REFUSED_BUNDLE_IDS
 from maxd.agent.instant.grammar import InstantIntent
 from maxd.agent.instant.resolve import Candidate, match_ax, parse_search, query_parts, scroll_area
-from maxd.agent.tools.desktop_instant import front_app_name
+from maxd.agent.run_context import FrontAppNote
 from maxd.agent.tools.mcp_server import PROVIDER_CALL_ID_META
 from maxd.desktop.types import MAX_BUNDLE_IDS
 from maxd.model_choice import ModelChoice
@@ -94,10 +96,16 @@ def _looked_app(text: str) -> str | None:
 
 
 class InstantProvider:
-    """Streams one admitted instant command; ``locale`` picks EN or TR."""
+    """Streams one admitted instant command; ``locale`` picks EN or TR.
 
-    def __init__(self, intent: InstantIntent, locale: str, fallback: Provider | None) -> None:
+    ``fallback`` is the model provider an element miss falls back to (task 697),
+    or None for every kind that never does."""
+
+    def __init__(
+        self, intent: InstantIntent, locale: str, front: FrontAppNote, fallback: Provider | None
+    ) -> None:
         self._intent = intent
+        self._front = front
         self._turkish = locale.lower().startswith("tr")
         self._fallback = fallback
 
@@ -130,7 +138,7 @@ class InstantProvider:
                 look = await self._call(mcp, "desktop_look", {}, call_id)
                 pending = None
                 text = _result_text(look)
-                yield ToolResult(call_id, text, bool(look.is_error))
+                yield ToolResult(call_id, text, look.is_error)
                 app = _looked_app(text)
                 if look.is_error or app is None:
                     reply = self._reply(_FAILED, reason=text or "the front app is unknown")
@@ -146,7 +154,7 @@ class InstantProvider:
                 found = await self._call(mcp, "desktop_search", arguments, call_id)
                 pending = None
                 text = _result_text(found)
-                yield ToolResult(call_id, text, bool(found.is_error))
+                yield ToolResult(call_id, text, found.is_error)
                 if found.is_error:
                     reply = self._reply(_FAILED, reason=text)
                 else:
@@ -163,22 +171,19 @@ class InstantProvider:
                 result = await self._call(mcp, "desktop_act", arguments, call_id)
                 pending = None
                 text = _result_text(result)
-                yield ToolResult(call_id, text, bool(result.is_error))
+                yield ToolResult(call_id, text, result.is_error)
+                if self._intent.keys is not None:
+                    app = self._front.name
                 if result.is_error:
                     reply = self._reply(_FAILED, reason=text)
-                elif self._intent.keys is not None:
-                    chord_app = front_app_name(text)
-                    reply = (
-                        self._reply(_REPLIES[self._intent.kind], app=chord_app)
-                        if chord_app is not None
-                        else self._reply(_FAILED, reason="the front app is unknown")
-                    )
+                elif app is None:
+                    reply = self._reply(_FAILED, reason="the front app is unknown")
                 elif candidate is not None:
                     reply = self._reply(_ELEMENT_REPLIES[self._intent.kind],
                                         element=candidate.name, role=candidate.role,
-                                        app=_app_name(app or ""))  # fmt: skip
+                                        app=_app_name(app))  # fmt: skip
                 else:
-                    reply = self._reply(_REPLIES[self._intent.kind], app=_app_name(app or ""))
+                    reply = self._reply(_REPLIES[self._intent.kind], app=_app_name(app))
         except Exception as error:
             # No fallback after a step: a transport failure ends the run
             # with the message, never by starting the model in it.

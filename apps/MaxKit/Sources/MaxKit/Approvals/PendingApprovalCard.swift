@@ -22,11 +22,11 @@ public struct PendingApprovalCard: View {
     private let isDeciding: Bool
     private let density: Density
     private let isHighlighted: Bool
-    private let onDecide: (Bool, ApprovalScope?) -> Void
+    private let onDecide: (ApprovalCardDecision) -> Void
 
     public init(
         approval: Approval, isDeciding: Bool, density: Density = .phone,
-        isHighlighted: Bool = false, onDecide: @escaping (Bool, ApprovalScope?) -> Void
+        isHighlighted: Bool = false, onDecide: @escaping (ApprovalCardDecision) -> Void
     ) {
         self.approval = approval
         self.isDeciding = isDeciding
@@ -49,7 +49,7 @@ public struct PendingApprovalCard: View {
                 ApprovalDetailsView(
                     approvalID: approval.id, categories: approval.categories, details: details,
                     fullText: approval.fullText ?? [],
-                    onDecide: { allow in onDecide(allow, allow && approval.scopeOffered ? .once : nil) }
+                    onDecide: { allow in onDecide(allow ? .allow : .deny) }
                 )
             }
             if !offersAllow {
@@ -63,12 +63,12 @@ public struct PendingApprovalCard: View {
                 ChatCardButton(
                     title: localized("Deny", table: "Chat"), fill: .surfaceMuted,
                     ink: .textPrimary, height: density.buttonHeight
-                ) { onDecide(false, nil) }
+                ) { onDecide(.deny) }
                 .accessibilityIdentifier("approval-row-deny")
                 ChatCardButton(
                     title: localized("Allow", table: "Shared"), fill: .userBubble,
                     ink: .background, height: density.buttonHeight
-                ) { onDecide(true, approval.scopeOffered ? .once : nil) }
+                ) { onDecide(.allow) }
                 .disabled(!offersAllow || !fullTextGateOpen)
                 .opacity(offersAllow && fullTextGateOpen ? 1 : 0.4)
                 .accessibilityHint(
@@ -84,7 +84,7 @@ public struct PendingApprovalCard: View {
                 ChatCardButton(
                     title: localized("Allow for this run", table: "Chat"), fill: .surfaceMuted,
                     ink: .textPrimary, height: density.buttonHeight
-                ) { onDecide(true, .run) }
+                ) { onDecide(.allowForRun) }
                 .disabled(isDeciding || !offersAllow || !fullTextGateOpen)
                 .opacity(offersAllow && fullTextGateOpen ? 1 : 0.4)
                 .accessibilityIdentifier("approval-row-allow-run")
@@ -95,6 +95,25 @@ public struct PendingApprovalCard: View {
                     style: .caption, color: .textSecondary
                 )
                 .fixedSize(horizontal: false, vertical: true)
+            }
+            // The per-site Web offer (task 246), naming the exact
+            // scheme://host it would store, as on the chat card.
+            if offersAllow, let site = approval.alwaysAllowSite {
+                ChatCardButton(
+                    title: localized("Always allow \(site)", table: "Chat"),
+                    fill: .surfaceMuted, ink: .textPrimary, height: density.buttonHeight
+                ) { onDecide(.alwaysAllowSite) }
+                .disabled(isDeciding || !fullTextGateOpen)
+                .accessibilityIdentifier("approval-row-always-allow-site")
+                MaxTheme.text(
+                    localized(
+                        "Only this exact address. Subdomains and the other scheme still ask, and you can remove it in Permissions.",
+                        table: "Chat"
+                    ),
+                    style: .caption, color: .textSecondary
+                )
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("approval-row-always-allow-site-note")
             }
         }
         .padding(density.padding)

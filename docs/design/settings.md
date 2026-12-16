@@ -23,7 +23,9 @@ Part of [Max design language](../design.md).
   swatch, an avatar size pop-up row and background swatches, and System/Light/Dark checkmark rows without icons.
   Permissions lists the policy rows (category title over a one-line description, the choice in a pop-up), one
   footer that explains Default, then the grants with a status word beside a colored dot (green granted,
-  destructive not granted, no dot when not asked).
+  destructive not granted, no dot when not asked). Once an "always allow this site" rule exists, an
+  "Always allowed sites" section between them lists each exact `scheme://host` with a Remove button and a
+  footer saying subdomains and the other scheme still ask; with no rule stored the section is absent.
   Approvals lists the past decisions on their own, newest first, in one grouped card: the connector or
   app icon tile, the localized question, the site or app it touched, and a status dot with
   "status · time"; it decides nothing, and the waiting approvals stay in the profile segment (the

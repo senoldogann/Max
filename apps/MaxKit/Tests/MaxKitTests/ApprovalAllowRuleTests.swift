@@ -172,4 +172,37 @@ final class ApprovalAllowRuleTests: ApprovalTestCase {
     func testNotificationAllowIsSentWhenNothingIsPending() {
         XCTAssertEqual(notificationAllowDecision(approvalID: "a1", pending: []), .send)
     }
+
+    /// The card's third answer allows and stores the rule; the plain
+    /// answers never carry the flag (task 246).
+    func testCardDecisionMapping() {
+        XCTAssertTrue(ApprovalCardDecision.allow.allow)
+        XCTAssertFalse(ApprovalCardDecision.allow.alwaysAllowSite)
+        XCTAssertTrue(ApprovalCardDecision.alwaysAllowSite.allow)
+        XCTAssertTrue(ApprovalCardDecision.alwaysAllowSite.alwaysAllowSite)
+        XCTAssertFalse(ApprovalCardDecision.deny.allow)
+        XCTAssertFalse(ApprovalCardDecision.deny.alwaysAllowSite)
+    }
+
+    /// Only the run grant names a scope; the other answers leave it to
+    /// `approvalDecisionScope` (tasks 392 and 246 merged on one card).
+    func testCardDecisionScope() {
+        XCTAssertTrue(ApprovalCardDecision.allowForRun.allow)
+        XCTAssertFalse(ApprovalCardDecision.allowForRun.alwaysAllowSite)
+        XCTAssertEqual(ApprovalCardDecision.allowForRun.scope, .run)
+        XCTAssertNil(ApprovalCardDecision.allow.scope)
+        XCTAssertNil(ApprovalCardDecision.alwaysAllowSite.scope)
+        XCTAssertNil(ApprovalCardDecision.deny.scope)
+    }
+
+    /// The offer the event carried reaches the chat card unchanged,
+    /// exact scheme and host, so the third option names it as stored.
+    func testChatCardCarriesTheSiteOffer() {
+        let request = ApprovalRequestedEvent(
+            id: "a1", category: .webBrowsing, categories: [.webBrowsing],
+            summary: "Open example.com", alwaysAllowSite: "https://example.com"
+        )
+        let transcript = requestingApproval(request, in: ChatTranscript.idle(messages: []))
+        XCTAssertEqual(transcript.approvals.first?.alwaysAllowSite, "https://example.com")
+    }
 }

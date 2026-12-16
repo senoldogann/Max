@@ -27,7 +27,6 @@ Part of [Max architecture: agent and approvals](../agent.md).
   tool; Go has no browser tools, only
   `web_search` and `web_fetch` for public reads.
   A chat, scheduled, hook or resume run also gets the CLI's sub-agent tool (see [Sub-agents](sub-agents.md)).
-
 - **A run without a model (task 691):** instant admission is decided once, in the chat queue's
   owner-chat branch, from the run's own message; the instant provider then streams the same
   `ToolCall`/`ToolResult`/text/`Done` contract with no CLI spawn and no prompt built. Owner

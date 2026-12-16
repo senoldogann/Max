@@ -282,7 +282,9 @@ async def _run_outcome(
             # MEMORY.md standing rules never reach it.
             element = plan.instant.kind in ("click", "fill", "scroll_down", "scroll_up")
             prompt = plan.prompt() if element else ProviderPrompt([], "")
-            instant = InstantProvider(plan.instant, system_locale(), provider if element else None)
+            instant = InstantProvider(
+                plan.instant, system_locale(), run.instant_front, provider if element else None
+            )
             return await _stream_with_lease(settings, instant, broker, run, plan, prompt, scheduled)
         prompt = plan.prompt()
         return await _stream_with_lease(settings, provider, broker, run, plan, prompt, scheduled)

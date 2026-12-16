@@ -14,6 +14,7 @@ from maxd.agent.gate import GateTarget, RiskCategory, classify
 from maxd.agent.instant.grammar import InstantIntent
 from maxd.agent.instant.provider import InstantProvider
 from maxd.agent.instant.resolve import Candidate, match_ax, parse_search, scroll_area
+from maxd.agent.run_context import FrontAppNote
 from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, ProviderEvent, TextDelta
 
@@ -111,7 +112,7 @@ def _run(intent: InstantIntent, search_text: str) -> tuple[list[ProviderEvent], 
         return CallToolResult(content=[TextContent(type="text", text=text)], is_error=False)
 
     model = _Model()
-    provider = InstantProvider(intent, "en_US", model)
+    provider = InstantProvider(intent, "en_US", FrontAppNote(), model)
     provider._call = fake_call  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
 
     async def collect() -> list[ProviderEvent]:

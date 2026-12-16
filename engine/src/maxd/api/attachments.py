@@ -137,6 +137,10 @@ def _refused(error: Exception) -> HTTPException:
                     "height": height,
                 },
             )
+        case UnsupportedAttachment():
+            # Coded like the send refusals (task 672): the drain
+            # reads the code, never the sentence.
+            return HTTPException(422, {"code": "unsupported_type", "error": str(error)})
         case _:
             return HTTPException(422, str(error))
 
