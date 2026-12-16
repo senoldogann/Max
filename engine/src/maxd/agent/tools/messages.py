@@ -145,8 +145,7 @@ class MessagesTools:
         )
         draft = ToolSpec(
             "message_draft",
-            "Save an iMessage draft for the owner to send, edit or discard from its card; "
-            "it is not sent until the owner taps Send.",
+            "Save an iMessage draft and show it to the owner as a card; it is not sent.",
             cast(JsonObject, _Draft.model_json_schema()),
         )
         code = ToolSpec(

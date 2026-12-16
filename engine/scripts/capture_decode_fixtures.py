@@ -28,6 +28,7 @@ from decode_fixture_engine import (
     start_engine,
     wait_health,
 )
+from decode_fixture_items import item_fixtures
 from decode_fixture_routes import Capture, capture_schedules, capture_scripted
 from decode_fixture_schema import omitted_baseline_gets
 from decode_fixture_synth import enum_fixtures, error_fixtures, event_fixtures
@@ -113,7 +114,8 @@ def _finish(
     )
     event_entries, event_coverage = event_fixtures(capture_state.out)
     errors = error_fixtures(capture_state.out)
-    all_entries = capture_state.entries + entries + event_entries + errors
+    items = item_fixtures(capture_state.bodies, types["messages"], openapi, capture_state.out)
+    all_entries = capture_state.entries + entries + event_entries + errors + items
     manifest = {
         "api_version": expect_api,
         "entries": all_entries,

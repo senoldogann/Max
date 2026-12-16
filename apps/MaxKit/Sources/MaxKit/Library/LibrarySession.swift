@@ -1,6 +1,23 @@
 import Foundation
 import Observation
 
+/// Which half of the Library the screen shows: the file rows or the
+/// media grid. The segmented capsule in `LibraryScreen` switches it;
+/// the session keeps the choice across segment switches.
+public enum LibraryTab: String, CaseIterable, Identifiable, Sendable {
+    case files
+    case media
+
+    public var id: String { rawValue }
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .files: return localized("Files", table: "Library")
+        case .media: return localized("Media", table: "Library")
+        }
+    }
+}
+
 /// The Library screen's items: the newest page loads on appear, and the
 /// window grows when the owner scrolls to the end. The engine's listing is
 /// one window of the newest rows (there is no cursor yet), so loading more
@@ -33,6 +50,14 @@ public final class LibrarySession {
     /// The source filter the screen shows, kept here so switching
     /// segments and back keeps the owner's choice.
     public var filter: LibrarySourceFilter = .all
+    /// The Files or Media tab the screen shows, kept here for the
+    /// same reason as the filter.
+    public var tab: LibraryTab = .files
+    /// The attachment bytes behind the media grid and the detail
+    /// view, cached for this session like the chat's loader. It
+    /// asks for nothing until the version answer lists
+    /// `attachments`.
+    public let attachments: AttachmentLoader
     /// True while older items may still sit past the loaded window:
     /// the last fetch filled the limit it asked for and that limit
     /// is under the engine's cap. The screen reads it to offer
@@ -58,6 +83,7 @@ public final class LibrarySession {
     public init(client: MaxClient, limit: Int) {
         self.client = client
         self.pageLimit = limit
+        self.attachments = AttachmentLoader(client: client)
     }
 
     /// Fetches the newest page. A failure keeps the rows already shown and
@@ -131,6 +157,7 @@ public final class LibrarySession {
         } else {
             version = try await client.serverInfo()
             engine = version
+            attachments.record(engine: version)
         }
         return try await client.library(limit: limit, engine: version)
     }
