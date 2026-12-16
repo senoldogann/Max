@@ -12,6 +12,7 @@ import logging
 from collections.abc import AsyncGenerator, Callable
 from dataclasses import replace
 from pathlib import Path
+from time import monotonic
 
 from playwright.async_api import CDPSession, Page
 
@@ -23,6 +24,7 @@ from maxd.browser.profile.errors import BrowserInUseError, BrowserLessonOpenErro
 from maxd.browser.profile.holder import refuse_launch_over_held_profile
 from maxd.browser.profiles import INCOGNITO_PROFILE, ProfileStore, ProfileView
 from maxd.browser.view import BrowserView
+from maxd.desktop.escape_stop import EscapeStop
 from maxd.erase_gate import EraseGate
 from maxd.live.handoff import OwnerControl
 from maxd.safari.desk import SafariDesk
@@ -81,6 +83,7 @@ class BrowserService:
         #: live route and the run's tools share this service, and a run's end
         #: reaches it through ``close_run``.
         self.owner_control = OwnerControl()
+        self.escape_stop = EscapeStop(monotonic)
         #: Each run's tab in the owner's Safari (task 634). It lives here for
         #: the same reason: a run's end forgets its tab through ``close_run``.
         self.safari = SafariDesk()

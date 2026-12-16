@@ -184,7 +184,7 @@ def test_a_partial_held_end_failure_keeps_what_it_ended_and_retries_the_rest(
             assert _status(settings, third) == "error"
             assert run_events(settings, third) == [("error", "interrupted")]
             assert _status(settings, later) == "queued"
-            assert await launcher.stop(first) == "stopped"
+            assert await launcher.stop(first, reason="owner") == "stopped"
             await asyncio.wait_for(provider.completed("later").wait(), HANG_GUARD_SECONDS)
             await asyncio.gather(*launcher.tasks, return_exceptions=True)
             assert provider.prompts == ["first", "later"]
@@ -274,7 +274,7 @@ def test_a_held_scheduled_run_frees_its_concurrency_place(
             )
             launcher.scheduled(DueSlot(after_schedule, due))
             await asyncio.wait_for(provider.completed("scheduled after").wait(), HANG_GUARD_SECONDS)
-            assert await launcher.stop(first) == "stopped"
+            assert await launcher.stop(first, reason="owner") == "stopped"
             await asyncio.wait_for(provider.completed("later").wait(), HANG_GUARD_SECONDS)
             await asyncio.gather(*launcher.tasks, return_exceptions=True)
             assert provider.prompts == ["first", "scheduled after", "later"]
