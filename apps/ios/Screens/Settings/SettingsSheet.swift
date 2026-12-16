@@ -127,6 +127,8 @@ struct SettingsSheet: View {
                     )
                 case "Notifications":
                     NotificationsSettingsView(connection: connection)
+                case "Claude":
+                    ClaudeSettingsView(connection: connection)
                 case "Skills":
                     skillsDestination
                 default:

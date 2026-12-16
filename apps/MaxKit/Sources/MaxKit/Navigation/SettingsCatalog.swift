@@ -43,6 +43,10 @@ public enum SettingsCatalog {
                 id: "Notifications", title: String(localized: "Notifications", bundle: .module),
                 icon: .bell, feature: .pushPreferences
             ),
+            SettingsItem(
+                id: "Claude", title: String(localized: "Claude", table: "Navigation", bundle: .module),
+                icon: .zap, feature: .claudeChoicePhone
+            ),
             SettingsItem(id: "Dictation", title: String(localized: "Dictation", table: "Navigation", bundle: .module), icon: .microphone),
             SettingsItem(id: "About", title: String(localized: "About", table: "Navigation", bundle: .module), icon: .info),
             SettingsItem(

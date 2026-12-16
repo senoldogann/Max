@@ -28,8 +28,8 @@ row's named counterpart still contains the symbol that row claims (for the
 | Settings pages (`apps/ios/Screens/Settings/SettingsSheet.swift`) | `apps/mac/MacSettingsView.swift` | Settings scene, sidebar of sections, grouped forms | Dictation pane has no live preview check; Appearance preview exists |
 | Pairing (`apps/ios/Screens/Pairing/PairingScreen.swift`) | `apps/mac/PairingPromptPanel.swift` | The Mac is the host | Mac has no scanner by design; the prompt panel covers the Mac half |
 | Notifications and answers (`apps/ios/Push/PushRegistrar+Responses.swift`) | `apps/mac/ApprovalNotifier.swift` | Allow and deny from the notification | The Mac posts local notifications only; no remote push registration |
-| Drawer (`apps/ios/Screens/Drawer/DrawerView.swift`) | `apps/mac/MacChatListPanel.swift` | Side chats in the Chats panel over the chat | None |
-| Search (`apps/ios/Screens/Drawer/DrawerView.swift`) | `apps/mac/MacChatListPanel.swift` | A "Search chats" field in the Chats panel | No command palette yet |
+| Drawer (`apps/ios/Screens/Drawer/DrawerView.swift`) | `apps/mac/MacCommandPalette.swift` | Chats in the command palette, rename, pin and delete from a row, a Show all chats row | None |
+| Search (`apps/ios/Screens/Drawer/DrawerView.swift`) | `apps/mac/MacCommandPalette.swift` | A "Search chats" field in the command palette (⌘K) | Chats only for now |
 | Activity (`apps/MaxKit/Sources/MaxKit/Activity/ActivityScreen.swift`) | `apps/mac/MacPageScreens.swift`, `apps/mac/MacInspector.swift` | Page frame, timeline in the 900 pt column, ellipsis Refresh; the same runs in the inspector's Activity segment | Run sheet is not checked for Mac width; the tour captures the page and the segment |
 | Voice (`apps/MaxKit/Sources/MaxKit/Voice/ReplySpeaker.swift`) | `apps/mac/MacSettingsView.swift` | Dictation locale row in Settings | Reply speech is shared; Mac dictation grant is in the Setup checklist |
 | Library (`apps/MaxKit/Sources/MaxKit/Library/LibraryScreen.swift`) | `apps/mac/MacInspector.swift` | Fifth inspector segment (⌥⌘5), the shared screen | Media grid and detail view are task 863's next slice on both platforms |

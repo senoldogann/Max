@@ -104,6 +104,7 @@ def test_every_registered_tool_is_classified() -> None:
         ("mail_search", "app_read"),
         ("mail_read", "app_read"),
         ("mail_draft", "app_act"),
+        ("message_draft", "app_act"),
         ("contacts_lookup", "app_read"),
         ("memory_recall", "memory_search"),
         ("memory_append", "memory_write"),

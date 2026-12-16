@@ -122,24 +122,58 @@ extension PermissionPolicyScreen {
                     accessibilityIdentifier: "permission-row-\(row.id)-show-agent"
                 )
             }
-            if row.showsSettingsButton, let url = row.pane.settingsURL {
-                Button(policySentence("Open System Settings", locale: locale)) {
-                    openURL(url)
+            macGrantControl(row)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("permission-row-\(row.id)")
+    }
+
+    /// A missing grant's one way forward (task 870): the click asks
+    /// macOS first, so the prompt shows or MaxAgent registers in the
+    /// pane, then opens that pane when a switch still needs flipping
+    /// there. Full Disk Access cannot be asked for; its button opens
+    /// the pane beside the Finder reveal.
+    @ViewBuilder
+    private func macGrantControl(_ row: PermissionRow) -> some View {
+        if row.showsSettingsButton {
+            if askingRowID == row.id {
+                ProgressView().controlSize(.small)
+                    .accessibilityLabel(macGrantButtonLabel(row))
+            } else {
+                Button(
+                    row.status == .notAsked && PermissionRequestKind(pane: row.pane) != nil
+                        ? String(localized: "Allow…", table: "Permissions", bundle: .module)
+                        : policySentence("Open System Settings", locale: locale)
+                ) {
+                    if let kind = PermissionRequestKind(pane: row.pane) {
+                        Task { await askGrant(row, kind: kind) }
+                    } else if let url = row.pane.settingsURL {
+                        openURL(url)
+                    }
                 }
                 .buttonStyle(.bordered)
                 .maxPointerCursor()
                 .controlSize(.small)
-                .accessibilityLabel(
-                    String(
-                        format: policySentence("Open System Settings for %@", locale: locale),
-                        row.pane.label
-                    )
-                )
+                .disabled(askingRowID != nil)
+                .accessibilityLabel(macGrantButtonLabel(row))
                 .accessibilityIdentifier("permission-row-\(row.id)-grant")
             }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("permission-row-\(row.id)")
+    }
+
+    private func macGrantButtonLabel(_ row: PermissionRow) -> String {
+        if row.status == .notAsked, PermissionRequestKind(pane: row.pane) != nil {
+            return String(
+                format: String(
+                    localized: "Allow %@ access", table: "Permissions", bundle: .module
+                ),
+                row.pane.label
+            )
+        }
+        return String(
+            format: policySentence("Open System Settings for %@", locale: locale),
+            row.pane.label
+        )
     }
     #endif
 
