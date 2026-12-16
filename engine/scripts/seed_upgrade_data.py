@@ -50,7 +50,14 @@ from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from upgrade_checks import Check, build_check, manifest_checks, report, report_checks
+from upgrade_checks import (
+    Check,
+    build_check,
+    expected_manifest,
+    manifest_checks,
+    report,
+    report_checks,
+)
 from upgrade_client import ApiError, Client, connect, http_status_json
 from upgrade_data import (
     CHAT_REPLY,
@@ -72,7 +79,7 @@ from upgrade_ideas import seed_ideas
 from upgrade_identity import seed_identity, verify_identity, with_identity
 from upgrade_json import JsonShapeError, optional_text, parse
 from upgrade_manifest import Manifest, conversation_ids, manifest_from_json, manifest_to_json
-from upgrade_runs import require_seed_history, snapshot_run_history
+from upgrade_runs import applied_migrations, require_seed_history, snapshot_run_history
 
 #: The settings.json the shell writes before OLD first starts; seed
 #: asserts it reached the manifest, so the settings check cannot pass
@@ -238,7 +245,7 @@ def verify(args: argparse.Namespace) -> int:
     now = with_identity(
         client, replace(snapshot(client), run_history=snapshot_run_history(client, data_dir))
     )
-    checks = manifest_checks(before, now)
+    checks = manifest_checks(expected_manifest(before, applied_migrations(data_dir)), now)
     checks.append(verify_identity(client, before, now))
     # The stored report row and screenshot are compared before the
     # re-PUT below can repair them. A failed read of one never skips

@@ -16,7 +16,9 @@ from maxd.response_model import ResponseModel
 
 MAX_OFFICE_NAME = 200
 MAX_OFFICE_SUMMARY = 200
+MAX_OFFICE_FALLBACK_SUMMARY = 80
 MAX_OFFICE_PATH = 1024
+MAX_OFFICE_OPEN_PATH = 4096
 
 OfficeFormat = Literal["docx", "xlsx", "pptx"]
 OfficeAction = Literal["created", "edited", "appended"]
@@ -31,10 +33,12 @@ _VERBS: dict[OfficeAction, str] = {
 class OfficeFileItem(ResponseModel):
     """One entry of the stored array: an office file Max wrote (task 865).
 
-    ``path`` is the file's place on the Mac, shortened to ``~/...`` when it
-    sits under the owner's home. The Mac card opens it or shows it in
-    Finder; the iPhone card only copies the path, because the file itself
-    lives on the Mac.
+    ``path`` is display text: the file's place on the Mac, shortened to
+    ``~/...`` under the owner's home, escaped and bounded, so nothing may
+    act on it. ``open_path`` is the exact absolute path: the Mac card opens
+    the file or shows it in Finder only after checking it against the
+    allowed roots, and the iPhone card copies it, because the file itself
+    lives on the Mac. A card without it acts on nothing (tasks 887, 889).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -48,6 +52,7 @@ class OfficeFileItem(ResponseModel):
     summary: str = Field(default="", max_length=MAX_OFFICE_SUMMARY)
     size_bytes: int | None = Field(default=None, ge=0)
     path: str = Field(default="", max_length=MAX_OFFICE_PATH)
+    open_path: str = Field(default="", max_length=MAX_OFFICE_OPEN_PATH)
 
 
 def _bounded(text: str, limit: int) -> str:
@@ -78,11 +83,13 @@ def office_file_item(
     name = _bounded(path.name, MAX_OFFICE_NAME)
     shown_path = _bounded(_shortened(path), MAX_OFFICE_PATH)
     clean_summary = _bounded(summary, MAX_OFFICE_SUMMARY)
+    # The fallback is searchable and can be read aloud: no home-relative
+    # path in it, and a workbook's sheet list stays short there.
     fallback = f"{_VERBS[action]} {name}"
-    if clean_summary:
-        fallback = f"{fallback} — {clean_summary}"
-    if shown_path:
-        fallback = f"{fallback} ({shown_path})"
+    short_summary = _bounded(summary, MAX_OFFICE_FALLBACK_SUMMARY)
+    if short_summary:
+        fallback = f"{fallback} — {short_summary}"
+    exact = str(path)
     return OfficeFileItem(
         id=tool_call_id,
         type="office_file",
@@ -93,4 +100,5 @@ def office_file_item(
         summary=clean_summary,
         size_bytes=size_bytes,
         path=shown_path,
+        open_path=exact if len(exact) <= MAX_OFFICE_OPEN_PATH else "",
     )
