@@ -225,4 +225,21 @@ final class LiveRemoteInputTests: XCTestCase {
             )
         )
     }
+
+    func testPresenceRefusalFromAnOldEngineIsDropped() {
+        // Task 884: an engine that predates LivePresenceMessage answers
+        // a presence report with this uncoded error and keeps the socket
+        // open; the client drops it, so no banner or state change.
+        XCTAssertTrue(
+            LiveClient.isPresenceRefusal(
+                #"{"error":"expected watch browser, watch desktop, request key frame, stop, control, or input"}"#
+            )
+        )
+        XCTAssertFalse(LiveClient.isPresenceRefusal(#"{"error":"boom"}"#))
+        XCTAssertFalse(
+            LiveClient.isPresenceRefusal(
+                #"{"code":"x","error":"expected watch browser, watch desktop, request key frame, stop, control, or input"}"#
+            )
+        )
+    }
 }
