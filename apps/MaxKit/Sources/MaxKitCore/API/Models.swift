@@ -224,8 +224,14 @@ public struct MessageItemOut: Codable, Equatable, Sendable {
     /// `office_file`: the file's size on the Mac, when known.
     public var sizeBytes: Int?
     /// `office_file`: the file's place on the Mac, shortened to `~/...`
-    /// under the owner's home.
+    /// under the owner's home. Display text only: it may be escaped or
+    /// shortened, so nothing may act on it (task 889).
     public var path: String?
+    /// `office_file`: the exact absolute path the engine verified for
+    /// this card; the only path Open, Show in Finder and Copy path may
+    /// use. Absent or empty on a legacy card, whose buttons stay
+    /// disabled.
+    public var openPath: String?
 
     public init(
         id: String,
@@ -244,7 +250,8 @@ public struct MessageItemOut: Codable, Equatable, Sendable {
         action: String? = nil,
         summary: String? = nil,
         sizeBytes: Int? = nil,
-        path: String? = nil
+        path: String? = nil,
+        openPath: String? = nil
     ) {
         self.id = id
         self.type = type
@@ -263,6 +270,7 @@ public struct MessageItemOut: Codable, Equatable, Sendable {
         self.summary = summary
         self.sizeBytes = sizeBytes
         self.path = path
+        self.openPath = openPath
     }
 
     enum CodingKeys: String, CodingKey {
@@ -270,6 +278,7 @@ public struct MessageItemOut: Codable, Equatable, Sendable {
         case name, format, action, summary, path
         case messageID = "message_id"
         case sizeBytes = "size_bytes"
+        case openPath = "open_path"
     }
 }
 
