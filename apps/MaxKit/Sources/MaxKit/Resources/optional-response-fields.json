@@ -128,6 +128,10 @@
     "type": "VersionOut (not read)"
   },
   {
+    "field": "GET /v1/version response 200.schedule_create_id",
+    "type": "VersionOut.scheduleCreateID"
+  },
+  {
     "field": "GET /v1/schedules response 200[].created_by",
     "type": "Schedule.createdBy"
   },

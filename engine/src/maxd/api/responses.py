@@ -263,6 +263,10 @@ class VersionOut(ResponseModel):
     #: The decision POST takes ``always_allow_site`` (task 246). An app sends
     #: it only when this is true: an older engine refuses unknown fields.
     always_allow_site: bool = True
+    #: The schedule create takes ``id``, the client's intent id, so a retry
+    #: answers the schedule it made (task 761). An app sends it only when this
+    #: is true: an older engine refuses unknown fields.
+    schedule_create_id: bool = True
 
 
 class HealthOut(BaseModel):

@@ -285,6 +285,12 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/feed/prompt"): "no MaxKit call site reads the feed prompt yet (task 659)",
     ("PUT", "/v1/feed/prompt"): "no MaxKit call site sets the feed prompt yet (task 659)",
     ("POST", "/v1/feed/generate"): "no MaxKit call site generates a feed post yet (task 659)",
+    ("POST", "/v1/schedules/{schedule_id}/run"): (
+        "no MaxKit call site runs a schedule now yet (task 541)"
+    ),
+    ("GET", "/v1/schedules/{schedule_id}/runs"): (
+        "no MaxKit call site reads a schedule's run history yet (task 541)"
+    ),
     ("GET", "/v1/browser/profiles"): "no MaxKit call site lists browser profiles yet",
     ("POST", "/v1/browser/profiles"): "no MaxKit call site adds a browser profile yet",
     ("PUT", "/v1/browser/profiles/in-use"): (
