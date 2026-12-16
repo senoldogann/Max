@@ -255,6 +255,7 @@ def capture_scripted(client: Client, capture: Capture, data_dir: Path) -> None:
     call(client, "conversation-delete", f"/v1/conversations/{throwaway}", None, {})
     _capture_feed_and_models(client, capture)
     _capture_run_resume(capture)
+    _capture_message_drafts(capture)
     _capture_secret_settings(client, capture)
     _capture_push_preferences(client, capture)
     _capture_browser_profile(capture)
@@ -546,6 +547,21 @@ def _capture_run_resume(capture: Capture) -> None:
     such, the revision routes' baseline rule (task 346).
     """
     capture.synthesise("run-resume", "message-send")
+
+
+def _capture_message_drafts(capture: Capture) -> None:
+    """Draft-card actions touch Messages, so the seeded capture synthesises them."""
+    base: JsonObject = {
+        "id": "draft-fixture",
+        "to": "+15551234567",
+        "text": "Fixture message.",
+        "status": "sent",
+        "revision": "a" * 64,
+    }
+    capture.synthesise_body("message-draft", {**base, "status": "pending"})
+    capture.synthesise_body("message-draft-send", base)
+    capture.synthesise_body("message-draft-edit", {**base, "status": "pending"})
+    capture.synthesise_body("message-draft-discard", {**base, "status": "discarded"})
 
 
 def _capture_policy_devices(client: Client, capture: Capture) -> None:

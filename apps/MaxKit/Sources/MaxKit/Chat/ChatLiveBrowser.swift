@@ -75,6 +75,7 @@ private let toolActionKinds: [String: ActivityActionKind] = [
     "goal_create": .updatedGoals, "goal_list": .readGoals,
     "goal_update_progress": .updatedGoals, "history_search": .browsedWeb,
     "mail_draft": .usedMac, "mail_read": .usedMac, "mail_search": .usedMac,
+    "message_draft": .usedMac,
     "memory_append": .updatedMemory, "memory_edit": .updatedMemory,
     "memory_recall": .readMemory, "memory_write": .updatedMemory,
     "messages_read": .usedMac, "messages_send": .usedMac,

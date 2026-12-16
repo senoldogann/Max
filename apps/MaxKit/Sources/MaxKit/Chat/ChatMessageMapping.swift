@@ -49,11 +49,13 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
     let questions = askQuestions(from: message)
     let mail = mailCards(from: message)
     let office = officeFileCards(from: message)
+    let drafts = messageDraftCards(from: message)
     // An unknown kind has no words of its own, so the stored text reads
     // instead of an empty line.
     let kindText = (message.textKind?.text(locale: locale)).flatMap { $0.isEmpty ? nil : $0 }
     let storedText = kindText ?? message.text
     let drawn = cards.map(\.id) + questions.map(\.id) + mail.map(\.id) + office.map(\.id)
+        + drafts.map(\.id)
     let text = textWithoutItemFallback(storedText, fallbacks: drawnFallbacks(message, drawn: drawn))
     var mapped = ChatMessage(
         id: try uuid(fromHex: message.id),
@@ -81,6 +83,7 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
     mapped.attachments = message.attachments.map(ChatAttachment.init)
     mapped.mailCards = mail
     mapped.officeFileCards = office
+    mapped.messageDraftCards = drafts
     if role.isOwner { mapped.replyQuote = message.replyTo.map(chatReplyQuote(from:)) }
     mapped.pictures = chatPictures(from: message)
     mapped.location = message.location

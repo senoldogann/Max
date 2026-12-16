@@ -340,6 +340,15 @@ final class DecodeFixturesTests: XCTestCase {
         let items: [Item]
     }
 
+    /// The message draft action answer (task 866) postdates the baseline tag.
+    private struct MessageDraftOutMirror: Decodable {
+        let id: String
+        let to: String
+        let text: String
+        let status: String
+        let revision: String?
+    }
+
     private struct RunStepsMirror: Decodable {
         struct Group: Decodable {
             let agent: Int
@@ -596,6 +605,7 @@ final class DecodeFixturesTests: XCTestCase {
         case "ChromeImportResult": _ = try decoder.decode(ChromeImportMirror.self, from: data)
         case "SignInWindowResult": _ = try decoder.decode(SignInWindowMirror.self, from: data)
         case "[LibraryItem]": _ = try decoder.decode([LibraryItemMirror].self, from: data)
+        case "MessageDraftOut": _ = try decoder.decode(MessageDraftOutMirror.self, from: data)
         case "MemoryChangesPage": _ = try decoder.decode(MemoryChangesMirror.self, from: data)
         case "BrowserTeachState": _ = try decoder.decode(BrowserTeachStateMirror.self, from: data)
         case "PushPreferences": _ = try decoder.decode(PushPreferencesMirror.self, from: data)
