@@ -1,6 +1,6 @@
 import Foundation
 
-/// The pill's pure rules (tasks 830, 933): absent only on a
+/// The pill's pure rules (tasks 830, 933, 937): absent only on a
 /// verified off; unverified always shows as checking.
 
 /// How old the last policy fetch may be before a watch poll refetches
@@ -16,7 +16,12 @@ public enum NeverAskIndicator: Equatable, Sendable {
     case hidden, on, checking
 }
 
-/// One endpoint's state; an engine switch starts fresh.
+/// One connection's state. The connection is the pairing, named
+/// by its generation, not its endpoint alone: a re-pair or a
+/// replaced local token can land on the same address, and the
+/// previous pairing's reading must not verify the new one
+/// (task 937). Only the bound connection records; a replaced
+/// client's late answer or failure changes nothing.
 public struct NeverAskIndicatorState: Equatable, Sendable {
     public struct Reading: Equatable, Sendable {
         public var on: Bool
@@ -24,7 +29,8 @@ public struct NeverAskIndicatorState: Equatable, Sendable {
         public var verifiedAt: Date
     }
 
-    public var endpoint: String?
+    /// The bound pairing's generation; nil until one binds.
+    public var connection: String?
     /// Whether the engine lists `never_ask`; nil until settled.
     public var supported: Bool?
     public var reading: Reading?
@@ -34,11 +40,23 @@ public struct NeverAskIndicatorState: Equatable, Sendable {
 
     public init() {}
 
+    /// The current pairing taking over: the same pairing keeps
+    /// its state; a genuine replacement starts fresh, its
+    /// stored revision cleared with the rest, so its first pill
+    /// is checking until it verifies for itself.
+    public func binding(to connection: String) -> NeverAskIndicatorState {
+        guard self.connection != connection else { return self }
+        var fresh = NeverAskIndicatorState()
+        fresh.connection = connection
+        return fresh
+    }
+
     /// Checking unless verified (a verified on failing or expiring
     /// becomes checking, never hidden); hidden only on a fresh
-    /// verified off or a known-unsupported engine.
-    public func indicator(forEndpoint endpoint: String, now: Date) -> NeverAskIndicator {
-        guard self.endpoint == endpoint else { return .checking }
+    /// verified off or a known-unsupported engine. Another
+    /// connection's state never shows for this one.
+    public func indicator(for connection: String, now: Date) -> NeverAskIndicator {
+        guard self.connection == connection else { return .checking }
         if supported == false { return .hidden }
         guard let reading, !lastAttemptFailed, !verificationExpired,
             now.timeIntervalSince(reading.verifiedAt) < neverAskVerificationExpiry
@@ -48,17 +66,17 @@ public struct NeverAskIndicatorState: Equatable, Sendable {
 
     /// A policy answer verified at `at`; an older revision is a
     /// stale fetch and changes nothing, failure flag included.
+    /// A fresh answer is itself proof the engine has the mode, so
+    /// it beats an older unsupported reading (task 937): a
+    /// successful Settings adopt after an unsupported snapshot
+    /// shows the active pill instead of hiding it.
     public func recording(
-        on: Bool, revision: Int, endpoint: String, at: Date
+        on: Bool, revision: Int, connection: String, at: Date
     ) -> NeverAskIndicatorState {
-        guard self.endpoint == endpoint else {
-            var fresh = NeverAskIndicatorState()
-            fresh.endpoint = endpoint
-            fresh.reading = Reading(on: on, revision: revision, verifiedAt: at)
-            return fresh
-        }
+        guard self.connection == connection else { return self }
         if let reading, revision < reading.revision { return self }
         var next = self
+        next.supported = true
         next.reading = Reading(on: on, revision: revision, verifiedAt: at)
         next.lastAttemptFailed = false
         next.verificationExpired = false
@@ -66,11 +84,10 @@ public struct NeverAskIndicatorState: Equatable, Sendable {
     }
 
     /// A failed read or toggle: unverified until the next answer.
-    /// Another endpoint's failure changes nothing.
-    public func recordingFailure(endpoint: String) -> NeverAskIndicatorState {
-        guard self.endpoint == nil || self.endpoint == endpoint else { return self }
+    /// Another connection's failure changes nothing.
+    public func recordingFailure(connection: String) -> NeverAskIndicatorState {
+        guard self.connection == connection else { return self }
         var next = self
-        next.endpoint = endpoint
         next.lastAttemptFailed = true
         return next
     }
@@ -78,14 +95,9 @@ public struct NeverAskIndicatorState: Equatable, Sendable {
     /// Support learned first keeps any reading; support changing
     /// either way drops it (upgraded/downgraded engine).
     public func recordingSupport(
-        _ supported: Bool, endpoint: String
+        _ supported: Bool, connection: String
     ) -> NeverAskIndicatorState {
-        guard self.endpoint == endpoint else {
-            var fresh = NeverAskIndicatorState()
-            fresh.endpoint = endpoint
-            fresh.supported = supported
-            return fresh
-        }
+        guard self.connection == connection else { return self }
         if self.supported == supported { return self }
         var next = self
         next.supported = supported

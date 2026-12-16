@@ -65,6 +65,19 @@ enum E2EHarness {
         static let messagePicture = "chat-message-picture"
         static let pictureViewer = "chat-picture-viewer"
         static let pictureClose = "chat-picture-close"
+        /// The Library segment (iOS profile, Mac inspector), its
+        /// Media tab and photo cells, and the detail's pinned
+        /// action bar with Share and Save / Show in Finder
+        /// (MaxKit `LibraryScreen`, `LibraryDetail`, task 904).
+        static let profileLibrary = "profile-segment-library"
+        static let inspectorLibrary = "inspector-segment-library"
+        static let libraryMediaTab = "library-tab-media"
+        static let libraryMediaCell = "library-media-cell"
+        static let libraryDetailActions = "library-detail-actions"
+        static let libraryDetailShare = "library-detail-share"
+        static let libraryDetailSave = "library-detail-save-photos"
+        static let libraryDetailShowFinder = "library-detail-show-finder"
+        static let libraryDetailClose = "library-detail-close"
         /// Replying to a message (MaxKit `ReplyChip`, `ReplyQuoteView`,
         /// `ChatScreen`): the chip and its clear button, the quote
         /// inset in the sent bubble, the menu's Reply item, and the

@@ -1,9 +1,13 @@
 import Foundation
 import Observation
 
-/// The shared Never ask indicator state (task 933): chat and
-/// Permissions both write it, so a toggle here moves the pill at
-/// once. This publishes changes and runs the expiry timer.
+/// The shared Never ask indicator state (tasks 933, 937): chat
+/// and Permissions both write it, so a toggle here moves the pill
+/// at once. It is bound to the current paired client: a session
+/// or the Permissions screen binds its client when it takes over,
+/// a genuine replacement at the same address starts unverified,
+/// and the replaced client's late answers are ignored. This
+/// publishes changes and runs the expiry timer.
 @MainActor
 @Observable
 public final class NeverAskIndicatorStore {
@@ -13,23 +17,30 @@ public final class NeverAskIndicatorStore {
 
     init() {}
 
-    public func indicator(forEndpoint endpoint: String) -> NeverAskIndicator {
-        state.indicator(forEndpoint: endpoint, now: .now)
+    /// The current paired client taking over; the same client
+    /// again changes nothing.
+    func bind(to client: MaxClient) {
+        apply(state.binding(to: client.connectionGeneration))
+    }
+
+    public func indicator(for client: MaxClient) -> NeverAskIndicator {
+        state.indicator(for: client.connectionGeneration, now: .now)
     }
 
     /// A policy the engine answered (read, toggle, or row change).
-    func record(_ policy: PermissionPolicy, endpoint: String) {
+    func record(_ policy: PermissionPolicy, client: MaxClient) {
         apply(state.recording(
             on: policy.neverAsk, revision: policy.revision,
-            endpoint: endpoint, at: .now
+            connection: client.connectionGeneration, at: .now
         ))
     }
 
-    func recordFailure(endpoint: String) {
-        apply(state.recordingFailure(endpoint: endpoint))
+    func recordFailure(client: MaxClient) {
+        apply(state.recordingFailure(connection: client.connectionGeneration))
     }
-    func recordSupport(_ supported: Bool, endpoint: String) {
-        apply(state.recordingSupport(supported, endpoint: endpoint))
+    func recordSupport(_ supported: Bool, client: MaxClient) {
+        apply(state.recordingSupport(
+            supported, connection: client.connectionGeneration))
     }
 
     private func apply(_ next: NeverAskIndicatorState) {
