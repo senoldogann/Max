@@ -235,6 +235,13 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/runs/{run_id}/artifacts/{artifact_id}"): (
         "no MaxKit call site downloads a run artifact yet"
     ),
+    ("GET", "/v1/push-preferences"): (
+        "the Notifications settings pane lands in a later task; "
+        "no MaxKit call site lists the switches"
+    ),
+    ("PUT", "/v1/push-preferences/{kind}"): (
+        "the Notifications settings pane lands in a later task; no MaxKit call site moves a switch"
+    ),
     ("GET", "/v1/providers/{provider_id}/models"): (
         "the apps slice adds the MaxKit client behind the provider_models capability"
     ),

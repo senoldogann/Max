@@ -18,6 +18,9 @@ struct MarkdownTableView: View {
     @ScaledMetric(relativeTo: .body) private var cellHorizontalPadding: CGFloat = 12
     @ScaledMetric(relativeTo: .body) private var cellVerticalPadding: CGFloat = 8
     @ScaledMetric(relativeTo: .body) private var maxColumnWidth: CGFloat = 240
+    /// The Mac chat size, scaling with Dynamic Type from `macChatBody`'s
+    /// 16 pt base; the `body` style ignores it and scales itself.
+    @ScaledMetric(relativeTo: .body) private var macChatSize: CGFloat = 16
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -48,7 +51,8 @@ struct MarkdownTableView: View {
         Text(cell.text)
             .font(
                 cell.row == 0
-                    ? textStyle.font.weight(.semibold) : textStyle.font
+                    ? textStyle.font(atScaledSize: macChatSize).weight(.semibold)
+                    : textStyle.font(atScaledSize: macChatSize)
             )
             .foregroundStyle(foreground)
             .multilineTextAlignment(textAlignment(cell.alignment))

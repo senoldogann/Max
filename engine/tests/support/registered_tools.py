@@ -50,6 +50,7 @@ REGISTERED_TOOLS: tuple[str, ...] = (
     "goal_create",
     "goal_list",
     "goal_update_progress",
+    "history_search",
     "mail_draft",
     "mail_read",
     "mail_search",
