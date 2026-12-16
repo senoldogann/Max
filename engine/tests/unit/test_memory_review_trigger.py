@@ -4,7 +4,6 @@ fake launcher dispatch. Dormant in production until the wiring layer."""
 
 import asyncio
 import logging
-import sqlite3
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -27,6 +26,7 @@ from maxd.providers.base import (
     ProviderEvent,
     TextDelta,
 )
+from maxd.store.db import initialize_database
 from maxd.store.memory_history import MemoryHistoryStore
 from maxd.store.memory_review_state import MemoryReviewStateStore
 
@@ -38,15 +38,6 @@ OVER = (
     + "_said · 2026-12-01 · home-city_\n"
 )
 LOOSE = "# Memory\n\n- Loose fact. _said · 2026-12-01 · loose-fact_\n"
-DDL = """
-CREATE TABLE memory_review_state (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    last_finished_at TEXT, loose_fingerprint TEXT);
-CREATE TABLE memory_review_days (
-    day TEXT PRIMARY KEY NOT NULL,
-    passes INTEGER NOT NULL DEFAULT 0 CHECK (passes >= 0),
-    updated_at TEXT NOT NULL);
-"""
 
 
 class _Provider:
@@ -98,6 +89,7 @@ class _Rig:
         self.files = MemoryFiles(self.data_dir, templates)
         self.files.ensure_seeded()
         db = self.data_dir / "maxd.sqlite3"
+        initialize_database(db)  # the real schema, review tables included
         self.writer = MemoryWriter(
             self.files,
             MemoryHistoryStore(db),
@@ -105,8 +97,6 @@ class _Rig:
             now=lambda: NOW,
             crash=lambda point: None,
         )
-        with sqlite3.connect(db) as conn:
-            conn.executescript(DDL)
         self.state = MemoryReviewStateStore(db)
         self.provider = _Provider(events or [TextDelta('{"ops": []}'), Done()])
         self.dispatch = _Dispatch()
