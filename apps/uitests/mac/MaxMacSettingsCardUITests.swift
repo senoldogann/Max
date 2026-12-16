@@ -25,6 +25,13 @@ final class MaxMacSettingsCardUITests: XCTestCase {
         // bright, then Dark makes the same window dark.
         pick("appearance-mode-light", in: app)
         XCTAssertGreaterThan(windowLuminance(app), 0.55, "Light did not brighten the window")
+        // The custom bubble color picker (task 906) sits under the
+        // swatches; its identifier is the contract, not its words.
+        XCTAssertTrue(
+            app.descendants(matching: .any)["appearance-bubble-color-picker"]
+                .firstMatch.waitForExistence(timeout: 10),
+            "no custom bubble color picker"
+        )
         pick("appearance-theme-blue", in: app)
         pick("appearance-mode-dark", in: app)
         XCTAssertLessThan(windowLuminance(app), 0.35, "Dark did not darken the window")

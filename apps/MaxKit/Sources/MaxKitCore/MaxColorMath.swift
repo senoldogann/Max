@@ -14,6 +14,23 @@ public enum MaxHex {
             blue: Double(value & 0xFF) / 255
         )
     }
+
+    /// The canonical `#RRGGBB` form (uppercase, leading `#`), or nil when
+    /// the value is not exactly six hex digits. Stored custom colors go
+    /// through this, so a malformed stored value is dropped, not drawn.
+    public static func normalized(_ hex: String) -> String? {
+        let digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        guard digits.count == 6, UInt32(digits, radix: 16) != nil else { return nil }
+        return "#" + digits.uppercased()
+    }
+
+    /// The `#RRGGBB` value of sRGB channels in the 0...1 range, clamped.
+    public static func string(red: Double, green: Double, blue: Double) -> String {
+        func byte(_ channel: Double) -> Int {
+            Int((min(max(channel, 0), 1) * 255).rounded())
+        }
+        return String(format: "#%02X%02X%02X", byte(red), byte(green), byte(blue))
+    }
 }
 
 /// WCAG contrast between two `#RRGGBB` colors. Pure, so the tests can pin every
@@ -37,6 +54,15 @@ public enum MaxContrast {
     public static func ratio(textLuminance: Double, backgroundLuminance: Double) -> Double {
         (max(textLuminance, backgroundLuminance) + 0.05)
             / (min(textLuminance, backgroundLuminance) + 0.05)
+    }
+
+    /// The text color for a bubble of any picked color (task 906): pure
+    /// white or pure black, whichever contrasts more. The better of the
+    /// two always clears 4.5:1 — the worst case is the luminance where
+    /// both ratios meet, about 4.58:1 — so no picked color can make the
+    /// owner's words unreadable.
+    public static func readableTextHex(onBubbleHex hex: String) -> String {
+        ratio("#FFFFFF", hex) >= ratio("#000000", hex) ? "#FFFFFF" : "#000000"
     }
 
     private static func relativeLuminance(_ hex: String) -> Double {

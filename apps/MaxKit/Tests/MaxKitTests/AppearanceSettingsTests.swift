@@ -119,11 +119,38 @@ final class AppearanceSettingsTests: XCTestCase {
         )
     }
 
+    /// A custom bubble color (task 906) drives the bubble in both
+    /// appearances with contrast-picked text, while the accent stays
+    /// the preset's; without one the preset drives everything.
+    func testCustomBubbleColorMapsToTokens() {
+        let yellow = AppearanceTokens(
+            settings: AppearanceSettings(chatTheme: .blue, customBubbleColor: "#ffff00")
+        )
+        XCTAssertEqual(yellow.userBubble, MaxTheme.ColorPair(light: "#FFFF00", dark: "#FFFF00"))
+        XCTAssertEqual(yellow.onUserBubble, MaxTheme.ColorPair(light: "#000000", dark: "#000000"))
+        XCTAssertEqual(yellow.accent, MaxTheme.ChatSwatch.blue.accent)
+
+        let navy = AppearanceTokens(
+            settings: AppearanceSettings(customBubbleColor: "#102040")
+        )
+        XCTAssertEqual(navy.onUserBubble, MaxTheme.ColorPair(light: "#FFFFFF", dark: "#FFFFFF"))
+        XCTAssertGreaterThanOrEqual(
+            MaxContrast.ratio(navy.onUserBubble.light, navy.userBubble.light), 4.5
+        )
+
+        XCTAssertNil(AppearanceSettings().customBubbleColor)
+        XCTAssertNil(
+            AppearanceSettings(customBubbleColor: "plaid").customBubbleColor,
+            "a malformed color is dropped, not stored"
+        )
+    }
+
     // MARK: - Coding
 
     func testSettingsRoundTripThroughJSON() throws {
         let settings = AppearanceSettings(
-            mode: .dark, chatTheme: .violet, messageBubbles: .all,
+            mode: .dark, chatTheme: .violet, customBubbleColor: "#12AB34",
+            messageBubbles: .all,
             avatarSize: .extraLarge, avatarBackground: .swatch(.amber)
         )
         let data = try JSONEncoder().encode(settings)
@@ -191,6 +218,16 @@ final class AppearanceSettingsTests: XCTestCase {
             from: Data(#"{"messageBubbles":"striped"}"#.utf8)
         )
         XCTAssertEqual(unknown.messageBubbles, .onlyMine)
+
+        // A custom color from before the field existed is nil, and a
+        // malformed stored one drops to nil instead of failing the load.
+        XCTAssertNil(before.customBubbleColor)
+        let malformed = try JSONDecoder().decode(
+            AppearanceSettings.self,
+            from: Data(#"{"customBubbleColor":"plaid","chatTheme":"teal"}"#.utf8)
+        )
+        XCTAssertNil(malformed.customBubbleColor)
+        XCTAssertEqual(malformed.chatTheme, .teal)
     }
 
     // MARK: - Store
@@ -202,6 +239,7 @@ final class AppearanceSettingsTests: XCTestCase {
         let defaults = try makeDefaults()
         let store = AppearanceSettingsStore(defaults: defaults, arguments: [])
         store.settings.chatTheme = .teal
+        store.settings.customBubbleColor = "#12AB34"
         store.settings.messageBubbles = .none
         store.settings.avatarSize = .large
         store.settings.avatarBackground = .swatch(.rose)
