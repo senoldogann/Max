@@ -137,7 +137,7 @@ class _CliProvider:
         yield ToolCall("cli-call-1", "desktop_act", json.dumps(_ARGUMENTS))
         async with (
             mcp_http_client(mcp.token) as http,
-            streamable_http_client(mcp.url, http_client=http) as (read, write, _),
+            streamable_http_client(mcp.url, http_client=http) as (read, write),
             ClientSession(read, write) as session,
         ):
             await session.initialize()
@@ -145,8 +145,8 @@ class _CliProvider:
                 "desktop_act", _ARGUMENTS, meta={PROVIDER_CALL_ID_META: "cli-call-1"}
             )
         text = "\n".join(i.text for i in result.content if isinstance(i, TextContent))
-        yield ToolResult("cli-call-1", text, bool(result.isError))
-        yield TextDelta(f"That didn't work: {text}" if result.isError else "Opened TextEdit.")
+        yield ToolResult("cli-call-1", text, bool(result.is_error))
+        yield TextDelta(f"That didn't work: {text}" if result.is_error else "Opened TextEdit.")
         yield Done()
 
 
