@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A compact document row shared by the iPhone profile and the Mac inspector. The document's
-/// palette accents the glyph; the title, subtitle and date sit on the shared surface.
+/// A compact Identity, Soul or Memory document row shared by the iPhone profile and the Mac inspector.
+/// The document's palette accents the glyph; the title, subtitle and date sit on the shared surface.
 ///
 /// `updatedAt` is the loaded document's `updated_at`; while `isLoading` is true a placeholder date holds
 /// its place, and once a load failed (`isLoading` false, no date) the card shows none.

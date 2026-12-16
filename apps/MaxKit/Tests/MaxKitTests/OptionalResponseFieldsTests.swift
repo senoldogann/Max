@@ -35,6 +35,24 @@ final class OptionalResponseFieldsTests: XCTestCase {
         }
     }
 
+    func testEscapeStopReadinessDecodesWhenReported() throws {
+        let cases: [(String, EscapeStopReadiness)] = [
+            ("ready", .ready),
+            ("needs_input_monitoring", .needsInputMonitoring),
+            ("unavailable", .unavailable),
+            ("future_state", .unknown("future_state")),
+        ]
+        for (raw, expected) in cases {
+            let payload: [String: Any] = [
+                "accessibility": "granted", "screen_recording": "denied",
+                "automation": [String](), "esc_stop": raw,
+            ]
+            let json = try JSONSerialization.data(withJSONObject: payload)
+            let row = try JSONDecoder().decode(Permissions.self, from: json)
+            XCTAssertEqual(row.escStop, expected)
+        }
+    }
+
     func testAListedFieldWithoutARowCheckFails() {
         XCTAssertNil(rowCheck("GET /v1/version response 200.a_field_from_the_future"))
     }
@@ -80,6 +98,24 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 let row = try JSONDecoder().decode(ApprovalTitleArgs.self, from: Data(json.utf8))
                 return row == ApprovalTitleArgs(site: "example.com")
             }
+        case "GET /v1/approvals response 200[].always_allow_site",
+            "POST /v1/approvals/{approval_id}/decision response 200.always_allow_site":
+            // Approval decodes always_allow_site as nil from an engine
+            // that predates the offer (task 246).
+            return {
+                let json = #"{"id":"a1","run_id":"r1","tool":"browser_navigate","category":"web_browsing","summary":"Open example.com","status":"pending","created_at":"2026-12-15T00:00:00+00:00","decided_at":null,"decided_by_device":null}"#
+                let row = try JSONDecoder().decode(Approval.self, from: Data(json.utf8))
+                return row.id == "a1" && row.alwaysAllowSite == nil
+            }
+        case "GET /v1/runs/{run_id}/events response 200<approval_requested>.always_allow_site":
+            // The approval_requested event decodes the offer as nil
+            // when an older engine does not send it.
+            return {
+                let json = #"{"type":"approval_requested","approval_id":"a1","category":"web_browsing","summary":"Open example.com"}"#
+                let row = try JSONDecoder().decode(RunEvent.self, from: Data(json.utf8))
+                guard case .approvalRequested(let event) = row else { return false }
+                return event.id == "a1" && event.alwaysAllowSite == nil
+            }
         case "GET /v1/conversations/{conversation_id}/messages response 200[].failure.can_resume":
             // MessageFailureOut decodes can_resume as false when absent.
             return {
@@ -107,16 +143,16 @@ final class OptionalResponseFieldsTests: XCTestCase {
                     && rows.first?.canResume == false && rows.first?.refusal == nil
                     && rows.first?.outcome == nil && rows.first?.narrative == nil
             }
-        case "GET /v1/permissions response 200.full_disk_access":
-            // Permissions decodes full_disk_access as nil from an engine
-            // that predates it, and shows no Full Disk Access row then.
+        case "GET /v1/permissions response 200.full_disk_access",
+            "GET /v1/permissions response 200.esc_stop":
+            // Neither grant is present on engines that predate these fields.
             return {
                 let json =
                     #"{"accessibility":"granted","screen_recording":"denied","automation":[],"#
                     + #""calendar":"not_asked","reminders":"not_asked"}"#
                 let row = try JSONDecoder().decode(Permissions.self, from: Data(json.utf8))
                 return row.accessibility == .granted && row.automation.isEmpty
-                    && row.fullDiskAccess == nil
+                    && row.fullDiskAccess == nil && row.escStop == nil
             }
         case "GET /v1/permissions response 200.contacts":
             // Permissions decodes contacts as nil from an engine that
@@ -200,6 +236,15 @@ final class OptionalResponseFieldsTests: XCTestCase {
                     + #""provider":"claude-subscription","run_at":null,"timezone":"UTC"}"#
                 let row = try JSONDecoder().decode(Schedule.self, from: Data(json.utf8))
                 return row.id == "schedule-1" && row.createdBy == nil && !row.createdByMax
+            }
+        case "GET /v1/version response 200.identity_file":
+            // Task 540: an engine before IDENTITY.md never sends the flag;
+            // VersionOut reads it as nil and the apps never ask that engine
+            // for the identity document.
+            return {
+                let json = #"{"api_version":3,"engine_version":"0.1.0","chat_queue":true}"#
+                let row = try JSONDecoder().decode(VersionOut.self, from: Data(json.utf8))
+                return row.apiVersion == 3 && row.identityFile == nil
             }
         case "GET /v1/approvals response 200[].scope_offered",
             "POST /v1/approvals/{approval_id}/decision response 200.scope_offered":

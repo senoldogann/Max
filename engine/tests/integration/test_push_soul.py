@@ -1,4 +1,4 @@
-"""A run that changes SOUL.md pushes once, with a fixed title and no file text.
+"""A run that changes IDENTITY.md or SOUL.md pushes once per file, fixed title, no text.
 
 The real memory tools, notifier and device store; a recording sender stands
 in for APNs, so nothing here needs a key or a network.
@@ -40,7 +40,7 @@ class _RecordingSender:
         return None
 
 
-def test_a_run_that_changes_soul_pushes_once_without_its_text(tmp_path: Path) -> None:
+def test_a_run_that_changes_standing_files_pushes_once_per_file(tmp_path: Path) -> None:
     async def scenario() -> None:
         settings = Settings(data_dir=tmp_path)
         files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
@@ -62,7 +62,7 @@ def test_a_run_that_changes_soul_pushes_once_without_its_text(tmp_path: Path) ->
         tools = MemoryTools(
             files, FullAutoGate(), tmp_path / "memory-backups", tmp_path / "maxd.sqlite3"
         )
-        tools.on_soul_change(notifier.soul_changed)
+        tools.on_standing_change(notifier.standing_changed)
         registry = tools.registry()
 
         async def write(run: RunContext, file: MemoryFile, line: str) -> None:
@@ -75,16 +75,22 @@ def test_a_run_that_changes_soul_pushes_once_without_its_text(tmp_path: Path) ->
         second = RunContext("run-2", "full_auto", None, "fixture-chat", ConversationTaint(False))
         await write(first, "soul", "Secret soul line one.")
         await write(first, "soul", "Secret soul line two.")
+        await write(first, "identity", "Secret identity line.")
+        await write(first, "identity", "Secret identity line two.")
         # Task 543: MEMORY.md goes through memory_edit/append, never a push.
         appended = await registry.call(first, "memory_append", {"text": "A memory fact."})
         assert not appended.is_error
         await write(second, "soul", "Secret soul line three.")
         await notifier.wait_idle()
 
-        assert [payload["run_id"] for payload in sender.sent] == ["run-1", "run-2"]
-        assert all(payload["kind"] == "soul_changed" for payload in sender.sent)
+        assert [payload["run_id"] for payload in sender.sent] == ["run-1", "run-1", "run-2"]
+        assert [payload["kind"] for payload in sender.sent] == [
+            "soul_changed",
+            "identity_changed",
+            "soul_changed",
+        ]
         envelopes = [cast(JsonObject, payload["aps"]) for payload in sender.sent]
-        assert [aps["thread-id"] for aps in envelopes] == ["fixture-chat", "fixture-chat"]
+        assert [aps["thread-id"] for aps in envelopes] == ["fixture-chat"] * 3
         assert all(aps["interruption-level"] == "active" for aps in envelopes)
         assert "Secret" not in str(sender.sent)
 

@@ -33,16 +33,21 @@ ERASE_PATHS: tuple[str, ...] = (
     "browser-actions",
     "browser-tabs.json",
     "database-replaced-*",
+    "IDENTITY.md",
     "SOUL.md",
     "MEMORY.md",
-    # Temp copies a crashed atomic write left beside SOUL.md, MEMORY.md and
-    # ideas.json; settings.json's own temp copy stays with the settings.
+    # Temp copies a crashed atomic write left beside IDENTITY.md, SOUL.md,
+    # MEMORY.md and ideas.json; settings.json's own temp copy stays with the settings.
+    ".IDENTITY.md.*.tmp",
     ".SOUL.md.*.tmp",
     ".MEMORY.md.*.tmp",
     ".ideas-*.tmp",
     # The Mac app's unsent messages, text recovered from a deleted chat
     # included (ChatCacheStore.swift, PendingChatStore).
     "PendingChat",
+    # The Mac app's answers typed on notifications and not delivered yet
+    # (NotificationReplyStore.swift, task 733).
+    "NotificationReplies",
     # Undelivered problem reports and their screenshots (ReportOutbox.swift).
     "ReportOutbox",
     # Whole store copies a crashed update or restore leaves until the

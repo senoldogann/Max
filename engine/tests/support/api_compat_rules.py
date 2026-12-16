@@ -189,6 +189,15 @@ GUARDED_REQUEST_BOUNDS = frozenset(
     {"POST /v1/conversations/{conversation_id}/messages request.text"}
 )
 
+#: The exact guarded bound moves: field, key, old minimum, new minimum. Only the
+#: empty-text widening (1 -> 0) rides the ``attachments`` feature; any other
+#: bound changing on the same field is still not guarded.
+_GUARDED_BOUND_MOVES: dict[str, frozenset[tuple[str, int, int]]] = {
+    "POST /v1/conversations/{conversation_id}/messages request.text": frozenset(
+        {("minLength", 1, 0)}
+    )
+}
+
 
 def bounds(
     where: str, direction: Direction, base: JsonObject, head: JsonObject
@@ -197,11 +206,12 @@ def bounds(
 
     A wider request bound accepts everything the older app sends, so it is
     compatible for that pair. For the newer app it is breaking: an older
-    engine answers the wider value with 422. The one exception is a field in
-    :data:`GUARDED_REQUEST_BOUNDS`, which the newer app sends only after the
-    version answer listed the feature that widened it. A narrower bound
-    refuses values the older app already sends, and is breaking for it. A
-    response bound stays unclassified: this rule reasons about what a client
+    engine answers the wider value with 422. The one exception is the exact
+    guarded widening in :data:`_GUARDED_BOUND_MOVES`, which the newer app
+    sends only after the version answer listed the feature that widened it.
+    A narrower bound refuses values the older app already sends, and is
+    breaking for it. A response bound stays unclassified: this rule reasons
+    about what a client
     may send, and nothing has needed the other direction yet.
     """
     differences: list[Difference] = []
@@ -219,7 +229,7 @@ def bounds(
         wider = head_value <= base_value if key in _LOWER_BOUNDS else head_value >= base_value
         if not wider:
             differences += both("breaking", "compatible", f"{where}: {key} narrowed")
-        elif where in GUARDED_REQUEST_BOUNDS:
+        elif (key, base_value, head_value) in _GUARDED_BOUND_MOVES.get(where, frozenset()):
             differences += both(
                 "compatible", "compatible", f"{where}: {key} widened (capability-guarded)"
             )

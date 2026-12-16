@@ -15,6 +15,7 @@ from maxd.approvals.types import (
     resolution_of,
     title_key_of,
 )
+from maxd.files.arguments import stored_arguments
 from maxd.json_types import JsonObject, JsonValue
 from maxd.live.help import HelpKind, HelpRequested, HelpResolved, HelpStatus
 from maxd.providers.base import (
@@ -49,8 +50,9 @@ def _vault_fill_dict(event: VaultFill) -> JsonObject:
 
 def _tool_call_dict(call: ToolCall) -> JsonObject:
     data: JsonObject = {"type": "tool_call", "id": call.id, "name": call.name}
-    if call.arguments_json is not None:
-        data["arguments_json"] = call.arguments_json
+    stored = stored_arguments(call.name, call.arguments_json)
+    if stored is not None:
+        data["arguments_json"] = stored
     if call.agent:
         # A sub-agent's call (task 547); the main agent's calls keep
         # the shape they always had.
@@ -95,6 +97,7 @@ def _approval_requested_dict(event: ApprovalRequested) -> JsonObject:
             {"label": d.label, "value": d.value, "sensitive": d.sensitive, "kind": d.kind}
             for d in event.details
         ],
+        "always_allow_site": event.always_allow_site,
     }
 
 
@@ -282,6 +285,9 @@ def _approval_requested_from(data: JsonObject) -> ApprovalRequested:
         title_args=_approval_title_args(data.get("title_args")),
         icon=icon_of(data.get("icon")),
         details=_approval_details(data.get("details")),
+        always_allow_site=offer
+        if isinstance(offer := data.get("always_allow_site"), str)
+        else None,
         scope_offered=data.get("scope_offered") is True,
     )
 
