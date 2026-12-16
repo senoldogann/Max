@@ -250,13 +250,8 @@ public struct MessageBubble: View {
                 .accessibilityIdentifier("chat-message-location")
             }
             if isLast {
-                ForEach(Array(message.pictures.enumerated()), id: \.element.id) { position, picture in
-                    ChatPictureView(
-                        picture: picture,
-                        position: position,
-                        count: message.pictures.count,
-                        loader: pictureLoader
-                    )
+                if !message.pictures.isEmpty {
+                    ChatMessagePictures(pictures: message.pictures, role: message.role, loader: pictureLoader)
                 }
                 // The other attachments ride in the last part with the
                 // cards, the owner's and Max's alike; an attachment-only

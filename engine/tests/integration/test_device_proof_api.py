@@ -17,6 +17,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
 
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from maxd.store.device_proof import canonical_policy_bytes, decode_base64url, encode_base64url
@@ -27,7 +28,7 @@ def _setup(tmp_path: Path) -> tuple[httpx.Client, Settings, dict[str, str]]:
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, None)
     file = ensure_local_token(DeviceTokenStore(settings.database_path), tmp_path)
-    local = {"X-Max-API": "3", "Authorization": f"Bearer {file.read_text().strip()}"}
+    local = {"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {file.read_text().strip()}"}
     return (
         cast(httpx.Client, TestClient(app)),
         settings,
@@ -62,7 +63,7 @@ def _pair(
         headers=local_auth,
     )
     assert decision.status_code == 204
-    return device_id, {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+    return device_id, {"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
 
 
 def _tighten_payment_to_ask(client: httpx.Client, headers: dict[str, str]) -> None:
@@ -343,7 +344,7 @@ def test_denied_pairing_stores_no_key(tmp_path: Path) -> None:
         assert (
             client.get(
                 "/v1/policy",
-                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"},
             ).status_code
             == 401
         )

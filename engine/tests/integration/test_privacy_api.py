@@ -87,7 +87,7 @@ def test_privacy_summary_counts_what_max_keeps(tmp_path: Path) -> None:
             "schedules": 1,
             "paired_devices": 0,
             "memory_bytes": sum(
-                (tmp_path / name).stat().st_size for name in ("SOUL.md", "MEMORY.md")
+                (tmp_path / name).stat().st_size for name in ("IDENTITY.md", "SOUL.md", "MEMORY.md")
             ),
         }
 
@@ -151,9 +151,9 @@ def test_local_erase_wipes_the_data_dir_and_keeps_this_mac_connected(tmp_path: P
         assert body["failed_paths"] == []
         assert body["removed_rows"] >= 3
         # Only paths that existed count (review-386 P8: every planned path was
-        # counted): ideas.json, memory-backups, reports, health, backups,
+        # counted): ideas.json, memory-backups, reports, health, backups, IDENTITY.md,
         # SOUL.md, MEMORY.md, and browser-tabs.json (written on Chrome close).
-        assert body["removed_paths"] == 8
+        assert body["removed_paths"] == 9
         # The Mac's own token still works: the erase keeps the local credential.
         counts = client.get("/v1/privacy", headers=headers).json()
         assert counts["conversations"] == 0
@@ -350,3 +350,26 @@ def test_erase_removes_what_runs_and_the_installer_left_on_disk(tmp_path: Path) 
         leftover = tmp_path / name
         assert not leftover.exists() and not leftover.is_symlink(), name
     assert (outside / "keep.txt").read_text(encoding="utf-8") == "keep\n"
+
+
+def test_erase_reseeds_the_owner_identity_and_export_carries_it(tmp_path: Path) -> None:
+    """Found in review-423 after merging main: the privacy erase and export
+    (review-386) knew only SOUL.md and MEMORY.md, so an erase left the
+    owner's IDENTITY.md (and a crashed write's temp copy) in place and the
+    export left it out."""
+    client, _settings, headers = _app(tmp_path)
+    owned = "# IDENTITY.md\n\n- **Name:** zqxIdentityMarkzq\n"
+    (tmp_path / "IDENTITY.md").write_text(owned, encoding="utf-8")
+    (tmp_path / ".IDENTITY.md.a1b2.tmp").write_text(owned, encoding="utf-8")
+    with client:
+        response = client.get("/v1/privacy/export", headers=headers)
+        assert response.status_code == 200, response.text
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            assert archive.read("memory/IDENTITY.md").decode("utf-8") == owned
+        erased = client.post("/v1/privacy/erase", headers=headers, json={"confirm": "ERASE"})
+        assert erased.status_code == 200, erased.text
+        assert erased.json()["failed_paths"] == []
+    assert (tmp_path / "IDENTITY.md").read_text(encoding="utf-8") == (
+        DEFAULT_TEMPLATES_DIR / "IDENTITY.md"
+    ).read_text(encoding="utf-8")
+    assert not (tmp_path / ".IDENTITY.md.a1b2.tmp").exists()

@@ -16,8 +16,8 @@ enum MacConnectionState {
     }
 }
 
-/// The icon rail of `docs/mac-design.md`: the avatar, the destinations
-/// vertically centered with Search
+/// The icon rail of `docs/mac-design.md`: the avatar where no large
+/// mascot shows, the destinations vertically centered with Search
 /// and New chat, and Settings and the menu at the foot. It replaces the
 /// sidebar; the destinations switch the column beside it. Every rail
 /// icon is a plain glyph on the rail's background (task 794): idle ones in
@@ -36,6 +36,10 @@ struct MacRail: View {
     /// chat the pill carries it, and the inspector header while the
     /// inspector is open.
     let showsAvatarStatus: Bool
+    /// Whether the rail shows its mascot: only where no large one
+    /// does, so it never shows twice (task 795). Where it stands
+    /// down, its space and ⌘I stay; the toggle pill is the visible way.
+    let showsMascot: Bool
     let isInspectorShown: Bool
     let canStartNewChat: Bool
     let onSelect: (Destination) -> Void
@@ -48,17 +52,35 @@ struct MacRail: View {
     /// Opens the settings card over the window (`⌘,` is the app menu's).
     let onSettings: () -> Void
 
+    @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
+
     var body: some View {
         VStack(spacing: 4) {
-            MacRailAvatar(
-                session: session,
-                connectionState: connectionState,
-                pendingApprovals: pendingApprovals,
-                showsStatus: showsAvatarStatus,
-                isInspectorShown: isInspectorShown,
-                action: onAvatar
-            )
-            .padding(.bottom, 12)
+            if showsMascot {
+                MacRailAvatar(
+                    session: session,
+                    connectionState: connectionState,
+                    pendingApprovals: pendingApprovals,
+                    showsStatus: showsAvatarStatus,
+                    isInspectorShown: isInspectorShown,
+                    action: onAvatar
+                )
+                .padding(.bottom, 12)
+            } else {
+                // The mascot's space, so destinations do not move,
+                // with ⌘I on a hidden button as the avatar carried it.
+                Color.clear
+                    .frame(width: avatarSize, height: avatarSize)
+                    .padding(.bottom, 12)
+                    .background {
+                        Button("", action: onAvatar)
+                            .keyboardShortcut("i", modifiers: .command)
+                            .frame(width: 0, height: 0)
+                            .opacity(0)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+            }
             Spacer(minLength: 0)
             ForEach(Destination.allCases) { destination in
                 if destination == .feed {
@@ -96,6 +118,15 @@ struct MacRail: View {
         .frame(width: MaxTheme.Spacing.railWidth)
         .frame(maxHeight: .infinity)
         .background(MaxTheme.ColorToken.background.color)
+    }
+
+    /// The avatar's size, capped as `MacRailAvatar` caps it, so its
+    /// empty space is exactly its size.
+    private var avatarSize: CGFloat {
+        min(
+            max(appearance.tokens.avatarDiameter, MaxTheme.Spacing.railAvatarMinSize),
+            MaxTheme.Spacing.railAvatarSize
+        )
     }
 
     /// One rail icon: a 24 pt glyph, the selected one in the theme accent,

@@ -16,6 +16,11 @@ Part of [Max design language](../design.md).
     tall, on a `surfaceMuted` rounded rectangle. Never at the bottom of a long list.
   - On a grouped settings page the capsule and the inline error take `groupedSurface` instead of
     `surfaceMuted` (`maxStateFill` in the environment), since `surfaceMuted` is the page's own color in light mode.
+  - The Mac connection screens are the one variant (`hero` / `actionStyle` on `MaxStateView`, task 665): the
+    not-running screen puts the sleeping mascot (96 pt, `state-avatar`) where the icon sits, and its
+    "Try again" is a filled accent pill with the on-accent label; the needs-update screen keeps its icon and
+    takes the same filled pill. Every other state keeps the icon and the muted capsule, so the avatar still
+    means Max itself is asleep.
   - The words come from `ownerFacingErrorText(for:)`: what happened and what to do, never a process name, a status
     code or a response body. Error text and its glyph are never `destructive`; red is only for status
     dots and destructive actions.

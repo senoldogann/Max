@@ -264,11 +264,11 @@ another one. The owner bubble draws `MessageOut.reply_to` as a quote above its t
 (`chat-reply-quote`): sender, thumbnail, the card's title and price, or "Original message was
 deleted".
 
-**Buy with Max.** The detail's primary button sets the card as the reply target and sends the
-localized "Buy this for me" ("Bunu benim için satın al") at once. When the composer holds the
-owner's own text, or a message under edit or review, the request goes into the composer instead,
-so nothing the owner wrote is replaced. Any payment goes through the engine's approval gate; the
-apps add no payment screen.
+**Buy with Max.** The detail's primary button sends the localized "Buy this for me"
+("Bunu benim için satın al") at once as its own message replying to the card (task 720). It
+never goes through the composer: a typed draft, a message under edit or review, the reply chip
+and ready attachment chips stay exactly as they were, and no unrelated chip rides along. Any
+payment goes through the engine's approval gate; the apps add no payment screen.
 
 **In-app links.** One environment `OpenURLAction` in MaxKit (`opensLinksInApp()`, the
 `LinkRoute` rule) decides for every Markdown link and every card: an `https` link with a host
@@ -300,10 +300,11 @@ with back, forward, reload, the host name and "Open in browser" (`docs/mac-desig
 
 The answer is the owner's next message, so no extra write is needed:
 
-- A tap sends the option's label as an ordinary owner message. v1.3 has no `reply_to` columns
-  (migration 19 is taken by #269), so this is the known limit: the app folds the question to the
-  first owner message that comes after it, by transcript order. The model keeps the context, as
-  the question's text fallback is in the assistant message right before it.
+- A tap sends the option's label as its own owner message replying to the message that asked
+  (task 720), never through the composer: a draft, an edit in progress, a post under review and
+  the attachment chips stay exactly as they were, so a choice can never revise the message being
+  edited. The app still folds the question to the first owner message that comes after it, by
+  transcript order.
 - The state is derived from the transcript, so both devices and a relaunch agree: the answer of a
   question is the text of the first owner message after the assistant message that holds it. The
   model reacts to that message like any other; `reply_to: {message_id, item_id, option_id}` comes
