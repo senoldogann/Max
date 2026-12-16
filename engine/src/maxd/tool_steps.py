@@ -22,13 +22,23 @@ tools land.
 """
 
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import uuid4
 
 from maxd.agent.tools.step_timing import StepTiming, timing_from_dict
 from maxd.json_types import JsonObject, JsonValue
+from maxd.tool_step_codes import TOOL_STEP_ERRORS as TOOL_STEP_ERRORS
+from maxd.tool_step_codes import (
+    TOOL_STEP_OUTCOMES,
+    UnknownStepCodes,
+    replay_codes,
+)
+from maxd.tool_step_codes import TOOL_STEP_REASONS as TOOL_STEP_REASONS
+from maxd.tool_step_codes import ToolStepError as ToolStepError
+from maxd.tool_step_codes import ToolStepOutcome as ToolStepOutcome
+from maxd.tool_step_codes import ToolStepReason as ToolStepReason
 
 type ToolStepKind = Literal[
     "page_open",
@@ -90,67 +100,6 @@ TOOL_STEP_KINDS: tuple[ToolStepKind, ...] = (
     "subagent_start",
 )
 
-type ToolStepOutcome = Literal["ok", "failed", "denied", "timed_out", "stopped", "unknown"]
-
-#: Why a step did not simply succeed, as closed codes. The gate names the
-#: refusals it makes; anything else that ends in a tool error is
-#: ``tool_error``, because the result text is the model's to read, not a
-#: code to parse back.
-type ToolStepReason = Literal[
-    "owner_denied",
-    "approval_expired",
-    "already_asking",
-    "policy_blocked",
-    "policy_unreadable",
-    "hard_denied",
-    "unshowable",
-    "owner_control",
-    "run_ended",
-    "cancelled",
-    "tool_error",
-]
-#: A bounded cause for a failed tool call, when the tool can name one.
-#: The result text stays the model's; this is only the account and diagnostics.
-type ToolStepError = Literal[
-    "bot_check",
-    "http_error",
-    "timeout",
-    "target_closed",
-    "not_found",
-    "unreachable",
-    "parse_error",
-    "withheld",
-    "invalid_query",
-    "other",
-]
-
-TOOL_STEP_ERRORS: tuple[ToolStepError, ...] = (
-    "bot_check",
-    "http_error",
-    "timeout",
-    "target_closed",
-    "not_found",
-    "unreachable",
-    "parse_error",
-    "withheld",
-    "invalid_query",
-    "other",
-)
-
-TOOL_STEP_REASONS: tuple[ToolStepReason, ...] = (
-    "owner_denied",
-    "approval_expired",
-    "already_asking",
-    "policy_blocked",
-    "policy_unreadable",
-    "hard_denied",
-    "unshowable",
-    "owner_control",
-    "run_ended",
-    "cancelled",
-    "tool_error",
-)
-
 
 @dataclass(frozen=True, slots=True)
 class ToolStepCounts:
@@ -201,6 +150,8 @@ class ToolStepEvent:
     timings: tuple[StepTiming, ...] = ()
     #: A bounded failure cause, when the tool gave one; never the query.
     error_code: ToolStepError | None = None
+    #: Unknown tokens from a newer writer only. Never sent to a device.
+    raw_codes: UnknownStepCodes | None = field(default=None, repr=False, kw_only=True)
 
 
 #: The gate's refusal for the call this task is running, if it made one.
@@ -330,6 +281,8 @@ def tool_step_to_dict(event: ToolStepEvent) -> JsonObject:
         data["timings"] = [timing.to_dict() for timing in event.timings]
     if event.error_code is not None:
         data["error_code"] = event.error_code
+    if event.raw_codes is not None:
+        event.raw_codes.restore(data)
     return data
 
 
@@ -370,18 +323,20 @@ def _counts_from_dict(raw: JsonValue) -> ToolStepCounts:
     return ToolStepCounts(**values)
 
 
-def tool_step_from_dict(data: JsonObject) -> ToolStepEvent:
-    """Parse a persisted step; an unknown kind, outcome or reason fails.
+def replay_tool_step(data: JsonObject) -> ToolStepEvent:
+    """Adapt newer descriptors only on persisted event replay (task 885)."""
+    fields, raw = replay_codes(data)
+    step = tool_step_from_dict(fields)
+    return step if raw is None else replace(step, raw_codes=raw)
 
-    The store only ever holds steps this engine wrote, so a value
-    outside the closed sets is corruption, not a newer engine: the
-    open reading for future values is the apps' side of the wire.
-    """
+
+def tool_step_from_dict(data: JsonObject) -> ToolStepEvent:
+    """Decode a step strictly against this build's vocabulary and shape."""
     kind = data.get("kind")
     if kind not in TOOL_STEP_KINDS:
         raise ValueError(f"unknown tool step kind {kind!r}")
     outcome = data.get("outcome")
-    if outcome not in ("ok", "failed", "denied", "timed_out", "stopped", "unknown"):
+    if outcome not in TOOL_STEP_OUTCOMES:
         raise ValueError(f"unknown tool step outcome {outcome!r}")
     reason = data.get("reason")
     if reason is not None and reason not in TOOL_STEP_REASONS:

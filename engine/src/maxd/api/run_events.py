@@ -17,6 +17,7 @@ from maxd.approvals.full_text import supports_full_text
 from maxd.run_watchers import RunWatchers
 from maxd.store import RunStore
 from maxd.store.run_wake import RunChangeWaiter
+from maxd.tool_step_codes import replay_codes
 
 # Writers wake readers in-process; this poll is only the fallback for a
 # change another process committed, so it no longer runs 20x a second
@@ -109,7 +110,10 @@ async def _stream_run_events(
                 if event.type in INTERNAL_TYPES:
                     sent_id = event.id
                     continue
-                parsed = run_event_from_json(event.data)
+                data = event.data
+                if event.type == "tool_step":
+                    data, _ = replay_codes(data)
+                parsed = run_event_from_json(data)
                 if isinstance(parsed, ApprovalRequestedEvent) and not full_text_supported:
                     # An older app never sees full_text and keeps the
                     # excerpt row it shows today (task 361).
