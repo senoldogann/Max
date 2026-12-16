@@ -197,6 +197,23 @@ final class GuardedRoutesTests: XCTestCase {
                 let rule = SiteRule(scheme: "https", host: "example.com")
                 _ = try await client.removeSiteRule(rule, revision: 1, engine: engine)
             }
+        case "GET /v1/providers/{provider_id}/models":
+            return GuardedCall(request: "GET /v1/providers/claude-subscription/models") {
+                client, engine in
+                _ = try await client.providerModels(
+                    providerID: "claude-subscription", engine: engine
+                )
+            }
+        case "GET /v1/settings/claude-choice":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.claudeChoice(engine: engine)
+            }
+        case "PUT /v1/settings/claude-choice":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.saveClaudeChoice(
+                    EngineSettings(claudeModel: "haiku", claudeEffort: .low), engine: engine
+                )
+            }
         case "GET /v1/feed/prompt":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.feedPrompt(engine: engine)
@@ -228,6 +245,31 @@ final class GuardedRoutesTests: XCTestCase {
         let engine = try Self.version(listing: "conversation_pinning")
         _ = try? await client.setPinned(id: "chat-1", pinned: true, engine: engine)
         XCTAssertEqual(RefusingEngine.requests(host: host), ["PATCH /v1/conversations/chat-1"])
+    }
+
+    /// Task 870: a kind beyond Calendar and Reminders is never sent to
+    /// an engine that lists only `permission_request`; with
+    /// `permission_request_all` the same call reaches the route.
+    func testNewPermissionKindsNeedPermissionRequestAll() async throws {
+        let (client, host) = RefusingEngine.makeClient()
+        defer { RefusingEngine.release(host: host) }
+        let older = try Self.version(listing: "permission_request")
+        do {
+            _ = try await client.requestPermission(
+                .automation, bundleID: "com.apple.MobileSMS", engine: older
+            )
+            XCTFail("Automation accepted without permission_request_all")
+        } catch let missing as EngineCapabilityMissing {
+            XCTAssertEqual(missing.capability, "permission_request_all")
+        }
+        XCTAssertTrue(RefusingEngine.requests(host: host).isEmpty)
+        let current = try Self.version(listing: "permission_request_all")
+        _ = try? await client.requestPermission(
+            .automation, bundleID: "com.apple.MobileSMS", engine: current
+        )
+        XCTAssertEqual(
+            RefusingEngine.requests(host: host), ["POST /v1/permissions/request"]
+        )
     }
 
     private func entries() throws -> [Entry] {

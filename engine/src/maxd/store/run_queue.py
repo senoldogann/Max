@@ -16,6 +16,7 @@ from maxd.store.db import connect
 from maxd.store.runs import Run, RunKind
 from maxd.store.schedule_home import resolve_home
 from maxd.store.schedule_insert import schedule_from_row
+from maxd.store.start_policy import bind_start_policy
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,7 +81,7 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
         if conversation_id is None or mode is None:
             return None
         run = _insert_message_and_run(db, message, conversation_id, mode, schedule_id, stamp)
-    return run
+        return bind_start_policy(db, run)
 
 
 def _claim_schedule(db: sqlite3.Connection, due: DueSlot, stamp: str) -> str | None:
@@ -223,7 +224,7 @@ def _insert_message_and_run(
     )
     db.execute(
         "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider,"
-        " schedule_id, kind, feed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " schedule_id, kind, feed, chat_started) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             run.id,
             run.conversation_id,
@@ -234,6 +235,11 @@ def _insert_message_and_run(
             run.schedule_id,
             run.kind,
             int(message.feed),
+            # A run stored ``running`` (hook, feed, engine job) has truly
+            # started: mark it, or a later follow-up's history drops its
+            # turns as a waiting message's (task 723). A queued slot or
+            # Run now is marked by its chat-queue claim instead.
+            int(run.status == "running"),
         ),
     )
     folded, turkish = search_keys(message.text)

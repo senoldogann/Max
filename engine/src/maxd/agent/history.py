@@ -56,6 +56,7 @@ _FIXED_DIGESTS: dict[str, str] = {
     "mail_search": "searched Mail",
     "mail_read": "read one mail",
     "mail_draft": "saved a draft in Mail",
+    "message_draft": "saved a message draft",
     # The query and the titles it found are the owner's history (task 679).
     "history_search": "searched browser history",
 }
@@ -112,7 +113,9 @@ def _collapse(text: str, limit: int) -> str:
 
 
 #: Tools whose arguments and results are other people's words or a code.
-_PRIVATE_DIGEST_TOOLS = frozenset({"messages_read", "messages_send", "one_time_code"})
+_PRIVATE_DIGEST_TOOLS = frozenset(
+    {"messages_read", "messages_send", "message_draft", "one_time_code"}
+)
 
 #: The file tools (task 322): their arguments carry file text (content,
 #: old, new) and a read's result is the file itself, fenced. The record
@@ -120,7 +123,7 @@ _PRIVATE_DIGEST_TOOLS = frozenset({"messages_read", "messages_send", "one_time_c
 #: turn cannot replay it and no cut can drop the closing fence
 #: (task 322 security review).
 _FILE_DIGEST_TOOLS = frozenset(
-    {"file_read", "file_list", "file_write", "file_edit", "file_trash", "file_undo"}
+    {"file_read", "file_list", "file_write", "file_edit", "file_trash", "file_undo", "office_file"}
 )
 
 

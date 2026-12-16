@@ -11,6 +11,7 @@ dependencies = [
     "httpx2>=2.18,<3",
     "idna>=3.10",
     "mcp>=2.3,<3",
+    "openpyxl>=3.1.5",
     "playwright>=1.49",
     "pillow>=12",
     "publicsuffixlist>=1.0",
@@ -23,6 +24,8 @@ dependencies = [
     "pyobjc-framework-ScreenCaptureKit>=11.1; sys_platform == 'darwin'",
     "pyobjc-framework-VideoToolbox>=11.1; sys_platform == 'darwin'",
     "pyobjc-framework-Vision>=11.1; sys_platform == 'darwin'",
+    "python-docx>=1.2.0",
+    "python-pptx>=1.0.2",
     "uvicorn>=0.32",
     "websockets>=13",
 ]
@@ -95,6 +98,7 @@ pythonpath = ["tests"]
 addopts = ["-m", "not perf and not live"]
 markers = [
     "mac: macOS-only tests",
+    "mac_tcc: macOS tests that need interactive GUI focus or Automation/TCC grants unavailable on headless CI runners",
     "live: calls a real model provider; skipped when it is not set up",
     "perf: speed budget with a real-time bound; deselected unless run with -m perf on a quiet machine",
 ]

@@ -44,7 +44,7 @@ extension MacRootView {
     }
 
     /// The column beside the rail, with the floating pills over the chat:
-    /// "Chats" top-left; top-right the status pill while the inspector is
+    /// top-right the status pill while the inspector is
     /// closed (its header shows the status while it is open, so the pill
     /// stands down, decision 3317) and the inspector's one toggle at the
     /// trailing edge in both states (task 534). Every content page
@@ -60,13 +60,6 @@ extension MacRootView {
                 \.maxLiveViewShownElsewhere,
                 showInspector && inspectorPanel == .live && showsInspectorToggle
             )
-            .overlay(alignment: .topLeading) {
-                if selection == .chat, sideChatListAvailable {
-                    chatsPill
-                        .padding(.leading, 16)
-                        .padding(.top, 12)
-                }
-            }
             .overlay(alignment: .topTrailing) {
                 if selection == .chat {
                     // The status pill and the inspector toggle are
@@ -121,12 +114,13 @@ extension MacRootView {
                     // connection state (task 795).
                     showsAvatarStatus: railMascotIsShown,
                     showsMascot: railMascotIsShown,
-                    isInspectorShown: showInspector,
                     canStartNewChat: sideChatListAvailable,
                     onSelect: { selection = $0 },
                     onSearch: toggleCommandPalette,
                     onNewChat: startNewChat,
-                    onAvatar: toggleInspector,
+                    onAvatarEditName: openMemoryPanel,
+                    onAvatarApprovals: openApprovalsSegment,
+                    onToggleInspector: toggleInspector,
                     onNeedsYou: openNeedsYou,
                     onStopEverything: stopEverythingAction,
                     onSettings: { showSettings.toggle() }
@@ -220,6 +214,7 @@ extension MacRootView {
                 activitySession: activitySession,
                 schedulesSession: schedulesSession,
                 approvalsSession: approvalsSession,
+                librarySession: librarySession,
                 memoryDocuments: memoryDocuments,
                 chatSession: session,
                 highlightedApprovalID: highlightedApprovalID,
@@ -306,12 +301,20 @@ extension MacRootView {
     /// closed (task 854): the middle of an empty chat or the top
     /// centre of one with messages. The rail mascot stands down, so
     /// it never shows twice.
-    private func chatColumn(session: ChatSession) -> ChatScreen {
+    private func chatColumn(session: ChatSession) -> some View {
         let placement = chatMascotPlacement(
             isChatShown: selection == .chat,
             showsEmptyChat: session.showsEmptyChat
         )
+        // The Mac chat has no title header (one place per thing), so
+        // the column itself carries which chat is open: UI tests read
+        // `chat-title-<id>` to prove Return opened the chosen chat
+        // (task 856).
         return ChatScreen(session: session, mascotPlacement: placement)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(
+                session.openConversationID.map { "chat-title-\($0)" } ?? "chat-title"
+            )
     }
 
     /// The live chat: no toolbar of its own, the root frame's floating

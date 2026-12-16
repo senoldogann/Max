@@ -116,7 +116,7 @@ def tool_category(tool: str, tainted: bool, target: ToolTarget | None = None) ->
     return _SCHEDULE_CATEGORIES.get(tool)
 
 
-_MESSAGES_TOOLS = frozenset({"messages_read", "messages_send", "one_time_code"})
+_MESSAGES_TOOLS = frozenset({"messages_read", "messages_send", "message_draft", "one_time_code"})
 _MAIL_TOOLS = frozenset({"mail_search", "mail_read", "mail_draft"})
 #: Reading the Mail or Messages app through the screen shows the same
 #: strangers' words a ``mail_*`` or ``messages_read`` call gates, so a
@@ -210,6 +210,11 @@ def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
     if tool == "desktop_act":
         risks = desktop_risks(target)
         return risks[0] if risks else None
+    if tool == "fill_secret" and target.fill_kind == "card":
+        # A card fill is a payment by entry kind, not by field labels
+        # (task 311): the classifier's card-field detection stays a
+        # second net for model-typed text.
+        return "payment"
     if tool == "messages_send":
         # An iMessage is a send by what the tool is, not by a control's label.
         return "send"
@@ -323,6 +328,8 @@ def always_asks(tool: str, target: ToolTarget) -> bool:
     (``_SCREEN_MAIL_BUNDLES``), which shows the same strangers' words."""
     if tool == "memory_write" and target.name in ("identity", "soul"):
         return True
+    if tool == "fill_secret" and target.fill_kind == "card":
+        return True  # every card fill asks, Full Auto included (311)
     if tool == "fill_secret" and target.fill_first_for_host:
         return True  # first address/personal_info fill per host asks (376)
     if tool == "browser_create_login":

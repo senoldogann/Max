@@ -231,6 +231,9 @@ struct SetupChecklist: View {
             ForEach(session.steps) { step in
                 grantRow(step)
             }
+            // The microphone is this app's own grant, read locally
+            // beside MaxAgent's (task 870).
+            MacMicrophonePermissionRow()
         }
     }
 
@@ -252,35 +255,59 @@ struct SetupChecklist: View {
         .accessibilityIdentifier("permission-row-\(step.id)")
     }
 
-    /// A missing grant's one way forward. Calendar and Reminders can be
-    /// asked for here while macOS has not asked yet (task 440): their
-    /// Settings panes list only apps already prompted, so the button
-    /// would open a pane with no Max row. Once refused, the pane is the
-    /// way, as for every other grant.
+    /// A missing grant's one way forward (tasks 440, 870): the click
+    /// asks macOS first, then opens the pane when a switch still needs
+    /// flipping there. Full Disk Access keeps the Finder reveal.
     @ViewBuilder
     private func grantControl(_ step: OnboardingStep) -> some View {
-        if step.status == .notAsked, let kind = PermissionRequestKind(pane: step.pane) {
-            if session.asking == kind {
+        if step.showsSettingsButton, let kind = PermissionRequestKind(pane: step.pane) {
+            if session.askingRowID == step.id {
                 ProgressView().controlSize(.small)
                     .accessibilityLabel("Waiting for your answer")
             } else {
-                Button("Allow…") {
-                    Task { await session.ask(kind) }
+                Button(step.status == .notAsked ? "Allow…" : "Open System Settings") {
+                    Task { await ask(step, kind: kind) }
                 }
                 .maxPointerCursor()
                 .controlSize(.small)
-                .disabled(session.asking != nil)
-                .accessibilityLabel("Allow \(step.pane.label) access")
+                .disabled(session.askingRowID != nil)
+                .accessibilityLabel(
+                    step.status == .notAsked
+                        ? Text("Allow \(step.pane.label) access")
+                        : Text("Open System Settings for \(step.pane.label)")
+                )
                 .accessibilityIdentifier("ask-\(step.id)")
             }
         } else if step.showsSettingsButton, let url = step.pane.settingsURL {
-            Button("Open System Settings") {
-                openURL(url)
+            HStack(spacing: 8) {
+                // Full Disk Access names MaxAgent, inside the bundle:
+                // one click shows it in Finder (task 870).
+                if step.pane == .fullDiskAccess {
+                    ShowMaxAgentInFinderButton(
+                        accessibilityIdentifier: "permission-row-\(step.id)-show-agent"
+                    )
+                }
+                Button("Open System Settings") {
+                    openURL(url)
+                }
+                .maxPointerCursor()
+                .controlSize(.small)
+                .accessibilityLabel("Open System Settings for \(step.pane.label)")
+                .accessibilityIdentifier("permission-row-\(step.id)-grant")
             }
-            .maxPointerCursor()
-            .controlSize(.small)
-            .accessibilityLabel("Open System Settings for \(step.pane.label)")
-            .accessibilityIdentifier("permission-row-\(step.id)-grant")
+        }
+    }
+
+    /// Asks for one grant, then opens its pane when the answer still
+    /// needs a switch flipped there (or the ask could not run).
+    private func ask(_ step: OnboardingStep, kind: PermissionRequestKind) async {
+        let after = await session.ask(
+            kind, bundleID: automationBundleID(forRowID: step.id), rowID: step.id
+        )
+        if permissionAskOpensSettings(kind: kind, statusAfterAsk: after),
+            let url = step.pane.settingsURL
+        {
+            openURL(url)
         }
     }
 
@@ -371,6 +398,7 @@ func setupGrantIcon(_ pane: PermissionPane) -> MaxIcon {
     case .inputMonitoring: return .zap
     case .calendar: return .calendar
     case .reminders: return .listChecks
+    case .microphone: return .microphone
     }
 }
 

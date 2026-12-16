@@ -27,6 +27,20 @@ public final class LibrarySession {
     /// empty list from an unloaded one. Derived from `loadedAt`, so
     /// the two never disagree.
     public var hasLoaded: Bool { loadedAt != nil }
+    /// True when the engine does not list the `library` feature, so
+    /// the screen says so instead of showing an empty list forever.
+    public private(set) var isUnavailable = false
+    /// The source filter the screen shows, kept here so switching
+    /// segments and back keeps the owner's choice.
+    public var filter: LibrarySourceFilter = .all
+    /// True while older items may still sit past the loaded window:
+    /// the last fetch filled the limit it asked for and that limit
+    /// is under the engine's cap. The screen reads it to offer
+    /// Load More instead of claiming nothing matches.
+    public private(set) var canLoadMore = false
+    /// The engine's listing cap (`api/library.py`): a limit past
+    /// it is a 422, so the window never asks beyond it.
+    static let maxLimit = 200
 
     /// When the last fetch succeeded; a failed one leaves it, so the next
     /// appearance tries again. Not observed: no view reads it.
@@ -48,7 +62,7 @@ public final class LibrarySession {
 
     /// Fetches the newest page. A failure keeps the rows already shown and
     /// sets `failure`; an engine that does not list the `library` feature
-    /// shows no failure, because its screen is never reached. A second
+    /// sets `isUnavailable` instead, so the screen can say so. A second
     /// load while one is running is ignored, and a load-more in flight
     /// finishes first.
     public func load() async {
@@ -56,11 +70,13 @@ public final class LibrarySession {
         isLoading = true
         failure = nil
         do {
-            items = try await fetch(limit: pageLimit)
+            let limit = min(pageLimit, Self.maxLimit)
+            items = try await fetch(limit: limit)
+            canLoadMore = items.count >= limit && limit < Self.maxLimit
             loadedAt = .now
+            isUnavailable = false
         } catch is EngineCapabilityMissing {
-            // An engine without the feature never shows the screen, so
-            // its empty state is not a failure to read.
+            isUnavailable = true
         } catch {
             failure = ownerFacingErrorText(for: error)
         }
@@ -81,15 +97,26 @@ public final class LibrarySession {
     /// rows and sets `failure`. Ignored before a load and while a fetch is
     /// in flight.
     public func loadMore() async {
-        guard hasLoaded, !isLoading, !isLoadingMore else { return }
+        guard hasLoaded, canLoadMore, !isLoading, !isLoadingMore else { return }
+        guard
+            let limit = libraryNextLimit(
+                currentCount: items.count, pageLimit: pageLimit, maxLimit: Self.maxLimit
+            )
+        else {
+            canLoadMore = false
+            return
+        }
         isLoadingMore = true
         failure = nil
         defer { isLoadingMore = false }
         do {
-            let fetched = try await fetch(limit: items.count + pageLimit)
+            let fetched = try await fetch(limit: limit)
+            canLoadMore = fetched.count >= limit && limit < Self.maxLimit
             guard fetched.count > items.count else { return }
             items = fetched
+            isUnavailable = false
         } catch is EngineCapabilityMissing {
+            isUnavailable = true
         } catch {
             failure = ownerFacingErrorText(for: error)
         }
@@ -107,4 +134,13 @@ public final class LibrarySession {
         }
         return try await client.library(limit: limit, engine: version)
     }
+}
+
+/// The limit one load-more asks for: the window grown by a page,
+/// capped at the engine's maximum so reaching or crossing it never
+/// earns a 422 (task 863, dot's audit of #1007). Nil when the
+/// window already sits at the cap and there is nothing more to ask.
+public func libraryNextLimit(currentCount: Int, pageLimit: Int, maxLimit: Int) -> Int? {
+    let next = min(currentCount + pageLimit, maxLimit)
+    return next > currentCount ? next : nil
 }

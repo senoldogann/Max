@@ -99,6 +99,9 @@ public struct WidgetSnapshotStore {
     /// The container check is the real test, as in `ShareInbox`:
     /// `UserDefaults(suiteName:)` alone succeeds without the group and
     /// the writes would silently stay unshared.
+    /// Apple platforms only: App Groups do not exist on Linux, where
+    /// MaxKitCore's tests also build.
+    #if canImport(Darwin)
     public static func inAppGroup() -> WidgetSnapshotStore? {
         guard
             FileManager.default.containerURL(
@@ -108,6 +111,7 @@ public struct WidgetSnapshotStore {
         else { return nil }
         return WidgetSnapshotStore(defaults: defaults)
     }
+    #endif
 
     /// Encoding errors reach the caller; a snapshot that cannot be
     /// written is never dropped silently.

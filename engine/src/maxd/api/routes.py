@@ -70,7 +70,12 @@ from maxd.api.run_events import register_run_events
 from maxd.api.run_launch import RunLauncher
 from maxd.api.run_resume import register_run_resume
 from maxd.api.secret_requests import register_secret_requests
-from maxd.api.settings import RestartSignal, register_instant_commands, register_settings
+from maxd.api.settings import (
+    RestartSignal,
+    register_claude_choice,
+    register_instant_commands,
+    register_settings,
+)
 from maxd.api.skills import register_skills
 from maxd.api.turn_location_routes import register_turn_location_route
 from maxd.build import ENGINE_BUILD_FILE, read_engine_build
@@ -118,6 +123,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "conversation_pinning",
     "schedule_home_chat",
     "claude_model_choice",
+    "claude_choice_phone",
     "live_remote_input",
     "browser_profiles",
     "chrome_sign_in_import",
@@ -131,6 +137,10 @@ VERSION_FEATURES: tuple[str, ...] = (
     "activity_run_steps",
     "run_artifacts",
     "permission_request",
+    # ``permission_request_all``: POST /v1/permissions/request accepts
+    # every grant kind, not only calendar and reminders (task 857);
+    # the Mac app asks for the other kinds only when this is listed.
+    "permission_request_all",
     "library",
     "push_preferences",
     # ``memory_changes``: ``GET /v1/memory-changes`` lists committed
@@ -148,6 +158,9 @@ VERSION_FEATURES: tuple[str, ...] = (
     "schedule_run_now",
     "needs_you",
     "live_activity",
+    # ``never_ask``: ``PATCH /v1/policy/never-ask`` moves the Never ask
+    # switch; the apps offer it only when this name is listed (task 830).
+    "never_ask",
     # ``schedule_run_now``: Run now and the per-schedule run history
     # (task 541).
     "schedule_run_now",
@@ -408,6 +421,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     ),
     lambda w: register_devices(w.protected, w.parts.sessions, w.parts.pairing),
     lambda w: register_instant_commands(w.protected, w.settings, w.parts.run_store, w.restart),
+    lambda w: register_claude_choice(w.protected, w.settings, w.parts.run_store, w.restart),
     _include_routers,
     lambda w: register_local_pairing(w.app.router, w.parts.pairing, w.settings.public_url),
     lambda w: register_permission_request(w.app.router, w.parts.escape_stop),

@@ -112,6 +112,7 @@ mac_approvals_act() {
     -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalAllowContinuesRun \
     -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalDenyEndsRun \
     -only-testing:MaxMacUITests/MaxMacApprovalUITests/testSendWhileReplyWaitsAndShowsBothRepliesInOrder \
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testAvatarMenuApprovalsOpensInspectorSegment \
     -only-testing:MaxMacUITests/MaxMacMenuBarUITests
 }
 
@@ -181,6 +182,11 @@ mac_pictures() {
   ui_test MaxMac 'platform=macOS' \
     -only-testing:MaxMacUITests/MaxMacPictureUITests
   unset TEST_RUNNER_MAX_E2E_PICTURES
+}
+
+mac_scheduled_chip() {
+  TEST_RUNNER_MAX_E2E_SCHEDULED_CHIP=1 ui_test MaxMac 'platform=macOS' \
+    -only-testing:MaxMacUITests/MaxMacUITests/testScheduledChip
 }
 
 # The permissions phase: the policy is engine state, so the
@@ -362,6 +368,11 @@ ios_pictures() {
   unset TEST_RUNNER_MAX_E2E_PICTURES
 }
 
+ios_scheduled_chip() {
+  TEST_RUNNER_MAX_E2E_SCHEDULED_CHIP=1 ui_test MaxIOS "$ios_destination" \
+    -only-testing:MaxIOSUITests/MaxIOSUITests/testScheduledChip
+}
+
 # The permissions phase on the Simulator, on its own fresh maxd.
 ios_permissions() {
   TEST_RUNNER_MAX_E2E_PERMISSIONS=1
@@ -418,6 +429,8 @@ run_mac_phases() {
     run_phase "$chat" mac_attachments
   run_recorded_phase "$phase_results" "$blocker" mac-pictures \
     run_phase "$chat" mac_pictures
+  run_recorded_phase "$phase_results" "$blocker" mac-scheduled-chip \
+    run_phase "$chat" mac_scheduled_chip
   run_recorded_phase "$phase_results" "$blocker" mac-permissions run_phase "$chat" mac_permissions
   run_recorded_phase "$phase_results" "$blocker" mac-pairing run_pairing mac_pairing
   run_recorded_phase "$phase_results" "$blocker" mac-offline run_phase "$chat" mac_offline
@@ -463,6 +476,8 @@ run_ios_phases() {
     run_phase "$chat" ios_attachments
   run_recorded_phase "$phase_results" "$blocker" ios-pictures \
     run_phase "$chat" ios_pictures
+  run_recorded_phase "$phase_results" "$blocker" ios-scheduled-chip \
+    run_phase "$chat" ios_scheduled_chip
   run_recorded_phase "$phase_results" "$blocker" ios-permissions run_phase "$chat" ios_permissions
   run_recorded_phase "$phase_results" "$blocker" ios-recover run_phase "$chat" ios_recover
 }

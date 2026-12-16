@@ -169,6 +169,7 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         # naming one_time_code sends the model to ToolSearch for it.
         "messages_read",
         "messages_send",
+        "message_draft",
         "one_time_code",
         # Task 615: history, links, viewport, tabs and text waits are asked
         # for when a look is not enough, like the readers above.
@@ -185,6 +186,7 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "file_edit",
         "file_trash",
         "file_undo",
+        "office_file",
     }
 
 

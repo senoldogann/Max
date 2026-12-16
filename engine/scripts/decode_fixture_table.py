@@ -263,6 +263,20 @@ ROUTES: tuple[Route, ...] = (
     _route("settings-save", "PUT", "/v1/settings", "EngineSettingsSaved", "json"),
     _route("settings-claude", "PUT", "/v1/settings/claude", "Void", "void"),
     _route(
+        "settings-claude-choice",
+        "GET",
+        "/v1/settings/claude-choice",
+        "ClaudeChoiceOut",
+        "json",
+    ),
+    _route(
+        "settings-claude-choice-save",
+        "PUT",
+        "/v1/settings/claude-choice",
+        "ClaudeChoiceOut",
+        "json",
+    ),
+    _route(
         "settings-instant-commands",
         "GET",
         "/v1/settings/instant-commands",
@@ -274,6 +288,13 @@ ROUTES: tuple[Route, ...] = (
         "PUT",
         "/v1/settings/instant-commands",
         "EngineSettingsSaved",
+        "json",
+    ),
+    _route(
+        "provider-models",
+        "GET",
+        "/v1/providers/{provider_id}/models",
+        "[ProviderModel]",
         "json",
     ),
     _route(
@@ -304,6 +325,7 @@ ROUTES: tuple[Route, ...] = (
 #: a route MaxKit starts calling must move into ROUTES, and the
 #: table test fails until it does.
 NOT_CALLED: dict[tuple[str, str], str] = {
+    ("PATCH", "/v1/policy/never-ask"): "no MaxKit call site moves the Never ask switch yet",
     ("GET", "/v1/goals/{goal_id}"): "the goal list carries every goal the app shows",
     ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
@@ -314,9 +336,6 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ),
     ("GET", "/v1/runs/{run_id}/artifacts/{artifact_id}"): (
         "no MaxKit call site downloads a run artifact yet"
-    ),
-    ("GET", "/v1/providers/{provider_id}/models"): (
-        "the apps slice adds the MaxKit client behind the provider_models capability"
     ),
     ("POST", "/hooks/{schedule_id}"): "signed hooks are called by outside callers, not MaxKit",
     ("POST", "/v1/schedules/{schedule_id}/hook-secret"): (
@@ -497,6 +516,8 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("messages", "[].failure.error_detail.kind", _DETAIL_KINDS),
     _slot("messages", "[].reply_to.author", ("owner", "max", "schedule", "idea")),
     _slot("messages", "[].reply_to.item.type", ("card", "question", "page")),
+    _slot("messages", "[].items[].action", ("created", "edited", "appended")),
+    _slot("messages", "[].items[].format", ("docx", "xlsx", "pptx")),
     _slot("devices", "[].kind", ("local", "paired")),
     _slot("feed", "[].status", ("done", "failed", "interrupted")),
     _slot("feed", "[].title_kind", ("prompt", "scheduled")),

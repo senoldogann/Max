@@ -1,0 +1,1 @@
++545 task 866: message_draft joined the surface; its description and schema tell the model it saves an iMessage draft for the owner to send, edit or discard from the card, and that the card's Send action is the approval.

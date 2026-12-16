@@ -9,8 +9,9 @@ fills it in one evaluate in the element's own frame (see
 length or the account.
 
 Passwords (task 310) plus address/personal_info (task 376, by autocomplete
-role; first fill per host asks). A card entry is refused with a typed reason,
-and card fill with its approval is vault 5.
+role; first fill per host asks) and cards (task 311: a card fill is a
+payment, always asks, and its field may live in a fixed payment-processor
+iframe — Stripe, Adyen, Braintree — named on the approval card).
 """
 
 import asyncio
@@ -28,6 +29,7 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.browser.driver import BrowserDriverError, StaleRefError, origin_refusal
+from maxd.browser.driver.fill_secret_logic import processor_frame_allowed
 from maxd.browser.driver.types import ElementRef
 from maxd.browser.failures import log_browser_failure
 from maxd.browser.service import BrowserErasing, BrowserService
@@ -133,8 +135,9 @@ class VaultTools:
                     _spec(
                         "vault_list",
                         "List the saved entries for the site in the run's tab (logins, "
-                        "address, personal info): ref, kind, label, host, username "
-                        "hint only, never a value. Use the ref with fill_secret.",
+                        "cards, address, personal info): ref, kind, label, host, "
+                        "username hint, card brand/last4, never a value. "
+                        "Use the ref with fill_secret.",
                         _NoArguments,
                     ),
                     self.list_entries,
@@ -145,7 +148,8 @@ class VaultTools:
                         "Fill a saved entry into a field by reference (entry ref from "
                         "vault_list, field ref from the latest view). A password must "
                         "belong to this site; address/personal info fills by "
-                        "autocomplete role, first fill per site asks. HTTPS only.",
+                        "autocomplete role, first fill per site asks; a card fill "
+                        "asks as a payment. HTTPS only.",
                         _FillSecret,
                     ),
                     self.fill_secret,
@@ -182,7 +186,7 @@ class VaultTools:
             return ToolResult(FILL_REFUSALS["erased"], True)
         rows: list[JsonObject] = []
         for entry in entries:
-            # Hostless address/personal_info list anywhere; cards wait (376).
+            # Hostless address/personal_info and cards list anywhere.
             if entry.kind == "password":
                 if entry.host is None:
                     continue
@@ -192,7 +196,7 @@ class VaultTools:
                     continue
                 if entry_host != host:
                     continue
-            elif entry.kind not in ("address", "personal_info"):
+            elif entry.kind not in ("address", "personal_info", "card"):
                 continue
             row: JsonObject = {
                 "ref": entry.id,
@@ -201,6 +205,9 @@ class VaultTools:
                 "host": entry.host,
                 "username_hint": entry.username_hint,
             }
+            if entry.kind == "card":
+                row["card_brand"] = entry.card_brand
+                row["card_last4"] = entry.card_last4
             rows.append(row)
         if not rows:
             return ToolResult("No saved logins for this site.", False)
@@ -255,8 +262,12 @@ class VaultTools:
         entry = await self._entry_metadata(args.ref)
         if isinstance(entry, ToolResult):
             return entry
-        # Hostless kinds fill on the page host; https/default port still apply.
-        host = entry.host or urlsplit(url).hostname
+        # Hostless kinds fill on the page host; a card binds its approval
+        # to the merchant (page) host, never to a stored host (311).
+        # https/default port still apply.
+        host = (
+            urlsplit(url).hostname if entry.kind == "card" else entry.host or urlsplit(url).hostname
+        )
         if not host:
             return ToolResult(FILL_REFUSALS["bad_frame"], True)
         if refusal := origin_refusal(url, host):
@@ -278,11 +289,36 @@ class VaultTools:
             role = field_role_for(entry.kind, autocomplete or "")
             if role is None:
                 return ToolResult(FILL_REFUSALS["wrong_field"], True)
+        frame_host: str | None = None
+        amount: str | None = None
+        if entry.kind == "card":
+            try:
+                frame_host, amount = await self._browser.card_field_facts(
+                    run.run_id, args.field, issued
+                )
+            except BrowserErasing:
+                return ToolResult(FILL_REFUSALS["erased"], True)
+            except StaleRefError:
+                return ToolResult(
+                    "Look again and use an element from the latest browser view.", True
+                )
+            except BrowserDriverError:
+                return ToolResult(FILL_REFUSALS["fill_failed"], True)
+            if frame_host == "" or (
+                frame_host is not None
+                and frame_host != host
+                and not processor_frame_allowed(f"https://{frame_host}/")
+            ):
+                # Only the fixed processors may host a card field
+                # cross-origin; refuse before the gate and any secret.
+                return ToolResult(FILL_REFUSALS["cross_origin_frame"], True)
+            if frame_host == host:
+                frame_host = None
         # A fill can sign in, so it goes through the gate like any
         # browser act: category web_browsing, target the top-level
         # host. Ask mode and per-host Block rules apply, and the
         # gate is checked before the secret is read from the helper.
-        first_for_host = entry.kind != "password" and not await asyncio.to_thread(
+        first_for_host = entry.kind in ("address", "personal_info") and not await asyncio.to_thread(
             self._runs.has_vault_fill, host, ("address", "personal_info")
         )
         target = ToolTarget.fill_secret(
@@ -294,6 +330,11 @@ class VaultTools:
             args.field,
             kind=entry.kind,
             first_for_host=first_for_host,
+            card_brand=entry.card_brand if entry.kind == "card" else None,
+            card_last4=entry.card_last4 if entry.kind == "card" else None,
+            frame_host=frame_host,
+            amount=amount,
+            entry_ref=args.ref if entry.kind == "card" else None,
         )
         decision = await self._gate.check(run, "fill_secret", target)
         if denied := decision.refused_result("Max did not allow this fill."):
@@ -314,9 +355,23 @@ class VaultTools:
         # rest of the run, even if this fill is cut short after the
         # setter ran.
         run.activity.add_secret(secret)
-        run.activity.add_filled_host(host)
+        if entry.kind == "card":
+            run.activity.add_card_filled_host(host)
+        else:
+            run.activity.add_filled_host(host)
         return await self._run_fill(
-            run, args, issued, decision, entry.kind, role, host, secret, url, read_at
+            run,
+            args,
+            issued,
+            decision,
+            entry.kind,
+            role,
+            host,
+            secret,
+            url,
+            read_at,
+            frame_host is not None,
+            frame_host,
         )
 
     @staticmethod
@@ -344,6 +399,8 @@ class VaultTools:
         secret: str,
         url: str,
         read_at: int,
+        allow_processor_frame: bool,
+        approved_frame_host: str | None,
     ) -> ToolResult:
         """The browser fill and its fixed-code outcome as a tool result.
 
@@ -377,6 +434,8 @@ class VaultTools:
                 url,
                 live_check,
                 field_tokens=frozenset({role}) if role else None,
+                allow_processor_frame=allow_processor_frame,
+                approved_frame_host=approved_frame_host,
             )
         except BrowserErasing:
             return ToolResult(FILL_REFUSALS["erased"], True)
@@ -423,12 +482,6 @@ class VaultTools:
             return ToolResult(
                 "error [vault_unknown_entry]: No saved login with that ref. "
                 "List the saved logins for this site first.",
-                True,
-            )
-        if entry.kind == "card":
-            return ToolResult(
-                "error [vault_wrong_kind]: That saved entry is a card. "
-                "Cards cannot be filled here.",
                 True,
             )
         if entry.kind == "password" and entry.host is None:

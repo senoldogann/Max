@@ -17,9 +17,9 @@ final class OnboardingSession {
 
     private(set) var appNames: [String: String] = [:]
     private(set) var modelState = DictationModelState.unknown
-    /// The grant whose system prompt is up, so its row shows progress
-    /// and no second prompt starts (task 440).
-    private(set) var asking: PermissionRequestKind?
+    /// The grant row whose system prompt is up, so it shows progress
+    /// and no second prompt starts (tasks 440, 870).
+    private(set) var askingRowID: String?
 
     init() {
         grants = OnboardingGrantsReader(
@@ -62,21 +62,32 @@ final class OnboardingSession {
         appNames = installedAppNames(bundleIDs: permissions.automation.map(\.bundleID))
     }
 
-    /// Asks macOS for Calendar or Reminders access (task 440). The
-    /// prompt is MaxAgent's, raised by the engine; the report that
-    /// answers replaces the rows, so a grant or a refusal shows at once.
-    func ask(_ kind: PermissionRequestKind) async {
-        guard asking == nil else { return }
-        asking = kind
-        defer { asking = nil }
+    /// Asks macOS for one grant (tasks 440, 870). The prompt is
+    /// MaxAgent's, raised by the engine; the report that answers
+    /// replaces the rows, so a grant or a refusal shows at once.
+    /// Answers the grant's state after the ask, or nil when the ask
+    /// could not run — an engine too old for this kind is no failure,
+    /// the caller opens System Settings instead.
+    func ask(
+        _ kind: PermissionRequestKind, bundleID: String?, rowID: String
+    ) async -> PermissionState? {
+        guard askingRowID == nil else { return nil }
+        askingRowID = rowID
+        defer { askingRowID = nil }
         do {
             let client = try MacConnection.localClient()
             let engine = try await client.serverInfo()
-            let report = try await client.requestPermission(kind, engine: engine)
+            let report = try await client.requestPermission(
+                kind, bundleID: bundleID, engine: engine
+            )
             appNames = installedAppNames(bundleIDs: report.automation.map(\.bundleID))
             grants.accept(report)
+            return report.reportedStatus(for: kind, bundleID: bundleID)
+        } catch is EngineCapabilityMissing {
+            return nil
         } catch {
             grants.recordFailure(error)
+            return nil
         }
     }
 

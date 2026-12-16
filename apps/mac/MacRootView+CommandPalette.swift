@@ -19,7 +19,6 @@ extension MacRootView {
         } else {
             commandPaletteList = nil
         }
-        isChatsPanelShown = false
         isCommandPaletteShown = true
     }
 
@@ -46,6 +45,9 @@ extension MacRootView {
                         closeCommandPalette()
                         openSideChat(id)
                     },
+                    onRename: renameSideChat,
+                    onDelete: deleteSideChat,
+                    onPin: pinSideChat,
                     onClose: closeCommandPalette
                 )
                 .padding(24)

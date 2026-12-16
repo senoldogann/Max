@@ -1,0 +1,27 @@
+{
+  "name": "message_draft",
+  "description": "Save an iMessage draft for the owner to send, edit or discard from its card; it is not sent until the owner taps Send.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "to": {
+        "maxLength": 240,
+        "minLength": 1,
+        "title": "To",
+        "type": "string"
+      },
+      "text": {
+        "maxLength": 2000,
+        "minLength": 1,
+        "title": "Text",
+        "type": "string"
+      }
+    },
+    "required": [
+      "to",
+      "text"
+    ],
+    "title": "_Draft",
+    "type": "object"
+  }
+}

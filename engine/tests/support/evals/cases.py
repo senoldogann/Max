@@ -163,4 +163,16 @@ CASES: tuple[ToolCase, ...] = (
         approval_mode="full_auto",
         xfail=None,
     ),
+    ToolCase(
+        id="make-an-excel-file",
+        failure=(
+            "task 616 asked for office document tools and only flight search shipped, "
+            "so Max had no way to make the spreadsheet the owner asked for"
+        ),
+        history=(ChatMessage("user", "make me an Excel file with my monthly costs"),),
+        expect=(ExpectedCall("office_file", {"path": r"\.xlsx$", "action": r"^create$"}, {}),),
+        forbid=("desktop_act",),
+        approval_mode="ask_risky",
+        xfail=None,
+    ),
 )

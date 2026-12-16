@@ -419,7 +419,12 @@ jobs:
             apps/MaxKit/Tests/MaxKitTests/DecodeFixtureRunErrors.swift \
             "$RUNNER_TEMP/baseline/apps/MaxKit/Tests/MaxKitTests/"
           cd "$RUNNER_TEMP/baseline/apps/MaxKit"
-          swift test --build-system swiftbuild --filter DecodeFixturesTests
+          # The harness is copied to tags that predate the app's FeedPrompt decoder.
+          flags=()
+          if [[ ! -f Sources/MaxKit/API/MaxClient+FeedPrompt.swift ]]; then
+            flags+=(-Xswiftc -DMAX_DECODE_LEGACY_FEED_PROMPT)
+          fi
+          swift test --build-system swiftbuild --filter DecodeFixturesTests "${flags[@]}"
 
       - name: Capture the baseline engine's fixtures
         if: steps.pairing.outputs.same_api == 'true'

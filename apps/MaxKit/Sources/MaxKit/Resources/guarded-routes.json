@@ -162,5 +162,17 @@
   {
     "route": "POST /v1/feed/generate",
     "capability": "feed_generate"
+  },
+  {
+    "route": "GET /v1/providers/{provider_id}/models",
+    "capability": "provider_models"
+  },
+  {
+    "route": "GET /v1/settings/claude-choice",
+    "capability": "claude_choice_phone"
+  },
+  {
+    "route": "PUT /v1/settings/claude-choice",
+    "capability": "claude_choice_phone"
   }
 ]

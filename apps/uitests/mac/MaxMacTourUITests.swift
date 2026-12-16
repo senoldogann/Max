@@ -25,7 +25,7 @@
         private enum Page {
             static let onboarding = "onboarding"
             static let chat = "chat-history"
-            static let chatsPanel = "chats-panel"
+            static let commandPalette = "command-palette"
             static let approvalCard = "approval-card"
             static let activityInspector = "activity-inspector"
             static let approvalsInspector = "approvals-inspector"
@@ -130,11 +130,13 @@
             try E2EHarness.sendMessageAndAwaitReply(in: app)
             capture(Page.chat)
 
-            E2EHarness.activate(app.buttons["mac-chats-pill"].firstMatch)
-            E2EHarness.assertExists("chats-panel-search", in: app)
-            capture(Page.chatsPanel)
+            app.typeKey("k", modifierFlags: .command)
+            E2EHarness.assertExists("command-palette-search", in: app)
+            capture(Page.commandPalette)
             app.typeKey(.escape, modifierFlags: [])
-            XCTAssertTrue(app.textFields["chats-panel-search"].waitForNonExistence(timeout: 10))
+            XCTAssertTrue(
+                app.textFields["command-palette-search"].waitForNonExistence(timeout: 10)
+            )
 
             openInspector(app)
             clickInspectorSegment("inspector-segment-activity", in: app)
@@ -213,6 +215,14 @@
                     "the Settings section '\(section)' is missing"
                 )
                 row.click()
+                if section == "claude" {
+                    XCTAssertTrue(
+                        E2EHarness.element("settings-claude-model", in: app)
+                            .waitForExistence(timeout: 15),
+                        "Settings → Claude has no model picker"
+                    )
+                    E2EHarness.assertExists("settings-claude-effort", in: app)
+                }
                 capture(page)
                 if section == "devices" {
                     capturePairingSheet(in: app)

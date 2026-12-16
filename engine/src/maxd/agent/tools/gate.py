@@ -78,6 +78,18 @@ class ToolTarget:
     fill_field_ref: str | None = None
     fill_kind: str | None = None
     fill_first_for_host: bool = False
+    #: A card fill's payment-card facts (task 311): brand + last4 from the
+    #: entry metadata, the field's frame host when it differs from the
+    #: merchant host, and the amount exactly as the page shows it
+    #: (``None`` = not shown; never invented). The number, expiry and CVC
+    #: never reach the target.
+    fill_card_brand: str | None = None
+    fill_card_last4: str | None = None
+    fill_frame_host: str | None = None
+    fill_amount: str | None = None
+    #: The entry ref a card approval binds to (task 311): run + merchant
+    #: host + ref (+ amount as shown). Metadata the model already holds.
+    fill_entry_ref: str | None = None
     #: Keys a memory_edit forgets. The card names these and their count
     #: only; the removed lines are kept out of the change it shows, so
     #: the forgotten text never lands in approvals.target_json.
@@ -118,6 +130,11 @@ class ToolTarget:
         field_ref: str,
         kind: str = "password",
         first_for_host: bool = False,
+        card_brand: str | None = None,
+        card_last4: str | None = None,
+        frame_host: str | None = None,
+        amount: str | None = None,
+        entry_ref: str | None = None,
     ) -> "ToolTarget":
         """The gate's view of a fill: the field, and the saved entry it fills."""
         return cls(
@@ -130,6 +147,11 @@ class ToolTarget:
             fill_field_ref=field_ref,
             fill_kind=kind,
             fill_first_for_host=first_for_host,
+            fill_card_brand=card_brand,
+            fill_card_last4=card_last4,
+            fill_frame_host=frame_host,
+            fill_amount=amount,
+            fill_entry_ref=entry_ref,
         )
 
     @property

@@ -24,6 +24,9 @@ public struct ChatScreen: View {
     // Internal, not private: the composer area in
     // `ChatScreen+Composer.swift` reads the locale too.
     @Environment(\.locale) var locale
+    // Internal: the dictation notice in `ChatScreen+Composer.swift`
+    // opens the microphone settings through it (task 870).
+    @Environment(\.openURL) var openURL
     /// The open drawer hides the composer and the jump-to-end circle; they keep
     /// their place so the transcript never moves.
     @Environment(\.maxIsBehindDrawer) var isBehindDrawer
@@ -70,6 +73,8 @@ public struct ChatScreen: View {
     /// the mascot sits in the inspector header, the middle of an empty
     /// chat, or the column's top centre, one place at a time (task 795).
     private let mascotPlacement: ChatMascotPlacement?
+    /// The schedule opened from a home chat's chip (task 860).
+    @State private var scheduleEditor: ChatScheduleEditor?
     /// Whether the composer's field holds the keyboard focus. The Mac number
     /// keys answer a question only while it does not, so typing is never
     /// swallowed by a tap target.
@@ -79,6 +84,18 @@ public struct ChatScreen: View {
     public init(session: ChatSession, mascotPlacement: ChatMascotPlacement?) {
         self.session = session
         self.mascotPlacement = mascotPlacement
+    }
+
+    /// Loads the schedule whose home chat is open and shows its editor.
+    private func openSchedule() {
+        guard let conversationID = session.openConversationID else { return }
+        Task {
+            let schedules = SchedulesSession(client: session.client)
+            await schedules.load()
+            guard let schedule = schedules.schedules.first(where: { $0.conversationID == conversationID })
+            else { return }
+            scheduleEditor = ChatScheduleEditor(session: schedules, schedule: schedule)
+        }
     }
 
     public var body: some View {
@@ -114,6 +131,9 @@ public struct ChatScreen: View {
                 Button(String(localized: "OK", table: "Chat", bundle: .module)) { session.dismissNotice() }
             } message: { notice in
                 Text(verbatim: notice.text)
+            }
+            .sheet(item: $scheduleEditor) { target in
+                ScheduleEditorSheet(session: target.session, schedule: target.schedule, onOpenChat: nil)
             }
     }
 
@@ -492,15 +512,15 @@ public struct ChatScreen: View {
         // itself is the proof: an older engine never sent one.
         let isEvent = message.isScheduledEvent && session.engineHasScheduleHomeChat != false
         return VStack(spacing: 8) {
-            // The event line carries its own day and time, so the
-            // separator above it would say the time twice.
-            if let separator, !isEvent {
+            if let separator {
                 ChatDateSeparator(separator.label(calendar: calendar, locale: locale, now: .now))
                     .padding(.bottom, 4)
             }
             if isEvent {
                 ScheduledEventLine(
-                    scheduledEventText(message, calendar: calendar, locale: locale, now: .now)
+                    prompt: message.text, date: message.date,
+                    calendar: calendar, locale: locale, now: .now,
+                    onOpenSchedule: openSchedule
                 )
             } else {
                 messageBubble(message)
@@ -691,4 +711,11 @@ public struct ChatScreen: View {
     private func failureLine(_ text: String, alignment: HorizontalAlignment) -> some View {
         ChatNotice(icon: .alert, text: text, alignment: alignment)
     }
+}
+
+/// The schedule opened from a home chat's chip, with the session that loads it.
+private struct ChatScheduleEditor: Identifiable {
+    let session: SchedulesSession
+    let schedule: Schedule
+    var id: String { schedule.id }
 }

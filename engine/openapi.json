@@ -2849,6 +2849,46 @@
         }
       }
     },
+    "/v1/policy/never-ask": {
+      "patch": {
+        "summary": "Patch Never Ask",
+        "description": "Move the Never ask switch (task 830). On needs the device\nproof a loosening takes; off is tightening and instant. The\ngate does not read the mode yet, so this changes no decision.",
+        "operationId": "patch_never_ask_v1_policy_never_ask_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NeverAskPatchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-max-requires-capability": "never_ask"
+      }
+    },
     "/v1/policy/site-rules/{scheme}/{host}": {
       "delete": {
         "summary": "Delete Site Rule",
@@ -3699,6 +3739,60 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SettingsPutOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/settings/claude-choice": {
+      "get": {
+        "summary": "Get Claude Choice",
+        "operationId": "get_claude_choice_v1_settings_claude_choice_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaudeChoiceOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Put Claude Choice",
+        "operationId": "put_claude_choice_v1_settings_claude_choice_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaudeChoiceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaudeChoiceOut"
                 }
               }
             }
@@ -5709,6 +5803,45 @@
         "title": "ChromeImportOut",
         "description": "What importing the owner's Chrome sign-ins did.\n\n``readable_cookies`` is how many cookies Max's Chrome could read\nback from the profile after the copy \u2014 the check that ends the\nimport. Cookie values are never part of it."
       },
+      "ClaudeChoiceBody": {
+        "properties": {
+          "claude_model": {
+            "type": "string",
+            "title": "Claude Model"
+          },
+          "claude_effort": {
+            "type": "string",
+            "title": "Claude Effort"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "claude_model",
+          "claude_effort"
+        ],
+        "title": "ClaudeChoiceBody",
+        "description": "The phone write: only the Claude model and effort, both required."
+      },
+      "ClaudeChoiceOut": {
+        "properties": {
+          "claude_model": {
+            "type": "string",
+            "title": "Claude Model"
+          },
+          "claude_effort": {
+            "type": "string",
+            "title": "Claude Effort"
+          }
+        },
+        "type": "object",
+        "required": [
+          "claude_model",
+          "claude_effort"
+        ],
+        "title": "ClaudeChoiceOut",
+        "description": "The one phone-readable Claude choice: model and effort, nothing else."
+      },
       "ClaudeSettingsBody": {
         "properties": {
           "claude_model": {
@@ -7529,6 +7662,50 @@
         "title": "MessageAttachmentOut",
         "description": "One stored file a message carries.\n\n``width`` and ``height`` are set for an image and null for a PDF, a text\nfile or a video (task 574), which have no dimensions the engine reads."
       },
+      "MessageDraftItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "const": "message_draft",
+            "title": "Type"
+          },
+          "fallback": {
+            "type": "string",
+            "maxLength": 8192,
+            "title": "Fallback",
+            "default": ""
+          },
+          "to": {
+            "type": "string",
+            "maxLength": 240,
+            "title": "To",
+            "default": ""
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 280,
+            "title": "Preview",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "fallback",
+          "to",
+          "preview"
+        ],
+        "title": "MessageDraftItem",
+        "description": "One entry of the stored array: an iMessage draft Max saved (task 866).\n\nThe card shows the recipient and the start of Max's own text; Send\nsends through the gated ``messages_send`` path, Edit changes the\ntext, and Discard closes the draft without sending."
+      },
       "MessageFailureOut": {
         "properties": {
           "code": {
@@ -7696,6 +7873,12 @@
                     },
                     {
                       "$ref": "#/components/schemas/MailReplyItem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageDraftItem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OfficeFileItem"
                     }
                   ],
                   "discriminator": {
@@ -7704,6 +7887,8 @@
                       "cards": "#/components/schemas/CardsItem",
                       "mail_draft": "#/components/schemas/MailDraftItem",
                       "mail_reply": "#/components/schemas/MailReplyItem",
+                      "message_draft": "#/components/schemas/MessageDraftItem",
+                      "office_file": "#/components/schemas/OfficeFileItem",
                       "page": "#/components/schemas/PageItem",
                       "question": "#/components/schemas/QuestionItem"
                     }
@@ -7875,6 +8060,115 @@
         "title": "NeedsYouOut",
         "description": "The list and its length, which is also the app badge."
       },
+      "NeverAskPatchBody": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "proof": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProofBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "NeverAskPatchBody",
+        "description": "The Never ask switch (task 830); extra fields are refused and a\nnon-boolean ``enabled`` never coerces. ``proof`` rides beside it\nonly when turning the mode on, like a category loosening."
+      },
+      "OfficeFileItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "const": "office_file",
+            "title": "Type"
+          },
+          "fallback": {
+            "type": "string",
+            "maxLength": 8192,
+            "title": "Fallback",
+            "default": ""
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "docx",
+              "xlsx",
+              "pptx"
+            ],
+            "title": "Format"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "created",
+              "edited",
+              "appended"
+            ],
+            "title": "Action"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Summary",
+            "default": ""
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 1024,
+            "title": "Path",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "fallback",
+          "name",
+          "format",
+          "action",
+          "summary",
+          "size_bytes",
+          "path"
+        ],
+        "title": "OfficeFileItem",
+        "description": "One entry of the stored array: an office file Max wrote (task 865).\n\n``path`` is the file's place on the Mac, shortened to ``~/...`` when it\nsits under the owner's home. The Mac card opens it or shows it in\nFinder; the iPhone card only copies the path, because the file itself\nlives on the Mac."
+      },
       "PageItem": {
         "properties": {
           "id": {
@@ -8015,10 +8309,27 @@
           "kind": {
             "type": "string",
             "enum": [
+              "accessibility",
+              "screen_recording",
+              "input_monitoring",
+              "contacts",
               "calendar",
-              "reminders"
+              "reminders",
+              "automation"
             ],
             "title": "Kind"
+          },
+          "bundle_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bundle Id"
           }
         },
         "additionalProperties": false,
@@ -8119,6 +8430,11 @@
             },
             "type": "array",
             "title": "Site Rules"
+          },
+          "never_ask": {
+            "type": "boolean",
+            "title": "Never Ask",
+            "default": false
           }
         },
         "type": "object",

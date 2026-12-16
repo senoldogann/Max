@@ -95,6 +95,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "conversation_pinning",
                 "schedule_home_chat",
                 "claude_model_choice",
+                "claude_choice_phone",
                 "live_remote_input",
                 "browser_profiles",
                 "chrome_sign_in_import",
@@ -106,6 +107,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "activity_run_steps",
                 "run_artifacts",
                 "permission_request",
+                "permission_request_all",
                 "library",
                 "push_preferences",
                 "memory_changes",
@@ -116,6 +118,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "schedule_run_now",
                 "needs_you",
                 "live_activity",
+                "never_ask",
                 "schedule_run_now",
             ],
             # The limits the attachments feature enforces, from one place.

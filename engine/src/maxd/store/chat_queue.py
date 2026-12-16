@@ -27,6 +27,7 @@ from maxd.store.run_wake import notify_run_changed
 from maxd.store.runs import Run, RunRow, run_from_row
 from maxd.store.scheduled_retry_claims import STALE_RETRY_ERROR, end_stale_retry_at_claim
 from maxd.store.skills import SkillError, active_revision, pin_invocation
+from maxd.store.start_policy import bind_start_policy
 from maxd.turn_location import TurnLocation
 
 logger = logging.getLogger(__name__)
@@ -307,15 +308,16 @@ def claim_next_chat_message(
                 (conversation_id, *reserved_schedules),
             ).fetchone(),
         )
-        run = run_from_row(row) if row is not None else None
-        if run is not None and run.schedule_id is not None:
-            ended = end_stale_retry_at_claim(db, run.id)
-            if ended is not None:
-                run = replace(run, status="error", finished_at=ended)
-    if run is not None:
-        if run.status == "error" and run.finished_at is not None:
-            write_run_end(run.id, STALE_RETRY_ERROR, run.created_at, run.finished_at)
-        notify_run_changed(path, run.id)
+        if row is None:
+            return None
+        run = run_from_row(row)
+        ended = end_stale_retry_at_claim(db, run.id) if run.schedule_id is not None else None
+        if ended is not None:
+            run = replace(run, status="error", finished_at=ended)
+        run = bind_start_policy(db, run)
+    if run.status == "error" and run.finished_at is not None:
+        write_run_end(run.id, STALE_RETRY_ERROR, run.created_at, run.finished_at)
+    notify_run_changed(path, run.id)
     return run
 
 

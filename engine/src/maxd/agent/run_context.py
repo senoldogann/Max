@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from threading import Lock
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from maxd.agent.progress import (
@@ -24,8 +25,10 @@ from maxd.step_refused import RefusalKey, StepRefused
 from maxd.tool_steps import ToolStepEvent, step_call_id
 from maxd.vault.redaction import redact_text
 
-#: How many finished calls the progress watchdog remembers. Every pattern
-#: it judges is a suffix far shorter than this; the cap only bounds memory.
+if TYPE_CHECKING:
+    from maxd.store.start_policy import StartPolicy
+
+#: Bounded history, longer than any pattern the progress watchdog judges.
 _HISTORY_LIMIT = 64
 
 
@@ -102,6 +105,18 @@ class RunActivity:
     #: Hosts a fill landed on this run, normalized (lowercase, no
     #: trailing dot), for the screenshot refusal (task 359).
     _filled_hosts: set[str] = field(default_factory=set, repr=False)
+    #: Card approvals this run (task 311): (merchant host, entry ref,
+    #: amount as shown) the owner approved; one covers number, expiry
+    #: and CVC on that host and expires with the run. A deny or timeout
+    #: sets ``_card_denied``: no further card fill this run.
+    _card_approvals: set[tuple[str, str, str | None, str | None]] = field(
+        default_factory=set, repr=False
+    )
+    _card_denied: bool = False
+    #: Hosts a card fill landed on this run (task 311): a desktop read
+    #: of a browser app is refused while one stands, because the
+    #: window may show the filled card and its screenshot is unmasked.
+    _card_filled_hosts: set[str] = field(default_factory=set, repr=False)
 
     step_writes: StepWrites = field(
         default_factory=StepWrites, init=False, compare=False, repr=False
@@ -304,6 +319,74 @@ class RunActivity:
         with self._lock:
             return _normalized_host(host) in self._filled_hosts
 
+    def add_card_filled_host(self, host: str) -> None:
+        """Remember a host a card fill landed on (task 311).
+
+        Also a filled host, so the screenshot refusal covers it.
+        """
+        with self._lock:
+            self._card_filled_hosts.add(_normalized_host(host))
+            self._filled_hosts.add(_normalized_host(host))
+
+    def has_card_fill(self) -> bool:
+        """Whether this run filled a card (task 311)."""
+        with self._lock:
+            return bool(self._card_filled_hosts)
+
+    def card_approved(
+        self, host: str, ref: str, frame_host: str | None, amount: str | None
+    ) -> bool:
+        """Whether this run's owner already approved this card on ``host``,
+        in the frame on ``frame_host`` (``None``: the merchant page
+        itself), for ``amount`` as shown (task 311). A changed frame or
+        amount re-asks: the card shows the frame it goes into."""
+        with self._lock:
+            return (
+                not self._card_denied
+                and (
+                    _normalized_host(host),
+                    ref,
+                    _normalized_frame_host(frame_host),
+                    amount,
+                )
+                in self._card_approvals
+            )
+
+    def approve_card(self, host: str, ref: str, frame_host: str | None, amount: str | None) -> None:
+        """Record the owner's card approval for this run (task 311)."""
+        with self._lock:
+            self._card_approvals.add(
+                (_normalized_host(host), ref, _normalized_frame_host(frame_host), amount)
+            )
+
+    def deny_card_fills(self) -> None:
+        """Block further card fills this run after a deny/timeout (311)."""
+        with self._lock:
+            self._card_denied = True
+            self._card_approvals.clear()
+
+    def card_pay_reask(self, host: str, amount: str | None) -> bool:
+        """Whether a Pay press must ask again after a card fill (311):
+        the host is not one a card was filled on, the amount the press
+        names is not one the owner approved on that host, or either
+        amount is unknown (a Pay button that names none, an approval
+        that recorded none) so no comparison can vouch for the total."""
+        with self._lock:
+            if not self._card_filled_hosts:
+                return False
+            normalized = _normalized_host(host)
+            if normalized not in self._card_filled_hosts:
+                return True
+            approved = {a for h, _ref, _frame, a in self._card_approvals if h == normalized}
+            if amount is None or not approved or None in approved:
+                return True
+            return amount not in approved
+
+    def card_fills_denied(self) -> bool:
+        """Whether a card deny/timeout already ended card fills (311)."""
+        with self._lock:
+            return self._card_denied
+
     def screenshot_refusal(self, url: str) -> str | None:
         """Why a screenshot of the page at ``url`` is refused, or ``None`` (task 359).
 
@@ -423,29 +506,55 @@ class FrontAppNote:
     name: str | None = None
 
 
+@dataclass(slots=True)
+class MemoryView:
+    """What MEMORY.md held when this run read it, per key (task 729).
+
+    ``bases`` maps each key the run's prompt carried to the hash of its
+    line then (None for a duplicated key); it stays None until a prompt
+    with a memory snapshot is recorded, and a run with no recorded view
+    keeps the older current-file bases. The run's own landed writes and
+    a full-text handshake advance it, so only a change the run has not
+    seen — the owner's mid-run edit — reads as stale.
+    """
+
+    bases: dict[str, str | None] | None = None
+
+    def record(self, bases: tuple[tuple[str, str | None], ...]) -> None:
+        self.bases = dict(bases)
+
+    def advance(self, key: str, base: str | None) -> None:
+        """One key's seen base after the run's own write; None forgets it."""
+        if self.bases is None:
+            return
+        if base is None:
+            _ = self.bases.pop(key, None)
+        else:
+            self.bases[key] = base
+
+
 @dataclass(frozen=True, slots=True)
 class RunContext:
     run_id: str
     approval_mode: ApprovalMode
     schedule_id: str | None
-    #: The chat the run runs in, so schedule_create knows its calling
-    #: chat and can home a one-off there (task 566).
+    #: Calling chat, where schedule_create can home a one-off (task 566).
     conversation_id: str
-    #: The conversation's taint, shared by every tool call of the run. It is
-    #: state, not identity, so two contexts for the same run compare equal.
+    #: Fixed at admission, unlike the mutable taint and ledger shared by all calls.
+    start_policy: "StartPolicy | None" = field(default=None, repr=False, kw_only=True)
     taint: ConversationTaint = field(compare=False)
     #: The run's ledger (cards presented, calls in flight, watchdog history).
-    #: It is state, not identity, so two contexts for the same run compare
-    #: equal.
     activity: RunActivity = field(default_factory=RunActivity, compare=False)
 
     #: Trusted runtime metadata, not part of the tool token identity.
     schedule_goal: str | None = field(default=None, repr=False, compare=False)
-    #: An instant run (task 691): no model turn, so owner steering never
-    #: joins it; a message sent during it starts its own run.
+    #: An instant run has no model turn and accepts no steering (task 691).
     instant: bool = field(default=False, repr=False, compare=False)
     #: What an instant chord reports back about the app it pressed keys in.
     instant_front: FrontAppNote = field(default_factory=FrontAppNote, repr=False, compare=False)
+    #: The MEMORY.md snapshot this run's prompt carried (task 729). State,
+    #: not identity, like the taint and the activity ledger.
+    memory_view: MemoryView = field(default_factory=MemoryView, repr=False, compare=False)
 
 
 def _normalized_host(host: str) -> str:
@@ -454,6 +563,11 @@ def _normalized_host(host: str) -> str:
         return browser_host(host)
     except (UnicodeError, ValueError):
         return host.strip().lower().rstrip(".")
+
+
+def _normalized_frame_host(frame_host: str | None) -> str | None:
+    """A card frame host as approvals compare it; ``None`` stays ``None``."""
+    return None if frame_host is None else _normalized_host(frame_host)
 
 
 def _url_host(url: str) -> str | None:

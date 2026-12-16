@@ -33,6 +33,7 @@ from maxd.desktop.clipboard_text import CLIPBOARD_FENCE_PREFIX
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.run_lines import elapsed_ms, provider_call
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.memory.entries import entry_bases
 from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ChatMessage,
@@ -154,7 +155,13 @@ def owner_prompt(
         history = with_firing_frame(history, SCHEDULED_FIRING_FRAME)
     elif frame == "hook":
         history = with_firing_frame(history, HOOK_FIRING_FRAME)
-    return ProviderPrompt(with_current_time(history, current_time_line(moment, place)), system)
+    # The bases ride with the prompt, from the same read that built it,
+    # so the run's memory writes check this snapshot (task 729).
+    return ProviderPrompt(
+        with_current_time(history, current_time_line(moment, place)),
+        system,
+        memory_bases=entry_bases(contents.memory),
+    )
 
 
 def keep_event(event: StreamEvent) -> StreamEvent | None:
@@ -312,12 +319,19 @@ async def stream_run(
     question_start: int | None = None
     ledger = ToolLedger(plan.keep_tool_digest)
     prompt = prompt if prompt is not None else plan.prompt()
+    if prompt.memory_bases is not None:
+        # Before the provider can call a tool: what this run saw of
+        # MEMORY.md, for its writes to check against (task 729).
+        run.memory_view.record(prompt.memory_bases)
     if plan.prompt_version is not None and plan.instant is None:
         await asyncio.to_thread(store.record_prompt_version, run.run_id, plan.prompt_version)
     started = perf_counter()
     system = prompt.system
     if attempt is not None:
         system += "\n\n" + attempt.provider_note()
+    prompt_chars = len(system)
+    history_chars = sum(len(message.text) for message in prompt.history)
+    prompt_version = plan.prompt_version
     go = plan.access if isinstance(plan.access, GoTools) else None
     events = (
         go.stream(provider, ProviderPrompt(prompt.history, system), run)
@@ -416,4 +430,15 @@ async def stream_run(
     finally:
         # A call the stream has not named by now never will be: refuse it at once.
         run.activity.close_stream()
-        write_line(provider_call(settings.provider, run.run_id, elapsed_ms(started), code, ttft_ms))
+        write_line(
+            provider_call(
+                settings.provider,
+                run.run_id,
+                elapsed_ms(started),
+                code,
+                ttft_ms,
+                prompt_chars=prompt_chars,
+                history_chars=history_chars,
+                prompt_version=prompt_version,
+            )
+        )

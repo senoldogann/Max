@@ -96,6 +96,32 @@ final class MaxMacEngineSettingsUITests: XCTestCase {
         )
     }
 
+    /// Settings → Claude shows the model and effort pickers the route feeds
+    /// (task 629). The pairing phase runs the current maxd, which lists
+    /// `provider_models`; the controls are found by identifier only.
+    @MainActor
+    func testClaudeSettingsShowsModelAndEffortPickers() throws {
+        let flag = ProcessInfo.processInfo.environment["MAX_E2E_PAIRING"] ?? ""
+        try XCTSkipUnless(
+            flag == "1",
+            "MAX_E2E_PAIRING is not 1; the pairing phase did not start a maxd for this class."
+        )
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        XCTAssertTrue(E2EHarness.composer(in: app).waitForExistence(timeout: 20))
+        try openSettings(in: app)
+        selectSettingsSection("claude", in: app)
+        XCTAssertTrue(
+            E2EHarness.element("settings-claude-model", in: app)
+                .waitForExistence(timeout: 15),
+            "Settings → Claude did not show the model picker"
+        )
+        XCTAssertTrue(
+            E2EHarness.element("settings-claude-effort", in: app)
+                .waitForExistence(timeout: 5),
+            "Settings → Claude did not show the effort picker"
+        )
+    }
+
     // MARK: - Navigation
 
     /// Opens the settings card from the icon at the foot of the rail.

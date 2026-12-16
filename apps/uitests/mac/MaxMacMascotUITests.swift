@@ -4,7 +4,9 @@ import XCTest
 /// centred above the quiet prompt of an empty chat, at the top centre
 /// once it has messages, at the Appearance size — inspector open or
 /// closed. The rail's smaller mascot stands down throughout, and the
-/// inspector header shows no connection status while connected.
+/// inspector header shows no connection status while connected. Off
+/// the chat, the rail avatar opens the avatar menu instead of
+/// toggling the panel.
 /// Each test also leaves a screenshot in the result bundle for the owner.
 /// Every test skips when the runner passed no data directory.
 final class MaxMacMascotUITests: XCTestCase {
@@ -99,6 +101,72 @@ final class MaxMacMascotUITests: XCTestCase {
             "the mascot left the empty chat in dark mode while the inspector opened"
         )
         attach(app, named: "mascot-empty-chat-dark-panel-open")
+    }
+
+    /// Off the chat the rail avatar shows, and clicking it opens the
+    /// avatar menu (Soul and Memory, background picker) rather than
+    /// toggling the inspector; Soul and Memory opens the panel on its
+    /// Memory segment. ⌘I still toggles the panel (task 854).
+    @MainActor
+    func testRailAvatarOpensTheAvatarMenu() throws {
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        // Soul and Memory opens the inspector only while maxd answers,
+        // so wait for the connection before leaving the chat.
+        E2EHarness.requireConnected(E2EHarness.composer(in: app), what: "the composer", in: app)
+        E2EHarness.startNewChat(in: app)
+
+        let feed = app.buttons[E2EHarness.ID.rail("feed")].firstMatch
+        XCTAssertTrue(feed.waitForExistence(timeout: 20), "no Feed rail icon")
+        E2EHarness.activate(feed)
+
+        let avatar = E2EHarness.element(E2EHarness.ID.railAvatar, in: app)
+        XCTAssertTrue(
+            avatar.waitForExistence(timeout: 10),
+            "the rail avatar does not show off the chat. Accessibility tree:\n\(app.debugDescription)"
+        )
+        E2EHarness.activate(avatar)
+
+        let soulAndMemory = app.menuItems["avatar-menu-soul-and-memory"].firstMatch
+        XCTAssertTrue(
+            soulAndMemory.waitForExistence(timeout: 10),
+            "clicking the rail avatar opened no avatar menu"
+        )
+        XCTAssertTrue(
+            app.menuItems["avatar-menu-background"].firstMatch.exists,
+            "the avatar menu has no background picker"
+        )
+        // Approvals joins the menu only while any wait (task 854);
+        // none wait here, so no item. The waiting case is
+        // MaxMacApprovalUITests.
+        XCTAssertFalse(
+            app.menuItems["avatar-menu-approvals"].firstMatch.exists,
+            "the avatar menu offers Approvals with none waiting"
+        )
+        XCTAssertFalse(
+            E2EHarness.element("inspector-header", in: app).exists,
+            "clicking the rail avatar toggled the inspector instead of opening its menu"
+        )
+        attach(app, named: "rail-avatar-menu")
+
+        E2EHarness.activate(soulAndMemory)
+        XCTAssertTrue(
+            E2EHarness.element("inspector-header", in: app).waitForExistence(timeout: 10),
+            "Soul and Memory did not open the inspector"
+        )
+        let memorySegment = app.buttons["inspector-segment-memory"].firstMatch
+        XCTAssertTrue(memorySegment.waitForExistence(timeout: 10), "no Memory segment")
+        XCTAssertTrue(memorySegment.isSelected, "the inspector did not open on Memory")
+        XCTAssertTrue(
+            E2EHarness.element("memory-card-soul", in: app).waitForExistence(timeout: 10),
+            "the Memory segment shows no Soul card"
+        )
+
+        // ⌘I still toggles the panel from off the chat.
+        app.typeKey("i", modifierFlags: .command)
+        XCTAssertTrue(
+            E2EHarness.element("inspector-header", in: app).waitForNonExistence(timeout: 10),
+            "⌘I did not close the inspector"
+        )
     }
 
     // MARK: - Helpers

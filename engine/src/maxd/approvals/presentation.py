@@ -262,10 +262,20 @@ def approval_presentation(
             card = schedule_card(target)
             rows = (*card.rows, _category(category))
             return ApprovalPresentation(card.title_key, card.title_args, "goal", rows)
-        case "file_read" | "file_list" | "file_write" | "file_edit" | "file_trash" | "file_undo":
+        case (
+            "file_read"
+            | "file_list"
+            | "file_write"
+            | "file_edit"
+            | "file_trash"
+            | "file_undo"
+            | "office_file"
+        ):
             return file_presentation(_category(category), target)
         case "messages_send":
             return message_presentation(_category(category), target)
+        case "message_draft":
+            return message_presentation(_category(category), target, "draft")
         case "messages_read" | "one_time_code":
             return messages_read_presentation(tool, _category(category), target)
         case _:

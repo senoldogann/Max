@@ -16,10 +16,11 @@ import pytest
 
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
-from maxd.agent.tools.gate_categories import always_asks
+from maxd.agent.tools.gate_categories import action_categories, always_asks
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.vault import FILL_REFUSALS, VaultTools
 from maxd.browser.driver import FILL_SECRET_CODES, ElementRef, FillSecretResult
+from maxd.browser.driver.fill_secret_logic import amount_as_shown, processor_frame_allowed
 from maxd.browser.service import BrowserErasing, BrowserService
 from maxd.erase_generation import ERASE_GENERATION
 from maxd.store import initialize_database
@@ -48,6 +49,10 @@ class _FakeSession:
         self.received_live: Callable[[], bool] | None = None
         self.autocomplete = "current-password"
         self.fill_tokens: list[frozenset[str] | None] = []
+        self.frame_host: str | None = None
+        self.amount: str | None = None
+        self.allow_processor: list[bool] = []
+        self.approved_frame_hosts: list[str | None] = []
 
     async def current_url(self, run_id: str) -> str:
         return self.url
@@ -62,8 +67,12 @@ class _FakeSession:
         expected_url: str,
         live: Callable[[], bool],
         field_tokens: frozenset[str] | None = None,
+        allow_processor_frame: bool = False,
+        approved_frame_host: str | None = None,
     ) -> FillSecretResult:
         self.fills.append((ref, host, len(secret)))
+        self.allow_processor.append(allow_processor_frame)
+        self.approved_frame_hosts.append(approved_frame_host)
         self.fill_tokens.append(field_tokens)
         self.received_url = expected_url
         self.received_live = live
@@ -111,11 +120,28 @@ class _FakeService:
         expected_url: str,
         live: Callable[[], bool],
         field_tokens: frozenset[str] | None = None,
+        allow_processor_frame: bool = False,
+        approved_frame_host: str | None = None,
     ) -> FillSecretResult:
         assert self._session is not None
         return await self._session.fill_secret(
-            run_id, ref, expected, host, secret, expected_url, live, field_tokens
+            run_id,
+            ref,
+            expected,
+            host,
+            secret,
+            expected_url,
+            live,
+            field_tokens,
+            allow_processor_frame,
+            approved_frame_host,
         )
+
+    async def card_field_facts(
+        self, run_id: str, ref: str, expected: ElementRef
+    ) -> tuple[str | None, str | None]:
+        assert self._session is not None
+        return self._session.frame_host, self._session.amount
 
     async def field_autocomplete(self, run_id: str, ref: str, expected: ElementRef) -> str | None:
         assert self._session is not None
@@ -240,6 +266,8 @@ class _EraseDuringFillSession(_FakeSession):
         expected_url: str,
         live: Callable[[], bool],
         field_tokens: frozenset[str] | None = None,
+        allow_processor_frame: bool = False,
+        approved_frame_host: str | None = None,
     ) -> FillSecretResult:
         _ = ERASE_GENERATION.advance()
         if not live():
@@ -268,6 +296,8 @@ class _ErasingFillService(_FakeService):
         expected_url: str,
         live: Callable[[], bool],
         field_tokens: frozenset[str] | None = None,
+        allow_processor_frame: bool = False,
+        approved_frame_host: str | None = None,
     ) -> FillSecretResult:
         raise BrowserErasing("Max is erasing its data")
 
@@ -364,7 +394,7 @@ def test_fill_secret_success_returns_only_filled_kind_host(tmp_path: Path) -> No
     asyncio.run(run())
 
 
-def test_fill_secret_refuses_an_unknown_entry_and_a_card(tmp_path: Path) -> None:
+def test_fill_secret_refuses_unknown_and_fills_a_card(tmp_path: Path) -> None:
     async def run() -> None:
         store, runs, session, _, run_id = await _setup(tmp_path, url=f"https://{_HOST}/login")
         tools = _tools(store, runs, _FakeService(session, _password_view()))
@@ -376,7 +406,7 @@ def test_fill_secret_refuses_an_unknown_entry_and_a_card(tmp_path: Path) -> None
         card = await store.create(
             kind="card",
             label="Card",
-            blob='{"number": "4242424242424242"}',
+            blob=_CARD_BLOB,
             host=None,
             username_hint=None,
             card_brand="visa",
@@ -384,10 +414,48 @@ def test_fill_secret_refuses_an_unknown_entry_and_a_card(tmp_path: Path) -> None
             source="owner",
             now=_NOW,
         )
-        refused = await tools.fill_secret(run_context, {"ref": card.id, "field": "e5"})
+        rows = json.loads((await tools.list_entries(run_context, {})).text)
+        card_row = next(row for row in rows if row["kind"] == "card")
+        assert (card_row["card_brand"], card_row["card_last4"]) == ("visa", "4242")
+        gate = _RecordingGate()
+        service = cast(BrowserService, _FakeService(session, _password_view()))
+        card_tools = VaultTools(store, service, runs, gate)
+        session.autocomplete = "cc-number"
+        session.outcome = FillSecretResult(True, None, 19)
+        filled = await card_tools.fill_secret(run_context, {"ref": card.id, "field": "e5"})
+        assert json.loads(filled.text) == {"filled": True, "kind": "card", "host": _HOST}
+        target = gate.calls[0][1]
+        assert (target.fill_kind, target.fill_card_brand, target.fill_card_last4) == (
+            "card",
+            "visa",
+            "4242",
+        )
+        assert target.fill_entry_ref == card.id and target.fill_amount is None
+        assert session.allow_processor == [False]
+        assert session.approved_frame_hosts == [None]
+        # Canary: no card value in the result, list, gate target or trail.
+        trail = json.dumps([event.data for event in runs.list_events(run_id, 0)])
+        for canary in ("4242 4242", "12/29", '"123"'):
+            assert canary not in filled.text + json.dumps(rows) + repr(target) + trail
+        # A processor frame is allowed and named on the approval target,
+        # with the amount exactly as the page showed it.
+        session.frame_host, session.amount = "js.stripe.com", "€49.00"
+        session.autocomplete = "cc-exp"
+        session.outcome = FillSecretResult(True, None, 5)
+        again = await card_tools.fill_secret(run_context, {"ref": card.id, "field": "e5"})
+        assert not again.is_error, again.text
+        assert gate.calls[1][1].fill_frame_host == "js.stripe.com"
+        assert gate.calls[1][1].fill_amount == "€49.00"
+        assert session.allow_processor[-1] is True
+        # The fill is told which frame host the owner was shown: the
+        # driver refuses any other frame at fill time.
+        assert session.approved_frame_hosts[-1] == "js.stripe.com"
+        # Any other cross-origin frame refuses before the gate or fill.
+        session.frame_host = "evil.example"
+        refused = await card_tools.fill_secret(run_context, {"ref": card.id, "field": "e5"})
         assert refused.is_error
-        assert refused.text.startswith("error [vault_wrong_kind]:")
-        assert session.fills == []
+        assert refused.text.startswith("error [vault_cross_origin_frame]:")
+        assert len(gate.calls) == 2 and len(session.fills) == 2
 
     asyncio.run(run())
 
@@ -674,6 +742,49 @@ def test_field_roles_map_autocomplete_tokens_to_blob_values() -> None:
     assert value_for_role("personal_info", "{}", "email") is None
 
 
+_CARD_BLOB = '{"number": "4242 4242 4242 4242", "expiry": "12/29", "cvc": "123", "name": "Ada"}'
+
+
+def test_card_field_roles_map_cc_tokens_to_blob_values() -> None:
+    """Task 311 slice 1: card roles exist before card fill is enabled.
+
+    Only cc-* tokens name a card value; a password/address token, cc-type
+    (brand is metadata, not a blob value) and a malformed expiry have no
+    honest value, so they refuse as the wrong field / invalid blob.
+    """
+    assert field_role_for("card", "cc-number") == "cc-number"
+    assert field_role_for("card", "section-blue cc-exp") == "cc-exp"
+    assert field_role_for("card", "current-password") is None
+    assert field_role_for("card", "cc-type") is None
+    assert field_role_for("password", "cc-number") is None
+    assert value_for_role("card", _CARD_BLOB, "cc-number") == "4242 4242 4242 4242"
+    assert value_for_role("card", _CARD_BLOB, "cc-exp") == "12/29"
+    assert value_for_role("card", _CARD_BLOB, "cc-exp-month") == "12"
+    assert value_for_role("card", _CARD_BLOB, "cc-exp-year") == "2029"
+    assert value_for_role("card", _CARD_BLOB, "cc-csc") == "123"
+    assert value_for_role("card", _CARD_BLOB, "cc-name") == "Ada"
+    bad = '{"number": "4242", "expiry": "13/29", "cvc": "12a"}'
+    assert value_for_role("card", bad, "cc-exp") is None
+    assert value_for_role("card", bad, "cc-exp-month") is None
+    assert value_for_role("card", bad, "cc-csc") is None
+    assert value_for_role("card", "{}", "cc-number") is None
+
+
+def test_a_card_fill_always_asks_as_payment() -> None:
+    """Task 311: a card fill is a payment, so full_auto cannot relax it
+    and a Payment Block still refuses it (the category applies)."""
+    target = ToolTarget.fill_secret(
+        "https://shop.example/checkout", "textbox", "Card number", "Visa", None, "e5", kind="card"
+    )
+    assert always_asks("fill_secret", target) is True
+    categories, primary, forced = action_categories("fill_secret", target, False)
+    assert "payment" in categories and primary == "payment" and forced is True
+    password = ToolTarget.fill_secret(
+        "https://shop.example/login", "textbox", "Password", "Shop", "ada", "e5"
+    )
+    assert always_asks("fill_secret", password) is False
+
+
 def test_address_fill_asks_first_time_per_host_only(tmp_path: Path) -> None:
 
     async def run() -> None:
@@ -725,3 +836,19 @@ def test_personal_info_fill_wrong_kind_refused_and_listed(tmp_path: Path) -> Non
         assert "Fake Street" not in json.dumps(rows)
 
     asyncio.run(run())
+
+
+def test_processor_frame_allowlist_and_amount_as_shown() -> None:
+    """Task 311 slice 4: only the fixed processors may host a card field
+    cross-origin, and an amount is read only when the page names one
+    total unambiguously — never invented from a stray price."""
+    assert processor_frame_allowed("https://js.stripe.com/v3")
+    assert processor_frame_allowed("https://checkoutshopper-live.adyen.com/checkout")
+    assert processor_frame_allowed("https://assets.braintreegateway.com/hosted-fields")
+    assert not processor_frame_allowed("https://stripe.com.evil.example/v3")
+    assert not processor_frame_allowed("https://evil-stripe.com/v3")
+    assert not processor_frame_allowed("http://js.stripe.com/v3")
+    assert amount_as_shown("Subtotal €40.00\nTotal due €49.00\nPay now") == "€49.00"
+    assert amount_as_shown("Pay $12.50") == "$12.50"
+    assert amount_as_shown("A nice shirt €40.00") is None
+    assert amount_as_shown("Total €49.00\nTotal €59.00") is None

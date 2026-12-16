@@ -1,16 +1,22 @@
-"""Whether MaxAgent may script Messages, read without ever prompting.
+"""Whether MaxAgent may script an app, and asking for that grant.
 
 ``AEDeterminePermissionToAutomateTarget`` with ``askUserIfNeeded`` false
-answers from the TCC database only. It cannot answer for an app that is
-not running (``procNotFound``), so that state is ``None`` and the report
-leaves the row out rather than guess. The C call goes through ``ctypes``;
-any failure to reach it also reads as ``None``.
+answers from the TCC database only, which is how the permissions report
+reads the Messages row without ever prompting. Setup asks with it true
+(task 857), which shows the system prompt or registers MaxAgent in the
+Automation pane. It cannot answer for an app that is not running
+(``procNotFound``), so that state is ``None`` and the report leaves the
+row out rather than guess. The C call goes through ``ctypes``; any
+failure to reach it also reads as ``None``.
 """
 
 import ctypes
+import logging
 import sys
 
 from maxd.desktop.permissions import MESSAGES_BUNDLE_ID, AutomationGrant
+
+logger = logging.getLogger(__name__)
 
 _CORE_SERVICES = "/System/Library/Frameworks/CoreServices.framework/CoreServices"
 
@@ -38,11 +44,16 @@ class _AEDesc(ctypes.Structure):
 
 def messages_automation() -> AutomationGrant | None:
     """The Automation grant for Messages, or ``None`` when it cannot be read."""
+    return automation_permission(MESSAGES_BUNDLE_ID, ask=False)
+
+
+def automation_permission(bundle_id: str, *, ask: bool) -> AutomationGrant | None:
+    """The Automation grant for one app; ``ask`` may show the prompt."""
     if sys.platform != "darwin":
         return None
     try:
         services = ctypes.CDLL(_CORE_SERVICES)
-        bundle = MESSAGES_BUNDLE_ID.encode()
+        bundle = bundle_id.encode()
         target = _AEDesc()
         created = services.AECreateDesc(
             ctypes.c_uint32(_four_cc(b"bund")),
@@ -58,10 +69,15 @@ def messages_automation() -> AutomationGrant | None:
                 ctypes.byref(target),
                 ctypes.c_uint32(_four_cc(b"****")),
                 ctypes.c_uint32(_four_cc(b"****")),
-                ctypes.c_bool(False),
+                ctypes.c_bool(ask),
             )
         finally:
             services.AEDisposeDesc(ctypes.byref(target))
     except (OSError, AttributeError):
         return None
-    return automation_state(int(status))
+    state = automation_state(int(status))
+    if ask and state is None:
+        # Task 857: a setup ask that silently does nothing must leave a
+        # trace. The status is an OSStatus code; no app data is logged.
+        logger.warning("Automation request failed: status %s", int(status))
+    return state

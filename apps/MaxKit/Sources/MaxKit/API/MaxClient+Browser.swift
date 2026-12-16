@@ -60,20 +60,10 @@ public struct SignInWindowResult: Codable, Equatable, Sendable {
 /// and sends nothing unless it lists the feature (task 526).
 extension MaxClient {
 
-    /// Copies the sign-ins of the owner's Chrome profile (the default
-    /// profile when `sourceProfile` is nil) into Max's profile. The
-    /// owner's Chrome must be quit; the engine answers 409 with its
-    /// own reason while it runs, and 404 when the profile has no
-    /// cookies to import. Throws `EngineCapabilityMissing` without a
-    /// request when `engine` does not list `chrome_sign_in_import`.
-    ///
-    /// The timeout outlasts the engine's own bound: after the copy it
-    /// counts the readable cookies for up to 120 seconds, a Keychain
-    /// prompt waiting on the owner included
-    /// (`COUNT_TIMEOUT_SECONDS` in `api/browser_profile.py`), so the
-    /// URL loading default of 60 seconds would give up on an import
-    /// the engine is still finishing — and the owner would be told it
-    /// failed while the sign-ins in fact landed (task 715).
+    /// Legacy importer wire method. Mac Settings does not use it, even with
+    /// older engines, because `chrome_sign_in_import` also enables the sign-in
+    /// window and is not an import availability check. Current engines refuse
+    /// before touching a profile. Separate history import is unaffected.
     public func importChromeSignIns(sourceProfile: String? = nil, engine: VersionOut)
         async throws -> ChromeImportResult
     {

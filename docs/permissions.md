@@ -261,11 +261,12 @@ Warn when a Block conflicts with desktop schedules (“This schedule needs Mac c
 
 Contacts is an optional MaxAgent grant. The contacts lookup tool takes a specific name and
 one kind of address (phone or email); it does not read other fields or write contacts.
-The grant row and the lookup never request Contacts permission. Without existing access,
-Max reports the missing grant and links to macOS Privacy & Security → Contacts; opening
-this pane does not itself establish a first grant. A first-use, owner-initiated grant
-flow is not provided here. Limited access only exposes contacts macOS made available
-to MaxAgent. Contacts lookup does not send messages.
+The lookup never requests Contacts permission; only the Mac grant rows ask (setup and
+Settings → Permissions), through the local permission request route below. Without
+existing access, Max reports the missing grant; the row's click asks first, then opens
+macOS Privacy & Security → Contacts when the grant was refused or is limited.
+Limited access only exposes contacts macOS made
+available to MaxAgent. Contacts lookup does not send messages.
 
 This read uses the active-run gate and macOS grant without a new approval card in either
 mode. It is exposed to Claude subscription runs, not to the current restricted OpenCode Go
@@ -277,13 +278,23 @@ instructions. Max marks the conversation as having read outside content before t
 lookup runs, so later memory, goal, and schedule writes still need approval.
 
 On iPhone show each grant’s status only (the footer says grants change on the Mac); do
-not show the always-empty Automation row from `desktop/permissions.py`. The Mac names
-each Automation app (“Automation: Safari”) and offers System Settings only for a grant
-that is not given. Calendar and Reminders show on both apps (task 440); while macOS has
-not asked yet, Mac setup offers “Allow…” instead of System Settings, because their
-panes list only apps already prompted. That button calls the Mac-listener-only
-`POST /v1/permissions/request` (feature `permission_request`), so the prompt is
-MaxAgent’s and a paired phone cannot raise it; once refused, the row offers the pane. When Mac control is Allow but
+not show the always-empty Automation row from `desktop/permissions.py`, and never send
+a permission request from the phone. The Mac names each Automation app (“Automation:
+Safari”). In Mac setup and Settings → Permissions, clicking a grant that is not given
+asks first through the Mac-listener-only `POST /v1/permissions/request`, so the prompt
+or pane registration is MaxAgent’s: “Allow…” while macOS has not asked yet, “Open System
+Settings” once refused. Calendar and Reminders ride feature `permission_request` (task
+440); Accessibility, Screen Recording, Input Monitoring, Contacts and Automation need
+`permission_request_all` (tasks 857, 870), and an engine that does not list the kind's
+feature is sent nothing — the click opens the pane instead. Each kind calls the native
+registration or prompt API; after the ask, the exact pane opens when a switch still
+needs flipping there (the registration-only kinds, a refusal, or limited access), and
+stays closed when the ask granted it. An Automation ask names its target with
+`bundle_id`, defaulting to Messages. Full Disk Access has no prompt: its row keeps the
+one-click Finder reveal of MaxAgent beside the pane link and sends no request. The Mac
+microphone row is the app's own grant, read and asked locally, never through the engine.
+A native failure logs only the NSError domain and code, never its message or user info.
+When Mac control is Allow but
 Accessibility is missing, show “Accessibility is off on your Mac” /
 “Mac’inde Erişilebilirlik kapalı” on that row. Permissions, scope actions, and
 device-proof failure must be readable in English and Turkish on both surfaces.

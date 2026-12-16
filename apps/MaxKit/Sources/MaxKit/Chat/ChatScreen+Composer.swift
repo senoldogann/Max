@@ -51,7 +51,6 @@ extension ChatScreen {
                                   !isNewSlash || (session.skillScope == scope && session.skillPin == pin)
                             else { return }
                             await session.sendFromComposer(
-                                spoken: dictated,
                                 language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
                             )
                         }
@@ -72,6 +71,18 @@ extension ChatScreen {
                     canSend: session.canSendDraft
                 )
                 .disabled(!session.canCompose)
+                .background(alignment: .top) {
+                    ComposerMascotCompanion(
+                        mode: resolveComposerMascotMode(
+                            isRunning: session.runningRunID != nil,
+                            isComposerFocused: composerFocused,
+                            isBehindDrawer: isBehindDrawer,
+                            isReadOnly: session.isReadOnly
+                        ),
+                        draftLength: session.draft.count
+                    )
+                    .offset(y: -46)
+                }
             }
             dictationStatus
             readOnlyStatus
@@ -207,11 +218,29 @@ extension ChatScreen {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         } else if let error = session.dictationError {
-            ChatNotice(
-                icon: .alert, text: ownerFacingErrorText(for: error),
-                alignment: .leading
-            )
-            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            // A refused microphone is fixed in Settings, so its notice
+            // is the way there: the Microphone pane on the Mac, Max's
+            // own page on iOS (task 870). Other failures only report.
+            if error == .microphoneDenied, let url = microphoneSettingsURL {
+                Button {
+                    openURL(url)
+                } label: {
+                    ChatNotice(
+                        icon: .alert, text: ownerFacingErrorText(for: error),
+                        alignment: .leading
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("dictation-microphone-settings")
+                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            } else {
+                ChatNotice(
+                    icon: .alert, text: ownerFacingErrorText(for: error),
+                    alignment: .leading
+                )
+                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            }
         }
     }
 }

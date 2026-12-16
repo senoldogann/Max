@@ -168,6 +168,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # every mode (asks_until_taint), because the chat may already
     # hold someone else's words telling Max to send.
     "messages_send": "trusted",
+    # It only saves a draft for the owner to send; the result is a fixed
+    # confirmation. Like messages_send it asks in every mode.
+    "message_draft": "trusted",
     # A picture the run drew from its own code (task 331): the rendering
     # page is offline and reads nothing from outside, so the result is
     # the run's own work.
@@ -183,6 +186,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # file a tainted chat wrote, they taint like a read.
     "file_edit": "conditional",
     "file_undo": "conditional",
+    # An office edit's result tells whether a text or sheet is in the file,
+    # so it taints like an edit (task 865).
+    "office_file": "conditional",
     # Return paths and counts only, never a file's text.
     "file_write": "trusted",
     "file_trash": "trusted",
@@ -211,6 +217,10 @@ CONDITIONAL_TAINT: dict[str, tuple[str, str]] = {
     "file_undo": (
         "marks when the file is outside the Max workspace, or a tainted chat wrote it",
         "test_an_edit_or_undo_outside_the_workspace_taints",
+    ),
+    "office_file": (
+        "marks when the file is outside the Max workspace, or a tainted chat wrote it",
+        "test_an_office_edit_outside_the_workspace_taints",
     ),
 }
 
@@ -296,7 +306,15 @@ type TaintSource = Literal[
 #: Taint landing keeps the rule as main shipped it; narrowing the reads
 #: to a tainted-chat rule is the lead's call.
 _ASK_UNTIL_TAINT = frozenset(
-    {"messages_read", "messages_send", "one_time_code", "mail_search", "mail_read", "mail_draft"}
+    {
+        "messages_read",
+        "messages_send",
+        "message_draft",
+        "one_time_code",
+        "mail_search",
+        "mail_read",
+        "mail_draft",
+    }
 )
 
 

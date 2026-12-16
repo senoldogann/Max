@@ -123,10 +123,12 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "memory_edit": "memory_write",
     "memory_recall": "memory_search",
     "memory_write": "memory_write",
-    # Messages is a Mac app: reading chats or a code reads it, a send acts
-    # in it. No recipient, chat or code ever names a step (task 611).
+    # Messages is a Mac app: reading chats or a code reads it, a send or draft acts
+    # in it. No recipient, chat or code ever names a step (task 611, 866).
+    "message_draft": "app_act",
     "messages_read": "app_read",
     "messages_send": "app_act",
+    "office_file": "file_write",
     "one_time_code": "app_read",
     # Cards and a question are part of the answer itself, so they record
     # no step, like the activity feed reads them as a reply. The secret
@@ -304,7 +306,15 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
             return "MEMORY.md"
         case "mail_search" | "mail_read" | "mail_draft":
             return "Mail"
-        case "file_read" | "file_list" | "file_write" | "file_edit" | "file_trash" | "file_undo":
+        case (
+            "file_read"
+            | "file_list"
+            | "file_write"
+            | "file_edit"
+            | "file_trash"
+            | "file_undo"
+            | "office_file"
+        ):
             return file_target(arguments.get("path"))
         case _:
             return None

@@ -54,9 +54,8 @@ One file per area; a feature changes only its own file.
 ## Screens and components
 
 - **Unbuilt parts stay hidden.** The screens below describe the full design. Until a part works end to end, the
-  apps leave it out instead of showing a placeholder or a dead control. Hidden today: the Library tab and sidebar
-  row, "Create space", the profile's share circle and avatar edit badge, the Mac command
-  palette, the Mac settings card and the Mac onboarding card. Each comes back with its working screen. The built
+  apps leave it out instead of showing a placeholder or a dead control. Hidden today: "Create space", the profile's share circle and avatar edit badge,
+  the Mac command palette, the Mac settings card and the Mac onboarding card. Each comes back with its working screen. The built
   settings rows are the ones in `SettingsCatalog` plus the Mac-only sections in `docs/mac-design.md`; a row behind
   an optional engine route is listed only while the engine lists that feature.
 

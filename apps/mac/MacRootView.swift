@@ -28,6 +28,7 @@ struct MacRootView: View {
     @State var ideasSession: IdeasSession?
     @State var schedulesSession: SchedulesSession?
     @State var approvalsSession: ApprovalsSession?
+    @State var librarySession: LibrarySession?
     /// The needs-you list behind the rail entry and its sheet.
     @State var needsYou: MacNeedsYouModel?
     @State var isNeedsYouPresented = false
@@ -63,14 +64,12 @@ struct MacRootView: View {
     @State var sideChatList: SideChatList?
     /// Whether New chat can start, for the rail in `MacRootView+Columns.swift`.
     var sideChatListAvailable: Bool { sideChatList != nil }
-    @State var chatSearchText = ""
     /// Internal for `MacRootView+CommandPalette.swift`, as are the two
     /// palette states below it.
-    @State var isChatsPanelShown = false
     /// The command palette (`⌘K`, the rail's search icon) and its own
     /// chat list, made fresh each time it opens so its query never
-    /// narrows the chat list panel's rows. Nil while maxd is not
-    /// running; the palette opens anyway and says so.
+    /// narrows the root list's rows or the Spotlight index. Nil while
+    /// maxd is not running; the palette opens anyway and says so.
     @State var isCommandPaletteShown = false
     @State var commandPaletteList: SideChatList?
     @State private var isConfirmingStop = false
@@ -269,30 +268,6 @@ struct MacRootView: View {
         runNotifier.onRefreshOpenChat = { session?.refreshOpenChat() }
     }
 
-    /// The "Chats" pill and the panel it opens, anchored under it.
-    var chatsPill: some View {
-        MacChatsPill { isChatsPanelShown.toggle() }
-            .popover(isPresented: $isChatsPanelShown, arrowEdge: .bottom) {
-                if let sideChatList {
-                    MacChatListPanel(
-                        list: sideChatList,
-                        searchText: $chatSearchText,
-                        selectedChatID: selectedChatID,
-                        onOpen: { id in
-                            isChatsPanelShown = false
-                            openSideChat(id)
-                        },
-                        onRename: renameSideChat,
-                        onDelete: deleteSideChat,
-                        onNewChat: {
-                            isChatsPanelShown = false
-                            startNewChat()
-                        }
-                    )
-                }
-            }
-    }
-
     /// The connection state the rail dot and the status pill carry.
     var railConnectionState: MacConnectionState {
         switch connection {
@@ -308,23 +283,17 @@ struct MacRootView: View {
         return { isConfirmingStop = true }
     }
 
-    /// The open chat while Chat shows; nil on every other destination.
-    private var selectedChatID: String? {
-        guard selection == .chat else { return nil }
-        return connection.session?.openConversationID
-    }
-
-    /// Reloads the side chats without changing the search.
+    /// Reloads the side chats, newest first.
     func reloadSideChats() async {
-        await sideChatList?.load(openConversationID: nil, query: chatSearchText)
+        await sideChatList?.load(openConversationID: nil, query: "")
         await indexChatsForSpotlight()
     }
 
-    /// Makes Spotlight hold exactly the chats the side list holds. A
-    /// search narrows the list to its matches, and the list is not there
-    /// before the first connect; neither is indexed.
+    /// Makes Spotlight hold exactly the chats the side list holds. The
+    /// list is not there before the first connect; then nothing is
+    /// indexed.
     private func indexChatsForSpotlight() async {
-        guard sideChatList != nil, sideChatSearchQuery(chatSearchText) == nil else { return }
+        guard sideChatList != nil else { return }
         let now = Date()
         let chats = (sideChatList?.rows ?? []).compactMap { spotlightChat(from: $0, now: now) }
         await spotlightIndex.replaceAll(with: chats)
@@ -387,7 +356,7 @@ struct MacRootView: View {
 
     /// Starts a new chat in the Chat destination and refreshes the list, so
     /// the chat it replaced shows up there once it has a message. The rail
-    /// and the chat list panel share this action with File → New chat.
+    /// shares this action with File → New chat.
     func startNewChat() {
         selection = .chat
         connection.session?.startNewConversation()
@@ -396,28 +365,44 @@ struct MacRootView: View {
         }
     }
 
-    /// The list owns the reload and any rename failure.
-    private func renameSideChat(id: String, title: String) {
-        Task { await sideChatList?.rename(id: id, title: title) }
+    /// Renames one chat from the command palette (task 856): the
+    /// palette's own list renames and reloads its rows, failure
+    /// included, then the root list and Spotlight follow.
+    func renameSideChat(id: String, title: String) {
+        Task {
+            await (commandPaletteList ?? sideChatList)?.rename(id: id, title: title)
+            await reloadSideChats()
+        }
+    }
+
+    /// Pins or unpins one chat from the command palette, like the
+    /// rename above: the palette list reloads, then the root follows.
+    func pinSideChat(_ chat: DrawerSideChat) {
+        Task {
+            await (commandPaletteList ?? sideChatList)?.togglePin(chat)
+            await reloadSideChats()
+        }
     }
 
     /// Deletes one chat; when it was the open one, the session opens the
     /// newest remaining chat or a new one, and the list reloads. The
     /// session knows the delete is this device's own before it starts,
     /// so a 404 meanwhile never says another device deleted it.
-    private func deleteSideChat(id: String) {
+    func deleteSideChat(id: String) {
         connection.session?.deletionStarted(id: id)
         Task {
-            guard let outcome = await sideChatList?.delete(id: id) else {
+            // The palette's list deletes and reloads its own rows; the
+            // root list reloads below either way, so Spotlight and the
+            // recents never keep the deleted chat.
+            guard let outcome = await (commandPaletteList ?? sideChatList)?.delete(id: id)
+            else {
                 connection.session?.deletionFailed(id: id)
                 return
             }
             // The session decides what the outcome leaves: see
             // `deletionEnded(id:outcome:)`.
-            let left = await connection.session?.deletionEnded(id: id, outcome: outcome) ?? false
-            if left {
-                await reloadSideChats()
-            }
+            _ = await connection.session?.deletionEnded(id: id, outcome: outcome)
+            await reloadSideChats()
         }
     }
 
@@ -445,6 +430,7 @@ struct MacRootView: View {
         ideasSession = nil
         schedulesSession = nil
         approvalsSession = nil
+        librarySession = nil
         memoryDocuments = nil
         sideChatList = nil
         // The palette's rows are the old connection's chats; after an

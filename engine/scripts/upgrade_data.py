@@ -28,7 +28,7 @@ from upgrade_json import (
     text,
 )
 from upgrade_manifest import SKIPS, Conversation, Manifest, Policy
-from upgrade_runs import empty_history
+from upgrade_runs import empty_history, wait_for_scripted_text
 
 LONG_TURNS = 12
 SHORT_TURNS = 2
@@ -160,6 +160,7 @@ def seed_conversations(client: Client) -> list[str]:
     ids.append(failed)
     stopped = create_conversation(client, "Seed stopped run")
     run_id = send(client, stopped, "Seed stop please.")
+    wait_for_scripted_text(client, run_id)
     wait_run(client, stopped, run_id, ("running",))
     client.post(f"/v1/runs/{run_id}/stop", {})
     wait_run(client, stopped, run_id, ("done", "error"))
@@ -328,6 +329,7 @@ def snapshot(client: Client) -> Manifest:
             choices={
                 text(row, "id"): text(row, "choice") for row in objects(field(policy, "categories"))
             },
+            never_ask=policy.get("never_ask") is True,
         ),
         goals=objects(client.get("/v1/goals")),
         ideas=objects(client.get("/v1/ideas")),

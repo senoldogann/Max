@@ -56,9 +56,9 @@ process — including `desktop_act` typing `security find-generic-password -w` i
 `full_auto` — reads them silently, and `-w <value>` leaks into argv; the unsigned uv Python
 cannot hold a stable ACL either. Therefore:
 
-- Helper protocol is JSON over stdin/stdout, never argv. MaxAgent passes the helper path in one
-  env var; if it is missing or the helper fails, the vault is unavailable — no fallback, and no
-  "cache decrypted values in memory" fallback either.
+- The helper protocol is JSON over stdin/stdout, never argv. Production has no caller-verified
+  transport; the legacy `MAX_VAULT_HELPER_PATH` variable does not enable one. The vault stays
+  unavailable without fallback or a value cache.
 - The helper, not Python, reads Chrome's Safe Storage key and performs the whole extraction, so
   that key never enters Python.
 - Owner-added entries are written by Max.app directly, never through a maxd HTTP API.
@@ -153,11 +153,7 @@ cannot hold a stable ACL either. Therefore:
 
 Two different things are both called "import"; keep them apart:
 
-1. **Profile seeding**: copy encrypted files into Max's profile and let Chrome decrypt. Today
-   this does not even work as assumed (mock keychain, above), and seeding `Login Data`/`Web Data`
-   would let Chrome autofill with no engine involvement, no trail and no card approval, breaking
-   rules 1–2. Seeding stays cookies-only, and only after build task 0 makes Max's profile use
-   the real key. Chrome's own saving is turned off in Max's profile through its user
+1. **Profile seeding** is unavailable and leaves both profiles untouched. Chrome's own saving is turned off in Max's profile through its user
    preferences — `credentials_enable_service` and `credentials_enable_autosignin` off, and
    `autofill.profile_enabled` / `autofill.credit_card_enabled` off, in the profile's
    `Preferences` file (the user-preference form of `PasswordManagerEnabled=false`,

@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(UIKit)
+    import UIKit
+#endif
 
 /// The state of one macOS grant, as `GET /v1/permissions` names it.
 ///
@@ -130,27 +133,107 @@ public struct Permissions: Decodable, Equatable, Sendable {
     }
 }
 
-/// A grant Mac setup can ask for (task 440): the two EventKit grants.
-/// The raw value is the wire name `POST /v1/permissions/request` takes.
+/// A grant the Mac can ask for (tasks 440, 870). The raw value is the
+/// wire name `POST /v1/permissions/request` takes; the prompt or the
+/// pane registration is MaxAgent's, raised by the engine.
 public enum PermissionRequestKind: String, Sendable {
+    case accessibility
+    case screenRecording = "screen_recording"
+    case inputMonitoring = "input_monitoring"
+    case contacts
     case calendar
     case reminders
+    case automation
 
-    /// The kind a setup row asks for, or nil for a grant macOS cannot
-    /// prompt for from setup.
+    /// The kind a grant row asks for, or nil where macOS cannot be
+    /// asked this way: Full Disk Access has no prompt, and the
+    /// microphone is this app's own grant, asked locally.
     public init?(pane: PermissionPane) {
         switch pane {
+        case .accessibility: self = .accessibility
+        case .screenRecording: self = .screenRecording
+        case .inputMonitoring: self = .inputMonitoring
+        case .contacts: self = .contacts
         case .calendar: self = .calendar
         case .reminders: self = .reminders
-        case .accessibility, .screenRecording, .automation, .fullDiskAccess, .inputMonitoring, .contacts:
-            return nil
+        case .automation: self = .automation
+        case .fullDiskAccess, .microphone: return nil
+        }
+    }
+
+    /// The engine feature that must be listed before this kind may be
+    /// sent: Calendar and Reminders ride the original route, every
+    /// other kind needs the engine that accepts them all (task 870).
+    public var requiredFeature: EngineFeature {
+        switch self {
+        case .calendar, .reminders: return .permissionRequest
+        case .accessibility, .screenRecording, .inputMonitoring, .contacts, .automation:
+            return .permissionRequestAll
         }
     }
 }
 
-/// The body of `POST /v1/permissions/request`.
+/// Whether the click that asked also opens the System Settings pane:
+/// the registration-only kinds, a refusal, a limited grant, or an ask
+/// that could not run (`statusAfterAsk` nil, e.g. an older engine)
+/// still need a switch flipped there; a grant just given stays put.
+public func permissionAskOpensSettings(
+    kind: PermissionRequestKind, statusAfterAsk: PermissionState?
+) -> Bool {
+    switch statusAfterAsk {
+    case .granted: return false
+    case .limited, .denied, nil: return true
+    case .notAsked, .unknown:
+        switch kind {
+        case .accessibility, .screenRecording, .inputMonitoring: return true
+        case .contacts, .calendar, .reminders, .automation: return false
+        }
+    }
+}
+
+/// The Automation target a grant row names, from its row id
+/// (`automation:<bundle id>`), or nil for every other row.
+public func automationBundleID(forRowID id: String) -> String? {
+    let prefix = "automation:"
+    guard id.hasPrefix(prefix) else { return nil }
+    return String(id.dropFirst(prefix.count))
+}
+
+extension Permissions {
+    /// This report's state for one askable grant, so the row that asked
+    /// reads its own answer; nil where the engine does not report it.
+    public func reportedStatus(
+        for kind: PermissionRequestKind, bundleID: String?
+    ) -> PermissionState? {
+        switch kind {
+        case .accessibility: return accessibility
+        case .screenRecording: return screenRecording
+        case .inputMonitoring:
+            switch escStop {
+            case .ready: return .granted
+            case .needsInputMonitoring: return .denied
+            case .unavailable, .unknown, nil: return nil
+            }
+        case .contacts: return contacts
+        case .calendar: return calendar
+        case .reminders: return reminders
+        case .automation:
+            return automation.first { $0.bundleID == bundleID }?.status
+        }
+    }
+}
+
+/// The body of `POST /v1/permissions/request`. `bundle_id` names the
+/// Automation target and is left out for every other kind: the engine
+/// refuses it there, so a client bug is not silently dropped.
 struct PermissionRequestBody: Encodable {
     var kind: String
+    var bundleID: String?
+
+    enum CodingKeys: String, CodingKey {
+        case kind
+        case bundleID = "bundle_id"
+    }
 }
 
 public enum PermissionPane: String, Hashable, Sendable {
@@ -162,6 +245,7 @@ public enum PermissionPane: String, Hashable, Sendable {
     case contacts = "Contacts"
     case calendar = "Calendars"
     case reminders = "Reminders"
+    case microphone = "Microphone"
 
     /// The pane as the owner reads it, from the MaxKit catalog.
     /// The raw value stays English: it is the pane's identity.
@@ -177,6 +261,7 @@ public enum PermissionPane: String, Hashable, Sendable {
         case .contacts: return String(localized: "Contacts", table: "Permissions", bundle: .module)
         case .calendar: return String(localized: "Calendars", table: "Permissions", bundle: .module)
         case .reminders: return String(localized: "Reminders", table: "Permissions", bundle: .module)
+        case .microphone: return String(localized: "Microphone", table: "Permissions", bundle: .module)
         }
     }
 
@@ -192,9 +277,21 @@ public enum PermissionPane: String, Hashable, Sendable {
         case .contacts: target = "Privacy_Contacts"
         case .calendar: target = "Privacy_Calendars"
         case .reminders: target = "Privacy_Reminders"
+        case .microphone: target = "Privacy_Microphone"
         }
         return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(target)")
     }
+}
+
+/// Where the owner turns the microphone back on: the Microphone pane
+/// of System Settings on the Mac, Max's own page in Settings on iOS
+/// (task 870). A fixed local link, never from the engine or a tool.
+public var microphoneSettingsURL: URL? {
+    #if os(iOS)
+    return URL(string: UIApplication.openSettingsURLString)
+    #else
+    return PermissionPane.microphone.settingsURL
+    #endif
 }
 
 public struct PermissionRow: Identifiable, Equatable, Sendable {
@@ -384,6 +481,8 @@ public func permissionDetail(for pane: PermissionPane) -> String {
         return String(localized: "Lets Max read your calendar.", table: "Permissions", bundle: .module)
     case .reminders:
         return String(localized: "Lets Max read your reminders.", table: "Permissions", bundle: .module)
+    case .microphone:
+        return String(localized: "Lets Max hear you for dictation.", table: "Permissions", bundle: .module)
     }
 }
 

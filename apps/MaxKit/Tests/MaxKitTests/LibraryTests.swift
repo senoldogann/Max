@@ -87,6 +87,38 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(split.media.map(\.id), ["a"])
     }
 
+    // MARK: - Source filter
+
+    /// All keeps every source (a web download has no chip yet); Max made
+    /// and You sent keep only their own, in the order given (task 863).
+    func testLibraryItemsFilterBySource() throws {
+        let mine = try Self.item(
+            id: "a", kind: .media, source: .you, time: "2026-12-11T08:00:00+00:00"
+        )
+        let made = try Self.item(
+            id: "b", kind: .file, source: .max, time: "2026-12-10T08:00:00+00:00"
+        )
+        let web = try Self.item(
+            id: "c", kind: .file, source: .web, time: "2026-12-09T08:00:00+00:00"
+        )
+        let items = [mine, made, web]
+        XCTAssertEqual(libraryItems(items, filter: .all).map(\.id), ["a", "b", "c"])
+        XCTAssertEqual(libraryItems(items, filter: .max).map(\.id), ["b"])
+        XCTAssertEqual(libraryItems(items, filter: .you).map(\.id), ["a"])
+    }
+
+    // MARK: - Paging cap
+
+    /// The window grows by a page but never past the engine's
+    /// 200-item cap, and stops at the cap instead of asking for a
+    /// limit the engine refuses with a 422 (dot's audit of #1007).
+    func testLibraryNextLimitCapsAtTheEngineMaximum() {
+        XCTAssertEqual(libraryNextLimit(currentCount: 50, pageLimit: 50, maxLimit: 200), 100)
+        XCTAssertEqual(libraryNextLimit(currentCount: 180, pageLimit: 50, maxLimit: 200), 200)
+        XCTAssertEqual(libraryNextLimit(currentCount: 199, pageLimit: 50, maxLimit: 200), 200)
+        XCTAssertNil(libraryNextLimit(currentCount: 200, pageLimit: 50, maxLimit: 200))
+    }
+
     // MARK: - Fixtures and helpers
 
     private static func item(
