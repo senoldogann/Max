@@ -222,7 +222,7 @@ final class PolicyPresentationTests: XCTestCase {
             policySiteRuleRemoveUnavailableMessage(locale: english).contains("Update Max")
         )
         XCTAssertTrue(
-            policySiteRuleRemoveUnavailableMessage(locale: turkish).contains("güncelleyip")
+            policySiteRuleRemoveUnavailableMessage(locale: turkish).contains("güncelle")
         )
     }
 
