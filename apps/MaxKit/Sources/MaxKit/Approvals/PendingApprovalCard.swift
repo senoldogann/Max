@@ -49,7 +49,7 @@ public struct PendingApprovalCard: View {
                 ApprovalDetailsView(
                     approvalID: approval.id, categories: approval.categories, details: details,
                     fullText: approval.fullText ?? [],
-                    onDecide: { allow in onDecide(allow, allow && approval.scopeOffered ? .once : nil) }
+                    onDecide: { allow in onDecide(allow ? .allow : .deny) }
                 )
             }
             if !offersAllow {

@@ -202,7 +202,7 @@ final class ApprovalAllowRuleTests: ApprovalTestCase {
             id: "a1", category: .webBrowsing, categories: [.webBrowsing],
             summary: "Open example.com", alwaysAllowSite: "https://example.com"
         )
-        let transcript = requestingApproval(request, in: ChatTranscript(messages: []))
+        let transcript = requestingApproval(request, in: ChatTranscript.idle(messages: []))
         XCTAssertEqual(transcript.approvals.first?.alwaysAllowSite, "https://example.com")
     }
 }
