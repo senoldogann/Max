@@ -68,7 +68,7 @@ struct ReplyChip: View {
 /// The line under "Replying to Max": the card's title and price, or the
 /// quoted text for a reply to a message.
 func replyChipTitle(_ quote: ChatReplyQuote) -> String {
-    guard let title = quote.itemTitle else { return quote.snippet }
+    guard let title = quote.itemTitle else { return markdownPreview(quote.snippet) }
     guard let price = quote.itemPrice else { return title }
     return "\(title) · \(price)"
 }

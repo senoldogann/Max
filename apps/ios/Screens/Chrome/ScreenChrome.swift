@@ -71,9 +71,10 @@ struct MainScreenChrome: ViewModifier {
             ZStack(alignment: .top) {
                 HStack(spacing: 0) {
                     CircleIconButton(
-                        icon: .menu,
+                        icon: .panelLeft,
                         label: String(localized: "Open the menu"),
                         diameter: MaxTheme.Spacing.chromeButtonSize,
+                        wearsGlass: true,
                         action: onMenu
                     )
                     .accessibilityHidden(isCovered)
@@ -95,6 +96,7 @@ struct MainScreenChrome: ViewModifier {
                                 icon: contextIcon,
                                 label: contextLabel,
                                 diameter: MaxTheme.Spacing.chromeButtonSize,
+                                wearsGlass: true,
                                 action: onContext
                             )
                             .accessibilityHidden(isCovered)
@@ -126,7 +128,10 @@ struct MainScreenChrome: ViewModifier {
             Button(contextLabel) { onOpenProfile() }
                 .accessibilityIdentifier("chrome-context-open-profile")
         } label: {
-            CircleIconLabel(icon: contextIcon, diameter: MaxTheme.Spacing.chromeButtonSize)
+            CircleIconLabel(
+                icon: contextIcon, diameter: MaxTheme.Spacing.chromeButtonSize,
+                wearsGlass: true
+            )
                 .frame(
                     minWidth: MaxTheme.Spacing.minTouchTarget,
                     minHeight: MaxTheme.Spacing.minTouchTarget
@@ -399,7 +404,8 @@ struct WatchLiveButton: View {
             CircleIconButton(
                 icon: .circlePlay,
                 label: String(localized: "Watch live"),
-                diameter: MaxTheme.Spacing.chromeButtonSize
+                diameter: MaxTheme.Spacing.chromeButtonSize,
+                wearsGlass: true
             ) {
                 session.requestLiveViewer()
             }
