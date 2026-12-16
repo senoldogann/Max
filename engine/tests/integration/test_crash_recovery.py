@@ -21,6 +21,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.json_types import JsonObject
 from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, McpConnection, StreamEvent, TextDelta
@@ -72,7 +73,7 @@ def _stop_server(client: httpx.Client, server: uvicorn.Server, thread: threading
 
 
 def _auth_headers(token: str) -> dict[str, str]:
-    return {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+    return {"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
 
 
 def _parse_frames(lines: Iterator[str]) -> Iterator[JsonObject]:

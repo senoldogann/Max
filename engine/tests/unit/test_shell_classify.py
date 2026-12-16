@@ -2,7 +2,8 @@
 
 The classification only labels the approval card; the sandbox is the
 boundary. These tests pin the one direction that must never be wrong:
-nothing outside a single simple allowlisted command is ``safe``.
+nothing but allowlisted commands joined by pipes or lists is ``safe``
+(task 719 widened it from one simple command).
 """
 
 import pytest
@@ -42,8 +43,6 @@ def test_simple_read_only_commands_are_safe(command: str) -> None:
     "command",
     [
         "ls; rm file",
-        "ls && cat file",
-        "cat file | grep x",
         "echo $(cat file)",
         "echo `cat file`",
         "cat file > copy",

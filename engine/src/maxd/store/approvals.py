@@ -84,6 +84,10 @@ def _offer_of_json(
     )
 
 
+def _offer_wire(rule: SiteRule | None) -> str | None:
+    return f"{rule.scheme}://{rule.host}" if rule is not None else None
+
+
 @dataclass(frozen=True, slots=True)
 class ApprovalStore:
     database_path: Path
@@ -168,6 +172,9 @@ class ApprovalStore:
                     title_args=request.title_args,
                     icon=request.icon,
                     details=request.details,
+                    always_allow_site=_offer_wire(
+                        stored_offer(request.tool, categories, request.target)
+                    ),
                     scope_offered=request.scope_offered,
                 ),
                 now,
@@ -191,6 +198,7 @@ class ApprovalStore:
             title_args=request.title_args,
             icon=request.icon,
             details=request.details,
+            always_allow_site=_offer_wire(stored_offer(request.tool, categories, request.target)),
             scope_offered=request.scope_offered,
         ), None
 
@@ -236,14 +244,14 @@ class ApprovalStore:
         always_allow_site: bool = False,
         scope: ApprovalScope = "once",
     ) -> Approval | None:
-        """Decide one pending approval, proving an allow when the device can.
+        """Decide one pending approval; plain allows are bearer-only (task 717).
 
-        ``decision_credential`` checks the credential (task 215); it,
-        the challenge consumption and the decision share one BEGIN
-        IMMEDIATE transaction, the row records which credential decided
-        it, and a refusal writes nothing and raises ``DeviceProofError``
-        or ``DeviceKeyRequiredError``. None when the approval is no
-        longer pending, its run ended, or the device is gone.
+        ``decision_credential`` checks the credential; it, any site-rule
+        proof consumption and the decision share one BEGIN IMMEDIATE
+        transaction, the row records which credential decided it, and a
+        refused site rule writes nothing and raises ``DeviceProofError``.
+        None when the approval is no longer pending, its run ended, or
+        the device is gone.
         """
         status: ApprovalResolution = "allowed" if allow else "denied"
         now = _now()
@@ -259,7 +267,7 @@ class ApprovalStore:
 
             # The rule this decision would create, revalidated before
             # the credential check so the proof can bind to it: rule
-            # creation is a loosening and needs that proof (task 246).
+            # creation is still a loosening and needs that proof (task 246).
             pending = cast(
                 "tuple[str, ApprovalCategory, str, str] | None",
                 db.execute(
@@ -310,6 +318,9 @@ class ApprovalStore:
                 title_args=presentation.title_args,
                 icon=presentation.icon,
                 details=presentation.details,
+                always_allow_site=_offer_wire(
+                    _offer_of_json(row[2], stored_categories(row[3], row[4]), row[11])
+                ),
                 scope_offered=stored_scope_offered(row[11]),
             )
             _append(db, approval.run_id, ApprovalResolved(approval_id, status), now)

@@ -110,11 +110,12 @@ final class MacPairingRecoveryTests: XCTestCase {
                     return "fixture-signature"
                 }
             ))
-            let result = try await flow.deciding(
-                approvalID: "fixture-approval", allow: true, reason: "Fixture"
+            let result = try await flow.loosening(
+                target: .conversation(id: "42"), purpose: .conversationMode,
+                old: "ask_risky", new: "full_auto", revision: nil, reason: "Fixture"
             ) { proof in
-                XCTAssertEqual(proof?.challengeID, "fixture-challenge-1")
-                XCTAssertEqual(proof?.signature, "fixture-signature")
+                XCTAssertEqual(proof.challengeID, "fixture-challenge-1")
+                XCTAssertEqual(proof.signature, "fixture-signature")
                 return "accepted"
             }
 
@@ -122,13 +123,13 @@ final class MacPairingRecoveryTests: XCTestCase {
             XCTAssertEqual(prompts.value.withLock { $0 }, 1)
         }
 
-        func testAllowDoesNotTryABearerWhenTheLocalKeyCannotBeConfirmed() async {
+        func testSecretSaveDoesNotTryABearerWhenTheLocalKeyCannotBeConfirmed() async {
             let (client, transport) = makeClient(scenario: "no-receipt")
             defer { transport.invalidateAndCancel() }
             let flow = DeviceProofFlow.live(client: client, keyStore: existingKey())
             do {
-                try await flow.deciding(approvalID: "fixture-approval", allow: true, reason: "Fixture") { _ in
-                    XCTFail("An uncertain enrollment must not send an allow")
+                try await flow.saving(requestID: "fixture-request", reason: "Fixture") { _ in
+                    XCTFail("An uncertain enrollment must not send a save")
                 }
                 XCTFail("A fixture refusing the enrollment receipt must stop the action")
             } catch {
@@ -148,8 +149,8 @@ final class MacPairingRecoveryTests: XCTestCase {
                     }
                 ))
                 do {
-                    try await flow.deciding(approvalID: "fixture-approval", allow: true, reason: "Fixture") { _ in
-                        XCTFail("No Allow after the local row changed")
+                    try await flow.saving(requestID: "fixture-request", reason: "Fixture") { _ in
+                        XCTFail("No save after the local row changed")
                     }
                     XCTFail("The renewed identity must be revalidated before signing (\(change))")
                 } catch {
@@ -171,11 +172,12 @@ final class MacPairingRecoveryTests: XCTestCase {
                     return "fixture-signature"
                 }
             ))
-            let result = try await flow.deciding(
-                approvalID: "fixture-approval", allow: true, reason: "Fixture"
+            let result = try await flow.loosening(
+                target: .conversation(id: "42"), purpose: .conversationMode,
+                old: "ask_risky", new: "full_auto", revision: nil, reason: "Fixture"
             ) { proof in
                 let send = sends.value.withLock { $0 += 1; return $0 }
-                XCTAssertEqual(proof?.challengeID, "fixture-challenge-\(send)")
+                XCTAssertEqual(proof.challengeID, "fixture-challenge-\(send)")
                 if send == 1 { throw Self.proofRefused }
                 return "accepted"
             }
@@ -197,8 +199,9 @@ final class MacPairingRecoveryTests: XCTestCase {
                 }
             ))
             do {
-                let _: Void = try await flow.deciding(
-                    approvalID: "fixture-approval", allow: true, reason: "Fixture"
+                let _: Void = try await flow.loosening(
+                    target: .conversation(id: "42"), purpose: .conversationMode,
+                    old: "ask_risky", new: "full_auto", revision: nil, reason: "Fixture"
                 ) { _ in
                     sends.value.withLock { $0 += 1 }
                     throw Self.proofRefused
