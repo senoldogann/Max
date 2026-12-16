@@ -51,7 +51,9 @@ final class HeldEngine: URLProtocol {
             baseURL: URL(string: "http://\(host)")!,
             deviceToken: "test-token",
             session: URLSession(configuration: configuration),
-            diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 200)
+            diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 200),
+            // The reconnect count is still what the tests check; only the pause is skipped.
+            eventBackoffSleep: { _ in }
         )
         return (client, requests, host)
     }
