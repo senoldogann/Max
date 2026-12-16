@@ -354,7 +354,7 @@ def _held_tools(
 ) -> tuple[DesktopService, ToolRegistry, _HoldingGate]:
     gate = _HoldingGate()
     service = DesktopService(_Driver(), monotonic, _overlay(process))
-    return service, DesktopTools(service, gate).registry(), gate
+    return service, DesktopTools(service, gate, None).registry(), gate
 
 
 def test_the_approval_pointer_waits_at_the_ref_then_the_step_runs() -> None:
@@ -500,7 +500,7 @@ def test_a_wrapped_gate_uses_its_brokers_waiting_state() -> None:
         inner = _BrokerGate()
         outer = _OuterGate(inner)
         service = DesktopService(_Driver(), monotonic, _overlay(process))
-        tools = DesktopTools(service, outer).registry()
+        tools = DesktopTools(service, outer, None).registry()
         try:
             inner.answer = asyncio.get_running_loop().create_future()
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
