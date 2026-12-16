@@ -5,9 +5,10 @@ The list joins what the store already holds, so no new producer has to run:
 * ``approval``: an approval row still ``pending`` (the gate's own rows).
 * ``question``: the newest reply of a chat holds an ``ask_owner`` question
   and the owner has not spoken since, so the run waits for an answer.
-* ``blocked``: the newest run of a chat ended with a used-up provider
-  window (``quota`` or ``reset``) and no message came after it, so the work
-  waits for the window to reset.
+* ``blocked``: the newest finished run of a chat ended with a used-up
+  provider window (``quota`` or ``reset``) and no message came after it, so
+  the work waits for the window to reset; a later run that finished
+  successfully ends the wait.
 
 Dot also lists secret requests. Max has no ``ask_secret`` tool and no
 requested-secret table (the vault holds what the owner already saved), so
@@ -103,23 +104,26 @@ SELECT id, conversation_id, run_id, created_at, items_json, items_schema FROM (
 WHERE newest = 1 ORDER BY created_at DESC, id DESC LIMIT ?
 """
 
-#: The newest failed run of each chat when it stopped on a used-up window and
-#: no owner message came after it, filtered before the limit.
+#: The newest finished run of each chat when it stopped on a used-up window
+#: and no owner message came after it, filtered before the limit. Finished
+#: means done or error: a later successful edit or ask-again ends the wait
+#: even though it writes no new owner message (task 778).
 _BLOCKED_SQL = f"""
 SELECT id, conversation_id, created_at FROM (
-  SELECT r.id, r.conversation_id, r.created_at,
+  SELECT r.id, r.conversation_id, r.created_at, r.status,
     ROW_NUMBER() OVER (
       PARTITION BY r.conversation_id ORDER BY r.created_at DESC, r.id DESC) AS newest
-  FROM runs r WHERE r.status = 'error') AS failed
+  FROM runs r WHERE r.status IN ('done', 'error')) AS latest
 WHERE newest = 1
+AND status = 'error'
 AND (
   SELECT json_extract(e.data, '$.code') FROM run_events e
-  WHERE e.run_id = failed.id AND e.type = 'error' ORDER BY e.id DESC LIMIT 1
+  WHERE e.run_id = latest.id AND e.type = 'error' ORDER BY e.id DESC LIMIT 1
 ) IN ({", ".join("?" for _ in BLOCKED_CODES)})
 AND NOT EXISTS (
   SELECT 1 FROM messages n
-  WHERE n.conversation_id = failed.conversation_id AND n.role = 'user'
-  AND n.created_at > failed.created_at)
+  WHERE n.conversation_id = latest.conversation_id AND n.role = 'user'
+  AND n.created_at > latest.created_at)
 ORDER BY created_at DESC, id DESC LIMIT ?
 """
 
@@ -157,7 +161,7 @@ def _questions(database_path: Path) -> list[NeedsYouItem]:
 
 
 def _blocked(database_path: Path) -> list[NeedsYouItem]:
-    """The newest run of each chat that stopped on a used-up provider window."""
+    """The newest finished run of each chat that stopped on a used-up window."""
     with closing(connect(database_path)) as db:
         rows = cast(
             "list[tuple[str, str, str]]",
