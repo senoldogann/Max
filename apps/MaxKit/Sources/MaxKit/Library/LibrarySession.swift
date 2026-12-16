@@ -27,6 +27,12 @@ public final class LibrarySession {
     /// empty list from an unloaded one. Derived from `loadedAt`, so
     /// the two never disagree.
     public var hasLoaded: Bool { loadedAt != nil }
+    /// True when the engine does not list the `library` feature, so
+    /// the screen says so instead of showing an empty list forever.
+    public private(set) var isUnavailable = false
+    /// The source filter the screen shows, kept here so switching
+    /// segments and back keeps the owner's choice.
+    public var filter: LibrarySourceFilter = .all
 
     /// When the last fetch succeeded; a failed one leaves it, so the next
     /// appearance tries again. Not observed: no view reads it.
@@ -48,7 +54,7 @@ public final class LibrarySession {
 
     /// Fetches the newest page. A failure keeps the rows already shown and
     /// sets `failure`; an engine that does not list the `library` feature
-    /// shows no failure, because its screen is never reached. A second
+    /// sets `isUnavailable` instead, so the screen can say so. A second
     /// load while one is running is ignored, and a load-more in flight
     /// finishes first.
     public func load() async {
@@ -58,9 +64,9 @@ public final class LibrarySession {
         do {
             items = try await fetch(limit: pageLimit)
             loadedAt = .now
+            isUnavailable = false
         } catch is EngineCapabilityMissing {
-            // An engine without the feature never shows the screen, so
-            // its empty state is not a failure to read.
+            isUnavailable = true
         } catch {
             failure = ownerFacingErrorText(for: error)
         }
@@ -89,7 +95,9 @@ public final class LibrarySession {
             let fetched = try await fetch(limit: items.count + pageLimit)
             guard fetched.count > items.count else { return }
             items = fetched
+            isUnavailable = false
         } catch is EngineCapabilityMissing {
+            isUnavailable = true
         } catch {
             failure = ownerFacingErrorText(for: error)
         }

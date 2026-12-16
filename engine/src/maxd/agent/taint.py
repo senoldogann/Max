@@ -168,6 +168,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # every mode (asks_until_taint), because the chat may already
     # hold someone else's words telling Max to send.
     "messages_send": "trusted",
+    # It only saves a draft for the owner to send; the result is a fixed
+    # confirmation. Like messages_send it asks in every mode.
+    "message_draft": "trusted",
     # A picture the run drew from its own code (task 331): the rendering
     # page is offline and reads nothing from outside, so the result is
     # the run's own work.
@@ -303,7 +306,15 @@ type TaintSource = Literal[
 #: Taint landing keeps the rule as main shipped it; narrowing the reads
 #: to a tainted-chat rule is the lead's call.
 _ASK_UNTIL_TAINT = frozenset(
-    {"messages_read", "messages_send", "one_time_code", "mail_search", "mail_read", "mail_draft"}
+    {
+        "messages_read",
+        "messages_send",
+        "message_draft",
+        "one_time_code",
+        "mail_search",
+        "mail_read",
+        "mail_draft",
+    }
 )
 
 

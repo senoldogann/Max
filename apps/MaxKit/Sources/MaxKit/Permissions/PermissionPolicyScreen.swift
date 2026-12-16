@@ -57,6 +57,8 @@ public struct PermissionPolicyScreen: View {
     @State var engine: VersionOut?
     /// The site rule whose removal is on its way, if any.
     @State var removing: SiteRule?
+    /// The grant row whose system prompt is up (Mac only, task 870).
+    @State var askingRowID: String?
     /// Whether loosening choices are enabled, read on load and after a
     /// failed change: a deleted dead key disables them again.
     @State var availability: PolicyLooseningAvailability = .unavailable
@@ -224,6 +226,42 @@ public struct PermissionPolicyScreen: View {
             if !Task.isCancelled {
                 notice = failureText(for: error)
             }
+        }
+    }
+
+    /// Asks macOS for one grant from its Mac row (task 870), then
+    /// opens the pane when a switch still needs flipping there. An
+    /// engine too old for the kind sends nothing; the pane is the way.
+    /// The phone never calls this; its grant rows stay status-only.
+    func askGrant(_ row: PermissionRow, kind: PermissionRequestKind) async {
+        guard surface == .mac, askingRowID == nil else { return }
+        askingRowID = row.id
+        defer { askingRowID = nil }
+        let bundleID = automationBundleID(forRowID: row.id)
+        var after: PermissionState?
+        do {
+            // Fresh, so an engine updated since load can be asked.
+            let engine = try await client.serverInfo()
+            self.engine = engine
+            let report = try await client.requestPermission(
+                kind, bundleID: bundleID, engine: engine
+            )
+            permissions = report
+            #if os(macOS)
+            appNames = installedAppNames(bundleIDs: report.automation.map(\.bundleID))
+            #endif
+            after = report.reportedStatus(for: kind, bundleID: bundleID)
+        } catch is EngineCapabilityMissing {
+            // Too old for this kind: nothing was sent, the pane opens.
+        } catch {
+            if !Task.isCancelled {
+                notice = failureText(for: error)
+            }
+        }
+        if permissionAskOpensSettings(kind: kind, statusAfterAsk: after),
+            let url = row.pane.settingsURL
+        {
+            openURL(url)
         }
     }
 

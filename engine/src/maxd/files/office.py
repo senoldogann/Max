@@ -10,11 +10,13 @@ format and the problem, never the file's own text.
 import re
 from io import BytesIO
 from typing import Literal
+from zipfile import BadZipFile, ZipFile
 
 from docx import Document
 from docx.document import Document as WordDocument
 from openpyxl import Workbook, load_workbook
 from openpyxl.workbook.workbook import Workbook as ExcelWorkbook
+from openpyxl.worksheet.worksheet import Worksheet
 from pptx import Presentation
 from pptx.presentation import Presentation as PowerPointDeck
 from pptx.shapes.autoshape import Shape
@@ -25,6 +27,12 @@ OFFICE_SUFFIXES = (".docx", ".xlsx", ".pptx")
 
 _MAX_TEXT = 100_000
 _CELL_REF = re.compile(r"^[A-Za-z]{1,3}[1-9][0-9]*$")
+#: Bound an existing file's zip expansion before any parser reads it.
+_MAX_ZIP_MEMBERS = 4_096
+_MAX_ZIP_EXPANDED = 64 * 1024 * 1024
+_MAX_ZIP_MEMBER = 32 * 1024 * 1024
+#: Excel's own per-cell text limit; openpyxl truncates past it silently.
+_MAX_CELL_TEXT = 32_767
 
 
 class OfficeError(ValueError):
@@ -80,6 +88,38 @@ class PowerPointContent(_Content):
     slides: list[SlideContent] = Field(default_factory=list, max_length=500)
 
 
+def _check_zip(data: bytes, label: str) -> None:
+    """Refuse ``data`` over the zip budget; stream-count parts, headers can lie."""
+    try:
+        archive = ZipFile(BytesIO(data))
+    except BadZipFile as error:
+        raise OfficeError(f"that file is not a readable {label}") from error
+    with archive:
+        infos = archive.infolist()
+        if len(infos) > _MAX_ZIP_MEMBERS:
+            raise OfficeError(f"that {label} has too many parts to open safely")
+        if sum(info.file_size for info in infos) > _MAX_ZIP_EXPANDED or any(
+            info.file_size > _MAX_ZIP_MEMBER for info in infos
+        ):
+            raise OfficeError(f"that {label} expands past the size limit for opening it")
+        total = 0
+        for info in infos:
+            member = 0
+            try:
+                with archive.open(info) as part:
+                    while chunk := part.read(64 * 1024):
+                        member += len(chunk)
+                        total += len(chunk)
+                        if member > _MAX_ZIP_MEMBER or total > _MAX_ZIP_EXPANDED:
+                            raise OfficeError(
+                                f"that {label} expands past the size limit for opening it"
+                            )
+            except OfficeError:
+                raise
+            except Exception as error:  # corrupt part, unsupported compression
+                raise OfficeError(f"that file is not a readable {label}") from error
+
+
 def _save_word(document: WordDocument) -> bytes:
     buffer = BytesIO()
     document.save(buffer)
@@ -87,6 +127,7 @@ def _save_word(document: WordDocument) -> bytes:
 
 
 def _open_word(data: bytes) -> WordDocument:
+    _check_zip(data, "Word document (.docx)")
     try:
         return Document(BytesIO(data))
     except Exception as error:  # python-docx raises several unrelated types
@@ -142,6 +183,21 @@ def replace_word_text(data: bytes, old: str, new: str, replace_all: bool) -> tup
                 "the text occurs more than once in one paragraph; add surrounding "
                 "text to make it unique, or set replace_all"
             )
+        if paragraph.hyperlinks:
+            # Runs exclude hyperlink text; replacing the whole paragraph
+            # would duplicate the link text. Only a match inside plain runs
+            # can be replaced, in place.
+            if sum(run.text.count(old) for run in paragraph.runs) != paragraph.text.count(old):
+                raise OfficeError(
+                    "the text crosses a hyperlink in that paragraph; replace text "
+                    "outside the link, or edit the link in Word"
+                )
+            for run in paragraph.runs:
+                if old in run.text:
+                    run.text = (
+                        run.text.replace(old, new) if replace_all else run.text.replace(old, new, 1)
+                    )
+            continue
         text = (
             paragraph.text.replace(old, new) if replace_all else paragraph.text.replace(old, new, 1)
         )
@@ -161,16 +217,35 @@ def _save_excel(workbook: ExcelWorkbook) -> bytes:
 
 
 def _open_excel(data: bytes) -> ExcelWorkbook:
+    _check_zip(data, "Excel workbook (.xlsx)")
     try:
         return load_workbook(BytesIO(data))
     except Exception as error:  # openpyxl raises several unrelated types
         raise OfficeError("that file is not a readable Excel workbook (.xlsx)") from error
 
 
+def _check_cell_text(value: CellValue) -> None:
+    if isinstance(value, str) and len(value) > _MAX_CELL_TEXT:
+        raise OfficeError(
+            f"a cell holds at most {_MAX_CELL_TEXT} characters of text; "
+            "split the long text across cells"
+        )
+
+
 def _check_rows(sheet: SheetContent) -> None:
     for row in sheet.rows:
         if len(row) > 256:
             raise OfficeError(f"sheet {sheet.name!r} has a row over 256 cells")
+        for value in row:
+            _check_cell_text(value)
+
+
+def _append_row(worksheet: Worksheet, row: list[CellValue]) -> None:
+    worksheet.append(row)
+    # Text starting with "=" is text the caller gave, never a formula to run.
+    for cell in worksheet[worksheet.max_row]:
+        if isinstance(cell.value, str) and cell.value.startswith("="):
+            cell.data_type = "s"
 
 
 def create_excel(content: ExcelContent) -> bytes:
@@ -184,7 +259,7 @@ def create_excel(content: ExcelContent) -> bytes:
         _check_rows(sheet)
         worksheet = workbook.create_sheet(sheet.name)
         for row in sheet.rows:
-            worksheet.append(row)
+            _append_row(worksheet, row)
     return _save_excel(workbook)
 
 
@@ -201,7 +276,11 @@ def edit_excel_cells(data: bytes, edits: list[CellEdit]) -> bytes:
             if edit.sheet in workbook.sheetnames
             else workbook.create_sheet(edit.sheet)
         )
-        worksheet[edit.cell.upper()] = edit.value
+        _check_cell_text(edit.value)
+        cell = worksheet[edit.cell.upper()]
+        cell.value = edit.value
+        if isinstance(edit.value, str) and edit.value.startswith("="):
+            cell.data_type = "s"
     return _save_excel(workbook)
 
 
@@ -215,7 +294,7 @@ def append_excel_rows(data: bytes, sheet: SheetContent) -> bytes:
         else workbook.create_sheet(sheet.name)
     )
     for row in sheet.rows:
-        worksheet.append(row)
+        _append_row(worksheet, row)
     return _save_excel(workbook)
 
 
@@ -226,6 +305,7 @@ def _save_powerpoint(deck: PowerPointDeck) -> bytes:
 
 
 def _open_powerpoint(data: bytes) -> PowerPointDeck:
+    _check_zip(data, "PowerPoint deck (.pptx)")
     try:
         return Presentation(BytesIO(data))
     except Exception as error:  # python-pptx raises several unrelated types

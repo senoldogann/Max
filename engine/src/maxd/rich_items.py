@@ -141,6 +141,10 @@ MAX_MAIL_ADDRESS = 320
 MAX_MAIL_RECIPIENTS = 20
 MAX_MAIL_PREVIEW = 280
 MAX_MAIL_SENDER = 200
+MAX_MESSAGE_RECIPIENT = 240
+MAX_MESSAGE_PREVIEW = 280
+MESSAGE_DRAFT_TEXT = "Draft message saved, not sent."
+
 #: RFC 5322 caps a header line at 998 characters.
 MAX_MAIL_MESSAGE_ID = 998
 #: A reply notice's text and fallback: no word of the reply itself.
@@ -172,6 +176,23 @@ class MailDraftItem(ResponseModel):
     message_id: str | None = Field(default=None, min_length=1, max_length=MAX_MAIL_MESSAGE_ID)
 
 
+class MessageDraftItem(ResponseModel):
+    """One entry of the stored array: an iMessage draft Max saved (task 866).
+
+    The card shows the recipient and the start of Max's own text; Send
+    sends through the gated ``messages_send`` path, Edit changes the
+    text, and Discard closes the draft without sending.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=128)
+    type: Literal["message_draft"]
+    fallback: str = Field(default="", max_length=MAX_FALLBACK)
+    to: str = Field(default="", max_length=MAX_MESSAGE_RECIPIENT)
+    preview: str = Field(default="", max_length=MAX_MESSAGE_PREVIEW)
+
+
 class MailReplyItem(ResponseModel):
     """One entry of the stored array: a reply to a draft Max saved (task 612).
 
@@ -192,7 +213,7 @@ class MailReplyItem(ResponseModel):
 #: Every item type a message may carry. A new type joins this union, and its
 #: ``type`` literal is what the app and the OpenAPI schema discriminate on.
 MessageItem = Annotated[
-    CardsItem | QuestionItem | PageItem | MailDraftItem | MailReplyItem,
+    CardsItem | QuestionItem | PageItem | MailDraftItem | MailReplyItem | MessageDraftItem,
     Field(discriminator="type"),
 ]
 
@@ -363,6 +384,17 @@ def mail_draft_item(
         to=recipients,
         preview=_bounded(body, MAX_MAIL_PREVIEW),
         message_id=message_id,
+    )
+
+
+def message_draft_item(draft_id: str, to: str, text: str) -> MessageDraftItem:
+    """Build the stored entry for one saved message draft."""
+    return MessageDraftItem(
+        id=draft_id,
+        type="message_draft",
+        fallback=MESSAGE_DRAFT_TEXT,
+        to=_bounded(to, MAX_MESSAGE_RECIPIENT),
+        preview=_bounded(text, MAX_MESSAGE_PREVIEW),
     )
 
 
