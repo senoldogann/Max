@@ -185,6 +185,7 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "file_edit",
         "file_trash",
         "file_undo",
+        "office_file",
     }
 
 

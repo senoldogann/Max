@@ -120,7 +120,7 @@ _PRIVATE_DIGEST_TOOLS = frozenset({"messages_read", "messages_send", "one_time_c
 #: turn cannot replay it and no cut can drop the closing fence
 #: (task 322 security review).
 _FILE_DIGEST_TOOLS = frozenset(
-    {"file_read", "file_list", "file_write", "file_edit", "file_trash", "file_undo"}
+    {"file_read", "file_list", "file_write", "file_edit", "file_trash", "file_undo", "office_file"}
 )
 
 
