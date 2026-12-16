@@ -35,20 +35,24 @@ private struct ApprovalDecisionRequest: Encodable {
 }
 
 /// The create body: the spec's own fields with the device `proof`
-/// beside them (task 215). Nil sends no field, which is every Ask
-/// Risky create.
+/// beside them (task 215) and the create's intent `id` (task 761). Nil
+/// sends no field: every Ask Risky create has no proof, and an engine
+/// without `schedule_create_id` gets no intent.
 private struct ScheduleCreateRequest: Encodable {
     var spec: ScheduleSpec
     var proof: DeviceProof?
+    var intent: UUID?
 
-    private enum ProofKey: String, CodingKey {
+    private enum ExtraKey: String, CodingKey {
         case proof
+        case id
     }
 
     func encode(to encoder: Encoder) throws {
         try spec.encode(to: encoder)
-        var container = encoder.container(keyedBy: ProofKey.self)
+        var container = encoder.container(keyedBy: ExtraKey.self)
         try container.encodeIfPresent(proof, forKey: .proof)
+        try container.encodeIfPresent(intent?.uuidString.lowercased(), forKey: .id)
     }
 }
 
@@ -398,11 +402,15 @@ public actor MaxClient {
     /// Creates a schedule. One born in Full Auto carries the device
     /// `proof` beside the spec (task 215); maxd answers 403
     /// `needs_device_proof` for a Full Auto create without a valid one.
+    /// Sending the same `intent` again answers the schedule the first
+    /// send made (task 761); maxd answers 409 for it with another spec.
+    /// Send one only to an engine that lists `schedule_create_id`.
     public func createSchedule(
-        _ spec: ScheduleSpec, proof: DeviceProof?
+        _ spec: ScheduleSpec, proof: DeviceProof?, intent: UUID?
     ) async throws -> Schedule {
         try await perform(
-            .post, path: "v1/schedules", body: ScheduleCreateRequest(spec: spec, proof: proof)
+            .post, path: "v1/schedules",
+            body: ScheduleCreateRequest(spec: spec, proof: proof, intent: intent)
         )
     }
 

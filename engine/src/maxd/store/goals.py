@@ -27,10 +27,14 @@ from maxd.store.device_proof import DeviceProof, DeviceProofError, verify_and_co
 from maxd.store.goal_tree import GoalHasChildrenError, validate_parent
 from maxd.store.goals_hold import read_scheduler_hold, write_scheduler_hold
 from maxd.store.schedule_insert import (
+    ScheduleIntentTakenError as ScheduleIntentTakenError,
+)
+from maxd.store.schedule_insert import (
     TooManyEnabledSchedulesError as TooManyEnabledSchedulesError,
 )
 from maxd.store.schedule_insert import (
     UnknownGoalError,
+    created_by_intent,
     insert_schedule,
     now_iso,
     require_enabled_room,
@@ -263,7 +267,11 @@ class ScheduleStore:
             return insert_schedule(db, spec, calling_chat_id)
 
     def create_with_proof(
-        self, spec: ScheduleSpec, proof: DeviceProof | None, now: datetime
+        self,
+        spec: ScheduleSpec,
+        proof: DeviceProof | None,
+        now: datetime,
+        schedule_id: str | None = None,
     ) -> ScheduleOut:
         """Create a schedule for a device, proving a Full Auto one.
 
@@ -273,11 +281,17 @@ class ScheduleStore:
         validated spec; without one nothing is written and
         ``DeviceProofError`` is raised. The challenge consumption and
         the insert share one BEGIN IMMEDIATE transaction. A proof on an
-        Ask Risky create is ignored, never consumed.
+        Ask Risky create is ignored, never consumed. A ``schedule_id``
+        an earlier create already used answers that schedule unchanged,
+        before the time or proof checks its first create passed.
         """
-        spec.require_future_run_at(now)
         with _connection(self.database_path) as db:
             db.execute("BEGIN IMMEDIATE")
+            if schedule_id is not None:
+                earlier = created_by_intent(db, schedule_id, spec)
+                if earlier is not None:
+                    return earlier
+            spec.require_future_run_at(now)
             if spec.approval_mode == "full_auto":
                 if proof is None:
                     raise DeviceProofError("creating full_auto needs device proof")
@@ -292,7 +306,7 @@ class ScheduleStore:
                     "none",
                     "schedule_create",
                 )
-            return insert_schedule(db, spec, None)
+            return insert_schedule(db, spec, None, schedule_id=schedule_id)
 
     def patch(self, schedule_id: str, patch: SchedulePatch, now: datetime) -> ScheduleOut | None:
         """Apply a schedule patch; a loosening needs the proof method.

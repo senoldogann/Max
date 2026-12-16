@@ -26,6 +26,9 @@ public final class SchedulesSession {
     /// The editor sheet's own error, kept apart from the list's `failure`
     /// so a refused create or edit does not stay on the list after Cancel.
     public private(set) var sheetFailure: String?
+    /// The last create that did not answer, which an exact retry reuses
+    /// so maxd makes one schedule however many times it is sent (task 761).
+    private var pendingCreate: ScheduleCreateIntent?
     /// Whether the engine lists `schedule_home_chat` (task 567), from
     /// the last load's version check; false until one answers, so the
     /// editor offers no home chat against an older engine.
@@ -158,6 +161,10 @@ public final class SchedulesSession {
     /// mode switch; Ask Risky sends no proof.
     public func create(_ spec: ScheduleSpec) async -> Bool {
         sheetFailure = nil
+        let intent = scheduleCreateIntent(for: spec, pending: pendingCreate)
+        pendingCreate = intent
+        // An engine that predates the intent id refuses the field (task 761).
+        let intentID = engineInfo?.scheduleCreateID == true ? intent.id : nil
         do {
             let created: Schedule
             if spec.approvalMode == .fullAuto {
@@ -177,13 +184,15 @@ public final class SchedulesSession {
                         )
                     ),
                     send: { [client] proof in
-                        try await client.createSchedule(spec, proof: proof)
+                        try await client.createSchedule(spec, proof: proof, intent: intentID)
                     }
                 )
             } else {
-                created = try await client.createSchedule(spec, proof: nil)
+                created = try await client.createSchedule(spec, proof: nil, intent: intentID)
             }
+            pendingCreate = nil
             changeGeneration += 1
+            schedules.removeAll { $0.id == created.id }
             schedules.insert(created, at: 0)
             return true
         } catch {

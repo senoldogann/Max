@@ -184,6 +184,14 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 let row = try JSONDecoder().decode(VersionOut.self, from: Data(json.utf8))
                 return row.apiVersion == 3 && row.engineVersion == "0.1.0" && row.chatQueue == true
             }
+        case "GET /v1/version response 200.schedule_create_id":
+            // VersionOut decodes schedule_create_id as optional (task 761): an
+            // engine without it reads as nil, and the app sends no intent id.
+            return {
+                let json = #"{"api_version":3,"engine_version":"0.1.0","chat_queue":true}"#
+                let row = try JSONDecoder().decode(VersionOut.self, from: Data(json.utf8))
+                return row.apiVersion == 3 && row.scheduleCreateID == nil
+            }
         case "GET /v1/schedules response 200[].created_by",
             "GET /v1/schedules/{schedule_id} response 200.created_by",
             "PATCH /v1/schedules/{schedule_id} response 200.created_by",

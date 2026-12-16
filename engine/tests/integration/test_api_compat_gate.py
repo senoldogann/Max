@@ -493,3 +493,14 @@ def test_always_allow_site_addition_remains_breaking_without_advertised_capabili
         "/v1/approvals/{approval_id}/decision" in issue and "always_allow_site" in issue
         for issue in failures
     )
+
+
+def test_schedule_create_id_remains_breaking_without_advertised_capability() -> None:
+    """Task 761: the schedule create refuses unknown fields, so an app may
+    send the intent ``id`` only when the version answer advertises it."""
+    planted, baseline_api, _ = _planted()
+    parsed: JsonValue = json.loads((_b.REPO / "engine" / "openapi.json").read_text())
+    head = _obj(parsed)
+    _ = _properties(_component(head, "VersionOut")).pop("schedule_create_id")
+    failures = _gate_failures(planted, baseline_api, head, frozenset())
+    assert any("POST /v1/schedules request.id" in issue for issue in failures)
