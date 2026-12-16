@@ -6,6 +6,8 @@ work; ``RunLauncher`` supplies the collaborators and the refusal.
 """
 
 import asyncio
+import logging
+from collections.abc import Callable
 
 from maxd.agent.instant.admission import MessageSource
 from maxd.api.run_chat_queue import ChatQueue
@@ -20,7 +22,9 @@ from maxd.api.text_job import TextJob
 from maxd.erase_gate import EraseGate
 from maxd.reply_to import ReplyTarget
 from maxd.schedules.due import DueSlot
-from maxd.store.chat_queue import SkillInvocation
+from maxd.settings import Settings
+from maxd.store.chat_queue import ChatAdmission, SkillInvocation, admit_chat_message
+from maxd.teardown import finish_teardown
 from maxd.turn_location import TurnLocation
 
 
@@ -34,6 +38,7 @@ class LauncherEntries:
     _feed: FeedRuns
     erase_gate: EraseGate
     stops: StopAll
+    settings: Settings
 
     def refuse_when_closing(self) -> None:
         """Refuse new work while closing or erasing; the launcher's own."""
@@ -78,17 +83,45 @@ class LauncherEntries:
         source: MessageSource | None = None,
     ) -> str | None:
         self.refuse_when_closing()
-        return self._chats.interactive(
+        admission = admit_chat_message(
+            self.settings.database_path,
             conversation_id,
             text,
+            self.settings.provider,
             message_id,
             attachment_ids,
-            skill,
-            literal,
-            reply_to,
-            location,
-            source,
+            skill=skill,
+            reply_to=reply_to,
+            location=location,
+            source=source,
         )
+        if admission is not None and (admission.created or (skill is None and not literal)):
+            self._chats.dispatch(conversation_id)
+        return admission.run_id if admission is not None else None
+
+    async def submit_message(
+        self, chat: str, write: Callable[[], ChatAdmission | None], *, release_replay: bool
+    ) -> str | None:
+        """Serialize preflight, admission and claim with earlier sends and Stop.
+        Cancellation while waiting writes nothing; once the worker starts,
+        wait through disconnects until a durable message has a queue owner.
+        """
+
+        async def submit() -> str | None:
+            admission = await asyncio.to_thread(write)
+            if admission is not None and (admission.created or release_replay):
+                await self._chats.dispatch_request(chat)
+            return admission.run_id if admission else None
+
+        self.refuse_when_closing()
+        async with self.stops.admissions:
+            self.refuse_when_closing()
+            return await finish_teardown(
+                submit(),
+                on_failure=lambda error: logging.getLogger(__name__).error(
+                    "chat_send_failed_after_disconnect", extra={"error": type(error).__name__}
+                ),
+            )
 
     def revise(self, conversation_id: str, message_id: str, text: str | None) -> str | None:
         """Cut the chat back to one message and answer it (see ``ChatQueue.revise``)."""

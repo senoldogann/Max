@@ -14,11 +14,12 @@ import pytest
 
 from maxd.approvals.types import ApprovalRequest
 from maxd.needs_you import NeedsYou, NeedsYouItem, needs_you_count, read_needs_you
-from maxd.providers.base import Error
+from maxd.providers.base import Done, Error
 from maxd.rich_items import ITEMS_SCHEMA, QuestionItem, QuestionOption, encode_items
 from maxd.store import ConversationStore, RunStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.db import connect, initialize_database
+from support.run_store import finish_run
 
 
 def _path(tmp_path: Path) -> Path:
@@ -126,6 +127,67 @@ def test_a_used_up_window_waits_until_a_new_message(tmp_path: Path) -> None:
     )
     store.add_message(chat.id, "user", "Try again now")
     assert read_needs_you(path).count == 0
+
+
+def _stamp_run(path: Path, run_id: str, stamp: str) -> None:
+    with closing(connect(path)) as db, db:
+        db.execute("UPDATE runs SET created_at = ? WHERE id = ?", (stamp, run_id))
+
+
+def test_a_successful_run_after_a_blocked_one_clears_the_badge(tmp_path: Path) -> None:
+    """Task 778: an edit or ask-again starts a fresh run without a new owner
+    message; when that run finishes done, the old quota badge must go."""
+    path = _path(tmp_path)
+    store = ConversationStore(path)
+    runs = RunStore(path)
+    chat = store.create_conversation("Summarize the inbox")
+    owner = store.add_message(chat.id, "user", "first")
+    with closing(connect(path)) as db, db:
+        db.execute(
+            "UPDATE messages SET created_at = ? WHERE id = ?",
+            ("2026-01-01T09:00:00+00:00", owner.id),
+        )
+    blocked = runs.create_run(chat.id)
+    assert runs.try_end_run(blocked.id, Error(code="quota", message="The usage window is used up."))
+    _stamp_run(path, blocked.id, "2026-01-01T10:00:00+00:00")
+    again = runs.create_run(chat.id)
+    _stamp_run(path, again.id, "2026-01-01T10:00:05+00:00")
+    # In flight: the last finished run is still the blocked one.
+    assert [item.id for item in read_needs_you(path).items] == [blocked.id]
+    finish_run(runs, again.id, Done())
+    assert read_needs_you(path) == NeedsYou(count=0, items=())
+
+
+def test_a_later_blocked_run_is_the_one_that_waits(tmp_path: Path) -> None:
+    path = _path(tmp_path)
+    store = ConversationStore(path)
+    runs = RunStore(path)
+    chat = store.create_conversation("Summarize the inbox")
+    old = runs.create_run(chat.id)
+    assert runs.try_end_run(old.id, Error(code="quota", message="The window is used up."))
+    _stamp_run(path, old.id, "2026-01-01T10:00:00+00:00")
+    again = runs.create_run(chat.id)
+    _stamp_run(path, again.id, "2026-01-01T10:00:05+00:00")
+    finish_run(runs, again.id, Done())
+    newest = runs.create_run(chat.id)
+    assert runs.try_end_run(newest.id, Error(code="reset", message="Come back later."))
+    _stamp_run(path, newest.id, "2026-01-01T10:00:10+00:00")
+    [item] = read_needs_you(path).items
+    assert (item.id, item.title) == (newest.id, "Come back later.")
+
+
+def test_a_successful_run_in_another_chat_leaves_this_badge(tmp_path: Path) -> None:
+    path = _path(tmp_path)
+    store = ConversationStore(path)
+    runs = RunStore(path)
+    waiting = store.create_conversation("Summarize the inbox")
+    blocked = runs.create_run(waiting.id)
+    assert runs.try_end_run(blocked.id, Error(code="quota", message="The window is used up."))
+    other = store.create_conversation("Other chat")
+    success = runs.create_run(other.id)
+    finish_run(runs, success.id, Done())
+    [item] = read_needs_you(path).items
+    assert item.id == blocked.id
 
 
 def test_another_terminal_error_is_not_a_wait(tmp_path: Path) -> None:

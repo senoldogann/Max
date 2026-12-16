@@ -1,6 +1,22 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ stopped" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ stopped"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ durduruldu"
+          }
+        }
+      }
+    },
     "%@ — full text" : {
       "localizations" : {
         "en" : {
@@ -833,6 +849,22 @@
         }
       }
     },
+    "Browsing the web stopped" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browsing the web stopped"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web’de gezinme durduruldu"
+          }
+        }
+      }
+    },
     "Button" : {
       "localizations" : {
         "en" : {
@@ -1185,6 +1217,38 @@
         }
       }
     },
+    "Looking at past chats stopped" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looking at past chats stopped"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geçmiş sohbetlere bakma durduruldu"
+          }
+        }
+      }
+    },
+    "Looking at your goals stopped" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looking at your goals stopped"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hedeflerine bakma durduruldu"
+          }
+        }
+      }
+    },
     "Max never allows this" : {
       "localizations" : {
         "en" : {
@@ -1483,6 +1547,22 @@
         }
       }
     },
+    "Replying stopped" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replying stopped"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıt verme durduruldu"
+          }
+        }
+      }
+    },
     "Rewrite memory" : {
       "localizations" : {
         "en" : {
@@ -1591,6 +1671,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Site"
+          }
+        }
+      }
+    },
+    "Starting a helper stopped" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starting a helper stopped"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yardımcı başlatma durduruldu"
           }
         }
       }
@@ -1803,6 +1899,22 @@
         }
       }
     },
+    "Updating its memory stopped" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updating its memory stopped"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hafızasını güncelleme durduruldu"
+          }
+        }
+      }
+    },
     "Updating this goal’s progress" : {
       "localizations" : {
         "en" : {
@@ -1815,6 +1927,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu hedefin ilerlemesini güncelleme"
+          }
+        }
+      }
+    },
+    "Updating your goals stopped" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updating your goals stopped"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hedeflerini güncelleme durduruldu"
           }
         }
       }
@@ -1847,6 +1975,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dosya yükleme"
+          }
+        }
+      }
+    },
+    "Using your Mac stopped" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Using your Mac stopped"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac’ini kullanma durduruldu"
           }
         }
       }

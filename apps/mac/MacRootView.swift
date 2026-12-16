@@ -14,6 +14,10 @@ struct MacRootView: View {
     /// `MacRootView+Columns.swift`; the sessions below are too.
     @State var selection: Destination? = .chat
     @State var connection: MacConnection = .starting
+    /// Ask and conversation links that arrived before the chat session
+    /// (a cold-start Siri request); handled when the session arrives
+    /// (task 751, `MacRootView+DeepLinks.swift`).
+    @State var pendingSessionLinks = PendingSessionLinks()
     /// Internal for `MacRootView+Connection.swift`, as are `sideChatList`,
     /// `reloadSideChats` and `dropSessions`.
     /// The reconnect machine both roots share: a connect request that
@@ -128,6 +132,7 @@ struct MacRootView: View {
             }
             .onChange(of: connection.session.map { ObjectIdentifier($0) }) { _, _ in
                 sendQuickAskQuestion()
+                flushPendingSessionLinks()
             }
             .onChange(of: approvalNotifier.runOpenRequestCount) { _, _ in
                 if let request = approvalNotifier.consumeRunOpenRequest() {

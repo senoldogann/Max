@@ -27,6 +27,16 @@ final class PendingAttachmentTests: XCTestCase {
         XCTAssertNil(chip(.ready).failureMessage)
     }
 
+    /// Task 803: pictures and video posters draw as tiles, every
+    /// other kind (known or not) as one file line.
+    func testComposerAttachmentLayout() {
+        XCTAssertEqual(ComposerAttachmentLayout.of(.image), .tile)
+        XCTAssertEqual(ComposerAttachmentLayout.of(.video), .tile)
+        XCTAssertEqual(ComposerAttachmentLayout.of(.pdf), .line)
+        XCTAssertEqual(ComposerAttachmentLayout.of(.text), .line)
+        XCTAssertEqual(ComposerAttachmentLayout.of(.unknown("zip")), .line)
+    }
+
     func testSendRule() {
         XCTAssertFalse(composerDraftCanSend(text: "", attachments: []))
         XCTAssertFalse(composerDraftCanSend(text: "  \n", attachments: []))

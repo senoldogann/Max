@@ -57,6 +57,12 @@ extension E2EHarness {
 
         let send = app.buttons[ID.send]
         try check(send.waitForExistence(timeout: 5), "send button '\(ID.send)' missing")
+        // Task 803: idle, the send circle's value is "idle"; while a
+        // reply runs it reads "queue" behind the queue glyph.
+        try check(
+            (send.value as? String) == "idle",
+            "send value '\(String(describing: send.value))' is not idle"
+        )
         activate(send)
 
         let reply = element(containingLabel: expectedReplyText, in: app)

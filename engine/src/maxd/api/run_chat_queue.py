@@ -7,13 +7,14 @@ list, the chat finalize) arrive as callbacks that look the name up
 there at call time.
 """
 
+import asyncio
 import logging
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from maxd.agent.instant.admission import InstantFacts, MessageSource, instant_intent
+from maxd.agent.instant.admission import InstantFacts, instant_intent
 from maxd.agent.instant.grammar import InstantIntent
 from maxd.api.chat_advance import ChatAdvances
 from maxd.api.chat_history import chat_history
@@ -23,15 +24,13 @@ from maxd.api.run_plans import RunPlans
 from maxd.api.scheduled_queue import ScheduledQueue
 from maxd.providers.base import ChatMessage, Error
 from maxd.providers.user_input import skill_user_input
-from maxd.reply_to import ReplyTarget
 from maxd.run_error_detail import STOPPED_MESSAGE
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
 from maxd.store.chat_queue import (
-    SkillInvocation,
-    admit_chat_message,
     current_chat_message,
     current_chat_text,
+    return_unstarted,
 )
 from maxd.store.message_revise import revise_message
 from maxd.store.run_resume import (
@@ -41,7 +40,6 @@ from maxd.store.run_resume import (
     resume_note_for,
 )
 from maxd.store.skills import Skill, SkillStore
-from maxd.turn_location import TurnLocation
 
 # The launcher's own logger: the split moved this code, not the name its
 # records carry, and tests attach their handlers to ``run_launch.logger``.
@@ -108,43 +106,6 @@ class ChatQueue:
         self._seams = seams
         self._held_waiting: dict[str, list[str]] = {}
 
-    def interactive(
-        self,
-        conversation_id: str,
-        text: str,
-        message_id: str | None,
-        attachment_ids: tuple[str, ...],
-        skill: SkillInvocation | None,
-        literal: bool,
-        reply_to: ReplyTarget | None = None,
-        location: TurnLocation | None = None,
-        source: MessageSource | None = None,
-    ) -> str | None:
-        admission = admit_chat_message(
-            self._settings.database_path,
-            conversation_id,
-            text,
-            self._settings.provider,
-            message_id,
-            attachment_ids,
-            skill=skill,
-            reply_to=reply_to,
-            location=location,
-            source=source,
-        )
-        if admission is None:
-            return None
-        if admission.created or (skill is None and not literal):
-            # The owner's message, sent after stop everything has
-            # finished, un-holds the chat it held back, even while its
-            # failed start's end write is still retrying: that retry
-            # then advances the chat, ending any waiting message stop
-            # everything held before the owner's new message runs.
-            # Only an owner message releases.
-            self._advances.release(conversation_id)
-            self._dispatch(conversation_id)
-        return admission.run_id
-
     def revise(self, conversation_id: str, message_id: str, text: str | None) -> str | None:
         """Cut the chat back to one message and start the run that answers it.
 
@@ -164,11 +125,10 @@ class ChatQueue:
             self._settings.media_dir,
         )
         if run_id is not None:
-            self._advances.release(conversation_id)
-            self._dispatch(conversation_id)
+            self.dispatch(conversation_id)
         return run_id
 
-    def _dispatch(self, conversation_id: str) -> None:
+    def dispatch(self, conversation_id: str) -> None:
         """Advance a chat for an owner message that is already durable.
 
         A transient store error (ending a held waiting message, or
@@ -177,6 +137,7 @@ class ChatQueue:
         again on the bounded schedule, and the held waiting messages
         stay waiting until their end write lands.
         """
+        self._advances.release(conversation_id)
         try:
             self.advance(conversation_id)
         except (sqlite3.OperationalError, OSError) as error:
@@ -238,6 +199,31 @@ class ChatQueue:
             for run_id in ended:
                 self._scheduled.ended(run_id)
 
+    async def dispatch_request(self, conversation_id: str) -> None:
+        """Claim off-loop; release, hold tracking and spawn stay on-loop."""
+        self._advances.release(conversation_id)
+        path = self._settings.database_path
+        try:
+            if self._paused():
+                return
+            self._end_held_waiting(conversation_id)
+            while (run := await asyncio.to_thread(self._claim, conversation_id)) is not None:
+                try:
+                    if self._paused():
+                        await asyncio.to_thread(return_unstarted, path, run.id)
+                        return
+                    current = RunStore(path).get_run(run.id)
+                except (sqlite3.OperationalError, OSError):
+                    self._advances.end_failed_start(run.id, conversation_id)
+                    raise
+                if current is None or current.status != "running" or not self._start_and_retry(run):
+                    return
+        except (sqlite3.OperationalError, OSError) as error:
+            self._advances.advance_failed(conversation_id, error)
+
+    def _claim(self, chat: str) -> Run | None:
+        return self._seams.claim(self._settings.database_path, chat, not self._scheduler_held())
+
     def advance(self, conversation_id: str) -> None:
         if self._paused():
             return
@@ -246,12 +232,11 @@ class ChatQueue:
         # a resume): a waiting message stop everything could not end
         # is ended here, never claimed.
         self._end_held_waiting(conversation_id)
-        path = self._settings.database_path
-        # A scheduled row waiting in its home chat stays queued while the
-        # hold is on; releasing it resumes the chat (the hold route calls
-        # ``resume_queue``), so the row is held, never lost (review 400).
-        held = self._scheduler_held()
-        while (run := self._seams.claim(path, conversation_id, not held)) is not None:
+        while self._start_and_retry(self._claim(conversation_id)):
+            continue
+
+    def _start_and_retry(self, run: Run | None) -> bool:
+        if run is not None:
             try:
                 self._start_claimed(run)
             except QueuedStartFailed as error:
@@ -261,17 +246,9 @@ class ChatQueue:
                     "chat_run_start_failed",
                     extra={"run_id": run.id, "error_type": type(error.__cause__).__name__},
                 )
-                # While the end write is still retrying, do not claim
-                # again: the row is still ``running``, and a claim
-                # against the store that just refused the end write can
-                # block on its busy timeout and then raise, answering
-                # the owner's durable POST with a failure. The retry
-                # that ends the row advances the chat, unless stop
-                # everything has held it back since.
-                if self._advances.end_retrying(run.id):
-                    return
-                continue
-            return
+                # A pending end still owns this chat; its retry will advance.
+                return not self._advances.end_retrying(run.id)
+        return False
 
     def _start_claimed(self, run: Run) -> None:
         try:
