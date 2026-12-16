@@ -102,6 +102,9 @@ public struct FeedItem: Identifiable, Equatable, Sendable {
     public var status: FeedStatus
     public var finishedAt: Date
     public var conversationID: String
+    /// The engine media id of the picture chosen from the reply's cited
+    /// source pages (task 909), or nil when it had none.
+    public var pictureID: String? = nil
     public var errorCode: RunErrorCode? = nil
     public var errorDetail: RunErrorDetail? = nil
 
@@ -113,7 +116,8 @@ public struct FeedItem: Identifiable, Equatable, Sendable {
         summary: String,
         status: FeedStatus,
         finishedAt: Date,
-        conversationID: String
+        conversationID: String,
+        pictureID: String? = nil
     ) {
         self.id = id
         self.scheduleID = scheduleID
@@ -123,6 +127,7 @@ public struct FeedItem: Identifiable, Equatable, Sendable {
         self.status = status
         self.finishedAt = finishedAt
         self.conversationID = conversationID
+        self.pictureID = pictureID
     }
 
     enum CodingKeys: String, CodingKey {
@@ -134,6 +139,7 @@ public struct FeedItem: Identifiable, Equatable, Sendable {
         case status
         case finishedAt = "finished_at"
         case conversationID = "conversation_id"
+        case pictureID = "picture_id"
         case errorCode = "error_code"
         case errorDetail = "error_detail"
     }
@@ -159,7 +165,8 @@ extension FeedItem: Decodable {
             summary: try container.decode(String.self, forKey: .summary),
             status: status,
             finishedAt: finishedAt,
-            conversationID: try container.decode(String.self, forKey: .conversationID)
+            conversationID: try container.decode(String.self, forKey: .conversationID),
+            pictureID: try container.decodeIfPresent(String.self, forKey: .pictureID)
         )
         errorCode = try container.decodeIfPresent(RunErrorCode.self, forKey: .errorCode)
         errorDetail = try container.decodeIfPresent(RunErrorDetail.self, forKey: .errorDetail)
@@ -178,6 +185,20 @@ public func feedStatusDot(_ status: FeedStatus) -> MaxTheme.ColorToken? {
     }
 }
 
+/// What a feed row draws at its trailing edge (task 909): the item's
+/// stored picture, or no thumbnail so the row keeps the glyph it already
+/// draws at its leading edge.
+public enum FeedRowThumbnail: Equatable, Sendable {
+    case picture(String)
+    case glyph
+}
+
+/// The trailing thumbnail choice for one feed row. Pure.
+public func feedRowThumbnail(for row: FeedRowModel) -> FeedRowThumbnail {
+    guard let pictureID = row.pictureID, !pictureID.isEmpty else { return .glyph }
+    return .picture(pictureID)
+}
+
 /// One feed row as the screens draw it: the monochrome clock glyph with
 /// its status dot, the title, the summary under it and the relative finish time as meta.
 public struct FeedRowModel: Identifiable, Equatable, Sendable {
@@ -191,6 +212,8 @@ public struct FeedRowModel: Identifiable, Equatable, Sendable {
     /// The run this row finished: tapping the row opens the schedule's
     /// home chat scrolled to that run's event line (task 567).
     public var runID: String
+    /// The engine media id of the row's picture, or nil when it has none.
+    public var pictureID: String?
 
     public init(
         id: String,
@@ -200,7 +223,8 @@ public struct FeedRowModel: Identifiable, Equatable, Sendable {
         icon: MaxIcon,
         statusDot: MaxTheme.ColorToken?,
         conversationID: String,
-        runID: String = ""
+        runID: String = "",
+        pictureID: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -210,30 +234,27 @@ public struct FeedRowModel: Identifiable, Equatable, Sendable {
         self.statusDot = statusDot
         self.conversationID = conversationID
         self.runID = runID
+        self.pictureID = pictureID
     }
 }
 
 /// The title a feed row shows, in the given locale.
 ///
-/// A prompt title shows as it arrived; the engine's own fallback formats
+/// A prompt title uses the plain preview; the engine's own fallback formats
 /// from the catalog, so a Turkish screen never shows the English text the
 /// engine kept in `title` for older clients.
 public func feedTitleText(for item: FeedItem, locale: Locale) -> String {
     switch item.titleKind {
-    case .prompt:
-        return item.title
+    case .prompt, .unknown:
+        return markdownPreview(item.title)
     case .scheduled:
         return String(localized: LocalizedStringResource("Scheduled work", table: "Shared", locale: locale, bundle: .module))
-    case .unknown:
-        return item.title
     }
 }
 
-/// Finished replies are owner content; failed runs use the same copy as Chat and Activity.
-/// A status this build does not know shows the engine's summary as it arrived.
+/// Preview the stored summary unless Chat and Activity have localized error copy.
 public func feedSummaryText(for item: FeedItem, locale: Locale) -> String {
-    guard item.status != .done else { return item.summary }
-    if case .unknown = item.status { return item.summary }
+    if item.status == .done || item.status.isUnknown { return markdownPreview(item.summary) }
     let code = item.errorCode ?? (item.status == .interrupted ? .interrupted : .unavailable)
     return runErrorText(
         for: MessageFailureOut(code: code, message: item.summary, errorDetail: item.errorDetail),
@@ -251,6 +272,7 @@ public func feedRowModel(_ item: FeedItem, now: Date, calendar: Calendar, locale
         icon: .clock,
         statusDot: feedStatusDot(item.status),
         conversationID: item.conversationID,
-        runID: item.id
+        runID: item.id,
+        pictureID: item.pictureID
     )
 }

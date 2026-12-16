@@ -12,3 +12,10 @@ Part of [Max architecture: engine and API](../engine-api.md).
   It also carries `categories`, the nonempty array of every applicable permission category in catalog
   order (the same array `approval_requested` events carry); the single `category` is the most specific
   one, kept for older readers.
+- List rows, decision responses and approval_requested events may include
+  an optional ask_reason of "tainted". It describes the gate snapshot only:
+  without outside content the step would otherwise have been allowed.
+  Explicit Ask, Block and steps that always ask get no hint. Missing or unknown
+  reasons show nothing. View permissions opens Settings → Permissions without
+  changing any choice. A page request names its site and keeps the full address
+  on the card; a notification still cannot allow it.

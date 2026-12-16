@@ -20,9 +20,8 @@ def web_fetch_card(category: ApprovalCategory, target: ToolTarget) -> ApprovalPr
     """A fetch: the host first, then the full address, query in full.
 
     While the conversation is tainted the fetch is a send (task 358)
-    and carries its own title kind, which the apps do not know yet:
-    they read it as the generic title for the category, and its
-    notification offers Open and Deny only, because the summary names
+    and carries a page-specific title (older apps fall back to Send).
+    Its notification offers Open and Deny only, because the summary names
     only the host and the query is on the card. Untainted, under a Web
     browsing Ask, it reads as reading the site, address rows and all.
     """

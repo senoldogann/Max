@@ -605,6 +605,22 @@
         }
       }
     },
+    "Copies the file's path" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copies the file's path"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosyanın yolunu kopyalar"
+          }
+        }
+      }
+    },
     "Copy Markdown" : {
       "localizations" : {
         "en" : {
@@ -1583,6 +1599,22 @@
         }
       }
     },
+    "Opens the file" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the file"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosyayı açar"
+          }
+        }
+      }
+    },
     "Opens the picture large" : {
       "localizations" : {
         "en" : {
@@ -1627,6 +1659,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Şifre"
+          }
+        }
+      }
+    },
+    "Path copied — the file is on your Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Path copied — the file is on your Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yol kopyalandı — dosya Mac’inde."
           }
         }
       }

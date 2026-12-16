@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from maxd.api.approvals import ApprovalFullTextRowOut
+from maxd.api.diagnostic_codes import RefusalReason
 from maxd.approvals.types import (
     ApprovalCategory,
     ApprovalDetailKind,
@@ -15,7 +16,7 @@ from maxd.approvals.types import (
     ApprovalTitleKey,
 )
 from maxd.response_model import ResponseModel
-from maxd.step_refused import RefusalReason
+from maxd.step_refused import DisplayRefusalCategory
 
 
 class ApprovalDetailEvent(ResponseModel):
@@ -59,6 +60,7 @@ class ApprovalRequestedEvent(ResponseModel):
     always_allow_site: str | None = None
     #: "Allow for this run" offered (task 392); apps send scope only then.
     scope_offered: bool = False
+    ask_reason: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ApprovalResolvedEvent(BaseModel):
@@ -80,6 +82,6 @@ class StepRefusedEvent(ResponseModel):
     type: Literal["step_refused"]
     tool: str
     reason: RefusalReason
-    categories: list[ApprovalCategory]
+    categories: list[DisplayRefusalCategory]
     title_key: ApprovalTitleKey = "generic"
     title_args: ApprovalTitleArgsEvent = ApprovalTitleArgsEvent()

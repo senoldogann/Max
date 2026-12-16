@@ -18,13 +18,16 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.taint import tainting
 from maxd.agent.tools.web_fetch import WebFetchTools
+from maxd.api.approvals import ApprovalOut
 from maxd.api.go_run import public_go_tools
+from maxd.api.responses import run_event_from_json
 from maxd.approvals.types import Approval
 from maxd.live.handoff import OwnerControl
 from maxd.net.fetch import Fetched
 from maxd.schedules.models import ApprovalMode
 from maxd.store.conversation_taint import ConversationTaintStore
 from maxd.store.policy import CategoryId, Choice
+from maxd.store.runs import RunStore
 from support.policy_fixture import PolicyFixture
 from support.waits import HANG_GUARD_SECONDS
 
@@ -61,7 +64,19 @@ async def _ask_and_decide(
 ) -> tuple[bool, Approval]:
     task = asyncio.create_task(fixture.gate.check(run, "web_fetch", _TARGET))
     card = await _pending_card(fixture, task)
-    assert fixture.broker.decide(card.id, allow, fixture.device_id, None) is not None
+    decided = fixture.broker.decide(card.id, allow, fixture.device_id, None)
+    assert decided is not None
+    wire = ApprovalOut.model_validate(card).model_dump()
+    assert ApprovalOut.model_validate(decided).model_dump().get("ask_reason") == wire.get(
+        "ask_reason"
+    )
+    events = RunStore(fixture.settings.database_path).list_events(run.run_id, 0)
+    [requested] = [e.data for e in events if e.type == "approval_requested"]
+    assert run_event_from_json(requested).model_dump().get("ask_reason") == wire.get("ask_reason")
+    if card.ask_reason is None:
+        assert "ask_reason" not in wire and "ask_reason" not in requested
+    else:
+        assert wire["ask_reason"] == requested["ask_reason"] == "tainted"
     return (await task).allowed, card
 
 
@@ -95,6 +110,7 @@ def test_a_tainted_fetch_asks_as_a_send_in_every_mode(
         assert card.category == "send"
         assert card.categories == ("web_browsing", "send")
         assert card.title_key == "web_fetch_send"
+        assert card.ask_reason == (None if "ask" in (send, web) else "tainted")
         rows = [(detail.label, detail.value) for detail in card.details]
         # Host first, then the full address, query in full.
         assert rows[0] == ("Site", "evil.example")
@@ -162,6 +178,7 @@ def test_an_untainted_fetch_under_web_browsing_ask_shows_the_address(
         allowed, card = await _ask_and_decide(fixture, run, allow=True)
         assert allowed
         assert card.category == "web_browsing"
+        assert card.ask_reason is None
         assert card.categories == ("web_browsing",)
         rows = [(detail.label, detail.value) for detail in card.details]
         assert rows[0] == ("Site", "evil.example")
@@ -250,5 +267,47 @@ def test_the_go_registry_marks_the_conversation_too(tmp_path: Path) -> None:
         assert run.taint.is_set()
         store = ConversationTaintStore(fixture.settings.database_path)
         assert store.is_tainted(run.conversation_id)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("tool", "target", "mode", "reason"),
+    [
+        (
+            "shell_run",
+            ToolTarget("", "run", shell_kinds=frozenset({"run_commands"})),
+            "full_auto",
+            "tainted",
+        ),
+        (
+            "shell_run",
+            ToolTarget("", "run", shell_kinds=frozenset({"run_commands"})),
+            "ask_risky",
+            None,
+        ),
+        (
+            "shell_run",
+            ToolTarget("", "run", shell_kinds=frozenset({"always_ask"})),
+            "full_auto",
+            None,
+        ),
+        ("calendar_create_event", ToolTarget("", "create", tainted=True), "full_auto", "tainted"),
+        ("memory_write", ToolTarget("", "write", name="soul"), "full_auto", None),
+    ],
+)
+def test_outside_content_must_be_the_only_reason_for_an_ask(
+    tmp_path: Path, tool: str, target: ToolTarget, mode: ApprovalMode, reason: str | None
+) -> None:
+    """An owner saw unexplained cards under Allow; intrinsic and mode asks are distinct."""
+
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 3)
+        run = _run(fixture, mode, tainted=not target.tainted)
+        task = asyncio.create_task(fixture.gate.check(run, tool, target))
+        card = await _pending_card(fixture, task)
+        assert fixture.broker.decide(card.id, False, fixture.device_id, None)
+        assert not (await task).allowed
+        assert card.ask_reason == reason
 
     asyncio.run(scenario())

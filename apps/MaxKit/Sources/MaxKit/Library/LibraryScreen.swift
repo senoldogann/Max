@@ -31,6 +31,8 @@ public struct LibraryScreen: View {
     @Bindable private var session: LibrarySession
     private let onOpenConversation: (String) -> Void
     @State private var detailItem: LibraryEntry?
+    /// Export recheck refused (task 893): inline error shown.
+    @State private var exportRefused = false
 
     public init(
         session: LibrarySession,
@@ -45,6 +47,23 @@ public struct LibraryScreen: View {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                 capsule
                 chips
+                if exportRefused, session.failure == nil {
+                    MaxInlineError(
+                        message: String(
+                            localized: "Could not load this item. Try again.",
+                            table: "Library", bundle: .module
+                        ),
+                        action: MaxStateAction(
+                            title: localized("Try again", table: "Shared"),
+                            isRunning: session.isLoading
+                        ) {
+                            exportRefused = false
+                            Task { await session.load() }
+                        }
+                    )
+                    .padding(.bottom, 8)
+                    .accessibilityIdentifier("library-export-refused")
+                }
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -58,16 +77,29 @@ public struct LibraryScreen: View {
         .task(id: ObjectIdentifier(session)) {
             await session.loadIfStale(now: .now)
         }
+        .onChange(of: detailItem?.id) { _, id in
+            if id != nil { exportRefused = false }
+        }
         .sheet(item: $detailItem) { item in
             LibraryDetail(
                 item: item, loader: session.attachments,
-                onOpenConversation: onOpenConversation
+                onOpenConversation: onOpenConversation,
+                onExportRefused: {
+                    exportRefused = true
+                    // Reload: deleted row/preview leave too.
+                    Task { await session.load() }
+                }
             )
+            // Keyed by loader too: after a reconnect replaces the
+            // session's loader, the detail (and its @State
+            // exporter) is rebuilt on the new one, so an export
+            // never runs on the old pairing's loader (task 893).
+            .id("\(item.id)|\(ObjectIdentifier(session.attachments))")
         }
     }
 
-    /// The Files | Media segmented capsule: one glass track, the
-    /// chosen half on the muted fill.
+    /// The Files | Media segmented capsule: one frosted glass track,
+    /// the chosen half on the floating glass selection pill (task 873).
     private var capsule: some View {
         HStack(spacing: 2) {
             ForEach(LibraryTab.allCases) { tab in
@@ -79,14 +111,11 @@ public struct LibraryScreen: View {
                         color: session.tab == tab ? .textPrimary : .textSecondary
                     )
                     .frame(maxWidth: .infinity, minHeight: 38)
-                    .background {
-                        if session.tab == tab {
-                            Capsule().fill(MaxTheme.ColorToken.surfaceMuted.color)
-                        }
-                    }
+                    .maxSegmentSelection(selected: session.tab == tab)
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .maxPointerCursor()
                 .accessibilityAddTraits(session.tab == tab ? [.isSelected] : [])
                 .accessibilityIdentifier("library-tab-\(tab.rawValue)")
             }
@@ -103,19 +132,17 @@ public struct LibraryScreen: View {
                 Button {
                     session.filter = chip
                 } label: {
-                    MaxTheme.text(chip.title, style: .namePill, color: .textPrimary)
+                    MaxTheme.text(
+                        chip.title, style: .namePill,
+                        color: session.filter == chip ? .textPrimary : .textSecondary
+                    )
                         .padding(.horizontal, 14)
                         .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
-                        .background {
-                            Capsule().fill(
-                                session.filter == chip
-                                    ? MaxTheme.ColorToken.surfaceMuted.color
-                                    : Color.clear
-                            )
-                        }
+                        .maxSegmentSelection(selected: session.filter == chip)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .maxPointerCursor()
                 .accessibilityAddTraits(session.filter == chip ? [.isSelected] : [])
                 .accessibilityIdentifier("library-filter-\(chip.rawValue)")
             }
@@ -192,10 +219,13 @@ public struct LibraryScreen: View {
             } else {
                 mediaDays(shown)
             }
-            if session.isLoadingMore {
-                ProgressView()
+            // The explicit way on stays under a non-empty list
+            // too: a page of only the other tab's items leaves the
+            // last shown item unchanged, so its onAppear alone
+            // would strand the owner here.
+            if session.canLoadMore || session.isLoadingMore {
+                loadMoreButton
                     .padding(.vertical, 12)
-                    .frame(maxWidth: .infinity)
             }
         }
     }
@@ -253,9 +283,11 @@ public struct LibraryScreen: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .maxPointerCursor()
         .disabled(session.isLoadingMore)
         .frame(maxWidth: .infinity)
         .padding(.top, 4)
+        .accessibilityLabel(Text(localized("Load more", table: "Library")))
         .accessibilityIdentifier("library-load-more")
     }
 
@@ -271,7 +303,7 @@ public struct LibraryScreen: View {
             Section {
                 LazyVGrid(columns: columns, spacing: 3) {
                     ForEach(section.items) { item in
-                        LibraryMediaCell(item: item, loader: session.attachments) {
+                        LibraryMediaCell(item: item, loader: session.attachments, showWho: session.filter == .all) {
                             detailItem = item
                         }
                         .onAppear {
@@ -304,7 +336,7 @@ public struct LibraryScreen: View {
         MaxStateAction(
             title: localized("Try again", table: "Shared"), isRunning: session.isLoading
         ) {
-            Task { await session.load() }
+            Task { await session.retry() }
         }
     }
 }
@@ -330,6 +362,7 @@ private struct LibraryRow: View {
             rowContent
         }
         .buttonStyle(.plain)
+        .maxPointerCursor()
         .accessibilityIdentifier("library-row")
     }
 

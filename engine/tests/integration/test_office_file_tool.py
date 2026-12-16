@@ -13,6 +13,8 @@ from openpyxl import load_workbook
 from pptx import Presentation
 from pptx.shapes.autoshape import Shape
 
+from maxd.json_types import JsonValue
+from maxd.rich_office import OfficeFileItem
 from support.file_tools_fixture import FilePlace
 
 
@@ -194,3 +196,67 @@ def test_a_refused_root_and_the_outside_category(place: FilePlace) -> None:
     )
     assert blocked.is_error and "run_commands" in blocked.text
     assert not (place.notes / "nope.docx").exists()
+
+
+def test_a_link_to_a_non_office_file_is_refused_before_any_write(place: FilePlace) -> None:
+    """Task 887 (dot's audit of #1027): a resolved path whose suffix is not
+    docx/xlsx/pptx must be refused before writing, never after."""
+    run = place.run("full_auto")
+    made = place.call(
+        run, "office_file", {"path": "seed.docx", "action": "create", "word": {"blocks": []}}
+    )
+    assert not made.is_error, made.text
+    target = place.workspace / "target.txt"
+    target.write_bytes((place.workspace / "seed.docx").read_bytes())
+    before = target.read_bytes()
+    (place.workspace / "plan.docx").symlink_to(target)
+    result = place.call(
+        run,
+        "office_file",
+        {"path": "plan.docx", "action": "append", "word": {"blocks": [{"text": "two"}]}},
+    )
+    assert result.is_error and ".docx" in result.text, result.text
+    assert target.read_bytes() == before
+
+
+def test_a_link_to_another_office_suffix_is_refused_before_any_write(place: FilePlace) -> None:
+    """Task 913 (dot's static review of #1052): the writer is picked from the
+    planned suffix, so a link resolving to another office suffix must be
+    refused, never write docx bytes into an .xlsx path labelled a workbook."""
+    run = place.run("full_auto")
+    made = place.call(
+        run, "office_file", {"path": "seed.docx", "action": "create", "word": {"blocks": []}}
+    )
+    assert not made.is_error, made.text
+    target = place.workspace / "sheet.xlsx"
+    target.write_bytes((place.workspace / "seed.docx").read_bytes())
+    before = target.read_bytes()
+    (place.workspace / "report.docx").symlink_to(target)
+    result = place.call(
+        run,
+        "office_file",
+        {"path": "report.docx", "action": "append", "word": {"blocks": [{"text": "two"}]}},
+    )
+    assert result.is_error and ".docx" in result.text, result.text
+    assert target.read_bytes() == before
+    assert [item.type for item in run.activity.items()] == ["office_file"]
+
+
+def test_the_result_item_carries_the_exact_path_and_a_short_fallback(place: FilePlace) -> None:
+    """Task 887: display text is not an identifier; the fallback keeps the
+    home-relative path out and workbook summaries short there."""
+    run = place.run("full_auto")
+    sheets: list[JsonValue] = [
+        {"name": f"Sheet number {index} with a long name", "rows": []} for index in range(6)
+    ]
+    made = place.call(
+        run, "office_file", {"path": "budget.xlsx", "action": "create", "excel": {"sheets": sheets}}
+    )
+    assert not made.is_error, made.text
+    [item] = run.activity.items()
+    assert isinstance(item, OfficeFileItem)
+    assert item.open_path == str((place.workspace / "budget.xlsx").resolve())
+    assert item.size_bytes == len((place.workspace / "budget.xlsx").read_bytes())
+    assert "~/" not in item.fallback and str(place.home) not in item.fallback
+    assert len(item.fallback) <= len("Created budget.xlsx — ") + 80
+    assert len(item.summary) > 80

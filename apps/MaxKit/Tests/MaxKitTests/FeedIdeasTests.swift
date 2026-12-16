@@ -30,6 +30,49 @@ final class FeedIdeasTests: XCTestCase {
         XCTAssertEqual(item.status, .done)
         XCTAssertEqual(item.finishedAt, try isoDate("2026-12-10T07:00:00+00:00"))
         XCTAssertEqual(item.conversationID, "chat-1")
+        XCTAssertNil(item.pictureID)
+    }
+
+    func testAFeedRowWithAPictureDecodesItsMediaID() throws {
+        let json = Self.feedJSON.replacingOccurrences(
+            of: "\"conversation_id\": \"chat-1\"",
+            with: "\"conversation_id\": \"chat-1\", \"picture_id\": \"media-1\""
+        )
+        let item = try XCTUnwrap(
+            try JSONDecoder().decode([FeedItem].self, from: Data(json.utf8)).first
+        )
+        XCTAssertEqual(item.pictureID, "media-1")
+    }
+
+    /// Two-way version check: an old reader without `picture_id` still
+    /// decodes a new answer carrying the field. The other direction is
+    /// `testAFeedRowDecodes`, where this build reads an old answer with
+    /// no field as nil.
+    func testAnOldReaderStillDecodesANewPictureField() throws {
+        let json = Self.feedJSON.replacingOccurrences(
+            of: "\"conversation_id\": \"chat-1\"",
+            with: "\"conversation_id\": \"chat-1\", \"picture_id\": \"media-1\""
+        )
+        let old = try XCTUnwrap(
+            try JSONDecoder().decode([LegacyFeedItem].self, from: Data(json.utf8)).first
+        )
+        XCTAssertEqual(old.id, "run-1")
+        XCTAssertEqual(old.scheduleID, "schedule-1")
+        XCTAssertEqual(old.title, "Morning brief")
+        XCTAssertEqual(old.summary, "Three things need you today.")
+        XCTAssertEqual(old.status, "done")
+        XCTAssertEqual(old.conversationID, "chat-1")
+    }
+
+    func testAFeedRowWithANullPictureDecodesNil() throws {
+        let json = Self.feedJSON.replacingOccurrences(
+            of: "\"conversation_id\": \"chat-1\"",
+            with: "\"conversation_id\": \"chat-1\", \"picture_id\": null"
+        )
+        let item = try XCTUnwrap(
+            try JSONDecoder().decode([FeedItem].self, from: Data(json.utf8)).first
+        )
+        XCTAssertNil(item.pictureID)
     }
 
     func testAnUnknownFeedStatusDecodesAsUnknown() throws {
@@ -155,6 +198,51 @@ final class FeedIdeasTests: XCTestCase {
         XCTAssertEqual(row.title, "Zamanlanmış iş")
     }
 
+    func testAFeedRowCarriesItsPictureID() throws {
+        let item = FeedItem(
+            id: "run-1",
+            scheduleID: "schedule-1",
+            title: "Morning brief",
+            titleKind: .prompt,
+            summary: "Three things need you today.",
+            status: .done,
+            finishedAt: try isoDate("2026-12-10T07:00:00+00:00"),
+            conversationID: "chat-1",
+            pictureID: "media-1"
+        )
+        let row = feedRowModel(
+            item,
+            now: try isoDate("2026-12-10T07:30:00+00:00"),
+            calendar: Self.utcCalendar,
+            locale: Locale(identifier: "en_US")
+        )
+        XCTAssertEqual(row.pictureID, "media-1")
+        XCTAssertEqual(feedRowThumbnail(for: row), .picture("media-1"))
+    }
+
+    func testAFeedRowWithoutAPictureKeepsItsGlyph() throws {
+        let item = FeedItem(
+            id: "run-1",
+            scheduleID: "schedule-1",
+            title: "Morning brief",
+            titleKind: .prompt,
+            summary: "Three things need you today.",
+            status: .done,
+            finishedAt: try isoDate("2026-12-10T07:00:00+00:00"),
+            conversationID: "chat-1"
+        )
+        let row = feedRowModel(
+            item,
+            now: try isoDate("2026-12-10T07:30:00+00:00"),
+            calendar: Self.utcCalendar,
+            locale: Locale(identifier: "en_US")
+        )
+        XCTAssertNil(row.pictureID)
+        XCTAssertEqual(feedRowThumbnail(for: row), .glyph)
+        XCTAssertEqual(row.icon, .clock)
+        XCTAssertEqual(row.statusDot, .statusGreen)
+    }
+
     // MARK: - Idea decoding
 
     func testAChatIdeaDecodesWithoutACron() throws {
@@ -166,6 +254,26 @@ final class FeedIdeasTests: XCTestCase {
         XCTAssertNil(idea.cron)
         XCTAssertEqual(idea.why, "Your receipts folder is growing.")
         XCTAssertEqual(idea.createdAt, try isoDate("2026-12-10T06:00:00.500000+00:00"))
+    }
+
+    func testIdeaEmojiIsOptionalOnTheWireAndSurvivesRowMapping() throws {
+        for (field, expected) in [
+            ("", nil),
+            (#""emoji": null,"#, nil),
+            (#""emoji": "👩🏽‍💻","#, "👩🏽‍💻"),
+        ] as [(String, String?)] {
+            let json = Self.chatIdeaJSON.replacingOccurrences(
+                of: #""cron": null,"#, with: #""cron": null,"# + field
+            )
+            let ideas = try JSONDecoder().decode([Idea].self, from: Data(json.utf8))
+            let idea = try XCTUnwrap(ideas.first)
+            let row = ideaRowModel(idea)
+            XCTAssertEqual(idea.emoji, expected)
+            XCTAssertEqual(row.emoji, expected)
+            XCTAssertEqual(row.icon, .chat)
+            XCTAssertEqual(row.title, idea.title)
+            XCTAssertEqual(row.subtitle, idea.why)
+        }
     }
 
     func testAScheduleIdeaDecodesWithItsCron() throws {
@@ -248,6 +356,25 @@ final class FeedIdeasTests: XCTestCase {
     }
 
     // MARK: - Fixtures
+
+    /// The feed item fields as an older app build read them, before task 909.
+    private struct LegacyFeedItem: Decodable {
+        let id: String
+        let scheduleID: String
+        let title: String
+        let summary: String
+        let status: String
+        let conversationID: String
+
+        enum CodingKeys: String, CodingKey {
+            case id
+            case scheduleID = "schedule_id"
+            case title
+            case summary
+            case status
+            case conversationID = "conversation_id"
+        }
+    }
 
     private static var utcCalendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)

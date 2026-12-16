@@ -1281,6 +1281,22 @@
         }
       }
     },
+    "Max asks even with Allow because this chat may include outside content." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max asks even with Allow because this chat may include outside content."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbette dışarıdan içerik olabileceği için Max, izin versen de onay istiyor."
+          }
+        }
+      }
+    },
     "Max never allows this" : {
       "localizations" : {
         "en" : {
@@ -1293,6 +1309,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max buna hiç izin vermiyor"
+          }
+        }
+      }
+    },
+    "Max open this page?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max open this page?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu sayfayı açsın mı?"
           }
         }
       }
@@ -2087,6 +2119,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mac’ini kullanma durduruldu"
+          }
+        }
+      }
+    },
+    "View permissions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View permissions"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzinleri gör"
           }
         }
       }

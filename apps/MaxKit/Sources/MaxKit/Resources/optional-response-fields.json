@@ -136,6 +136,10 @@
     "type": "CardOut.originalPrice"
   },
   {
+    "field": "GET /v1/conversations/{conversation_id}/messages response 200[].items[]<office_file>.open_path",
+    "type": "MessageItemOut.openPath"
+  },
+  {
     "field": "GET /v1/version response 200.reply_to",
     "type": "VersionOut (not read)"
   },
@@ -190,6 +194,18 @@
   {
     "field": "GET /v1/runs/{run_id}/events response 200<approval_requested>.always_allow_site",
     "type": "ApprovalRequestedEvent.alwaysAllowSite"
+  },
+  {
+    "field": "GET /v1/approvals response 200[].ask_reason",
+    "type": "Approval.askReason"
+  },
+  {
+    "field": "POST /v1/approvals/{approval_id}/decision response 200.ask_reason",
+    "type": "Approval.askReason"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<approval_requested>.ask_reason",
+    "type": "ApprovalRequestedEvent.askReason"
   },
   {
     "field": "GET /v1/approvals response 200[].scope_offered",

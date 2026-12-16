@@ -213,6 +213,18 @@ final class NotificationReplyTests: XCTestCase {
         )
     }
 
+    /// Task 899: formatting the failed-reply banner must not extend its excerpt.
+    func testPreviewCannotBringLaterWordsIntoANotice() {
+        let reply = "**Yes**" + String(repeating: " ", count: 113) + "outside"
+        let entry = QueuedNotificationReply(conversationID: "c1", text: reply, queuedAt: Date())
+        let notice = NotificationReplyNotice(reason: .notSent, reply: entry)
+        let body = notice.body(locale: Locale(identifier: "en"))
+        XCTAssertTrue(body.contains("Yes"))
+        XCTAssertFalse(body.contains("**"))
+        XCTAssertFalse(body.contains("outside"))
+        XCTAssertEqual(notice.reply.text, reply)
+    }
+
     func testADrainRefusalAndAnExpiryPostNotices() async throws {
         let now = Date()
         let old = QueuedNotificationReply(
@@ -306,6 +318,40 @@ final class NotificationReplyTests: XCTestCase {
         await sender.drain(queue: queue) { _ in }
         // The drain names what it delivered, so the chat keeps it on screen.
         XCTAssertEqual(changes.ids, [entry.messageID])
+    }
+
+    /// Task 930: a foreground drain's refusal and an expiry keep the
+    /// words as failed, out of `pending`, and a reconnect drain does
+    /// not resend them; only the owner's retry or dismiss takes them.
+    func testRefusedAndExpiredRepliesStayFailedAndAreNotResent() async throws {
+        let now = Date()
+        let old = QueuedNotificationReply(conversationID: "c1", text: "old",
+            queuedAt: now.addingTimeInterval(-NotificationReplyQueue.lifetime - 60))
+        let refused = QueuedNotificationReply(conversationID: "c1", text: "refused", queuedAt: now)
+        for entry in [old, refused] { try queue.enqueue(entry) }
+        let sends = SendRecorder()
+        await sender.drain(queue: queue, now: now) { reply in
+            sends.texts.append(reply.text)
+            throw MaxClientError.http(statusCode: 404, body: "")
+        }
+        XCTAssertEqual(queue.pending(now: now), [])
+        XCTAssertEqual(queue.failed().map(\.text), ["old", "refused"])
+        await sender.drain(queue: queue, now: now) { sends.texts.append($0.text) }
+        XCTAssertEqual(sends.texts, ["refused"])
+        XCTAssertEqual(queue.failed().count, 2)
+    }
+
+    /// Task 930 stored shape, both ways: no `failedAt` is waiting.
+    func testFailedAtDecodesBothWays() throws {
+        let id = UUID()
+        let legacy = #"{"conversationID":"c1","text":"hi","messageID":"\#(id.uuidString)","queuedAt":0}"#
+        let decoded = try JSONDecoder().decode(QueuedNotificationReply.self, from: Data(legacy.utf8))
+        XCTAssertNil(decoded.failedAt)
+        var failed = decoded
+        failed.failedAt = Date(timeIntervalSince1970: 60)
+        let again = try JSONDecoder().decode(QueuedNotificationReply.self,
+            from: JSONEncoder().encode(failed))
+        XCTAssertEqual(again, failed)
     }
 
     /// A reply is idempotent on its message id, so only an answer that says

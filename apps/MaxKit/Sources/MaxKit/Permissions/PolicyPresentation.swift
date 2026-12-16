@@ -62,13 +62,18 @@ public func policyLooseningAvailability(
 
 /// Whether one menu choice can be picked now. A loosening choice needs
 /// a device that can sign its proof; tightening and the current choice
-/// stay enabled, since picking the current one changes nothing.
+/// stay enabled, since picking the current one changes nothing. While
+/// Never ask is on, only the Block choice stays editable, in both
+/// directions (task 830); every other move is locked until it goes off.
 public func policyChoiceIsEnabled(
     _ choice: PolicyChoice, for category: PolicyCategory,
-    availability: PolicyLooseningAvailability
+    availability: PolicyLooseningAvailability, neverAsk: Bool = false
 ) -> Bool {
     if category.choice == .invalid {
         return choice == .block
+    }
+    if neverAskLocksChoice(from: category.choice, to: choice, neverAsk: neverAsk) {
+        return false
     }
     if choice == category.choice || !isLoosening(category: category, newChoice: choice) {
         return true
@@ -235,6 +240,60 @@ public func policySiteRuleRemoveAccessibilityLabel(
 public func policySiteRuleRemoveUnavailableMessage(locale: Locale) -> String {
     policySentence(
         "Max can't remove this site right now. Update Max, then try again.",
+        locale: locale
+    )
+}
+
+/// The Never ask switch's title (task 830).
+public func neverAskTitle(locale: Locale) -> String {
+    policySentence("Never ask", locale: locale)
+}
+
+/// The pill's words while the mode is unverified (task 933).
+public func neverAskCheckingTitle(locale: Locale) -> String {
+    policySentence("Never ask: checking", locale: locale)
+}
+
+/// The line under the switch: what the mode does, and its one limit.
+public func neverAskDetail(locale: Locale) -> String {
+    policySentence(
+        "Max runs everything without asking first. Block still blocks.",
+        locale: locale
+    )
+}
+
+/// The footer under the rows while the mode is on.
+public func neverAskFooter(locale: Locale) -> String {
+    policySentence(
+        "Never ask is on, so Ask runs as Allow and only Block can be changed below. Block still blocks. Turn Never ask off to restore the rows exactly as shown.",
+        locale: locale
+    )
+}
+
+/// The confirmation sheet's title, and the words the biometric prompt
+/// names for the same change.
+public func neverAskConfirmTitle(locale: Locale) -> String {
+    policySentence("Turn on Never ask", locale: locale)
+}
+
+/// The confirmation sheet's body (see `docs/never-ask.md`).
+public func neverAskConfirmBody(locale: Locale) -> String {
+    policySentence(
+        "Max will stop asking before every action, including payments, sending, deleting, running commands, reading your clipboard and uploading files — even when an instruction may have come from a web page. Block still blocks. Actions already waiting for approval may continue immediately. Turning it off later restores these rows as shown; it does not undo anything Max already did. Max may still stop when it needs something only you have, like a password or a login step.",
+        locale: locale
+    )
+}
+
+/// The confirmation sheet's confirm button.
+public func neverAskTurnOnLabel(locale: Locale) -> String {
+    policySentence("Turn on", locale: locale)
+}
+
+/// Why a Mac without Touch ID cannot turn the mode on, and where to
+/// turn it on instead.
+public func neverAskMacUnavailableMessage(locale: Locale) -> String {
+    policySentence(
+        "Never ask can’t be turned on from this Mac because Touch ID is not available. Turn it on from your iPhone.",
         locale: locale
     )
 }

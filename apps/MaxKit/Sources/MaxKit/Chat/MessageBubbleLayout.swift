@@ -7,6 +7,14 @@ enum MessageCardsPlacement: Equatable {
     case ownBlockUnderText
 }
 
+/// Where a message's photos draw relative to its text (task 903):
+/// the owner's sent photos are their own tiles above the bubble,
+/// like Messages; a picture in Max's reply rides with the text.
+enum MessagePhotoPlacement: Equatable {
+    case ownTilesAboveText
+    case ridesWithText
+}
+
 /// The layout one message bubble makes from the owner's bubble style
 /// (task 805), as plain values the tests pin without drawing.
 struct MessageBubbleLayout: Equatable {
@@ -21,6 +29,12 @@ struct MessageBubbleLayout: Equatable {
 
     /// Rich cards are their own block under the text in every style.
     var cardsPlacement: MessageCardsPlacement { .ownBlockUnderText }
+
+    /// The owner's sent photos are tiles above the bubble in every
+    /// style (task 903); a reply's pictures ride with its text.
+    var photoPlacement: MessagePhotoPlacement {
+        isOwner ? .ownTilesAboveText : .ridesWithText
+    }
 
     /// Corner radius: the owner's token, the assistant's 20 (All).
     var bubbleRadius: CGFloat {

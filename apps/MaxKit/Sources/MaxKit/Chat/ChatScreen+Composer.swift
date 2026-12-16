@@ -14,8 +14,10 @@ extension ChatScreen {
                 ChatEditingRow(onCancel: { session.cancelEditingMessage() })
             } else if SkillSlashDraft(session.draft).isSlashLeading {
                 SkillComposerLane(session: session)
-            } else if let target = session.visibleReplyTarget {
-                ReplyChip(target: target) { session.clearReplyTarget() }
+            } else if let target = session.visibleReplyTarget, !session.isReplyFocusPresented {
+                // The chip is the layer's compact state; a tap reopens it (task 926).
+                ReplyChip(target: target, images: session.cardImages,
+                          onTap: { session.reopenReplyFocus() }) { session.clearReplyTarget() }
             }
             // The picker host owns the photo, video, camera and file
             // presentation (and the Mac's drop and paste on the
@@ -68,20 +70,22 @@ extension ChatScreen {
                     onAttach: onAttach,
                     onRemoveAttachment: { session.removePendingAttachment(id: $0) },
                     onRetryAttachment: { session.retryPendingAttachment(id: $0) },
-                    canSend: session.canSendDraft
+                    canSend: session.canSendDraft,
+                    neverAsk: session.neverAskIndicator
                 )
                 .disabled(!session.canCompose)
                 .background(alignment: .top) {
                     ComposerMascotCompanion(
                         mode: resolveComposerMascotMode(
-                            isRunning: session.runningRunID != nil,
-                            isComposerFocused: composerFocused,
+                            draftText: session.draft,
                             isBehindDrawer: isBehindDrawer,
                             isReadOnly: session.isReadOnly
                         ),
                         draftLength: session.draft.count
                     )
-                    .offset(y: -46)
+                    // Only the bottom few points sit behind the rim;
+                    // the whole face stays above the composer.
+                    .offset(y: -(ComposerMascotCompanion.height - 6))
                 }
             }
             dictationStatus
@@ -90,6 +94,11 @@ extension ChatScreen {
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.top, 8)
         .padding(.bottom, 10)
+        // The chat appearing refetches the policy behind the Never
+        // ask pill, so a relaunch or a return from Settings never
+        // shows yesterday's mode (task 830). Foreground returns and
+        // the watch poll keep it fresh after that.
+        .task { await session.refreshNeverAsk(force: true) }
         // On the Mac, the composer's edges line up with the transcript column.
         .readableColumn()
         #if os(macOS)
@@ -169,6 +178,10 @@ extension ChatScreen {
     /// says the message will wait while the chat is offline but can still
     /// take one, and says Max is offline where it cannot.
     var composerPlaceholder: LocalizedStringResource {
+        // In the focus layer the composer answers the quote (task 926).
+        if session.isReplyFocusPresented, session.visibleReplyTarget != nil, !session.isReadOnly {
+            return localized("Reply", table: "Push")
+        }
         if !session.isReadOnly { return localized("Message", table: "Shared") }
         return session.canCompose ? localized("Offline. Sends when Max is back.", table: "Chat") : localized("Max is offline", table: "Chat")
     }

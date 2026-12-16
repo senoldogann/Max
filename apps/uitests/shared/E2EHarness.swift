@@ -36,9 +36,11 @@ enum E2EHarness {
         static let attachmentChip = "composer-attachment-tile-0"
         static let attachmentRemove = "chat-attachment-remove"
         static let attachmentRetry = "chat-attachment-retry"
-        /// A message's image thumbnail and file row in its bubble
-        /// (MaxKit `MessageBubble`).
+        /// A message's image thumbnail and file row (MaxKit
+        /// `MessageBubble`); the owner's photos are tiles above the
+        /// bubble in their own container (task 903).
         static let messageImage = "chat-message-image"
+        static let messagePhotoTiles = "chat-message-photo-tiles"
         static let messageFile = "chat-message-file"
         /// The full-screen image viewer and its save, share and close
         /// controls (MaxKit `MediaViewer`).
@@ -57,7 +59,7 @@ enum E2EHarness {
         static let videoViewer = "chat-video-viewer"
         static let videoShare = "chat-video-share"
         static let videoClose = "chat-video-close"
-        /// A loaded picture in a bubble (MaxKit `ChatPictureView`),
+        /// A loaded picture in a message (MaxKit `ChatPictureView`),
         /// and the large viewer a tap on it opens
         /// (MaxKit `ChatPictureViewer`) with its close circle.
         static let messagePicture = "chat-message-picture"
@@ -69,6 +71,10 @@ enum E2EHarness {
         /// Mac Command-R shortcut button.
         static let replyChip = "reply-chip"
         static let replyChipClear = "reply-chip-clear"
+        /// The reply focus layer (task 926), its close and quote.
+        static let replyFocusLayer = "reply-focus-layer"
+        static let replyFocusClose = "reply-focus-close"
+        static let replyFocusMessage = "reply-focus-message"
         static let replyQuote = "chat-reply-quote"
         static let messageReply = "chat-message-reply"
         static let replyShortcut = "chat-reply-shortcut"
@@ -133,15 +139,20 @@ enum E2EHarness {
         /// The ask-first switch, on the Mac inspector and the iOS profile.
         static let askFirstSwitch = "ask-first-switch"
         /// Mac mascot places (`ChatMascotPlacement`): the empty
-        /// chat's middle or the top centre of a chat with messages,
-        /// inspector open or closed (task 854). The rail's smaller
+        /// chat's middle or the top centre of a chat with messages
+        /// while the inspector is closed, its header while open
+        /// (task 897). The rail's smaller
         /// mascot shows only off the chat, so it is absent throughout
         /// these chat tests. The inspector's connection status shows
         /// only when something is wrong, never when connected.
         static let inspectorStatus = "inspector-status"
         static let mascotChatEmpty = "mascot-chat-empty"
         static let mascotChatHeader = "mascot-chat-header"
+        static let mascotInspectorHeader = "mascot-inspector-header"
         static let railAvatar = "rail-avatar"
+        /// The composer rim mini-mascot (`ComposerMascotCompanion`),
+        /// present only while the composer holds text (task 898).
+        static let composerMascot = "composer-mascot-companion"
     }
 
     /// The first element anywhere in `app` with `identifier`.

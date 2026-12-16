@@ -13,15 +13,21 @@ import SwiftUI
 /// after another (`ReplyBubbleSplitter`), at the paragraph gap so
 /// they read as one continuous text. The stored message stays one;
 /// the menu and VoiceOver act on the whole. A reply that just
-/// completed pops in part by part, the typing dots standing in for
+/// completed lands softly with a small pop (`BubbleArrivalModifier`,
+/// task 907) and shows part by part, the typing dots standing in for
 /// each part still to come; history and Reduce Motion show every
-/// part at once.
+/// part at once, at rest.
 public struct MessageBubble: View {
 
     @Environment(\.accessibilityReduceMotion) var reduceMotion
-    @State private var popped = false
     /// How many parts a live arrival has shown so far.
     @State private var visibleParts = 1
+    /// The arrival decision taken at mount (task 922), seeded from
+    /// the eligibility in the inserting state change and never
+    /// revised: history stays whole and at rest when eligible
+    /// later; live reveals from the first frame. `@State` keeps
+    /// the first mount's seed for the row's identity.
+    @State private var arrivalPhase: BubbleArrivalPhase
     /// The appearance store, when an app root injected one; previews and
     /// components without it draw the default look.
     @Environment(AppearanceSettingsStore.self) var appearance: AppearanceSettingsStore?
@@ -42,7 +48,7 @@ public struct MessageBubble: View {
     private let cardImages: CardImageLoader?
     /// Where attachment pictures and files load from, or nil in
     /// previews: attachments then draw their placeholder.
-    private let attachmentLoader: AttachmentLoader?
+    let attachmentLoader: AttachmentLoader?
     private let popsIn: Bool
     /// Characters of reply text that fit one screen of the chat area;
     /// only a reply longer than this splits.
@@ -53,7 +59,7 @@ public struct MessageBubble: View {
     /// Fetches a picture's bytes, while the engine lists the
     /// `attachments` feature; nil draws placeholders and requests
     /// nothing (task 623).
-    private let pictureLoader: ChatPictureLoader?
+    let pictureLoader: ChatPictureLoader?
     private let onChooseQuestion: (AskQuestion, QuestionOption) -> Void
     private let canActOnDrafts: Bool
     private let onMessageDraftAction: (MessageDraftCard, MessageDraftAction) async throws -> MessageDraftOut
@@ -61,6 +67,9 @@ public struct MessageBubble: View {
     /// A further part just showed during a live arrival, by index, so the
     /// screen can scroll its top into view.
     private let onPartRevealed: (Int) -> Void
+    /// The live-arrival bubble is on screen, so the screen's
+    /// appearance window does not retire it unseen (task 907).
+    private let onArrivalAppeared: () -> Void
     /// The message actions: the row under a reply's text, or beside
     /// the owner's bubble on the Mac; nil for a message with none.
     let hoverActions: MessageHoverActions?
@@ -92,10 +101,13 @@ public struct MessageBubble: View {
         },
         onPopped: @escaping () -> Void = {},
         onPartRevealed: @escaping (Int) -> Void = { _ in },
+        onArrivalAppeared: @escaping () -> Void = {},
         hoverActions: MessageHoverActions? = nil,
         onSwipeReply: (() -> Void)? = nil,
         onGoToOriginal: ((UUID) -> Void)? = nil
     ) {
+        _arrivalPhase = State(
+            initialValue: BubbleArrival.phaseAtMount(isLiveArrival: popsIn))
         self.message = message
         self.cardImages = cardImages
         self.attachmentLoader = attachments
@@ -108,6 +120,7 @@ public struct MessageBubble: View {
         self.onMessageDraftAction = onMessageDraftAction
         self.onPopped = onPopped
         self.onPartRevealed = onPartRevealed
+        self.onArrivalAppeared = onArrivalAppeared
         self.hoverActions = hoverActions
         self.hasHoverActions = hoverActions != nil
         self.hasHoverReply = hoverActions?.reply != nil
@@ -127,11 +140,11 @@ public struct MessageBubble: View {
     }
 
     /// Whether the text block draws anything; a card-only reply is its
-    /// cards block alone, with no empty bubble above it.
-    private var hasTextBlock: Bool {
-        !message.text.isEmpty || message.replyQuote != nil
-            || !message.pictures.isEmpty
-            || !attachmentsBesidePictures(message).isEmpty
+    /// cards alone, a photo-only message its tiles, no empty bubble.
+    var hasTextBlock: Bool {
+        !message.text.isEmpty || message.replyQuote != nil || message.location != nil
+            || (layout.photoPlacement == .ridesWithText && !message.pictures.isEmpty)
+            || !bubbleAttachments.isEmpty
     }
 
     /// The reply's display parts; the owner's messages never split.
@@ -141,14 +154,23 @@ public struct MessageBubble: View {
 
     /// Parts on screen now: all of them, except during a live arrival,
     /// where each further part waits for its typing dots.
+    /// Still arriving: mounted live and not yet retired or marked
+    /// shown (task 922). Coming back to a retired row is history.
+    private var arrivalIsLive: Bool {
+        BubbleArrival.isLive(phase: arrivalPhase, isLiveArrival: popsIn)
+    }
+
     var shownParts: Int {
-        popsIn && !reduceMotion ? min(visibleParts, parts.count) : parts.count
+        BubbleArrival.showsPartsProgressively(
+            phase: arrivalPhase, isLiveArrival: popsIn, reduceMotion: reduceMotion)
+            ? min(visibleParts, parts.count) : parts.count
     }
 
     public var body: some View {
-        // The column: text in its lane, rich cards as their own
-        // full-width block under it (task 805), then the action row.
+        // The column: photo tiles above the text (task 903), text in
+        // its lane, cards under it (task 805), then the action row.
         VStack(alignment: .leading, spacing: 10) {
+            if hasPhotoTiles { photoTilesLane }
             if hasTextBlock {
                 ChatBubbleLane(
                     trailing: message.role.isOwner,
@@ -168,9 +190,7 @@ public struct MessageBubble: View {
                     }
                 )
             }
-            if shownParts == parts.count, cardsBlock.hasContent {
-                cardsBlock
-            }
+            if shownParts == parts.count, cardsBlock.hasContent { cardsBlock }
             // The action row sits under a reply's text, left-aligned
             // with it (task 796). It is always in the layout when the
             // reply has actions, only faded, so revealing it never
@@ -187,17 +207,25 @@ public struct MessageBubble: View {
         .contentShape(Rectangle())
         .modifier(ReplySwipeGate(enabled: onSwipeReply != nil) { onSwipeReply?() })
         .onHover { bubbleHovered = $0 }
-        .scaleEffect(popsIn && !popped && !reduceMotion ? 0.85 : 1)
-        .opacity(popsIn && !popped ? 0 : 1)
-        .onAppear {
-            guard popsIn, !popped else { return }
-            withAnimation(.spring(duration: 0.35)) { popped = true }
-        }
+        // The soft arrival pop (task 907), only for a reply that just
+        // completed live; the modifier and `BubbleArrival` keep
+        // history, scrolling and Reduce Motion at rest.
+        .modifier(BubbleArrivalModifier(isLiveArrival: arrivalIsLive))
+        .onAppear { if arrivalIsLive { onArrivalAppeared() } }
         .task(id: message.id) { await revealParts() }
+        .onChange(of: popsIn) { _, isLive in
+            // Mounted as history, eligible only now: the text was
+            // already on screen to read, so no pop and no retract —
+            // report done at once so the screen marks it shown
+            // instead of retiring it unseen (task 922).
+            if BubbleArrival.reportsArrivalDone(phase: arrivalPhase, isLiveArrival: isLive) {
+                onPopped()
+            }
+        }
         .onDisappear {
-            // Leaving mid-arrival ends it: coming back is history, and
-            // history shows every part at once.
-            if popsIn, shownParts < parts.count { onPopped() }
+            // Leaving ends the arrival: coming back is history, and
+            // history neither pops nor waits on typing dots.
+            if arrivalIsLive || popsIn { onPopped() }
         }
         // A card and an option are their own buttons, so a bubble that carries
         // items keeps its children separate; the text parts are their own
@@ -208,9 +236,9 @@ public struct MessageBubble: View {
     /// Shows the parts of a just-completed reply one after another, the
     /// dots standing in for each part still to come, then reports the
     /// arrival done so the screen stops treating it as live. History
-    /// (not `popsIn`) and Reduce Motion show everything at once.
+    /// and Reduce Motion show everything at once.
     private func revealParts() async {
-        guard popsIn else { return }
+        guard arrivalIsLive else { return }
         if reduceMotion || parts.count < 2 {
             onPopped()
             return
@@ -218,8 +246,11 @@ public struct MessageBubble: View {
         while visibleParts < parts.count {
             let next = parts[visibleParts]
             try? await Task.sleep(for: ReplyBubbleSplitter.revealDelay(forPartOfLength: next.count))
-            if Task.isCancelled { return }
-            withAnimation(.spring(duration: 0.35)) { visibleParts += 1 }
+            // Retired or superseded mid-reveal: show whole, stop.
+            if Task.isCancelled || !arrivalIsLive { return }
+            withAnimation(.spring(duration: BubbleArrival.durationSeconds)) {
+                visibleParts += 1
+            }
             onPartRevealed(visibleParts - 1)
         }
         onPopped()
@@ -227,7 +258,7 @@ public struct MessageBubble: View {
 
     /// The text block: the parts in one bubble or plain, as the style
     /// says. A split reply's parts share the one bubble and still read
-    /// as one text; pictures and attachments ride in the last part.
+    /// as one text; a reply's pictures ride in the last part.
     private var textBlock: some View {
         VStack(
             alignment: message.role.isOwner ? .trailing : .leading,
@@ -271,7 +302,7 @@ public struct MessageBubble: View {
     }
 
     /// One part of the text: the quote above an owner reply, the text,
-    /// and in the last part the pictures and attachments.
+    /// and in the last part a reply's pictures and the attachments.
     private func partContent(_ part: String, index: Int) -> some View {
         let isLast = index == parts.count - 1
         return VStack(alignment: .leading, spacing: 10) {
@@ -280,6 +311,7 @@ public struct MessageBubble: View {
             if index == 0, let quote = message.replyQuote {
                 ReplyQuoteView(
                     quote: quote, foreground: foregroundColor,
+                    ink: secondaryInk(requested: 0.85, inset: 0.08), images: cardImages,
                     onTap: quote.deleted ? nil : quote.targetID.flatMap { id in
                         onGoToOriginal.map { go in { go(id) } }
                     }
@@ -296,29 +328,35 @@ public struct MessageBubble: View {
                     Text(verbatim: location.chipText)
                         .font(.caption)
                 }
-                .foregroundStyle(foregroundColor.opacity(0.75))
+                .foregroundStyle(
+                    foregroundColor.opacity(secondaryInk(requested: 0.75).textOpacity)
+                )
                 .accessibilityIdentifier("chat-message-location")
             }
             if isLast {
-                if !message.pictures.isEmpty {
+                // A reply's pictures ride in the last part; the
+                // owner's photos are tiles above the bubble (903).
+                if layout.photoPlacement == .ridesWithText, !message.pictures.isEmpty {
                     ChatMessagePictures(pictures: message.pictures, role: message.role, loader: pictureLoader)
                 }
                 // The other attachments ride in the last part with the
                 // cards, the owner's and Max's alike; an attachment-only
                 // message is this part with no text above it.
-                if !attachmentsBesidePictures(message).isEmpty {
+                if !bubbleAttachments.isEmpty {
                     MessageAttachments(
-                        attachments: attachmentsBesidePictures(message), loader: attachmentLoader
+                        attachments: bubbleAttachments, loader: attachmentLoader
                     )
                 }
             }
         }
         // VoiceOver reads the parts as one message: the first part
         // carries the whole spoken text. A quote, picture or
-        // attachment keeps its own element inside the part.
+        // attachment keeps its own element inside the part; the
+        // owner's photo tiles are their own elements above it.
         .accessibilityElement(
             children: (index == 0 && message.replyQuote != nil)
-                || (isLast && (!message.pictures.isEmpty || !message.attachments.isEmpty))
+                || (isLast && (message.location != nil || !bubbleAttachments.isEmpty
+                    || (layout.photoPlacement == .ridesWithText && !message.pictures.isEmpty)))
                 ? .contain : .ignore
         )
         .accessibilityLabel(index == 0 ? spokenText : "")

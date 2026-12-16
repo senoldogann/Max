@@ -128,6 +128,10 @@
     "capability": "always_allow_site"
   },
   {
+    "route": "PATCH /v1/policy/never-ask",
+    "capability": "never_ask"
+  },
+  {
     "route": "PUT /v1/devices/me/live-activity-start-token",
     "capability": "live_activity"
   },

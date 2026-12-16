@@ -21,7 +21,7 @@ import asyncio
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 
-from maxd.media.head import images_from_html
+from maxd.media.head import images_from_html, social_images_from_html
 from maxd.media.icons import default_touch_icon, icons_from_html
 from maxd.net.fetch import FetchAuthorizer, Fetched, FetchLimits, WebFetcher
 from maxd.rich_items import CardImage
@@ -36,6 +36,8 @@ MAX_PAGE_BYTES = 512 * 1024
 #: The most a picture may be; a larger one is cut by the fetch and dropped.
 MAX_PICTURE_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 3
+#: The most cited pages one feed picture checks, in citation order.
+MAX_FEED_PAGES = 5
 
 #: One card as the resolver needs it: the page to read and the model's own picture, if any.
 type CardSource = tuple[str, str | None]
@@ -80,6 +82,12 @@ def _unique(addresses: list[str]) -> list[str]:
     return list(dict.fromkeys(addresses))
 
 
+def _icon_candidates(html: str, page_url: str) -> list[str]:
+    """The page's own icons, then its root touch icon."""
+    root = default_touch_icon(page_url)
+    return [*icons_from_html(html, page_url), *([root] if root else [])]
+
+
 class CardPictures:
     """Resolves a picture for each card, stores it and returns its id."""
 
@@ -118,6 +126,46 @@ class CardPictures:
             await asyncio.gather(*(self._one(page, picture, authorize) for page, picture in cards))
         )
 
+    async def for_feed_sources(
+        self, pages: Sequence[str], authorize: FetchAuthorizer
+    ) -> CardImage | None:
+        """The first cited page's og/twitter picture, else the top page's site icon."""
+        try:
+            async with asyncio.timeout(self._budget_seconds):
+                top: tuple[str, str] | None = None
+                for index, page_url in enumerate(pages[:MAX_FEED_PAGES]):
+                    try:
+                        page = await self._page_html(page_url, authorize)
+                    except TimeoutError:
+                        raise
+                    except Exception:
+                        page = None
+                    if page is None:
+                        continue
+                    html, final_url = page
+                    if index == 0:
+                        top = page
+                    addresses = await asyncio.to_thread(social_images_from_html, html, final_url)
+                    for address in _unique(addresses):
+                        stored = await self._try_stored(address, authorize)
+                        if stored is not None:
+                            return stored
+                if pages:
+                    page_url = pages[0]
+                    if top is not None:
+                        html, final_url = top
+                        icons = await asyncio.to_thread(_icon_candidates, html, final_url)
+                    else:
+                        root = default_touch_icon(page_url)
+                        icons = [root] if root else []
+                    for address in _unique(icons):
+                        stored = await self._try_stored(address, authorize)
+                        if stored is not None:
+                            return stored
+                return None
+        except Exception:
+            return None
+
     async def _one(
         self, page_url: str, image_url: str | None, authorize: FetchAuthorizer
     ) -> CardImage | None:
@@ -155,19 +203,26 @@ class CardPictures:
             found = []
         return _unique([*found, *fallback])
 
+    async def _page_html(self, page_url: str, authorize: FetchAuthorizer) -> tuple[str, str] | None:
+        """The page's decoded HTML and final address, or ``None``."""
+        fetched: Fetched = await self._pages.get(page_url, authorize)
+        if fetched.status != 200:
+            return None
+        if document_kind(fetched.media_type, fetched.body[:4096]) != "html":
+            return None
+        return decode_body(fetched.body, fetched.charset), fetched.url
+
     async def _page_candidates(self, page_url: str, authorize: FetchAuthorizer) -> list[str]:
         """The picture addresses the page names, then its icons, best first.
 
         A page over the byte cap still answers: the cap bounds the
         read, and the head the parser needs is at its start.
         """
-        fetched: Fetched = await self._pages.get(page_url, authorize)
-        if fetched.status != 200:
+        page = await self._page_html(page_url, authorize)
+        if page is None:
             return []
-        if document_kind(fetched.media_type, fetched.body[:4096]) != "html":
-            return []
-        html = decode_body(fetched.body, fetched.charset)
-        return await asyncio.to_thread(_head_candidates, html, fetched.url)
+        html, final_url = page
+        return await asyncio.to_thread(_head_candidates, html, final_url)
 
     async def _try_stored(self, address: str, authorize: FetchAuthorizer) -> CardImage | None:
         """One candidate's stored picture, or ``None`` when it cannot be had.

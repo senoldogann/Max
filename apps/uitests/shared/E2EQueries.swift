@@ -27,6 +27,49 @@ extension E2EHarness {
         assertExists("memory-viewer-memory", in: app)
     }
 
+    /// The open memory viewer offers Edit once (task 905, owner report
+    /// 42f791dd): the visible Edit button exists, and opening the more
+    /// menu adds Reload and no second Edit. The menu item is caught by
+    /// label equality with the Edit button, never by a written word, so
+    /// the count of elements carrying that label must not grow when the
+    /// menu opens. Reload is tapped to close the menu again, which also
+    /// proves it works.
+    static func assertMemoryViewerOffersEditOnce(in app: XCUIApplication) {
+        let edit = app.buttons["memory-viewer-edit"].firstMatch
+        XCTAssertTrue(
+            edit.waitForExistence(timeout: 10),
+            "no Edit button in the memory viewer. Accessibility tree:\n" + app.debugDescription
+        )
+        let enabled = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "isEnabled == true"), object: edit
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [enabled], timeout: 20), .completed,
+            "the Edit button never enabled; the document did not load"
+        )
+        XCTAssertTrue(edit.isHittable, "the Edit button is not hittable")
+        XCTAssertFalse(edit.label.isEmpty, "the Edit button has no label")
+        let edits = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", edit.label))
+        let beforeMenu = edits.count
+        let more = app.buttons["memory-viewer-more"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 5), "no more menu in the memory viewer")
+        activate(more)
+        let reload = element("memory-viewer-reload", in: app)
+        XCTAssertTrue(
+            reload.waitForExistence(timeout: 10),
+            "the more menu has no Reload. Accessibility tree:\n" + app.debugDescription
+        )
+        XCTAssertEqual(
+            edits.count, beforeMenu,
+            "the more menu offers Edit a second time. Accessibility tree:\n" + app.debugDescription
+        )
+        activate(reload)
+        XCTAssertTrue(
+            reload.waitForNonExistence(timeout: 10), "the more menu stayed open after Reload"
+        )
+    }
+
     /// A one-line failure (`MaxInlineError`) appears and says `text`: the
     /// owner-facing sentence, not the raw diagnostic.
     static func assertInlineError(_ text: String, in app: XCUIApplication) {
@@ -70,6 +113,17 @@ extension E2EHarness {
             "a fresh maxd should offer only the starter idea. Accessibility tree:\n" + app.debugDescription
         )
         return rows.firstMatch
+    }
+
+    /// One generated idea uses its emoji; ideas without one keep the Lucide icon.
+    /// The glyph itself is decorative, so the identifiers belong to the row
+    /// containers and the original compose buttons remain their children.
+    static func assertIdeaGlyphs(in app: XCUIApplication) {
+        for identifier in ["idea-row-emoji", "idea-row-icon"] {
+            let row = element(identifier, in: app)
+            XCTAssertTrue(row.waitForExistence(timeout: 15), "No row with \(identifier)")
+            XCTAssertTrue(row.buttons[ID.ideaRow].exists, "The compose button is missing")
+        }
     }
 
     /// The idea row titled `title`, a fixture title: the row is one button

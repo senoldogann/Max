@@ -26,15 +26,16 @@ struct NeedsYouSheet: View {
 
     @ViewBuilder
     private var content: some View {
-        if model.isLoading, model.list == nil {
+        switch model.sheetState {
+        case .loading:
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if model.isUnavailable {
+        case .unavailable:
             message("This Mac's Max is older than the Needs you list. Update Max on the Mac.")
                 .accessibilityIdentifier("needs-you-unavailable")
-        } else if let failure = model.failure, model.list == nil {
+        case .failed(let failure):
             VStack(spacing: 12) {
-                message(failure)
+                message(verbatim: failure)
                     .accessibilityIdentifier("needs-you-error")
                 Button("Try again") {
                     Task { await model.load(client: client) }
@@ -44,16 +45,46 @@ struct NeedsYouSheet: View {
             }
             .padding(MaxTheme.Spacing.screenMargin)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if model.items.isEmpty {
-            message("Nothing waits on you.")
-                .accessibilityIdentifier("needs-you-empty")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            List(model.items) { item in
-                row(item)
+        case .staleEmpty(let failure):
+            // Stale empty must not say nothing waits (task 919).
+            staleError(failure)
+                .padding(MaxTheme.Spacing.screenMargin)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        case .empty:
+            MaxStateView(
+                icon: .bell, title: NeedsYouCopy.emptyTitle,
+                message: NeedsYouCopy.emptyMessage, action: nil
+            )
+            .accessibilityIdentifier("needs-you-empty")
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        case .staleRows(let failure):
+            VStack(spacing: 0) {
+                staleError(failure)
+                    .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                    .padding(.vertical, 8)
+                rows
             }
-            .listStyle(.plain)
-            .accessibilityIdentifier("needs-you-list")
+        case .rows:
+            rows
+        }
+    }
+
+    private var rows: some View {
+        List(model.items) { item in
+            row(item)
+        }
+        .listStyle(.plain)
+        .accessibilityIdentifier("needs-you-list")
+    }
+
+    private func staleError(_ failure: String) -> some View {
+        MaxInlineError(message: failure, action: retry)
+            .accessibilityIdentifier("needs-you-stale")
+    }
+
+    private var retry: MaxStateAction {
+        MaxStateAction(title: localized("Try again", table: "Shared"), isRunning: model.isLoading) {
+            Task { await model.load(client: client) }
         }
     }
 
@@ -62,7 +93,10 @@ struct NeedsYouSheet: View {
             .multilineTextAlignment(.center)
     }
 
-    private func message(_ text: String) -> some View {
+    // The label matters: an unlabeled String overload would take the
+    // literals above too, and they would render verbatim, unlocalized
+    // (task 900).
+    private func message(verbatim text: String) -> some View {
         MaxTheme.verbatim(text, style: .rowSubtitle, color: .textSecondary)
             .multilineTextAlignment(.center)
     }

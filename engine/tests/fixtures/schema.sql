@@ -1,4 +1,4 @@
--- user_version 66
+-- user_version 68
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -508,16 +508,17 @@ CREATE TABLE memory_tombstones (
     );
 
 -- table message_drafts on message_drafts
-CREATE TABLE message_drafts (
+CREATE TABLE "message_drafts" (
         id TEXT PRIMARY KEY NOT NULL,
         conversation_id TEXT NOT NULL REFERENCES conversations(id),
         run_id TEXT NOT NULL REFERENCES runs(id),
         recipient TEXT NOT NULL,
         text TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT 'pending'
-            CHECK (status IN ('pending', 'sent', 'discarded')),
+            CHECK (status IN ('pending', 'sent', 'discarded', 'sending', 'delivery_unknown')),
         created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
+        updated_at TEXT NOT NULL,
+        claim TEXT CHECK ((status = 'sending') = (claim IS NOT NULL))
     );
 
 -- table messages on messages
@@ -668,7 +669,7 @@ CREATE TABLE "runs" (
         'memory_reflection', 'memory_review'
     ))
 , instant INTEGER NOT NULL DEFAULT 0
-        CHECK (instant IN (0, 1)));
+        CHECK (instant IN (0, 1)), feed_picture_id TEXT);
 
 -- table saved_skills on saved_skills
 CREATE TABLE saved_skills (

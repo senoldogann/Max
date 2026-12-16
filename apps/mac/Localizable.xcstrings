@@ -609,6 +609,16 @@
         }
       }
     },
+    "Close" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kapat"
+          }
+        }
+      }
+    },
     "Close settings" : {
       "localizations" : {
         "en" : {
@@ -2431,16 +2441,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Henüz biten iş yok"
-          }
-        }
-      }
-    },
-    "Nothing waits on you." : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seni bekleyen bir şey yok."
           }
         }
       }

@@ -22,7 +22,7 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.taint import effective_taint
 from maxd.agent.tools.desktop_card import UNSHOWABLE_TEXT, desktop_card_target
 from maxd.agent.tools.gate import GateDecision, ToolTarget
-from maxd.agent.tools.gate_card import ApprovalCard, build_card
+from maxd.agent.tools.gate_card import ApprovalCard, build_card, taint_reason
 from maxd.agent.tools.gate_card_binding import card_binding, card_run_outcome, pay_press_reasks
 from maxd.agent.tools.gate_categories import (
     action_categories,
@@ -247,8 +247,9 @@ class ApprovalGate:
         shown = desktop_card_target(run, tool, target, tainted)
         if shown is None:
             return refused(UNSHOWABLE_TEXT, "unshowable", "unshowable")
+        reason = taint_reason(tool, target, categories, tainted, state.policy, mode)
         card = build_card(
-            run, tool, shown, categories, primary, rule, offered, state.policy.revision
+            run, tool, shown, categories, primary, rule, offered, state.policy.revision, reason
         )
         return await self._ask(
             run, tool, shown, categories, primary, card, live, live_refusal, rule, tainted

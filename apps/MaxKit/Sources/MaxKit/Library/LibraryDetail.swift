@@ -9,28 +9,46 @@ import SwiftUI
     import AppKit
 #endif
 
-/// One library item's detail (task 863): preview, name and caption
-/// facts, and the actions — Go to chat first, then Share and Save
-/// to Photos (iPhone media) or Show in Finder (Mac). The preview
-/// opens the viewer. The file is fetched only when an action needs
-/// it, so opening a large video's detail downloads nothing.
+/// One library item's detail (task 863): preview, name, caption
+/// facts, and the actions — Go to chat, Share, and Save to Photos
+/// (iPhone media) or Show in Finder (Mac). The preview opens the
+/// viewer. Every export rechecks with the engine first
+/// (task 893); refusal revokes preview, closes detail, and
+/// the library shows the inline error.
 struct LibraryDetail: View {
     let item: LibraryEntry
     let loader: AttachmentLoader
     let onOpenConversation: (String) -> Void
+    let onExportRefused: () -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @State private var exporter: LibraryExportPreparer
     @State private var picture: CGImage?
     @State private var viewingImage = false
     @State private var viewingVideo = false
-    @State private var shareURL: URL?
-    @State private var videoLease: VideoFileLease?
-    @State private var isPreparing = false
     @State private var isSaving = false
     @State private var caption: String?
+    @State private var previewLoaded = false
+    /// True once the detail itself is gone (late preparations
+    /// then clean up instead of leaking).
+    @State private var isGone = false
     #if os(iOS)
         @State private var isSharing = false
+    #else
+        @State private var shareAnchor: NSView?
     #endif
+
+    init(
+        item: LibraryEntry, loader: AttachmentLoader,
+        onOpenConversation: @escaping (String) -> Void,
+        onExportRefused: @escaping () -> Void
+    ) {
+        self.item = item
+        self.loader = loader
+        self.onOpenConversation = onOpenConversation
+        self.onExportRefused = onExportRefused
+        _exporter = State(initialValue: LibraryExportPreparer(item: item, loader: loader))
+    }
 
     var body: some View {
         ScrollView {
@@ -57,17 +75,19 @@ struct LibraryDetail: View {
             .frame(minWidth: 420, minHeight: 520)
         #endif
         .task(id: "\(item.id)|\(loader.isAvailable)") { await loadPreview() }
-        #if os(macOS)
-            // The engine is on this Mac, so preparing the file for
-            // Share and Show in Finder costs a local copy, not a
-            // download; the iPhone prepares on the action instead.
-            .task(id: loader.isAvailable) {
-                if loader.isAvailable { _ = await preparedFile() }
-            }
-        #endif
         .onDisappear {
-            if let shareURL { removeAttachmentTempFile(shareURL) }
-            videoLease?.release()
+            // Presenting the viewer or the share sheet also fires
+            // this; only a real close cleans up.
+            #if os(iOS)
+                guard !viewingImage, !viewingVideo, !isSharing else { return }
+            #else
+                guard !viewingImage, !viewingVideo else { return }
+            #endif
+            isGone = true
+            exporter.discard()
+        }
+        .onChange(of: viewingVideo) { _, viewing in
+            if !viewing { Task { await loadPreview() } }
         }
         #if os(iOS)
             .fullScreenCover(isPresented: $viewingImage) {
@@ -77,7 +97,7 @@ struct LibraryDetail: View {
                 VideoViewer(attachment: item.chatAttachment, loader: loader, startTime: 0, forceRefresh: false)
             }
             .sheet(isPresented: $isSharing) {
-                if let shareURL { LibraryShareSheet(url: shareURL) }
+                if let stagedURL = exporter.stagedURL { LibraryShareSheet(url: stagedURL) }
             }
         #else
             .sheet(isPresented: $viewingImage) {
@@ -105,55 +125,64 @@ struct LibraryDetail: View {
         .padding(.top, 6)
     }
 
+    @ViewBuilder
     private var preview: some View {
-        Button {
-            if item.isVideo {
-                viewingVideo = true
-            } else if item.kind == .media {
-                viewingImage = true
-            }
-        } label: {
-            ZStack {
-                MaxTheme.ColorToken.surfaceMuted.color
-                if let picture {
-                    Image(decorative: picture, scale: 1)
-                        .resizable()
-                        .scaledToFill()
+        if item.kind == .media {
+            Button {
+                if item.isVideo {
+                    viewingVideo = true
                 } else {
-                    VStack(spacing: 8) {
-                        (item.isVideo ? MaxIcon.video : attachmentGlyph(item.attachmentKind))
-                            .view(size: MaxIcon.renderedSize)
-                            .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                        if item.kind != .media {
-                            MaxTheme.verbatim(item.name, style: .caption, color: .textSecondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                                .padding(.horizontal, 16)
-                        }
+                    viewingImage = true
+                }
+            } label: {
+                previewContent
+            }
+            .buttonStyle(.plain)
+            .maxPointerCursor()
+            .accessibilityLabel(Text(verbatim: item.name))
+            .accessibilityIdentifier("library-detail-preview")
+        } else {
+            previewContent
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var previewContent: some View {
+        ZStack {
+            MaxTheme.ColorToken.surfaceMuted.color
+            if let picture {
+                Image(decorative: picture, scale: 1)
+                    .resizable()
+                    .scaledToFill()
+            } else if item.kind == .media, !previewLoaded {
+                ProgressView()
+            } else {
+                VStack(spacing: 8) {
+                    (item.isVideo ? MaxIcon.video : attachmentGlyph(item.attachmentKind))
+                        .view(size: MaxIcon.renderedSize)
+                        .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                    if item.kind != .media {
+                        MaxTheme.verbatim(item.name, style: .caption, color: .textSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .padding(.horizontal, 16)
                     }
                 }
-                if item.isVideo {
-                    MaxIcon.play.view(size: 22)
-                        .foregroundStyle(Color.white)
-                        .frame(width: 56, height: 56)
-                        .background(
-                            Color.black.opacity(MaxTheme.Shadow.pictureControlOpacity),
-                            in: Circle()
-                        )
-                }
             }
-            .aspectRatio(4 / 3, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard, style: .continuous)
-                    .strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
+            if item.isVideo {
+                MaxIcon.play.view(size: 22)
+                    .foregroundStyle(Color.white)
+                    .frame(width: 56, height: 56)
+                    .background(Color.black.opacity(MaxTheme.Shadow.pictureControlOpacity), in: Circle())
             }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .disabled(item.kind != .media)
-        .accessibilityLabel(Text(verbatim: item.name))
-        .accessibilityIdentifier("library-detail-preview")
+        .aspectRatio(4 / 3, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard, style: .continuous)
+                .strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
+        }
+        .contentShape(Rectangle())
     }
 
     private var actions: some View {
@@ -182,40 +211,31 @@ struct LibraryDetail: View {
         .padding(.top, 20)
     }
 
-    private func actionLabel(icon: MaxIcon, title: LocalizedStringResource) -> some View {
+    private func actionLabel(icon: MaxIcon, title: LocalizedStringResource, isRunning: Bool = false) -> some View {
         HStack(spacing: 8) {
-            icon.view(size: 18)
+            if isRunning {
+                ProgressView()
+                    .controlSize(.small)
+            } else {
+                icon.view(size: 18)
+            }
             Text(title)
         }
         .frame(maxWidth: .infinity)
     }
 
-    @ViewBuilder
     private var shareButton: some View {
-        #if os(macOS)
-            if let shareURL {
-                ShareLink(item: shareURL) {
-                    actionLabel(icon: .share, title: localized("Share", table: "Chat"))
-                }
-                .buttonStyle(MaxSecondaryCapsuleStyle())
-                .accessibilityIdentifier("library-detail-share")
-            } else {
-                prepareShareButton
-            }
-        #else
-            prepareShareButton
-        #endif
-    }
-
-    private var prepareShareButton: some View {
         Button {
             Task { await share() }
         } label: {
-            actionLabel(icon: .share, title: localized("Share", table: "Chat"))
+            actionLabel(icon: .share, title: localized("Share", table: "Chat"), isRunning: exporter.isPreparing)
         }
         .buttonStyle(MaxSecondaryCapsuleStyle())
-        .disabled(isPreparing)
+        .disabled(exporter.isPreparing || isSaving)
         .accessibilityIdentifier("library-detail-share")
+        #if os(macOS)
+            .background { LibraryShareAnchor { shareAnchor = $0 } }
+        #endif
     }
 
     #if os(iOS)
@@ -223,10 +243,10 @@ struct LibraryDetail: View {
             Button {
                 Task { await saveToPhotos() }
             } label: {
-                actionLabel(icon: .download, title: localized("Save to Photos", table: "Chat"))
+                actionLabel(icon: .download, title: localized("Save to Photos", table: "Chat"), isRunning: exporter.isPreparing || isSaving)
             }
             .buttonStyle(MaxSecondaryCapsuleStyle())
-            .disabled(isPreparing || isSaving)
+            .disabled(exporter.isPreparing || isSaving)
             .accessibilityIdentifier("library-detail-save-photos")
         }
     #else
@@ -234,86 +254,113 @@ struct LibraryDetail: View {
             Button {
                 Task { await showInFinder() }
             } label: {
-                actionLabel(icon: .externalLink, title: localized("Show in Finder", table: "Shared"))
+                actionLabel(icon: .externalLink, title: localized("Show in Finder", table: "Shared"), isRunning: exporter.isPreparing)
             }
             .buttonStyle(MaxSecondaryCapsuleStyle())
-            .disabled(isPreparing)
+            .disabled(exporter.isPreparing)
             .accessibilityIdentifier("library-detail-show-finder")
         }
     #endif
 
     private func loadPreview() async {
-        picture = nil
+        guard loader.isAvailable else {
+            picture = nil
+            previewLoaded = true
+            return
+        }
         if item.isVideo {
             picture = await loader.cachedVideoPoster(id: item.id)
         } else if item.kind == .media {
             picture = await loader.thumbnail(id: item.id, maxPixelSize: 1024)
         }
+        previewLoaded = true
     }
 
-    /// The item as a temp file under its safe name, fetched once
-    /// for the detail's actions; nil with a caption on failure.
-    private func preparedFile() async -> URL? {
-        if let shareURL { return shareURL }
-        guard !isPreparing else { return nil }
-        isPreparing = true
-        defer { isPreparing = false }
-        do {
-            let url: URL
-            if item.isVideo {
-                guard let lease = await loader.videoFile(id: item.id, name: item.name)
-                else { throw LibraryDetailError.unavailable }
-                videoLease = lease
-                url = try linkAttachmentTempFile(source: lease.url, name: item.name, kind: item.attachmentKind)
-            } else {
-                guard let data = await loader.bytes(id: item.id)
-                else { throw LibraryDetailError.unavailable }
-                url = try writeAttachmentTempFile(data: data, name: item.name, kind: item.attachmentKind)
-            }
-            shareURL = url
+    /// One action's export file, rechecked (task 893); refusal
+    /// closes with the inline error, late finish cleans up.
+    private func exportFile() async -> URL? {
+        let outcome = await exporter.prepare()
+        guard !isGone else {
+            exporter.discard()
+            return nil
+        }
+        switch outcome {
+        case .staged(let url):
             return url
-        } catch {
-            showCaption(String(localized: "Could not load this item. Try again.", table: "Library", bundle: .module))
+        case .refused:
+            refuseExport()
+            return nil
+        case .unavailable:
+            showCaption(String(
+                localized: "Could not load this item. Try again.",
+                table: "Library", bundle: .module
+            ))
             return nil
         }
     }
 
+    /// Gone/unpaired/unreachable: drop preview, stage, cache;
+    /// close and let the library say so inline.
+    private func refuseExport() {
+        picture = nil
+        exporter.discard()
+        loader.revoke(id: item.id)
+        onExportRefused()
+        dismiss()
+    }
+
     private func share() async {
-        guard await preparedFile() != nil else { return }
+        guard let url = await exportFile(), !isGone else { return }
         #if os(iOS)
             isSharing = true
+        #else
+            guard let shareAnchor else { return }
+            NSSharingServicePicker(items: [url])
+                .show(relativeTo: shareAnchor.bounds, of: shareAnchor, preferredEdge: .minY)
         #endif
-        // On the Mac the prepared file turns this button into the
-        // share link above; the next tap shares it.
     }
 
     #if os(iOS)
-        /// Add-only photo library access, as the media viewer saves.
         private func saveToPhotos() async {
-            guard let url = await preparedFile(), !isSaving else { return }
+            guard !isSaving, !isGone else { return }
             isSaving = true
             defer { isSaving = false }
-            let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-            guard status == .authorized || status == .limited else {
+            // Authorization first, then this detail still current,
+            // then the fresh fetch right before the save (893).
+            let outcome = await runLibraryPhotosSave(
+                authorize: {
+                    let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+                    return status == .authorized || status == .limited
+                },
+                isCurrent: { !isGone },
+                prepare: { await exportFile() },
+                save: { url in await performPhotosSave(url) }
+            )
+            switch outcome {
+            case .saved:
+                showCaption(String(localized: "Saved to Photos", table: "Chat", bundle: .module))
+            case .denied, .failed:
                 showCaption(saveFailureText)
-                return
+            case .noLongerCurrent, .unavailable:
+                break
             }
+        }
+
+        private func performPhotosSave(_ url: URL) async -> Bool {
             let photo = item.isVideo ? nil : (try? Data(contentsOf: url)).flatMap(UIImage.init(data:))
-            guard item.isVideo || photo != nil else {
-                showCaption(saveFailureText)
-                return
-            }
+            guard item.isVideo || photo != nil else { return false }
+            let isVideo = item.isVideo
             do {
                 try await PHPhotoLibrary.shared().performChanges {
-                    if item.isVideo {
+                    if isVideo {
                         PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
                     } else if let photo {
                         PHAssetChangeRequest.creationRequestForAsset(from: photo)
                     }
                 }
-                showCaption(String(localized: "Saved to Photos", table: "Chat", bundle: .module))
+                return true
             } catch {
-                showCaption(saveFailureText)
+                return false
             }
         }
 
@@ -322,7 +369,7 @@ struct LibraryDetail: View {
         }
     #else
         private func showInFinder() async {
-            guard let url = await preparedFile() else { return }
+            guard let url = await exportFile(), !isGone else { return }
             NSWorkspace.shared.activateFileViewerSelecting([url])
         }
     #endif
@@ -333,13 +380,22 @@ struct LibraryDetail: View {
     }
 }
 
-private enum LibraryDetailError: Error {
-    case unavailable
-}
+#if os(macOS)
+    private struct LibraryShareAnchor: NSViewRepresentable {
+        let onMake: (NSView) -> Void
+
+        func makeNSView(context: Context) -> NSView {
+            let view = NSView()
+            onMake(view)
+            return view
+        }
+
+        func updateNSView(_ view: NSView, context: Context) {}
+    }
+#endif
 
 #if os(iOS)
-    /// The share sheet for the prepared file; the detail owns the
-    /// temp file and deletes it when it goes.
+    /// The share sheet; the detail owns and deletes the temp file.
     private struct LibraryShareSheet: UIViewControllerRepresentable {
         let url: URL
 

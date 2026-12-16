@@ -56,6 +56,7 @@ MAC_APP_RULE = """\
   result already shows the app: act on its refs (for a skeleton, expand a region with
   desktop_look), without another plain look. When a dense window's skeleton hides the element
   you need, desktop_search finds it by name in one call instead of expanding regions.
+  desktop_look reads app content, not a screenshot.
 """
 
 NO_INVENTED_FACTS_RULE = """\

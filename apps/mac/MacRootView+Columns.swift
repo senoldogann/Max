@@ -183,6 +183,7 @@ extension MacRootView {
                     .accessibilityHidden(true)
             }
         }
+        .modifier(ApprovalSettingsRoute(presented: $showSettings))
         .animation(
             reduceMotion ? nil : .easeOut(duration: 0.2), value: showInspector
         )
@@ -217,6 +218,10 @@ extension MacRootView {
                 librarySession: librarySession,
                 memoryDocuments: memoryDocuments,
                 chatSession: session,
+                // The large mascot moves into the inspector header
+                // while the panel is open over the chat (task 897);
+                // off the chat the rail mascot is the one.
+                showsMascot: selection == .chat,
                 highlightedApprovalID: highlightedApprovalID,
                 onClose: { showInspector = false },
                 onOpenApproval: openApprovalFromActivity,
@@ -297,14 +302,17 @@ extension MacRootView {
         }
     }
 
-    /// The chat column with the mascot in the chat, inspector open or
-    /// closed (task 854): the middle of an empty chat or the top
-    /// centre of one with messages. The rail mascot stands down, so
-    /// it never shows twice.
+    /// The chat column with the mascot in the chat while the
+    /// inspector is closed (task 854): the middle of an empty chat
+    /// or the top centre of one with messages. While the inspector
+    /// is open the mascot sits in its header instead (task 897), so
+    /// the placement names that place and the column draws none.
+    /// The rail mascot stands down, so it never shows twice.
     private func chatColumn(session: ChatSession) -> some View {
         let placement = chatMascotPlacement(
             isChatShown: selection == .chat,
-            showsEmptyChat: session.showsEmptyChat
+            showsEmptyChat: session.showsEmptyChat,
+            isInspectorShown: showInspector && inspectorAvailable
         )
         // The Mac chat has no title header (one place per thing), so
         // the column itself carries which chat is open: UI tests read

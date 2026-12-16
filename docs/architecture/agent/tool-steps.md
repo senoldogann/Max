@@ -25,5 +25,6 @@ Part of [Max architecture: agent and approvals](../agent.md).
   error code to `other`, an outcome to `unknown`, and a reason to no known reason. Future
   tokens are lower snake case, beginning with a letter, at most 64 ASCII characters.
   Originals stay in the log and in typed replay metadata; neither the stream nor the steps
-  sheet exposes them. Never guess a step kind, permission, resolution or terminal state.
+  sheet exposes them. Future step kinds and refusal reasons or categories use a generic
+  display token, never a guessed action, permission, resolution or terminal state.
   This protects rollbacks **to builds containing the adapter**, not older installed engines.

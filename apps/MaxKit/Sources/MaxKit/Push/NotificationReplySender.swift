@@ -71,7 +71,8 @@ public final class NotificationReplySender {
             notices.remove(messageID: entry.messageID)
             if queued { onChange?([entry.messageID]) }
         case .refused:
-            queue?.remove(messageID: entry.messageID)
+            // Kept failed in its chat (task 930) when there is a queue.
+            if queued { queue?.markFailed(messageID: entry.messageID) }
             await notices.post(NotificationReplyNotice(reason: .notSent, reply: entry))
             if queued { onChange?([]) }
         case .retryLater:
@@ -96,7 +97,7 @@ public final class NotificationReplySender {
         defer { isDraining = false }
         var changed = false
         var delivered: Set<UUID> = []
-        for expired in queue.removeExpired(now: now, protecting: Set(dispatching.keys)) {
+        for expired in queue.expire(now: now, protecting: Set(dispatching.keys)) {
             logger.warning("a queued reply to chat \(expired.conversationID, privacy: .public) expired unsent")
             await notices.post(NotificationReplyNotice(reason: .notSent, reply: expired))
             changed = true
@@ -122,7 +123,7 @@ public final class NotificationReplySender {
                 delivered.insert(reply.messageID)
                 changed = true
             case .refused:
-                queue.remove(messageID: reply.messageID)
+                queue.markFailed(messageID: reply.messageID)
                 await notices.post(NotificationReplyNotice(reason: .notSent, reply: reply))
                 changed = true
             case .retryLater:

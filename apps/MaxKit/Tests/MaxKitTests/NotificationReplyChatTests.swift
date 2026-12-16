@@ -72,6 +72,32 @@ final class NotificationReplyChatTests: DeletedChatTestCase {
         XCTAssertTrue(session.transcript.messages.contains { $0.id == reply.messageID })
     }
 
+    /// Task 930: failed bubble stays; retry once, dismiss drops.
+    func testAFailedReplyStaysRecoverableUntilRetryOrDismiss() async throws {
+        let (session, _) = try makeSession()
+        try await open(session, "A")
+        await loseConnection(session)
+        let queue = try replyQueue(of: session)
+        let failed = QueuedNotificationReply(conversationID: "A", text: "keep me", failedAt: Date())
+        let other = QueuedNotificationReply(conversationID: "A", text: "drop me", failedAt: Date())
+        try queue.enqueue(failed); try queue.enqueue(other)
+        session.notificationReplyNotices = RecordedReplyNotices()
+        var sent: [UUID] = []
+        session.notificationReplySend = { sent.append($0.messageID) }
+        session.showNotificationReplies()
+        let bubble = try XCTUnwrap(session.transcript.messages.first { $0.id == failed.messageID })
+        XCTAssertEqual(bubble.text, "keep me")
+        XCTAssertTrue(bubble.notificationReplyFailed)
+        XCTAssertNotNil(bubble.failure)
+        await session.retryNotificationReply(failed.messageID)
+        await session.retryNotificationReply(failed.messageID)
+        XCTAssertEqual(sent, [failed.messageID])
+        XCTAssertEqual(queue.failed().map(\.messageID), [other.messageID])
+        session.dismissNotificationReply(other.messageID)
+        XCTAssertEqual(queue.failed(), [])
+        XCTAssertFalse(session.transcript.messages.contains { $0.id == other.messageID })
+    }
+
     /// A chat opened later, as after a cold launch, shows what still waits.
     func testOpeningTheChatShowsItsQueuedReply() async throws {
         let (session, _) = try makeSession()

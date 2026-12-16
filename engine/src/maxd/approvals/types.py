@@ -6,7 +6,7 @@ from typing import Literal, cast
 from maxd.json_types import JsonObject
 
 #: The eight permission categories (docs/permissions.md), in catalog order.
-type ApprovalCategory = Literal[
+ApprovalCategoryValue = Literal[
     "web_browsing",
     "desktop_control",
     "memory",
@@ -16,6 +16,8 @@ type ApprovalCategory = Literal[
     "system_settings",
     "run_commands",
 ]
+type ApprovalCategory = ApprovalCategoryValue
+
 APPROVAL_CATEGORIES: tuple[ApprovalCategory, ...] = (
     "web_browsing",
     "desktop_control",
@@ -151,6 +153,7 @@ class ApprovalPresentation:
     icon: ApprovalIcon
     details: tuple[ApprovalDetail, ...]
     full_text: tuple[ApprovalFullTextRow, ...] = ()
+    ask_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,6 +177,7 @@ class ApprovalRequested:
     always_allow_site: str | None = None
     #: "Allow for this run" offered (task 392); False on older events.
     scope_offered: bool = False
+    ask_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,6 +200,7 @@ class ApprovalRequest:
     details: tuple[ApprovalDetail, ...] = ()
     full_text: tuple[ApprovalFullTextRow, ...] = ()
     scope_offered: bool = False
+    ask_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -228,6 +233,7 @@ class Approval:
     details: tuple[ApprovalDetail, ...] = ()
     full_text: tuple[ApprovalFullTextRow, ...] = ()
     scope_offered: bool = False
+    ask_reason: str | None = None
 
 
 def category_of(raw: object) -> ApprovalCategory:

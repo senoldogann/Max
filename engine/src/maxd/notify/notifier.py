@@ -37,6 +37,7 @@ from maxd.notify.payloads import (
     standing_changed_payload,
     with_badge,
 )
+from maxd.notify.presence import ClientPresence
 from maxd.notify.sender import ApnsSender, PushOptions, PushSender
 from maxd.providers.base import Done, Error
 from maxd.run_watchers import RunWatchers
@@ -103,6 +104,7 @@ class PushNotifier:
         preferences: PushPreferenceStore,
         *,
         live_activity: LiveActivityWiring | None = None,
+        presence: ClientPresence | None = None,
     ) -> None:
         self._sender = sender
         self._devices = devices
@@ -112,6 +114,8 @@ class PushNotifier:
         #: The owner's switches, read at send time (task 334).
         self._preferences = preferences
         self._live_activity = live_activity
+        #: Which clients are in the foreground; None never suppresses.
+        self._presence = presence
         self._blocked: str | None = None
         self._desktop_blocked: str | None = None
         self._tasks: set[asyncio.Task[None]] = set()
@@ -128,9 +132,11 @@ class PushNotifier:
             return None
         from maxd.ideas.daily_push import DailyIdeaPush
 
+        presence = self._presence
         return DailyIdeaPush(
             ideas, IdeaDelivery(database), IdeaPushSettings(database), self._devices,
             self._sender, clock, zone, running,
+            foreground=presence.any_foreground if presence is not None else lambda: False,
         )  # fmt: skip
 
     async def approval_needed(self, approval: Approval) -> None:
@@ -150,6 +156,7 @@ class PushNotifier:
             ),
             PushOptions(expires, approval.id),
             "approval",
+            needs_answer=True,
         )
         self._background(
             "approval",
@@ -170,6 +177,7 @@ class PushNotifier:
         self._start(
             lambda: secret_payload(request.id, request.site, request.conversation_id),
             PushOptions(expires, request.id),
+            needs_answer=True,
         )
         self._background(
             "secret_request",
@@ -187,6 +195,7 @@ class PushNotifier:
         self._start(
             lambda: help_payload(request_id, kind, run_id, conversation_id),
             PushOptions(expires, request_id),
+            needs_answer=True,
         )
 
     async def desktop_blocked(self, record: Run, message: str, owner_visible: bool) -> None:
@@ -460,9 +469,18 @@ class PushNotifier:
         build: Callable[[], JsonObject],
         options: PushOptions,
         kind: PushKind | None = None,
+        *,
+        needs_answer: bool = False,
     ) -> None:
-        """Queue one push; ``kind`` is the switch that decides it, or None for no switch."""
-        task = asyncio.create_task(self._deliver(build, options, kind))
+        """Queue one push; ``kind`` is the switch that decides it, or None for no switch.
+
+        A push that ``needs_answer`` (an approval, a secret, owner
+        help) always goes; every other alert is suppressed while any
+        client reports itself in the foreground (task 884). A silent
+        background wake-up is not an alert and always goes, so the
+        foreground client refreshes what the push is about.
+        """
+        task = asyncio.create_task(self._deliver(build, options, kind, needs_answer))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
@@ -487,7 +505,16 @@ class PushNotifier:
         build: Callable[[], JsonObject],
         options: PushOptions,
         kind: PushKind | None = None,
+        needs_answer: bool = False,
     ) -> None:
+        if (
+            not needs_answer
+            and options.push_type == "alert"
+            and self._presence is not None
+            and self._presence.any_foreground()
+        ):
+            logger.info("push_suppressed_foreground", extra={"kind": kind})
+            return
         # Building and reading the store happens here, off the event loop, so
         # a store error stays inside this task and never becomes an unretrieved
         # task exception.

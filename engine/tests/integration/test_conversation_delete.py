@@ -12,6 +12,7 @@ from maxd.secret_requests.types import SecretRequestInput
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore, db
 from maxd.store.chat_queue import accept_chat_message
 from maxd.store.conversation_delete import delete_conversation
+from maxd.store.feed import list_feed, set_feed_picture
 from maxd.store.mail_drafts import MailDraftStore, ReplyNotice
 from maxd.store.media import MediaStore
 from maxd.store.run_wake import RunChangeWaiter
@@ -264,3 +265,83 @@ def test_deleting_a_chat_with_a_cancelled_secret_card(tmp_path: Path) -> None:
 
     assert _secret_status(path, card) is None
     assert runs.get_run(run) is None
+
+
+def _feed_picture_run(path: Path, chat_id: str, media_id: str) -> None:
+    """A finished feed run whose item names ``media_id`` as its picture."""
+    runs = RunStore(path)
+    run = runs.create_run(chat_id, kind="scheduled")
+    with closing(db.connect(path)) as connection, connection:
+        connection.execute("UPDATE runs SET feed = 1 WHERE id = ?", (run.id,))
+    finish_run(runs, run.id, Done())
+    set_feed_picture(path, run.id, media_id)
+
+
+def _shared_picture_chats(tmp_path: Path) -> tuple[Path, MediaStore, str, str, str, Path]:
+    """A card chat and a feed-run chat that both name one stored picture."""
+    path = tmp_path / "maxd.sqlite3"
+    db.initialize_database(path)
+    media = MediaStore(path, tmp_path / "artifacts" / "media")
+    shared = media.save("https://shop.example/shared.png", _PNG, "image/png", datetime.now(UTC))
+    record = media.get(shared)
+    assert record is not None
+    chats = ConversationStore(path)
+    card_chat = chats.create_conversation(None)
+    feed_chat = chats.create_conversation(None)
+    _card_message(chats, card_chat.id, [shared])
+    _feed_picture_run(path, feed_chat.id, shared)
+    return path, media, card_chat.id, feed_chat.id, shared, media.path(record)
+
+
+def test_deleting_a_chat_frees_a_picture_only_its_feed_run_referenced(tmp_path: Path) -> None:
+    """Task 928: a Feed picture is an orphan candidate when its run's chat goes."""
+    path = tmp_path / "maxd.sqlite3"
+    db.initialize_database(path)
+    media = MediaStore(path, tmp_path / "artifacts" / "media")
+    feed_only = media.save("https://news.example/feed.png", _PNG, "image/png", datetime.now(UTC))
+    record = media.get(feed_only)
+    assert record is not None
+    file = media.path(record)
+    assert file.is_file()
+    chat = ConversationStore(path).create_conversation(None)
+    _feed_picture_run(path, chat.id, feed_only)
+
+    assert delete_conversation(path, tmp_path / "attachments", chat.id, media_root=media.root) == (
+        "deleted"
+    )
+    assert media.get(feed_only) is None
+    assert not file.exists()
+
+
+def test_deleting_a_card_chat_keeps_a_picture_its_feed_run_references(tmp_path: Path) -> None:
+    """Task 928: another chat's feed run protects the shared picture."""
+    path, media, card_chat, feed_chat, shared, file = _shared_picture_chats(tmp_path)
+
+    assert delete_conversation(
+        path, tmp_path / "attachments", card_chat, media_root=media.root
+    ) == ("deleted")
+    assert media.get(shared) is not None
+    assert file.is_file()
+    assert [(item.conversation_id, item.picture_id) for item in list_feed(path, limit=10)] == [
+        (feed_chat, shared)
+    ]
+
+
+def test_deleting_a_feed_chat_keeps_a_card_shared_picture_and_frees_a_feed_only_one(
+    tmp_path: Path,
+) -> None:
+    """Task 928: deleting a feed chat keeps a card's picture and frees its own."""
+    path, media, _card_chat, feed_chat, shared, shared_file = _shared_picture_chats(tmp_path)
+    feed_only = media.save("https://news.example/only.png", _PNG, "image/png", datetime.now(UTC))
+    record = media.get(feed_only)
+    assert record is not None
+    only_file = media.path(record)
+    _feed_picture_run(path, feed_chat, feed_only)
+
+    assert delete_conversation(
+        path, tmp_path / "attachments", feed_chat, media_root=media.root
+    ) == ("deleted")
+    assert media.get(shared) is not None
+    assert shared_file.is_file()
+    assert media.get(feed_only) is None
+    assert not only_file.exists()

@@ -79,6 +79,7 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
     # scheduler's run would otherwise land under the refresh below.
     _ = IdeaStore(tmp_path / "ideas.json").reserve(datetime.now().astimezone().date(), False)
     fake = FakeIdeas()
+    fake.reply = json.dumps([_BATCH[0] | {"emoji": "🫖"}, _BATCH[1] | {"emoji": ["👋"]}, _BATCH[2]])
     app = create_app(settings, fake)
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
     client = cast(
@@ -108,6 +109,11 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
         assert RunStore(settings.database_path).prompt_version(key) is None
         first = _model_ideas(client)
         assert [idea["title"] for idea in first] == ["Plan tea", "Check the plan", "Çay 🫖"]
+        # An idea without an emoji omits the key: a required nullable field would break
+        # the stable-tag contract gate (an old engine never sends it).
+        assert [idea.get("emoji") for idea in first] == ["🫖", None, None]
+        assert [("emoji" in idea) for idea in first] == [True, False, False]
+        assert "emoji" in fake.calls[0][1]
         assert fake.calls[0][2] is None
         assert "Active for the test" in fake.calls[0][0][0].text
         assert "Already done" not in fake.calls[0][0][0].text
