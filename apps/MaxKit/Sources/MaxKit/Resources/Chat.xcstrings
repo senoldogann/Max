@@ -1471,6 +1471,16 @@
         }
       }
     },
+    "Pin chat" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbeti sabitle"
+          }
+        }
+      }
+    },
     "Play video" : {
       "localizations" : {
         "en" : {
@@ -2249,6 +2259,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Başka bir yol deneniyor"
+          }
+        }
+      }
+    },
+    "Unpin chat" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sabitlemeyi kaldır"
           }
         }
       }
