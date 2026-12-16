@@ -70,16 +70,23 @@ public struct ReplyItemOut: Codable, Equatable, Hashable, Sendable {
     public var title: String?
     public var subtitle: String?
     public var price: String?
+    public var originalPrice: String?
     public var image: CardImageOut?
 
     public init(
         id: String? = nil, title: String? = nil, subtitle: String? = nil,
-        price: String? = nil, image: CardImageOut? = nil
+        price: String? = nil, originalPrice: String? = nil, image: CardImageOut? = nil
     ) {
         self.id = id
         self.title = title
         self.subtitle = subtitle
         self.price = price
+        self.originalPrice = originalPrice
         self.image = image
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, subtitle, price, image
+        case originalPrice = "original_price"
     }
 }

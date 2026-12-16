@@ -10,6 +10,8 @@ import SwiftUI
 struct ReplyQuoteView: View {
     let quote: ChatReplyQuote
     let foreground: Color
+    /// Where the quoted card's picture loads from (task 890).
+    var images: CardImageLoader? = nil
     /// Scrolls to the original; nil when it is deleted or unknown.
     var onTap: (() -> Void)? = nil
 
@@ -19,7 +21,7 @@ struct ReplyQuoteView: View {
                 .fill(foreground.opacity(0.5))
                 .frame(width: 3)
             if !quote.deleted, quote.itemTitle != nil {
-                ReplyThumbnail(quote: quote, size: 32)
+                ReplyThumbnail(quote: quote, images: images, size: 32)
             }
             VStack(alignment: .leading, spacing: 2) {
                 if !quote.deleted {
