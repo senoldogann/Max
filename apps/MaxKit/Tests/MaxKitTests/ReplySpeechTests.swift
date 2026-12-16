@@ -249,16 +249,48 @@ final class ReplySpeechTests: XCTestCase {
         XCTAssertEqual(Set(speaker.sentences.map(\.language)), ["tr-TR"])
     }
 
-    /// The queued entry's spoken language survives the journal, so a
-    /// spoken message written offline still speaks after a relaunch.
-    func testQueuedSpokenLanguageSurvivesTheJournal() throws {
+    /// Task 888, from dot's audit of task 880: loading the journal drops
+    /// the spoken language, so an entry an older build queued from the
+    /// composer cannot read its reply aloud after a relaunch. No explicit
+    /// voice path journals its send, so nothing loaded keeps one.
+    func testQueuedSpokenLanguageIsDroppedWhenTheJournalLoads() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
         let post = PendingChatSend(
             id: UUID(), conversationID: "c1", text: "uçuş bul", date: .now,
             spokenLanguage: "tr-TR", dictated: true)
-        let decoded = try JSONDecoder().decode(
-            PendingChatSend.self, from: JSONEncoder().encode(post))
-        XCTAssertEqual(decoded.spokenLanguage, "tr-TR")
-        XCTAssertTrue(decoded.dictated)
+        let store = PendingChatStore(directory: directory)
+        try store.save(post)
+
+        let loaded = try store.load()
+        XCTAssertEqual(loaded.count, 1)
+        XCTAssertNil(loaded.first?.spokenLanguage)
+        XCTAssertEqual(loaded.first?.dictated, true)
+    }
+
+    /// Task 888: a dictated message queued by an older build, still
+    /// carrying its spoken language in the journal, is accepted on
+    /// relaunch and its reply stays silent.
+    func testLegacyQueuedDictatedMessageStaysSilentWhenAccepted() async throws {
+        let speaker = FakeSpeaker()
+        let (session, root) = try await makeSessionWithLegacyJournal(
+            speaker: speaker, events: [
+                #"{"type":"text_delta","text":"Uçuş hazır. Saat dokuzda."}"#,
+                #"{"type":"done"}"#,
+            ])
+        defer {
+            session.stopWatching()
+            try? FileManager.default.removeItem(at: root)
+        }
+        await finishSend(session)
+        for _ in 0..<1000 where session.transcript.messages.last?.text != "Uçuş hazır. Saat dokuzda." {
+            await Task.yield()
+        }
+
+        XCTAssertEqual(session.transcript.messages.last?.text, "Uçuş hazır. Saat dokuzda.")
+        XCTAssertTrue(speaker.sentences.isEmpty)
+        XCTAssertEqual(speaker.stopCount, 0)
     }
 
     private func finishSend(_ session: ChatSession) async {
@@ -268,19 +300,46 @@ final class ReplySpeechTests: XCTestCase {
 
     /// A session connected to the stub engine, ready to send.
     private func makeSession(speaker: FakeSpeaker, events: [String]) async -> ChatSession {
+        let session = ChatSession(
+            client: makeClient(events: events), speaker: speaker, cacheStore: nil, lastReached: nil)
+        await session.start()
+        XCTAssertTrue(session.isConnected)
+        return session
+    }
+
+    /// A session whose journal already holds a dictated message an older
+    /// build queued with its spoken language, started so the entry loads
+    /// and posts. The caller removes the returned root.
+    private func makeSessionWithLegacyJournal(
+        speaker: FakeSpeaker, events: [String]
+    ) async throws -> (ChatSession, URL) {
+        let client = makeClient(events: events)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let cacheStore = ChatCacheStore(directory: root)
+        let journal = cacheStore.pendingDirectory
+            .appendingPathComponent(client.pendingChatScope(), isDirectory: true)
+        try PendingChatStore(directory: journal).save(
+            PendingChatSend(
+                id: UUID(), conversationID: "c1", text: "uçuş bul",
+                date: Date(timeIntervalSince1970: 1),
+                spokenLanguage: "tr-TR", dictated: true))
+        let session = ChatSession(
+            client: client, speaker: speaker, cacheStore: cacheStore, lastReached: nil)
+        await session.start()
+        XCTAssertTrue(session.isConnected)
+        return (session, root)
+    }
+
+    private func makeClient(events: [String]) -> MaxClient {
         StubEngine.events = events
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubEngine.self]
-        let client = MaxClient(
+        return MaxClient(
             baseURL: URL(string: "http://maxd.test")!,
             deviceToken: "test-token",
             session: URLSession(configuration: configuration),
             diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 200)
         )
-        let session = ChatSession(client: client, speaker: speaker, cacheStore: nil, lastReached: nil)
-        await session.start()
-        XCTAssertTrue(session.isConnected)
-        return session
     }
 }
 
