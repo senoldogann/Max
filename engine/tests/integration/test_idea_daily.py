@@ -191,3 +191,48 @@ def test_the_daily_check_and_the_ideas_job_write_off_the_event_loop(
     asyncio.run(check())
     assert {name for name, _ in seen} == {"allowance", "reserve", "offer", "add"}
     assert [entry for entry in seen if entry[1]] == []
+
+
+def test_only_automatic_ideas_are_staged_for_delivery(tmp_path: Path) -> None:
+    """Task 211: a manual refresh and the starter never stage an owner alert."""
+    from maxd.ideas.daily_push import DailyIdeaPush
+    from maxd.ideas.delivery import IdeaDelivery, Outcome
+    from maxd.ideas.push_settings import IdeaPushSettings
+    from maxd.json_types import JsonObject
+    from maxd.notify.sender import PushOptions
+    from maxd.settings import PushEnvironment
+    from maxd.store import DeviceTokenStore
+
+    class NeverSend:
+        async def send_strict(
+            self, device_token: str, environment: PushEnvironment, options: PushOptions,
+            payload: JsonObject,
+        ) -> tuple[Outcome, int | None]:  # fmt: skip
+            raise AssertionError("this test never dispatches APNs")
+
+    settings = Settings(data_dir=tmp_path)
+    generation = _generation(settings, _Provider(), "Etc/UTC")
+    now = datetime.now(UTC).replace(hour=10, minute=0, second=0, microsecond=0)
+    _ = (tmp_path / "MEMORY.md").write_text("The owner hosts a book club.", encoding="utf-8")
+    ledger = IdeaDelivery(settings.database_path)
+    prefs = IdeaPushSettings(settings.database_path)
+    prefs.set_enabled(True, now)
+    generation.daily_push = DailyIdeaPush(
+        generation.store, ledger, prefs, DeviceTokenStore(settings.database_path), NeverSend(),
+        lambda: now, generation.zone, lambda: True,
+    )  # fmt: skip
+
+    async def check() -> None:
+        assert await generation.offer_routine(now, "Etc/UTC")
+        assert ledger.claim(generation.store, now, "Etc/UTC", True) is None
+        assert await generation.start(now, False) is not None
+        await asyncio.gather(*generation.launcher.tasks)
+        assert ledger.claim(generation.store, now, "Etc/UTC", True) is not None
+        for idea in generation.store.list_open():
+            assert generation.store.take(idea.id, ()) is not None
+        assert await generation.refresh(now + timedelta(days=1)) is not None
+        await asyncio.gather(*generation.launcher.tasks)
+        assert len(generation.store.list_open()) == 3
+        assert ledger.claim(generation.store, now + timedelta(days=1), "Etc/UTC", True) is None
+
+    asyncio.run(check())

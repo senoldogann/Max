@@ -135,6 +135,9 @@ class CategoryChoice:
 class Policy:
     revision: int
     categories: tuple[CategoryChoice, ...]
+    #: The stored per-site Web rules (task 246), host order. Empty when
+    #: read from a gate snapshot row, which checks rules separately.
+    site_rules: tuple[SiteRule, ...] = ()
 
     def choice_for(self, category: CategoryId) -> StoredChoice:
         for row in self.categories:
@@ -216,9 +219,11 @@ def policy_from_row(row: tuple[object, ...] | None) -> Policy:
 def _read(connection: sqlite3.Connection) -> Policy:
     try:
         row = cast("tuple[object, ...] | None", connection.execute(_SELECT).fetchone())
+        rules = list_site_rules(connection)
     except sqlite3.Error as error:
         raise PolicyCorruptError("the permission policy table is unreadable") from error
-    return policy_from_row(row)
+    policy = policy_from_row(row)
+    return Policy(policy.revision, policy.categories, rules)
 
 
 def _write(
@@ -279,12 +284,17 @@ class PolicyStore:
         with closing(connect(self.database_path)) as connection:
             return list_site_rules(connection)
 
-    def remove_site_rule(self, rule: SiteRule) -> bool:
-        """Remove one per-site rule; tightening, so no proof is needed."""
+    def remove_site_rule(self, rule: SiteRule, expected_revision: int) -> Policy | None:
+        """Remove one rule at ``expected_revision``; tightening, so no
+        proof. None when no such rule is stored."""
         self.initialize()
         with closing(connect(self.database_path)) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
-            return remove_site_rule(connection, rule)
+            if _read(connection).revision != expected_revision:
+                raise StalePolicyRevisionError("the permission policy revision has moved")
+            if not remove_site_rule(connection, rule):
+                return None
+            return _read(connection)
 
     def patch(self, category: CategoryId, choice: Choice, expected_revision: int) -> Policy:
         """Tighten one category and bump the revision in the same transaction.

@@ -53,11 +53,38 @@ extension MaxClient {
         }
     }
 
+    /// Removes one stored per-site Web rule and answers the whole
+    /// policy with its new revision. Removal is tightening, so it
+    /// needs no proof; the `revision` must still match, and an
+    /// unknown rule or a stale revision throws `MaxClientError.policy`.
+    /// Guarded by `always_allow_site`; a scheme or host outside the
+    /// stored lowercase form never leaves the app.
+    public func removeSiteRule(
+        _ rule: SiteRule, revision: Int, engine: VersionOut
+    ) async throws -> PermissionPolicy {
+        try engine.require(.alwaysAllowSite)
+        let hostOK = !rule.host.isEmpty && !rule.host.hasPrefix(".")
+            && !rule.host.hasSuffix(".") && !rule.host.contains("..")
+            && rule.host.allSatisfy { $0.isLowercase || $0.isNumber || $0 == "-" || $0 == "." }
+        guard ["http", "https"].contains(rule.scheme), hostOK else {
+            throw MaxClientError.invalidURL(path: "v1/policy/site-rules/\(rule.scheme)/\(rule.host)")
+        }
+        do {
+            return try await perform(
+                .delete,
+                path: "v1/policy/site-rules/\(rule.scheme)/\(rule.host)",
+                headers: ["If-Match": "\"\(revision)\""]
+            )
+        } catch let error as MaxClientError {
+            throw Self.policyFailure(from: error)
+        }
+    }
+
     /// A policy refusal the caller handles, as the engine's own failure;
     /// any other error passes through unchanged.
     static func policyFailure(from error: MaxClientError) -> MaxClientError {
         guard case .http(let statusCode, let body) = error,
-            [403, 412, 422, 428].contains(statusCode),
+            [403, 404, 412, 422, 428].contains(statusCode),
             let failure = PolicyFailure(statusCode: statusCode, wire: Data(body.utf8))
         else {
             return error
