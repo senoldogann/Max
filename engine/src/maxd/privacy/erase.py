@@ -84,6 +84,7 @@ ERASE_TABLES: tuple[str, ...] = (
     "conversations",
     "schedules",
     "goals",
+    "turn_location_state",
     "feed_state",
     "tainted_files",
 )

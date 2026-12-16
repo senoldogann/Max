@@ -40,7 +40,11 @@ from maxd.api.memory import register_memory
 from maxd.api.message_attachments import (
     attachment_limits,
 )
-from maxd.api.message_routes import register_literal_message_route, register_message_route
+from maxd.api.message_routes import (
+    register_literal_message_route,
+    register_located_message_route,
+    register_message_route,
+)
 from maxd.api.needs_you import register_needs_you
 from maxd.api.pairing import register_devices, register_exchange, register_local_pairing
 from maxd.api.parts import EngineParts
@@ -64,6 +68,7 @@ from maxd.api.run_resume import register_run_resume
 from maxd.api.secret_requests import register_secret_requests
 from maxd.api.settings import RestartSignal, register_settings
 from maxd.api.skills import register_skills
+from maxd.api.turn_location_routes import register_turn_location_route
 from maxd.build import ENGINE_BUILD_FILE, read_engine_build
 from maxd.settings import Settings
 from maxd.store import RunStore
@@ -90,6 +95,9 @@ from maxd.store.skills import SkillStore
 #: ``library``: ``GET /v1/library`` lists the files the owner sent and
 #: Max wrote; the apps' Library tab asks only when this name is listed
 #: (task 572).
+#: ``turn_location``: ``GET`` and ``PUT /v1/turn-location`` (the opt-in) and
+#: ``PUT .../located-messages/{id}`` (a message with the phone's approximate
+#: location); the iPhone sends one only when this name is listed (task 460).
 #: ``chrome_history``: the Privacy screen's own consent tick and manual
 #: Chrome history import (task 678).
 #: ``feed_generate``: feed prompt card and Generate button (task 659).
@@ -114,6 +122,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "run_artifacts",
     "permission_request",
     "library",
+    "turn_location",
     "chrome_history",
     #: ``provider_models``: ``GET /v1/providers/{provider_id}/models`` lists the
     #: models and efforts the selected provider accepts (task 629).
@@ -327,6 +336,8 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     ),
     _conversations,
     lambda w: register_message_route(w.protected, w.parts.launcher, w.parts.attachments),
+    lambda w: register_turn_location_route(w.protected, w.settings.database_path),
+    lambda w: register_located_message_route(w.protected, w.parts.launcher, w.parts.attachments),
     _skills,
     lambda w: register_run_events(w.protected, w.parts.run_store, w.settings, w.parts.run_watchers),
     lambda w: register_run_artifacts(w.protected, w.settings),

@@ -28,6 +28,7 @@ from maxd.attachments.records import PromptAttachment
 from maxd.attachments.render import EARLIER, stub_section
 from maxd.json_types import JsonValue
 from maxd.providers.base import ChatMessage
+from maxd.turn_location import TurnLocation
 
 #: Characters of history one run receives, summary and digests included.
 #: Roughly six thousand tokens: room for a long working chat without the
@@ -86,6 +87,8 @@ class HistoryTurn:
     digest: str | None = None
     attachments: tuple[PromptAttachment, ...] = ()
     current: bool = False
+    #: The approximate location this owner turn carried (task 460).
+    location: TurnLocation | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,11 +186,18 @@ def digest_tool_uses(uses: Sequence[ToolUse]) -> str | None:
 
 
 def render_turn(turn: HistoryTurn) -> ChatMessage:
-    """One turn as the provider receives it, its tool record attached."""
+    """One turn as the provider receives it, its tool record attached.
+
+    A location the owner opted to attach (task 460) rides as a data line
+    before their own words, like the current-time line; the stored
+    message keeps only the words.
+    """
+    text = turn.text
+    if turn.location is not None and turn.role == "user":
+        text = f"{turn.location.prompt_line()}\n{text}"
     if turn.digest:
-        text = f"{turn.text}\n\n{_DIGEST_HEADER}\n{turn.digest}"
-        return ChatMessage(turn.role, text, turn.attachments)
-    return ChatMessage(turn.role, turn.text, turn.attachments)
+        text = f"{text}\n\n{_DIGEST_HEADER}\n{turn.digest}"
+    return ChatMessage(turn.role, text, turn.attachments)
 
 
 def _summary_line(turn: HistoryTurn) -> str:
