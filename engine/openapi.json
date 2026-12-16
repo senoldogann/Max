@@ -4133,6 +4133,17 @@
             "title": "Details",
             "default": []
           },
+          "always_allow_site": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Always Allow Site"
+          },
           "scope_offered": {
             "type": "boolean",
             "title": "Scope Offered",
@@ -4159,6 +4170,7 @@
           "title_args",
           "icon",
           "details",
+          "always_allow_site",
           "scope_offered"
         ],
         "title": "ApprovalOut"
@@ -4217,6 +4229,17 @@
             "title": "Details",
             "default": []
           },
+          "always_allow_site": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Always Allow Site"
+          },
           "scope_offered": {
             "type": "boolean",
             "title": "Scope Offered",
@@ -4234,6 +4257,7 @@
           "title_args",
           "icon",
           "details",
+          "always_allow_site",
           "scope_offered"
         ],
         "title": "ApprovalRequestedEvent"
