@@ -69,7 +69,7 @@ def test_a_due_retry_waits_for_a_hook_run_of_the_same_schedule(tmp_path: Path) -
         ]
 
         # Once the hook ends, the deferred retry fires and completes.
-        await launcher.stop(call.run_id)
+        await launcher.stop(call.run_id, reason="owner")
         async with asyncio.timeout(HANG_GUARD_SECONDS):
             while len(runs_of(settings)) < 3 or runs_of(settings)[2][1] != "done":
                 await asyncio.sleep(0.01)
