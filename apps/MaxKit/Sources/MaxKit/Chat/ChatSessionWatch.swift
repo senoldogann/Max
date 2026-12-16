@@ -66,6 +66,9 @@ extension ChatSession {
         // chip is never uploading from two sessions at once.
         for task in attachmentTasks.values { task.cancel() }
         attachmentTasks = [:]
+        // A discarded session never keeps the microphone: a held start
+        // abandons and a running capture stops (task 728).
+        dictation.cancel()
         watchTask?.cancel()
         watchTask = nil
         detachReply()

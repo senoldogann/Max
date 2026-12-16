@@ -34,6 +34,7 @@ from maxd.browser.replay_trail import ReplayTrail
 from maxd.browser.service import BrowserService
 from maxd.browser.snapshot import VIEW_BUDGET_CHARS
 from maxd.browser.view import BrowserView, ViewToken
+from maxd.desktop.escape_stop import bind_input
 from maxd.local_network import is_engine_url
 
 _LOG = logging.getLogger(__name__)
@@ -340,11 +341,12 @@ class BrowserTools:
                     return changed()
                 if replay is not None and not await self._still_replay(view, replay, steps):
                     return changed()
-                result = text_result(
-                    await view.act_checked(
-                        steps, planned.identities, [item.live for item in decisions], commits
+                with bind_input(self._browser.escape_stop, run.run_id):
+                    result = text_result(
+                        await view.act_checked(
+                            steps, planned.identities, [item.live for item in decisions], commits
+                        )
                     )
-                )
                 if self._trail is not None and replay is None:
                     keep_capture(self._trail, run, view, recorded)
                 return result

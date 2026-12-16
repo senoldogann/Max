@@ -68,6 +68,10 @@
     "type": "Permissions.contacts"
   },
   {
+    "field": "GET /v1/permissions response 200.esc_stop",
+    "type": "Permissions.escStop"
+  },
+  {
     "field": "GET /v1/schedules response 200[].hook_enabled",
     "type": "Schedule (not read)"
   },
@@ -120,8 +124,16 @@
     "type": "VersionOut (not read)"
   },
   {
+    "field": "GET /v1/version response 200.message_source",
+    "type": "VersionOut (not read)"
+  },
+  {
     "field": "GET /v1/version response 200.always_allow_site",
     "type": "VersionOut (not read)"
+  },
+  {
+    "field": "GET /v1/version response 200.schedule_create_id",
+    "type": "VersionOut.scheduleCreateID"
   },
   {
     "field": "GET /v1/schedules response 200[].created_by",
@@ -142,6 +154,10 @@
   {
     "field": "PUT /v1/schedules/{schedule_id}/claude response 200.created_by",
     "type": "Schedule.createdBy"
+  },
+  {
+    "field": "GET /v1/settings/daily-ideas response 200.enabled",
+    "type": "DailyIdeaNotificationSettings.enabled"
   },
   {
     "field": "GET /v1/approvals response 200[].always_allow_site",

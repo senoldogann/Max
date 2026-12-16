@@ -15,6 +15,7 @@ import uvicorn
 from websockets.asyncio.client import connect
 
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.live.desktop import DesktopLiveHub
 from maxd.live.desktop_capture import DesktopCapture, DesktopLiveError
 from maxd.live.desktop_frames import DesktopPicture
@@ -130,7 +131,10 @@ def test_paused_client_buffers_one_window_then_resumes_on_fresh_key(
         async with (
             _serve(tmp_path, monkeypatch, _ticker_hub()) as (endpoint, token),
             connect(
-                endpoint, proxy=None, max_queue=1, additional_headers={"X-Max-API": "3"}
+                endpoint,
+                proxy=None,
+                max_queue=1,
+                additional_headers={"X-Max-API": str(API_VERSION)},
             ) as websocket,
             asyncio.timeout(HANG_GUARD_SECONDS),
             _stall_event() as stalled,
@@ -180,7 +184,10 @@ def test_backgrounded_client_that_flushes_gets_a_key(
         async with (
             _serve(tmp_path, monkeypatch, _ticker_hub()) as (endpoint, token),
             connect(
-                endpoint, proxy=None, max_queue=1, additional_headers={"X-Max-API": "3"}
+                endpoint,
+                proxy=None,
+                max_queue=1,
+                additional_headers={"X-Max-API": str(API_VERSION)},
             ) as websocket,
             asyncio.timeout(HANG_GUARD_SECONDS),
             _stall_event() as stalled,
@@ -249,7 +256,9 @@ def test_last_disconnect_releases_exclusive_capture_before_next_viewer(
             for _ in range(2):
                 released.clear()
                 async with (
-                    connect(endpoint, proxy=None, additional_headers={"X-Max-API": "3"}) as viewer,
+                    connect(
+                        endpoint, proxy=None, additional_headers={"X-Max-API": str(API_VERSION)}
+                    ) as viewer,
                     asyncio.timeout(HANG_GUARD_SECONDS),
                 ):
                     await viewer.send(json.dumps({"token": token}))

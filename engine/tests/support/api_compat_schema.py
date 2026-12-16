@@ -3,7 +3,7 @@
 from maxd.json_types import JsonObject, JsonValue
 
 _IGNORED_KEYS = {"title", "description", "examples"}
-_REF_PREFIX = "#/components/schemas/"
+_REF_PREFIXES = ("#/components/schemas/", "#/$defs/")
 #: Keys whose values are maps of field name to schema: every name is a
 #: field, even one called ``title``, so only the values normalise.
 _FIELD_MAPS = {"properties", "patternProperties", "$defs", "definitions"}
@@ -19,14 +19,23 @@ def arr(value: JsonValue) -> list[JsonValue]:
     return value if isinstance(value, list) else []
 
 
+def local_ref_name(ref: JsonValue) -> str | None:
+    """The component name of a local ``$ref``, or None for anything else."""
+    if not isinstance(ref, str):
+        return None
+    for prefix in _REF_PREFIXES:
+        if ref.startswith(prefix):
+            return ref.removeprefix(prefix)
+    return None
+
+
 def resolve(schema: JsonValue, components: JsonObject, seen: frozenset[str]) -> JsonValue:
     """Resolve a local ``$ref`` one level, keeping sibling keys."""
     if not isinstance(schema, dict):
         return schema
-    ref = schema.get("$ref")
-    if not isinstance(ref, str) or not ref.startswith(_REF_PREFIX):
+    name = local_ref_name(schema.get("$ref"))
+    if name is None:
         return schema
-    name = ref.removeprefix(_REF_PREFIX)
     if name in seen:
         return {"type": "object", "x-recursive-ref": name}
     target = components.get(name)
@@ -41,9 +50,8 @@ def deep_resolve(schema: JsonValue, components: JsonObject, seen: frozenset[str]
     """Expand every local ``$ref`` so equality and recursion see fields,
     not names. A recursive reference becomes a nameless marker."""
     if isinstance(schema, dict):
-        ref = schema.get("$ref")
-        if isinstance(ref, str) and ref.startswith(_REF_PREFIX):
-            name = ref.removeprefix(_REF_PREFIX)
+        name = local_ref_name(schema.get("$ref"))
+        if name is not None:
             if name in seen:
                 return {"type": "object", "x-recursive": True}
             target = components.get(name)
@@ -51,7 +59,11 @@ def deep_resolve(schema: JsonValue, components: JsonObject, seen: frozenset[str]
                 merged = dict(target)
                 merged.update({k: v for k, v in schema.items() if k != "$ref"})
                 return deep_resolve(merged, components, seen | {name})
-        return {key: deep_resolve(value, components, seen) for key, value in schema.items()}
+        return {
+            key: deep_resolve(value, components, seen)
+            for key, value in schema.items()
+            if key not in ("$defs", "definitions")
+        }
     if isinstance(schema, list):
         return [deep_resolve(item, components, seen) for item in schema]
     return schema

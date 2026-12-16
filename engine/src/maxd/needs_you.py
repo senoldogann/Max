@@ -98,6 +98,7 @@ SELECT id, conversation_id, run_id, created_at, items_json, items_schema FROM (
   AND NOT EXISTS (
     SELECT 1 FROM messages n
     WHERE n.conversation_id = m.conversation_id AND n.role = 'user'
+    AND n.kind IS NULL
     AND (n.created_at > m.created_at OR (n.created_at = m.created_at AND n.id > m.id))))
 WHERE newest = 1 ORDER BY created_at DESC, id DESC LIMIT ?
 """

@@ -38,5 +38,24 @@ enum ReplyBubblesFlow {
             "long reply did not arrive as part bubbles; saw \(parts.count)")
         let count = parts.count
         try check(count <= 3, "long reply arrived as \(count) part bubbles, more than 3")
+
+        #if os(iOS)
+            // Task 790, owner's phone: even the first vertical drag on a
+            // reply must scroll. Reopen this fixture as history so neither
+            // the keyboard nor a late part moves it for us.
+            app.terminate()
+            app.launch()
+            let record = app.buttons[E2EHarness.ID.record]
+            try check(record.waitForExistence(timeout: 20), "chat did not reopen")
+            try check(parts.firstMatch.waitForExistence(timeout: 10), "reply history did not load")
+            let last = parts.element(boundBy: parts.count - 1)
+            try check(last.wait(for: \.isHittable, toEqual: true, timeout: 10), "reply end not visible")
+            let owner = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat-owner-message-")).firstMatch
+            try check(!owner.exists || !owner.isHittable, "long reply did not overflow this phone")
+            last.swipeDown(velocity: .fast)
+            try check(owner.wait(for: \.isHittable, toEqual: true, timeout: 5), "swipe did not reveal the prompt")
+            try check(!E2EHarness.element(E2EHarness.ID.replyChip, in: app).exists, "scroll triggered Reply")
+        #endif
     }
 }

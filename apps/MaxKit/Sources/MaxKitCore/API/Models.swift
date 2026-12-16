@@ -477,6 +477,9 @@ public struct VersionOut: Codable, Equatable, Sendable {
     /// `attachments` (task 574); nil from an engine without them.
     public var attachmentLimits: AttachmentLimitsOut?
     public var goalHierarchy: Bool?
+    /// Whether a schedule create takes the client's intent `id` (task 761);
+    /// nil from an engine that predates it, which refuses the field.
+    public var scheduleCreateID: Bool?
 
     public init(apiVersion: Int, engineVersion: String) {
         self.apiVersion = apiVersion
@@ -500,6 +503,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
             AttachmentLimitsOut.self, forKey: .attachmentLimits
         )
         goalHierarchy = try container.decodeIfPresent(Bool.self, forKey: .goalHierarchy)
+        scheduleCreateID = try container.decodeIfPresent(Bool.self, forKey: .scheduleCreateID)
     }
 
     /// Whether the engine lists one optional capability.
@@ -517,6 +521,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
         case features
         case attachmentLimits = "attachment_limits"
         case goalHierarchy = "goal_hierarchy"
+        case scheduleCreateID = "schedule_create_id"
     }
 }
 
@@ -559,6 +564,7 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// lists no `scheduler_hold`, so the app sends no request and the
     /// contract's 404 probe is not needed (task 448 review, item 3).
     case schedulerHold = "scheduler_hold"
+    case dailyIdeaNotifications = "daily_idea_notifications"
     /// The owner's data: Settings → Privacy's `GET /v1/privacy`,
     /// `GET /v1/privacy/export` and `POST /v1/privacy/erase` routes.
     case dataExport = "data_export"
