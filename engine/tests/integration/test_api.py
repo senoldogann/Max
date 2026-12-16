@@ -84,6 +84,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
             "chat_queue": True,
             # No APNs settings in this test, so no pushes from this Mac.
             "push_available": False,
+            "identity_file": True,
             # The optional route families this engine serves; an app hides a
             # feature its engine does not list.
             "features": [

@@ -482,7 +482,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("goals", "[].status", ("tracking", "active", "done")),
     _slot("goals", "[].previous_status", ("tracking", "active")),
     _slot("ideas", "[].kind", ("chat", "schedule")),
-    _slot("memory", ".file", ("soul", "memory")),
+    _slot("memory", ".file", ("soul", "memory", "identity")),
     _slot("browser-teach", ".phase", ("recording", "review", "unsupported")),
     _slot(
         "browser-teach",

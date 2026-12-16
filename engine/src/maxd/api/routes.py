@@ -190,6 +190,7 @@ def _version_router(settings: Settings, *, teach_enabled: bool, skills_enabled: 
             engine_build=engine_build,
             chat_queue=True,
             push_available=settings.apns_configured,
+            identity_file=True,
             features=[
                 *VERSION_FEATURES,
                 *([TEACH_FEATURE] if teach_enabled else []),
