@@ -69,7 +69,7 @@ struct ApprovalsInspector: View {
                     ) { decision in
                         Task {
                             await session.decide(
-                                id: approval.id, allow: decision.allow,
+                                id: approval.id, allow: decision.allow, scope: decision.scope,
                                 alwaysAllowSite: decision.alwaysAllowSite
                             )
                         }

@@ -4,9 +4,12 @@ import Observation
 /// Sends one approval decision by bearer alone (task 717): no proof field,
 /// no signing and no biometric prompt.
 public func decideApprovalByBearer(
-    client: MaxClient, id: String, allow: Bool, timeout: TimeInterval? = nil
+    client: MaxClient, id: String, allow: Bool, scope: ApprovalScope? = nil,
+    timeout: TimeInterval? = nil
 ) async throws -> Approval {
-    try await client.decideApproval(id: id, allow: allow, proof: nil, timeout: timeout)
+    try await client.decideApproval(
+        id: id, allow: allow, scope: scope, proof: nil, timeout: timeout
+    )
 }
 
 /// Sends one approval decision: by bearer alone, except for the one
@@ -17,21 +20,26 @@ public func decideApprovalByBearer(
 /// proof bound to `allowed+site_rule:{scheme}://{host}`; without the
 /// feature the choice is a plain bearer allow.
 public func decideApprovalByBearerOrSiteRule(
-    client: MaxClient, proofFlow: DeviceProofFlow, id: String, allow: Bool, offered: String?
+    client: MaxClient, proofFlow: DeviceProofFlow, id: String, allow: Bool,
+    scope: ApprovalScope?, offered: String?
 ) async throws -> Approval {
     guard let offered else {
-        return try await decideApprovalByBearer(client: client, id: id, allow: allow, timeout: nil)
+        return try await decideApprovalByBearer(
+            client: client, id: id, allow: allow, scope: scope, timeout: nil
+        )
     }
     let engine = try await client.serverInfo()
     guard engine.supports(.alwaysAllowSite) else {
-        return try await decideApprovalByBearer(client: client, id: id, allow: allow, timeout: nil)
+        return try await decideApprovalByBearer(
+            client: client, id: id, allow: allow, scope: scope, timeout: nil
+        )
     }
     return try await proofFlow.alwaysAllowingSite(
         approvalID: id, site: offered, reason: alwaysAllowSiteReason(site: offered),
         send: { proof in
             try await client.decideApproval(
-                id: id, allow: allow, proof: proof, alwaysAllowSite: true, engine: engine,
-                timeout: nil
+                id: id, allow: allow, scope: scope, proof: proof, alwaysAllowSite: true,
+                engine: engine, timeout: nil
             )
         }
     )
@@ -87,7 +95,9 @@ public final class ApprovalsSession {
     /// the row moves into the history. A failure reloads too, because maxd
     /// may have settled the approval another way, and keeps the app's own
     /// words for it on screen.
-    public func decide(id: String, allow: Bool, alwaysAllowSite: Bool = false) async {
+    public func decide(
+        id: String, allow: Bool, scope: ApprovalScope?, alwaysAllowSite: Bool
+    ) async {
         guard let approval = pending.first(where: { $0.id == id }),
             !decidingIDs.contains(id)
         else {
@@ -101,7 +111,11 @@ public final class ApprovalsSession {
         var failure: String?
         do {
             _ = try await decideApprovalByBearerOrSiteRule(
-                client: client, proofFlow: proofFlow, id: id, allow: allow, offered: offered
+                client: client, proofFlow: proofFlow, id: id, allow: allow,
+                scope: approvalDecisionScope(
+                    offered: approval.scopeOffered, allow: allow, requested: scope
+                ),
+                offered: offered
             )
             removeApprovalDecisionFailureNotice(approvalID: id)
             removeQueuedApprovalDecision(approvalID: id)

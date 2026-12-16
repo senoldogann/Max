@@ -70,6 +70,24 @@ public struct PendingApprovalCard: View {
                 .accessibilityIdentifier("approval-row-allow")
             }
             .disabled(isDeciding)
+            // The run grant (task 392): only where the engine offered it,
+            // quieter than Allow, with its limits named under it.
+            if approval.scopeOffered {
+                ChatCardButton(
+                    title: localized("Allow for this run", table: "Chat"), fill: .surfaceMuted,
+                    ink: .textPrimary, height: density.buttonHeight
+                ) { onDecide(.allowForRun) }
+                .disabled(isDeciding || !offersAllow)
+                .opacity(offersAllow ? 1 : 0.4)
+                .accessibilityIdentifier("approval-row-allow-run")
+                MaxTheme.text(
+                    localized(
+                        "Mac control only, until this run ends. Sending, deleting and payments still ask.",
+                        table: "Chat"),
+                    style: .caption, color: .textSecondary
+                )
+                .fixedSize(horizontal: false, vertical: true)
+            }
             // The per-site Web offer (task 246), naming the exact
             // scheme://host it would store, as on the chat card.
             if offersAllow, let site = approval.alwaysAllowSite {

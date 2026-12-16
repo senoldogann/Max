@@ -187,6 +187,72 @@ final class ApprovalTests: ApprovalTestCase {
         }
     }
 
+    /// Task 392: scope rides only an allow on a card that offered it.
+    /// An older engine never offers it, so the decision body carries
+    /// no `scope` key at all; an offered allow names `once` or `run`,
+    /// and a deny never carries one.
+    func testScopeIsSentOnlyWhenTheCardOfferedIt() throws {
+        XCTAssertNil(approvalDecisionScope(offered: false, allow: true, requested: .run))
+        XCTAssertNil(approvalDecisionScope(offered: false, allow: true, requested: nil))
+        XCTAssertNil(approvalDecisionScope(offered: true, allow: false, requested: .run))
+        XCTAssertEqual(approvalDecisionScope(offered: true, allow: true, requested: nil), .once)
+        XCTAssertEqual(approvalDecisionScope(offered: true, allow: true, requested: .once), .once)
+        XCTAssertEqual(approvalDecisionScope(offered: true, allow: true, requested: .run), .run)
+
+        let unoffered = try decisionBody(
+            allow: true,
+            scope: approvalDecisionScope(offered: false, allow: true, requested: .run)
+        )
+        XCTAssertEqual(unoffered.keys.sorted(), ["allow"])
+        let run = try decisionBody(
+            allow: true,
+            scope: approvalDecisionScope(offered: true, allow: true, requested: .run)
+        )
+        XCTAssertEqual(run["scope"] as? String, "run")
+        let once = try decisionBody(
+            allow: true,
+            scope: approvalDecisionScope(offered: true, allow: true, requested: nil)
+        )
+        XCTAssertEqual(once["scope"] as? String, "once")
+    }
+
+    /// Task 392: `scope_offered` decodes from the approval row and the
+    /// requested event, and its absence (an older engine) reads false,
+    /// so the card never offers what the engine cannot grant.
+    func testScopeOfferedDecodesAndDefaultsFalse() throws {
+        let offered = try JSONDecoder().decode(
+            Approval.self,
+            from: Data(
+                #"{"id":"a7","run_id":"r1","tool":"desktop_act","category":"desktop_control","summary":"Click","status":"pending","created_at":"2026-12-15T10:00:00+00:00","decided_at":null,"decided_by_device":null,"scope_offered":true}"#
+                    .utf8
+            )
+        )
+        XCTAssertTrue(offered.scopeOffered)
+        let older = try JSONDecoder().decode(Approval.self, from: Data(Self.decidedJSON.utf8))
+        XCTAssertFalse(older.scopeOffered)
+
+        let event = try JSONDecoder().decode(
+            RunEvent.self,
+            from: Data(
+                #"{"type":"approval_requested","approval_id":"a7","category":"desktop_control","summary":"Click","scope_offered":true}"#
+                    .utf8
+            )
+        )
+        guard case .approvalRequested(let request) = event else {
+            return XCTFail("expected approvalRequested, got \(event)")
+        }
+        XCTAssertTrue(request.scopeOffered)
+        let card = requestingApproval(request, in: running()).approvals[0]
+        XCTAssertTrue(card.scopeOffered)
+    }
+
+    private func decisionBody(allow: Bool, scope: ApprovalScope?) throws -> [String: Any] {
+        let data = try JSONEncoder().encode(
+            ApprovalDecisionRequest(allow: allow, scope: scope, proof: nil)
+        )
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
     private static let decidedJSON =
         #"{"id":"a1","run_id":"r1","tool":"send_message","category":"send","summary":"Send the reply to Acme","status":"allowed","created_at":"2026-12-10T04:30:00+00:00","decided_at":"2026-12-10T04:30:05+00:00","decided_by_device":3}"#
 }

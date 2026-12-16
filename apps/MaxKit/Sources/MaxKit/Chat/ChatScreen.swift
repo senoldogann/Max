@@ -310,7 +310,7 @@ public struct ChatScreen: View {
                 ApprovalCard(approval: approval) { decision in
                     Task {
                         await session.decideApproval(
-                            id: approval.id, allow: decision.allow,
+                            id: approval.id, allow: decision.allow, scope: decision.scope,
                             alwaysAllowSite: decision.alwaysAllowSite
                         )
                     }

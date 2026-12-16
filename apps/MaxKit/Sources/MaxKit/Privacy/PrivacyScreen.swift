@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Settings → Privacy, the same screen on iPhone and Mac: the counts of
-/// what Max keeps, a download of everything as one zip, and the erase.
+/// what Max keeps, a zip download that names what it leaves out, and the erase.
 ///
 /// The erase takes two steps everywhere: the owner types the word `erase`,
 /// then confirms. The Mac's confirmation is its own alert; the phone adds a
@@ -382,17 +382,11 @@ public struct PrivacyScreen: View {
     }
 
     var downloadSentence: String {
-        privacySentence(
-            "Download everything Max knows as one zip file: your chats, SOUL.md and MEMORY.md, your goals and schedules, and the settings Max runs with.",
-            locale: locale
-        )
+        privacyDownloadSentence(locale: locale)
     }
 
     var eraseSentence: String {
-        privacySentence(
-            "Erase deletes your chats, memory, goals, schedules, problem reports and backups, and unpairs the iPhone. Your settings and this Mac’s own connection stay, so Max can keep running.",
-            locale: locale
-        )
+        privacyEraseSentence(locale: locale)
     }
 
     var confirmationSentence: String {

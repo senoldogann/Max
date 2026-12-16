@@ -184,6 +184,17 @@ final class ApprovalAllowRuleTests: ApprovalTestCase {
         XCTAssertFalse(ApprovalCardDecision.deny.alwaysAllowSite)
     }
 
+    /// Only the run grant names a scope; the other answers leave it to
+    /// `approvalDecisionScope` (tasks 392 and 246 merged on one card).
+    func testCardDecisionScope() {
+        XCTAssertTrue(ApprovalCardDecision.allowForRun.allow)
+        XCTAssertFalse(ApprovalCardDecision.allowForRun.alwaysAllowSite)
+        XCTAssertEqual(ApprovalCardDecision.allowForRun.scope, .run)
+        XCTAssertNil(ApprovalCardDecision.allow.scope)
+        XCTAssertNil(ApprovalCardDecision.alwaysAllowSite.scope)
+        XCTAssertNil(ApprovalCardDecision.deny.scope)
+    }
+
     /// The offer the event carried reaches the chat card unchanged,
     /// exact scheme and host, so the third option names it as stored.
     func testChatCardCarriesTheSiteOffer() {

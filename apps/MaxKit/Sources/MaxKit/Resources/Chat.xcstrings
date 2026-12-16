@@ -169,6 +169,22 @@
         }
       }
     },
+    "Allow for this run" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow for this run"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu çalışma için izin ver"
+          }
+        }
+      }
+    },
     "Allow this chat to run risky actions without asking" : {
       "localizations" : {
         "en" : {
@@ -947,6 +963,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sohbet yükleniyor"
+          }
+        }
+      }
+    },
+    "Mac control only, until this run ends. Sending, deleting and payments still ask." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac control only, until this run ends. Sending, deleting and payments still ask."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca Mac kontrolü, bu çalışma bitene kadar. Gönderim, silme ve ödemeler yine sorulur."
           }
         }
       }

@@ -179,7 +179,7 @@ public struct ApprovalCard: View {
     }
 
     private var buttons: some View {
-        VStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Button {
                     onDecide(.deny)
@@ -196,6 +196,20 @@ public struct ApprovalCard: View {
                 }
                 .disabled(approval.isDeciding || !offersAllow)
                 .accessibilityIdentifier("approval-card-allow")
+            }
+            // The run grant (task 392): only where the engine offered it,
+            // quieter than Allow, never the accent.
+            if approval.scopeOffered {
+                ChatCardButton(
+                    title: localized("Allow for this run", table: "Chat"),
+                    fill: .surfaceMuted, ink: .textPrimary
+                ) { onDecide(.allowForRun) }
+                .disabled(approval.isDeciding || !offersAllow)
+                .accessibilityIdentifier("approval-card-allow-run")
+                MaxTheme.text(
+                    localized("Mac control only, until this run ends. Sending, deleting and payments still ask.", table: "Chat"),
+                    style: .caption, color: .textSecondary
+                )
             }
             if offersAllow, let site = approval.alwaysAllowSite {
                 ChatCardButton(

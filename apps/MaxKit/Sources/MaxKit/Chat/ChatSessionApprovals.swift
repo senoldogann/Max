@@ -23,7 +23,7 @@ extension ChatSession {
     /// the final state on success, and says so in the owner's language when
     /// the approval is no longer pending.
     public func decideApproval(
-        id: String, allow: Bool, alwaysAllowSite: Bool = false
+        id: String, allow: Bool, scope: ApprovalScope?, alwaysAllowSite: Bool
     ) async {
         guard let approval = transcript.approvals.first(where: { $0.id == id }),
             approval.status == .pending, !approval.isDeciding
@@ -34,7 +34,11 @@ extension ChatSession {
         transcript = decidingApproval(id: id, in: transcript)
         do {
             let decided = try await decideApprovalByBearerOrSiteRule(
-                client: client, proofFlow: proofFlow, id: id, allow: allow, offered: offered
+                client: client, proofFlow: proofFlow, id: id, allow: allow,
+                scope: approvalDecisionScope(
+                    offered: approval.scopeOffered, allow: allow, requested: scope
+                ),
+                offered: offered
             )
             removeApprovalDecisionFailureNotice(approvalID: id)
             removeQueuedApprovalDecision(approvalID: id)
