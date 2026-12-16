@@ -482,7 +482,7 @@ struct MacRootView: View {
             quickAsk: QuickAskController(
                 store: QuickAskShortcutStore(), pending: PendingQuickAskStore()
             ),
-            ownerErase: OwnerEraseSignal()
+            ownerErase: OwnerEraseSignal(), shareDrain: ShareDrainCoordinator(inbox: nil)
         ),
         liveViewRequestCount: 0,
         liveViewerState: LiveViewerWindowState(),

@@ -12,6 +12,8 @@ struct MacSettingsDependencies {
     let reportCenter: MacReportCenter
     let quickAsk: QuickAskController
     let ownerErase: OwnerEraseSignal
+    /// The app's one share drain; the erase clears its inbox (task 673).
+    let shareDrain: ShareDrainCoordinator
 }
 
 /// Settings as a centered modal card over the dimmed window: ~940×700 pt,
@@ -38,7 +40,7 @@ struct MacSettingsCard: View {
                 onboarding: dependencies.onboarding, agent: dependencies.agent,
                 loginItem: dependencies.loginItem, engineInstall: dependencies.engineInstall,
                 reportCenter: dependencies.reportCenter, quickAsk: dependencies.quickAsk,
-                ownerErase: dependencies.ownerErase
+                ownerErase: dependencies.ownerErase, shareDrain: dependencies.shareDrain
             )
             .frame(maxWidth: 940, maxHeight: 700)
             .background(
