@@ -601,6 +601,9 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// The Privacy screen's Chrome history tick and manual import:
     /// the `…/privacy/chrome-history` routes (task 678).
     case chromeHistory = "chrome_history"
+    /// Per-site Web rules: the card's always-allow offer and
+    /// `DELETE /v1/policy/site-rules/{scheme}/{host}` (task 246).
+    case alwaysAllowSite = "always_allow_site"
     /// Live Activity token routes (task 617).
     case liveActivity = "live_activity"
 }
