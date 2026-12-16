@@ -63,6 +63,7 @@
             app.typeKey("2", modifierFlags: [.command, .option])
             assertSelected("inspector-segment-approvals", in: app)
             assertExists(E2EHarness.ID.askFirstSwitch, in: app)
+            assertExists("inspector-approvals", in: app)
 
             app.typeKey(.escape, modifierFlags: [])
             XCTAssertTrue(
@@ -86,6 +87,15 @@
                 element("inspector-header", in: app).waitForNonExistence(timeout: 10),
                 "the close x did not close the inspector"
             )
+        }
+
+        @MainActor
+        func testIdentityCardsStayCompactAndOpenMemory() throws {
+            let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+            E2EHarness.requireConnected(E2EHarness.composer(in: app), what: "the composer", in: app)
+            app.typeKey("i", modifierFlags: .command)
+            clickSegment("inspector-segment-memory", in: app)
+            E2EHarness.assertCompactMemoryCards(in: app)
         }
 
         /// An approval waiting in another chat is decided from the
@@ -128,6 +138,7 @@
 
             // From a new chat the card is off screen and the row decides.
             E2EHarness.startNewChat(in: app)
+            assertExists("approval-row-card", in: app)
             let allow = app.buttons[E2EHarness.ID.approvalRowAllow].firstMatch
             XCTAssertTrue(
                 allow.waitForExistence(timeout: 15),

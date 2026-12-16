@@ -2,7 +2,7 @@ import SwiftUI
 import MaxKit
 
 /// The profile sheet's Soul and Memory segment: the assistant's name, an
-/// Edit capsule for SOUL.md, and the two 4:3 image cards. Each card is the
+/// Edit capsule for SOUL.md, and the two compact cards. Each card is the
 /// shared MaxKit `MemoryCardView`, the same one the Mac inspector shows.
 /// Edit opens SOUL.md's editor page straight away; tapping a card opens the
 /// shared MaxKit viewer. Both run on the segment's session, so a save
@@ -34,7 +34,7 @@ struct SoulAndMemorySegment: View {
                 // the rowTitle token is 17 semibold.
                 MaxTheme.text("Max", style: .profileName)
                 editButton
-                HStack(alignment: .top, spacing: 12) {
+                VStack(spacing: 12) {
                     card(session: soul)
                     card(session: memory)
                 }
@@ -126,7 +126,7 @@ struct SoulAndMemorySegment: View {
                 MaxTheme.text("Edit", style: .rowTitle)
             }
             .frame(maxWidth: .infinity, minHeight: MaxTheme.Spacing.minTouchTarget)
-            .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
+            .maxGlassSurface(Capsule(), fill: .surfaceMuted)
             .contentShape(Capsule())
         }
         .buttonStyle(MaxPressedOpacityStyle())

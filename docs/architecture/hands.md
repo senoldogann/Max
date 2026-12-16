@@ -1,9 +1,9 @@
 # Hands: shell, files and apps (planned)
 
 Everything on this page is **planned** (tasks 316 and 322), except app opening (task 323), the shell tools (task
-321, engine-side), conversation taint for its current sources and memory writes (task 319) and the `run_commands`
-category (task 320), which have landed. The shell uses the shared conversation taint and Run commands
-policy (task 687).
+321, engine-side), conversation taint for its current sources and memory writes (task 319), the `run_commands`
+category (task 320) and `apple_script` (task 324), which have landed. The shell uses the shared conversation taint
+and Run commands policy (task 687).
 
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
@@ -48,16 +48,26 @@ A conversation is **tainted** once untrusted text has entered it.
     memory writes);
   - the shell's sandbox profile switches to `(deny network*)`, which also closes DNS exfiltration;
   - memory, goal and schedule writes ask, on a card showing the full text that will be stored.
-  - every step in the `system_settings` category asks, even in full_auto or under an explicit Allow. The
-    classifier puts there the desktop steps it recognizes as running code (a submit key such as Return in a
-    terminal, Cmd+R or a Run menu item in a script editor), opening a local page and changing a setting, so
-    those steps cannot type a command into Terminal and write Max's database or memory files around the
-    cards above (fix-312-r4 review). **Not closed:** desktop routes the classifier does not recognize still
-    run code, send or delete with no card in a tainted chat, Ask Risky included: Ctrl+J, Ctrl+M or Ctrl+O
-    in a terminal, an invisible character inside a menu path, a risky menu command's keyboard shortcut
-    (Mail's Cmd+Shift+D, Finder's Cmd+Delete), the built-in terminal of an editor such as VS Code, and a
-    Save panel overwriting a protected file (recheck-312-r4 findings 1 to 5). They predate taint and are a
-    follow-up task.
+  - steps classified as `system_settings` ask after taint, including accessing a known
+    local network destination. A permission Block still refuses instead of asking.
+  - **Shipped:** generic Mac input asks in every mode; desktop observation follows its normal policy.
+    App/menu actions, shortcuts, editing controls and other apps are included. Decisions made
+    before taint cannot dispatch after taint, and explicit Blocks refuse.
+    [Task 699 proposes effect floors](desktop.md#effect-floors-proposed) in `agent/tools/gate_categories.py`.
+    The current gate and all other rules stay until a replacement is reviewed and implemented.
+  - Mac approval cards remove invisible characters from display labels, show reviewable typed text
+    with known secrets redacted, and require opening the card rather than allowing from a push
+    summary. Overlong text is left to the owner. The native driver refuses protected startup
+    documents and leaves app dialogs without a verified destination to the owner; it never
+    treats a label as a path. Unrecognized custom surfaces still require a card; they do not
+    imply that Max knows what an arbitrary control will do.
+    Browser-owned interactions are still classified from the resolved control and the applicable
+    policy. An approved site or page does not make every application-defined control observable;
+    Max cannot infer all shortcut or custom application effects from a label. Use browser control
+    restrictions or finish sensitive actions yourself. Card redaction recognizes known secrets,
+    not arbitrary sensitive text the model has never registered.
+  - removing a browser extension asks in a tainted conversation and names the exact extension
+    identifier. Untainted extension removal follows its existing policy.
   - uploading a file the run did not download itself always asks, even in full_auto: the upload
     happens after the run read a web page, so the instruction may have come from the page, and a
     file that leaves the Mac cannot be taken back (task 327).
@@ -138,6 +148,157 @@ for those kinds the list row shows the card's detail rows in full before its All
 (round 3); and the Mac re-checks the title kind a notification carries when Allow arrives, so a
 notification an older app posted opens the app instead of allowing from the summary.
 
+## `desktop_act` in a tainted chat (task 371, design)
+
+**Historical design, not the shipped rule or task 699.** See [Taint](#taint-task-319).
+This proposal answers PR #312: that design makes writes of untrusted content ask the owner
+even under Full Auto (memory, goals, schedules, SOUL.md, and every shell command), but `desktop_act` is not
+on that list. In a tainted chat under Full Auto the agent can still type into any app, press keys and click,
+reaching a terminal, a mail compose window, a chat app and System Settings. Typing page text into another
+app is the same laundering path as a memory write, with wider reach, and today it needs no card.
+
+**First, a trap in #312 as written.** `desktop_look`, `desktop_search` and `desktop_act` are untrusted in
+`TOOL_TRUST`, and the wrapper marks the conversation before the handler runs. So a rule that simply asks
+while tainted asks for every act after the first look, in every chat, because refs only come from a look, a
+search or an act's own result view. That is not a taint rule; it abolishes Full Auto desktop work, including
+the owner's own task in their own apps. The build therefore splits the mark by source. Taint records whether
+untrusted content arrived through the desktop screen only (`desktop_look`, `desktop_search`, `desktop_act`,
+`desktop_apps`) or through anything else (browser and Safari tools, web search and fetch, mail, messages, a
+file outside the workspace, shell output, a hook payload, calendar and reminders). The memory, goal,
+schedule and shell asks keep reading taint as #312 defines it, screen included: words on a screen can carry
+an instruction into a memory write. Only the desktop rule below reads the narrower mark, call it outside
+taint. Two screen cases count as outside taint, because the screen is showing someone else's words exactly
+as the gated tools would: Mail and Messages, which already ask on screen in every mode
+(`_SCREEN_MAIL_BUNDLES`), and a browser window, which is a web page read through the screen. The browser
+bundles live beside `_SCREEN_MAIL_BUNDLES` as a screen-browser set (Safari, Chrome, Chromium, Arc, Firefox,
+Edge, Brave); a look, search or act aimed at one marks outside taint, and a mutating act step aimed at one
+asks in every chat, as Mail does, because typing into a browser's address bar through the desktop must not
+be the way around the browser gate. The wrapper still marks before the handler runs, as desktop-source; the
+handler upgrades the mark to outside taint once it has resolved the app bundle and before any screen text
+returns, so no text enters unmarked and no step runs on a mark that should have been wider. The accepted
+residual: instructions on screen in another app (a chat app, a shared document) can steer a click without a
+card. That is the same trust Full Auto already places in the owner's apps, and an owner who does not want it
+sets Mac control to Ask or Block, which applies in every chat.
+
+**Recommendation: every mutating `desktop_act` step asks while the conversation holds outside taint, in
+every mode, Full Auto and an Allow included.** A step is mutating when it changes state outside Max:
+`click`, `double_click`, `right_click`, `drag`, `select`, `menu`, `type`, `set_value`, `press`, `key_combo`
+and `open`. The observe steps do not ask for taint: `scroll`, `hover`, `wait`, `expect_text` and `focus`.
+They are not state-free (a scroll can mark chat content read, a hover can open a preview, focus can trigger
+on-focus behaviour); they are accepted because none of them commits anything, and in Mail, Messages or a
+browser they ask anyway under the screen rules, which are tool-and-app rules and cover observe steps too.
+The narrower alternatives were considered and rejected:
+
+- *Only text and key steps ask.* A click is the commit in most apps: Send, Delete, Allow, a checkbox that
+  turns a setting on, a dialog's OK. The classifier already names some of those (send, delete, payment,
+  system settings, unknown), but a harmless label is a guess about one control, and under Full Auto with
+  Inherit even a classified risk runs without a card. A page that can choose the click does not need the
+  keyboard.
+- *Only steps aimed at named apps ask* (terminals, mail, messengers, System Settings). The list is brittle:
+  any app with a text field and a commit button is a laundering path (a notes app that syncs, a chat app
+  nobody listed). The step kind is the stable boundary, the same reason every shell command asks while
+  tainted, safe ones included, instead of a list of dangerous programs. The screen-browser set above is not
+  this list: it names where outside words enter, not where steps may land.
+
+**The card.** One card per step, as today: `risky_batch` already forces a step the owner would be asked
+about to be sent alone, so the owner approves exactly that step and no batch card is needed; the build makes
+`risky_batch` consult the same taint floor, or a tainted mutating step could stay batched. Today's card is
+not enough to judge the step, so these are required additions, not descriptions of it: the app's name beside
+its bundle ID (today only open and focus show a name), the action, the control's role and label, a drag's
+source and destination and a right click's menu item, the full menu path, the selected option, and the key,
+none of them truncated; a label, path or option that cannot be shown whole refuses the step before the gate
+rather than asking on a cut text. The card also states the reason, in the owner's language: this chat has
+read outside content, so Mac control asks. For `type` and `set_value` it shows the full text to be entered,
+unmasked, with newlines and tabs as visible markers, chunked and scrollable like the shell card's command.
+Today typed text is masked to a character count (`approvals/presentation.py`, `_typed_text`), which is right
+when the owner asked for the typing; it is wrong here, because the text itself is what may have come from
+the page, and the owner cannot judge a count. The exception is narrow: the text shows only when outside
+taint is why the step asks, it lives on the card only (the stored presentation, Activity and the audit row
+keep the length, never the text, including after the decision), secure fields are still never typed into,
+and if redaction would hide part of the text the step is refused, because the owner cannot approve a text
+they cannot read whole. One gap stays and is accepted plainly: a commit step acts on state that was already
+there (the draft a Send click sends, the command Return runs in a terminal, a checkbox's current state).
+Where the snapshot holds that state (a field's value, a checkbox's state) the card shows it; where it does
+not, the card approves the step in that app on that control, not the unseen draft, and the reason line is
+what tells the owner to look before approving.
+
+**Meeting the existing gate.** The rule is a floor, like `asks_when_tainted` for the memory, goal and
+schedule writes: it only adds asks, so nothing asks less than on main. An explicit Ask on Mac control or on
+the step's risk category already asks, and then there is still one card, carrying the union of the
+applicable categories (`desktop_control` plus send, delete, payment or system settings where the classifier
+finds one), with the most specific as primary; today the card carries the primary only, so carrying the
+union is part of the build. An Allow, Inherit and Full Auto cannot relax the taint ask below Ask. A Block on
+Mac control, or on an applicable risk category, refuses without a card, as today. The refused apps are
+unchanged and still refuse before the gate: Max itself, the password managers and the system agents. The
+Mail and Messages screen rule is unchanged and still asks in a clean chat; outside taint adds the other
+apps, it does not narrow that rule. Implementation is one predicate beside `always_asks` (the tool is
+`desktop_act`, the step is mutating, the conversation holds outside taint), read in the same policy snapshot
+as every other gate input, plus the source split in the taint mark and the card additions above. The
+predicate matches on the target's action names, where a `key_combo` already arrives as `press`
+(`gate_target`). The gate checks each step of a batch in order before any step runs; if outside taint
+arrives from another run of the same conversation while a card is pending, the step is rechecked before it
+is dispatched and asks again if the floor now applies. A look taints, as #312 decided: reading another app's
+window is untrusted content entering the chat, and an act's result view does the same. The look itself does
+not ask for taint (the screen rules excepted): reading is the taint event, and asking before every look
+would tax the read that tells the owner what is on the screen. The residual is accepted: a page can steer a
+look at a sensitive app and the text enters the chat, and from there it could still leave through the
+browser tools under their own gate, which is a browser-egress question this section does not settle. What
+the page cannot do is carry that text into another app, or act on one, without a card.
+
+**The cases.**
+
+- *A browser-only chat.* Reading a page is outside taint, so a desktop step later in that chat asks even
+  though the owner never asked for desktop work there. That is the point: the page is the one actor who
+  might want the step. The card's reason line says why, and a new chat is clean.
+- *A mail-read chat.* `mail_read` is outside taint, and Mail and Messages on screen already ask in every
+  mode. What the rule adds is every other app: the mail's text cannot be typed into a chat app, a terminal
+  or a settings pane without the owner seeing the step and the text.
+- *The owner gave a desktop task before the taint.* Steps that ran while the chat held no outside taint are
+  not revisited, and there is no grandfathering after it: taint lives on the conversation because the
+  history replays every turn, so the page text is still in the prompt beside the owner's instruction. From
+  the outside taint on, mutating steps ask, including in later runs of the same chat. The owner's way back
+  to Full Auto desktop work is a new chat, which is also the honest signal that the page is out of the
+  prompt. A chat that only ever looked at the owner's apps never crosses this line: screen taint alone keeps
+  Full Auto desktop work card-free, while still making memory and shell writes ask.
+
+**Cost.** Cards equal mutating steps, and batching is lost for those steps while outside-tainted, because
+each must be sent alone. Worked examples, Full Auto throughout:
+
+- Fill a form in an app from a web page: open the app, type four fields, select one option, click Submit:
+  seven cards. Scrolling to each field and hovering ask nothing. The same form filled from the owner's own
+  instruction in a chat that has only looked at the screen is zero cards, so the outside taint costs seven.
+- Copy a number from a PDF into a spreadsheet: focus the spreadsheet (no card), click the cell, type the
+  number, press Return: three cards; with `set_value` instead of type and Return, two. Reading the PDF with
+  `web_fetch` or `file_read` outside the workspace is what makes it ask.
+- Rename a file in Finder after reading mail: click the file, press Return, type the name, press Return:
+  four cards.
+
+That is a real tax, the same one the shell already pays (every command asks), accepted for the first build
+because the alternatives are worse: a per-app list leaks, and a batch card approves steps whose refs and
+labels the owner cannot check one by one. If Activity shows the card count hurting, the follow-up is a batch
+card listing every mutating step with its full text, bound to those resolved targets, decided on that data.
+
+**Tests the build must add.**
+
+- The source split: a clean look, search, act and `desktop_apps` mark screen taint only, and a mutating step
+  after them does not ask; a browser, mail, messages, web, shell or outside-file read marks outside taint,
+  and the next mutating step asks, in the same run and in a later run of the conversation; a new
+  conversation does not ask.
+- A look, search or mutating act aimed at Mail, Messages or a screen-browser bundle marks outside taint and
+  asks in a clean chat; the upgrade happens before screen text returns.
+- The pure predicate over every action: mutating actions ask under outside taint, observe actions do not,
+  and nothing changes without it. Full Auto with Inherit, and an Allow on Mac control, still ask; a Block on
+  Mac control and a Block on the step's risk category refuse with no card; a refused app still refuses.
+- One card when outside taint and an explicit Ask both apply, carrying both categories.
+- The card shows the app name and bundle ID, the action, the control's role and label, the full menu path or
+  option, and the full typed text with visible newlines; a clean chat's card keeps typed text masked; the
+  stored presentation, Activity and the audit row hold the length, never the text; a label, path, option or
+  text that cannot be shown whole, or that redaction would partly hide, is refused before the gate with
+  nothing typed.
+- A multi-step batch holding a mutating step under outside taint is refused as a risky batch, and an
+  observe-only batch runs whole; outside taint arriving while a card is pending makes the step ask again
+  before dispatch.
+
 ## The `run_commands` permission category (task 320)
 
 The policy table has a `run_commands` category, with the default "inherit". All three shell tools use it.
@@ -184,23 +345,32 @@ data and masked against known secrets.
 
 **Sandbox profile.** Its builder is pure. It denies:
 - the Max data dir (by realpath), `/Applications/Max.app`, `~/Library/LaunchAgents` and `~/Library/Keychains`;
-- the private key files in `~/.ssh`, its subdirectories and through symlinks (the agent socket stays open), plus `~/.aws`, `~/.netrc`, `~/.npmrc`, `~/.config/gh`, `~/.gnupg`, `~/.docker`, `~/.kube`, `~/.git-credentials`, `~/.config/op`, `~/.config/gcloud`, `~/.pypirc` and `~/.cargo/credentials.toml` (and the older `~/.cargo/credentials`, task 589), plus `~/.codex/auth.json`, `~/.vault-token`, `~/.pgpass`, `~/.config/github-copilot`, `~/.terraform.d/credentials.tfrc.json`, `~/.azure`, `~/.gem/credentials`, `~/.config/hub`, `~/.yarnrc.yml` and `~/.m2/settings.xml` (review-531-r1); sealed paths resolve symlinks before the check. `docker` and `kubectl` therefore cannot read their configs from the shell. The sealed list is best-effort: shell histories and per-project `.env` files cannot be sealed outright;
+- the private key files in `~/.ssh`, its subdirectories and through symlinks (the agent socket stays open), plus `~/.aws`, `~/.netrc`, `~/.npmrc`, `~/.config/gh`, `~/.gnupg`, `~/.docker`, `~/.kube`, `~/.git-credentials`, `~/.config/op`, `~/.config/gcloud`, `~/.pypirc` and `~/.cargo/credentials.toml` (and the older `~/.cargo/credentials`, task 589), plus `~/.codex/auth.json`, `~/.vault-token`, `~/.pgpass`, `~/.config/github-copilot`, `~/.terraform.d/credentials.tfrc.json`, `~/.azure`, `~/.gem/credentials`, `~/.config/hub`, `~/.yarnrc.yml` and `~/.m2/settings.xml` (review-531-r1); sealed paths resolve symlinks before the check. Configstore, OpenCode auth, rclone, s3cmd and Wrangler are
+  likewise sealed, including `~/Library/Preferences/.wrangler`. `docker` and `kubectl` therefore cannot read their configs from the shell. The sealed list is best-effort: shell histories and per-project `.env` files cannot be sealed outright;
 - browser profiles and the Mail and Messages stores;
 - Launch Services at the mach level (`launchservicesd`, `lsd.mapdb`), the pasteboard and launchd jobs;
 - exec of `/usr/bin/security`.
 
 **Classification.**
-- Only a single simple command, with no `$ \ ; | & < >`, newline or glob, from a trimmed allowlist with per-command
-  flag denylists, is `safe` (it still uses Run commands, but uses the restricted startup and PATH above). A long flag is denied
-  by any prefix of a denied one, as `getopt_long` resolves abbreviations (`sort --out=v`, `file --comp m`); a
-  command whose extra positional writes (`uniq`, `xxd`, `base64`) is safe with at most one, and `uniq`/`xxd` stop
+- Only allowlisted commands joined by nothing but `|`, `;` and `&` (no `$ \ < >`, newline or glob anywhere), each
+  from a trimmed allowlist with per-command flag denylists, are `safe` (task 719: `ps -Ao pcpu,comm -r | head` reads
+  only). The system checks `ps`, `top`, `sysctl`, `memory_pressure`, `pmset` and `diskutil` are safe only in their
+  read forms: no `ps` environment flags (`e`, `E`), `top` with `-l` 1 to 10, `sysctl` with no `-w`, `-f` or
+  `name=value`, `memory_pressure` with nothing but `-Q`, `pmset -g`, `diskutil list` and `diskutil info`. A safe
+  line still uses Run commands, but with the restricted startup and PATH above. A long flag is denied by any prefix
+  of a denied one, as `getopt_long` resolves abbreviations (`sort --out=v`, `file --comp m`); a command whose extra positional writes (`uniq`, `xxd`, `base64`) is safe with at most one, and `uniq`/`xxd` stop
   reading options at their first positional, so every later word — a dash word included — is the output file
   (`uniq in -x.zsh` writes `-x.zsh`, `xxd in -c` writes `-c`); `xxd` is read by each word's first letter as it
-  parses them (`xxd -ps in out` writes `out`); and `mdls -plist`/`-p` writes a file, so any `mdls -p…` word asks
-  (task 589, review-531-r1). `awk`, `less`, `more`
+  parses them (`xxd -ps in out` writes `out`); and Spotlight's `mdls -plist` output option asks, including the
+  long option and its prefixes before an optional `=FILE` (confirmed to write on macOS 26, task 630).
+  `awk`, `less`, `more`
   and `printenv` are not on the list. The approval card shows the command exactly as written, newlines and tabs
   as visible markers, scrollable and never truncated, and the audit row stores it whole.
 - Everything else is `run_commands`. A line carries the union of its segments' kinds, so `rm x; python3 evil.py` is `delete` and `run_commands` at once: one kind's Allow cannot wave another through, and a Block on any kind in the union blocks the line.
+- The classifier keeps both raw and comment-stripped interpretations and retains labels from both ways of
+  splitting adjacent group operators. Known zsh evaluation flags and executable glob qualifier forms need
+  Delete and Send review in addition to command review. Unknown compound syntax still asks, but this
+  classifier does not fully evaluate shell grammar (task 630).
 - Delete patterns map to `delete` (destructive writes included: `truncate`, `sed -i`, `git reset --hard`, a redirect into a file), and network senders map to `send`.
 - `osascript` always asks. `sudo` is refused by a raw word sweep over the whole line, so quoting cannot hide it and a line merely mentioning it is refused too; the owner runs it. An embedded line (`sh -c`, `env -S`, `script -c`, `eval`, `find -exec`, a git `!` alias with its trailing arguments, and every `$(...)` or backtick substitution, double-quoted ones included) is classified as a full line and unioned in; `safe` is whole-line only, so an aliased or nested `ls` still asks.
 
@@ -303,6 +473,44 @@ that quit meanwhile is never relaunched, and a restore never relaunches the owne
 tries on macOS 26 (task 314).
 
 **Gate.** Opening an app is `desktop_control`, gated on the resolved bundle ID. Max's own apps are refused.
+
+## `apple_script` (task 324, landed)
+
+One tool runs AppleScript or JavaScript for Automation through `/usr/bin/osascript`, ported from Dot
+(github.com/senoldogann/Dot at f220a1e, `src/dotagent/tools/apple.py` and `src/dotagent/desktop/script.py`) and
+adapted to Max's gate. The prompt prefers it for Notes, Reminders, Mail, Music, Finder and System Events;
+Calendar stays on EventKit (`calendar_events`), which reads without driving the app.
+
+- **Gate.** A script is arbitrary code that can also send and delete, so the call falls under `run_commands`
+  (primary), `send` and `delete` together: a Block on any of them refuses it with no card, an explicit Ask
+  on any asks, it asks in Ask Risky, and while the conversation is tainted it asks in every mode, Full Auto
+  and an explicit Allow on `run_commands` included (`gate_result`, task 320). A clean Full Auto chat runs
+  it without a card; there is no always-ask. The approval card shows the language and the whole script,
+  visibly exact and chunked like a shell command, names Send and Delete as also governing it, and the audit
+  row stores it whole; the script is capped at 4,000 characters so the card always fits it. Sending mail
+  through a script is governed by the Send category and that card; `mail_draft` stays draft-only.
+- **Taint.** The result is another app's text, so it taints the conversation. The tool is `conditional` in
+  `TOOL_TRUST` and marks after the gate allows and before osascript starts, so the gate reads the taint the
+  conversation already had rather than this call's own mark, and no result enters unmarked; if the mark
+  cannot be stored the script does not run.
+- **Run.** osascript is exec'd directly, never through a shell, the script as one `-e` argument, in its own
+  session, and every exit — clean, timeout (30 s, synchronous, covering the output drain and the process
+  wait together) or a stopped run — promptly SIGKILLs the whole group (pgid = the session leader's pid):
+  a backgrounded `do shell script` grandchild is not the owner's to keep, since the call is synchronous
+  and nothing tracks it. It is not sandboxed and not disclaimed like the shell: driving other
+  apps is the point, so it holds MaxAgent's grants. Its environment is the shell tools' filtered one
+  (`MAX_*` and secret-looking variables dropped), but that is hygiene, not a boundary: an unsandboxed
+  script runs as the owner and can read the disk or other processes' arguments, so the escape is plain —
+  an approved script can reach anything the owner can, and the gate and card are the boundary. The prompt
+  routes shell work to `shell_run`, never `do shell script` inside a script. The result text
+  is fenced as untrusted data and capped at 16 KB; output past the cap is drained and dropped, never held.
+  A timed-out script may still finish in its app, and the result says to check before resending.
+- **Automation (TCC).** macOS grants Automation per target app, to MaxAgent as the responsible process.
+  The first script that drives each app (Notes, Reminders, Mail, Music, Finder, System Events, ...) raises
+  macOS's Automation prompt for that app, which only the owner at the Mac can answer; until then the call
+  fails with error -1743 and the result names System Settings > Privacy & Security > Automation. A script
+  that waits on an unanswered prompt times out at 30 s. Grants are per app, so allowing Notes says nothing
+  about Mail: the owner approves each app once, the first time Max scripts it.
 
 ## Activity
 

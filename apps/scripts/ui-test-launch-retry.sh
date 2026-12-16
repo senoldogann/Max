@@ -167,11 +167,70 @@ phase_outcome_note() {
   printf ' after %s launch refusal(s)' "$(cat "$note_file")"
 }
 
+# ui_test_summary_counts <log>: print "<executed> <skipped>" from the last
+# "Executed N tests" line of an xcodebuild log, or nothing when the log has
+# no such summary. The skip count is 0 on a line that does not carry one.
+ui_test_summary_counts() {
+  [ -f "$1" ] || return 0
+  awk '
+    match($0, /Executed [0-9]+ tests?[, ]/) {
+      executed_text = substr($0, RSTART, RLENGTH)
+      gsub(/[^0-9]/, "", executed_text)
+      skipped_text = 0
+      if (match($0, /with [0-9]+ tests? skipped/)) {
+        skipped_text = substr($0, RSTART, RLENGTH)
+        gsub(/[^0-9]/, "", skipped_text)
+      }
+      found = 1
+    }
+    END { if (found) print executed_text, skipped_text }
+  ' "$1"
+}
+
+# check_ui_test_summary <log> [expected-count]: succeed when the xcodebuild
+# log shows a test run that counts as a pass: an "Executed N tests" summary
+# with at least one test executed, not every executed test skipped, and the
+# expected count when one is given. A run whose tests all called XCTSkip exits
+# 0, so the status alone cannot tell it from a run that ran its tests. Prints
+# the reason and returns 1 otherwise.
+check_ui_test_summary() {
+  summary_counts=$(ui_test_summary_counts "$1")
+  if [ -z "$summary_counts" ]; then
+    echo "the test log holds no 'Executed N tests' summary" >&2
+    return 1
+  fi
+  summary_executed=${summary_counts% *}
+  summary_skipped=${summary_counts#* }
+  if [ "$summary_executed" -eq 0 ]; then
+    echo "the test run executed no tests" >&2
+    return 1
+  fi
+  if [ "$summary_skipped" -ge "$summary_executed" ]; then
+    echo "every executed test was skipped ($summary_skipped of $summary_executed)" >&2
+    return 1
+  fi
+  if [ -n "${2:-}" ]; then
+    case "$2" in
+      '' | *[!0-9]*)
+        echo "MAX_UI_EXPECTED_TESTS must be a whole number, not '$2'" >&2
+        return 1
+        ;;
+    esac
+    if [ "$summary_executed" -ne "$2" ]; then
+      echo "the test run executed $summary_executed test(s), expected $2" >&2
+      return 1
+    fi
+  fi
+  return 0
+}
+
 # run_test_attempts <scheme> <destination> [xcodebuild arguments...]: one UI
 # test run, repeated while the Simulator refuses the runner. Each attempt gets
 # its own folder for its log, its status, its pid and its result bundle, and
 # each refusal is one warning line naming the phase and the Simulator's reason.
-# Returns the status of the last attempt.
+# A run that exits 0 still fails when its log has no Executed N tests summary,
+# ran no test, skipped every test it ran, or ran a count other than
+# MAX_UI_EXPECTED_TESTS (when set). Returns the status of the last attempt.
 run_test_attempts() {
   attempt_scheme=$1
   attempt_destination=$2
@@ -186,6 +245,11 @@ run_test_attempts() {
       -resultBundlePath "$attempt_dir/result.xcresult" "$@"
     attempt_status=$(cat "$attempt_dir/status")
     if [ "$attempt_status" -eq 0 ]; then
+      if ! summary_problem=$(check_ui_test_summary "$attempt_dir/xcodebuild.log" "${MAX_UI_EXPECTED_TESTS:-}" 2>&1); then
+        echo "=== ui test phase ${phase_name:-?}: the test run does not count as a pass: $summary_problem" >&2
+        discard_attempt
+        return 1
+      fi
       discard_attempt
       return 0
     fi

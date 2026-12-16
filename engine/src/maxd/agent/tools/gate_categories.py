@@ -10,7 +10,7 @@ covers, which of them is most specific, and the calls that always ask.
 from dataclasses import replace
 
 from maxd.agent.gate.classifier import RiskCategory, classify
-from maxd.agent.taint import asks_until_taint
+from maxd.agent.taint import asks_until_taint, asks_when_tainted
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.targets import classifier_target
 from maxd.schedules.models import ApprovalMode
@@ -62,7 +62,8 @@ def tool_category(tool: str, tainted: bool) -> CategoryId | None:
     ``web_fetch`` reads a page over plain HTTP, so it is web browsing like the
     browser tools: a Block refuses it and an Ask asks (task 325 review).
     ``watch_video`` reads a video's captions through the same fetch (task 331),
-    and ``web_search`` reads a result page the same way (task 351).
+    ``web_search`` reads a result page the same way (task 351), and
+    ``present_items`` fetches each card's page and picture (task 626).
     ``flight_search`` calls Kiwi.com's public MCP (task 616), so it is web
     browsing too.
     """
@@ -70,12 +71,17 @@ def tool_category(tool: str, tainted: bool) -> CategoryId | None:
         "web_fetch",
         "watch_video",
         "web_search",
+        "present_items",
         "flight_search",
     }:
         return "web_browsing"
     if tool == "fill_secret":
         # A fill can sign in, so it is web browsing on the top-level host.
         return "web_browsing"
+    if tool == "apple_script":
+        # Arbitrary code (task 324): run_commands primary; send and
+        # delete also apply (applicable_categories).
+        return "run_commands"
     if tool.startswith("desktop_"):
         return "desktop_control"
     if tool.startswith("memory_"):
@@ -173,6 +179,21 @@ def desktop_risks(target: ToolTarget) -> tuple[CategoryId, ...]:
     return risks or (("send",) if target.action == "drag" else ())
 
 
+def step_risks(tool: str, target: ToolTarget) -> tuple[CategoryId, ...]:
+    """Every risk category one step carries.
+
+    A shell line's union can ask on a non-primary kind (r4): delete=Allow
+    with send=Ask still asks. A desktop gesture with a second control asks
+    on either control's risk (task 610).
+    """
+    if tool == "shell_run":
+        return shell_categories(target)
+    if tool == "desktop_act":
+        return desktop_risks(target)
+    risk = risk_category(tool, target)
+    return (risk,) if risk is not None else ()
+
+
 def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
     if tool == "memory_write" and target.name == "soul":
         # A SOUL.md write changes standing behavior: system settings on top
@@ -180,6 +201,9 @@ def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
         return "system_settings"
     if tool == "shell_run":
         return shell_category(target)
+    if tool == "apple_script":
+        # Not classifier input; send/delete come from the union below.
+        return None
     if tool == "desktop_act":
         risks = desktop_risks(target)
         return risks[0] if risks else None
@@ -211,13 +235,47 @@ def applicable_categories(
     if tool == "desktop_act":
         # Both controls of a two-control gesture apply (task 610).
         found |= set(desktop_risks(target))
+    if tool == "desktop_clipboard_write" and tainted:
+        # A tainted chat's clipboard replacement can send what an untrusted
+        # page wrote: it carries Send on top of Mac control (task 631).
+        risk = "send"
+        found.add("send")
+    if tool == "apple_script":
+        # Lead decision (task 324): a script can send and delete, so
+        # Send and Delete govern it too (Block refuses, explicit Ask
+        # asks); run_commands stays primary, so taint asks via it and
+        # clean Full Auto is unchanged. No always-ask.
+        found |= {"send", "delete"}
+        return tuple(category for category in CATEGORIES if category in found), "run_commands"
     return tuple(category for category in CATEGORIES if category in found), risk or own
+
+
+def action_categories(
+    tool: str, target: ToolTarget, tainted: bool
+) -> tuple[tuple[CategoryId, ...], CategoryId | None, bool]:
+    """The categories, the primary one, and whether the call is forced to ask.
+
+    A forced-Ask tool with no category still reaches the card under Memory.
+    """
+    categories, primary = applicable_categories(tool, target, tainted)
+    forced = always_asks(tool, target) or asks_when_tainted(tool, tainted)
+    if primary is None and forced:
+        return ("memory",), "memory", forced
+    return categories, primary, forced
 
 
 def never_asks(tool: str) -> bool:
     """``memory_recall`` reads the owner's own past chats: a Memory
     Block refuses it, but an Ask never turns the read into a card."""
     return tool == "memory_recall"
+
+
+def refuses_instead_of_asking(tool: str) -> bool:
+    """``present_items`` checks the gate per fetched host, but a card
+    picture never prompts (task 626 review): under an Ask the fetch is
+    refused and the card shows without a picture, as under a Block.
+    Only an Allow (or an Inherit that allows) fetches."""
+    return tool == "present_items"
 
 
 def always_asks(tool: str, target: ToolTarget) -> bool:
@@ -237,13 +295,19 @@ def always_asks(tool: str, target: ToolTarget) -> bool:
     (``_SCREEN_MAIL_BUNDLES``), which shows the same strangers' words."""
     if tool == "memory_write" and target.name == "soul":
         return True
+    if tool == "fill_secret" and target.fill_first_for_host:
+        return True  # first address/personal_info fill per host asks (376)
     if tool == "browser_create_login":
         # A made login writes the owner's vault and types a password into a
         # page: it asks in every mode, Full Auto included (task 634).
         return True
+    if tool == "desktop_clipboard_read":
+        # The clipboard may hold anything the owner copied, a password
+        # included: every read asks, Full Auto included (task 631).
+        return True
     if asks_until_taint(tool):
         return True
-    if tool in ("desktop_look", "desktop_search", "desktop_act") and (
+    if tool in ("desktop_look", "desktop_search", "desktop_act", "desktop_point") and (
         (target.app_bundle_id or "").casefold() in _SCREEN_MAIL_BUNDLES
     ):
         return True
