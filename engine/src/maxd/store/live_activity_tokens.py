@@ -1,5 +1,4 @@
-"""Live Activity tokens, kept apart from the alert token; never logged.
-Nothing sends with them yet; the notifier wiring is a later slice."""
+"""Live Activity tokens, kept apart from the alert token; never logged."""
 
 from contextlib import closing
 from dataclasses import dataclass

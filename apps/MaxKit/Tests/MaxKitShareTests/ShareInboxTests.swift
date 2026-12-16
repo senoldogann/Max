@@ -67,7 +67,10 @@ final class ShareInboxTests: XCTestCase {
         try Data("movie".utf8).write(to: source)
         let file = SharedFile(
             name: "clip.mov", contentType: "video/quicktime", storedName: "0-clip.mov")
+        // A fixed date, as the other round-trip tests use: `Date()` does
+        // not survive the seconds-since-1970 encoding bit for bit.
         let payload = SharePayload(
+            createdAt: Date(timeIntervalSince1970: 10),
             target: .newChat, note: "", texts: [], urls: [], files: [file])
         try inbox.keep(payload, files: [.file(source)])
         XCTAssertEqual(inbox.pending(), [payload])
