@@ -49,6 +49,38 @@
         }
       }
     },
+    "Couldn’t rename. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t rename. %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden adlandırılamadı. %@"
+          }
+        }
+      }
+    },
+    "Couldn’t rename. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t rename. Try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden adlandırılamadı. Tekrar dene."
+          }
+        }
+      }
+    },
     "Couldn’t save. Your draft is still here." : {
       "localizations" : {
         "en" : {
@@ -113,6 +145,86 @@
         }
       }
     },
+    "Identity" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identity"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimlik"
+          }
+        }
+      }
+    },
+    "Identity can’t be empty." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identity can’t be empty."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimlik boş olamaz."
+          }
+        }
+      }
+    },
+    "Identity is over 8 KB. Shorten it before saving." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identity is over 8 KB. Shorten it before saving."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimlik 8 KB’tan büyük. Kaydetmeden önce kısalt."
+          }
+        }
+      }
+    },
+    "Identity is over 8 KB. Shorten it in Edit, then rename again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identity is over 8 KB. Shorten it in Edit, then rename again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimlik 8 KB’tan büyük. Düzenle’de kısalt, sonra tekrar adlandır."
+          }
+        }
+      }
+    },
+    "Max changed Identity at the same time. Reload, then rename again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max changed Identity at the same time. Reload, then rename again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max Kimliği aynı anda değiştirdi. Yeniden yükle, sonra tekrar adlandır."
+          }
+        }
+      }
+    },
     "Max changed this file while you were editing." : {
       "localizations" : {
         "en" : {
@@ -173,6 +285,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hafıza 64 KB’ı aşıyor. Kaydetmeden önce kısalt."
+          }
+        }
+      }
+    },
+    "Name and character" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name and character"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adı ve karakteri"
           }
         }
       }
@@ -257,6 +385,22 @@
         }
       }
     },
+    "Update Max on your Mac to edit Identity." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Max on your Mac to edit Identity."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimliği düzenlemek için Mac’indeki Max’i güncelle."
+          }
+        }
+      }
+    },
     "Updated %@" : {
       "localizations" : {
         "en" : {
@@ -333,6 +477,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max’in kim olduğu ve seninle nasıl çalıştığı. Max bu dosyayı değiştirdiğinde sana söyler."
+          }
+        }
+      }
+    },
+    "Who Max is: name, character, vibe and signature. Max changes this file only together with you." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Who Max is: name, character, vibe and signature. Max changes this file only together with you."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in kim olduğu: adı, karakteri, havası ve imzası. Max bu dosyayı yalnızca seninle birlikte değiştirir."
           }
         }
       }

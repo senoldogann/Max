@@ -10,6 +10,7 @@ from maxd.api.run_launch import RunLauncher
 from maxd.approvals.broker import ApprovalBroker
 from maxd.browser.service import BrowserService
 from maxd.browser.teach_service import TeachService
+from maxd.desktop.escape_stop import EscapeStop
 from maxd.live import BrowserLiveHub
 from maxd.live.desktop import DesktopLiveHub
 from maxd.live.handoff import OwnerControl
@@ -59,6 +60,7 @@ class EngineParts:
     run_watchers: RunWatchers
     teach: TeachService
     teach_enabled: bool
+    escape_stop: EscapeStop
     #: Called with a deleted chat's id, so its shell jobs die with it
     #: (review-424-r3). None when no shell tools are wired (tests).
     chat_deleted: Callable[[str], Awaitable[None]] | None = None
@@ -71,3 +73,7 @@ class EngineParts:
     #: is left running while its workspace goes (recheck-386-r3). None when no
     #: shell tools are wired (tests).
     kill_shell_jobs: Callable[[], Awaitable[None]] | None = None
+    #: Called on the loop with MEMORY.md's size after an owner save, so
+    #: an oversized save schedules the tidy recheck (task 779). None
+    #: when no memory maintenance is wired (tests).
+    memory_saved: Callable[[int], None] | None = None

@@ -1,4 +1,4 @@
-"""The approval card of a memory write (SOUL.md or MEMORY.md).
+"""The approval card of a memory write (IDENTITY.md, SOUL.md or MEMORY.md).
 
 Split from :mod:`maxd.approvals.presentation` (the 400-line limit): the
 owner approves the text itself, so the card shows an excerpt of it, and
@@ -58,7 +58,8 @@ def _memory_text(
 
 
 def memory_presentation(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
-    file = "SOUL.md" if target.name == "soul" else "MEMORY.md"
+    names: dict[str, str] = {"identity": "IDENTITY.md", "soul": "SOUL.md"}
+    file = names.get(target.name or "", "MEMORY.md")
     key: ApprovalTitleKey = "memory_append" if target.action == "memory_append" else "memory_edit"
     # A forget shows key and count only; the card is stored.
     count = len(target.forgotten)

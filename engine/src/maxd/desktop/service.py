@@ -5,10 +5,12 @@ import asyncio
 import contextlib
 from collections.abc import AsyncGenerator, Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import replace
 from typing import Protocol, runtime_checkable
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity, matches_identity
+from maxd.desktop.escape_stop import input_scope
 from maxd.desktop.input import OBSERVE_STEPS, Step
 from maxd.desktop.pointer import PointerOverlay
 from maxd.desktop.sight import Picture
@@ -131,7 +133,9 @@ class DesktopService:
                 yield
 
     async def _call[T](self, call: Callable[[], T]) -> T:
-        return await asyncio.get_running_loop().run_in_executor(self._worker, call)
+        # Copy the caller's context so step timing reaches the worker's settle wait.
+        context = copy_context()
+        return await asyncio.get_running_loop().run_in_executor(self._worker, context.run, call)
 
     def invalidate(self) -> None:
         self._epoch += 1
@@ -412,9 +416,10 @@ class DesktopService:
 
             def bring_in() -> str:
                 require_live()
-                if step.action == "open":
-                    return self._driver.open(target.app, still_live)
-                return self._driver.focus(target.app)
+                with input_scope():
+                    if step.action == "open":
+                        return self._driver.open(target.app, still_live)
+                    return self._driver.focus(target.app)
 
             return StepOutcome(focused=await self._call(bring_in))
         node = target.node
@@ -427,7 +432,8 @@ class DesktopService:
             if not matches_identity(approved, current.identity):
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
             require_live()
-            return current.act()
+            with input_scope():
+                return current.act()
 
         try:
             note = await self._call(perform)
@@ -469,7 +475,8 @@ class DesktopService:
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
             if not live():
                 raise DesktopError(ACTION_STOPPED)
-            return current.act()
+            with input_scope():
+                return current.act()
 
         try:
             return await self._call(perform)

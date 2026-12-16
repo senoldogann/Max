@@ -64,19 +64,21 @@ public struct ChatScreen: View {
     /// The composer area's top edge in global coordinates, reported by
     /// `composerArea`, so the mini player floats above it.
     @State var composerTopY: CGFloat = .infinity
-    /// Whether an empty chat centres the mascot above its prompt. The
-    /// iPhone always does; the Mac stands it down while the inspector
-    /// header shows the large mascot instead (task 537).
-    private let showsEmptyChatMascot: Bool
+    /// Where this column draws the large mascot, or nil while another
+    /// place shows it. The iPhone passes `.emptyChat` (its chrome holds
+    /// the header avatar); the Mac passes `chatMascotPlacement(...)`, so
+    /// the mascot sits in the inspector header, the middle of an empty
+    /// chat, or the column's top centre, one place at a time (task 795).
+    private let mascotPlacement: ChatMascotPlacement?
     /// Whether the composer's field holds the keyboard focus. The Mac number
     /// keys answer a question only while it does not, so typing is never
     /// swallowed by a tap target.
     // Internal, not private: the composer in
     // `ChatScreen+Composer.swift` binds the focus.
     @FocusState var composerFocused: Bool
-    public init(session: ChatSession, showsEmptyChatMascot: Bool = true) {
+    public init(session: ChatSession, mascotPlacement: ChatMascotPlacement?) {
         self.session = session
-        self.showsEmptyChatMascot = showsEmptyChatMascot
+        self.mascotPlacement = mascotPlacement
     }
 
     public var body: some View {
@@ -146,7 +148,7 @@ public struct ChatScreen: View {
                 if session.showsEmptyChat {
                     ChatEmptyState(
                         isLoading: session.isLoading,
-                        mascotSession: showsEmptyChatMascot ? session : nil
+                        mascotSession: mascotPlacement == .emptyChat ? session : nil
                     )
                 }
             }
@@ -227,10 +229,11 @@ public struct ChatScreen: View {
                 // and the soft top edge had nothing to draw under
                 // (task 682). A clear top bar the pills' height (12 pt
                 // padding, 36 pt pill) reserves the inset and lets the
-                // fade draw. iOS already has its chrome bar.
-                .safeAreaBar(edge: .top, spacing: 0) {
-                    Color.clear.frame(height: 48).allowsHitTesting(false)
-                }
+                // fade draw. iOS already has its chrome bar. With the
+                // inspector closed, a chat with messages shows the mascot
+                // on the pills' centre line, the iPhone header's place
+                // (task 795).
+                .modifier(ChatMacTopBar(session: session, showsMascot: mascotPlacement == .chatHeader))
             #endif
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 composerArea
@@ -684,6 +687,6 @@ public struct ChatScreen: View {
     }
 
     private func failureLine(_ text: String, alignment: HorizontalAlignment) -> some View {
-        ChatNotice(icon: .alert, iconColor: .destructive, text: text, alignment: alignment)
+        ChatNotice(icon: .alert, text: text, alignment: alignment)
     }
 }

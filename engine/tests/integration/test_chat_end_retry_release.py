@@ -255,7 +255,7 @@ def test_another_runs_stale_end_retry_does_not_strand_the_waiting_messages(
             # The store recovers and the owner stops first by hand before
             # its held retry fires. The hand stop's advance ends both
             # held waiting messages without starting either.
-            outcome = await launcher.stop(first)
+            outcome = await launcher.stop(first, reason="owner")
             assert outcome == "stopped"
             assert _status(settings, first) == "error"
             for run_id in (second, third):

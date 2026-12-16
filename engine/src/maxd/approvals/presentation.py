@@ -20,9 +20,12 @@ from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.card_fit import EXCERPT_LIMIT
 from maxd.approvals.card_fit import excerpt as _excerpt
 from maxd.approvals.card_rows import category_row as _category
+from maxd.approvals.card_rows import command_rows as _command_rows
 from maxd.approvals.card_rows import row as _row
 from maxd.approvals.card_rows import rows as _rows
 from maxd.approvals.card_rows import site_icon as _site_icon
+from maxd.approvals.clipboard_card import clipboard_presentation
+from maxd.approvals.file_card import file_presentation
 from maxd.approvals.fill_card import fill_secret_card
 from maxd.approvals.message_card import message_presentation, messages_read_presentation
 from maxd.approvals.presentation_mail import mail_presentation
@@ -30,7 +33,7 @@ from maxd.approvals.presentation_memory import memory_presentation
 from maxd.approvals.presentation_wire import presentation_from_json as presentation_from_json
 from maxd.approvals.presentation_wire import presentation_json as presentation_json
 from maxd.approvals.schedule_card import schedule_card
-from maxd.approvals.summary import clean_label, display_host, display_origin, visible_command
+from maxd.approvals.summary import clean_label, display_host, display_origin
 from maxd.approvals.types import (
     ApprovalCategory,
     ApprovalDetail,
@@ -169,25 +172,31 @@ def _shell(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentati
     the chunks always fit. The title stays generic until the apps word
     a shell title (task 320's category brings its own card words).
     """
-    # Visibly exact: newlines and tabs are markers, repeated spaces
-    # stay, and nothing is cut; the card scrolls (review-424).
-    command = visible_command(target.command)
-    chunks = [
-        command[index : index + EXCERPT_LIMIT] for index in range(0, len(command), EXCERPT_LIMIT)
-    ]
-    rows = [
-        _row(
-            "Command" if len(chunks) == 1 else f"Command {index + 1}/{len(chunks)}",
-            chunk,
-            kind="command",
-        )
-        for index, chunk in enumerate(chunks)
-    ]
     return ApprovalPresentation(
         "generic",
         ApprovalTitleArgs(),
         "generic",
-        _rows(*rows, _row("Folder", clean_label(target.cwd, EXCERPT_LIMIT)), _category(category)),
+        _rows(
+            *_command_rows("Command", target.command),
+            _row("Folder", clean_label(target.cwd, EXCERPT_LIMIT)),
+            _category(category),
+        ),
+    )
+
+
+def _apple_script(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
+    """A script's card (task 324): language and script, whole, chunked
+    like a shell command; the audit row stores it whole too."""
+    return ApprovalPresentation(
+        "generic",
+        ApprovalTitleArgs(),
+        "generic",
+        _rows(
+            _row("Language", clean_label(target.name, 32)),
+            *_command_rows("Script", target.command),
+            _row("Also governed by", "Send and Delete"),
+            _category(category),
+        ),
     )
 
 
@@ -271,6 +280,8 @@ def approval_presentation(
         case "mail_search" | "mail_read" | "mail_draft":
             # The card code lives in its own module (the 400-line limit).
             return mail_presentation(target, tool, _category(category).value)
+        case "desktop_clipboard_read" | "desktop_clipboard_write":
+            return clipboard_presentation(target, _category(category))
         case "memory_recall" | "memory_write" | "memory_append" | "memory_edit":
             return memory_presentation(category, target)
         case "goal_list" | "schedule_list":
@@ -279,10 +290,14 @@ def approval_presentation(
             return _goal(category, target, "goal_update")
         case "shell_run":
             return _shell(category, target)
+        case "apple_script":
+            return _apple_script(category, target)
         case "schedule_create" | "schedule_delete":
             card = schedule_card(target)
             rows = (*card.rows, _category(category))
             return ApprovalPresentation(card.title_key, card.title_args, "goal", rows)
+        case "file_read" | "file_list" | "file_write" | "file_edit" | "file_trash" | "file_undo":
+            return file_presentation(_category(category), target)
         case "messages_send":
             return message_presentation(_category(category), target)
         case "messages_read" | "one_time_code":

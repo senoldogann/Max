@@ -20,6 +20,7 @@ struct MacStartingScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MaxTheme.ColorToken.background.color)
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("engine-starting")
     }
 }
 
@@ -37,16 +38,17 @@ struct MacUpdateScreen: View {
                 MaxStateView(
                     icon: .alert, title: "Max needs an update",
                     message: "Max updates itself in the background. Try again in a moment.",
-                    action: tryAgain
+                    action: tryAgain, actionStyle: .filledAccent
                 )
             case .app:
                 MaxStateView(
                     icon: .alert, title: "Update this app",
                     message: "This copy of Max is older than the one running in the background. Install the latest Max, then try again.",
-                    action: tryAgain
+                    action: tryAgain, actionStyle: .filledAccent
                 )
             }
         }
+        .accessibilityIdentifier("engine-needs-update")
     }
 
     private var tryAgain: MaxStateAction {
@@ -55,6 +57,9 @@ struct MacUpdateScreen: View {
 }
 
 /// Max did not answer on this Mac, with what the owner can do about it.
+/// The one avatar state: the sleeping mascot over the title, because Max
+/// itself is asleep here; the other connection screens keep their icon
+/// (task 665). "Try again" is the filled accent pill, the one way back.
 struct MacNotRunningScreen: View {
     let problem: LocalEngineProblem
     let isRetrying: Bool
@@ -64,7 +69,8 @@ struct MacNotRunningScreen: View {
         MacCenteredState {
             MaxStateView(
                 icon: .plug, title: "Max is not running", failure: problem.text,
-                action: MaxStateAction(title: "Try again", isRunning: isRetrying, perform: onTryAgain)
+                action: MaxStateAction(title: "Try again", isRunning: isRetrying, perform: onTryAgain),
+                hero: .avatar(.sleeping), actionStyle: .filledAccent
             )
             .accessibilityIdentifier("engine-not-running")
         }

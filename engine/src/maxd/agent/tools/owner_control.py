@@ -29,6 +29,7 @@ from maxd.agent.tools.browser_extensions import BrowserExtensionTools
 from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.agent.tools.browser_nav import BrowserNavigationTools
 from maxd.agent.tools.browser_tab import BrowserTabTools
+from maxd.agent.tools.clipboard import ClipboardTools
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.desktop_apps import DesktopApps
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
@@ -38,6 +39,7 @@ from maxd.agent.tools.safari import SafariTools
 from maxd.browser.replay_store import RecipeStore
 from maxd.browser.replay_trail import ReplayTrail
 from maxd.browser.service import BrowserService
+from maxd.desktop.clipboard import MacClipboard
 from maxd.desktop.service import DesktopService
 from maxd.live.handoff import (
     CROSS_OWNER_REFUSAL,
@@ -64,6 +66,7 @@ INPUT_TOOLS = frozenset(
         "browser_upload",
         "browser_create_login",
         "desktop_act",
+        "desktop_clipboard_write",
         "fill_secret",
         "safari_open",
         "safari_act",
@@ -404,7 +407,7 @@ def controlled_tools(
         .combined(BrowserTabTools(browser, controlled).registry())
         .combined(BrowserNavigationTools(browser, controlled).registry())
         .combined(BrowserExtensionTools.on_this_mac(browser, controlled).registry())
-        .combined(DesktopTools(desktop, controlled).registry())
+        .combined(DesktopTools(desktop, controlled, browser.escape_stop).registry())
         # The owner's own Safari, one tab per run (task 634).
         .combined(
             SafariTools(
@@ -414,5 +417,6 @@ def controlled_tools(
             ).registry()
         )
         .combined(DesktopApps(controlled).registry())
+        .combined(ClipboardTools(MacClipboard(), controlled).registry())
     )
     return web.combined(guard_tools(other, control, trail)).combined(replay.registry())
