@@ -263,8 +263,17 @@ def test_a_reply_older_than_24_hours_is_swept_without_a_persisted_mark(tmp_path:
 
 def test_the_last_sweep_mark_survives_a_restart(tmp_path: Path) -> None:
     """review-522-r2, finding 4: ``_last_sweep`` lived in memory only, so every
-    engine start re-scanned from the oldest draft instead of paging forward."""
+    engine start re-scanned from the oldest draft instead of paging forward.
+
+    The draft gets a fixed time before the first sweep: with the wall-clock time it
+    took at ``record``, the test failed from 2026-12-20 08:00 UTC on (dot's audit of
+    main d7a237a5, task 772)."""
     database, _ = _chat_with_draft(tmp_path)
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute(
+            "UPDATE mail_drafts SET created_at = ?",
+            (datetime(2026, 12, 20, 7, tzinfo=UTC).isoformat(),),
+        )
     first = MailReplyWatch(
         MailDraftStore(database),
         AppleMail(_Mail(json.dumps({"running": True, "messages": []}))),

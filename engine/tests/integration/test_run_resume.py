@@ -7,7 +7,7 @@ when an outward call may already have happened.
 """
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 from typing import cast
 
@@ -170,6 +170,7 @@ def test_no_scheduled_retry_after_an_outward_call(tmp_path: Path) -> None:
         # The claim decision happens in the run's done callback, so an idle
         # launcher means it has been made: no claim, no second run.
         assert len(runs_of(settings)) == 1
+        assert len(provider.calls) == 1
         with connect(settings.database_path) as db:
             assert db.execute("SELECT count(*) FROM run_resumes").fetchone()[0] == 0
         await launcher.close()
@@ -187,6 +188,7 @@ def test_scheduled_retry_happens_once_only(tmp_path: Path) -> None:
                 await asyncio.sleep(0.01)
         await wait_idle(launcher)
         assert [status for _, status, _ in runs_of(settings)] == ["error", "error"]
+        assert len(provider.calls) == 2
         await launcher.close()
 
     asyncio.run(scenario())
@@ -220,8 +222,8 @@ def test_pending_scheduled_retry_survives_a_restart(tmp_path: Path) -> None:
                 [ToolCall("1", "goal_list"), Error("interrupted", INTERRUPTED_MESSAGE)]
             )
         )
-        due = datetime.now(UTC) - timedelta(seconds=1)
-        assert claim_scheduled_retry(settings.database_path, record.id, note, due)
+        # Due before the launcher's pinned clock (task 781), not the wall clock.
+        assert claim_scheduled_retry(settings.database_path, record.id, note, NOW)
 
         provider = TurnProvider([[TextDelta("Checked after restart."), Done()]])
         launcher = launcher_for(settings, provider, retry_seconds=15)
@@ -265,6 +267,7 @@ def test_scheduled_retry_waits_the_full_delay_on_the_virtual_clock(tmp_path: Pat
             delay_seconds=15.0,
             scheduled_limit=2,
             advance=lambda conversation_id: fired_at.append(loop.time()),
+            track=lambda run_id, schedule_id: None,
             paused=lambda: False,
             now=lambda: NOW + timedelta(seconds=loop.time()),
         )

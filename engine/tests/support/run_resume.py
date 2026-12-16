@@ -3,7 +3,6 @@
 import asyncio
 import time
 from collections.abc import AsyncIterator, Callable
-from datetime import UTC, datetime
 
 from maxd.api.run_launch import RunLauncher
 from maxd.api.run_limits import RunLimits
@@ -14,15 +13,12 @@ from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
-from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import RunStore, connect
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
+from support.run_lifecycle import DUE, NOW, due_clock
 from support.waits import HANG_GUARD_SECONDS
-
-NOW = datetime(2026, 12, 13, 9, 0, tzinfo=UTC)
-DUE = datetime(2026, 12, 13, 9, 5, tzinfo=UTC)
 
 
 class TurnProvider:
@@ -83,7 +79,7 @@ def launcher_for(settings: Settings, provider: TurnProvider, retry_seconds: floa
         None,
         broker,
         limits(retry_seconds),
-        SystemClock().now,
+        due_clock(),
         None,
         disabled_keep_awake(),
     )
