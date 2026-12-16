@@ -1,7 +1,7 @@
 """Run-state wiring for Live Activity delivery (task 617 layer 7).
 
-Dormant: nothing constructs this yet; the notifier/service/run_launch
-hooks are a later slice (protocols only here). Owns desired-run
+Constructed by ``notify/service.py`` when pushes are on and poked by
+the notifier hooks. Owns desired-run
 meta/sequence, re-derives from event types only, ends orphan rows,
 ticks while anything could change. Non-raising.
 """

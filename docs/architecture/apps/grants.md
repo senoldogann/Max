@@ -26,5 +26,10 @@ Part of [Max architecture: apps](../apps.md).
   and pushes it to the phone.
 - **Emergency stop (task 694):** Press Esc twice within one second while Max is sending input or showing its
   pointer. Only those runs stop. Authenticated `GET /v1/permissions` reports `esc_stop`; the engine only
-  checks permission, never prompts. Input Monitoring must be granted to MaxAgent, and Secure Event Input
+  checks permission, never prompts. The apps show it as the "Esc to stop" row (task 695):
+  Mac onboarding and Settings → Permissions, and read-only on the iPhone. Its button opens
+  System Settings → Privacy & Security → Input Monitoring, where the owner allows MaxAgent;
+  the app never calls `CGRequestListenEventAccess()`, which would name the app instead of
+  MaxAgent, and there is no fallback.
+  Input Monitoring must be granted to MaxAgent, and Secure Event Input
   (password entry or Terminal's secure keyboard entry) blinds the tap. It never consumes or stores keys.
