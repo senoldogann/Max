@@ -281,6 +281,7 @@ def report_settings(settings: Settings) -> None:
                 "path": str(problem.path),
                 "setting": problem.setting,
                 "reason": problem.reason,
+                "error_type": problem.error_type,
             },
         )
     logger.info(

@@ -9,6 +9,7 @@ from typing import cast
 
 import pytest
 
+from maxd import main as main_module
 from maxd.json_logging import JsonFormatter
 from maxd.main import report_settings
 from maxd.model_choice import CLI_DEFAULT, ModelChoice
@@ -91,6 +92,74 @@ def test_a_broken_file_is_reported_and_ignored(tmp_path: Path) -> None:
     assert settings.sources == dict.fromkeys(FILE_KEYS, "default")
     assert [problem.setting for problem in settings.file_problems] == [None]
     assert "JSON" in settings.file_problems[0].reason
+
+
+def test_invalid_utf8_is_reported_like_a_broken_file(tmp_path: Path) -> None:
+    path = tmp_path / FILE
+    raw = b'{"version": 1, "provider": "\xff"}'
+    path.write_bytes(raw)
+    settings = _load(tmp_path)
+    assert settings.provider == "claude-subscription"
+    assert settings.sources == dict.fromkeys(FILE_KEYS, "default")
+    assert [problem.setting for problem in settings.file_problems] == [None]
+    assert settings.file_problems[0].error_type == "UnicodeDecodeError"
+    assert "UTF-8" in settings.file_problems[0].reason
+    assert path.read_bytes() == raw
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        PermissionError(13, "Permission denied"),
+        OSError(5, "Input/output error"),
+    ],
+)
+def test_an_unreadable_file_is_reported_and_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: OSError
+) -> None:
+    path = tmp_path / FILE
+    raw = b'{"version": 1, "provider": "opencode-go"}'
+    path.write_bytes(raw)
+    original = Path.read_text
+
+    def denied(self: Path, *args: object, **kwargs: object) -> str:
+        if self == path:
+            raise error
+        return original(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "read_text", denied)
+    settings = _load(tmp_path)
+    assert settings.provider == "claude-subscription"
+    assert settings.sources == dict.fromkeys(FILE_KEYS, "default")
+    assert [problem.setting for problem in settings.file_problems] == [None]
+    assert settings.file_problems[0].error_type == type(error).__name__
+    assert "cannot be read" in settings.file_problems[0].reason
+    assert path.read_bytes() == raw
+
+
+def test_main_logs_an_unreadable_file_after_logging_starts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = tmp_path / FILE
+    raw = b'{"version": 1, "provider": "secret-value-\xff"}'
+    path.write_bytes(raw)
+    started: list[Settings] = []
+    monkeypatch.setattr(main_module, "_start", started.append)
+    monkeypatch.setenv("MAX_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("MAX_LOG_DIR", str(tmp_path / "logs"))
+    main_module.main()
+    assert len(started) == 1
+    assert path.read_bytes() == raw
+    captured = capsys.readouterr()
+    lines = [json.loads(line) for line in captured.out.splitlines() if line.startswith("{")]
+    problems = [line for line in lines if line.get("message") == "settings_file_problem"]
+    assert len(problems) == 1
+    assert problems[0]["path"] == str(path)
+    assert problems[0]["error_type"] == "UnicodeDecodeError"
+    assert "secret-value" not in captured.out
+    assert "secret-value" not in captured.err
 
 
 def test_an_unknown_key_is_reported_and_ignored(tmp_path: Path) -> None:

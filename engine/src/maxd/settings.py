@@ -83,6 +83,8 @@ class SettingsProblem:
     #: The setting name; ``key`` would be redacted by the log formatter.
     setting: str | None
     reason: str
+    #: The class of the read/parse error, for logs; never any file content.
+    error_type: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,19 +220,32 @@ def _parse_object(path: Path, data: Mapping[str, object]) -> FileSettings:
 
 
 def read_settings_file(path: Path) -> FileSettings:
-    """Read the file without raising; a broken file reports why and holds no values."""
+    """Read the file without raising; an unreadable or broken file reports why."""
     try:
         raw = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return FileSettings({}, ())
+    except UnicodeDecodeError as error:
+        return FileSettings(
+            {},
+            (SettingsProblem(path, None, f"is not valid UTF-8: {error}", type(error).__name__),),
+        )
     except OSError as error:
-        return FileSettings({}, (SettingsProblem(path, None, f"cannot be read: {error}"),))
+        return FileSettings(
+            {},
+            (SettingsProblem(path, None, f"cannot be read: {error}", type(error).__name__),),
+        )
     try:
         data: object = json.loads(raw)
     except json.JSONDecodeError as error:
-        return FileSettings({}, (SettingsProblem(path, None, f"is not valid JSON: {error}"),))
+        return FileSettings(
+            {},
+            (SettingsProblem(path, None, f"is not valid JSON: {error}", type(error).__name__),),
+        )
     if not isinstance(data, dict):
-        return FileSettings({}, (SettingsProblem(path, None, "must hold a JSON object"),))
+        return FileSettings(
+            {}, (SettingsProblem(path, None, "must hold a JSON object", "NotJSONObject"),)
+        )
     return _parse_object(path, cast(dict[str, object], data))
 
 
