@@ -17,7 +17,13 @@ from maxd.agent.local_time import system_zone
 from maxd.api.activity import register_activity
 from maxd.api.approvals import register_approvals
 from maxd.api.attachments import register_attachments
-from maxd.api.auth import API_VERSION, require_api_version, require_device_token
+from maxd.api.auth import (
+    API_VERSION,
+    require_api_version,
+    require_device_token,
+    require_local_device,
+)
+from maxd.api.browser_profile import BrowserProfileActions, register_browser_profile
 from maxd.api.browser_teach import TEACH_FEATURE, register_browser_teach
 from maxd.api.chrome_history import register_chrome_history
 from maxd.api.conversations import register_conversations
@@ -74,6 +80,8 @@ from maxd.store.skills import SkillStore
 #: ``live_remote_input``: the live socket takes the owner's
 #: pointer, wheel and key batches for a held run, and the finish-step
 #: take-over. An app sends them only when this name is listed.
+#: ``chrome_sign_in_import``: importing the owner's Chrome sign-ins into
+#: Max's own profile, and the sign-in window (task 555).
 #: ``run_resume``: ``POST /v1/runs/{run_id}/resume`` resumes a cut-off
 #: run; the chat's Resume button shows only when this name is listed
 #: and the failure says ``can_resume`` (task 346).
@@ -92,6 +100,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "schedule_home_chat",
     "claude_model_choice",
     "live_remote_input",
+    "chrome_sign_in_import",
     "scheduler_hold",
     # ``card_media``: ``GET /v1/media/{media_id}`` serves a card's
     # fetched picture; the app asks only when this name is listed.
@@ -268,6 +277,18 @@ def _activity(w: RouteWiring) -> None:
     )
 
 
+def _browser_profile(w: RouteWiring) -> None:
+    """The Mac's own token only, as browser lessons: a paired phone never
+    copies the owner's Chrome sign-ins or opens a window on the Mac."""
+    register_browser_profile(
+        w.protected,
+        BrowserProfileActions(
+            w.parts.browser, w.settings.chrome_profile_dir, lesson_open=w.parts.teach.tab_open
+        ),
+        dependencies=[Depends(require_local_device)],
+    )
+
+
 def _include_routers(w: RouteWiring) -> None:
     """The shared routers on both surfaces; later groups add surface-only routes."""
     for surface in (w.app, w.tailnet):
@@ -331,6 +352,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     lambda w: register_push_preferences(w.protected, w.settings.database_path),
     lambda w: register_proof_key(w.protected, w.parts.token_store),
     lambda w: register_reports(w.protected, w.settings),
+    _browser_profile,
     lambda w: register_privacy(w.protected, w.settings, w.parts),
     lambda w: register_chrome_history(w.protected, w.settings),
     lambda w: register_attachments(w.protected, w.parts.attachments),
