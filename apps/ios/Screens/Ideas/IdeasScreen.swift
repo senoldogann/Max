@@ -1,7 +1,7 @@
 import SwiftUI
 import MaxKit
 
-/// Ideas: Max's suggestions as bare icons (a chat or a schedule glyph) with
+/// Ideas: Max's suggestions with an emoji or a bare chat or schedule icon,
 /// a two-line title and the why under it, separated by full-width dividers.
 /// The text runs to the margin. Tapping a row switches to the chat with the
 /// idea in the composer, focused and not sent, and tells maxd the idea was
@@ -102,7 +102,7 @@ struct IdeasScreen: View {
     }
 }
 
-/// One idea row: the bare icon, the title and the why, as one button over the
+/// One idea row: the glyph, the title and the why, as one button over the
 /// whole row that starts the idea in the chat composer. A long press, or a
 /// VoiceOver action, hides the idea instead.
 struct IdeaRow: View {
@@ -113,9 +113,17 @@ struct IdeaRow: View {
     let onHide: () -> Void
 
     var body: some View {
+        VStack {
+            openButton
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(row.glyphContainerIdentifier)
+    }
+
+    private var openButton: some View {
         Button(action: onOpen) {
             HStack(alignment: .top, spacing: 12) {
-                RowIcon(icon: row.icon, ink: row.ink, statusDot: row.statusDot)
+                MaxRowIcon(idea: row)
                 VStack(alignment: .leading, spacing: 6) {
                     MaxTheme.verbatim(row.title, style: .rowTitle)
                         .lineLimit(2)

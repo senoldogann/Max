@@ -256,6 +256,26 @@ final class FeedIdeasTests: XCTestCase {
         XCTAssertEqual(idea.createdAt, try isoDate("2026-12-10T06:00:00.500000+00:00"))
     }
 
+    func testIdeaEmojiIsOptionalOnTheWireAndSurvivesRowMapping() throws {
+        for (field, expected) in [
+            ("", nil),
+            (#""emoji": null,"#, nil),
+            (#""emoji": "👩🏽‍💻","#, "👩🏽‍💻"),
+        ] as [(String, String?)] {
+            let json = Self.chatIdeaJSON.replacingOccurrences(
+                of: #""cron": null,"#, with: #""cron": null,"# + field
+            )
+            let ideas = try JSONDecoder().decode([Idea].self, from: Data(json.utf8))
+            let idea = try XCTUnwrap(ideas.first)
+            let row = ideaRowModel(idea)
+            XCTAssertEqual(idea.emoji, expected)
+            XCTAssertEqual(row.emoji, expected)
+            XCTAssertEqual(row.icon, .chat)
+            XCTAssertEqual(row.title, idea.title)
+            XCTAssertEqual(row.subtitle, idea.why)
+        }
+    }
+
     func testAScheduleIdeaDecodesWithItsCron() throws {
         let json = Self.chatIdeaJSON
             .replacingOccurrences(of: "\"chat\"", with: "\"schedule\"")

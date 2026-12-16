@@ -5,7 +5,9 @@ Part of [Max design language](../design.md).
 ## Screens and components
 
 - **Ideas / Feed:** `screenTitle`; rows = bare icon in the 40 pt column + `rowTitle` (two lines max) + `rowSubtitle`
-  (four lines max), separated by full-width dividers; section titles at 28 semibold. Idea rows carry no inline
+  (four lines max), separated by full-width dividers; section titles at 28 semibold. In Ideas, an engine-supplied
+  emoji replaces the Lucide glyph beside the title and why on both platforms. Ideas without one keep their
+  existing kind icon. The emoji is decorative and never added to the draft. Idea rows carry no inline
   buttons: the whole row is one target that switches to the chat with the idea (its title, then its why on a new
   line) in the composer, focused and not sent; a typed draft is kept, with the idea on a new line under it. A long
   press on iOS, or a right click on the Mac, offers "Hide". VoiceOver reads the title and the why, with the hint
