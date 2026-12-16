@@ -12,12 +12,14 @@ click) is reported as skipped with the note it produced, never faked.
 import asyncio
 import re
 import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory, gettempdir
 from time import monotonic, perf_counter
 
+from maxd.desktop.escape_stop import EscapeStop, bind_input
 from maxd.desktop.input import Step
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopError, DesktopService
@@ -132,12 +134,36 @@ async def measure() -> int:
     return int(any(p50 > _BUDGET_MS for p50 in measured))
 
 
+async def measure_armed() -> int:
+    stop = EscapeStop(monotonic)
+    owner = asyncio.current_task()
+
+    async def abort(_run: str) -> None:
+        if owner is not None:
+            owner.cancel()
+
+    async with stop.running(abort):
+        try:
+            async with asyncio.timeout(5):
+                while stop.readiness() != "ready":
+                    if stop.readiness() == "needs_input_monitoring":
+                        print("escape scope: needs Input Monitoring in the isolated benchmark")
+                        return 2
+                    await asyncio.sleep(0.01)
+        except TimeoutError:
+            print("escape scope: unavailable")
+            return 2
+        with bind_input(stop, "desktop-benchmark"):
+            result = await measure()
+        return result if stop.readiness() == "ready" else 2
+
+
 def main() -> int:
     with TemporaryDirectory(prefix="max-desktop-bench-") as directory:
         document = Path(directory) / "max-desktop-bench.txt"
         document.write_text(_MARKER, encoding="utf-8")
         subprocess.run(["open", "-b", _APP, str(document)], check=True, timeout=5)
-        return asyncio.run(measure())
+        return asyncio.run(measure_armed() if "--esc-scope" in sys.argv else measure())
 
 
 if __name__ == "__main__":

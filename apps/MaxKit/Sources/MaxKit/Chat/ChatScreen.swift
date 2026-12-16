@@ -64,19 +64,21 @@ public struct ChatScreen: View {
     /// The composer area's top edge in global coordinates, reported by
     /// `composerArea`, so the mini player floats above it.
     @State var composerTopY: CGFloat = .infinity
-    /// Whether an empty chat centres the mascot above its prompt. The
-    /// iPhone always does; the Mac stands it down while the inspector
-    /// header shows the large mascot instead (task 537).
-    private let showsEmptyChatMascot: Bool
+    /// Where this column draws the large mascot, or nil while another
+    /// place shows it. The iPhone passes `.emptyChat` (its chrome holds
+    /// the header avatar); the Mac passes `chatMascotPlacement(...)`, so
+    /// the mascot sits in the inspector header, the middle of an empty
+    /// chat, or the column's top centre, one place at a time (task 795).
+    private let mascotPlacement: ChatMascotPlacement?
     /// Whether the composer's field holds the keyboard focus. The Mac number
     /// keys answer a question only while it does not, so typing is never
     /// swallowed by a tap target.
     // Internal, not private: the composer in
     // `ChatScreen+Composer.swift` binds the focus.
     @FocusState var composerFocused: Bool
-    public init(session: ChatSession, showsEmptyChatMascot: Bool = true) {
+    public init(session: ChatSession, mascotPlacement: ChatMascotPlacement?) {
         self.session = session
-        self.showsEmptyChatMascot = showsEmptyChatMascot
+        self.mascotPlacement = mascotPlacement
     }
 
     public var body: some View {
@@ -146,7 +148,7 @@ public struct ChatScreen: View {
                 if session.showsEmptyChat {
                     ChatEmptyState(
                         isLoading: session.isLoading,
-                        mascotSession: showsEmptyChatMascot ? session : nil
+                        mascotSession: mascotPlacement == .emptyChat ? session : nil
                     )
                 }
             }
@@ -221,6 +223,18 @@ public struct ChatScreen: View {
             // The transcript scrolls under the top chrome and under the composer; the
             // platform soft edge fades rows at both ends instead of cutting them off.
             .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+            #if os(macOS)
+                // The Mac's floating pills overlay the column with no
+                // bar of their own, so the first row rested under them
+                // and the soft top edge had nothing to draw under
+                // (task 682). A clear top bar the pills' height (12 pt
+                // padding, 36 pt pill) reserves the inset and lets the
+                // fade draw. iOS already has its chrome bar. With the
+                // inspector closed, a chat with messages shows the mascot
+                // on the pills' centre line, the iPhone header's place
+                // (task 795).
+                .modifier(ChatMacTopBar(session: session, showsMascot: mascotPlacement == .chatHeader))
+            #endif
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 composerArea
                     .opacity(isBehindDrawer ? 0 : 1)
@@ -310,6 +324,11 @@ public struct ChatScreen: View {
                     }
                 ),
                 card: request.status == .pending ? .secret(request.id) : nil
+            )
+        case .help(let request):
+            pendingCardTracked(
+                OwnerHelpCard(request: request) { openLiveViewer() },
+                card: request.status == .pending ? .help(request.id) : nil
             )
         }
     }
@@ -627,8 +646,8 @@ public struct ChatScreen: View {
 
     /// Characters of reply text that fit one screen of the chat area:
     /// the transcript's height minus the top chrome and the composer,
-    /// the bubble's text width (the lane's 88% cap, at most 520 pt, minus
-    /// its padding), the body line height and an average glyph width.
+    /// the assistant text width (the column minus its margins, no
+    /// bubble padding since task 682), the line height and glyph width.
     /// Bucketed to 50 so a small resize does not re-split every reply.
     /// Before the first measurement, the platform's rough screen.
     private var replyPartBudget: Int {
@@ -644,7 +663,7 @@ public struct ChatScreen: View {
         #else
             let columnWidth = transcriptSize.width
         #endif
-        let bubbleTextWidth = min((columnWidth - 32) * 0.88, 520) - 32
+        let bubbleTextWidth = columnWidth - 32
         let budget = ReplyBubbleSplitter.characterBudget(
             visibleHeight: Double(transcriptSize.height - 240),
             bubbleWidth: Double(bubbleTextWidth),
@@ -668,6 +687,6 @@ public struct ChatScreen: View {
     }
 
     private func failureLine(_ text: String, alignment: HorizontalAlignment) -> some View {
-        ChatNotice(icon: .alert, iconColor: .destructive, text: text, alignment: alignment)
+        ChatNotice(icon: .alert, text: text, alignment: alignment)
     }
 }

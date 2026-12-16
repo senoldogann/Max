@@ -22,8 +22,7 @@ from pathlib import Path
 from typing import ClassVar, cast
 from urllib.parse import urlsplit, urlunsplit
 
-from maxd.browser.profile.import_cookies import refuse_while_chrome_runs
-from maxd.store.db import connect, initialize_database
+from maxd.browser.profile.holder import refuse_while_chrome_runs
 
 _LOG = logging.getLogger(__name__)
 
@@ -146,6 +145,11 @@ def import_history(
             skipped_over_cap += 1
         else:
             kept.append(_Row(url, title or "", visited, visit_count or 0))
+    # Imported here, not at module level: ``maxd.store`` reaches ``maxd.live``,
+    # which imports ``maxd.browser.driver``, whose launch module imports this
+    # package, so a top-level import would close a cycle (task 555 merge).
+    from maxd.store.db import connect, initialize_database
+
     initialize_database(database_path)
     with closing(connect(database_path)) as connection, connection:
         connection.execute("DELETE FROM chrome_history")

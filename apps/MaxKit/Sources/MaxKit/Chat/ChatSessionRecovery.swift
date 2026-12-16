@@ -41,9 +41,11 @@ extension ChatSession {
             // restored without its files; the entry stays in review.
             if conversationID == live.conversationID, draft.isEmpty,
                !live.hasAttachments || pendingAttachments.isEmpty {
-                restoreDraft(live.text, dictated: live.dictated)
-                retryPost = live
-                restoreAttachmentChips(from: live)
+                // The same restore as a manual review, reply target
+                // included: an unclear 500 or an undecodable ACK may
+                // hide a committed run, and only an exact resend under
+                // the same id is answered with that run.
+                restoreReviewedPost(live)
             }
         }
         if isConnectionError(error) || isEngineStopping(error) {

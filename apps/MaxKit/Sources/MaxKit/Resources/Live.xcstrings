@@ -107,6 +107,16 @@
         }
       }
     },
+    "Continue" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devam et"
+          }
+        }
+      }
+    },
     "Continue on your Mac to review or end this lesson." : {
       "localizations" : {
         "tr" : {
@@ -377,6 +387,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max’in Mac’te Ekran Kaydı iznine ihtiyacı var. Sistem Ayarları → Gizlilik ve Güvenlik → Ekran ve Sistem Sesi Kaydı bölümünde Max’e izin ver, sonra tekrar dene."
+          }
+        }
+      }
+    },
+    "Nothing live yet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing live yet"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz canlı bir şey yok"
           }
         }
       }
@@ -687,6 +713,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu kayıt kaydedilmeden durdu."
+          }
+        }
+      }
+    },
+    "Trackpad" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trackpad"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzleme dörtgeni"
           }
         }
       }

@@ -19,7 +19,24 @@ public struct MaxStateAction {
     }
 }
 
-/// A full-area state: an icon in a muted circle, a short title, one or two
+/// What sits above a state's title: the bare monochrome icon, or the
+/// mascot in one of its states. The Mac's not-running screen is the one
+/// avatar state (the sleeping mascot, task 665); every other state keeps
+/// the icon, so the avatar still means "Max itself is asleep".
+public enum MaxStateHero: Sendable {
+    case icon
+    case avatar(AvatarState)
+}
+
+/// How a state's action is dressed: the muted capsule of an empty or
+/// failed page, or the filled accent pill of a connection screen, where
+/// "Try again" is the one way back and must read as the primary action.
+public enum MaxStateActionStyle: Sendable {
+    case muted
+    case filledAccent
+}
+
+/// A full-area state: a bare monochrome icon, a short title, one or two
 /// sentences, and at most one action. Centered, at most 320 pt wide, and
 /// placed `topInset` below whatever sits above it.
 public struct MaxStateView: View {
@@ -32,41 +49,43 @@ public struct MaxStateView: View {
     private let title: LocalizedStringResource
     private let message: Message?
     private let action: MaxStateAction?
-    @Environment(\.maxStateFill) private var fill
+    private let hero: MaxStateHero
+    private let actionStyle: MaxStateActionStyle
+    @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
 
     /// An empty or informational state whose message comes from a catalog.
+    /// With an avatar `hero` the `icon` is not drawn.
     public init(
         icon: MaxIcon, title: LocalizedStringResource, message: LocalizedStringResource,
-        action: MaxStateAction?
+        action: MaxStateAction?, hero: MaxStateHero = .icon,
+        actionStyle: MaxStateActionStyle = .muted
     ) {
         self.icon = icon
         self.title = title
         self.message = .localized(message)
         self.action = action
+        self.hero = hero
+        self.actionStyle = actionStyle
     }
 
     /// A failed load: the title names what failed, the message is the
     /// owner-facing sentence from `ownerFacingErrorText(for:)`.
+    /// With an avatar `hero` the `icon` is not drawn.
     public init(
-        icon: MaxIcon, title: LocalizedStringResource, failure: String, action: MaxStateAction?
+        icon: MaxIcon, title: LocalizedStringResource, failure: String, action: MaxStateAction?,
+        hero: MaxStateHero = .icon, actionStyle: MaxStateActionStyle = .muted
     ) {
         self.icon = icon
         self.title = title
         self.message = .verbatim(failure)
         self.action = action
+        self.hero = hero
+        self.actionStyle = actionStyle
     }
 
     public var body: some View {
         VStack(spacing: 0) {
-            icon.image
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
-                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                .frame(width: MaxStateMetrics.iconCircle, height: MaxStateMetrics.iconCircle)
-                .background(fill.color, in: Circle())
-                .accessibilityHidden(true)
+            heroView
             MaxTheme.text(title, style: .rowTitle)
                 .multilineTextAlignment(.center)
                 .padding(.top, 16)
@@ -75,7 +94,7 @@ public struct MaxStateView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 6)
             if let action {
-                MaxStateButton(action: action)
+                MaxStateButton(action: action, style: actionStyle)
                     .padding(.top, 20)
             }
         }
@@ -83,6 +102,26 @@ public struct MaxStateView: View {
         .frame(maxWidth: .infinity)
         .padding(.top, MaxStateMetrics.topInset)
         .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private var heroView: some View {
+        switch hero {
+        case .icon:
+            icon.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .accessibilityHidden(true)
+        case .avatar(let state):
+            AvatarView(
+                state: state, size: MaxStateMetrics.avatarSize,
+                background: appearance.tokens.avatarBackground.map { Color(pair: $0) }
+            ) { _ in }
+            .accessibilityIdentifier("state-avatar")
+        }
     }
 
     @ViewBuilder
@@ -150,7 +189,7 @@ public struct MaxInlineError: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 16, height: 16)
-                .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .accessibilityHidden(true)
             MaxTheme.verbatim(message, style: .caption)
                 .fixedSize(horizontal: false, vertical: true)
@@ -182,29 +221,65 @@ public struct MaxInlineError: View {
     }
 }
 
-/// The muted capsule every state action uses: 44 pt tall, the label in the
-/// name-pill style, a spinner in place of the label while it runs.
+/// The glass capsule every state action uses: 44 pt tall, the label in the
+/// name-pill style, a spinner in place of the label while it runs. Muted
+/// glass on a page state; accent-tinted glass (and its on-accent label) on
+/// a connection screen.
 struct MaxStateButton: View {
     let action: MaxStateAction
+    var style: MaxStateActionStyle = .muted
     @Environment(\.maxStateFill) private var fill
+    @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
 
     var body: some View {
         Button(action: action.perform) {
             ZStack {
-                MaxTheme.text(action.title, style: .namePill, color: .textPrimary)
-                    .opacity(action.isRunning ? 0 : 1)
+                label.opacity(action.isRunning ? 0 : 1)
                 if action.isRunning {
-                    ProgressView().controlSize(.small)
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(style == .filledAccent ? Color(pair: appearance.tokens.onAccent) : nil)
                 }
             }
             .padding(.horizontal, 20)
             .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
-            .background(fill.color, in: Capsule())
+            .modifier(MaxStateButtonSurface(style: style, fill: fill, accent: accentColor))
             .contentShape(Capsule())
         }
         .buttonStyle(MaxPressedOpacityStyle())
         .disabled(action.isRunning)
         .accessibilityIdentifier("state-action")
+    }
+
+    private var label: Text {
+        switch style {
+        case .muted:
+            return MaxTheme.text(action.title, style: .namePill, color: .textPrimary)
+        case .filledAccent:
+            return MaxTheme.text(action.title, style: .namePill, colorPair: appearance.tokens.onAccent)
+        }
+    }
+
+    private var accentColor: Color {
+        Color(pair: appearance.tokens.accent)
+    }
+}
+
+/// The glass dress of a state action: plain glass for the muted style, the
+/// accent-tinted primary glass for the filled one.
+private struct MaxStateButtonSurface: ViewModifier {
+    let style: MaxStateActionStyle
+    let fill: MaxTheme.ColorToken
+    let accent: Color
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        switch style {
+        case .muted:
+            content.maxGlassSurface(Capsule(), fill: fill)
+        case .filledAccent:
+            content.maxProminentGlassSurface(Capsule(), tint: accent)
+        }
     }
 }
 
@@ -218,7 +293,7 @@ public struct MaxPressedOpacityStyle: ButtonStyle {
 }
 
 extension EnvironmentValues {
-    /// The fill of a state's icon circle, inline error and action capsule:
+    /// The fill of a state's inline error and action capsule:
     /// `surfaceMuted` on a screen's `background`, `groupedSurface` on a grouped
     /// settings page, where `surfaceMuted` would match the page in light mode.
     @Entry public var maxStateFill: MaxTheme.ColorToken = .surfaceMuted
@@ -226,7 +301,9 @@ extension EnvironmentValues {
 
 /// The measures of the shared states, from `docs/design/states.md`, "States".
 public enum MaxStateMetrics {
-    public static let iconCircle: CGFloat = 56
+    /// The mascot above a connection state: larger than the icon it
+    /// replaces, smaller than the inspector header's 120 pt avatar.
+    public static let avatarSize: CGFloat = 96
     public static let textWidth: CGFloat = 320
     /// The gap between the screen title and a full-area state.
     public static let topInset: CGFloat = 48
