@@ -90,7 +90,7 @@ public struct PrivacyScreen: View {
                     set: { if !$0 { partialEraseWarning = nil } }
                 )
             ) {
-                Button(privacySentence("OK", locale: locale)) {
+                Button(privacySentence("OK", table: "Chat", locale: locale)) {
                     acknowledgePartialErase()
                 }
                 .accessibilityIdentifier("privacy-partial-erase-ok")
