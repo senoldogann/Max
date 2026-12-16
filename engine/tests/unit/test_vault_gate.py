@@ -16,7 +16,7 @@ from typing import cast
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.broker import ApprovalAnswer, ApprovalBroker
-from maxd.approvals.types import ApprovalRequest
+from maxd.approvals.types import ApprovalRequest, ApprovalResolution
 from support.policy_fixture import PolicyFixture
 
 _SECRET = "s3cret-value-123"
@@ -25,13 +25,14 @@ _SECRET = "s3cret-value-123"
 class _CapturingBroker:
     """A broker that approves at once and keeps the request it was asked."""
 
-    def __init__(self) -> None:
+    def __init__(self, answer: ApprovalResolution = "allowed") -> None:
         self.requests: list[ApprovalRequest] = []
         self.store = _AlwaysRunningStore()
+        self.answer: ApprovalResolution = answer
 
     async def request(self, request: ApprovalRequest) -> ApprovalAnswer:
         self.requests.append(request)
-        return ApprovalAnswer("allowed")
+        return ApprovalAnswer(self.answer)
 
     def take_cancelled_answer(self, run_id: str) -> ApprovalAnswer | None:
         return None
@@ -115,5 +116,63 @@ def test_the_approval_text_redacts_a_filled_secret(tmp_path: Path) -> None:
         assert _SECRET not in request.title_args.username
         assert request.summary.startswith("Fill the saved password for Shop ")
         assert all(_SECRET not in row.value for row in request.details)
+
+    asyncio.run(run())
+
+
+def _card_target(host: str = "shop.example", ref: str = "vault_card1") -> ToolTarget:
+    return ToolTarget.fill_secret(
+        f"https://{host}/checkout",
+        "textbox",
+        "Card number",
+        "Visa",
+        None,
+        "e5",
+        kind="card",
+        card_brand="visa",
+        card_last4="4242",
+        entry_ref=ref,
+    )
+
+
+def test_one_card_approval_covers_the_whole_field_set(tmp_path: Path) -> None:
+    """Task 311: in full_auto a card fill asks once per run + merchant
+    host + ref; expiry/CVC fills under that approval ask no more, a
+    different host or card asks again, and a Payment Block landing after
+    the approval still refuses without a card."""
+
+    async def run() -> None:
+        fixture = PolicyFixture(tmp_path, 3)
+        broker = _CapturingBroker()
+        gate = ApprovalGate(cast(ApprovalBroker, broker), fixture.tokens, fixture.policy)
+        run_context = fixture.run("full_auto")
+        first = await gate.check(run_context, "fill_secret", _card_target())
+        assert first.allowed and len(broker.requests) == 1
+        assert broker.requests[0].category == "payment"
+        second = await gate.check(run_context, "fill_secret", _card_target())
+        assert second.allowed and len(broker.requests) == 1
+        other_host = await gate.check(run_context, "fill_secret", _card_target("other.example"))
+        assert other_host.allowed and len(broker.requests) == 2
+        fixture.set_policy("payment", "block")
+        blocked = await gate.check(run_context, "fill_secret", _card_target())
+        assert not blocked.allowed and len(broker.requests) == 2
+
+    asyncio.run(run())
+
+
+def test_a_denied_card_approval_blocks_further_card_fills(tmp_path: Path) -> None:
+    """Task 311: deny (or timeout) blocks further card fills in the run,
+    on any host, without asking again."""
+
+    async def run() -> None:
+        fixture = PolicyFixture(tmp_path, 3)
+        broker = _CapturingBroker("denied")
+        gate = ApprovalGate(cast(ApprovalBroker, broker), fixture.tokens, fixture.policy)
+        run_context = fixture.run("full_auto")
+        first = await gate.check(run_context, "fill_secret", _card_target())
+        assert not first.allowed and len(broker.requests) == 1
+        broker.answer = "allowed"
+        second = await gate.check(run_context, "fill_secret", _card_target("other.example"))
+        assert not second.allowed and len(broker.requests) == 1
 
     asyncio.run(run())
