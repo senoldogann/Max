@@ -22,10 +22,12 @@ extension ChatSession {
     }
 
     /// Sets the message the next send replies to, replacing any
-    /// earlier target; the typed draft stays, focus goes to the composer.
+    /// earlier target, and opens the focus layer on it (task 926);
+    /// the typed draft stays, focus goes to the composer.
     public func beginReply(to message: ChatMessage) {
         guard let conversationID, canReply(to: message) else { return }
         replyTarget = messageReplyTarget(for: message, conversationID: conversationID)
+        isReplyFocusPresented = true
         isComposerFocusRequested = true
     }
 
@@ -43,11 +45,25 @@ extension ChatSession {
         transcript.messages.contains { canReply(to: $0) }
     }
 
-    /// Sets the card the next message replies to and puts the keyboard in
-    /// the composer. A second card replaces the first.
+    /// Sets the card the next message replies to, opens the focus layer
+    /// on it and puts the keyboard in the composer. A second card replaces it.
     public func replyToCard(_ card: RichCard, in list: CardList) {
         guard let conversationID, canCompose, !list.messageID.isEmpty else { return }
         replyTarget = cardReplyTarget(for: card, in: list, conversationID: conversationID)
+        isReplyFocusPresented = true
+        isComposerFocusRequested = true
+    }
+
+    /// Closes the focus layer without sending (task 926): draft and
+    /// target return to the main composer as the armed chip.
+    public func closeReplyFocus() {
+        isReplyFocusPresented = false
+    }
+
+    /// Reopens the focus layer on the chip's target, draft untouched.
+    public func reopenReplyFocus() {
+        guard visibleReplyTarget != nil else { return }
+        isReplyFocusPresented = true
         isComposerFocusRequested = true
     }
 
@@ -61,6 +77,7 @@ extension ChatSession {
     /// The chip's ×, and Escape on the Mac.
     public func clearReplyTarget() {
         replyTarget = nil
+        isReplyFocusPresented = false
     }
 
     /// A question choice (task 720): the label goes out as its own

@@ -9,6 +9,8 @@ struct ReplyChip: View {
     let target: ChatReplyTarget
     /// Where the quoted card's picture loads from (task 890).
     var images: CardImageLoader? = nil
+    /// Reopens the focus layer (task 926); the × never triggers it.
+    var onTap: (() -> Void)? = nil
     let onClear: () -> Void
 
     var body: some View {
@@ -62,6 +64,8 @@ struct ReplyChip: View {
             RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
                 .stroke(MaxTheme.ColorToken.controlStroke.color, lineWidth: 1)
         )
+        .contentShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous))
+        .onTapGesture { onTap?() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reply-chip")
     }
