@@ -419,6 +419,11 @@ struct IOSRootView: View {
             presentProfile(segment: .activity)
         case .schedules:
             presentProfile(segment: .schedules)
+        case .ideas:
+            isSettingsPresented = false
+            profileSheetSegment = nil
+            pendingProfileSegment = nil
+            handleDeepLink(.show(.ideas))
         case .soulAndMemory(let file):
             profileSoulFile = file
             presentProfile(segment: .soulAndMemory)
