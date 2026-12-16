@@ -51,11 +51,15 @@ class ConversationPatchBody(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=120)
     approval_mode: ApprovalMode | None = None
     proof: ProofBody | None = None
+    pinned: bool | None = Field(default=None, strict=True)
 
     @model_validator(mode="after")
     def _one_change(self) -> Self:
-        if self.title is None and self.approval_mode is None:
-            raise ValueError("send title, approval_mode or both")
+        if self.pinned is not None:
+            if self.title is not None or self.approval_mode is not None or self.proof is not None:
+                raise ValueError("pinning must be a separate change")
+        elif self.title is None and self.approval_mode is None:
+            raise ValueError("send title, approval_mode or pinned")
         return self
 
 
@@ -72,6 +76,7 @@ def _response(summary: ConversationSummary) -> ConversationOut:
         preview=summary.preview,
         preview_kind=summary.preview_kind,
         tainted=summary.tainted,
+        pinned=True if summary.pinned else None,
     )
 
 
@@ -82,6 +87,11 @@ def _apply_patch(
     device_id: int,
 ) -> ConversationOut:
     """Apply a conversation PATCH, proving a loosening; maps failures."""
+    if body.pinned is not None:
+        summary = conversations.set_pinned(conversation_id, body.pinned)
+        if summary is None:
+            raise HTTPException(status_code=404, detail="conversation not found")
+        return _response(summary)
     proof = (
         DeviceProof(device_id, body.proof.challenge_id, body.proof.signature)
         if body.proof is not None

@@ -27,6 +27,7 @@ extension IOSRootView {
             onSearch: { text in sideChatList?.setQuery(text) },
             onOpenSideChat: openSideChat,
             onRenameSideChat: renameSideChat,
+            onPinSideChat: pinSideChatAction,
             onDeleteSideChat: deleteSideChat,
             onSettings: { openSettingsFromDrawer() },
             onNewChat: { openNewChatFromDrawer() },
@@ -69,6 +70,18 @@ extension IOSRootView {
 
     private func renameSideChat(id: String, title: String) {
         Task { await sideChatList?.rename(id: id, title: title) }
+    }
+
+    /// The pin action the rows offer, or nil while the engine cannot pin.
+    /// Kept out of the `DrawerView` call so the type checker resolves the
+    /// optional closure on its own.
+    private var pinSideChatAction: ((DrawerSideChat) -> Void)? {
+        guard sideChatList?.canPin == true else { return nil }
+        return { chat in pinSideChat(chat) }
+    }
+
+    private func pinSideChat(_ chat: DrawerSideChat) {
+        Task { await sideChatList?.togglePin(chat) }
     }
 
     /// Deletes one side chat; when it was somehow the open one, the

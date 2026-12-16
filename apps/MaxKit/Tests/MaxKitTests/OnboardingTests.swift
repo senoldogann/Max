@@ -61,6 +61,22 @@ final class OnboardingTests: XCTestCase {
         XCTAssertTrue(onboardingIsComplete(steps))
     }
 
+    /// Esc to stop is optional in onboarding: Done never waits for the
+    /// Input Monitoring grant, and an unavailable row offers no button.
+    func testEscStopIsAnOptionalStep() {
+        let steps = onboardingSteps(
+            permissions: Permissions(
+                accessibility: .granted, screenRecording: .granted, automation: [],
+                escStop: .unavailable
+            ),
+            appNames: [:]
+        )
+        XCTAssertEqual(steps.map(\.pane), [.accessibility, .screenRecording, .inputMonitoring])
+        XCTAssertEqual(steps.map(\.requirement), [.required, .required, .optional])
+        XCTAssertFalse(steps[2].showsSettingsButton)
+        XCTAssertTrue(onboardingIsComplete(steps))
+    }
+
     /// Calendar and Reminders only serve their tools, so Done never
     /// waits for them either (task 440).
     func testCalendarAndRemindersAreOptionalSteps() {

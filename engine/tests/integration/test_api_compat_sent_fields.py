@@ -19,6 +19,7 @@ from maxd.api.responses import VersionOut
 from maxd.json_types import JsonObject, JsonValue
 from support import api_compat_baseline as _b
 from support import api_compat_exceptions as _x
+from support import api_compat_guarded as _g
 from support.api_compat import api_version_of, classify
 
 _FLAG = "GET /v1/version response 200.planted_flag"
@@ -77,6 +78,21 @@ def _failures(head: JsonObject, optional: frozenset[str]) -> list[str]:
         for item in differences
         if item.verdict == "unclassified" or (item.verdict == "breaking" and not bumped)
     ]
+
+
+def test_pin_request_field_needs_the_new_feature() -> None:
+    """Task 462: without the advertised feature the old engine rejects a pin."""
+    head = _head()
+    baseline = copy.deepcopy(head)
+    schemas = _obj(_obj(baseline["components"])["schemas"])
+    _ = _obj(_obj(schemas["ConversationPatchBody"])["properties"]).pop("pinned")
+    name = "PATCH /v1/conversations/{conversation_id} request.pinned"
+    unguarded = classify(baseline, head, frozenset())
+    assert any(item.verdict == "breaking" and name in item.detail for item in unguarded)
+    feature = _g.Capabilities(features=frozenset({"conversation_pinning"}))
+    guarded = classify(baseline, head, frozenset(), guards=_g.Guards(head=feature))
+    assert any(item.detail == f"{name}: capability-gated field added" for item in guarded)
+    assert not any(item.verdict == "breaking" and name in item.detail for item in guarded)
 
 
 def test_a_defaulted_field_added_fails_the_new_app_with_the_old_engine() -> None:

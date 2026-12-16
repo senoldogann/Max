@@ -33,6 +33,38 @@
         }
       }
     },
+    "Max can take up to five files in one message. The rest won't be sent." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max can take up to five files in one message. The rest won't be sent."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max tek mesajda en fazla beş dosya alabiliyor. Kalanlar gönderilmeyecek."
+          }
+        }
+      }
+    },
+    "Max can't take %@. It won't be sent." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max can't take %@. It won't be sent."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max %@ dosyasını alamıyor. Gönderilmeyecek."
+          }
+        }
+      }
+    },
     "Max could not keep this share. Open Max, then try again." : {
       "localizations" : {
         "en" : {
@@ -87,6 +119,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Paylaş"
+          }
+        }
+      }
+    },
+    "These files are over Max's 20 MB limit for one message. The rest can still be sent." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These files are over Max's 20 MB limit for one message. The rest can still be sent."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu dosyalar Max’in tek mesaj için 20 MB sınırını aşıyor. Kalanlar yine de gönderilebilir."
           }
         }
       }
