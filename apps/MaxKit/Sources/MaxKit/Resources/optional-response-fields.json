@@ -1,5 +1,21 @@
 [
   {
+    "field": "GET /v1/conversations response 200[].pinned",
+    "type": "ConversationOut.pinned"
+  },
+  {
+    "field": "POST /v1/conversations response 201.pinned",
+    "type": "ConversationOut.pinned"
+  },
+  {
+    "field": "GET /v1/conversations/{conversation_id} response 200.pinned",
+    "type": "ConversationOut.pinned"
+  },
+  {
+    "field": "PATCH /v1/conversations/{conversation_id} response 200.pinned",
+    "type": "ConversationOut.pinned"
+  },
+  {
     "field": "GET /v1/approvals response 200[].details[].kind",
     "type": "ApprovalDetail.kind"
   },
@@ -182,6 +198,18 @@
   {
     "field": "GET /v1/runs/{run_id}/events response 200<approval_requested>.scope_offered",
     "type": "ApprovalRequestedEvent (not read)"
+  },
+  {
+    "field": "GET /v1/policy response 200.site_rules",
+    "type": "PermissionPolicy.siteRules"
+  },
+  {
+    "field": "PATCH /v1/policy/categories/{category_id} response 200.site_rules",
+    "type": "PermissionPolicy.siteRules"
+  },
+  {
+    "field": "DELETE /v1/policy/site-rules/{scheme}/{host} response 200.site_rules",
+    "type": "PermissionPolicy.siteRules"
   },
   {
     "field": "GET /v1/version response 200.identity_file",

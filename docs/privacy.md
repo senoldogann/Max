@@ -1,10 +1,13 @@
 # Privacy: what Max keeps, one export, one erase
 
 Settings → Privacy is one screen on both apps (`PrivacyScreen` in MaxKit). It answers three questions in
-plain words: what Max keeps on this Mac, how to download all of it, and how to erase it. The screen renders
-the counts the engine returns; the sentences live in the apps' catalogs, in English and Turkish. The row is
-listed only when `GET /v1/version` lists the `data_export` feature, so an app newer than the engine on this
-Mac offers no page whose first call would be refused.
+plain words: what Max keeps on this Mac, what the archive includes and leaves out, and how to erase it. The
+screen renders the counts the engine returns; the sentences live in the apps' catalogs, in English and
+Turkish. The download and erase sentences name the archive's exclusions — attachments, saved skills, drawn
+pictures, ideas, browser actions and problem reports — and say that attachments and drawn
+pictures can still be saved from the chat before erasing. The row is listed only when `GET /v1/version`
+lists the `data_export` feature, so an app newer than the engine on this Mac offers no page whose first call
+would be refused.
 
 ## What Max keeps
 
@@ -164,7 +167,7 @@ The answer is 200 with what was removed:
 ```
 
 `removed_paths` counts only the paths that existed. A path that could not be deleted (a Chrome profile held open, for instance) is named in `failed_paths`
-instead of failing the whole erase after the rows are already gone; the apps show those names.
+instead of failing the whole erase after the rows are already gone; the apps show those names in a warning that stays until the owner acknowledges it, and only then does the phone return to pairing and the Mac clear its chat cache, so the warning is never dismissed unseen with the screen that shows it.
 
 ## Tests
 

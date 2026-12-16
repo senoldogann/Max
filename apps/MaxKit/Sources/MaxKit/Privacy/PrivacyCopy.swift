@@ -35,6 +35,25 @@ public func privacyConfirmationMatches(_ typed: String) -> Bool {
     typed.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == privacyConfirmationWord
 }
 
+/// What the download includes and, in plain words, everything it leaves out
+/// (task 744): the archive's README names the same exclusions. Attachments
+/// and drawn pictures can still be saved from the chat before an erase.
+public func privacyDownloadSentence(locale: Locale) -> String {
+    privacySentence(
+        "Download a zip file with your chats, SOUL.md and MEMORY.md, your goals and schedules, and the settings Max runs with. Attachments, saved skills, drawn pictures, ideas, browser actions and problem reports are not in it. You can still save attachments and drawn pictures from the chat before erasing.",
+        locale: locale
+    )
+}
+
+/// What the erase deletes, including the data the archive leaves out, so the
+/// owner knows what to save separately before erasing (task 744).
+public func privacyEraseSentence(locale: Locale) -> String {
+    privacySentence(
+        "Erase deletes your chats, memory, goals, schedules, attachments, saved skills, drawn pictures, ideas, browser actions, problem reports, Chrome history and backups, and unpairs the iPhone. The archive does not include attachments, saved skills, drawn pictures, ideas, browser actions or problem reports, so save any attachments or drawn pictures you want to keep from the chat first. Your settings and this Mac’s own connection stay, so Max can keep running.",
+        locale: locale
+    )
+}
+
 /// The local file name of a downloaded archive: the engine's own naming
 /// scheme, so a file saved from the phone and one saved from the Mac read
 /// the same. The engine also names the download; this is the name a share
@@ -62,4 +81,19 @@ public func privacyBytesText(_ bytes: Int) -> String {
     let number = rounded == rounded.rounded()
         ? String(Int(rounded)) : String(format: "%.1f", rounded)
     return "\(number) \(units[unit])"
+}
+
+/// What the privacy page does once an erase answers. A complete erase
+/// finishes at once (`onErased`: the phone unpairs, the Mac clears its
+/// chat cache). A partial erase warns first and finishes only after the
+/// owner acknowledges the warning, because finishing dismisses the very
+/// screen that names the paths that could not be removed.
+public enum PrivacyEraseFollowUp: Equatable {
+    case finish
+    case warnThenFinish(failedPaths: [String])
+}
+
+/// The follow-up for one erase report's `failed_paths`, in report order.
+public func privacyEraseFollowUp(failedPaths: [String]) -> PrivacyEraseFollowUp {
+    failedPaths.isEmpty ? .finish : .warnThenFinish(failedPaths: failedPaths)
 }

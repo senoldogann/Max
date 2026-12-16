@@ -19,8 +19,8 @@ Today (`apps/mac/`) the window is the reference's frame: an 84 pt icon rail (ava
 Search, Feed, Ideas, Goals, Activity, Schedules, New chat, then Settings and a menu at the
 foot), no toolbar and no title text, the selected destination in a centered column beside the
 rail, floating Chats and status pills over the chat, the chat list as a popover panel, and a
-420 pt inspector (Activity, Approvals, Live view, Soul and Memory) that pushes the column on
-wide windows and overlays it below ~900 pt. The chat column is at most 720 pt wide. The content
+inspector (Activity, Approvals, Live view, Soul and Memory; 420 pt until its edge is dragged)
+that pushes the column on wide windows and overlays it below 934 pt. The chat column is at most 720 pt wide. The content
 pages carry their own `screenTitle` in the same readable column until the page frame (step 5)
 lands. Settings is still a separate `Settings` scene window with its own sidebar (below); the
 modal settings card (step 7), the command palette (step 8) and the onboarding card (step 9) do
@@ -84,7 +84,7 @@ bottom:
   There is no Check for updates row and no update dot: the updater has no screen yet, so
   nothing dead is shown.
 
-Narrow windows: below ~900 pt the inspector overlays instead of pushing (below), and below
+Narrow windows: below 934 pt the inspector overlays instead of pushing (below), and below
 ~640 pt the chat column takes the full width beside the rail. The rail never collapses; at
 84 pt it is already the collapsed form.
 
@@ -166,10 +166,16 @@ a column: the chat behind it does not resize.
 
 ## Inspector
 
-The inspector is a 420 pt panel on the right, toggled from the rail avatar where it shows, the status pill,
-the menu bar item, `⌘I`, or the floating `panel-right` toggle at the trailing edge of the chat
-column, which sits beside the panel in both its states. On wide windows it pushes the content
-column; below ~900 pt it overlays with a scrim. A close `x` sits top-right; `Esc` closes it.
+The inspector is a panel on the right, 420 pt until the owner drags its leading edge (a slim grip
+with the resize cursor; double click resets to 420 pt, VoiceOver adjusts it in steps). The width
+is remembered per window, clamped between 280 pt and 45% of the window while it pushes the content
+column — never squeezing the chat under 420 pt — and wider only as an overlay that keeps the rail
+and a scrim strip in sight. The segments reflow to the width (rows stretch, the Live picture keeps
+its aspect); the surface itself does not change. It is toggled from the rail avatar where it shows,
+the status pill, the menu bar item, `⌘I`, or the floating `panel-right` toggle at the trailing
+edge of the chat column, which sits beside the panel in both its states. On wide windows it pushes
+the content column; below 934 pt it overlays with a scrim. A close `x` sits top-right; `Esc`
+closes it.
 
 Header: the avatar large (120 pt on the Mac; the reference draws ~150) with an edit pencil
 badge (hidden until avatar editing exists), the name in bold under it, and a green "Connected"
@@ -379,7 +385,7 @@ Dark mode follows the appearance setting with the existing dark pairs. The Mac t
 | `Spacing.railSelectionSize` | 44 | selected icon's soft circle |
 | `Spacing.chatColumnWidth` | 720 | transcript and composer column |
 | `Spacing.pageColumnWidth` | 900 | content pages |
-| `Spacing.inspectorWidth` | 420 | inspector panel |
+| `MacInspectorWidth.defaultWidth` | 420 | inspector panel, until the owner drags it |
 | `Spacing.composerHeight` | 64 | composer pill |
 | `Spacing.macRowMinHeight` | 28 | Mac content-page list rows, minimum height |
 | `Radius.bubbleMac` | 18 | Mac owner bubble (iOS keeps 22) |

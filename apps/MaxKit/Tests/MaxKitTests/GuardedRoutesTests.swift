@@ -167,9 +167,38 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.memoryChanges(limit: 1, before: nil, engine: engine)
             }
+        case "GET /v1/push-preferences":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.pushPreferences(engine: engine)
+            }
+        case "PUT /v1/push-preferences/{kind}":
+            return GuardedCall(request: "PUT /v1/push-preferences/blocked") { client, engine in
+                _ = try await client.setPushPreference(kind: .blocked, enabled: false, engine: engine)
+            }
+        case "DELETE /v1/policy/site-rules/{scheme}/{host}":
+            return GuardedCall(request: "DELETE /v1/policy/site-rules/https/example.com") { client, engine in
+                let rule = SiteRule(scheme: "https", host: "example.com")
+                _ = try await client.removeSiteRule(rule, revision: 1, engine: engine)
+            }
         default:
             return nil
         }
+    }
+
+    /// The route exists on older engines, but sending its new field is guarded.
+    func testPinWritesOnlyWhenListed() async throws {
+        let (client, host) = RefusingEngine.makeClient()
+        defer { RefusingEngine.release(host: host) }
+        do {
+            _ = try await client.setPinned(id: "chat-1", pinned: true, engine: Self.version(listing: nil))
+            XCTFail("Pin accepted without the feature")
+        } catch let missing as EngineCapabilityMissing {
+            XCTAssertEqual(missing.capability, "conversation_pinning")
+        }
+        XCTAssertTrue(RefusingEngine.requests(host: host).isEmpty)
+        let engine = try Self.version(listing: "conversation_pinning")
+        _ = try? await client.setPinned(id: "chat-1", pinned: true, engine: engine)
+        XCTAssertEqual(RefusingEngine.requests(host: host), ["PATCH /v1/conversations/chat-1"])
     }
 
     private func entries() throws -> [Entry] {

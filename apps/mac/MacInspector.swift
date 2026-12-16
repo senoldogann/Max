@@ -6,8 +6,9 @@ import SwiftUI
 /// segment — Activity, Approvals, Live view, Soul and Memory — all on
 /// the window background so the three read as one place.
 ///
-/// The root owns the frame around it: 420 pt pushing the column on wide
-/// windows, overlaying with a scrim below ~900 pt. This view only draws
+/// The root owns the frame around it: 420 pt until the owner drags its
+/// edge (task 797), pushing the column on wide windows, overlaying with
+/// a scrim below 934 pt; the segments reflow to the width. This view only draws
 /// the panel and its close `x`; `Esc` and the toggles live with the root
 /// and the rail. The header avatar opens its menu; no pencil badge.
 struct MacInspector: View {

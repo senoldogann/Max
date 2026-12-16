@@ -30,6 +30,7 @@ extension ChatSession {
                 from: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
             )
             try await dictation.start(locale: locale)
+            if dictation.state == .recording { haptic(.pushToTalkStarted) }
         } catch is CancellationError {
             // The session was discarded while the start was held; the
             // capture never began and there is no failure to show.
@@ -56,6 +57,7 @@ extension ChatSession {
             spoken = dictation.finalizedTranscript
         }
         setDictatedDraft(composerDraft(afterDictation: spoken, existingDraft: draftBeforeDictation))
+        haptic(.pushToTalkEnded)
     }
 
     /// Records dictated text as the draft. Dictated only while the text differs from what

@@ -75,6 +75,8 @@ enum E2EHarness {
         /// Approval card in the chat (MaxKit `ApprovalCard`).
         static let approvalCardTitle = "approval-card-title"
         static let approvalCardAllow = "approval-card-allow"
+        /// The card's run grant (task 392), only where the engine offered it.
+        static let approvalCardAllowRun = "approval-card-allow-run"
         static let approvalCardDeny = "approval-card-deny"
         /// The menu bar panel's status line, by the state token it carries
         /// (Mac `MaxMenuBar`).
@@ -106,6 +108,7 @@ enum E2EHarness {
         /// Mac Approvals inspector: a pending row and its Allow (`ApprovalsInspector`).
         static let approvalRowSummary = "approval-row-summary"
         static let approvalRowAllow = "approval-row-allow"
+        static let approvalRowAllowRun = "approval-row-allow-run"
         /// iOS chrome: the drawer button and the profile opener (`ScreenChrome`).
         static let openMenu = "chrome-open-menu"
         static let openProfile = "chrome-context"
