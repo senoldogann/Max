@@ -10,9 +10,11 @@ malformed, reads as absent and the caller derives a card instead.
 import unicodedata
 
 from maxd.agent.tools.gate import ToolTarget
+from maxd.approvals.full_text import FULL_TEXT_LIMIT
 from maxd.approvals.summary import clean_label
 from maxd.approvals.types import (
     ApprovalDetail,
+    ApprovalFullTextRow,
     ApprovalPresentation,
     ApprovalTitleArgs,
     icon_of,
@@ -68,6 +70,10 @@ def presentation_json(presentation: ApprovalPresentation) -> JsonObject:
                 "kind": detail.kind,
             }
             for detail in presentation.details
+        ],
+        "full_text": [
+            {"label": row.label, "value": row.value, "sensitive": row.sensitive}
+            for row in presentation.full_text
         ],
     }
 
@@ -159,9 +165,37 @@ def presentation_from_json(raw: JsonValue) -> ApprovalPresentation | None:
                 kind,
             )
         )
+    full_text = _full_text_from_json(raw.get("full_text"))
+    if full_text is None:
+        return None
     return ApprovalPresentation(
         title_key_of(raw.get("title_key")),
         title_args_from_json(raw.get("title_args")),
         icon_of(icon),
         tuple(rows),
+        full_text,
     )
+
+
+def _full_text_from_json(raw: JsonValue) -> tuple[ApprovalFullTextRow, ...] | None:
+    """Stored verbatim rows (task 361), or None when malformed; absent
+    on older rows. Values read back verbatim, controls and all (the
+    app shows placeholders). Over the bound the presentation reads as
+    absent, so no card shows a silently cut text."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        return None
+    rows: list[ApprovalFullTextRow] = []
+    for row in raw:
+        if not isinstance(row, dict):
+            return None
+        label, value = row.get("label"), row.get("value")
+        if not isinstance(label, str) or not isinstance(value, str):
+            return None
+        if len(value) > FULL_TEXT_LIMIT:
+            return None
+        rows.append(
+            ApprovalFullTextRow(clean_label(label, 40), value, row.get("sensitive") is True)
+        )
+    return tuple(rows)
