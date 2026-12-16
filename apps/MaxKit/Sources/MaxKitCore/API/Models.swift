@@ -670,6 +670,10 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// `POST /v1/feed/generate` (task 659). An engine before it lists
     /// no `feed_generate`, so the card never shows.
     case feedGenerate = "feed_generate"
+    /// The Never ask switch: `PATCH /v1/policy/never-ask` and the
+    /// `never_ask` field on `GET /v1/policy` (task 830). An engine
+    /// before it has no route, so the switch never shows.
+    case neverAsk = "never_ask"
 }
 
 /// The engine health check.

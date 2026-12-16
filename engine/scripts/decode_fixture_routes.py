@@ -551,12 +551,22 @@ def _capture_run_resume(capture: Capture) -> None:
 def _capture_policy_devices(client: Client, capture: Capture) -> None:
     call = capture.call
     policy = as_object(call(client, "policy", "/v1/policy", None, {}))
+    changed = as_object(
+        call(
+            client,
+            "policy-category",
+            "/v1/policy/categories/memory",
+            {"choice": "ask"},
+            {"If-Match": f'"{integer(policy, "revision")}"'},
+        )
+    )
+    # Turning Never ask off tightens, so it needs no device proof.
     call(
         client,
-        "policy-category",
-        "/v1/policy/categories/memory",
-        {"choice": "ask"},
-        {"If-Match": f'"{integer(policy, "revision")}"'},
+        "policy-never-ask",
+        "/v1/policy/never-ask",
+        {"enabled": False},
+        {"If-Match": f'"{integer(changed, "revision")}"'},
     )
     call(client, "policy-challenge", "/v1/policy/challenges", {}, {})
     # No rule can be seeded while creation is gated off, and a

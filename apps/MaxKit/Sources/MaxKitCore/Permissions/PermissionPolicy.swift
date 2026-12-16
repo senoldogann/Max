@@ -201,16 +201,27 @@ public struct PermissionPolicy: Decodable, Equatable, Sendable {
     public let categories: [PolicyCategory]
     /// Stored per-site Web rules, host order; empty from an older engine.
     public let siteRules: [SiteRule]
+    /// The Never ask mode (task 830): while on, every ask runs as Allow
+    /// and Block still blocks. The engine omits the field while off, and
+    /// an older engine never sends it, so absent reads as off. The
+    /// per-category `effective` results keep reporting the stored
+    /// choices without the override; the apps render the override.
+    public let neverAsk: Bool
 
-    public init(revision: Int, categories: [PolicyCategory], siteRules: [SiteRule] = []) {
+    public init(
+        revision: Int, categories: [PolicyCategory], siteRules: [SiteRule] = [],
+        neverAsk: Bool = false
+    ) {
         self.revision = revision
         self.categories = categories
         self.siteRules = siteRules
+        self.neverAsk = neverAsk
     }
 
     enum CodingKeys: String, CodingKey {
         case revision, categories
         case siteRules = "site_rules"
+        case neverAsk = "never_ask"
     }
 
     public init(from decoder: Decoder) throws {
@@ -218,6 +229,7 @@ public struct PermissionPolicy: Decodable, Equatable, Sendable {
         revision = try container.decode(Int.self, forKey: .revision)
         categories = try container.decode([PolicyCategory].self, forKey: .categories)
         siteRules = try container.decodeIfPresent([SiteRule].self, forKey: .siteRules) ?? []
+        neverAsk = try container.decodeIfPresent(Bool.self, forKey: .neverAsk) ?? false
     }
 
     /// The row for one ID, if the engine listed it.

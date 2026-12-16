@@ -192,6 +192,7 @@ ROUTES: tuple[Route, ...] = (
         "json",
     ),
     _route("policy-challenge", "POST", "/v1/policy/challenges", "PolicyChallenge", "json"),
+    _route("policy-never-ask", "PATCH", "/v1/policy/never-ask", "PermissionPolicy", "json"),
     _route(
         "policy-site-rule",
         "DELETE",
@@ -325,7 +326,6 @@ ROUTES: tuple[Route, ...] = (
 #: a route MaxKit starts calling must move into ROUTES, and the
 #: table test fails until it does.
 NOT_CALLED: dict[tuple[str, str], str] = {
-    ("PATCH", "/v1/policy/never-ask"): "no MaxKit call site moves the Never ask switch yet",
     ("GET", "/v1/goals/{goal_id}"): "the goal list carries every goal the app shows",
     ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
