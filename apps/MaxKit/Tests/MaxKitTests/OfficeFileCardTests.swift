@@ -1,6 +1,11 @@
 import Foundation
+import SwiftUI
 import XCTest
 @testable import MaxKit
+
+#if os(macOS)
+    import AppKit
+#endif
 
 /// Task 865 slice 4: office_file items into the chat's office file cards.
 final class OfficeFileCardTests: XCTestCase {
@@ -122,6 +127,29 @@ final class OfficeFileCardTests: XCTestCase {
             XCTAssertNil(card.fileURL, unusable)
         }
     }
+
+    #if os(macOS)
+        /// Task 925, from dot's review of #1086: the 56 pt row height
+        /// sat on the outer row while the primary button's hit shape
+        /// was its two-line label, so the row did not prove a 44 pt
+        /// tap target. The button itself must measure at least 44 pt
+        /// tall (its label carries the row height: 56 pt on iPhone,
+        /// 50 pt here on Mac, where MaxKit tests run).
+        @MainActor
+        func testThePrimaryButtonIsAtLeast44PointsTall() {
+            let card = OfficeFileCard(
+                id: "call_1", name: "Report.docx", format: .docx, action: .created,
+                summary: "4 sections", sizeBytes: 12_288,
+                path: "~/Documents/Report.docx",
+                openPath: (NSHomeDirectory() as NSString)
+                    .appendingPathComponent("Documents/Report.docx"),
+                fallback: fallback
+            )
+            let button = OfficeFileCardBlock(card).primaryButton.frame(width: 320)
+            XCTAssertGreaterThanOrEqual(
+                NSHostingController(rootView: button).view.fittingSize.height, 44)
+        }
+    #endif
 
     /// Task 915: the row truncates the stem, keeping the extension.
     func testTheRowNameSplitsOffItsExtension() {
