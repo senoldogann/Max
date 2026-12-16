@@ -185,7 +185,7 @@ def _binary_schema(schema: JsonValue) -> bool:
     )
 
 
-def _binary_response_described(base: JsonObject, head: JsonObject) -> bool:
+def _binary_response_described(base: JsonValue, head: JsonValue) -> bool:
     """An empty JSON response corrected to describe its bytes (task 757)."""
     return (
         _s.response_media(base) == {"application/json"}
