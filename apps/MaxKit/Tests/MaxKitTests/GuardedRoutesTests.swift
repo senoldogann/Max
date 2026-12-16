@@ -167,6 +167,11 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.memoryChanges(limit: 1, before: nil, engine: engine)
             }
+        case "DELETE /v1/policy/site-rules/{scheme}/{host}":
+            return GuardedCall(request: "DELETE /v1/policy/site-rules/https/example.com") { client, engine in
+                let rule = SiteRule(scheme: "https", host: "example.com")
+                _ = try await client.removeSiteRule(rule, revision: 1, engine: engine)
+            }
         default:
             return nil
         }
