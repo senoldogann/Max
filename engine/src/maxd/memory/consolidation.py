@@ -119,6 +119,10 @@ def tidy_event(event: StreamEvent) -> StreamEvent | None:
     return event
 
 
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
 class MemoryConsolidation:
     """Starts at most one tidy run at a time and accepts its single rewrite."""
 
@@ -129,12 +133,15 @@ class MemoryConsolidation:
         policy: "PolicyStore",
         cooldown: timedelta,
         writer: "MemoryWriter",
+        *,
+        now: Callable[[], datetime] = _utc_now,
     ) -> None:
         self._data_dir = data_dir
         self._files = files
         self._policy = policy
         self._cooldown = cooldown
         self._writer = writer
+        self._now = now
         self._tidy: _TidyInFlight | None = None
         self._starter: _Starter | None = None
         self._last_finished: datetime | None = None
@@ -169,7 +176,7 @@ class MemoryConsolidation:
         self.changed(size)
 
     def changed(self, size: int) -> None:
-        now = datetime.now(UTC)
+        now = self._now()
         starter = self._starter
         if starter is None or size <= MEMORY_BUDGET_BYTES:
             return
@@ -229,7 +236,7 @@ class MemoryConsolidation:
             # interrupted, stamping finished_at in the store. Record the
             # finish here too so memory and store agree on the gap, and
             # recheck after it instead of waiting for another change.
-            self._last_finished = datetime.now(UTC)
+            self._last_finished = self._now()
             self._arm_recheck(self._cooldown.total_seconds())
             _LOG.exception("memory_consolidation_start_failed")
 
@@ -294,7 +301,7 @@ class MemoryConsolidation:
             return
         original = tidy.snapshot
         self._tidy = None
-        self._last_finished = datetime.now(UTC)
+        self._last_finished = self._now()
         try:
             final = len(self._files.snapshot("memory").data)
         except OSError:

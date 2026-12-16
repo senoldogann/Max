@@ -33,7 +33,7 @@ from maxd.memory.consolidation import COOLDOWN, MemoryConsolidation
 from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
-from maxd.store import DeviceTokenStore, RunStore
+from maxd.store import ConversationStore, DeviceTokenStore, RunStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.policy import PolicyStore
 from support.gates import FullAutoGate
@@ -61,7 +61,9 @@ class _TidyProvider:
         choice: ModelChoice,
     ) -> AsyncGenerator[StreamEvent]:
         assert mcp is not None
-        [run] = RunStore(self.database_path).list_in_flight()
+        # Landq flake (task 849): the daily ideas text_job can be in
+        # flight beside the tidy; pick the tidy by kind.
+        [run] = [r for r in RunStore(self.database_path).list_in_flight() if r.kind == "tidy"]
         self.results.append(
             await self.registry.call(
                 RunContext(
@@ -143,15 +145,33 @@ class _Setup:
         )
         self.consolidation.changed(len(saved.data))
 
+    def second_in_flight_run(self) -> None:
+        """Force the landq flake's second run (task 849): serving enters
+        the lifespan, whose scheduler first tick launches the daily
+        ideas text_job beside the tidy once MEMORY.md is no longer the
+        seeded template, at or after 09:00 local. Plant that run so
+        the tidy selection is exercised at any hour."""
+        ideas = ConversationStore(self.settings.database_path).engine_conversation(
+            "Generate ideas", "ideas"
+        )
+        RunStore(self.settings.database_path).create_run(ideas.id, kind="text_job")
+
 
 def test_memory_block_skips_the_tidy_before_backup_or_dispatch(tmp_path: Path) -> None:
+    """Landq flake (task 849): serving enters the lifespan, whose
+    scheduler first tick can launch the daily ideas text_job, so
+    run_tasks as a whole is never the tidy alone. Assert on the
+    tidy itself: no tidy run in flight, no tidy tool call made."""
+
     async def scenario() -> None:
         setup = _Setup(tmp_path, 3)
         setup.set_memory("block")
         async with setup.serve():
             await setup.write_over_budget()
             await asyncio.sleep(0.1)
-            assert not setup.app.state.run_tasks
+            in_flight = RunStore(setup.settings.database_path).list_in_flight()
+            assert [run for run in in_flight if run.kind == "tidy"] == []
+            assert setup.provider.results == []
             # Only the agent write's own copy: the tidy never backed up.
             [backup] = (tmp_path / "memory-backups").glob("MEMORY-*.md")
             assert len(backup.read_bytes()) <= MEMORY_BUDGET_BYTES
@@ -161,10 +181,15 @@ def test_memory_block_skips_the_tidy_before_backup_or_dispatch(tmp_path: Path) -
 
 
 def test_unanswered_memory_ask_expires_and_the_tidy_ends_skipped(tmp_path: Path) -> None:
+    """Landq flake (task 849): the daily ideas text_job can be in
+    flight beside the tidy, so the tidy is picked by kind, never by
+    unpacking every in-flight run."""
+
     async def scenario() -> None:
         setup = _Setup(tmp_path, 0.3)
         setup.set_memory("ask")
         async with setup.serve():
+            setup.second_in_flight_run()
             await setup.write_over_budget()
             before = (tmp_path / "MEMORY.md").read_bytes()
             await asyncio.wait_for(asyncio.gather(*setup.app.state.run_tasks), HANG_GUARD_SECONDS)
@@ -194,10 +219,13 @@ def test_unanswered_memory_ask_expires_and_the_tidy_ends_skipped(tmp_path: Path)
 
 
 def test_approved_memory_ask_lets_the_tidy_rewrite(tmp_path: Path) -> None:
+    """Landq flake (task 849): as above, with the ask approved."""
+
     async def scenario() -> None:
         setup = _Setup(tmp_path, 10)
         setup.set_memory("ask")
         async with setup.serve():
+            setup.second_in_flight_run()
             await setup.write_over_budget()
             pending = setup.broker.store.list(["pending"], 10)
             for _ in range(100):
