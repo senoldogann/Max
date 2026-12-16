@@ -98,6 +98,7 @@ extension MacRootView {
                     session: connection.session,
                     connectionState: railConnectionState,
                     pendingApprovals: approvalNotifier.pendingCount,
+                    needsYouCount: needsYou?.count ?? 0,
                     // The dot and badge ride the rail mascot wherever
                     // it shows, so the state has one home in every
                     // connection state (task 795).
@@ -109,6 +110,7 @@ extension MacRootView {
                     onSearch: toggleCommandPalette,
                     onNewChat: startNewChat,
                     onAvatar: toggleInspector,
+                    onNeedsYou: openNeedsYou,
                     onStopEverything: stopEverythingAction,
                     onSettings: { showSettings.toggle() }
                 )

@@ -24,6 +24,9 @@ struct MacRootView: View {
     @State var ideasSession: IdeasSession?
     @State var schedulesSession: SchedulesSession?
     @State var approvalsSession: ApprovalsSession?
+    /// The needs-you list behind the rail entry and its sheet.
+    @State var needsYou: MacNeedsYouModel?
+    @State var isNeedsYouPresented = false
     /// The Soul and Memory sessions, kept at the root rather than in
     /// the inspector panel so a draft survives the panel closing and
     /// an offline spell; the reconnect adopts its client (task 728).
@@ -212,6 +215,15 @@ struct MacRootView: View {
         // A chat result the owner taps in Spotlight.
         .onContinueUserActivity(CSSearchableItemActionType) { activity in
             if let id = activity.maxSpotlightConversationID { openSideChat(id) }
+        }
+        .sheet(isPresented: $isNeedsYouPresented) {
+            if let needsYou, let client = connection.client {
+                MacNeedsYouSheet(model: needsYou, client: client)
+            }
+        }
+        .onChange(of: connection.client.map { ObjectIdentifier($0) }) { _, client in
+            guard client != nil else { return }
+            Task { await loadNeedsYouIfNeeded() }
         }
     }
 

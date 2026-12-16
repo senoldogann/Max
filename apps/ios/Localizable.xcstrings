@@ -1383,6 +1383,22 @@
         }
       }
     },
+    "Nothing waits on you." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing waits on you."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seni bekleyen bir şey yok."
+          }
+        }
+      }
+    },
     "Nothing was running." : {
       "localizations" : {
         "en" : {
@@ -2203,6 +2219,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Eşleme değişti. Max’i yeniden aç."
+          }
+        }
+      }
+    },
+    "This Mac's Max is older than the Needs you list. Update Max on the Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac's Max is older than the Needs you list. Update Max on the Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac’teki Max, seni bekleyenler listesinden eski. Max’i Mac’te güncelle."
           }
         }
       }
