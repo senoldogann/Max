@@ -5,6 +5,7 @@ methods are ``RunFiles``' own, mixed in. The host provides
 ``_timeout_ms`` and ``run_dir``.
 """
 
+import re
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from pathlib import Path
@@ -99,10 +100,33 @@ class RunScreenshots:
         return float(width), float(height)
 
     def save_screenshot(self, run_id: str, png: bytes) -> Path:
-        """Write a PNG into the run's screenshots folder under the next free number."""
+        """Write a PNG into the run's screenshots folder under a fresh number.
+
+        The number follows the highest one already there, never the
+        count, so deleting an earlier screenshot cannot make this save
+        land on a later one (task 746). The file is created
+        exclusively and a collision moves to the next number, so a
+        screenshot another save just took is never overwritten; a
+        failed write removes its partial file and propagates.
+        """
         folder = self.run_dir(run_id) / "screenshots"
         folder.mkdir(parents=True, exist_ok=True)
-        number = len(list(folder.glob("screenshot-*.png"))) + 1
-        path = folder / f"screenshot-{number}.png"
-        path.write_bytes(png)
-        return path
+        taken = [
+            int(match.group(1))
+            for path in folder.glob("screenshot-*.png")
+            if (match := re.fullmatch(r"screenshot-(\d+)\.png", path.name)) is not None
+        ]
+        number = max(taken, default=0) + 1
+        while True:
+            path = folder / f"screenshot-{number}.png"
+            try:
+                with path.open("xb") as file:
+                    file.write(png)
+            except FileExistsError:
+                number += 1
+                continue
+            except OSError:
+                with suppress(OSError):
+                    path.unlink()
+                raise
+            return path

@@ -33,6 +33,7 @@ from playwright.async_api import Error as PlaywrightError
 
 from maxd.browser.cdp import cdp_on
 from maxd.browser.driver.drop import PageDrops
+from maxd.browser.driver.files_downloads import RunDownloads
 from maxd.browser.driver.files_logic import (
     chooser_notice,
     failed_notice,
@@ -43,7 +44,6 @@ from maxd.browser.driver.files_logic import (
     source_url,
     still_downloading_notice,
     too_large_notice,
-    unique_name,
 )
 from maxd.browser.driver.files_screenshots import RunScreenshots
 from maxd.browser.driver.inputs import FileInputCheck, FileInputs, InputFrame
@@ -83,7 +83,7 @@ async def _discard(download: Download) -> None:
         await download.delete()
 
 
-class RunFiles(RunScreenshots):
+class RunFiles(RunDownloads, RunScreenshots):
     """Per-run downloads into the run's folder, and its pending file chooser."""
 
     def __init__(self, config: BrowserConfig, note: Callable[[str, str], None]) -> None:
@@ -353,6 +353,9 @@ class RunFiles(RunScreenshots):
                 return
             kept, device, inode = await self._keep(run_id, download, name)
             if self._publish is not None:
+                # The publisher logs and swallows its own OSError and
+                # sqlite3.Error (serving is optional), so a kept file is
+                # never reported as a failed save from here.
                 await asyncio.to_thread(self._publish, run_id, kept)
             # Recorded before the notice, with no await between: a
             # file the run is told about always has its source recorded,
@@ -362,6 +365,12 @@ class RunFiles(RunScreenshots):
             # renamed over the name does not inherit the origin.
             self._download_sources.setdefault(run_id, {})[kept] = (source_url, device, inode)
             self._note(run_id, saved_notice(kept, size))
+        except OSError as error:
+            # The download arrived but saving it failed (a full disk,
+            # task 746): the partial copy is already removed, and the
+            # run hears exactly this one error instead of nothing.
+            _LOG.warning("browser_download_save_failed", extra={"error": str(error)})
+            self._note(run_id, failed_notice(name, "Max could not save it on this Mac"))
         except PlaywrightError as error:
             _LOG.warning("browser_download_failed", extra={"error": str(error)})
             self._note(run_id, failed_notice(name, "the browser lost it"))
@@ -372,14 +381,3 @@ class RunFiles(RunScreenshots):
         finally:
             with suppress(PlaywrightError):
                 await download.delete()
-
-    async def _keep(self, run_id: str, download: Download, name: str) -> tuple[str, int, int]:
-        """Copy the download into the run's folder; return its name and
-        (device, inode), stated under the naming lock (task 398)."""
-        folder = self.downloads_dir(run_id)
-        async with self._naming:
-            folder.mkdir(parents=True, exist_ok=True)
-            final = unique_name(name, frozenset(path.name for path in folder.iterdir()))
-            await download.save_as(folder / final)
-            info = (folder / final).stat()
-        return final, info.st_dev, info.st_ino
