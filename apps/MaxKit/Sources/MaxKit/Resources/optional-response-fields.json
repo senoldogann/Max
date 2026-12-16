@@ -124,6 +124,10 @@
     "type": "VersionOut (not read)"
   },
   {
+    "field": "GET /v1/version response 200.message_source",
+    "type": "VersionOut (not read)"
+  },
+  {
     "field": "GET /v1/version response 200.always_allow_site",
     "type": "VersionOut (not read)"
   },

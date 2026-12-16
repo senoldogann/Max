@@ -211,10 +211,11 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 )
             }
         case "GET /v1/version response 200.reply_to",
+            "GET /v1/version response 200.message_source",
             "GET /v1/version response 200.always_allow_site":
-            // VersionOut has no reply_to or always_allow_site property
-            // (tasks 641, 246): the app does not read the flags, so an engine
-            // without them decodes as before.
+            // VersionOut has no reply_to, message_source or always_allow_site
+            // property (tasks 641, 691, 246): the app does not read the flags,
+            // so an engine without them decodes as before.
             return {
                 let json = #"{"api_version":3,"engine_version":"0.1.0","chat_queue":true}"#
                 let row = try JSONDecoder().decode(VersionOut.self, from: Data(json.utf8))

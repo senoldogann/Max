@@ -5781,6 +5781,16 @@
                 "type": "null"
               }
             ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessageSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -7451,6 +7461,16 @@
         "title": "MessageOut",
         "description": "One message, as returned by the message routes.\n\n``failure`` is set on a user message whose run ended in error before an\nassistant message was stored, so the chat can say why no reply came."
       },
+      "MessageSource": {
+        "type": "string",
+        "enum": [
+          "composer",
+          "dictation",
+          "voice",
+          "intent",
+          "share"
+        ]
+      },
       "MessageText": {
         "properties": {
           "text": {
@@ -8047,6 +8067,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ReplyToBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessageSource"
               },
               {
                 "type": "null"
@@ -10538,6 +10568,11 @@
             "title": "Reply To",
             "default": true
           },
+          "message_source": {
+            "type": "boolean",
+            "title": "Message Source",
+            "default": true
+          },
           "always_allow_site": {
             "type": "boolean",
             "title": "Always Allow Site",
@@ -10560,6 +10595,7 @@
           "attachment_limits",
           "goal_hierarchy",
           "reply_to",
+          "message_source",
           "always_allow_site",
           "schedule_create_id"
         ],
