@@ -24,6 +24,9 @@ struct MacRootView: View {
     @State var ideasSession: IdeasSession?
     @State var schedulesSession: SchedulesSession?
     @State var approvalsSession: ApprovalsSession?
+    /// The needs-you list behind the rail entry and its sheet.
+    @State var needsYou: MacNeedsYouModel?
+    @State var isNeedsYouPresented = false
     /// The Soul and Memory sessions, kept at the root rather than in
     /// the inspector panel so a draft survives the panel closing and
     /// an offline spell; the reconnect adopts its client (task 728).
@@ -35,6 +38,9 @@ struct MacRootView: View {
     @State var heldLive: MacLiveModels?
     /// The app's shared approval notifier.
     let approvalNotifier: ApprovalNotifier
+    /// The app's status poller: the rail's Stop everything shares its
+    /// typed outcome and its re-read (task 728, item 1).
+    let statusPoller: MaxStatusPoller
     /// The app's shared finished-run notifier; the root keeps its
     /// visible chat current so a run about the open chat refreshes it
     /// instead of bannering (task 229).
@@ -64,6 +70,9 @@ struct MacRootView: View {
     @State var isCommandPaletteShown = false
     @State var commandPaletteList: SideChatList?
     @State private var isConfirmingStop = false
+    /// The rail stop's outcome, shown until the owner dismisses it: a
+    /// failed or unconfirmed stop must never read as a stop.
+    @State var stopResultText: String?
     /// Offers the open chat or the current page to the iPhone.
     @State private var handoff = MacHandoff()
     /// Keeps Spotlight in step with the chats the side list loads.
@@ -86,6 +95,11 @@ struct MacRootView: View {
     /// window (`docs/mac-design.md` step 4).
     @SceneStorage("macInspectorPanel") var storedInspectorPanel =
         InspectorPanel.activity.rawValue
+    /// The inspector width this window last showed, remembered per
+    /// window like the segment (task 797); the frame clamps it to the
+    /// window it finds itself in.
+    @SceneStorage("macInspectorWidth") var storedInspectorWidth =
+        MacInspectorWidth.defaultWidth
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     var body: some View {
@@ -108,6 +122,33 @@ struct MacRootView: View {
             Button("Stop", role: .destructive) { stopEverything() }
         } message: {
             MaxTheme.text("Every task in flight stops.", style: .caption)
+        }
+        .alert(
+            "Stop everything",
+            isPresented: Binding(
+                get: { stopResultText != nil },
+                set: { if !$0 { stopResultText = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { stopResultText = nil }
+        } message: {
+            MaxTheme.verbatim(stopResultText ?? "", style: .caption)
+                .accessibilityIdentifier("stop-everything-result")
+        }
+        // The reconnect promotion lives on the stable root, not in the
+        // chat column (task 728, item 2): disconnecting, moving to
+        // Activity and recovering there still promotes the root.
+        .onChange(of: connection.session?.connectionState) { _, state in
+            guard let state else { return }
+            handleConnectionState(state)
+        }
+        .onChange(of: connection.session?.isConnected) { _, connected in
+            guard let connected else { return }
+            if case .recoverOfflineChat = rootConnectionPromotion(
+                isOffline: isOfflineConnection, isConnected: connected
+            ) {
+                Task { await connect(request: .connect(recoverOfflineChat: true, retry: false)) }
+            }
         }
         .task(id: engineConnectionGeneration) {
             await connect()
@@ -180,6 +221,15 @@ struct MacRootView: View {
         .onContinueUserActivity(CSSearchableItemActionType) { activity in
             if let id = activity.maxSpotlightConversationID { openSideChat(id) }
         }
+        .sheet(isPresented: $isNeedsYouPresented) {
+            if let needsYou, let client = connection.client {
+                MacNeedsYouSheet(model: needsYou, client: client)
+            }
+        }
+        .onChange(of: connection.client.map { ObjectIdentifier($0) }) { _, client in
+            guard client != nil else { return }
+            Task { await loadNeedsYouIfNeeded() }
+        }
     }
 
     /// The chat on screen, for finished-run presentation (task 229):
@@ -232,11 +282,6 @@ struct MacRootView: View {
     var stopEverythingAction: (() -> Void)? {
         guard case .ready = connection else { return nil }
         return { isConfirmingStop = true }
-    }
-
-    private func stopEverything() {
-        guard case .ready(_, _, _, _, let client) = connection else { return }
-        Task { _ = try? await client.stopAllRuns() }
     }
 
     /// The open chat while Chat shows; nil on every other destination.
@@ -400,6 +445,9 @@ struct MacRootView: View {
 #Preview {
     MacRootView(
         approvalNotifier: ApprovalNotifier(),
+        statusPoller: MaxStatusPoller(
+            approvals: ApprovalNotifier(), finishedRuns: RunNotifier()
+        ),
         runNotifier: RunNotifier(),
         quickAsk: PendingQuickAskStore(),
         engineConnectionGeneration: 0,

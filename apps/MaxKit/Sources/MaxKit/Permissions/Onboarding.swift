@@ -22,10 +22,16 @@ public struct OnboardingStep: Identifiable, Equatable, Sendable {
     /// The System Settings pane the row opens.
     public let pane: PermissionPane
     public let requirement: OnboardingRequirement
+    /// The status words and dot, and whether the row offers the System
+    /// Settings button: the Esc-stop row's unavailable state has neither
+    /// a grant state nor a button (task 695).
+    public let statusPresentation: PermissionStatusPresentation
+    public let showsSettingsButton: Bool
 
     public init(
         id: String, title: String, detail: String, status: PermissionState,
-        pane: PermissionPane, requirement: OnboardingRequirement
+        pane: PermissionPane, requirement: OnboardingRequirement,
+        statusPresentation: PermissionStatusPresentation, showsSettingsButton: Bool
     ) {
         self.id = id
         self.title = title
@@ -33,6 +39,8 @@ public struct OnboardingStep: Identifiable, Equatable, Sendable {
         self.status = status
         self.pane = pane
         self.requirement = requirement
+        self.statusPresentation = statusPresentation
+        self.showsSettingsButton = showsSettingsButton
     }
 }
 
@@ -46,8 +54,8 @@ public enum DictationModelState: Equatable, Sendable {
 }
 
 /// The grant steps in order: Accessibility and Screen Recording, which
-/// Max needs, then the optional Contacts, Full Disk Access, Calendar and
-/// Reminders rows (only their tools need them) and one optional Automation
+/// Max needs, then the optional Contacts, Full Disk Access, Esc to stop,
+/// Calendar and Reminders rows (only their tools need them) and one optional Automation
 /// row per app the engine reports.
 ///
 /// Pure: the app passes the engine's grants and the app names it resolved.
@@ -58,11 +66,13 @@ public func onboardingSteps(
         OnboardingStep(
             id: row.id,
             title: row.title,
-            detail: permissionDetail(for: row.pane),
+            detail: row.detail,
             status: row.status,
             pane: row.pane,
             requirement: row.pane == .accessibility || row.pane == .screenRecording
-                ? .required : .optional
+                ? .required : .optional,
+            statusPresentation: row.statusPresentation,
+            showsSettingsButton: row.showsSettingsButton
         )
     }
 }

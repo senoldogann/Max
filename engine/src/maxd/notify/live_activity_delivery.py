@@ -1,6 +1,6 @@
 """Deliver planned Live Activity pushes, one device at a time (task 617).
 
-Dormant slice-2 wiring: nothing constructs this yet. Holds the newest
+Holds the newest
 eligible run, each device's last accepted state, and a failure backoff;
 executes ``live_activity_plan`` decisions over slice 1's token store,
 sending with its ``liveactivity`` push options at the planner's

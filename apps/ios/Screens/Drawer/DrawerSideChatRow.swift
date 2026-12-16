@@ -16,6 +16,7 @@ struct DrawerSideChatRow: View {
     let chat: DrawerSideChat
     let onOpen: () -> Void
     let onRename: () -> Void
+    let onPin: ((DrawerSideChat) -> Void)?
     let onDelete: () -> Void
 
     /// Whether Delete rests revealed beside the row.
@@ -111,9 +112,13 @@ struct DrawerSideChatRow: View {
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint("Opens the chat")
+        .accessibilityActions {
+            if let onPin { Button(pinToggleTitle(chat)) { onPin(chat) } }
+        }
         .accessibilityAction(named: "Rename") { onRename() }
         .accessibilityAction(named: "Delete chat") { requestDelete() }
         .contextMenu {
+            if let onPin { Button(pinToggleTitle(chat)) { onPin(chat) } }
             Button("Rename…") { onRename() }
             Button("Delete chat", role: .destructive) { requestDelete() }
         }
@@ -147,6 +152,7 @@ struct DrawerSideChatRow: View {
                     // chip's words are gone, so every title is cut at the
                     // same place and the rows line up.
                     ScheduleChatIcon(isScheduled: chat.isScheduleHome)
+                    if chat.pinned == true { MaxIcon.pin.view(size: 12).accessibilityHidden(true) }
                 }
                 if let preview = chat.preview {
                     MaxTheme.verbatim(preview, style: .rowSubtitle, color: .textSecondary)

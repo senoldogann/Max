@@ -89,6 +89,16 @@
         }
       }
     },
+    "A stop is already running." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir durdurma zaten çalışıyor."
+          }
+        }
+      }
+    },
     "A task is running" : {
       "localizations" : {
         "en" : {
@@ -225,6 +235,16 @@
         }
       }
     },
+    "An approval is waiting, so this push stays on." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir onay bekliyor, bu yüzden bu bildirim açık kalır."
+          }
+        }
+      }
+    },
     "Another app already uses this shortcut. Choose a different one." : {
       "localizations" : {
         "tr" : {
@@ -339,6 +359,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Arka planda çalışma"
+          }
+        }
+      }
+    },
+    "Blocked runs" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Engellenen işler"
           }
         }
       }
@@ -485,6 +515,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Başka bir port seç: 443, 10000 ve 8770 kullanılamaz."
+          }
+        }
+      }
+    },
+    "Choose which pushes reach your devices. An approval push stays on while an approval waits." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hangi bildirimlerin cihazlarına ulaşacağını seç. Bir onay bekliyorsa onay bildirimi açık kalır."
           }
         }
       }
@@ -643,6 +683,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chrome profilindeki yalnızca çerezleri Max’inkine kopyalar; böylece Max’in tarayıcısı bu sitelerde senin adınla oturum açmış olur. Önce Chrome’u kapat. macOS Chrome Safe Storage anahtarını sorarsa İzin Ver’i (Allow) tıkla, asla Her Zaman İzin Ver’i (Always Allow) değil."
+          }
+        }
+      }
+    },
+    "Could not confirm everything stopped. %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durdurma doğrulanamadı. %@"
           }
         }
       }
@@ -975,6 +1025,22 @@
         }
       }
     },
+    "Drag to resize the panel" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag to resize the panel"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paneli boyutlandırmak için sürükle"
+          }
+        }
+      }
+    },
     "Engine" : {
       "localizations" : {
         "en" : {
@@ -1055,6 +1121,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Akış"
+          }
+        }
+      }
+    },
+    "Finished runs" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biten işler"
           }
         }
       }
@@ -1331,6 +1407,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chrome oturumların içe aktarıldı. Max %lld çerezi okuyabiliyor."
+          }
+        }
+      }
+    },
+    "Inspector width" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inspector width"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panel genişliği"
           }
         }
       }
@@ -1639,6 +1731,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max, kurtarmayı tamamlamak için motor dosyalarını taşıyamadı. Kurtarma dosyaların korundu."
+          }
+        }
+      }
+    },
+    "Max could not reach the engine, so the stop is unconfirmed." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max motora ulaşamadı, bu yüzden durdurma doğrulanamadı."
           }
         }
       }
@@ -2333,6 +2435,16 @@
         }
       }
     },
+    "Nothing waits on you." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seni bekleyen bir şey yok."
+          }
+        }
+      }
+    },
     "Nothing was running." : {
       "localizations" : {
         "en" : {
@@ -2345,6 +2457,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Çalışan bir şey yoktu."
+          }
+        }
+      }
+    },
+    "Notifications" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildirimler"
           }
         }
       }
@@ -2871,6 +2993,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sağlayıcı"
+          }
+        }
+      }
+    },
+    "Questions" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorular"
           }
         }
       }
@@ -3835,6 +3967,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hedeflerine göre Max’in senin için yapabilecekleri."
+          }
+        }
+      }
+    },
+    "This Mac's Max is older than the Needs you list. Update Max on the Mac." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac’teki Max, seni bekleyenler listesinden eski. Max’i Mac’te güncelle."
+          }
+        }
+      }
+    },
+    "This Mac's Max is older than these switches. Update Max on the Mac." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac’teki Max bu anahtarlardan eski. Max’i Mac’te güncelle."
           }
         }
       }
