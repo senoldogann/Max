@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// One message action under a bubble (`MessageBubble`, task 796): a
-/// plain button around `MessageHoverButtonLabel`, named for VoiceOver
-/// and found by a UI test through its identifier.
+/// One message action (`MessageBubble`, task 796): a plain button
+/// around `MessageHoverButtonLabel`, named for VoiceOver and found
+/// by a UI test through its identifier.
 struct MessageHoverButton: View {
     let icon: MaxIcon
     let label: LocalizedStringResource
@@ -48,7 +48,7 @@ struct MessageHoverButtonLabel: View {
     }
 }
 
-/// The iPhone tap reveal for the message action row (task 796):
+/// The iPhone tap reveal for a reply's action row (task 796):
 /// simultaneous, so links, cards and the long-press menu keep their
 /// own gestures and the tap only toggles the row. A no-op on the Mac,
 /// where hover and keyboard focus reveal it.

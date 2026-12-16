@@ -139,11 +139,12 @@ The chat is the home screen and the one the reference leads with.
 - **Suggested replies** render as dashed-outline rounded boxes under the assistant reply
   (1 pt dashed `controlStroke`, radius 12), stacked full-width, when the engine offers them.
   Until the engine sends suggestions, nothing shows.
-- **Hover actions** (task 796). Hovering a message shows small plain icon buttons in a row
-  under the message, left-aligned with a reply's text (under the owner bubble's trailing
-  edge): reply, copy, and `ellipsis` for the rest, no background plate. The row is always
-  in the layout, only faded, so revealing it never shifts the text; tabbing to a button
-  reveals it too, and every action is also in the right-click menu.
+- **Hover actions** (task 796). Hovering a reply shows small plain icon buttons in a row
+  under it, left-aligned with its text: reply, copy, and `ellipsis` for the rest, no
+  background plate. The row is always in the layout, only faded, so revealing it never
+  shifts the text. The owner's bubble reserves no row: hovering it shows the same icons
+  overlaid beside the bubble, over the column's empty side. Tabbing to a button reveals
+  them too, and every action is also in the right-click menu.
 - **Composer.** A floating Liquid Glass pill at the bottom of the column, 64 pt tall: `plus` on the
   left (hidden until attachments work, per the unbuilt-parts rule), placeholder "Message", `mic` on
   the right; with text present, a prominent-glass round send button tinted with the theme accent
