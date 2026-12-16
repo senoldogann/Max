@@ -189,6 +189,7 @@ extension MacRootView {
                 activitySession: activitySession,
                 schedulesSession: schedulesSession,
                 approvalsSession: approvalsSession,
+                memoryDocuments: memoryDocuments,
                 chatSession: session,
                 highlightedApprovalID: highlightedApprovalID,
                 onClose: { showInspector = false },
