@@ -11,6 +11,7 @@ from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.dispatch import dispatch_tool
 from maxd.agent.tools.owner_control import OwnerControlGate
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolSpec
+from maxd.agent.tools.taint import tainting
 from maxd.agent.tools.web_fetch import WebFetchTools
 from maxd.agent.tools.web_search import WebSearchTools
 from maxd.approvals.broker import ApprovalBroker
@@ -29,6 +30,7 @@ from maxd.providers.base import (
     Usage,
 )
 from maxd.providers.opencode_go import GoRound, OpenCodeGo, go_history
+from maxd.store.conversation_taint import ConversationTaintStore
 from maxd.store.policy import PolicyStore
 
 _PUBLIC_TOOLS = frozenset({"web_search", "web_fetch"})
@@ -85,14 +87,19 @@ def public_go_tools(
     """The one Go tool set: ``web_search`` and ``web_fetch`` behind Max's approval gate,
     nothing else: the same search tool the Claude runs get (task 351).
 
-    The registry is not wrapped for conversation taint yet (task 358). A Go run is still
-    marked: it yields each ``ToolCall`` before dispatching it, and the run stream marks the
-    conversation on that call (task 319), so a failed mark ends the run before the tool runs.
+    The registry is wrapped for conversation taint exactly as the Claude registry is (tasks
+    319 and 358), so a fetched page marks the conversation before the model reads it, and a
+    fetch chosen after that asks as a send.
     """
     access = GoToolAccess()
     gate = OwnerControlGate(ApprovalGate(broker, access, policy), control)
-    registry = WebSearchTools.on_this_mac(gate).registry()
-    return GoTools(access, registry.combined(WebFetchTools.on_this_mac(gate).registry()), control)
+    registry = (
+        WebSearchTools.on_this_mac(gate)
+        .registry()
+        .combined(WebFetchTools.on_this_mac(gate).registry())
+        .wrapped(tainting(ConversationTaintStore(policy.database_path)))
+    )
+    return GoTools(access, registry, control)
 
 
 def _definition(spec: ToolSpec) -> dict[str, object]:

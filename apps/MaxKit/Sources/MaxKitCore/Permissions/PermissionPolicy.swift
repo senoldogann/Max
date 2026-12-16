@@ -180,14 +180,44 @@ public struct PolicyCategory: Decodable, Equatable, Sendable {
     }
 }
 
+/// One stored "always allow this site" rule (task 246): Web browsing
+/// on this exact scheme and host runs without a card, no wildcard.
+public struct SiteRule: Decodable, Equatable, Hashable, Sendable {
+    public let scheme: String
+    public let host: String
+
+    public init(scheme: String, host: String) {
+        self.scheme = scheme
+        self.host = host
+    }
+
+    /// The rule as the owner reads it, e.g. `https://example.com`.
+    public var site: String { "\(scheme)://\(host)" }
+}
+
 /// The whole policy, with the revision a change must match.
 public struct PermissionPolicy: Decodable, Equatable, Sendable {
     public let revision: Int
     public let categories: [PolicyCategory]
+    /// Stored per-site Web rules, host order; empty from an older engine.
+    public let siteRules: [SiteRule]
 
-    public init(revision: Int, categories: [PolicyCategory]) {
+    public init(revision: Int, categories: [PolicyCategory], siteRules: [SiteRule] = []) {
         self.revision = revision
         self.categories = categories
+        self.siteRules = siteRules
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case revision, categories
+        case siteRules = "site_rules"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        revision = try container.decode(Int.self, forKey: .revision)
+        categories = try container.decode([PolicyCategory].self, forKey: .categories)
+        siteRules = try container.decodeIfPresent([SiteRule].self, forKey: .siteRules) ?? []
     }
 
     /// The row for one ID, if the engine listed it.

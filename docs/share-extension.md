@@ -30,10 +30,7 @@ builds, and the sheet says the share could not be kept.
    `message_id` = the payload id, and a refusal when maxd refuses the
    share for good), written before the first upload so a retry replays
    instead of duplicating.
-4. The drain itself in both apps: triggers on open and connection,
-   one flight at a time, HEIC converted to JPEG at a 2048 px long
-   side, a refused share (413/422) skipped into a visible "Could not
-   share" row with Remove and, for a provider refusal only, Retry;
-   the sheet enforces the 20 MiB per-message total and refuses movies
-   and unsupported types up front.
-5. Simulator check sharing a Safari link; Mac share sheet check.
+4. The drain engine in MaxKit (`ShareDrain`): oldest first, one
+   flight, state before upload, coded refusals skipped.
+5. Wiring: triggers, HEIC to JPEG (2048 px), refused row, sheet.
+6. Simulator check sharing a Safari link; Mac share sheet check.
