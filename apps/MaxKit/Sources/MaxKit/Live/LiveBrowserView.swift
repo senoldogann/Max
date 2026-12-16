@@ -135,11 +135,6 @@ public struct LiveBrowserView: View {
                 .scaledToFit()
                 .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                .frame(
-                    width: MaxStateMetrics.iconCircle,
-                    height: MaxStateMetrics.iconCircle
-                )
-                .background(MaxTheme.ColorToken.surfaceMuted.color, in: Circle())
                 .accessibilityHidden(true)
             MaxTheme.text(
                 localized("Max is not using the browser right now", table: "Live"), style: .body

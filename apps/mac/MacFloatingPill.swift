@@ -170,6 +170,6 @@ struct MacStatusPill: View {
     }
 
     private var dotToken: MaxTheme.ColorToken {
-        statusLine?.needsApproval == true ? .badgeYellow : connectionState.dotToken
+        statusLine?.needsApproval == true ? .statusAmber : connectionState.dotToken
     }
 }
