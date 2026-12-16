@@ -328,6 +328,7 @@ def snapshot(client: Client) -> Manifest:
             choices={
                 text(row, "id"): text(row, "choice") for row in objects(field(policy, "categories"))
             },
+            never_ask=policy.get("never_ask") is True,
         ),
         goals=objects(client.get("/v1/goals")),
         ideas=objects(client.get("/v1/ideas")),

@@ -79,7 +79,7 @@ _COLUMNS: dict[CategoryId, str] = {category: f'"{category}"' for category in CAT
 _SELECT = (
     "SELECT revision, "
     + ", ".join(_COLUMNS[category] for category in CATEGORIES)
-    + " FROM permission_policy WHERE id = 1"
+    + ", never_ask FROM permission_policy WHERE id = 1"
 )
 
 
@@ -138,6 +138,9 @@ class Policy:
     #: The stored per-site Web rules (task 246), host order. Empty when
     #: read from a gate snapshot row, which checks rules separately.
     site_rules: tuple[SiteRule, ...] = ()
+    #: Never ask mode (task 830): stored on the policy row and read in
+    #: the same snapshot as the choices. The gate does not read it yet.
+    never_ask: bool = False
 
     def choice_for(self, category: CategoryId) -> StoredChoice:
         for row in self.categories:
@@ -204,16 +207,21 @@ def is_loosening(category: CategoryId, current: StoredChoice, proposed: Choice) 
 
 
 def policy_from_row(row: tuple[object, ...] | None) -> Policy:
-    if row is None or len(row) != len(CATEGORIES) + 1:
+    if row is None or len(row) != len(CATEGORIES) + 2:
         raise PolicyCorruptError("the permission policy row is missing")
     revision = row[0]
     if type(revision) is not int or revision < 1:
         raise PolicyCorruptError("the permission policy revision is unreadable")
     categories: list[CategoryChoice] = []
-    for category, stored in zip(CATEGORIES, row[1:], strict=True):
+    for category, stored in zip(CATEGORIES, row[1:-1], strict=True):
         choice: StoredChoice = stored if stored in CHOICES else "invalid"
         categories.append(CategoryChoice(category, choice))
-    return Policy(revision, tuple(categories))
+    # A stored mode outside {0, 1} is corrupt and fails closed, like a
+    # corrupt choice: it can never read as "on" (task 830).
+    never_ask = row[-1]
+    if type(never_ask) is not int or never_ask not in (0, 1):
+        raise PolicyCorruptError("the permission policy never_ask value is unreadable")
+    return Policy(revision, tuple(categories), never_ask=bool(never_ask))
 
 
 def _read(connection: sqlite3.Connection) -> Policy:
@@ -223,7 +231,7 @@ def _read(connection: sqlite3.Connection) -> Policy:
     except sqlite3.Error as error:
         raise PolicyCorruptError("the permission policy table is unreadable") from error
     policy = policy_from_row(row)
-    return Policy(policy.revision, policy.categories, rules)
+    return Policy(policy.revision, policy.categories, rules, policy.never_ask)
 
 
 def _write(
@@ -351,6 +359,51 @@ class PolicyStore:
                 ),
             )
         return challenge
+
+    def set_never_ask(
+        self, enabled: bool, expected_revision: int, proof: PolicyProof | None
+    ) -> Policy:
+        """Move the Never ask mode (task 830) at ``expected_revision``.
+
+        Turning it on is the largest loosening the policy has, so it
+        needs the device proof signed over ``policy:never_ask``, ``off``
+        to ``on``, the revision and purpose ``policy``; without one it
+        raises ``PolicyLooseningError``. Turning it off tightens and
+        needs no proof. Repeating the current state is a no-op: no
+        proof is verified or consumed and the revision does not move.
+        The stored category choices are never rewritten either way.
+        """
+        self.initialize()
+        with closing(connect(self.database_path)) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            current = _read(connection)
+            if current.revision != expected_revision:
+                raise StalePolicyRevisionError("the permission policy revision has moved")
+            if current.never_ask == enabled:
+                return current
+            if enabled:
+                if proof is None:
+                    raise PolicyLooseningError("loosening needs device proof")
+                try:
+                    verify_and_consume_proof(
+                        connection,
+                        DeviceProof(proof.device_id, proof.challenge_id, proof.signature),
+                        "policy:never_ask",
+                        "off",
+                        "on",
+                        str(expected_revision),
+                        "policy",
+                    )
+                except DeviceProofError as error:
+                    raise PolicyProofError(str(error)) from None
+            cursor = connection.execute(
+                "UPDATE permission_policy SET never_ask = ?,"
+                " revision = revision + 1 WHERE id = 1 AND revision = ?",
+                (1 if enabled else 0, expected_revision),
+            )
+            if cursor.rowcount != 1:
+                raise StalePolicyRevisionError("the permission policy revision has moved")
+            return _read(connection)
 
     def patch_with_proof(
         self,

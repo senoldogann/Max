@@ -166,5 +166,9 @@
   {
     "route": "GET /v1/providers/{provider_id}/models",
     "capability": "provider_models"
+  },
+  {
+    "route": "PATCH /v1/policy/never-ask",
+    "capability": "never_ask"
   }
 ]

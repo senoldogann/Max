@@ -24,6 +24,9 @@ _SELECT = (
     "SELECT EXISTS(SELECT 1 FROM runs WHERE id = ? AND status = 'running'),"
     " p.revision, "
     + ", ".join(f'p."{category}"' for category in CATEGORIES)
+    # Never ask (task 830) rides the same snapshot; the gate does not
+    # read the mode yet, that is the gate slice.
+    + ", p.never_ask"
     # The per-site Web rule for this step (task 246).
     + ", EXISTS(SELECT 1 FROM permission_site_rules"
     " WHERE category = ? AND scheme = ? AND host = ?)"

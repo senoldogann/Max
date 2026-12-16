@@ -313,3 +313,85 @@ def test_delete_removes_a_rule_stored_in_another_case(tmp_path: Path) -> None:
         path = "/v1/policy/site-rules/https/example.com"
         removed = client.delete(path, headers={**headers, "If-Match": '"2"'})
         assert removed.status_code == 200 and removed.json()["site_rules"] == []
+
+
+def test_never_ask_defaults_off_and_repeating_it_is_a_no_op(tmp_path: Path) -> None:
+    """Task 830 slice 2: the wire field, and no revision bump on a repeat."""
+    client, _, headers = _client(tmp_path)
+    with client:
+        body = client.get("/v1/policy", headers=headers).json()
+        assert body.get("never_ask", False) is False
+        repeated = client.patch(
+            "/v1/policy/never-ask", json={"enabled": False}, headers={**headers, "If-Match": '"1"'}
+        )
+        assert repeated.status_code == 200
+        assert repeated.json()["revision"] == 1
+        assert repeated.json().get("never_ask", False) is False
+
+
+def test_never_ask_on_needs_proof_and_strict_body(tmp_path: Path) -> None:
+    """Task 830: on is a loosening; the body never coerces or takes extras."""
+    client, _, headers = _client(tmp_path)
+    with client:
+        missing = client.patch("/v1/policy/never-ask", json={"enabled": True}, headers=headers)
+        assert missing.status_code == 428
+        stale = client.patch(
+            "/v1/policy/never-ask", json={"enabled": True}, headers={**headers, "If-Match": '"9"'}
+        )
+        assert stale.status_code == 412
+        unproved = client.patch(
+            "/v1/policy/never-ask", json={"enabled": True}, headers={**headers, "If-Match": '"1"'}
+        )
+        assert unproved.status_code == 403
+        assert unproved.json()["detail"]["code"] == "needs_device_proof"
+        for bad in ({"enabled": "true"}, {"enabled": 1}, {"enabled": True, "extra": 1}):
+            refused = client.patch(
+                "/v1/policy/never-ask", json=bad, headers={**headers, "If-Match": '"1"'}
+            )
+            assert refused.status_code == 422, bad
+        assert client.get("/v1/policy", headers=headers).json().get("never_ask", False) is False
+
+
+def test_never_ask_on_with_proof_then_off_without(tmp_path: Path) -> None:
+    """Task 830: one signed proof turns it on; off is instant tightening,
+    and the stored category choices are untouched either way."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    from maxd.store.device_proof import canonical_proof_bytes, encode_base64url
+
+    client, settings, headers = _client(tmp_path)
+    private = ec.generate_private_key(ec.SECP256R1())
+    der = private.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+    with client:
+        client.get("/v1/policy", headers=headers)
+        with sqlite3.connect(settings.database_path) as connection, connection:
+            device_id = connection.execute("SELECT id FROM devices").fetchone()[0]
+            connection.execute(
+                "UPDATE devices SET proof_public_key = ? WHERE id = ?",
+                (encode_base64url(der), device_id),
+            )
+        challenge = client.post("/v1/policy/challenges", headers=headers).json()
+        canonical = canonical_proof_bytes(
+            device_id, "policy:never_ask", "off", "on", "1", "policy", challenge["nonce"]
+        )
+        proof = {
+            "challenge_id": challenge["challenge_id"],
+            "signature": encode_base64url(private.sign(canonical, ec.ECDSA(hashes.SHA256()))),
+        }
+        turned_on = client.patch(
+            "/v1/policy/never-ask",
+            json={"enabled": True, "proof": proof},
+            headers={**headers, "If-Match": '"1"'},
+        )
+        assert turned_on.status_code == 200, turned_on.text
+        assert turned_on.json()["never_ask"] is True
+        assert turned_on.json()["revision"] == 2
+        assert {row["choice"] for row in turned_on.json()["categories"]} == {"inherit"}
+        turned_off = client.patch(
+            "/v1/policy/never-ask", json={"enabled": False}, headers={**headers, "If-Match": '"2"'}
+        )
+        assert turned_off.status_code == 200
+        assert turned_off.json().get("never_ask", False) is False
+        assert turned_off.json()["revision"] == 3
