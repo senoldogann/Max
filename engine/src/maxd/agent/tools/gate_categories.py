@@ -16,7 +16,7 @@ from maxd.agent.tools.targets import classifier_target
 from maxd.files.categories import file_category, is_file_tool
 from maxd.schedules.models import ApprovalMode
 from maxd.store.gate_state import GateState
-from maxd.store.policy import CATEGORIES, CategoryId, effective_result, taint_asks
+from maxd.store.policy import CATEGORIES, CategoryId, effective_result
 
 _RISK_CATEGORIES: dict[RiskCategory, CategoryId] = {
     RiskCategory.PAYMENT: "payment",
@@ -295,25 +295,6 @@ def action_categories(
     if primary is None and forced:
         return ("memory",), "memory", forced
     return categories, primary, forced
-
-
-def never_ask_floor(
-    tool: str, target: ToolTarget, tainted: bool, categories: tuple[CategoryId, ...]
-) -> bool:
-    """Whether the call asks even while Never ask is on (task 830).
-
-    The mode only turns an Ask from the policy or Ask Risky into Allow.
-    Every ask that holds in every mode, Full Auto included, stays: the
-    forced asks (``always_asks``: card fills, login creation, clipboard
-    reads, IDENTITY.md and SOUL.md writes, uploads, extensions, schedules,
-    Mail and Messages), the tool-level taint ask and a category's taint ask.
-    The words asking for these may come from a hostile page.
-    """
-    return (
-        always_asks(tool, target)
-        or asks_when_tainted(tool, tainted)
-        or any(taint_asks(category, tainted) for category in categories)
-    )
 
 
 def never_asks(tool: str) -> bool:

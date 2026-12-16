@@ -7670,6 +7670,50 @@
         "title": "MessageAttachmentOut",
         "description": "One stored file a message carries.\n\n``width`` and ``height`` are set for an image and null for a PDF, a text\nfile or a video (task 574), which have no dimensions the engine reads."
       },
+      "MessageDraftItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "const": "message_draft",
+            "title": "Type"
+          },
+          "fallback": {
+            "type": "string",
+            "maxLength": 8192,
+            "title": "Fallback",
+            "default": ""
+          },
+          "to": {
+            "type": "string",
+            "maxLength": 240,
+            "title": "To",
+            "default": ""
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 280,
+            "title": "Preview",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "fallback",
+          "to",
+          "preview"
+        ],
+        "title": "MessageDraftItem",
+        "description": "One entry of the stored array: an iMessage draft Max saved (task 866).\n\nThe card shows the recipient and the start of Max's own text; Send\nsends through the gated ``messages_send`` path, Edit changes the\ntext, and Discard closes the draft without sending."
+      },
       "MessageFailureOut": {
         "properties": {
           "code": {
@@ -7837,6 +7881,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/MailReplyItem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageDraftItem"
                     }
                   ],
                   "discriminator": {
@@ -7845,6 +7892,7 @@
                       "cards": "#/components/schemas/CardsItem",
                       "mail_draft": "#/components/schemas/MailDraftItem",
                       "mail_reply": "#/components/schemas/MailReplyItem",
+                      "message_draft": "#/components/schemas/MessageDraftItem",
                       "page": "#/components/schemas/PageItem",
                       "question": "#/components/schemas/QuestionItem"
                     }

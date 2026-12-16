@@ -11,6 +11,7 @@ from typing import Literal
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.gate_categories import line_category
+from maxd.approvals.broker import ApprovalAnswer
 from maxd.approvals.types import ApprovalResolution
 from maxd.desktop.protected import (
     PROTECTED_APP_BUNDLE_IDS,
@@ -27,6 +28,9 @@ from maxd.tool_steps import ToolStepReason
 _MAX_FOLDED = frozenset(bundle.casefold() for bundle in MAX_BUNDLE_IDS)
 _PROTECTED_FOLDED = frozenset(bundle.casefold() for bundle in PROTECTED_APP_BUNDLE_IDS)
 _REFUSED_FOLDED = frozenset(bundle.casefold() for bundle in REFUSED_APP_BUNDLE_IDS)
+
+#: What a check says when the run ended before the call could go ahead.
+ENDED_TEXT = "This run has ended. The action was not taken."
 
 
 #: The step reason each gate refusal records on the tool call it stopped.
@@ -107,6 +111,19 @@ def write_gate_line(
             outcome.resolution,
             outcome.reason,
         )
+    )
+
+
+def cancelled_outcome(answer: ApprovalAnswer | None) -> GateOutcome:
+    """The line for a check cancelled while it waited: the owner's own
+    answer when the card was already decided, ``expired`` when still open."""
+    return GateOutcome(
+        GateDecision(False, ENDED_TEXT),
+        asked=answer is not None,
+        resolution=answer.resolution if answer is not None else None,
+        request_id=answer.request_id if answer is not None else None,
+        reason="ended",
+        never_ask=answer.never_ask if answer is not None else False,
     )
 
 
