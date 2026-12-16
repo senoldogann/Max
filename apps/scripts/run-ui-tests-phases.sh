@@ -112,6 +112,7 @@ mac_approvals_act() {
     -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalAllowContinuesRun \
     -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalDenyEndsRun \
     -only-testing:MaxMacUITests/MaxMacApprovalUITests/testSendWhileReplyWaitsAndShowsBothRepliesInOrder \
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testAvatarMenuApprovalsOpensInspectorSegment \
     -only-testing:MaxMacUITests/MaxMacMenuBarUITests
 }
 

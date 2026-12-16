@@ -3525,6 +3525,22 @@
         }
       }
     },
+    "Show all chats" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show all chats"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tüm sohbetleri göster"
+          }
+        }
+      }
+    },
     "Show live view" : {
       "localizations" : {
         "en" : {

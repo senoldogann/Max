@@ -36,7 +36,7 @@ def _with_resume_note(plan: RunPlan, note: str) -> RunPlan:
 
     def briefed() -> ProviderPrompt:
         built = prompt()
-        return ProviderPrompt(built.history, built.system.rstrip() + "\n\n" + note + "\n")
+        return replace(built, system=built.system.rstrip() + "\n\n" + note + "\n")
 
     return replace(plan, prompt=briefed)
 

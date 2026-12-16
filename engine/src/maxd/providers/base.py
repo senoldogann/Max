@@ -68,10 +68,18 @@ class ChatMessage:
 
 @dataclass(frozen=True, slots=True)
 class ProviderPrompt:
-    """What one provider call receives: the conversation and the system prompt."""
+    """What one provider call receives: the conversation and the system prompt.
+
+    ``memory_bases`` is the per-key base of the MEMORY.md snapshot the
+    system prompt was built from (None when the prompt carries no memory
+    snapshot); the run records it so a memory write checks what the run
+    saw, not what the owner may have saved since (task 729). A duplicated
+    key's base is None: no single line is what the run saw for it.
+    """
 
     history: list[ChatMessage]
     system: str
+    memory_bases: tuple[tuple[str, str | None], ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
