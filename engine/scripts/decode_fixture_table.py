@@ -119,6 +119,15 @@ ROUTES: tuple[Route, ...] = (
     _route("schedule-delete", "DELETE", "/v1/schedules/{schedule_id}", "Void", "void"),
     _route("scheduler-hold", "GET", "/v1/schedules/hold", "SchedulerHold", "json"),
     _route("scheduler-hold-set", "PUT", "/v1/schedules/hold", "SchedulerHold", "json"),
+    _route(
+        "message-send-located",
+        "PUT",
+        "/v1/conversations/{conversation_id}/located-messages/{message_id}",
+        "CreatedRun",
+        "json",
+    ),
+    _route("turn-location", "GET", "/v1/turn-location", "TurnLocationSetting", "json"),
+    _route("turn-location-set", "PUT", "/v1/turn-location", "TurnLocationSetting", "json"),
     _route("privacy", "GET", "/v1/privacy", "PrivacySummary", "json"),
     _route("privacy-erase", "POST", "/v1/privacy/erase", "EraseReport", "json"),
     _route("chrome-history", "GET", "/v1/privacy/chrome-history", "ChromeHistoryStatus", "json"),
@@ -507,6 +516,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("secret-requests", "[].status", ("pending", "saved", "cancelled", "expired")),
     _slot("secret-requests", "[].decided_credential_kind", ("bearer", "device_proof")),
     _slot("message-send", ".run_state", _RUN_STATES),
+    _slot("message-send-located", ".run_state", _RUN_STATES),
     _slot("message-edit", ".run_state", _RUN_STATES),
     _slot("message-regenerate", ".run_state", _RUN_STATES),
 )

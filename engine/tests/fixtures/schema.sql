@@ -1,4 +1,4 @@
--- user_version 56
+-- user_version 57
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -485,7 +485,7 @@ CREATE TABLE "messages" (
     reply_to_message_id TEXT,
     reply_to_item_id TEXT,
     reply_to_option_id TEXT,
-    origin TEXT CHECK (origin IS NULL OR origin = 'idea'),
+    origin TEXT CHECK (origin IS NULL OR origin = 'idea'), location_json TEXT,
     CONSTRAINT reply_item_requires_message
         CHECK (reply_to_item_id IS NULL OR reply_to_message_id IS NOT NULL)
 );
@@ -727,6 +727,13 @@ CREATE TABLE tainted_files (
         marked_at TEXT NOT NULL,
         PRIMARY KEY (device, inode)
     ) WITHOUT ROWID;
+
+-- table turn_location_state on turn_location_state
+CREATE TABLE turn_location_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+    updated_at TEXT NOT NULL
+);
 
 -- table vault_entries on vault_entries
 CREATE TABLE vault_entries (

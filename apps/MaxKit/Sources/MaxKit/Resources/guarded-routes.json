@@ -68,6 +68,18 @@
     "capability": "daily_idea_notifications"
   },
   {
+    "route": "GET /v1/turn-location",
+    "capability": "turn_location"
+  },
+  {
+    "route": "PUT /v1/turn-location",
+    "capability": "turn_location"
+  },
+  {
+    "route": "PUT /v1/conversations/{conversation_id}/located-messages/{message_id}",
+    "capability": "turn_location"
+  },
+  {
     "route": "POST /v1/browser/import-chrome",
     "capability": "chrome_sign_in_import"
   },
