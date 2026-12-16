@@ -39,7 +39,8 @@ struct FeedScreen: View {
         } else if session.items.isEmpty {
             MaxStateView(
                 icon: .feed, title: "Nothing finished yet",
-                message: "When a schedule runs, its result shows up here.", action: nil
+                message: "When a schedule runs, its result shows up here.", action: nil,
+                hero: .emptyWonder
             )
             .accessibilityIdentifier("feed-empty")
         } else {
