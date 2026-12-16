@@ -95,6 +95,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "conversation_pinning",
                 "schedule_home_chat",
                 "claude_model_choice",
+                "claude_choice_phone",
                 "live_remote_input",
                 "browser_profiles",
                 "chrome_sign_in_import",
