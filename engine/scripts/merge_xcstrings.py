@@ -7,6 +7,11 @@ the common ancestor and the two sides. A key both sides changed differently is
 a real conflict: the driver leaves our side in place, names the keys, and exits
 1 so git reports the file as conflicted.
 
+The result is in canonical form (``canonical_text``): Xcode's layout with
+every object's keys sorted, so a merged catalog reads the same as one written
+by hand and the per-feature tables stay in one order (task 647). Run
+``merge_xcstrings.py --canonical FILE...`` to rewrite catalogs in that form.
+
 Git calls it as ``merge_xcstrings.py %O %A %B`` (ancestor, ours, theirs) and
 reads the result from ``%A``. Stdlib only and Python 3.9 compatible, because
 git runs it with the system ``python3`` (3.9 on macOS). Register it once per
@@ -67,14 +72,17 @@ def parse_catalog(text: str) -> Catalog:
     return parsed
 
 
-def render_catalog(catalog: Catalog, separator: str) -> str:
-    """The catalog in Xcode's layout: two-space indent and the given key separator."""
-    return json.dumps(catalog, indent=2, ensure_ascii=False, separators=(",", separator)) + "\n"
+def render_catalog(catalog: Catalog) -> str:
+    """The catalog in canonical form: Xcode's two-space layout and ``" : "``, every key sorted."""
+    return (
+        json.dumps(catalog, indent=2, ensure_ascii=False, separators=(",", " : "), sort_keys=True)
+        + "\n"
+    )
 
 
-def key_separator(text: str) -> str:
-    """The key separator a catalog file uses: Xcode writes ``" : "``, some files ``": "``."""
-    return " : " if '" : ' in text else ": "
+def canonical_text(text: str) -> str:
+    """A catalog's text in canonical form; a canonical catalog comes back unchanged."""
+    return render_catalog(parse_catalog(text))
 
 
 def _choose(base: _T, ours: _T, theirs: _T) -> tuple[_T, bool]:  # noqa: UP047  # see _T
@@ -84,19 +92,6 @@ def _choose(base: _T, ours: _T, theirs: _T) -> tuple[_T, bool]:  # noqa: UP047  
     if base == ours:
         return theirs, False
     return ours, True
-
-
-def _merged_order(ours: Sequence[str], theirs: Sequence[str], keep: set[str]) -> list[str]:
-    """Our key order, with each key only theirs has placed after its predecessor in theirs."""
-    order = [key for key in ours if key in keep]
-    placed = set(order)
-    for index, key in enumerate(theirs):
-        if key in placed or key not in keep:
-            continue
-        before = next((k for k in reversed(theirs[:index]) if k in placed), None)
-        order.insert(order.index(before) + 1 if before is not None else 0, key)
-        placed.add(key)
-    return order
 
 
 def _get(strings: dict[str, Json], key: str) -> Json | _Absent:
@@ -115,8 +110,7 @@ def _merge_strings(
             conflicts.append(key)
         if not isinstance(chosen, _Absent):
             merged[key] = chosen
-    order = _merged_order(list(ours), list(theirs), set(merged))
-    return {key: merged[key] for key in order}, tuple(sorted(conflicts))
+    return merged, tuple(sorted(conflicts))
 
 
 def _strings(catalog: Catalog) -> dict[str, Json]:
@@ -127,7 +121,7 @@ def _strings(catalog: Catalog) -> dict[str, Json]:
 
 
 def merge_catalogs(base_text: str, ours_text: str, theirs_text: str) -> MergeResult:
-    """The three-way merge of three catalog texts, laid out like ours."""
+    """The three-way merge of three catalog texts, in canonical form."""
     base, ours, theirs = (parse_catalog(t) for t in (base_text, ours_text, theirs_text))
     conflicts: list[str] = []
     merged: Catalog = {}
@@ -140,13 +134,18 @@ def merge_catalogs(base_text: str, ours_text: str, theirs_text: str) -> MergeRes
         merged[field] = value
     strings, string_conflicts = _merge_strings(_strings(base), _strings(ours), _strings(theirs))
     merged["strings"] = strings
-    ordered = {key: merged[key] for key in sorted(merged)}
-    text = render_catalog(ordered, key_separator(ours_text))
-    return MergeResult(text, tuple(conflicts) + string_conflicts)
+    return MergeResult(render_catalog(merged), tuple(conflicts) + string_conflicts)
 
 
 def main(argv: Sequence[str]) -> int:
-    """Merge ``%O %A %B`` into ``%A``; 0 when clean, 1 when keys conflict."""
+    """Merge ``%O %A %B`` into ``%A``; 0 when clean, 1 when keys conflict.
+
+    ``--canonical FILE...`` instead rewrites each catalog in canonical form.
+    """
+    if argv and argv[0] == "--canonical":
+        for path in (Path(arg) for arg in argv[1:]):
+            path.write_text(canonical_text(path.read_text(encoding="utf-8")), encoding="utf-8")
+        return 0
     base_path, ours_path, theirs_path = (Path(arg) for arg in argv)
     texts = [path.read_text(encoding="utf-8") for path in (base_path, ours_path, theirs_path)]
     result = merge_catalogs(*texts)

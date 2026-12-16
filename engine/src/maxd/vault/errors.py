@@ -8,7 +8,9 @@ messages name the account only through the caller's opaque id, never
 the secret itself.
 
 A metadata row whose Keychain item is gone is ``VaultEntryMissingError``:
-the store fails closed, keeps the row and never refills it.
+the store fails closed, keeps the row and never refills it. A read that
+began before an owner erase is ``VaultErasedError``: the blob, if one was
+already fetched, is dropped instead of returned.
 """
 
 from maxd.vault.protocol import VaultErrorCode
@@ -19,6 +21,7 @@ __all__ = [
     "VaultDuplicateEntryError",
     "VaultEntitlementMissingError",
     "VaultEntryMissingError",
+    "VaultErasedError",
     "VaultError",
     "VaultInternalError",
     "VaultInvalidEntryError",
@@ -77,6 +80,10 @@ class VaultInvalidEntryError(VaultError):
 
 class VaultEntryMissingError(VaultError):
     """A metadata row exists but its Keychain item is gone; fail closed."""
+
+
+class VaultErasedError(VaultError):
+    """An erase ran after the read began; nothing read is returned."""
 
 
 class UnknownVaultEntryError(VaultError):

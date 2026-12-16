@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The pieces every grouped settings page is built from, so the iPhone settings
 /// sheet, its pages and the problem-report sheet share one look. See
-/// `docs/design.md`, "Settings".
+/// `docs/design/settings.md`, "Settings".
 
 /// A grouped settings card: its rows stacked edge to edge on `groupedSurface`,
 /// with the card radius.

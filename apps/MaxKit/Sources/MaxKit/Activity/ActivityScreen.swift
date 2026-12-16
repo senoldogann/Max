@@ -113,7 +113,7 @@ public struct ActivityScreen: View {
                         Task { await session.load() }
                     } label: {
                         Label {
-                            Text("Refresh", bundle: .module)
+                            Text("Refresh", tableName: "ActivityActions", bundle: .module)
                         } icon: {
                             Image(systemName: "arrow.clockwise")
                         }
@@ -128,7 +128,7 @@ public struct ActivityScreen: View {
     private var stack: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
             if title == .shown {
-                MaxTheme.text(localized("Activity"), style: .screenTitle)
+                MaxTheme.text(localized("Activity", table: "Shared"), style: .screenTitle)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.bottom, MaxTheme.Spacing.sectionGap)
             }
@@ -156,13 +156,13 @@ public struct ActivityScreen: View {
                 .frame(maxWidth: .infinity)
         } else if let errorText = session.errorText, session.items.isEmpty {
             MaxStateView(
-                icon: .alert, title: localized("Couldn’t load activity"),
+                icon: .alert, title: localized("Couldn’t load activity", table: "ActivityActions"),
                 failure: errorText, action: retry
             )
         } else if session.items.isEmpty && session.hasLoaded {
             MaxStateView(
-                icon: .list, title: localized("No activity yet"),
-                message: localized("What Max does shows up here."), action: nil
+                icon: .list, title: localized("No activity yet", table: "ActivityActions"),
+                message: localized("What Max does shows up here.", table: "ActivityActions"), action: nil
             )
             .accessibilityIdentifier("activity-empty")
         } else {
@@ -199,7 +199,7 @@ public struct ActivityScreen: View {
     }
 
     private var retry: MaxStateAction {
-        MaxStateAction(title: localized("Try again"), isRunning: session.isLoading) {
+        MaxStateAction(title: localized("Try again", table: "Shared"), isRunning: session.isLoading) {
             Task { await session.load() }
         }
     }
@@ -227,7 +227,7 @@ private struct ActivityRow: View {
                 rowContent
             }
             .buttonStyle(.plain)
-            .accessibilityHint(Text(localized("Opens the approval")))
+            .accessibilityHint(Text(localized("Opens the approval", table: "ActivityActions")))
             .accessibilityIdentifier("activity-row-approval")
         } else {
             Button {
@@ -236,7 +236,7 @@ private struct ActivityRow: View {
                 rowContent
             }
             .buttonStyle(.plain)
-            .accessibilityHint(Text(localized("Opens the run")))
+            .accessibilityHint(Text(localized("Opens the run", table: "ActivityActions")))
             .accessibilityIdentifier("activity-row")
         }
     }
@@ -309,7 +309,7 @@ private struct ActivityRow: View {
     }
 }
 
-/// The measures of one activity row, from `docs/design.md` "Profile sheet".
+/// The measures of one activity row, from `docs/design/profile.md` "Profile sheet".
 private enum ActivityRowMetrics {
     static let circle: CGFloat = 44
     static let glyph: CGFloat = 22

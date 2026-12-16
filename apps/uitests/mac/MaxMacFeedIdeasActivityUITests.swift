@@ -32,7 +32,7 @@ final class MaxMacFeedIdeasActivityUITests: XCTestCase {
                 // One finished run, so the timeline has a row of this
                 // test's own to open whatever the fixture already held.
                 E2EHarness.startNewChat(in: app)
-                E2EHarness.sendMessageAndAwaitReply(in: app)
+                try E2EHarness.sendMessageAndAwaitReply(in: app)
             }
             assertFeedPage(in: app, dark: dark)
             assertIdeasPage(in: app, dark: dark)

@@ -20,10 +20,17 @@ struct MacIdeasScreen: View {
     private var onCompose: (String) -> Void
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
+    /// Opens a new chat with this starter prompt in the composer.
+    private var onStart: (String) -> Void
 
-    init(session: IdeasSession, onCompose: @escaping (String) -> Void) {
+    init(
+        session: IdeasSession,
+        onCompose: @escaping (String) -> Void,
+        onStart: @escaping (String) -> Void
+    ) {
         self.session = session
         self.onCompose = onCompose
+        self.onStart = onStart
     }
 
     var body: some View {
@@ -36,6 +43,8 @@ struct MacIdeasScreen: View {
                         .padding(.bottom, MaxTheme.Spacing.listRowVertical)
                 }
                 content
+                IdeaStarterCards(onOpen: { onStart($0.prompt) })
+                    .padding(.top, MaxTheme.Spacing.sectionGap)
             }
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
             .padding(.bottom, MaxTheme.Spacing.screenMargin)

@@ -5,8 +5,8 @@ import MaxKit
 /// of 52 pt rows with a leading outline icon and a trailing chevron.
 ///
 /// The sheet is `groupedBackground` and the cards `groupedSurface`, so the cards stand
-/// out in light and dark. See `docs/design.md`, "Settings".
-/// Devices, Permissions, Appearance, Dictation and About push their screens, and Privacy pushes
+/// out in light and dark. See `docs/design/settings.md`, "Settings".
+/// Devices, Permissions, Approvals, Appearance, Dictation and About push their screens, and Privacy pushes
 /// its screen once the engine lists `data_export` (Devices, Permissions and Privacy on the
 /// connection). Rows for screens that are not built are not listed at all.
 ///
@@ -14,7 +14,7 @@ import MaxKit
 /// same custom header above its scroll view (`settingsHeader`). One header model means the
 /// top inset never changes during a push or pop, so nothing jumps once the transition ends,
 /// and the title and its circle never scroll away. The custom header, not a system bar with
-/// the circle in a toolbar item, is what `docs/design.md` asks for: the 44 pt sheet circles
+/// the circle in a toolbar item, is what `docs/design/settings.md` asks for: the 44 pt sheet circles
 /// sit in a safe-area inset, because the system toolbar draws its glass capsule behind them
 /// and shows a second ring.
 struct SettingsSheet: View {
@@ -102,6 +102,10 @@ struct SettingsSheet: View {
                     AboutSettingsView(connection: connection)
                 case "Permissions":
                     PermissionsSettingsView(
+                        connection: connection, unavailableButton: unavailableButton
+                    )
+                case "Approvals":
+                    ApprovalsSettingsView(
                         connection: connection, unavailableButton: unavailableButton
                     )
                 case "Devices":
