@@ -8,7 +8,24 @@ import MaxKit
 /// conversation opens that chat, as a tapped Live Activity asks
 /// (task 617), the same landing as a finished run's push.
 extension IOSRootView {
+    /// A link that needs the chat session waits for it instead of
+    /// dropping while the first connect is still answering (task 751);
+    /// a show link opens its tab at once.
     func handleDeepLink(_ link: MaxDeepLink) {
+        for ready in pendingSessionLinks.offer(link, sessionReady: chatSession != nil) {
+            handleReadyDeepLink(ready)
+        }
+    }
+
+    /// The session arrived: handle what waited for it, oldest first.
+    func flushPendingSessionLinks() {
+        guard chatSession != nil else { return }
+        for link in pendingSessionLinks.sessionBecameReady() {
+            handleReadyDeepLink(link)
+        }
+    }
+
+    private func handleReadyDeepLink(_ link: MaxDeepLink) {
         switch link {
         case .ask(let question):
             askInChat(question)

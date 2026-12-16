@@ -64,7 +64,7 @@ from maxd.providers.claude_cli.names import (
     TOOL_SEARCH_TOOL,
 )
 from maxd.providers.claude_cli.recovery_steps import RecoverySteps
-from maxd.providers.claude_cli.retry import Emission, plan_emission, plan_final_emission
+from maxd.providers.claude_cli.retry import ReplyText
 
 __all__ = [
     "MCP_TOKEN_ENV",
@@ -206,20 +206,20 @@ class ReplyStream:
         #: A turn break waiting for the next text: set by a message start or a tool call.
         self._starts_turn = False
         self._tool_call_since_text = False
-        #: Text emitted for the current turn group, across retried messages.
-        self._emitted_text = ""
-        #: Raw deltas of the current message, and how many of them already went out.
-        self._buffer = ""
-        self._buffer_emitted = 0
-        #: The current message's text blocks from its ``assistant`` lines, joined in order.
+        #: Text emitted for the current turn group, across retried messages,
+        #: accumulated incrementally with each source's raw text (task 725).
+        self._text = ReplyText()
         self._assistant_id: str | None = None
-        self._assistant_text = ""
         #: ToolSearch call ids: their results load a deferred definition, so
         #: like the calls they are internal and never reach the tool digest.
         self._tool_search_ids: set[str] = set()
         self._last_result_at: datetime | None = None
         self._ttft_ms: int | None = None
         self._model_gap_ms: int | None = None
+
+    @property
+    def compared_chars(self) -> int:
+        return self._text.compared_chars
 
     def parse(self, raw: str) -> list[ProviderEvent]:
         line = _decode_line(raw)
@@ -246,9 +246,7 @@ class ReplyStream:
                 text = _delta_text(line)
                 if text is None:
                     return []
-                self._buffer += text
-                events, self._buffer_emitted = self._emit_text(self._buffer, self._buffer_emitted)
-                return events
+                return self._emit(*self._text.add_delta(text))
             case "assistant":
                 return self._assistant_events(line)
             case "user":
@@ -274,27 +272,12 @@ class ReplyStream:
                 result = line.get("result")
                 if not isinstance(result, str) or not result:
                     return events
-                return [
-                    *self._emit_planned(plan_final_emission(self._emitted_text, result)),
-                    *events,
-                ]
+                return [*self._emit(*self._text.add_final(result)), *events]
             case _:
                 return _line_events(line)
 
-    def _emit_text(self, raw: str, emitted: int) -> tuple[list[ProviderEvent], int]:
-        """Emit the part of ``raw`` not already out for this turn group (see ``plan_emission``).
-
-        Returns the events and how many characters of ``raw`` have now been emitted. A text
-        that departs from what went out carries its own turn break.
-        """
-        plan = plan_emission(self._emitted_text, raw, emitted)
-        return self._emit_planned(plan), plan.consumed
-
-    def _emit_planned(self, plan: Emission) -> list[ProviderEvent]:
-        self._emitted_text = plan.emitted_text
-        if not plan.text:
-            return []
-        return [self._text_event(plan.text, plan.starts_turn)]
+    def _emit(self, text: str, starts_turn: bool) -> list[ProviderEvent]:
+        return [self._text_event(text, starts_turn)] if text else []
 
     def _text_event(self, text: str, diverges: bool) -> TextDelta:
         starts_turn = diverges or self._starts_turn
@@ -315,10 +298,7 @@ class ReplyStream:
         self._tool_call_since_text = True
         if not self._has_message_starts and self._has_text:
             self._starts_turn = True
-            self._emitted_text = ""
-            self._buffer = ""
-            self._buffer_emitted = 0
-            self._assistant_text = ""
+            self._text.reset_message(keep_emitted=False)
         return call
 
     def _subagent_events(self, line: JsonObject) -> list[ProviderEvent]:
@@ -358,7 +338,7 @@ class ReplyStream:
         if message_id is None or message_id != self._assistant_id:
             # A message's text blocks, one line or one per block, are one text, as its
             # deltas are; a line naming no message stands on its own.
-            self._assistant_text = ""
+            self._text.reset_assistant()
         self._assistant_id = message_id
         events: list[ProviderEvent] = []
         for value in cast("list[object]", content):
@@ -368,9 +348,7 @@ class ReplyStream:
             if block.get("type") == "text":
                 text = block.get("text")
                 if isinstance(text, str) and text:
-                    self._assistant_text += text
-                    text_events, _ = self._emit_text(self._assistant_text, 0)
-                    events.extend(text_events)
+                    events.extend(self._emit(*self._text.add_assistant(text)))
             else:
                 call = tool_call(block)
                 if call is not None:
@@ -384,12 +362,6 @@ class ReplyStream:
         self._message_id = message_id if isinstance(message_id, str) else None
         self._has_message_starts = True
         self._tool_call_since_text = False
-        self._buffer = ""
-        self._buffer_emitted = 0
         self._assistant_id = None
-        self._assistant_text = ""
-        if is_retry:
-            self._starts_turn = False
-        else:
-            self._emitted_text = ""
-            self._starts_turn = self._has_text
+        self._text.reset_message(keep_emitted=is_retry)
+        self._starts_turn = False if is_retry else self._has_text
