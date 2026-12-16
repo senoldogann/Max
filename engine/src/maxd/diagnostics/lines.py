@@ -4,9 +4,10 @@ Every field is a closed token, a number or the engine's own type; no field is
 plain ``str`` and none is free text. The writer adds ``at`` and ``kind`` to
 every line, so a line kind does not carry them here.
 
-``code`` is the provider layer's ``ErrorCode`` and ``category`` is the gate's
-``ApprovalCategory``: the sink takes the engine's types rather than writing
-them again, so a new value reaches the sink as a type error.
+``code`` is the provider layer's ``ErrorCode`` or, on a tool step, its closed
+``ToolStepError`` cause; ``category`` is the gate's ``ApprovalCategory``: the
+sink takes the engine's types rather than writing them again, so a new value
+reaches the sink as a type error.
 """
 
 from dataclasses import dataclass
@@ -14,6 +15,7 @@ from typing import Literal
 
 from maxd.approvals.types import ApprovalCategory, ApprovalResolution
 from maxd.providers.base import ErrorCode
+from maxd.tool_steps import ToolStepError
 
 type RunID = str
 """One run's id, as the engine writes it."""
@@ -108,7 +110,7 @@ class ToolStep:
     tool: ToolName
     outcome: StepOutcome
     duration_ms: float
-    code: ErrorCode | None
+    code: ErrorCode | ToolStepError | None
 
 
 @dataclass(frozen=True, slots=True)
