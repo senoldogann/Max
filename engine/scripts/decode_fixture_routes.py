@@ -247,6 +247,7 @@ def capture_scripted(client: Client, capture: Capture, data_dir: Path) -> None:
         {"content": text(memory, "content"), "base_sha256": text(memory, "sha256")},
         {},
     )
+    call(client, "memory-changes", "/v1/memory-changes?limit=200", None, {})
     _capture_runs(client, capture, conversation_id)
     _capture_revisions(client, capture)
     _capture_run_resume(capture)
