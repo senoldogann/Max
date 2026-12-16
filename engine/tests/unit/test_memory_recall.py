@@ -81,6 +81,44 @@ def test_recall_and_then_or_fallback(tmp_path: Path) -> None:
     assert _recall(db, "kiraz") == "No past conversation matched."
 
 
+def test_recall_snippets_keep_a_later_correction(tmp_path: Path) -> None:
+    """Task 775 (dot audit of d7a237a5): a 'summer Helsinki' recall
+    returned the first three tentative summer snippets and omitted the
+    only later correction containing Helsinki, because snippets were
+    the first three matching messages. Snippet choice must cover
+    distinct terms before repeating one."""
+    db = tmp_path / "test.sqlite"
+    initialize_database(db)
+    _chat(
+        db,
+        "Trip",
+        [
+            "Maybe summer in Oulu, first idea.",
+            "Summer in Oulu still sounds fine.",
+            "Summer plans: Oulu again, probably.",
+            "Correction: Helsinki, not Oulu.",
+        ],
+    )
+    text = _recall(db, "summer Helsinki")
+    assert "Correction: Helsinki, not Oulu." in text
+    assert sum(1 for line in text.splitlines() if line.startswith("- ")) == 3
+
+
+def test_recall_fallback_ranks_by_term_coverage(tmp_path: Path) -> None:
+    """Task 775: with no chat matching every term, the fallback ranked
+    by recency alone, so newer one-term chats pushed the only two-term
+    chat past the five-chat cap. Coverage ranks first, then recency."""
+    db = tmp_path / "test.sqlite"
+    initialize_database(db)
+    _chat(db, "Two terms", ["Elma ve armut aldık."])
+    for index in range(5):
+        _chat(db, f"One term {index}", ["Sadece elma."])
+    text = _recall(db, "elma armut kiraz")
+    assert "Two terms" in text
+    assert text.index("Two terms") < text.index("One term 4")
+    assert "One term 0" not in text
+
+
 def test_recall_excludes_engine_and_scheduled_chats(tmp_path: Path) -> None:
     db = tmp_path / "test.sqlite"
     initialize_database(db)

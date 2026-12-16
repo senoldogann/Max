@@ -227,14 +227,24 @@ def require_text_field(node: AxNode) -> None:
         raise DesktopError("Type into a focused, editable text field.")
 
 
-def attempt_ax_type(ax: AX, element: object, text: str) -> bool:
+def attempt_ax_type(ax: AX, element: object, text: str, *, direct: bool = False) -> bool:
     """Insert through AXSelectedText; ``True`` when AX handled the type,
-    ``False`` when the field does not implement it and events must do it."""
+    ``False`` when the field does not implement it and events must do it.
+
+    ``direct`` is a paste step: it needs the field itself and must never fall
+    back to a keystroke or the clipboard, so an unsupported field is an error.
+    """
     status = ax.AXUIElementSetAttributeValue(element, "AXSelectedText", text)
     if status == 0:
         return True
     if status in {-25205, -25208}:  # only unsupported attribute / not implemented
+        if direct:
+            raise DesktopError(
+                "This Mac field does not support direct paste. No clipboard was used."
+            )
         return False
+    if direct:
+        raise DesktopError("The Mac field did not confirm the paste. Look again.")
     raise DesktopError("The Mac field did not confirm text entry. Look again.")
 
 
