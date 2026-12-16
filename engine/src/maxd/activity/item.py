@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from maxd.activity.actions import ActivityActionKind
+from maxd.engine_message_copy import EngineMessageKind
 from maxd.step_refused import StepRefusal, refusal_from_dict
 from maxd.store.conversations import EngineTitleKind
 
@@ -106,6 +107,11 @@ class ActivityItem:
     #: for a run still in flight or ended before they were recorded.
     outcome: str | None = None
     narrative: str | None = None
+    #: What ``outcome`` is when the engine wrote it itself (task 684):
+    #: the ideas run's fixed reply, so the apps localize the row's
+    #: second line instead of showing the stored English. ``None``
+    #: for model text and from an older derivation.
+    outcome_kind: EngineMessageKind | None = None
 
 
 def refusal_of(events: Iterable["RunEvent"]) -> StepRefusal | None:

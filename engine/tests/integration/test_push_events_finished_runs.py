@@ -21,6 +21,7 @@ from support.push_fixture import (
     PROMPT,
     PushFixture,
     alert,
+    alerts,
     build,
     last_run_id,
     launch_slot,
@@ -40,8 +41,8 @@ def test_a_finished_scheduled_run_pushes_its_title_and_summary(tmp_path: Path) -
         # The run ends before its push task starts, so wait for the push itself.
         await wait_sends(fixture.sender, 1)
 
-        assert len(fixture.sender.sent) == 1
-        [_, environment, _, payload] = fixture.sender.sent[0]
+        assert len(alerts(fixture.sender.sent)) == 1
+        [_, environment, _, payload] = alerts(fixture.sender.sent)[0]
         assert environment == "sandbox"
         assert alert(payload)["title"] == PROMPT
         assert alert(payload)["body"] == "Checked the inbox: 3 new messages."
@@ -60,8 +61,8 @@ def test_a_finished_run_without_a_schedule_pushes_the_localized_title(tmp_path: 
         await fixture.notifier.run_ended(record, Done(), "", True)
         await settle(fixture)
         await wait_sends(fixture.sender, 1)
-        assert len(fixture.sender.sent) == 1
-        [_, _, _, payload] = fixture.sender.sent[0]
+        assert len(alerts(fixture.sender.sent)) == 1
+        [_, _, _, payload] = alerts(fixture.sender.sent)[0]
         assert alert(payload) == {"title-loc-key": "Scheduled work", "loc-key": "Finished."}
         assert payload["run_id"] == "run-1"
 
@@ -76,7 +77,7 @@ def test_a_sender_that_fails_never_fails_the_run(tmp_path: Path) -> None:
         await settle(fixture)
 
         assert finished.status == "done"
-        assert len(fixture.sender.sent) == 1
+        assert len(alerts(fixture.sender.sent)) == 1
 
     asyncio.run(scenario())
 
@@ -101,7 +102,7 @@ def test_no_device_token_means_no_sends_and_no_errors(tmp_path: Path) -> None:
         await settle(fixture)
 
         assert finished.status == "done"
-        assert fixture.sender.sent == []
+        assert alerts(fixture.sender.sent) == []
 
     asyncio.run(scenario())
 
@@ -126,8 +127,8 @@ def test_a_no_progress_or_silent_failure_pushes_no_engine_reason(tmp_path: Path)
             await fixture.notifier.run_ended(record, error, "", True, schedule_failures=1)
         await settle(fixture)
         await wait_sends(fixture.sender, 2)
-        assert len(fixture.sender.sent) == 2
-        for (_, _, _, payload), error in zip(fixture.sender.sent, errors, strict=True):
+        assert len(alerts(fixture.sender.sent)) == 2
+        for (_, _, _, payload), error in zip(alerts(fixture.sender.sent), errors, strict=True):
             assert payload["kind"] == "run_failed"
             assert alert(payload) == {
                 "title-loc-key": "Scheduled work",
@@ -157,7 +158,7 @@ def test_a_chat_the_watchdog_stopped_pushes_a_fixed_body_without_the_tool(
         await fixture.notifier.run_ended(record, Error("no_progress", reason), "", True)
         await settle(fixture)
         await wait_sends(fixture.sender, 1)
-        [(_, _, _, payload)] = fixture.sender.sent
+        [(_, _, _, payload)] = alerts(fixture.sender.sent)
         assert payload["kind"] == "run_finished"
         assert alert(payload) == {
             "loc-key": "Stopped: Max kept repeating the same step without getting further."
@@ -177,7 +178,7 @@ def test_an_interactive_run_pushes_its_finish_when_no_device_watches(tmp_path: P
         await settle(fixture)
         await wait_sends(fixture.sender, 1)
 
-        [_, _, _, payload] = fixture.sender.sent[0]
+        [_, _, _, payload] = alerts(fixture.sender.sent)[0]
         assert payload["kind"] == "run_finished"
         assert payload["run_id"] == run_id
         assert payload["conversation_id"] == conversation.id
@@ -186,7 +187,7 @@ def test_an_interactive_run_pushes_its_finish_when_no_device_watches(tmp_path: P
     asyncio.run(scenario())
 
 
-def test_an_interactive_run_a_device_watches_pushes_nothing(tmp_path: Path) -> None:
+def test_an_interactive_run_a_device_watches_pushes_no_alert(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
         conversation = ConversationStore(fixture.settings.database_path).create_conversation("Chat")
@@ -196,12 +197,12 @@ def test_an_interactive_run_a_device_watches_pushes_nothing(tmp_path: Path) -> N
             await wait_finished(fixture.settings, run_id)
             await settle(fixture)
 
-        assert fixture.sender.sent == []
+        assert alerts(fixture.sender.sent) == []
 
     asyncio.run(scenario())
 
 
-def test_an_interactive_run_whose_end_a_device_read_pushes_nothing(tmp_path: Path) -> None:
+def test_an_interactive_run_whose_end_a_device_read_pushes_no_alert(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
         conversation = ConversationStore(fixture.settings.database_path).create_conversation("Chat")
@@ -212,12 +213,12 @@ def test_an_interactive_run_whose_end_a_device_read_pushes_nothing(tmp_path: Pat
         await wait_finished(fixture.settings, run_id)
         await settle(fixture)
 
-        assert fixture.sender.sent == []
+        assert alerts(fixture.sender.sent) == []
 
     asyncio.run(scenario())
 
 
-def test_a_chat_run_the_owner_stopped_pushes_nothing(tmp_path: Path) -> None:
+def test_a_chat_run_the_owner_stopped_pushes_no_alert(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
         conversation = ConversationStore(fixture.settings.database_path).create_conversation("Chat")
@@ -225,7 +226,7 @@ def test_a_chat_run_the_owner_stopped_pushes_nothing(tmp_path: Path) -> None:
         assert run_id is not None
         record = await wait_finished(fixture.settings, run_id)
         await settle(fixture)
-        before = len(fixture.sender.sent)
+        before = len(alerts(fixture.sender.sent))
 
         # The owner's own Stop, and the engine restarting, are not news.
         await fixture.notifier.run_ended(record, Error("interrupted", STOPPED_MESSAGE), "", True)
@@ -233,7 +234,7 @@ def test_a_chat_run_the_owner_stopped_pushes_nothing(tmp_path: Path) -> None:
         await fixture.notifier.run_ended(record, restarted, "", True)
         await settle(fixture)
 
-        assert len(fixture.sender.sent) == before
+        assert len(alerts(fixture.sender.sent)) == before
 
     asyncio.run(scenario())
 
@@ -246,7 +247,7 @@ def test_a_chat_run_blocked_by_its_window_pushes_the_window_once(tmp_path: Path)
         assert run_id is not None
         record = await wait_finished(fixture.settings, run_id)
         await settle(fixture)
-        before = len(fixture.sender.sent)
+        before = len(alerts(fixture.sender.sent))
 
         blocked = Error("quota", "The five-hour limit is used up.", resets_at=1796883000)
         await fixture.notifier.run_ended(record, blocked, "", True)
@@ -255,8 +256,8 @@ def test_a_chat_run_blocked_by_its_window_pushes_the_window_once(tmp_path: Path)
 
         # The used-up window keeps its own once-per-window push, and the
         # chat failure adds nothing beside it.
-        assert len(fixture.sender.sent) == before + 1
-        [_, _, _, payload] = fixture.sender.sent[before]
+        assert len(alerts(fixture.sender.sent)) == before + 1
+        [_, _, _, payload] = alerts(fixture.sender.sent)[before]
         assert payload["kind"] == "run_blocked"
         assert payload["run_id"] == run_id
 
@@ -282,11 +283,11 @@ def test_the_first_failure_pushes_the_streak_stays_silent_and_the_tenth_turns_it
             assert stored.enabled is (day < 9)
 
         # Two pushes in ten failures: the first, and the final one.
-        assert [payload["kind"] for _, _, _, payload in fixture.sender.sent] == [
+        assert [payload["kind"] for _, _, _, payload in alerts(fixture.sender.sent)] == [
             "run_failed",
             "schedule_disabled",
         ]
-        first, final = fixture.sender.sent
+        first, final = alerts(fixture.sender.sent)
         assert alert(first[3]) == {
             "title": PROMPT,
             "loc-key": "This scheduled run failed.",
