@@ -33,8 +33,9 @@ TOKEN_REASONS = ("ExpiredProviderToken", "InvalidProviderToken")
 GONE_REASONS = ("BadDeviceToken", "Unregistered")
 LIVE_ACTIVITY_GONE_REASONS = (*GONE_REASONS, "DeviceTokenNotForTopic")
 #: What Apple reads in ``apns-push-type``; a Live Activity goes to its own
-#: topic, the bundle id with this suffix, never a second setting.
-PushType = Literal["alert", "liveactivity"]
+#: topic, the bundle id with this suffix, never a second setting. A
+#: ``background`` push is the silent wake-up of task 407.
+PushType = Literal["alert", "liveactivity", "background"]
 LIVE_ACTIVITY_TOPIC_SUFFIX = ".push-type.liveactivity"
 
 
@@ -57,7 +58,9 @@ class PushOptions:
     """The per-notification headers Apple reads: when it expires, how it
     collapses, and for a Live Activity its push type and priority (10 for
     a start, an ask or an end; 5 for routine progress, which Apple
-    budgets). The defaults are the alert every existing caller sends."""
+    budgets), and for a silent background wake-up (task 407) priority 5,
+    which Apple throttles. The defaults are the alert every existing
+    caller sends."""
 
     expiration: int | None
     collapse_id: str | None
