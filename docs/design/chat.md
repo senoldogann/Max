@@ -21,7 +21,7 @@ Part of [Max design language](../design.md).
   bytes load (a square when the size is unknown), and a picture that
   cannot load says so with a retry. Placeholder and picture take the same box, narrowed to the column on a
   narrow iPhone, and only a thumbnail sized for that box is decoded. A tap opens it large on black with close
-  and share circles (full screen on the iPhone; a window-sized sheet on the Mac that `Esc` closes); sharing
+  and share icons (full screen on the iPhone; a window-sized sheet on the Mac that `Esc` closes); sharing
   is how it saves. A long press on the iPhone and a right-click on the Mac offer Open picture and Copy
   picture. VoiceOver names several pictures in one message "Picture 1 of 2". A feed row and a finished run's notification open the
   home chat scrolled to that run's line. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
@@ -41,7 +41,7 @@ Part of [Max design language](../design.md).
   buttons: there is nothing to decide. Equal adjacent rows collapse into one. An empty chat shows a spinner while it loads and, in a new chat, the
   mascot centred above a quiet "Bugün ne yapalım?", bobbing gently while
   it waits; Reduce Motion holds it still, and the first message takes it
-  away. Composer is one glass shape in the chrome circles' material: a 48 pt
+  away. Composer is one glass shape: a 48 pt
   capsule while the draft is one line, growing to five lines with the same 24 pt corners and the text at least
   13 pt inside its top and bottom edges; `plus` on the left, placeholder "Message" ("Çevrimdışı. Max dönünce
   gönderilir." while offline in a chat that exists, where the composer stays writable and the message waits to send;
@@ -97,8 +97,8 @@ Part of [Max design language](../design.md).
   (`docs/composer-attachments.md`); a stored image draws once, as the picture above, and a photo just sent
   uses the same small bounds before the chat syncs. A video shows as a placeholder 160 pt wide on the
   iPhone and 240 pt on the Mac — its cached poster when
-  it has one, else glyph, name and size — with a play circle and a `pictureControl` expand circle, and
+  it has one, else glyph, name and size — with plain play and expand icons, and
   a file as a glyph, name and size row; appearing downloads nothing, the tap downloads the video and
   plays it inline; tapping the just-sent photo opens the full-screen viewer — black, pinch to zoom,
-  `pictureControl` close circle, `pictureBarScrim`
+  plain close icon, `pictureBarScrim`
   bar with Save and Share — and expanding the video opens the same black player with Share.

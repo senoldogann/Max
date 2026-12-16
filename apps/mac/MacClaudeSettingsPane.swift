@@ -36,6 +36,7 @@ struct MacClaudeSettingsPane: View {
                         }
                     }
                     .pickerStyle(.menu)
+                    .maxPointerCursor()
                     .accessibilityIdentifier("settings-claude-effort")
                 } footer: {
                     MaxTheme.text(
@@ -53,9 +54,11 @@ struct MacClaudeSettingsPane: View {
                         Spacer()
                         if saved == nil, failure != nil {
                             Button("Try again") { Task { await load() } }
+                                .maxPointerCursor()
                                 .accessibilityIdentifier("settings-claude-retry")
                         } else {
                             Button("Save") { Task { await save() } }
+                                .maxPointerCursor()
                                 .keyboardShortcut(.defaultAction)
                                 .disabled(!isDirty || isSaving)
                                 .accessibilityIdentifier("settings-claude-save")
