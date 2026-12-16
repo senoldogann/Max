@@ -1,4 +1,4 @@
-"""The library listing's pure transforms: kinds, sources, ordering, paging (task 572)."""
+"""The library listing's pure transforms: kinds, sources, items (tasks 572 and 731)."""
 
 from maxd.attachments.records import AttachmentKind
 from maxd.library import (
@@ -8,7 +8,6 @@ from maxd.library import (
     item_kind,
     item_source,
     items,
-    page,
 )
 
 
@@ -33,12 +32,9 @@ def _row(
     )
 
 
-def _image(key: str, created_at: str) -> LibraryRow:
-    return _row(key, created_at, "image", None, "photo.png", "image/png", 10)
-
-
 def test_kind_maps_images_to_media_and_the_rest_to_files() -> None:
     assert item_kind("image") == "media"
+    assert item_kind("video") == "media"
     assert item_kind("pdf") == "file"
     assert item_kind("text") == "file"
 
@@ -46,24 +42,6 @@ def test_kind_maps_images_to_media_and_the_rest_to_files() -> None:
 def test_source_maps_an_upload_to_you_and_a_drawn_row_to_max() -> None:
     assert item_source(None) == "you"
     assert item_source("run") == "max"
-
-
-def test_page_lists_newest_first_and_cuts_at_the_limit() -> None:
-    older = _image("a", "2026-12-01T10:00:00+00:00")
-    newer = _image("b", "2026-12-02T10:00:00+00:00")
-    newest = _image("c", "2026-12-03T10:00:00+00:00")
-    assert page([older, newest, newer], 2) == [newest, newer]
-
-
-def test_page_breaks_a_created_at_tie_by_id() -> None:
-    first = _image("a", "2026-12-01T10:00:00+00:00")
-    second = _image("b", "2026-12-01T10:00:00+00:00")
-    assert page([first, second], 2) == [second, first]
-
-
-def test_page_keeps_every_row_when_the_limit_is_larger() -> None:
-    rows = [_image("a", "2026-12-01T10:00:00+00:00"), _image("b", "2026-12-02T10:00:00+00:00")]
-    assert page(rows, 5) == [rows[1], rows[0]]
 
 
 def test_item_carries_the_row_fields_and_the_mapped_ones() -> None:
@@ -80,9 +58,9 @@ def test_item_carries_the_row_fields_and_the_mapped_ones() -> None:
     )
 
 
-def test_items_maps_a_page_of_rows() -> None:
-    older = _row("a", "2026-12-01T10:00:00+00:00", "pdf", None, "plan.pdf", "application/pdf", 9)
+def test_items_maps_rows_in_the_order_read() -> None:
     drawn = _row("b", "2026-12-02T10:00:00+00:00", "image", "run", "drawing.png", "image/png", 10)
-    listing = items([older, drawn], 2)
+    older = _row("a", "2026-12-01T10:00:00+00:00", "pdf", None, "plan.pdf", "application/pdf", 9)
+    listing = items([drawn, older])
     assert [entry.kind for entry in listing] == ["media", "file"]
     assert [entry.source for entry in listing] == ["max", "you"]
