@@ -158,10 +158,8 @@ struct MacChatListPanel: View {
                         .resizable()
                         .scaledToFit()
                         .frame(width: 12, height: 12)
-                        .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MaxIconButtonStyle.quiet)
                 .help("Clear search")
                 .accessibilityLabel("Clear search")
             }
@@ -229,6 +227,7 @@ struct MacChatListPanel: View {
                     // the same slot the iPhone drawer keeps, so a schedule's
                     // row looks the same in both lists.
                     ScheduleChatIcon(isScheduled: chat.isScheduleHome)
+                    if chat.pinned == true { MaxIcon.pin.view(size: 12).accessibilityHidden(true) }
                 }
                 if let preview = chat.preview {
                     MaxTheme.verbatim(preview, style: .caption, color: .textSecondary)
@@ -242,8 +241,11 @@ struct MacChatListPanel: View {
             .macRowSelection(isSelected)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .contextMenu {
+            if list.canPin {
+                Button(pinToggleTitle(chat)) { Task { await list.togglePin(chat) } }
+            }
             Button("Rename…") { beginRename(chat) }
                 .accessibilityIdentifier("chats-panel-rename")
             Button("Delete chat…", role: .destructive) { deletingChat = chat }
@@ -255,6 +257,11 @@ struct MacChatListPanel: View {
         .accessibilityIdentifier("chats-panel-row-\(chat.id)")
         .accessibilityHint("Opens the chat")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityActions {
+            if list.canPin {
+                Button(pinToggleTitle(chat)) { Task { await list.togglePin(chat) } }
+            }
+        }
         .accessibilityAction(named: "Rename") {
             beginRename(chat)
         }
@@ -277,7 +284,7 @@ struct MacChatListPanel: View {
             .frame(height: 40)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityLabel(Text("New chat"))
         .accessibilityIdentifier("chats-panel-new-chat")
     }

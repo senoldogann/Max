@@ -23,6 +23,7 @@ struct ScheduleTimingCard: View {
                     Text(localized("Repeat", table: "Schedules"))
                 }
                 .pickerStyle(.menu)
+                .maxPointerCursor()
                 .labelsHidden()
             }
             details
@@ -76,6 +77,7 @@ struct ScheduleTimingCard: View {
             DatePicker(selection: time, displayedComponents: .hourAndMinute) {
                 Text(localized("Time", table: "Schedules"))
             }
+            .maxPointerCursor()
             .labelsHidden()
         }
     }
@@ -92,6 +94,7 @@ struct ScheduleTimingCard: View {
                 Text(localized("Day of the month", table: "Schedules"))
             }
             .pickerStyle(.menu)
+            .maxPointerCursor()
             .labelsHidden()
         }
     }
@@ -101,6 +104,7 @@ struct ScheduleTimingCard: View {
             DatePicker(selection: $draft.runAt, in: Date.now..., displayedComponents: [.date, .hourAndMinute]) {
                 Text(localized("Date", table: "Schedules"))
             }
+            .maxPointerCursor()
             .labelsHidden()
         }
     }

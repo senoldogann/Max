@@ -51,6 +51,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
     /// The last message as one line, at most 120 characters.
     public var preview: String?
     public var previewKind: EngineMessageKind?
+    public var pinned: Bool?
     /// How risky actions run in this conversation: `full_auto` or `ask_risky`.
     public var approvalMode: String?
     /// `chat` for the owner's own conversations, `scheduled` for a scheduled
@@ -88,6 +89,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
         case lastMessageAt = "last_message_at"
         case preview
         case previewKind = "preview_kind"
+        case pinned
         case approvalMode = "approval_mode"
         case origin
         case titleKind = "title_kind"
@@ -111,6 +113,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
             titleKind: titleKind
         )
         previewKind = try container.decodeIfPresent(EngineMessageKind.self, forKey: .previewKind)
+        pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned)
     }
 }
 
@@ -545,6 +548,7 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// another device; absent from older engines, which the live-update
     /// poll then leaves alone.
     case conversationChange = "conversation_change"
+    case conversationPinning = "conversation_pinning"
     /// A schedule's runs append to its home chat: messages carry
     /// `kind`, schedules carry `conversation_id`, and the chat list
     /// holds the home chat once (tasks 565-567).
@@ -590,6 +594,9 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// The library listing: `GET /v1/library`, the files the owner sent
     /// and Max wrote, behind the Library tab (task 572).
     case library = "library"
+    /// A schedule's Run now and run history (task 541):
+    /// `POST /v1/schedules/{id}/run` and `GET /v1/schedules/{id}/runs`.
+    case scheduleRunNow = "schedule_run_now"
     /// The location opt-in and the location a message may carry:
     /// `GET` and `PUT /v1/turn-location`, and the `location` field on a
     /// sent message (task 460). An engine before it refuses that field,
@@ -601,6 +608,12 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// The Privacy screen's Chrome history tick and manual import:
     /// the `…/privacy/chrome-history` routes (task 678).
     case chromeHistory = "chrome_history"
+    /// The push switches: `GET /v1/push-preferences` and `PUT
+    /// /v1/push-preferences/{kind}`, behind the Notifications pane (task 334).
+    case pushPreferences = "push_preferences"
+    /// Per-site Web rules: the card's always-allow offer and
+    /// `DELETE /v1/policy/site-rules/{scheme}/{host}` (task 246).
+    case alwaysAllowSite = "always_allow_site"
     /// Live Activity token routes (task 617).
     case liveActivity = "live_activity"
 }

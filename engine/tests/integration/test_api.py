@@ -92,6 +92,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "message_edit",
                 "attachments",
                 "conversation_change",
+                "conversation_pinning",
                 "schedule_home_chat",
                 "claude_model_choice",
                 "live_remote_input",
@@ -106,6 +107,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "run_artifacts",
                 "permission_request",
                 "library",
+                "push_preferences",
                 "memory_changes",
                 "turn_location",
                 "chrome_history",
@@ -114,6 +116,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "schedule_run_now",
                 "needs_you",
                 "live_activity",
+                "schedule_run_now",
             ],
             # The limits the attachments feature enforces, from one place.
             "attachment_limits": attachment_limits().model_dump(),

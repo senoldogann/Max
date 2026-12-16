@@ -190,6 +190,12 @@ final class DecodeFixturesTests: XCTestCase {
         }
     }
 
+    /// Mirrored: this file also compiles against older apps with no push models.
+    private struct PushPreferencesMirror: Decodable {
+        struct Preference: Decodable { let kind: String; let enabled: Bool; let locked: String? }
+        let kinds: [Preference]
+    }
+
     /// The location opt-in, mirrored here because this file also
     /// compiles against older apps that have no such model (task 460).
     private struct TurnLocationSettingMirror: Decodable {
@@ -500,6 +506,8 @@ final class DecodeFixturesTests: XCTestCase {
         case "DailyIdeaNotificationSettings":
             _ = try decoder.decode(DailyIdeaNotificationSettings.self, from: data)
         case "SchedulerHold": _ = try decoder.decode(SchedulerHoldMirror.self, from: data)
+        case "ScheduleRunStart": _ = try decoder.decode(ScheduleRunStart.self, from: data)
+        case "[ScheduleRun]": _ = try decoder.decode([ScheduleRun].self, from: data)
         case "TurnLocationSetting":
             _ = try decoder.decode(TurnLocationSettingMirror.self, from: data)
         case "PrivacySummary": _ = try decoder.decode(PrivacySummaryMirror.self, from: data)
@@ -513,6 +521,7 @@ final class DecodeFixturesTests: XCTestCase {
         case "SignInWindowResult": _ = try decoder.decode(SignInWindowMirror.self, from: data)
         case "[LibraryItem]": _ = try decoder.decode([LibraryItemMirror].self, from: data)
         case "BrowserTeachState": _ = try decoder.decode(BrowserTeachStateMirror.self, from: data)
+        case "PushPreferences": _ = try decoder.decode(PushPreferencesMirror.self, from: data)
         case "NeedsYouList": _ = try decoder.decode(NeedsYouMirror.self, from: data)
         default: XCTFail("no decode case for \(swiftType); add one beside the route table row")
         }

@@ -146,7 +146,7 @@ final class MaxMacFeedIdeasActivityUITests: XCTestCase {
     @MainActor
     private func assertPageFrame(_ page: String, refresh: String, in app: XCUIApplication) {
         E2EHarness.assertExists("\(page)-title", in: app)
-        let menu = app.buttons["\(page)-menu"].firstMatch
+        let menu = E2EHarness.element("\(page)-menu", in: app)
         XCTAssertTrue(menu.waitForExistence(timeout: 10), "no ellipsis button for \(page)")
         XCTAssertFalse(menu.label.isEmpty, "the ellipsis button has no VoiceOver label")
         E2EHarness.activate(menu)
@@ -157,7 +157,7 @@ final class MaxMacFeedIdeasActivityUITests: XCTestCase {
 
     @MainActor
     private func clickMenuItem(_ item: String, menu: String, in app: XCUIApplication) {
-        let button = app.buttons[menu].firstMatch
+        let button = E2EHarness.element(menu, in: app)
         XCTAssertTrue(button.waitForExistence(timeout: 10), "no ellipsis button '\(menu)'")
         E2EHarness.activate(button)
         let menuItem = app.menuItems[item].firstMatch

@@ -24,6 +24,7 @@ struct SetupChecklist: View {
     var body: some View {
         Section {
             EngineInstallStatusView(session: engineInstall) { engineInstall.retry(agent: agent) }
+                .accessibilityIdentifier("setup-install-row")
             agentRow
             loginItemRow
         } header: {
@@ -73,10 +74,12 @@ struct SetupChecklist: View {
                 Button("Open System Settings") {
                     openURL(url)
                 }
+                .maxPointerCursor()
                 .controlSize(.small)
                 .accessibilityLabel("Open System Settings for sleep")
             }
         }
+        .accessibilityIdentifier("setup-sleep-row")
     }
 
     // MARK: - Background agent
@@ -107,6 +110,7 @@ struct SetupChecklist: View {
             Spacer(minLength: 12)
             agentControl
         }
+        .accessibilityIdentifier("setup-agent-row")
     }
 
     @ViewBuilder
@@ -115,6 +119,7 @@ struct SetupChecklist: View {
             Button("Open System Settings") {
                 agent.openLoginItemsSettings()
             }
+            .maxPointerCursor()
             .controlSize(.small)
             .accessibilityLabel("Open System Settings for Login Items")
         } else if agent.status.canRegister
@@ -124,6 +129,7 @@ struct SetupChecklist: View {
                 agent.register()
                 engineInstall.startIfNeeded(agent: agent)
             }
+            .maxPointerCursor()
             .controlSize(.small)
             .accessibilityLabel("Start Max in the background")
         }
@@ -162,11 +168,13 @@ struct SetupChecklist: View {
                 Button("Open System Settings") {
                     loginItem.openLoginItemsSettings()
                 }
+                .maxPointerCursor()
                 .controlSize(.small)
                 .accessibilityLabel("Open System Settings for Login Items")
             }
         }
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("setup-login-item-row")
     }
 
     /// Turning the switch on registers Max at login; turning it off
@@ -210,6 +218,7 @@ struct SetupChecklist: View {
                 Button("Try again") {
                     Task { await session.refresh() }
                 }
+                .maxPointerCursor()
                 .controlSize(.small)
                 .accessibilityLabel("Try to read the grants again")
             }
@@ -236,10 +245,11 @@ struct SetupChecklist: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 12)
-            PermissionStatusLabel(presentation: permissionStatusPresentation(for: step.status))
+            PermissionStatusLabel(presentation: step.statusPresentation)
             grantControl(step)
         }
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("permission-row-\(step.id)")
     }
 
     /// A missing grant's one way forward. Calendar and Reminders can be
@@ -257,17 +267,20 @@ struct SetupChecklist: View {
                 Button("Allow…") {
                     Task { await session.ask(kind) }
                 }
+                .maxPointerCursor()
                 .controlSize(.small)
                 .disabled(session.asking != nil)
                 .accessibilityLabel("Allow \(step.pane.label) access")
                 .accessibilityIdentifier("ask-\(step.id)")
             }
-        } else if step.status != .granted, let url = step.pane.settingsURL {
+        } else if step.showsSettingsButton, let url = step.pane.settingsURL {
             Button("Open System Settings") {
                 openURL(url)
             }
+            .maxPointerCursor()
             .controlSize(.small)
             .accessibilityLabel("Open System Settings for \(step.pane.label)")
+            .accessibilityIdentifier("permission-row-\(step.id)-grant")
         }
     }
 
@@ -308,6 +321,7 @@ struct SetupChecklist: View {
                     .accessibilityLabel("Downloading the dictation model")
             }
         }
+        .accessibilityIdentifier("setup-dictation-row")
     }
 }
 
@@ -321,12 +335,14 @@ struct DictationInstallButton: View {
             Button("Install") {
                 Task { await session.installDictationModel() }
             }
+            .maxPointerCursor()
             .controlSize(.small)
             .accessibilityLabel("Download the dictation model")
         case .failed:
             Button("Try again") {
                 Task { await session.installDictationModel() }
             }
+            .maxPointerCursor()
             .controlSize(.small)
             .accessibilityLabel("Try the dictation model download again")
         case .unknown, .installed, .downloading:
@@ -352,6 +368,7 @@ func setupGrantIcon(_ pane: PermissionPane) -> MaxIcon {
     case .automation: return .zap
     case .contacts: return .list
     case .fullDiskAccess: return .chat
+    case .inputMonitoring: return .zap
     case .calendar: return .calendar
     case .reminders: return .listChecks
     }

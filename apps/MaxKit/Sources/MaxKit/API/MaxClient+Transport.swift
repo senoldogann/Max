@@ -23,14 +23,20 @@ extension MaxClient {
         case delete = "DELETE"
     }
 
-    func perform<T: Decodable>(_ method: Method, path: String) async throws -> T {
-        try await perform(method, path: path, query: [])
+    func perform<T: Decodable>(
+        _ method: Method, path: String, headers: [String: String] = [:]
+    ) async throws -> T {
+        try await perform(method, path: path, query: [], headers: headers)
     }
 
     func perform<T: Decodable>(
-        _ method: Method, path: String, query: [URLQueryItem]
+        _ method: Method, path: String, query: [URLQueryItem],
+        headers: [String: String] = [:]
     ) async throws -> T {
         var request = try authorizedRequest(method: method, path: path, query: query)
+        for (name, value) in headers {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
         if method == .get {
             request.timeoutInterval = Self.readTimeout
         }
@@ -285,6 +291,10 @@ extension MaxClient {
                 ClientVersion.current.apiHeaderValue,
                 forHTTPHeaderField: ClientVersion.apiHeaderField
             )
+            // This build gates Allow behind reading a full-text approval
+            // row whole (task 361), so the engine may send one verbatim;
+            // a build without the declaration keeps the excerpt row.
+            request.setValue("approval-full-text", forHTTPHeaderField: "X-Max-Capabilities")
         }
         return request
     }

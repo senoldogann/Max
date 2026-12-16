@@ -168,6 +168,7 @@ public struct ChatPictureView: View {
                 } label: {
                     Text(localized("Try again", table: "Shared"))
                 }
+                .maxPointerCursor()
                 .accessibilityIdentifier("chat-message-picture-retry")
             }
             .multilineTextAlignment(.center)

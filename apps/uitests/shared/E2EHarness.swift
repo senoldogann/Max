@@ -75,7 +75,16 @@ enum E2EHarness {
         /// Approval card in the chat (MaxKit `ApprovalCard`).
         static let approvalCardTitle = "approval-card-title"
         static let approvalCardAllow = "approval-card-allow"
+        /// The card's run grant (task 392), only where the engine offered it.
+        static let approvalCardAllowRun = "approval-card-allow-run"
         static let approvalCardDeny = "approval-card-deny"
+        /// The full-text sheet and its controls (MaxKit `ApprovalFullTextSheet`).
+        static let approvalFullTextOpen = "approval-full-text-open"
+        static let approvalFullTextSheet = "approval-full-text-sheet"
+        static let approvalFullTextScroll = "approval-full-text-scroll"
+        static let approvalFullTextAllow = "approval-full-text-allow"
+        static let approvalFullTextClose = "approval-full-text-close"
+        static let approvalRowDeny = "approval-row-deny"
         /// The menu bar panel's status line, by the state token it carries
         /// (Mac `MaxMenuBar`).
         static func menuBarStatus(_ state: String) -> String { "menu-bar-status-\(state)" }
@@ -106,6 +115,7 @@ enum E2EHarness {
         /// Mac Approvals inspector: a pending row and its Allow (`ApprovalsInspector`).
         static let approvalRowSummary = "approval-row-summary"
         static let approvalRowAllow = "approval-row-allow"
+        static let approvalRowAllowRun = "approval-row-allow-run"
         /// iOS chrome: the drawer button and the profile opener (`ScreenChrome`).
         static let openMenu = "chrome-open-menu"
         static let openProfile = "chrome-context"

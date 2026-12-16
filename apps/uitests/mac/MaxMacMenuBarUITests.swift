@@ -47,6 +47,46 @@ final class MaxMacMenuBarUITests: XCTestCase {
         assertStatus("idle", in: app)
     }
 
+    /// The kill switch asks inside the panel, without a dialog or a default
+    /// Return action, and stops the waiting run once confirmed.
+    @MainActor
+    func testStopEverythingAsksInlineThenStopsTheRun() async throws {
+        let app = try launchAskingChat()
+        send(E2EHarness.outgoingText, in: app)
+        XCTAssertTrue(
+            app.buttons[E2EHarness.ID.approvalCardDeny].waitForExistence(timeout: 15),
+            "the approval card did not appear. Accessibility tree:\n\(app.debugDescription)"
+        )
+        openMenuBarPanel(in: app)
+        let approvals = app.buttons["menu-bar-approvals"].firstMatch
+        XCTAssertTrue(
+            approvals.waitForExistence(timeout: 15),
+            "the pending-approvals row did not appear. Accessibility tree:\n\(app.debugDescription)"
+        )
+        let stop = app.buttons["menu-bar-stop"].firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 10), "no Stop everything row")
+        let enabled = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "isEnabled == true"), object: stop
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [enabled], timeout: 15), .completed,
+            "Stop everything stayed disabled while a run waited. Accessibility tree:\n\(app.debugDescription)"
+        )
+        E2EHarness.activate(stop)
+        let confirm = app.buttons["menu-bar-stop-confirm"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the inline stop question did not open")
+        E2EHarness.activate(confirm)
+        XCTAssertTrue(
+            E2EHarness.element("menu-bar-result", in: app).waitForExistence(timeout: 15),
+            "the menu bar did not show the stop result. Accessibility tree:\n\(app.debugDescription)"
+        )
+        XCTAssertTrue(
+            E2EHarness.element(E2EHarness.ID.approvalCardDeny, in: app)
+                .waitForNonExistence(timeout: 15),
+            "stopping did not end the waiting run"
+        )
+    }
+
     // MARK: - Chat helpers
 
     /// The app on a new chat with "Ask before risky actions" turned on, or a

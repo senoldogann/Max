@@ -21,6 +21,10 @@ public struct ChatApproval: Identifiable, Equatable, Sendable {
     public var titleArgs: ApprovalTitleArgs
     public var icon: ApprovalIcon?
     public var details: [ApprovalDetail]
+    public var fullText: [ApprovalFullTextRow]
+    /// Whether the card offers "Allow for this run" (task 392); false
+    /// from an older engine, which never offers it.
+    public var scopeOffered: Bool
     public var status: ApprovalStatus
     public var afterMessageID: UUID?
     /// A decision call for this approval is in flight.
@@ -37,6 +41,8 @@ public struct ChatApproval: Identifiable, Equatable, Sendable {
         titleArgs: ApprovalTitleArgs = ApprovalTitleArgs(),
         icon: ApprovalIcon? = nil,
         details: [ApprovalDetail] = [],
+        fullText: [ApprovalFullTextRow] = [],
+        scopeOffered: Bool = false,
         status: ApprovalStatus,
         afterMessageID: UUID?,
         isDeciding: Bool,
@@ -50,6 +56,8 @@ public struct ChatApproval: Identifiable, Equatable, Sendable {
         self.titleArgs = titleArgs
         self.icon = icon
         self.details = details
+        self.fullText = fullText
+        self.scopeOffered = scopeOffered
         self.status = status
         self.afterMessageID = afterMessageID
         self.isDeciding = isDeciding

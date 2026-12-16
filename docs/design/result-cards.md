@@ -11,7 +11,7 @@ Part of [Max design language](../design.md).
   no letter tile: when no card in the row has an image the row is compact text cards, and when some do, a card
   without one keeps the top area empty at the same height as the others (the engine sends no favicon for cards
   yet). The next card peeks past the trailing edge, the phone settles on one card when the drag ends, and the
-  Mac shows a chrome circle arrow at each side on hover, in the row's side margins and never over card text,
+  Mac shows a plain arrow at each side on hover or keyboard focus, in the row's side margins and never over card text,
   and scrolls with the trackpad. A single card keeps the full-width row: its picture when it has one, the title, the site, the price
   and a chevron, with no letter tile otherwise. Every card is one button that opens
   the product detail (task 642: full screen on the phone with page dots, a sheet on the Mac); the row

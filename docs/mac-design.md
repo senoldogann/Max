@@ -19,8 +19,8 @@ Today (`apps/mac/`) the window is the reference's frame: an 84 pt icon rail (ava
 Search, Feed, Ideas, Goals, Activity, Schedules, New chat, then Settings and a menu at the
 foot), no toolbar and no title text, the selected destination in a centered column beside the
 rail, floating Chats and status pills over the chat, the chat list as a popover panel, and a
-420 pt inspector (Activity, Approvals, Live view, Soul and Memory) that pushes the column on
-wide windows and overlays it below ~900 pt. The chat column is at most 720 pt wide. The content
+inspector (Activity, Approvals, Live view, Soul and Memory; 420 pt until its edge is dragged)
+that pushes the column on wide windows and overlays it below 934 pt. The chat column is at most 720 pt wide. The content
 pages carry their own `screenTitle` in the same readable column until the page frame (step 5)
 lands. Settings is still a separate `Settings` scene window with its own sidebar (below); the
 modal settings card (step 7), the command palette (step 8) and the onboarding card (step 9) do
@@ -71,8 +71,8 @@ bottom:
   Chat (`message-circle`), Search (`search`), Feed (`newspaper`), Ideas (`lightbulb`),
   Goals (`square-check`), Activity (`list`), Schedules (`clock-3`), then a thin divider and
   New chat (`square-plus`). Search opens the command palette (below) rather than a page.
-  Every icon sits on its own Liquid Glass circle (44 pt) in one container, from the shared MaxKit
-  dress (`docs/design.md`); the selected one's glass is tinted `surfaceMuted`. Every icon has a
+  Every glyph has a 44 pt hit area. The selected destination uses the chat accent,
+  the others secondary ink. Hover and press change ink rather than adding a disc. Every icon has a
   tooltip and an accessibility label with the destination name, and a keyboard shortcut
   (`⌘1`…`⌘6` for the pages in rail order, `⌘K` search, `⌘N` new chat).
 - **Badges.** Approvals waiting shows a count badge on the avatar (the inspector entry point)
@@ -84,7 +84,7 @@ bottom:
   There is no Check for updates row and no update dot: the updater has no screen yet, so
   nothing dead is shown.
 
-Narrow windows: below ~900 pt the inspector overlays instead of pushing (below), and below
+Narrow windows: below 934 pt the inspector overlays instead of pushing (below), and below
 ~640 pt the chat column takes the full width beside the rail. The rail never collapses; at
 84 pt it is already the collapsed form.
 
@@ -118,16 +118,18 @@ The chat is the home screen and the one the reference leads with.
   and the "Waiting in line" caption keep their current content and take the column width.
 - **Result cards.** A reply's result cards draw as the shared sideways row
   (`docs/design/result-cards.md`): three cards in the 720 pt column with the next peeking, a
-  196 pt card growing with Dynamic Type, and a chrome circle arrow at each side of
-  the row while the pointer is over it, in the row's side margins and never over card text. The arrows are buttons in the key loop and
+  196 pt card growing with Dynamic Type, and a plain arrow at each side on hover or
+  keyboard focus. A short underline marks the focused card instead of a ring around the row.
+  The arrows are buttons in the key loop and
   the focused row answers the left and right arrow keys; the trackpad scrolls the
   row with no snapping, since a Mac window shows several cards at once. One card
   keeps the shared full-width row.
 - **Product detail** (task 642). A click on a result card opens a sheet over the chat, about
-  560 × 720 pt, `background` fill: a close circle top-right, two chrome arrow circles top-left
-  (dimmed at either end), the large picture, the brand or store, the title, the price with the
-  original price struck through, "Buy with Max" as the primary capsule, "Open page", a Reply
-  circle and a `…` menu (Copy link, Share), then the page dots. The left and right arrow keys page
+  560 × 720 pt, `background` fill: a close icon top-right, the large picture, the brand or
+  store, the title, the price with the original price struck through, "Buy with Max" as the
+  primary capsule, a Reply icon and a `…` menu (Open page, Copy link, Share), and at the
+  bottom the previous/next plain arrows exactly centred with the page dots between them
+  (dimmed at either end, task 796). The left and right arrow keys page
   through the reply's cards; Escape closes. A sheet rather than the inspector: the inspector's
   segments stay about the run, and the detail belongs to one reply.
 - **Reply chip.** "Reply" sits in a message's right-click menu and hover actions, ⌘R replies to the
@@ -142,10 +144,12 @@ The chat is the home screen and the one the reference leads with.
 - **Suggested replies** render as dashed-outline rounded boxes under the assistant reply
   (1 pt dashed `controlStroke`, radius 12), stacked full-width, when the engine offers them.
   Until the engine sends suggestions, nothing shows.
-- **Hover actions.** Hovering a message shows small icon buttons at its trailing edge (beside
-  the owner bubble): reply, copy, and `ellipsis` for the rest. They appear on hover only, never shift the
-  layout, and every action
-  is also in the right-click menu.
+- **Hover actions** (task 796). Hovering a reply shows small plain icon buttons in a row
+  under it, left-aligned with its text: reply, copy, and `ellipsis` for the rest, no
+  background plate. The row is always in the layout, only faded, so revealing it never
+  shifts the text. The owner's bubble reserves no row: hovering it shows the same icons
+  overlaid beside the bubble, over the column's empty side. Tabbing to a button reveals
+  them too, and every action is also in the right-click menu.
 - **Composer.** A floating Liquid Glass pill at the bottom of the column, 64 pt tall: `plus` on the
   left (hidden until attachments work, per the unbuilt-parts rule), placeholder "Message", `mic` on
   the right; with text present, a prominent-glass round send button tinted with the theme accent
@@ -166,15 +170,21 @@ a column: the chat behind it does not resize.
 
 ## Inspector
 
-The inspector is a 420 pt panel on the right, toggled from the rail avatar where it shows, the status pill,
-the menu bar item, `⌘I`, or the floating `panel-right` toggle at the trailing edge of the chat
-column, which sits beside the panel in both its states. On wide windows it pushes the content
-column; below ~900 pt it overlays with a scrim. A close `x` sits top-right; `Esc` closes it.
+The inspector is a panel on the right, 420 pt until the owner drags its leading edge (a slim grip
+with the resize cursor; double click resets to 420 pt, VoiceOver adjusts it in steps). The width
+is remembered per window, clamped between 280 pt and 45% of the window while it pushes the content
+column — never squeezing the chat under 420 pt — and wider only as an overlay that keeps the rail
+and a scrim strip in sight. The segments reflow to the width (rows stretch, the Live picture keeps
+its aspect); the surface itself does not change. It is toggled from the rail avatar where it shows,
+the status pill, the menu bar item, `⌘I`, or the floating `panel-right` toggle at the trailing
+edge of the chat column, which sits beside the panel in both its states. On wide windows it pushes
+the content column; below 934 pt it overlays with a scrim. A close `x` sits top-right; `Esc`
+closes it.
 
 Header: the avatar large (120 pt on the Mac; the reference draws ~150) with an edit pencil
 badge (hidden until avatar editing exists), the name in bold under it, and a green "Connected"
 status line — or the actual state, in its token color, when not connected. The header's close `x`
-is a glass circle. Clicking the header
+is a plain icon, like the panel toggle. Clicking the header
 avatar opens the same menu as the iPhone's: "Soul and Memory" (the inspector's Memory segment)
 and "Background color" (the Appearance avatar background choices, checked on the current one);
 the rail avatar toggles the panel where it shows, ⌘I everywhere. Under the header, a glass segmented control with icon
@@ -251,7 +261,7 @@ macOS standard density, as a floor under today's taller rows.
   Interests, Productivity, Something else), each with a chevron. The shared `GoalsScreen`
   keeps its session; the Mac frame supplies the column and title.
 - **Schedules** lists recurring (`clock-3`) and one-off (calendar with the yellow badge) rows
-  with title, detail and next run, create in the title row as a plus circle, the same control as the iPhone, and the existing
+  with title, detail and next run, create in the title row as a plain plus, the same control as the iPhone, and the existing
   create sheet restyled as a centered card. It stays a rail page, not only an inspector
   segment, because creating and editing need the width — the same reason it is a sidebar
   destination today.
@@ -376,10 +386,10 @@ Dark mode follows the appearance setting with the existing dark pairs. The Mac t
 |---|---|---|
 | `Spacing.railWidth` | 84 | icon rail |
 | `Spacing.railIconSize` | 24 | rail glyphs (existing `rowIconSize`) |
-| `Spacing.railSelectionSize` | 44 | selected icon's soft circle |
+| `Spacing.railSelectionSize` | 44 | rail icon hit area |
 | `Spacing.chatColumnWidth` | 720 | transcript and composer column |
 | `Spacing.pageColumnWidth` | 900 | content pages |
-| `Spacing.inspectorWidth` | 420 | inspector panel |
+| `MacInspectorWidth.defaultWidth` | 420 | inspector panel, until the owner drags it |
 | `Spacing.composerHeight` | 64 | composer pill |
 | `Spacing.macRowMinHeight` | 28 | Mac content-page list rows, minimum height |
 | `Radius.bubbleMac` | 18 | Mac owner bubble (iOS keeps 22) |

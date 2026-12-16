@@ -4,15 +4,15 @@ import SwiftUI
 // The Settings window's sidebar sections and its connection to Max on this
 // Mac, split out of `MacSettingsView.swift` to keep it under 400 lines.
 
-/// One sidebar section. Devices, Permissions, Approvals, Appearance, Dictation, About and
-/// Privacy mirror the iOS catalog, in its order; Engine, Quick ask, Claude, Browser,
+/// One sidebar section. Devices, Permissions, Approvals, Appearance, Notifications, Dictation,
+/// About and Privacy mirror the iOS catalog, in its order; Engine, Quick ask, Claude, Browser,
 /// Reports and Setup exist only on the Mac.
 enum MacSettingsPane: String, CaseIterable, Identifiable {
     case devices
     case permissions
     case approvals
-    case notifications
     case appearance
+    case notifications
     case privacy
     case claude
     case about
@@ -39,7 +39,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     /// The iOS Settings row this section mirrors, when it has one.
     var catalogItem: SettingsItem? {
         switch self {
-        case .devices, .permissions, .approvals, .notifications, .appearance, .dictation, .about, .privacy:
+        case .devices, .permissions, .approvals, .appearance, .dictation, .about, .privacy, .notifications:
             SettingsCatalog.rows.first { $0.id == rawValue.capitalized }
         case .skills:
             SettingsCatalog.skillsItem
@@ -65,7 +65,9 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return String(localized: "Reports")
         case .setup:
             return String(localized: "Setup")
-        case .devices, .permissions, .approvals, .notifications, .appearance, .dictation, .skills, .about, .privacy:
+        case .notifications:
+            return String(localized: "Notifications")
+        case .devices, .permissions, .approvals, .appearance, .dictation, .skills, .about, .privacy:
             return rawValue.capitalized
         }
     }
@@ -85,7 +87,9 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return .globe
         case .reports:
             return .reportProblem
-        case .setup, .devices, .permissions, .approvals, .notifications, .appearance, .dictation, .skills, .about, .privacy:
+        case .notifications:
+            return .bell
+        case .setup, .devices, .permissions, .approvals, .appearance, .dictation, .skills, .about, .privacy:
             return .listChecks
         }
     }

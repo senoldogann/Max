@@ -33,22 +33,6 @@
         }
       }
     },
-    "Daily Ideas notifications are unavailable." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Daily Ideas notifications are unavailable."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Günlük fikir bildirimleri kullanılamıyor."
-          }
-        }
-      }
-    },
     "This setting applies on all your devices." : {
       "localizations" : {
         "en" : {
