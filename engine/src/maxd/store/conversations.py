@@ -29,6 +29,7 @@ from maxd.store.conversation_rows import (
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect, initialize_database
 from maxd.store.device_proof import DeviceProof, DeviceProofError, verify_and_consume_proof
+from maxd.store.run_resume import resume_origins_in, resume_root
 from maxd.store.transcript_order import Link, interleave
 
 __all__ = [
@@ -287,33 +288,15 @@ class ConversationStore:
                     "SELECT m.id, m.conversation_id, m.role, m.text, m.created_at, m.run_id,"
                     " r.status, coalesce(r.chat_started, 0), m.rowid, m.items_json,"
                     " m.items_schema, m.tool_digest, m.kind, r.steered_into, m.reply_to_message_id,"
-                    " m.reply_to_item_id, m.reply_to_option_id, m.origin FROM messages m"
+                    " m.reply_to_item_id, m.reply_to_option_id, m.origin, m.location_json"
+                    " FROM messages m"
                     " LEFT JOIN runs r ON r.id = m.run_id"
                     " WHERE m.conversation_id = ? ORDER BY m.created_at, m.id",
                     (conversation_id,),
                 ).fetchall(),
             )
-            resume_links = dict(
-                cast(
-                    "list[tuple[str, str]]",
-                    db.execute(
-                        "SELECT rr.new_run_id, rr.original_run_id FROM run_resumes rr"
-                        " JOIN runs r ON r.id = rr.new_run_id"
-                        " WHERE r.conversation_id = ? AND rr.new_run_id IS NOT NULL",
-                        (conversation_id,),
-                    ).fetchall(),
-                )
-            )
+            origins = resume_origins_in(db, conversation_id)
         owner_row = {row[5]: row[8] for row in rows if row[2] == "user" and row[5] is not None}
-
-        def answering_run(run_id: str | None) -> str | None:
-            # A resume reply answers the original run's owner message,
-            # through a chain of resumes if it came to that.
-            seen: set[str] = set()
-            while run_id is not None and run_id in resume_links and run_id not in seen:
-                seen.add(run_id)
-                run_id = resume_links[run_id]
-            return run_id
 
         def placement(row: MessageRow) -> Link:
             # A steered owner message (task 340) sits between the message
@@ -321,7 +304,7 @@ class ConversationStore:
             # answers it too; the stable sort keeps several in send order.
             if row[13] is not None and row[13] in owner_row:
                 return (owner_row[row[13]], 1)
-            answering = answering_run(row[5])
+            answering = resume_root(origins, row[5]) if row[5] is not None else None
             owner = owner_row.get(answering) if answering is not None else None
             if owner is None:
                 return None
