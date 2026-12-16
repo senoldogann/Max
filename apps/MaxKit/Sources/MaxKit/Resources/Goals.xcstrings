@@ -458,7 +458,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu hedef başka bir cihazda değişti. Kapatıp yeniden deneyin."
+            "value" : "Bu hedef başka bir cihazda değişti. Kapatıp yeniden dene."
           }
         }
       }
