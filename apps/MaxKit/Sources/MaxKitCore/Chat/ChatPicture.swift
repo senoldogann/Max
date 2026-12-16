@@ -128,7 +128,8 @@ package func sentPhotoFrames(sizes: [CGSize], limit: CGFloat, spacing: CGFloat) 
     let widest = frames.map(right).max() ?? 0
     return frames.map { frame in
         let rowRight = frames.filter { $0.origin.y == frame.origin.y }.map(right).max() ?? widest
-        return frame.offsetBy(dx: widest - rowRight, dy: 0)
+        let origin = CGPoint(x: frame.origin.x + widest - rowRight, y: frame.origin.y)
+        return CGRect(origin: origin, size: frame.size)
     }
 }
 
