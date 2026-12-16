@@ -280,6 +280,8 @@ class TextDeltaEvent(BaseModel):
 
     type: Literal["text_delta"]
     text: str
+    #: Start a new candidate instead of appending to the previous one.
+    starts_turn: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class ToolCallEvent(BaseModel):

@@ -530,7 +530,10 @@ public final class ChatSession {
     /// the held-back tail when the run ends, silence when it fails.
     func speak(_ event: RunEvent, language: String) {
         switch event {
-        case .textDelta(let text):
+        case .textDelta(let text, let startsTurn):
+            // A retry invalidates the unfinished sentence. Leave playback
+            // alone: its queue can also contain a finished reply or tool narration.
+            if startsTurn { speechBuffer = "" }
             speechBuffer += text
             enqueueSpeakable(language: language, isFinal: false)
         case .toolCall, .approvalRequested, .secretRequested, .helpRequested:
