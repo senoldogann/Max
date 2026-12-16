@@ -45,7 +45,10 @@ mutate engine state:
    iOS ideas tests.
 4. The bubbles fixture (`fixtures/long-reply.json`, `MAX_E2E_BUBBLES=1`) per
    platform: one ~1,800-character reply, counted as two or three part bubbles by
-   accessibility identifier (task 575).
+   accessibility identifier (task 575). Then the long-chat fixture
+   (`fixtures/long-chat.json`, `MAX_E2E_LONG_CHAT=1`) per platform: the
+   test seeds 108 messages over the API, sends one more, and checks the
+   reply's part is on screen (task 881).
 5. The attachments phase per platform (`MAX_E2E_ATTACHMENTS=1`): a fresh
    maxd on the chat fixture each, because seeding the image message
    consumes one scripted turn and leaves a chat behind (task 574).
@@ -282,6 +285,15 @@ Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
 - `testChatLaunchesInDarkMode` — launches with `-appearance dark`, which
   pins the mode for that launch over the stored settings, and reaches the
   composer. It does not screenshot-verify the palette.
+- `MaxMacCommandPaletteUITests` — `⌘K` opens the palette
+  (`command-palette-search`) on its recents, typing filters through
+  the engine search, and `Return` opens exactly the chosen chat
+  (`chat-title-<id>` on the chat column, task 856); `Esc` closes.
+  Past the eight-recents cap, "Show all chats"
+  (`command-palette-show-all`) lifts it in place, and a row's context
+  menu renames the chat (`command-palette-rename-<id>`, editor
+  `command-palette-rename-title`); delete and pin ride the same menu
+  (`command-palette-delete-<id>`, `command-palette-pin-<id>`).
 - `testInspectorToggleStaysAtTheTrailingEdge` — the floating panel toggle
   (`inspector-show` / `inspector-hide`) sits right of the window's midpoint
   with the panel closed and open, the panel opens and closes through it,
@@ -297,7 +309,10 @@ Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
   Off the chat the rail avatar opens the avatar menu
   (`avatar-menu-soul-and-memory`, `avatar-menu-background`); Soul and
   Memory opens the inspector on its Memory segment, and ⌘I still
-  toggles the panel.
+  toggles the panel. `avatar-menu-approvals` is absent while no
+  approval waits; with one waiting it opens the inspector on its
+  Approvals segment (`testAvatarMenuApprovalsOpensInspectorSegment`
+  in the approvals phase below, task 854).
 - `testActivityReloadsOnReappear` — opens Etkinlik, returns to Sohbet,
   opens Etkinlik again, and asserts it loads both times (refresh toolbar
   button plus the empty state or a row; a failed load shows an error line
@@ -316,6 +331,10 @@ an empty one made through the API would never open:
 
 - `testApprovalAllowContinuesRun` — card shows, İzin ver, allowed text.
 - `testApprovalDenyEndsRun` — card shows, Reddet, denied text, no allowed.
+- `testAvatarMenuApprovalsOpensInspectorSegment` — card waits, Feed
+  page, rail avatar menu's Approvals item (`avatar-menu-approvals`)
+  opens the inspector on Approvals; decided from the segment
+  (`approval-row-allow`) so nothing leaks (task 854).
 - `testFullTextGateOpensAfterScrollingToEnd` — on the full-text fixture:
   Allow rests until the full-text sheet was scrolled to its end, Deny
   never rests (task 361).

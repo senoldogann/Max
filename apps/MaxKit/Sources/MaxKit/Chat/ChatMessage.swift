@@ -61,6 +61,9 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// The mail drafts and replies this message carries (task 612). Empty for
     /// a plain text message and for an unknown items envelope.
     public internal(set) var mailCards: [MailCard] = []
+    /// The office files this message carries (task 865). Empty for a
+    /// plain text message and for an unknown items envelope.
+    public internal(set) var officeFileCards: [OfficeFileCard] = []
     /// The quote an owner reply draws above its text; nil when it replies
     /// to nothing.
     public internal(set) var replyQuote: ChatReplyQuote?

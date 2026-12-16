@@ -107,6 +107,18 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(libraryItems(items, filter: .you).map(\.id), ["a"])
     }
 
+    // MARK: - Paging cap
+
+    /// The window grows by a page but never past the engine's
+    /// 200-item cap, and stops at the cap instead of asking for a
+    /// limit the engine refuses with a 422 (dot's audit of #1007).
+    func testLibraryNextLimitCapsAtTheEngineMaximum() {
+        XCTAssertEqual(libraryNextLimit(currentCount: 50, pageLimit: 50, maxLimit: 200), 100)
+        XCTAssertEqual(libraryNextLimit(currentCount: 180, pageLimit: 50, maxLimit: 200), 200)
+        XCTAssertEqual(libraryNextLimit(currentCount: 199, pageLimit: 50, maxLimit: 200), 200)
+        XCTAssertNil(libraryNextLimit(currentCount: 200, pageLimit: 50, maxLimit: 200))
+    }
+
     // MARK: - Fixtures and helpers
 
     private static func item(

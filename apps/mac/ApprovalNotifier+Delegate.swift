@@ -3,18 +3,49 @@ import Foundation
 import MaxKit
 import UserNotifications
 
+/// The presentation completion handler, carried to the main actor so
+/// it is called there once the decision has read whether Max is
+/// active. Unchecked: the handler is an Objective-C block the system
+/// lets any thread call, and it is called exactly once, on the main
+/// actor.
+private nonisolated struct PresentationCompletion: @unchecked Sendable {
+    let handler: (UNNotificationPresentationOptions) -> Void
+}
+
 /// The notification center delegate: how a banner shows and what its
 /// click or action does. Split out of `ApprovalNotifier.swift` so that
 /// file stays under 400 lines.
 extension ApprovalNotifier: UNUserNotificationCenterDelegate {
-    /// The app is running but its main window is not key (that is why the
-    /// notification was posted), so the banner still shows.
+    /// While Max is the active app, only a notification that needs
+    /// the owner's answer banners (task 884), the same rule the
+    /// iPhone applies; everything else presents nothing, because
+    /// the app already shows what it is about. A notification with
+    /// no kind of its own, such as a device asking to pair, is quiet
+    /// here too: its panel is already on screen while Max is active,
+    /// and it is only posted while Max is not.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler([.banner, .list, .sound])
+        var payload: [String: Any] = [:]
+        for (key, value) in notification.request.content.userInfo {
+            if let key = key as? String {
+                payload[key] = value
+            }
+        }
+        let kind = pushKind(userInfo: payload)
+        let completion = PresentationCompletion(handler: completionHandler)
+        Task { @MainActor in
+            switch pushPresentation(
+                kind: kind, appInForeground: NSApp.isActive, openConversationID: nil
+            ) {
+            case .banner:
+                completion.handler([.banner, .list, .sound])
+            case .refreshOpenChat, .quiet:
+                completion.handler([])
+            }
+        }
     }
 
     nonisolated func userNotificationCenter(
