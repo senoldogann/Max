@@ -1297,28 +1297,6 @@
           "content": {
             "application/json": {
               "schema": {
-                "$defs": {
-                  "ProofBody": {
-                    "additionalProperties": false,
-                    "description": "The proof a loosening PATCH carries; extra fields are refused.\n\nOne shape for every loosening route (``docs/device-proof.md``\nsection 3): the client sends only the new value and this object.",
-                    "properties": {
-                      "challenge_id": {
-                        "title": "Challenge Id",
-                        "type": "string"
-                      },
-                      "signature": {
-                        "title": "Signature",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "challenge_id",
-                      "signature"
-                    ],
-                    "title": "ProofBody",
-                    "type": "object"
-                  }
-                },
                 "additionalProperties": false,
                 "properties": {
                   "value": {
@@ -1332,7 +1310,7 @@
                   "proof": {
                     "anyOf": [
                       {
-                        "$ref": "#/$defs/ProofBody"
+                        "$ref": "#/components/schemas/ProofBody"
                       },
                       {
                         "type": "null"
@@ -2974,6 +2952,14 @@
               }
             }
           },
+          "200": {
+            "description": "The same bytes are already stored under this id.",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -2981,6 +2967,17 @@
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "*/*": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
               }
             }
           }
@@ -3002,10 +2999,13 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "The stored bytes with their stored media type.",
             "content": {
-              "application/json": {
-                "schema": {}
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
               }
             }
           },

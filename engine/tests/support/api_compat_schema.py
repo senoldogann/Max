@@ -3,7 +3,7 @@
 from maxd.json_types import JsonObject, JsonValue
 
 _IGNORED_KEYS = {"title", "description", "examples"}
-_REF_PREFIX = "#/components/schemas/"
+_REF_PREFIXES = ("#/components/schemas/", "#/$defs/")
 #: Keys whose values are maps of field name to schema: every name is a
 #: field, even one called ``title``, so only the values normalise.
 _FIELD_MAPS = {"properties", "patternProperties", "$defs", "definitions"}
@@ -24,9 +24,10 @@ def resolve(schema: JsonValue, components: JsonObject, seen: frozenset[str]) -> 
     if not isinstance(schema, dict):
         return schema
     ref = schema.get("$ref")
-    if not isinstance(ref, str) or not ref.startswith(_REF_PREFIX):
+    prefix = next((p for p in _REF_PREFIXES if isinstance(ref, str) and ref.startswith(p)), None)
+    if prefix is None:
         return schema
-    name = ref.removeprefix(_REF_PREFIX)
+    name = ref.removeprefix(prefix)
     if name in seen:
         return {"type": "object", "x-recursive-ref": name}
     target = components.get(name)
@@ -42,8 +43,11 @@ def deep_resolve(schema: JsonValue, components: JsonObject, seen: frozenset[str]
     not names. A recursive reference becomes a nameless marker."""
     if isinstance(schema, dict):
         ref = schema.get("$ref")
-        if isinstance(ref, str) and ref.startswith(_REF_PREFIX):
-            name = ref.removeprefix(_REF_PREFIX)
+        prefix = next(
+            (p for p in _REF_PREFIXES if isinstance(ref, str) and ref.startswith(p)), None
+        )
+        if prefix is not None:
+            name = ref.removeprefix(prefix)
             if name in seen:
                 return {"type": "object", "x-recursive": True}
             target = components.get(name)
@@ -51,7 +55,11 @@ def deep_resolve(schema: JsonValue, components: JsonObject, seen: frozenset[str]
                 merged = dict(target)
                 merged.update({k: v for k, v in schema.items() if k != "$ref"})
                 return deep_resolve(merged, components, seen | {name})
-        return {key: deep_resolve(value, components, seen) for key, value in schema.items()}
+        return {
+            key: deep_resolve(value, components, seen)
+            for key, value in schema.items()
+            if key not in ("$defs", "definitions")
+        }
     if isinstance(schema, list):
         return [deep_resolve(item, components, seen) for item in schema]
     return schema
