@@ -20,7 +20,7 @@ from maxd.store import ConversationStore, DeviceTokenStore, RunStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.push_preferences import PushPreferenceStore
-from support.push_fixture import APPROVAL_SECONDS, DEVICE_A, RecordingSender
+from support.push_fixture import APPROVAL_SECONDS, DEVICE_A, RecordingSender, alerts
 
 
 def _badge(payload: JsonObject) -> object:
@@ -107,12 +107,12 @@ def test_an_approval_push_carries_the_badge_and_it_drops_after_the_decision(tmp_
         [approval] = ApprovalStore(settings.database_path).list(["pending"], 1)
         await notifier.approval_needed(approval)
         await notifier.wait_idle()
-        assert len(sender.sent) == 1
-        approval_badge = _badge(sender.sent[0][3])
+        assert len(alerts(sender.sent)) == 1
+        approval_badge = _badge(alerts(sender.sent)[0][3])
         ApprovalStore(settings.database_path).expire(approval_id)
         notifier.soul_changed("run-2", "conv-2")
         await notifier.wait_idle()
-        assert len(sender.sent) == 2
-        return approval_badge, _badge(sender.sent[1][3])
+        assert len(alerts(sender.sent)) == 2
+        return approval_badge, _badge(alerts(sender.sent)[1][3])
 
     assert asyncio.run(scenario()) == (1, 0)

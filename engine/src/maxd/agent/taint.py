@@ -78,6 +78,8 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # A video's captions (task 331): the video owner's words.
     "watch_video": "untrusted",
     "desktop_look": "untrusted",
+    "desktop_clipboard_read": "untrusted",
+    "desktop_clipboard_write": "trusted",
     # It returns the app's view after its steps, the same text as a look.
     "desktop_act": "untrusted",
     # Element names from the app's own view, like a look (task 354).
@@ -109,6 +111,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # It only saves a draft for the owner to send; the result is a fixed
     # confirmation. Like messages_send it asks in every mode.
     "mail_draft": "trusted",
+    # Another app's text comes back (task 324); it marks by its own
+    # rule, after its gate, so the gate reads the taint already there.
+    "apple_script": "conditional",
     # A command's output can carry any file's text or a fetched page.
     # Polling returns the same output; a kill returns its last output.
     "shell_run": "untrusted",
@@ -167,6 +172,10 @@ TOOL_TRUST: dict[str, ToolTrust] = {
 #: A registry test fails when a conditional tool is missing here or its
 #: named test does not exist, so conditional cannot park a tool.
 CONDITIONAL_TAINT: dict[str, tuple[str, str]] = {
+    "apple_script": (
+        "marks after the gate allows and before osascript starts",
+        "test_apple_script_marks_taint_after_the_gate_before_it_runs",
+    ),
     "memory_recall": (
         "marks when a hit comes from a tainted conversation",
         "test_recall_from_a_tainted_chat_taints_this_one",
@@ -193,6 +202,7 @@ TAINTED_CARD_REFUSAL = (
 #: describe the effect. Ask for the input without interpreting app UI.
 _ASK_WHEN_TAINTED: frozenset[str] = frozenset(
     {
+        "desktop_clipboard_write",
         "memory_append",
         "memory_edit",
         "memory_write",
