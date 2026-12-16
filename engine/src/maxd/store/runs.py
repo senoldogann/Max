@@ -8,7 +8,7 @@ no gaps and no repeats. ``run_events.id`` is a monotonic per-store event id.
 import json
 import uuid
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, cast
@@ -22,6 +22,7 @@ from maxd.store import run_terminal
 from maxd.store.db import connect, initialize_database
 from maxd.store.run_errors import terminal_error, terminal_errors
 from maxd.store.run_wake import notify_run_changed
+from maxd.store.start_policy import StartPolicy
 from maxd.tool_steps import ToolStepEvent
 
 
@@ -67,14 +68,11 @@ class Run:
     activity_narrative: str | None = None
     #: The persisted discriminator; see ``RunKind``.
     kind: RunKind = "chat"
+    #: Ephemeral admission metadata, never a column or a row identity field.
+    start_policy: StartPolicy | None = field(default=None, repr=False, compare=False, kw_only=True)
 
     def require_conversation_id(self) -> str:
-        """The conversation id of a run that must have one.
-
-        Only a memory reflection run has none; a caller on a chat,
-        scheduled or private path reaching this has a bug, and saying
-        so beats threading ``None`` into a chat it does not belong to.
-        """
+        """Only background memory passes can lack a conversation."""
         if self.conversation_id is None:
             raise ValueError(f"run {self.id} has no conversation")
         return self.conversation_id

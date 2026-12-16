@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from threading import Lock
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from maxd.agent.progress import (
@@ -24,8 +25,10 @@ from maxd.step_refused import RefusalKey, StepRefused
 from maxd.tool_steps import ToolStepEvent, step_call_id
 from maxd.vault.redaction import redact_text
 
-#: How many finished calls the progress watchdog remembers. Every pattern
-#: it judges is a suffix far shorter than this; the cap only bounds memory.
+if TYPE_CHECKING:
+    from maxd.store.start_policy import StartPolicy
+
+#: Bounded history, longer than any pattern the progress watchdog judges.
 _HISTORY_LIMIT = 64
 
 
@@ -509,21 +512,17 @@ class RunContext:
     run_id: str
     approval_mode: ApprovalMode
     schedule_id: str | None
-    #: The chat the run runs in, so schedule_create knows its calling
-    #: chat and can home a one-off there (task 566).
+    #: Calling chat, where schedule_create can home a one-off (task 566).
     conversation_id: str
-    #: The conversation's taint, shared by every tool call of the run. It is
-    #: state, not identity, so two contexts for the same run compare equal.
+    #: Fixed at admission, unlike the mutable taint and ledger shared by all calls.
+    start_policy: "StartPolicy | None" = field(default=None, repr=False, kw_only=True)
     taint: ConversationTaint = field(compare=False)
     #: The run's ledger (cards presented, calls in flight, watchdog history).
-    #: It is state, not identity, so two contexts for the same run compare
-    #: equal.
     activity: RunActivity = field(default_factory=RunActivity, compare=False)
 
     #: Trusted runtime metadata, not part of the tool token identity.
     schedule_goal: str | None = field(default=None, repr=False, compare=False)
-    #: An instant run (task 691): no model turn, so owner steering never
-    #: joins it; a message sent during it starts its own run.
+    #: An instant run has no model turn and accepts no steering (task 691).
     instant: bool = field(default=False, repr=False, compare=False)
     #: What an instant chord reports back about the app it pressed keys in.
     instant_front: FrontAppNote = field(default_factory=FrontAppNote, repr=False, compare=False)

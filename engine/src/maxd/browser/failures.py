@@ -8,8 +8,15 @@ import logging
 
 from playwright._impl._errors import TargetClosedError
 from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
-from maxd.browser.driver.types import BrowserClosedError
+from maxd.browser.driver.types import (
+    BrowserClosedError,
+    NavigationTimeoutError,
+    StaleRefError,
+    TargetNotActionableError,
+)
+from maxd.tool_steps import ToolStepError
 
 # The line is the tools' ``browser_tool_failed``, whichever layer met the
 # failure, so it is logged under the tools' logger name.
@@ -21,6 +28,20 @@ _CLOSED_REASON = "browser closed before the operation finished"
 def is_closed(reason: str) -> bool:
     """Whether ``reason`` (from ``log_browser_failure``) is the closed-browser one."""
     return reason == _CLOSED_REASON
+
+
+def failure_code(error: BaseException) -> ToolStepError:
+    """The closed diagnostics code for one browser failure."""
+    if isinstance(error, (BrowserClosedError, TargetClosedError)):
+        return "target_closed"
+    if isinstance(error, (TimeoutError, PlaywrightTimeoutError, NavigationTimeoutError)):
+        return "timeout"
+    if isinstance(error, (StaleRefError, TargetNotActionableError)):
+        return "not_found"
+    raw = str(error).casefold()
+    if "not found" in raw or "no element" in raw or "not attached" in raw:
+        return "not_found"
+    return "other"
 
 
 def log_browser_failure(tool: str, error: PlaywrightError | TimeoutError) -> str:
