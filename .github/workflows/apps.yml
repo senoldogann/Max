@@ -221,6 +221,9 @@ jobs:
       - name: Check the UI test phase and start-wait logic
         run: apps/scripts/test-ui-test-phases-record.sh
 
+      - name: Check the UI test planned phase counts
+        run: apps/scripts/test-ui-test-phase-counts.sh
+
       - name: Check the UI test launch retry
         run: apps/scripts/test-ui-test-launch-retry.sh
 
@@ -314,6 +317,9 @@ jobs:
 
       - name: Check the UI test phase and start-wait logic
         run: apps/scripts/test-ui-test-phases-record.sh
+
+      - name: Check the UI test planned phase counts
+        run: apps/scripts/test-ui-test-phase-counts.sh
 
       - name: Check the UI test launch retry
         run: apps/scripts/test-ui-test-launch-retry.sh

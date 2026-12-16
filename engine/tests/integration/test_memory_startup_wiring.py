@@ -25,7 +25,7 @@ from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MEMORY_BUDGET_BYTES, MemoryFiles
-from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
+from maxd.memory.backups import BACKUP_DIR_NAME
 from maxd.memory.reflection_prompt import SYSTEM_PROMPT as REFLECTION_SYSTEM_PROMPT
 from maxd.memory.review import REVIEW_SYSTEM_PROMPT
 from maxd.model_choice import ModelChoice
@@ -33,7 +33,6 @@ from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, T
 from maxd.settings import Settings
 from maxd.store.approvals import ApprovalStore
 from maxd.store.db import initialize_database
-from maxd.store.policy import PolicyStore
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
@@ -99,9 +98,6 @@ def test_startup_runs_one_review_and_one_reflection_pass(tmp_path: Path) -> None
         )
         browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
         mcp = LocalMcp(browser, memory.registry(), RunTokens())
-        consolidation = MemoryConsolidation(
-            tmp_path, files, PolicyStore(settings.database_path), COOLDOWN, memory.writer
-        )
         broker = ApprovalBroker(ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS)
         # Built on the loop, like the daemon: the startup review
         # recheck attaches and dispatches without waiting for a write.
@@ -110,7 +106,7 @@ def test_startup_runs_one_review_and_one_reflection_pass(tmp_path: Path) -> None
             provider,
             mcp,
             broker,
-            MemoryMaintenance(consolidation, memory.writer),
+            MemoryMaintenance(memory.writer),
         )
 
         async def settle() -> None:
