@@ -7,22 +7,6 @@ public func secretSaveReason() -> String {
     )
 }
 
-/// The biometric prompt's reason for approving (task 215). Only an
-/// allow ever prompts: denying tightens and needs no proof. A queued
-/// allow prompts on a later reconnect, away from the notification the
-/// owner tapped, so its reason names what it approves when the
-/// notification's summary is known.
-public func approvalDecisionReason(summary: String? = nil) -> String {
-    guard let summary, !summary.isEmpty else {
-        return String(
-            localized: LocalizedStringResource("Approve this action", table: "Pairing", bundle: .module)
-        )
-    }
-    return String(
-        localized: LocalizedStringResource("Approve: \(summary)", table: "Pairing", bundle: .module)
-    )
-}
-
 /// Whether switching an approval mode loosens it: only Ask Risky to
 /// Full Auto does (`docs/device-proof.md` section 4). Tightening, and a
 /// mode that stays, never need a proof.
@@ -142,39 +126,6 @@ public struct DeviceProofFlow: Sendable {
         }
     }
 
-    /// Decides one approval. On the Mac an existing key requires proof
-    /// before the first send, even after the local identity was renewed.
-    /// Other clients start without proof and sign only if maxd asks.
-    /// Denying tightens and never needs proof, so it sends once with
-    /// none and never prompts. An allow from a device with no enrolled
-    /// key also decides by bearer alone, so its first send carries no
-    /// proof and no prompt; a 403 `needs_device_proof` means this
-    /// device has a key, and the allow is signed and resent through
-    /// `loosening` (task 215). A 403 `needs_device_key` means this device
-    /// has no key while another of the owner's devices has one, so it
-    /// cannot allow at all: that throws `DeviceProofFailure.needsDeviceKey`
-    /// without a prompt (task 279).
-    public func deciding<T>(
-        approvalID: String,
-        allow: Bool,
-        reason: String,
-        send: @Sendable (DeviceProof?) async throws -> T
-    ) async throws -> T {
-        guard allow else { return try await send(nil) }
-        if try await mayTryBearerFirst(), let result = try await sendBeforeProof(send) {
-            return result
-        }
-        return try await loosening(
-            target: .approval(id: approvalID),
-            purpose: .approvalDecision,
-            old: "pending",
-            new: "allowed",
-            revision: nil,
-            reason: reason,
-            send: { proof in try await send(proof) }
-        )
-    }
-
     private func mayTryBearerFirst() async throws -> Bool {
         #if os(macOS)
             if let macProof { return try await macProof.mayTryBearerFirst() }
@@ -196,7 +147,7 @@ public struct DeviceProofFlow: Sendable {
         }
     }
 
-    /// Saves one secret card under the same proof rules as `deciding`. A
+    /// Saves one secret card, which still needs its proof (task 576). A
     /// 403 `needs_device_proof` signs target `secret_request:{id}`,
     /// old `pending`, new `saved`, purpose `secret_save` and resends,
     /// and a 403 `needs_device_key` throws without a prompt. The

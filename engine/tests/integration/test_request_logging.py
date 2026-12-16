@@ -3,6 +3,9 @@
 import asyncio
 import json
 import logging
+import threading
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
@@ -32,6 +35,7 @@ from maxd.store import ConversationStore, DeviceTokenStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.memory_history import MemoryHistoryStore
 from maxd.store.policy import PolicyStore
+from support.waits import HANG_GUARD_SECONDS
 
 
 def _snapshot(path: Path) -> list[dict[str, object]]:
@@ -43,6 +47,44 @@ def _snapshot(path: Path) -> list[dict[str, object]]:
 
 def _request_records(records: list[dict[str, object]]) -> list[dict[str, object]]:
     return [record for record in records if record["message"] == "http_request"]
+
+
+@contextmanager
+def _locked(*handlers: logging.Handler) -> Generator[None]:
+    """Hold handler locks (in the given order) for one atomic read."""
+    for handler in handlers:
+        handler.acquire()
+    try:
+        yield
+    finally:
+        for handler in reversed(handlers):
+            handler.release()
+
+
+class _RequestRecords(logging.Handler):
+    """Counts ``http_request`` records as they pass the root handlers.
+
+    Appended after the stdout and file handlers, so when ``done`` is set
+    the expected records are already written to both sinks. The test waits
+    on this event instead of assuming the sinks are settled the moment the
+    last response returns: another thread in the same xdist worker can
+    still log through the root handlers, and reading the file and then
+    stdout without the handler locks compares two different instants (or
+    tears a line another thread is mid-emit on), which is how this test
+    flaked in landq (task 825).
+    """
+
+    def __init__(self, expected: int) -> None:
+        super().__init__()
+        self._expected = expected
+        self._seen = 0
+        self.done = threading.Event()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.msg == "http_request":
+            self._seen += 1
+            if self._seen >= self._expected:
+                self.done.set()
 
 
 def test_request_logs_are_selective_and_safe_on_both_listeners(
@@ -65,6 +107,20 @@ def test_request_logs_are_selective_and_safe_on_both_listeners(
     async def exception(value: str) -> None:
         raise RuntimeError(value)
 
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
+    monkeypatch.setattr(logging.getLogger("httpx"), "disabled", True)
+    configure_logging(logging.INFO, settings.log_dir)
+    stdout_handler, file_handler = root.handlers
+    waiter = _RequestRecords(5)
+    root.addHandler(waiter)
+    log_path = settings.log_dir / "maxd.log"
+
+    def snapshot() -> list[dict[str, object]]:
+        with _locked(file_handler):
+            file_handler.flush()
+            return _snapshot(log_path)
+
     async def scenario() -> None:
         async with (
             httpx.AsyncClient(
@@ -81,7 +137,7 @@ def test_request_logs_are_selective_and_safe_on_both_listeners(
             ).status_code == 200
             assert (await phone.get("/v1/approvals", headers=headers)).status_code == 200
             assert (await phone.get("/v1/approvals", headers=_WRONG)).status_code == 401
-            assert _snapshot(settings.log_dir / "maxd.log") == []
+            assert snapshot() == []
             result = await phone.patch(
                 f"/v1/conversations/{conversation.id}?q=private-query",
                 json={"title": "private-body"},
@@ -93,14 +149,18 @@ def test_request_logs_are_selective_and_safe_on_both_listeners(
             assert (await mac.get("/fixture/failure/private-id")).status_code == 503
             assert (await mac.get("/fixture/exception/private-exception")).status_code == 500
 
-    root = logging.getLogger()
-    handlers, level = root.handlers[:], root.level
-    monkeypatch.setattr(logging.getLogger("httpx"), "disabled", True)
-    configure_logging(logging.INFO, settings.log_dir)
     try:
         asyncio.run(scenario())
-        records = _snapshot(settings.log_dir / "maxd.log")
-        output = capsys.readouterr()
+        assert waiter.done.wait(HANG_GUARD_SECONDS), (
+            "the fifth http_request record never reached both log sinks"
+        )
+        # One instant for both sinks: holding both handler locks keeps a
+        # concurrent emitter out while the file and stdout are read.
+        with _locked(stdout_handler, file_handler):
+            stdout_handler.flush()
+            file_handler.flush()
+            records = _snapshot(log_path)
+            output = capsys.readouterr()
         assert output.err == ""
         assert [json.loads(line) for line in output.out.splitlines()] == records
         requests = _request_records(records)
