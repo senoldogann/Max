@@ -1,7 +1,7 @@
 import SwiftUI
 import MaxKit
 
-/// The five icon segments of the profile sheet, in a glass capsule: the
+/// The six icon segments of the profile sheet, in a glass capsule: the
 /// bar is the floating control, the selected segment keeps its muted
 /// capsule inside the glass.
 struct ProfileSegmentedBar: View {
@@ -12,6 +12,7 @@ struct ProfileSegmentedBar: View {
         case approvals
         case liveView
         case schedules
+        case library
         case soulAndMemory
 
         var id: String { rawValue }
@@ -22,6 +23,7 @@ struct ProfileSegmentedBar: View {
             case .approvals: return .approvals
             case .liveView: return .live
             case .schedules: return .schedules
+            case .library: return .library
             case .soulAndMemory: return .identity
             }
         }
@@ -32,6 +34,7 @@ struct ProfileSegmentedBar: View {
             case .approvals: return .shieldCheck
             case .liveView: return .monitor
             case .schedules: return .clockThree
+            case .library: return .library
             case .soulAndMemory: return .fingerprint
             }
         }
@@ -42,6 +45,7 @@ struct ProfileSegmentedBar: View {
             case .approvals: return String(localized: "Approvals")
             case .liveView: return String(localized: "Live view")
             case .schedules: return String(localized: "Schedules")
+            case .library: return String(localized: "Library")
             case .soulAndMemory: return String(localized: "Soul and Memory")
             }
         }

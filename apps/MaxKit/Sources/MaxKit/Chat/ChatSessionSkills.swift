@@ -8,17 +8,19 @@ extension ChatSession {
 
     /// The composer button is the only path that can authorize a skill send.
     /// Voice, question answers and other producers never come through it.
-    func sendFromComposer(spoken: Bool, language: String) async {
+    /// A composer send never reads its reply aloud, dictated or typed (task 880);
+    /// the reply's Read aloud action is the owner's way to hear it.
+    func sendFromComposer(language: String) async {
         if editingMessageID != nil {
-            await send(spoken: spoken, language: language)
+            await send(spoken: false, language: language)
             return
         }
         let parsed = SkillSlashDraft(draft)
         guard parsed.isSlashLeading else {
-            await queueDraft(spoken: spoken, language: language, slash: nil)
+            await queueDraft(spoken: false, language: language, slash: nil)
             return
         }
-        guard !spoken, !draftIsDictated, canUseSkillComposer, let slug = parsed.runnableSlug else {
+        guard !draftIsDictated, canUseSkillComposer, let slug = parsed.runnableSlug else {
             if parsed.pickerPrefix != "" { skillIssue = .unavailable }
             return
         }
@@ -43,7 +45,7 @@ extension ChatSession {
               parsed.isSlashLeading, parsed.pickerPrefix != "" else {
             return
         }
-        await queueDraft(spoken: draftIsDictated, language: language, slash: .literal)
+        await queueDraft(spoken: false, language: language, slash: .literal)
     }
 
     func chooseSkill(_ item: SkillSummary, in scope: UUID) {

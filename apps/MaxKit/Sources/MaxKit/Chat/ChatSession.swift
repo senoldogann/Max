@@ -513,7 +513,7 @@ public final class ChatSession {
 
     /// Puts text back in the composer, as a reconnect does with the draft
     /// the chat it replaced was holding. A dictated draft stays dictated,
-    /// so its reply is still read aloud when it is sent.
+    /// so it is still sent as a dictated message.
     public func restoreDraft(_ text: String, dictated: Bool) {
         draft = text
         draftGeneration += 1
