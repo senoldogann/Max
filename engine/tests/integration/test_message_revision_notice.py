@@ -135,5 +135,6 @@ def test_a_cut_that_would_take_the_owner_message_rolls_back(
             reply,
             None,
             settings.provider,
+            settings.media_dir,
         )
     assert _rows(settings, conversation) == (5, 0)
