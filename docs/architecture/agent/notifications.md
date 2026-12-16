@@ -33,6 +33,12 @@ Part of [Max architecture: agent and approvals](../agent.md).
   Allow or Deny on an approval push is sent before
   the phone tells iOS it is done; one that does not reach maxd posts a local "couldn't allow/deny, open Max" notice.
   The phone registers its token again on every connection that reaches maxd.
+  While any client reports itself in the foreground on the live socket (`{"presence": "foreground"}`,
+  repeated while it stays there and expiring after 90 seconds without a newer report), maxd sends no
+  alert that does not need the owner's answer — run finished/failed/blocked, identity/soul and the
+  daily ideas alert wait or stay silent — to any device; approval, secret and owner-help pushes
+  always go, and silent background wake-ups still go so the foreground client refreshes. A client
+  that never reports presence (an old app) keeps the behaviour above (task 884).
 
 - **Daily Ideas:** Settings → Notifications has one live switch shared across Mac and iPhone, on by default.
   It only affects automatic suggestions, not manual refresh, approvals, or scheduled work. When APNs is

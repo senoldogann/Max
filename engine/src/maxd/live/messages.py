@@ -51,6 +51,20 @@ class LiveWatchMessage(BaseModel):
     run_id: str | None = Field(default=None, pattern=RUN_ID_PATTERN)
 
 
+class LivePresenceMessage(BaseModel):
+    """The client is in the foreground, or has left it (task 884).
+
+    Sent on the live socket when the app comes to the foreground or
+    leaves it, and repeated while it stays in the foreground; the
+    engine expires a foreground report after 90 seconds, so a client
+    that never sends one keeps today's push behaviour.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    presence: Literal["foreground", "background"]
+
+
 class LiveStopMessage(BaseModel):
     """Stop watching; the socket stays open for another watch."""
 
@@ -148,6 +162,7 @@ class LiveVersionMismatchMessage(BaseModel):
 #: Every message the app may send, in the order the schema lists them.
 CLIENT_MESSAGES: tuple[type[BaseModel], ...] = (
     LiveTokenMessage,
+    LivePresenceMessage,
     LiveWatchMessage,
     LiveStopMessage,
     LiveKeyFrameMessage,

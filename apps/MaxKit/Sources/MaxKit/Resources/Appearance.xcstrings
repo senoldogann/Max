@@ -65,6 +65,22 @@
         }
       }
     },
+    "Custom bubble color" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom bubble color"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Özel balon rengi"
+          }
+        }
+      }
+    },
     "Dark" : {
       "localizations" : {
         "tr" : {

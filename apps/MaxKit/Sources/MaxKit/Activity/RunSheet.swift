@@ -20,7 +20,7 @@ struct RunSheet: View {
                 if let narrative = activityNarrativeText(for: item, locale: .current),
                     !narrative.isEmpty
                 {
-                    MaxTheme.verbatim(narrative, style: .body)
+                    MarkdownBlocksView(content: narrative, headingScale: .bubble)
                 }
                 stepGroups
                 Button {
@@ -36,6 +36,7 @@ struct RunSheet: View {
             .padding(MaxTheme.Spacing.screenMargin)
         }
         .background(MaxTheme.ColorToken.background.color)
+        .opensLinksInApp()
         .accessibilityIdentifier("run-sheet")
         .task {
             steps = await session.loadSteps(runID: item.id)
@@ -59,7 +60,7 @@ struct RunSheet: View {
                 activityTitleText(for: item, locale: .current), style: .sheetTitle
             )
             .accessibilityAddTraits(.isHeader)
-            if let outcome = activityOutcomeText(for: item, locale: .current),
+            if let outcome = activityOutcomeText(for: item, locale: .current).map(markdownPreview),
                 !outcome.isEmpty
             {
                 MaxTheme.verbatim(outcome, style: .rowSubtitle)

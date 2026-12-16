@@ -135,14 +135,14 @@ final class ChatLiveBrowserTests: XCTestCase {
             chatStatusLine(for: transcript, pendingCardVisible: false, locale: english),
             ChatStatusLine(
                 text: "Browsing example.com", needsApproval: false,
-                scrollsToPendingCard: false
+                scrollsToPendingCard: false, isRunActive: true
             )
         )
         XCTAssertEqual(
             chatStatusLine(for: transcript, pendingCardVisible: false, locale: turkish),
             ChatStatusLine(
                 text: "example.com sitesinde geziniyor", needsApproval: false,
-                scrollsToPendingCard: false
+                scrollsToPendingCard: false, isRunActive: true
             )
         )
     }
@@ -236,7 +236,7 @@ final class ChatLiveBrowserTests: XCTestCase {
             chatStatusLine(for: transcript, pendingCardVisible: true, locale: english),
             ChatStatusLine(
                 text: "Browsing example.com", needsApproval: false,
-                scrollsToPendingCard: false
+                scrollsToPendingCard: false, isRunActive: true
             )
         )
         let waiting = chatStatusLine(for: transcript, pendingCardVisible: false, locale: english)
@@ -306,14 +306,14 @@ final class ChatLiveBrowserTests: XCTestCase {
             chatStatusLine(for: transcript, pendingCardVisible: false, locale: english),
             ChatStatusLine(
                 text: "Searching the web", needsApproval: false,
-                scrollsToPendingCard: false
+                scrollsToPendingCard: false, isRunActive: true
             )
         )
         XCTAssertEqual(
             chatStatusLine(for: transcript, pendingCardVisible: false, locale: turkish),
             ChatStatusLine(
                 text: "Web’de arıyor", needsApproval: false,
-                scrollsToPendingCard: false
+                scrollsToPendingCard: false, isRunActive: true
             )
         )
     }

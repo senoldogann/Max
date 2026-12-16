@@ -43,6 +43,68 @@ package enum CardPictureLoad: Equatable, Sendable {
     case unavailable
 }
 
+/// One card picture slot's load, keyed by the request that fills it
+/// (task 894). Lazy rails reuse a view for a different card, and a
+/// fetch already in flight does not stop when the key changes, so the
+/// slot owns both rules: beginning a load for a new key clears the
+/// previous card's picture at once, and a result publishes only while
+/// its key is still the slot's key. A late answer for an old key is
+/// dropped, never drawn on the new card.
+package struct CardPictureSlot<Value> {
+    /// The current key's picture, nil while it loads or when it
+    /// cannot be had. Never another key's picture.
+    package private(set) var picture: Value?
+    package private(set) var load: CardPictureLoad = .pending
+    private var key: String?
+
+    package init() {}
+
+    /// What a view asking for `key` may draw: the picture only while
+    /// the slot holds that key. Between a key change and the new
+    /// load's `begin`, the slot still holds the old key, and this
+    /// gate is what keeps its picture off the new card's first frame.
+    package func picture(for key: String) -> Value? {
+        key == self.key ? picture : nil
+    }
+
+    /// The load state a view asking for `key` may draw by: a slot
+    /// holding another key reads as still waiting.
+    package func load(for key: String) -> CardPictureLoad {
+        key == self.key ? load : .pending
+    }
+
+    /// Starts the load for `key`. A different key clears the picture
+    /// and waits on the empty slot; the same key keeps what it has,
+    /// so a restarted task does not flicker.
+    package mutating func begin(key: String) {
+        guard key != self.key else { return }
+        self.key = key
+        picture = nil
+        load = .pending
+    }
+
+    /// Records that `key`'s picture cannot be had, if `key` is still
+    /// the slot's. A stale refusal leaves the current load alone.
+    package mutating func markUnavailable(key: String) {
+        guard key == self.key else { return }
+        picture = nil
+        load = .unavailable
+    }
+
+    /// Publishes a fetch's result when `key` is still the slot's;
+    /// returns whether it landed. A held response for a key the slot
+    /// has moved past is refused whole: picture and load alike.
+    @discardableResult
+    package mutating func publish(
+        _ picture: Value?, load: CardPictureLoad, for key: String
+    ) -> Bool {
+        guard key == self.key else { return false }
+        self.picture = picture
+        self.load = load
+        return true
+    }
+}
+
 /// What a card's picture slot draws (task 882). Never a letter: the owner
 /// saw the site's initial on cards and asked for the item's own picture,
 /// else the site's logo, else an outline icon for the card's kind.

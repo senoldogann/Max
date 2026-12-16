@@ -139,6 +139,11 @@ public enum MessageBubbleStyle: String, CaseIterable, Codable, Sendable {
 public struct AppearanceSettings: Codable, Equatable, Sendable {
     public var mode: AppearanceChoice
     public var chatTheme: MaxTheme.ChatSwatch
+    /// A bubble color the owner picked himself (task 906), as canonical
+    /// `#RRGGBB`, or nil while a preset swatch drives the bubble. The
+    /// preset stays the accent's source either way; picking a preset
+    /// clears this, so the swatches remain quick choices.
+    public var customBubbleColor: String?
     public var messageBubbles: MessageBubbleStyle
     public var avatarSize: AvatarSizeChoice
     public var avatarBackground: AvatarBackgroundChoice
@@ -146,25 +151,29 @@ public struct AppearanceSettings: Codable, Equatable, Sendable {
     public init(
         mode: AppearanceChoice = .system,
         chatTheme: MaxTheme.ChatSwatch = .ink,
+        customBubbleColor: String? = nil,
         messageBubbles: MessageBubbleStyle = .onlyMine,
         avatarSize: AvatarSizeChoice = .medium,
         avatarBackground: AvatarBackgroundChoice = .system
     ) {
         self.mode = mode
         self.chatTheme = chatTheme
+        self.customBubbleColor = customBubbleColor.flatMap(MaxHex.normalized)
         self.messageBubbles = messageBubbles
         self.avatarSize = avatarSize
         self.avatarBackground = avatarBackground
     }
 
     private enum CodingKeys: String, CodingKey {
-        case mode, chatTheme, messageBubbles, avatarSize, avatarBackground
+        case mode, chatTheme, customBubbleColor, messageBubbles, avatarSize, avatarBackground
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         mode = Self.value(.mode, in: container, default: .system)
         chatTheme = Self.value(.chatTheme, in: container, default: .ink)
+        customBubbleColor = Self.value(.customBubbleColor, in: container, default: String?.none)
+            .flatMap(MaxHex.normalized)
         messageBubbles = Self.value(.messageBubbles, in: container, default: .onlyMine)
         avatarSize = Self.value(.avatarSize, in: container, default: .medium)
         avatarBackground = Self.value(.avatarBackground, in: container, default: .system)
@@ -201,8 +210,16 @@ public struct AppearanceTokens: Equatable, Sendable {
     public let avatarBackground: MaxTheme.ColorPair?
 
     public init(settings: AppearanceSettings) {
-        userBubble = settings.chatTheme.bubble
-        onUserBubble = settings.chatTheme.onBubble
+        if let custom = settings.customBubbleColor {
+            // One picked color in both appearances; its text follows by
+            // the contrast rule, so it clears 4.5:1 on any color.
+            userBubble = MaxTheme.ColorPair(light: custom, dark: custom)
+            let text = MaxContrast.readableTextHex(onBubbleHex: custom)
+            onUserBubble = MaxTheme.ColorPair(light: text, dark: text)
+        } else {
+            userBubble = settings.chatTheme.bubble
+            onUserBubble = settings.chatTheme.onBubble
+        }
         accent = settings.chatTheme.accent
         onAccent = settings.chatTheme.onAccent
         messageBubbles = settings.messageBubbles
