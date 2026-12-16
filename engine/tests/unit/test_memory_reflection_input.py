@@ -7,8 +7,20 @@ from maxd.memory.reflection_input import MessageIn, prompt_entries, select_input
 T0 = datetime(2026, 12, 15, 10, 0, tzinfo=UTC)
 
 
-def msg(text: str, minutes: int, role: str = "user", kind: str | None = None) -> MessageIn:
-    return MessageIn(role=role, kind=kind, text=text, created_at=T0 + timedelta(minutes=minutes))
+def msg(
+    text: str,
+    minutes: int,
+    role: str = "user",
+    kind: str | None = None,
+    id: str | None = None,
+) -> MessageIn:
+    return MessageIn(
+        id=id if id is not None else f"id-{minutes:03d}",
+        role=role,
+        kind=kind,
+        text=text,
+        created_at=T0 + timedelta(minutes=minutes),
+    )
 
 
 def test_only_owner_messages_after_the_watermark() -> None:
@@ -19,9 +31,12 @@ def test_only_owner_messages_after_the_watermark() -> None:
         msg("scheduled prompt", 7, kind="scheduled_event"),
         msg("I moved to Tampere.", 8),
     )
-    selection = select_input(messages, T0 + timedelta(minutes=5))
+    # The watermark pair names the examined message at minute 5; the
+    # bare timestamp alone no longer excludes its same-timestamp peers.
+    selection = select_input(messages, T0 + timedelta(minutes=5), "id-005")
     assert [m.text for m in selection.messages] == ["I moved to Tampere."]
     assert selection.examined_through == T0 + timedelta(minutes=8)
+    assert selection.examined_through_id == "id-008"
     assert selection.deferred == 0
     assert selection.owner_messages == (("I moved to Tampere.", T0 + timedelta(minutes=8)),)
 
@@ -32,6 +47,7 @@ def test_at_most_forty_messages_then_the_rest_defer() -> None:
     assert len(selection.messages) == 40
     assert selection.deferred == 5
     assert selection.examined_through == T0 + timedelta(minutes=40)
+    assert selection.examined_through_id == "id-040"
 
 
 def test_byte_cap_stops_in_order_without_skipping_ahead() -> None:
@@ -71,9 +87,10 @@ def test_all_pasted_message_is_examined_so_the_watermark_can_pass_it() -> None:
 
 
 def test_nothing_after_the_watermark_selects_nothing() -> None:
-    selection = select_input((msg("old", 0),), T0)
+    selection = select_input((msg("old", 0),), T0, "id-000")
     assert selection.messages == ()
     assert selection.examined_through is None
+    assert selection.examined_through_id is None
     assert selection.deferred == 0
 
 
@@ -87,3 +104,24 @@ def test_prompt_entries_shows_keys_and_chat_saved_keys_present() -> None:
     assert "- Prices in euros. _prices-euros_" in copy
     assert saved == ("short-answers",)
     assert copy_keys is None  # under the 16 KiB budget: nothing cut
+
+
+def test_same_timestamp_deferred_message_is_selected_next_pass() -> None:
+    # The (created_at, id) pair contract: caps defer by prefix, so the
+    # third message at the watermark's exact timestamp survives to the
+    # next pass instead of being skipped by a bare-timestamp watermark.
+    messages = (
+        msg("third", 5, id="c"),
+        msg("first", 5, id="a"),
+        msg("second", 5, id="b"),
+    )
+    first = select_input(messages, T0, max_messages=2)
+    assert [m.text for m in first.messages] == ["first", "second"]
+    assert first.examined_through == T0 + timedelta(minutes=5)
+    assert first.examined_through_id == "b"
+    assert first.deferred == 1
+    assert first.examined_through is not None
+    second = select_input(messages, first.examined_through, first.examined_through_id or "")
+    assert [m.text for m in second.messages] == ["third"]
+    assert second.examined_through_id == "c"
+    assert second.deferred == 0

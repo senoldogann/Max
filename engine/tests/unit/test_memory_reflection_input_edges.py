@@ -15,8 +15,20 @@ from maxd.memory.reflection_input import (
 T0 = datetime(2026, 12, 15, 10, 0, tzinfo=UTC)
 
 
-def msg(text: str, minutes: int, role: str = "user", kind: str | None = None) -> MessageIn:
-    return MessageIn(role=role, kind=kind, text=text, created_at=T0 + timedelta(minutes=minutes))
+def msg(
+    text: str,
+    minutes: int,
+    role: str = "user",
+    kind: str | None = None,
+    id: str | None = None,
+) -> MessageIn:
+    return MessageIn(
+        id=id if id is not None else f"id-{minutes:03d}",
+        role=role,
+        kind=kind,
+        text=text,
+        created_at=T0 + timedelta(minutes=minutes),
+    )
 
 
 def test_pasted_paragraph_shapes() -> None:
@@ -72,18 +84,22 @@ def test_turkish_forwarded_mail_is_pasted() -> None:
     assert not is_pasted_paragraph("Konu: yarınki toplantı, saat onda buluşalım.")
 
 
-def test_same_timestamp_deferred_message_is_not_reselected() -> None:
-    # Conscious decision, flagged for the lead: the watermark is a bare
-    # timestamp, so a message deferred by the caps that shares the
-    # watermark's exact timestamp is lost to reflection. Pinning it so
-    # changing it is a visible decision, not an accident.
-    messages = (msg("a" * 100, 1), msg("deferred twin", 1))
+def test_same_timestamp_deferred_message_is_reselected_next_pass() -> None:
+    # This test used to pin the opposite: it claimed the watermark is a
+    # bare timestamp, so a caps-deferred message sharing the watermark's
+    # exact timestamp is lost. That expectation was wrong — the stored
+    # watermark is the (created_at, id) pair, so the old test pinned the
+    # bug. With the pair threaded through, the deferred twin survives.
+    messages = (msg("a" * 100, 1, id="a"), msg("deferred twin", 1, id="b"))
     first = select_input(messages, T0, max_bytes=110)
     assert first.deferred == 1
     assert first.examined_through == T0 + timedelta(minutes=1)
-    second = select_input(messages, first.examined_through or T0)
-    assert second.messages == ()
-    assert second.examined_through is None
+    assert first.examined_through_id == "a"
+    assert first.examined_through is not None
+    second = select_input(messages, first.examined_through, first.examined_through_id or "")
+    assert [m.text for m in second.messages] == ["deferred twin"]
+    assert second.examined_through_id == "b"
+    assert second.deferred == 0
 
 
 def test_selection_truncated_flag_for_logging() -> None:
