@@ -13,7 +13,7 @@ from typing import cast
 import pytest
 from playwright.async_api import BrowserContext, Page, Playwright
 
-from maxd.browser.driver import session as session_module
+from maxd.browser.driver import session_lifecycle as session_lifecycle_module
 from maxd.browser.driver.session import ChromeSession
 from maxd.browser.driver.types import BrowserConfig
 from maxd.browser.profiles import (
@@ -223,7 +223,7 @@ def test_incognito_is_emptied_before_start_and_after_close(
         seen["zoom_at_start"] = preferences["partition"]["default_zoom_level"]["x"]
         return cast(Playwright, _Playwright()), cast(BrowserContext, _Context())
 
-    monkeypatch.setattr(session_module, "launch_context", fake_launch)
+    monkeypatch.setattr(session_lifecycle_module, "launch_context", fake_launch)
     session = ChromeSession(
         BrowserConfig(
             profile_dir=folder,
