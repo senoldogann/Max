@@ -21,12 +21,13 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import cast
 
-from playwright.async_api import Dialog, Page, Response
+from playwright.async_api import CDPSession, Dialog, Page, Response
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.browser.cdp import cdp_on
 from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.served import ServedAddresses
+from maxd.browser.driver.shutdown import DRIVER_STOP_TIMEOUT_SECONDS, bounded_step
 from maxd.browser.driver.types import BrowserDriverError
 from maxd.json_types import JsonObject
 from maxd.vault.redaction import clip, keep_head
@@ -123,6 +124,10 @@ class PageEvents:
         self._loading: dict[str, list[Page]] = {}
         self._confirming: dict[str, Page] = {}
         self._served: ServedAddresses[Page, asyncio.Task[str | None]] = ServedAddresses()
+        #: Each tab's window-open CDP session, detached when the tab
+        #: is forgotten so no session or frame state outlives it
+        #: (task 724, finding 3).
+        self._open_sessions: dict[Page, CDPSession] = {}
         # Runs inside an act, and the windows their act opened that have not arrived.
         self._acting: dict[str, Page] = {}
         self._expected: dict[str, int] = {}
@@ -144,7 +149,9 @@ class PageEvents:
         page.on(
             "framenavigated",
             lambda frame: (
-                self._served.moved(page, frame.url) if frame.parent_frame is None else None
+                self._served.moved(page, frame.url)
+                if frame.parent_frame is None and self._pages.owns(run_id, page)
+                else None
             ),
         )
 
@@ -155,15 +162,26 @@ class PageEvents:
         # Playwright types CDP params and results as unknown; Page.enable takes none.
         send = cast(Callable[[str], Awaitable[JsonObject]], cdp.send)
         await send("Page.enable")
+        if not self._pages.owns(run_id, page):
+            # The tab closed while this attached: leave nothing behind.
+            await bounded_step("tab_cdp_detach", cdp.detach(), DRIVER_STOP_TIMEOUT_SECONDS)
+            return
+        previous = self._open_sessions.pop(page, None)
+        if previous is not None:
+            await bounded_step("tab_cdp_detach", previous.detach(), DRIVER_STOP_TIMEOUT_SECONDS)
+        self._open_sessions[page] = cdp
 
         def opening(_event: JsonObject) -> None:
-            self._window_opening(run_id, page)
+            if self._pages.owns(run_id, page):
+                self._window_opening(run_id, page)
 
         def new_document(event: JsonObject) -> None:
-            self._new_document(page, event)
+            if self._pages.owns(run_id, page):
+                self._new_document(page, event)
 
         def within(event: JsonObject) -> None:
-            self._within(page, event)
+            if self._pages.owns(run_id, page):
+                self._within(page, event)
 
         cdp_on(cdp, "Page.windowOpen", opening)
         cdp_on(cdp, "Page.frameNavigated", new_document)
@@ -261,7 +279,23 @@ class PageEvents:
             # Unknown is not public: the page is not read without it.
             raise BrowserDriverError(f"where the page came from is unknown: {error}") from error
 
-    def forget(self, run_id: str, pages: tuple[Page, ...]) -> None:
+    async def forget_page(self, run_id: str, page: Page) -> None:
+        """One tab is gone: its frame state, its session, its place in
+        the run's adopted/loading lists (task 724, finding 3). The
+        run's notices and other tabs stay."""
+        self._served.forget(page)
+        for kept in (self._adopted.get(run_id), self._loading.get(run_id)):
+            if kept is not None:
+                kept[:] = [item for item in kept if item is not page]
+        if self._confirming.get(run_id) is page:
+            self._confirming.pop(run_id, None)
+        if self._acting.get(run_id) is page:
+            self._acting.pop(run_id, None)
+        cdp = self._open_sessions.pop(page, None)
+        if cdp is not None:
+            await bounded_step("tab_cdp_detach", cdp.detach(), DRIVER_STOP_TIMEOUT_SECONDS)
+
+    async def forget(self, run_id: str, pages: tuple[Page, ...]) -> None:
         self._notices.pop(run_id, None)
         self._adopted.pop(run_id, None)
         self._loading.pop(run_id, None)
@@ -269,7 +303,7 @@ class PageEvents:
         self._acting.pop(run_id, None)
         self._expected.pop(run_id, None)
         for page in pages:
-            self._served.forget(page)
+            await self.forget_page(run_id, page)
 
     async def _answer(self, run_id: str, page: Page, dialog: Dialog) -> None:
         accept = dialog.type == "confirm" and self._confirming.get(run_id) is page

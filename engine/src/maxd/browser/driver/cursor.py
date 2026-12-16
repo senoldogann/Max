@@ -23,7 +23,7 @@ import json
 import logging
 import secrets
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import cast
 
@@ -201,6 +201,7 @@ def _bounded(value: float) -> float:
 class _Layer:
     """One tab's overlay: its CDP session and the world's current context."""
 
+    page: Page
     cdp: CDPSession
     frame_id: str
     host: str
@@ -223,9 +224,16 @@ class PageCursor:
     def __init__(self) -> None:
         self._layers: dict[Page, _Layer] = {}
         self._pending: dict[Page, asyncio.Task[None]] = {}
+        #: Pages whose attach is still wanted; ``forget`` takes a page
+        #: out, so a late attach step or callback is rejected instead
+        #: of recreating the layer (task 724, finding 3).
+        self._wanted: set[Page] = set()
 
     def track_later(self, page: Page) -> None:
         """Attach the overlay to ``page`` from a synchronous page handler."""
+        if page in self._layers or page in self._pending:
+            return
+        self._wanted.add(page)
         task = asyncio.ensure_future(self._track(page))
         self._pending[page] = task
         task.add_done_callback(lambda done: self._pending.pop(page, None))
@@ -233,20 +241,29 @@ class PageCursor:
     async def _track(self, page: Page) -> None:
         if page in self._layers:
             return
+        cdp: CDPSession | None = None
         try:
             cdp = await page.context.new_cdp_session(page)
+            if page not in self._wanted:
+                await self._detach(cdp)
+                return
             await self._call(cdp, "Page.enable", {})
             await self._call(cdp, "Runtime.enable", {})
             tree = await self._call(cdp, "Page.getFrameTree", {})
-            layer = _Layer(cdp, _root_frame(tree), f"max-cursor-{secrets.token_hex(4)}")
+            if page not in self._wanted:
+                await self._detach(cdp)
+                return
+            layer = _Layer(page, cdp, _root_frame(tree), f"max-cursor-{secrets.token_hex(4)}")
             self._layers[page] = layer
             cdp_on(cdp, "Runtime.executionContextCreated", self._context_created(layer))
 
             def cleared(_event: JsonObject) -> None:
-                layer.context_id = None
+                if self._layers.get(page) is layer:
+                    layer.context_id = None
 
             def loaded(_event: JsonObject) -> None:
-                _later(self._draw(layer))
+                if self._layers.get(page) is layer:
+                    _later(self._draw(layer))
 
             cdp_on(cdp, "Runtime.executionContextsCleared", cleared)
             await self._call(
@@ -267,12 +284,22 @@ class PageCursor:
             if isinstance(context_id, int) and layer.context_id is None:
                 layer.context_id = context_id
             await self._draw(layer)
+        except asyncio.CancelledError:
+            # ``forget`` cancelled the attach: no layer, no session left.
+            if cdp is not None and self._layers.get(page) is None:
+                await self._detach(cdp)
+            raise
         except PlaywrightError as error:
             # The tab went away or never answered: no pointer on this page.
             _LOG.debug("browser_cursor_track_failed", extra={"error": str(error)})
+        finally:
+            if self._pending.get(page) is asyncio.current_task():
+                self._wanted.discard(page)
 
     def _context_created(self, layer: _Layer) -> Callable[[JsonObject], None]:
         def created(event: JsonObject) -> None:
+            if self._layers.get(layer.page) is not layer:
+                return
             context = cast(JsonObject, event.get("context") or {})
             if context.get("name") != CURSOR_WORLD:
                 return
@@ -293,8 +320,15 @@ class PageCursor:
         """The page's overlay, waiting for a track that is still under way."""
         pending = self._pending.get(page)
         if pending is not None:
-            with suppress(PlaywrightError):
+            try:
                 await pending
+            except PlaywrightError:
+                pass
+            except asyncio.CancelledError:
+                # ``forget`` cancelled the attach, not this caller.
+                task = asyncio.current_task()
+                if task is not None and task.cancelling():
+                    raise
         return self._layers.get(page)
 
     async def move(self, page: Page, x: float, y: float, label: str) -> None:
@@ -349,23 +383,33 @@ class PageCursor:
             await self._draw(layer)
 
     async def forget(self, page: Page) -> None:
-        """The tab is gone: drop its overlay and its CDP session."""
-        self._pending.pop(page, None)
+        """The tab is gone: drop its overlay and its CDP session.
+
+        An attach still under way is cancelled and rejected, so it
+        cannot recreate the layer after the tab closed (task 724,
+        finding 3)."""
+        self._wanted.discard(page)
+        pending = self._pending.pop(page, None)
+        if pending is not None:
+            pending.cancel()
         layer = self._layers.pop(page, None)
-        if layer is None:
-            return
+        if layer is not None:
+            await self._detach(layer.cdp)
+
+    async def clear(self) -> None:
+        for page in tuple({*self._layers, *self._pending, *self._wanted}):
+            await self.forget(page)
+
+    @staticmethod
+    async def _detach(cdp: CDPSession) -> None:
         try:
             async with asyncio.timeout(CURSOR_TIMEOUT_S):
-                await layer.cdp.detach()
+                await cdp.detach()
         except (PlaywrightError, TimeoutError):
             return
 
-    async def clear(self) -> None:
-        for page in tuple(self._layers):
-            await self.forget(page)
-
     async def _draw(self, layer: _Layer) -> None:
-        if layer.context_id is None:
+        if layer.context_id is None or self._layers.get(layer.page) is not layer:
             return
         x, y = layer.at if layer.at is not None else (0.0, 0.0)
         script = overlay_script(

@@ -184,7 +184,6 @@ class ChromeSession(RunTabs):
         cdp, self._browser_cdp = self._browser_cdp, None
         self._events = PageEvents(self._on_popup, self._pages)
         self._records.clear()
-        self._files.clear()
         # Every step finishes even if the caller is cancelled: the
         # references above are already gone, so nothing could retry
         # a skipped driver stop.
@@ -205,6 +204,7 @@ class ChromeSession(RunTabs):
             await self._ledger.forget()
         except Exception as error:
             _LOG.warning("browser_ledger_forget_failed", extra={"error": str(error)})
+        await self._files.clear()
         await self._cursor.clear()
         closed = await close_context_and_driver(context, playwright, cdp)
         if context is not None and self._config.incognito:

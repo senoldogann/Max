@@ -65,6 +65,9 @@ class _Page:
     async def new_cdp_session(self, page: Page) -> "_Page":
         return self
 
+    async def detach(self) -> None:
+        return None
+
     async def send(self, method: str, *args: JsonObject) -> JsonObject:
         if method == "Browser.cancelDownload":
             self.cancelled.append(str(args[0]["guid"]))
@@ -212,6 +215,9 @@ def test_unmatched_open(tmp_path: Path, background: bool) -> None:
         await session.record(page)
         events = session.events
         source = other if background else page
+        if background:
+            # A background tab the run holds, as a popup it kept would be.
+            session._pages.keep(_ID, cast(Page, other))  # pyright: ignore[reportPrivateUsage]
         await events.track_opens(_ID, cast(Page, source))
         events.begin_act(_ID)
         source.fire("Page.windowOpen", {})
