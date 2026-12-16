@@ -24,6 +24,7 @@ from maxd.approvals.card_rows import row as _row
 from maxd.approvals.card_rows import rows as _rows
 from maxd.approvals.card_rows import site_icon as _site_icon
 from maxd.approvals.clipboard_card import clipboard_presentation
+from maxd.approvals.file_card import file_presentation
 from maxd.approvals.fill_card import fill_secret_card
 from maxd.approvals.message_card import message_presentation, messages_read_presentation
 from maxd.approvals.presentation_mail import mail_presentation
@@ -183,7 +184,8 @@ def _memory_text(target: ToolTarget) -> tuple[ApprovalDetail | None, ...]:
 
 
 def _memory(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
-    file = "SOUL.md" if target.name == "soul" else "MEMORY.md"
+    names: dict[str, str] = {"identity": "IDENTITY.md", "soul": "SOUL.md"}
+    file = names.get(target.name or "", "MEMORY.md")
     key: ApprovalTitleKey = "memory_append" if target.action == "memory_append" else "memory_edit"
     # A forget shows key and count only; the card is stored.
     count = len(target.forgotten)
@@ -342,6 +344,8 @@ def approval_presentation(
             card = schedule_card(target)
             rows = (*card.rows, _category(category))
             return ApprovalPresentation(card.title_key, card.title_args, "goal", rows)
+        case "file_read" | "file_list" | "file_write" | "file_edit" | "file_trash" | "file_undo":
+            return file_presentation(_category(category), target)
         case "messages_send":
             return message_presentation(_category(category), target)
         case "messages_read" | "one_time_code":

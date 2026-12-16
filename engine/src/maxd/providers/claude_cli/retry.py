@@ -53,6 +53,26 @@ def plan_emission(emitted_text: str, raw: str, emitted: int) -> Emission:
     )
 
 
+def plan_final_emission(emitted_text: str, result: str) -> Emission:
+    """``plan_emission`` for the confirmed final answer (the ``result`` line).
+
+    Deltas are transient: a retry's text that is still shorter than what went out may yet
+    grow, so ``plan_emission`` sends nothing for it. The final answer no longer grows. The
+    line may trim the whitespace the deltas streamed, so texts compare by their bodies: an
+    equal body, or a blank ``result``, sends nothing; a body shorter than what went out
+    means the earlier text was a partial the CLI took back, and the answer starts a new
+    turn with its own body, never the partial's leading whitespace. Anything else is an
+    extension or a departure, planned as a delta would be.
+    """
+    body = result.strip()
+    emitted_body = emitted_text.strip()
+    if not body or body == emitted_body:
+        return Emission(text="", starts_turn=False, emitted_text=emitted_text, consumed=0)
+    if emitted_body.startswith(body):
+        return Emission(text=body, starts_turn=True, emitted_text=body, consumed=len(body))
+    return plan_emission(emitted_text, align_leading_whitespace(emitted_text, result), 0)
+
+
 def align_leading_whitespace(emitted_text: str, raw: str) -> str:
     """``raw`` with the leading whitespace of ``emitted_text`` when only that sets them apart.
 

@@ -130,7 +130,7 @@ def owner_prompt(
     history: list[ChatMessage],
     frame: Literal["chat", "scheduled", "hook"] = "chat",
 ) -> ProviderPrompt:
-    """Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs.
+    """Read per run: the owner may edit IDENTITY.md, SOUL.md or MEMORY.md while maxd runs.
 
     ``base`` is the provider's base prompt, or ``TOOL_FREE_BASE_PROMPT``
     for a run without tool access. ``zone`` names the IANA zone the run
@@ -372,6 +372,10 @@ async def stream_run(
                     continue
                 kept = await _keep_event(store, run, plan, ledger, event)
                 if isinstance(kept, TextDelta):
+                    if kept.starts_turn:
+                        # A turn break with no tool call before it is a retry that took
+                        # back the text before it; after a tool call it is the same index.
+                        tail_start = len(text)
                     text.append(kept)
                 elif isinstance(kept, ToolCall):
                     question_start = tail_start if kept.name == "ask_owner" else None

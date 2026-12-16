@@ -40,12 +40,15 @@ public enum MaxTheme {
         case link
         case statusGreen
         case statusBlue
+        /// The amber status dot: darkened in light mode so the dot clears
+        /// 3:1 on `background` and `surface`; the badge yellow in dark mode.
+        case statusAmber
         case badgeYellow
         /// The glyph on a `badgeYellow` badge: dark in both appearances,
         /// because the badge color does not change with them.
         case onBadge
         case destructive
-        /// White text and glyphs on the Soul and Memory image cards, in both appearances.
+        /// White text and glyphs on the Identity, Soul and Memory image cards, in both appearances.
         case cardText
         /// The page behind grouped settings cards: the settings sheet and its pages.
         case groupedBackground
@@ -56,8 +59,12 @@ public enum MaxTheme {
         /// Destructive text, such as an unpair row's label: `destructive` darkened in light
         /// mode and lightened in dark mode so the words read at 4.5:1.
         case destructiveText
-        /// The Soul card's dusty-rose gradient, light to dark corner. Content colors, equal in both
+        /// The Identity card's slate gradient, light to dark corner. Content colors, equal in both
         /// appearances; white `cardText` clears 4.5:1 on all three stops.
+        case identityCardStart
+        case identityCardMiddle
+        case identityCardEnd
+        /// The Soul card's dusty-rose gradient, with the same contrast rule as the Identity stops.
         case soulCardStart
         case soulCardMiddle
         case soulCardEnd
@@ -82,8 +89,9 @@ public enum MaxTheme {
             case .separator: return ColorPair(light: "#E6E6E8", dark: "#2C2C2E")
             case .controlStroke: return ColorPair(light: "#C7C7CC", dark: "#48484A")
             case .link: return ColorPair(light: "#2F6FDE", dark: "#5A93F0")
-            case .statusGreen: return ColorPair(light: "#34A853", dark: "#34A853")
+            case .statusGreen: return ColorPair(light: "#2E7D46", dark: "#34A853")
             case .statusBlue: return ColorPair(light: "#2F6FDE", dark: "#2F6FDE")
+            case .statusAmber: return ColorPair(light: "#B45309", dark: "#E3B341")
             case .badgeYellow: return ColorPair(light: "#E3B341", dark: "#E3B341")
             case .onBadge: return ColorPair(light: "#111111", dark: "#111111")
             case .destructive: return ColorPair(light: "#E5484D", dark: "#E5484D")
@@ -92,6 +100,9 @@ public enum MaxTheme {
             case .groupedSurface: return ColorPair(light: "#FFFFFF", dark: "#2C2C2E")
             case .groupedSeparator: return ColorPair(light: "#E6E6E8", dark: "#3A3A3C")
             case .destructiveText: return ColorPair(light: "#C8333A", dark: "#FF6369")
+            case .identityCardStart: return ColorPair(light: "#38465A", dark: "#38465A")
+            case .identityCardMiddle: return ColorPair(light: "#47586B", dark: "#47586B")
+            case .identityCardEnd: return ColorPair(light: "#56687C", dark: "#56687C")
             case .soulCardStart: return ColorPair(light: "#5E4650", dark: "#5E4650")
             case .soulCardMiddle: return ColorPair(light: "#7D5A66", dark: "#7D5A66")
             case .soulCardEnd: return ColorPair(light: "#8C6B7A", dark: "#8C6B7A")
@@ -229,8 +240,8 @@ public enum MaxTheme {
         public static let settingsSectionGap: CGFloat = 24
         public static let leadingAvatarSize: CGFloat = 56
         public static let sectionDotSize: CGFloat = 10
-        public static let sectionDotContainer: CGFloat = 28
-        public static let sectionDotOpacity: Double = 0.2
+        /// The small status dot badged on a bare row icon.
+        public static let statusDotSize: CGFloat = 8
         /// The smallest allowed touch target.
         public static let minTouchTarget: CGFloat = 44
         /// The gap between the status bar and the main chrome.

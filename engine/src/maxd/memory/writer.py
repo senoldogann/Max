@@ -47,6 +47,7 @@ from maxd.memory.files import (
 from maxd.store.memory_history import MemoryHistoryStore, Tombstone, text_hash
 
 _LOG = logging.getLogger(__name__)
+type Keep = Callable[[bytes], None]
 
 #: Pre-land seam (2b, msg 5603): under lock, pre-backup; False refuses.
 type BeforeLand = Callable[[Applied, tuple[Op, ...]], bool]
@@ -127,15 +128,15 @@ class MemoryWriter:
 
     def _reconcile_locked(self) -> None:
         memory = self._files.snapshot("memory")
-        soul = self._files.snapshot("soul")
-        dropped = self._store.reconcile(memory.sha256, soul.sha256, self._now())
+        on_disk = {file: self._files.snapshot(file).sha256 for file in ("identity", "soul")}
+        dropped = self._store.reconcile({**on_disk, "memory": memory.sha256}, self._now())
         if not dropped:
             return
         # The file matched neither hash, so it won and these ops were
         # dropped. One warning names each op's kind and key, never its
         # text; the store keeps only key hashes, so a key the file no
         # longer carries is named by its hash.
-        names = {key_hash("memory"): "memory", key_hash("soul"): "soul"}
+        names = {key_hash(name): name for name in ("identity", "soul", "memory")}
         try:
             for entry in parse(memory.data.decode("utf-8")).entries:
                 names[key_hash(entry.key)] = entry.key
@@ -420,19 +421,18 @@ class MemoryWriter:
             stone.text_hash not in present and stone.text_hash in carried for stone in stones
         )
 
-    def soul_write(
-        self, content: str, base: str, keep: Callable[[bytes], None], read_at: int | None = None
+    def standing_write(
+        self, file: MemoryFile, text: str, base: str, keep: Keep, read_at: int | None = None
     ) -> MemorySnapshot:
-        """A gated SOUL.md write, backed up through ``keep`` before replace: no
-        entries or history rows. ``read_at`` refuses a write read before an
-        erase, whose reseeded template an unedited base matches (recheck-386-r2)."""
-        with self._files.locked(read_at, "soul"):
+        """A gated IDENTITY.md or SOUL.md write, backed up through ``keep`` before replace.
+        ``read_at`` refuses a write read before an erase (recheck-386-r2)."""
+        with self._files.locked(read_at, file):
             self._reconcile_locked()
-            before = self._files.snapshot("soul")
+            before = self._files.snapshot(file)
             if before.sha256 != base:
                 raise MemoryChangedError(before.sha256)
             keep(before.data)
-            return self._files.replace_locked("soul", content, lambda: self._still("soul", before))
+            return self._files.replace_locked(file, text, lambda: self._still(file, before))
 
     def _still(self, file: MemoryFile, before: MemorySnapshot) -> None:
         """The file still holds ``before``; an outside edit is never replaced."""

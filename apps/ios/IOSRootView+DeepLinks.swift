@@ -38,7 +38,8 @@ extension IOSRootView {
 
     /// Asks for the profile sheet on `segment`, wherever the sheets
     /// stand now: presented at once, switched in place when the
-    /// profile is already up, or queued behind Settings dismissing
+    /// profile is already up, left alone when it already shows the
+    /// segment, or queued behind Settings dismissing
     /// (task 433, M98; the decision is `profileSheetPresentation` in
     /// MaxKit). Every profile opening goes through here.
     func presentProfile(segment: ProfileSegmentedBar.Segment) {
@@ -49,6 +50,8 @@ extension IOSRootView {
         ) {
         case .present(let segment), .switchSegment(let segment):
             profileSheetSegment = segment
+        case .alreadyShowing:
+            break
         case .presentAfterSettingsDismisses(let segment):
             pendingProfileSegment = segment
             isSettingsPresented = false

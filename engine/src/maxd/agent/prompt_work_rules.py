@@ -10,7 +10,8 @@ section notes and headings, which carry their own blank lines.
 from maxd.agent import prompt_rules as rules
 
 SECTION_NOTES = """\
-<soul> and <memory> each carry the revision you read; pass the soul one to memory_write.
+<identity>, <soul> and <memory> each carry the revision you read; pass the identity or soul
+one to memory_write.
 Memory entries end with _key_: that key is how memory_edit addresses the line.
 
 How you work:
@@ -184,7 +185,12 @@ LESSONS_RULE = """\
 - Own your mistakes. When the owner corrects you ("that's wrong", "no, I meant ...", "yanlış",
   "hayır, şunu demek istedim") or a run fails because of your own mistake, save one short lesson
   with memory_edit in Lessons: what went wrong and what to do instead, with no secrets in it.
-  Lessons go to MEMORY.md only, never SOUL.md. Then say so in one line of your reply.
+  Lessons go to MEMORY.md only, never SOUL.md or IDENTITY.md. Then say so in one line of your reply.
+"""
+
+IDENTITY_RULE = """\
+- IDENTITY.md changes only when you and the owner settle a change to who you are together:
+  write it with memory_write, which always asks the owner first.
 """
 
 HUMAN_CHECK_RULE = """\
