@@ -323,7 +323,7 @@ class MailTools:
             return saved
         if saved is None:
             return ToolResult("Mail no longer has the message to reply to. Search again.", True)
-        self._remember(run, saved)
+        await self._remember(run, saved)
         item_id = f"call_{token_hex(8)}"
         run.activity.add(
             mail_draft_item(
@@ -337,12 +337,18 @@ class MailTools:
         )
         return ToolResult(_SAVED, False)
 
-    def _remember(self, run: RunContext, saved: SavedDraft) -> None:
-        """Record the draft so a reply comes back here; the card stands without it."""
+    async def _remember(self, run: RunContext, saved: SavedDraft) -> None:
+        """Record the draft so a reply comes back here; the card stands without it.
+
+        The write waits in a thread, not on the event loop, behind any
+        other SQLite writer (task 735); the card is added after it.
+        """
         if saved.message_id is None:
             return
         try:
-            self._drafts.record(run.conversation_id, run.run_id, saved.message_id)
+            await asyncio.to_thread(
+                self._drafts.record, run.conversation_id, run.run_id, saved.message_id
+            )
         except sqlite3.Error as error:
             logger.warning("mail_draft_record_failed", extra={"error": error.__class__.__name__})
 

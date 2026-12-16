@@ -97,11 +97,14 @@ def test_every_registered_tool_is_classified() -> None:
         ("desktop_look", "app_read"),
         ("desktop_act", "app_act"),
         ("desktop_apps", "app_read"),
+        ("desktop_clipboard_read", "app_read"),
+        ("desktop_clipboard_write", "app_act"),
         ("calendar_events", "calendar_read"),
         ("reminders_list", "calendar_read"),
         ("mail_search", "app_read"),
         ("mail_read", "app_read"),
         ("mail_draft", "app_act"),
+        ("contacts_lookup", "app_read"),
         ("memory_recall", "memory_search"),
         ("memory_append", "memory_write"),
         ("goal_list", "goal_read"),
@@ -128,6 +131,13 @@ def test_each_tool_maps_to_its_kind(tool: str, kind: str | None) -> None:
 
 def test_a_soul_write_is_its_own_kind() -> None:
     assert step_kind("memory_write", {"file": "soul"}) == "soul_write"
+
+
+def test_an_identity_write_is_its_own_kind() -> None:
+    """Found by review-423: an IDENTITY.md write was reported as a
+    memory_write step instead of the identity_write kind main reserves."""
+    assert step_kind("memory_write", {"file": "identity"}) == "identity_write"
+    assert step_kind("memory_write", {"file": "memory"}) == "memory_write"
     assert step_kind("memory_write", {"file": "memory"}) == "memory_write"
     assert step_kind("memory_write", {}) == "memory_write"
 
@@ -246,6 +256,7 @@ def test_an_app_value_that_is_not_a_name_gives_none(value: object) -> None:
         # Several files: the count says how many, no name is singled out.
         ("browser_upload", {"files": ["/a/one.pdf", "/b/two.pdf"]}, None),
         ("browser_upload", {"files": []}, None),
+        ("memory_write", {"file": "identity", "content": "secret"}, "IDENTITY.md"),
         ("memory_write", {"file": "soul", "content": "secret"}, "SOUL.md"),
         ("memory_write", {"file": "memory", "content": "secret"}, "MEMORY.md"),
         ("memory_write", {"file": "other"}, None),
@@ -276,6 +287,7 @@ def test_an_app_value_that_is_not_a_name_gives_none(value: object) -> None:
         ("schedule_create", {"prompt": "secret prompt"}, None),
         ("calendar_events", {"from": "2026-12-14", "to": "2026-12-15"}, None),
         ("reminders_list", {}, None),
+        ("contacts_lookup", {"name": "Fixture Person", "field": "email"}, None),
         ("present_items", {"items": [{"title": "Secret card"}]}, None),
         ("ask_owner", {"question": "Secret question?"}, None),
         # The extension folder and id, and the secret card's copy, are

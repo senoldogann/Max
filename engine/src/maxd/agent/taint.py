@@ -78,10 +78,15 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # A video's captions (task 331): the video owner's words.
     "watch_video": "untrusted",
     "desktop_look": "untrusted",
+    "desktop_clipboard_read": "untrusted",
+    "desktop_clipboard_write": "trusted",
     # It returns the app's view after its steps, the same text as a look.
     "desktop_act": "untrusted",
     # Element names from the app's own view, like a look (task 354).
     "desktop_search": "untrusted",
+    # Only Max's own fixed sentence comes back (task 692): the pointer
+    # moves to a ref from an earlier look, which already marked the chat.
+    "desktop_point": "trusted",
     # The owner's own Safari is a page like any other (task 634).
     "safari_open": "untrusted",
     "safari_read": "untrusted",
@@ -100,14 +105,22 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # Other people's mail (task 612): search results and a mail's text.
     "mail_search": "untrusted",
     "mail_read": "untrusted",
+    # Imported Chrome history (task 679): page titles and addresses are
+    # the pages' own words, like a browser read.
+    "history_search": "untrusted",
     # It only saves a draft for the owner to send; the result is a fixed
     # confirmation. Like messages_send it asks in every mode.
     "mail_draft": "trusted",
+    # Another app's text comes back (task 324); it marks by its own
+    # rule, after its gate, so the gate reads the taint already there.
+    "apple_script": "conditional",
     # A command's output can carry any file's text or a fetched page.
     # Polling returns the same output; a kill returns its last output.
     "shell_run": "untrusted",
     "shell_poll": "untrusted",
     "shell_kill": "untrusted",
+    # Contact names and addresses may come from a shared address book.
+    "contacts_lookup": "untrusted",
     # The owner's own stored rows and write confirmations. A goal or
     # schedule written while tainted was approved by the owner on a card
     # showing its full text, so reading it back does not taint.
@@ -153,15 +166,45 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # page is offline and reads nothing from outside, so the result is
     # the run's own work.
     "generate_image": "trusted",
+    # A file's text may hold anyone's words (a download, a mail
+    # attachment), workspace files included: reading one taints (task 322).
+    "file_read": "untrusted",
+    # A listing outside the Max workspace names other people's files;
+    # a workspace listing is Max's own work unless it names a marked file.
+    "file_list": "conditional",
+    # An edit's result ("not found", ambiguous line numbers) and an undo's
+    # tell whether a text is in a file, so outside the workspace, or on a
+    # file a tainted chat wrote, they taint like a read.
+    "file_edit": "conditional",
+    "file_undo": "conditional",
+    # Return paths and counts only, never a file's text.
+    "file_write": "trusted",
+    "file_trash": "trusted",
 }
 
 #: The conditional tools, each with its rule and the test that pins it.
 #: A registry test fails when a conditional tool is missing here or its
 #: named test does not exist, so conditional cannot park a tool.
 CONDITIONAL_TAINT: dict[str, tuple[str, str]] = {
+    "apple_script": (
+        "marks after the gate allows and before osascript starts",
+        "test_apple_script_marks_taint_after_the_gate_before_it_runs",
+    ),
     "memory_recall": (
         "marks when a hit comes from a tainted conversation",
         "test_recall_from_a_tainted_chat_taints_this_one",
+    ),
+    "file_list": (
+        "marks when the folder is outside the Max workspace, or lists a marked file",
+        "test_a_list_outside_the_workspace_taints",
+    ),
+    "file_edit": (
+        "marks when the file is outside the Max workspace, or a tainted chat wrote it",
+        "test_an_edit_or_undo_outside_the_workspace_taints",
+    ),
+    "file_undo": (
+        "marks when the file is outside the Max workspace, or a tainted chat wrote it",
+        "test_an_edit_or_undo_outside_the_workspace_taints",
     ),
 }
 
@@ -185,6 +228,7 @@ TAINTED_CARD_REFUSAL = (
 #: describe the effect. Ask for the input without interpreting app UI.
 _ASK_WHEN_TAINTED: frozenset[str] = frozenset(
     {
+        "desktop_clipboard_write",
         "memory_append",
         "memory_edit",
         "memory_write",
@@ -215,7 +259,9 @@ def asks_when_tainted(tool: str, tainted: bool) -> bool:
 
 #: The tools that bring other people's words into a chat through the
 #: seam main added before taint landed (task 611).
-type TaintSource = Literal["messages_read", "one_time_code", "mail_search", "mail_read"]
+type TaintSource = Literal[
+    "messages_read", "one_time_code", "mail_search", "mail_read", "history_search"
+]
 
 #: The Messages calls that ask in every mode (task 611, review 528 r1
 #: M1): on main every chat counted as tainted while taint was unknown.

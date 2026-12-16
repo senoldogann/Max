@@ -13,6 +13,10 @@ extension PrivacyScreen {
         privacySentence("Your data", locale: locale)
     }
 
+    var chromeHistoryHeader: String {
+        privacySentence("Chrome history", locale: locale)
+    }
+
     var eraseHeader: String {
         privacySentence("Erase Max", locale: locale)
     }
@@ -47,6 +51,90 @@ extension PrivacyScreen {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
             .accessibilityIdentifier("privacy-notice")
+    }
+
+    /// The location opt-in switch (task 460), the same on both apps:
+    /// the engine stores it, the iPhone attaches, the Mac only controls.
+    @ViewBuilder
+    var turnLocationToggle: some View {
+        if let enabled = turnLocationEnabled {
+            Toggle(
+                isOn: Binding(
+                    get: { enabled },
+                    set: { value in Task { await setTurnLocation(value) } }
+                )
+            ) {
+                Text(verbatim: privacySentence("Attach my location to messages", locale: locale))
+            }
+            .toggleStyle(.maxSwitch)
+            .accessibilityIdentifier("privacy-turn-location")
+        }
+    }
+
+    /// The Chrome history tick, its warning, the snapshot line and the
+    /// import button: one section, the same on iPhone and Mac. On the
+    /// phone the tick and button are disabled; only the Mac may change
+    /// them, and the note under them says so.
+    @ViewBuilder
+    func chromeHistoryContent(_ status: ChromeHistoryStatus) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: chromeHistoryBinding) {
+                Text(verbatim: privacySentence("Keep Chrome history", locale: locale))
+            }
+            .toggleStyle(.maxSwitch)
+            .disabled(isPhoneSurface || isChangingChromeHistory)
+            .accessibilityIdentifier("privacy-chrome-history-toggle")
+            MaxTheme.verbatim(
+                privacySentence(
+                    "Max will keep a copy of the pages you visited in Chrome (titles and addresses, last 90 days) on this Mac, so it can find a page again when you ask. When it searches, the matching titles and addresses are sent to the AI provider like other chat content. You can delete the copy at any time in Settings.", locale: locale
+                ),
+                style: .caption
+            )
+            .fixedSize(horizontal: false, vertical: true)
+            if let snapshot = chromeHistorySnapshot {
+                MaxTheme.verbatim(snapshot, style: .caption)
+                    .accessibilityIdentifier("privacy-chrome-history-snapshot")
+            }
+            Button {
+                Task { await importChromeHistory() }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(verbatim: chromeHistoryImportLabel(status))
+                    if isImportingChromeHistory {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+            }
+            .disabled(isPhoneSurface || !status.consent || isImportingChromeHistory)
+            .accessibilityIdentifier("privacy-chrome-history-import")
+            if isPhoneSurface {
+                MaxTheme.verbatim(
+                    privacySentence("Changing this needs your Mac.", locale: locale),
+                    style: .caption
+                )
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func chromeHistoryImportLabel(_ status: ChromeHistoryStatus) -> String {
+        if status.importedAt == nil {
+            return privacySentence("Import now", locale: locale)
+        }
+        return privacySentence("Re-import", locale: locale)
+    }
+
+    /// The tick; flipping it asks the engine, which answers with the
+    /// stored state the toggle then shows.
+    private var chromeHistoryBinding: Binding<Bool> {
+        Binding(
+            get: { chromeHistory?.consent ?? false },
+            set: { enabled in
+                if enabled != (chromeHistory?.consent ?? false) {
+                    Task { await setChromeHistoryConsent(enabled) }
+                }
+            }
+        )
     }
 
     // MARK: - Mac
@@ -84,6 +172,29 @@ extension PrivacyScreen {
                 Text(verbatim: yourDataHeader)
             } footer: {
                 MaxTheme.verbatim(downloadSentence, style: .caption)
+            }
+            if turnLocationEnabled != nil {
+                Section {
+                    turnLocationToggle
+                } header: {
+                    Text(verbatim: locationHeader)
+                } footer: {
+                    Text(verbatim: locationSentence)
+                }
+            }
+            if let chromeHistory {
+                Section {
+                    chromeHistoryContent(chromeHistory)
+                } header: {
+                    Text(verbatim: chromeHistoryHeader)
+                }
+            }
+            if let chromeHistory {
+                Section {
+                    chromeHistoryContent(chromeHistory)
+                } header: {
+                    Text(verbatim: chromeHistoryHeader)
+                }
             }
             Section {
                 TextField(privacyConfirmationWord, text: $typedConfirmation)
@@ -138,6 +249,24 @@ extension PrivacyScreen {
                     downloadRowView
                 }
                 phoneFooter(downloadSentence)
+                if turnLocationEnabled != nil {
+                    phoneHeader(locationHeader)
+                        .padding(.top, 16)
+                    SettingsCard {
+                        turnLocationToggle
+                            .settingsRowFrame()
+                    }
+                    phoneFooter(locationSentence)
+                }
+                if let chromeHistory {
+                    phoneHeader(chromeHistoryHeader)
+                        .padding(.top, 16)
+                    SettingsCard {
+                        chromeHistoryContent(chromeHistory)
+                            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                            .padding(.vertical, 10)
+                    }
+                }
                 phoneHeader(eraseHeader)
                     .padding(.top, 16)
                 SettingsCard {

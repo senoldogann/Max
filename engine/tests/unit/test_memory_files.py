@@ -1,4 +1,4 @@
-"""Unit tests for seeding and reading SOUL.md and MEMORY.md."""
+"""Unit tests for seeding and reading IDENTITY.md, SOUL.md and MEMORY.md."""
 
 import logging
 import stat
@@ -8,6 +8,7 @@ import pytest
 
 from maxd.memory import (
     DEFAULT_TEMPLATES_DIR,
+    IDENTITY_MAX_BYTES,
     MEMORY_BUDGET_BYTES,
     MemoryFiles,
     append_bullet_line,
@@ -19,6 +20,7 @@ from maxd.memory import (
 def _templates(tmp_path: Path) -> Path:
     templates = tmp_path / "defaults"
     templates.mkdir()
+    (templates / "IDENTITY.md").write_text("template identity\n", encoding="utf-8")
     (templates / "SOUL.md").write_text("template soul\n", encoding="utf-8")
     (templates / "MEMORY.md").write_text("template memory\n", encoding="utf-8")
     return templates
@@ -42,6 +44,7 @@ def test_ensure_seeded_copies_missing_files_and_never_overwrites(tmp_path: Path)
 def test_ensure_seeded_missing_template_is_an_error_with_the_path(tmp_path: Path) -> None:
     templates = tmp_path / "defaults"
     templates.mkdir()
+    (templates / "IDENTITY.md").write_text("template identity\n", encoding="utf-8")
     (templates / "SOUL.md").write_text("template soul\n", encoding="utf-8")
     files = MemoryFiles(tmp_path / "data", templates)
     with pytest.raises(FileNotFoundError, match=r"MEMORY\.md") as error:
@@ -67,6 +70,25 @@ def test_read_returns_current_text_and_warns_over_budget(
     record = next(r for r in caplog.records if r.msg == "memory_file_over_budget")
     assert record.__dict__["memory_bytes"] == MEMORY_BUDGET_BYTES + 1
     assert record.__dict__["budget_bytes"] == MEMORY_BUDGET_BYTES
+
+
+def test_read_warns_when_identity_is_over_its_limit(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Review of PR #423 (finding 6): an IDENTITY.md hand-edited past 8 KB was
+    read with no warning, while MEMORY.md over its budget logs one."""
+    data_dir = tmp_path / "data"
+    files = MemoryFiles(data_dir, _templates(tmp_path))
+    files.ensure_seeded()
+    (data_dir / "IDENTITY.md").write_text("i" * (IDENTITY_MAX_BYTES + 1), encoding="utf-8")
+
+    with caplog.at_level(logging.WARNING, logger="maxd.memory.files"):
+        contents = files.read()
+
+    assert len(contents.identity) == IDENTITY_MAX_BYTES + 1
+    record = next(r for r in caplog.records if r.msg == "memory_file_over_budget")
+    assert record.__dict__["path"].endswith("IDENTITY.md")
+    assert record.__dict__["budget_bytes"] == IDENTITY_MAX_BYTES
 
 
 def test_normalize_trailing_newline_keeps_exactly_one() -> None:
@@ -103,7 +125,8 @@ def test_write_and_append_replace_files_without_temp_leftovers(tmp_path: Path) -
     byte_count = len(files.append_memory("Likes tea.").data)
     assert byte_count == len("template memory\n- Likes tea.\n")
     assert files.read().memory == "template memory\n- Likes tea.\n"
-    assert sorted(path.name for path in data_dir.iterdir()) == ["MEMORY.md", "SOUL.md"]
+    names = sorted(path.name for path in data_dir.iterdir())
+    assert names == ["IDENTITY.md", "MEMORY.md", "SOUL.md"]
 
 
 def test_default_memory_text_reads_the_shipped_template_from_the_package() -> None:

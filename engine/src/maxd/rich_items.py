@@ -31,6 +31,17 @@ MAX_TITLE = 120
 MAX_SUBTITLE = 160
 MAX_PRICE = 24
 MAX_URL = 2048
+#: The plain line one item adds to the reply text.
+MAX_FALLBACK = 8192
+
+#: A stored reply keeps its items as JSON and its text in at most this many
+#: UTF-8 bytes together; past it the items are dropped (task 762).
+STORED_REPLY_MAX_BYTES = 64 * 1024
+#: What the reply's own words keep of that cap. The items a run presents,
+#: their JSON and their plain lines, share the rest, checked when presented,
+#: so a tool never acknowledges an item the stored reply would drop.
+REPLY_WORDS_RESERVE_BYTES = 12 * 1024
+ITEMS_MAX_BYTES = STORED_REPLY_MAX_BYTES - REPLY_WORDS_RESERVE_BYTES
 
 MAX_QUESTION = 200
 MAX_OPTION_LABEL = 60
@@ -82,7 +93,7 @@ class CardsItem(ResponseModel):
 
     id: str = Field(min_length=1, max_length=128)
     type: Literal["cards"]
-    fallback: str = Field(default="", max_length=8192)
+    fallback: str = Field(default="", max_length=MAX_FALLBACK)
     cards: list[Card] = Field(min_length=1, max_length=MAX_CARDS)
 
 
@@ -103,7 +114,7 @@ class QuestionItem(ResponseModel):
 
     id: str = Field(min_length=1, max_length=128)
     type: Literal["question"]
-    fallback: str = Field(default="", max_length=8192)
+    fallback: str = Field(default="", max_length=MAX_FALLBACK)
     question: str = Field(min_length=1, max_length=MAX_QUESTION)
     options: list[QuestionOption] = Field(min_length=2, max_length=MAX_OPTIONS)
 
@@ -120,7 +131,7 @@ class PageItem(ResponseModel):
 
     id: str = Field(min_length=1, max_length=128)
     type: Literal["page"]
-    fallback: str = Field(default="", max_length=8192)
+    fallback: str = Field(default="", max_length=MAX_FALLBACK)
     title: str = Field(min_length=1, max_length=MAX_TITLE)
     html: str = Field(min_length=1, max_length=65_536)
 
@@ -152,7 +163,7 @@ class MailDraftItem(ResponseModel):
 
     id: str = Field(min_length=1, max_length=128)
     type: Literal["mail_draft"]
-    fallback: str = Field(default="", max_length=8192)
+    fallback: str = Field(default="", max_length=MAX_FALLBACK)
     subject: str = Field(default="", max_length=MAX_MAIL_SUBJECT)
     to: list[Annotated[str, Field(max_length=MAX_MAIL_ADDRESS)]] = Field(
         default_factory=list[str], max_length=MAX_MAIL_RECIPIENTS
@@ -172,7 +183,7 @@ class MailReplyItem(ResponseModel):
 
     id: str = Field(min_length=1, max_length=128)
     type: Literal["mail_reply"]
-    fallback: str = Field(default="", max_length=8192)
+    fallback: str = Field(default="", max_length=MAX_FALLBACK)
     sender: str = Field(default="", max_length=MAX_MAIL_SENDER)
     subject: str = Field(default="", max_length=MAX_MAIL_SUBJECT)
     message_id: str = Field(min_length=1, max_length=MAX_MAIL_MESSAGE_ID)
@@ -218,6 +229,19 @@ def encode_items(items: list[MessageItem]) -> str | None:
     return json.dumps([item.model_dump(mode="json") for item in items], ensure_ascii=False)
 
 
+def items_bytes(items: Sequence[MessageItem]) -> int:
+    """What ``items`` take of a stored reply: their JSON plus their plain lines."""
+    lines = "\n\n".join(item.fallback for item in items if item.fallback)
+    encoded = encode_items(list(items)) or ""
+    return len(encoded.encode("utf-8")) + len(lines.encode("utf-8"))
+
+
+def items_overflow(presented: Sequence[MessageItem], item: MessageItem) -> int:
+    """How many bytes ``item`` with what the run presented passes the items
+    budget by; zero or less when it fits (task 762)."""
+    return items_bytes([*presented, item]) - ITEMS_MAX_BYTES
+
+
 def card_fallback_lines(cards: list[Card]) -> str:
     """One plain line per card, for ``text`` and for an app that has no cards."""
     lines: list[str] = []
@@ -234,7 +258,7 @@ def card_fallback_lines(cards: list[Card]) -> str:
 
 def clamp_items_size(items_json: str, text: str) -> str | None:
     """Keep the stored reply under the 64 KB cap, dropping the items first."""
-    if len(items_json.encode("utf-8")) + len(text.encode("utf-8")) <= 64 * 1024:
+    if len(items_json.encode("utf-8")) + len(text.encode("utf-8")) <= STORED_REPLY_MAX_BYTES:
         return items_json
     return None
 

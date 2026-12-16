@@ -27,8 +27,9 @@ public enum MaxTheme {
         case background
         case surface
         case surfaceMuted
-        /// The assistant's chat bubble and the typing dots: a step darker than
-        /// `surfaceMuted` in light, so the bubble's edge shows on `background`.
+        /// Card, question and mail surfaces inside a reply: a step
+        /// darker than `surfaceMuted` in light, so their edge shows on
+        /// `background`. Assistant text itself has no bubble (task 682).
         case assistantBubble
         case textPrimary
         case textSecondary
@@ -39,12 +40,15 @@ public enum MaxTheme {
         case link
         case statusGreen
         case statusBlue
+        /// The amber status dot: darkened in light mode so the dot clears
+        /// 3:1 on `background` and `surface`; the badge yellow in dark mode.
+        case statusAmber
         case badgeYellow
         /// The glyph on a `badgeYellow` badge: dark in both appearances,
         /// because the badge color does not change with them.
         case onBadge
         case destructive
-        /// White text and glyphs on the Soul and Memory image cards, in both appearances.
+        /// White text and glyphs on the Identity, Soul and Memory image cards, in both appearances.
         case cardText
         /// The page behind grouped settings cards: the settings sheet and its pages.
         case groupedBackground
@@ -55,8 +59,12 @@ public enum MaxTheme {
         /// Destructive text, such as an unpair row's label: `destructive` darkened in light
         /// mode and lightened in dark mode so the words read at 4.5:1.
         case destructiveText
-        /// The Soul card's dusty-rose gradient, light to dark corner. Content colors, equal in both
+        /// The Identity card's slate gradient, light to dark corner. Content colors, equal in both
         /// appearances; white `cardText` clears 4.5:1 on all three stops.
+        case identityCardStart
+        case identityCardMiddle
+        case identityCardEnd
+        /// The Soul card's dusty-rose gradient, with the same contrast rule as the Identity stops.
         case soulCardStart
         case soulCardMiddle
         case soulCardEnd
@@ -81,8 +89,9 @@ public enum MaxTheme {
             case .separator: return ColorPair(light: "#E6E6E8", dark: "#2C2C2E")
             case .controlStroke: return ColorPair(light: "#C7C7CC", dark: "#48484A")
             case .link: return ColorPair(light: "#2F6FDE", dark: "#5A93F0")
-            case .statusGreen: return ColorPair(light: "#34A853", dark: "#34A853")
+            case .statusGreen: return ColorPair(light: "#2E7D46", dark: "#34A853")
             case .statusBlue: return ColorPair(light: "#2F6FDE", dark: "#2F6FDE")
+            case .statusAmber: return ColorPair(light: "#B45309", dark: "#E3B341")
             case .badgeYellow: return ColorPair(light: "#E3B341", dark: "#E3B341")
             case .onBadge: return ColorPair(light: "#111111", dark: "#111111")
             case .destructive: return ColorPair(light: "#E5484D", dark: "#E5484D")
@@ -91,6 +100,9 @@ public enum MaxTheme {
             case .groupedSurface: return ColorPair(light: "#FFFFFF", dark: "#2C2C2E")
             case .groupedSeparator: return ColorPair(light: "#E6E6E8", dark: "#3A3A3C")
             case .destructiveText: return ColorPair(light: "#C8333A", dark: "#FF6369")
+            case .identityCardStart: return ColorPair(light: "#38465A", dark: "#38465A")
+            case .identityCardMiddle: return ColorPair(light: "#47586B", dark: "#47586B")
+            case .identityCardEnd: return ColorPair(light: "#56687C", dark: "#56687C")
             case .soulCardStart: return ColorPair(light: "#5E4650", dark: "#5E4650")
             case .soulCardMiddle: return ColorPair(light: "#7D5A66", dark: "#7D5A66")
             case .soulCardEnd: return ColorPair(light: "#8C6B7A", dark: "#8C6B7A")
@@ -158,6 +170,9 @@ public enum MaxTheme {
             case .cardMeta: return .system(.caption, design: .monospaced, weight: .regular)
             case .code: return .system(.subheadline, design: .monospaced, weight: .regular)
             case .namePill: return .system(.subheadline, design: .default, weight: .semibold)
+            // The two Mac styles are fixed sizes at the default Dynamic
+            // Type size; use sites scale them with `@ScaledMetric`
+            // through `font(atScaledSize:)` (`MaxTheme+MacFrame.swift`).
             case .macPageTitle: return .system(size: 34, weight: .bold, design: .default)
             case .macChatBody: return .system(size: 16, weight: .regular, design: .default)
             }
@@ -225,8 +240,8 @@ public enum MaxTheme {
         public static let settingsSectionGap: CGFloat = 24
         public static let leadingAvatarSize: CGFloat = 56
         public static let sectionDotSize: CGFloat = 10
-        public static let sectionDotContainer: CGFloat = 28
-        public static let sectionDotOpacity: Double = 0.2
+        /// The small status dot badged on a bare row icon.
+        public static let statusDotSize: CGFloat = 8
         /// The smallest allowed touch target.
         public static let minTouchTarget: CGFloat = 44
         /// The gap between the status bar and the main chrome.
@@ -279,14 +294,20 @@ public enum MaxTheme {
     ///
     /// A `foregroundStyle` applied to the result of `text(_:style:)` does not win over the style's own
     /// color, so callers that need a different color pass it here.
-    public static func text(_ resource: LocalizedStringResource, style: TextStyle, color: ColorToken) -> Text {
+    public static func text(
+        _ resource: LocalizedStringResource, style: TextStyle, color: ColorToken,
+        scaledSize: CGFloat? = nil
+    ) -> Text {
         // Uppercase styles need the resolved string first, uppercased with the resource's
         // locale so Turkish keeps its dotted İ; other styles keep the resource so the text
         // follows the locale while the view is alive.
         let content = style.isUppercase
             ? Text(verbatim: String(localized: resource).uppercased(with: resource.locale))
             : Text(resource)
-        return styled(content, style: style, color: color)
+        return styled(
+            content, style: style, color: color,
+            font: scaledSize.map { style.font(atScaledSize: $0) } ?? style.font
+        )
     }
 
     /// Text shown exactly as it arrived, in one style: message bodies, goal titles,
@@ -309,9 +330,11 @@ public enum MaxTheme {
         string
     }
 
-    private static func styled(_ content: Text, style: TextStyle, color: ColorToken) -> Text {
+    private static func styled(
+        _ content: Text, style: TextStyle, color: ColorToken, font: Font? = nil
+    ) -> Text {
         let styled = content
-            .font(style.font)
+            .font(font ?? style.font)
             .foregroundStyle(color.color)
         guard let tracking = style.tracking else { return styled }
         return styled.tracking(tracking)
@@ -333,10 +356,11 @@ public enum MaxTheme {
         case rose
         case amber
 
-        /// The owner's chat bubble.
+        /// The owner's chat bubble. Ink is soft (task 682): a pale
+        /// grey pill, not the solid black one the owner called ugly.
         public var bubble: ColorPair {
             switch self {
-            case .ink: return ColorToken.userBubble.pair
+            case .ink: return ColorPair(light: "#EFEFF1", dark: "#2C2C2E")
             case .blue: return ColorPair(light: "#1D5FD6", dark: "#2F6FDE")
             case .violet: return ColorPair(light: "#6D28D9", dark: "#7C3AED")
             case .teal: return ColorPair(light: "#0F766E", dark: "#128277")
@@ -349,7 +373,7 @@ public enum MaxTheme {
         /// Text on the owner's bubble.
         public var onBubble: ColorPair {
             switch self {
-            case .ink: return ColorToken.background.pair
+            case .ink: return ColorToken.textPrimary.pair
             default: return ColorPair(light: "#FFFFFF", dark: "#FFFFFF")
             }
         }

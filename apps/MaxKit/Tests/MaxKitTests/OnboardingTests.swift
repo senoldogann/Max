@@ -13,7 +13,7 @@ final class OnboardingTests: XCTestCase {
         Permissions(
             accessibility: accessibility,
             screenRecording: screenRecording,
-            automation: automation
+            automation: automation, escStop: nil
         )
     }
 
@@ -52,7 +52,7 @@ final class OnboardingTests: XCTestCase {
         let steps = onboardingSteps(
             permissions: Permissions(
                 accessibility: .granted, screenRecording: .granted, automation: [],
-                fullDiskAccess: .denied
+                fullDiskAccess: .denied, escStop: nil
             ),
             appNames: [:]
         )
@@ -67,7 +67,7 @@ final class OnboardingTests: XCTestCase {
         let steps = onboardingSteps(
             permissions: Permissions(
                 accessibility: .granted, screenRecording: .granted, automation: [],
-                calendar: .notAsked, reminders: .denied
+                calendar: .notAsked, reminders: .denied, escStop: nil
             ),
             appNames: [:]
         )

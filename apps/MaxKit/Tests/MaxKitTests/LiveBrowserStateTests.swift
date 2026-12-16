@@ -43,12 +43,15 @@ final class LiveBrowserStateTests: XCTestCase {
         XCTAssertEqual(state.display, .waiting)
     }
 
-    func testIdleEndingWithAFrameShowsLive() {
+    /// Task 780: the frame before idle is the stale prior picture.
+    /// Idle ending before the new page's first frame waits; it does
+    /// not show that picture as live again.
+    func testIdleEndingWithOnlyAPriorFrameStaysWaiting() {
         var state = LiveBrowserStreamState()
         state.apply(.frame(Self.frame()))
         state.apply(.browserIdle(true))
         state.apply(.browserIdle(false))
-        XCTAssertEqual(state.display, .live)
+        XCTAssertEqual(state.display, .waiting)
     }
 
     func testReconnectingShowsReconnecting() {
@@ -103,6 +106,57 @@ final class LiveBrowserStateTests: XCTestCase {
         state.apply(.ended(error: "maxd rejected the device token"))
         state.apply(.frame(Self.frame()))
         XCTAssertEqual(state.display, .live)
+    }
+
+    func testReconnectingDropsOwnerHoldUntilAFreshAnswer() {
+        var state = LiveBrowserStreamState()
+        state.apply(.frame(Self.frame()))
+        state.apply(.control(holder: .owner, runID: "r1"))
+
+        state.apply(.reconnecting(attempt: 1))
+        XCTAssertNil(state.holder)
+        XCTAssertNil(state.holderRunID)
+        state.apply(.frame(Self.frame()))
+        XCTAssertEqual(state.display, .live)
+        XCTAssertNil(state.holder)
+        XCTAssertNil(state.holderRunID)
+
+        state.apply(.control(holder: .owner, runID: "r1"))
+        XCTAssertEqual(state.holder, .owner)
+        XCTAssertEqual(state.holderRunID, "r1")
+    }
+
+    func testTerminalStreamEventAlsoDropsOwnerHold() {
+        var state = LiveBrowserStreamState()
+        state.apply(.control(holder: .owner, runID: "r1"))
+        state.apply(.ended(error: nil))
+        XCTAssertNil(state.holder)
+        XCTAssertNil(state.holderRunID)
+    }
+
+    @MainActor
+    func testSwitchingRunsDropsQueuedLocalInputWithoutOpeningAConnection() {
+        let model = LiveViewModel(
+            client: LiveClient(session: URLSession(configuration: .ephemeral)),
+            baseURL: URL(string: "http://127.0.0.1:8770")!,
+            token: "not-used", maxWidth: 640, maxHeight: 400
+        )
+        model.controlRunID = "r1"
+        let epoch = model.controlEpoch
+        let flush = Task<Void, Never> {}
+        let send = Task<Void, Never> {}
+        model.inputFlushTask = flush
+        model.controlSendTask = send
+        _ = model.inputBatcher.add([.text("local fixture text")])
+
+        model.controlRunID = "r2"
+
+        XCTAssertNotEqual(model.controlEpoch, epoch)
+        XCTAssertTrue(model.inputBatcher.pending.isEmpty)
+        XCTAssertNil(model.inputFlushTask)
+        XCTAssertNil(model.controlSendTask)
+        XCTAssertTrue(flush.isCancelled)
+        XCTAssertTrue(send.isCancelled)
     }
 
     private static func frame(sequence: UInt64 = 1) -> LiveFrame {
@@ -160,6 +214,18 @@ final class LiveFrameDecodeGateTests: XCTestCase {
         XCTAssertNil(gate.finish())
         XCTAssertNil(gate.decoding)
         XCTAssertEqual(gate.offer(frame(2))?.sequence, 2, "the next frame decodes at once again")
+    }
+
+    /// Task 780: going blank resets the gate while a decode runs.
+    /// That decode finishing late must not release the new page's
+    /// frame, which the gate now holds.
+    func testALateDecodeAfterResetDoesNotReleaseTheNewFrame() {
+        var gate = LiveFrameDecodeGate()
+        _ = gate.offer(frame(1))
+        gate.reset()
+        _ = gate.offer(frame(2))
+        XCTAssertNil(gate.finish(frame(1)))
+        XCTAssertEqual(gate.decoding?.sequence, 2)
     }
 
     func testResetForgetsTheRunningDecodeAndTheWaiter() {

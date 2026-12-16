@@ -86,7 +86,13 @@ struct SetupChecklist: View {
     private var agentRow: some View {
         HStack(spacing: 10) {
             MaxIcon.circlePlay.view(size: MaxTheme.Spacing.smallIconSize)
-                .foregroundStyle(agent.status.glyphToken.color)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .overlay(alignment: .bottomTrailing) {
+                    Circle()
+                        .fill(agent.status.dotToken.color)
+                        .frame(width: 6, height: 6)
+                        .offset(x: 2, y: 2)
+                }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: agent.status.label)
@@ -196,7 +202,7 @@ struct SetupChecklist: View {
         } else if let errorText = session.errorText {
             HStack(spacing: 10) {
                 MaxIcon.alert.view(size: MaxTheme.Spacing.smallIconSize)
-                    .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                     .accessibilityHidden(true)
                 MaxTheme.verbatim(errorText, style: .caption)
                     .fixedSize(horizontal: false, vertical: true)
@@ -329,15 +335,6 @@ struct DictationInstallButton: View {
     }
 }
 
-/// True once an engine is serving: the installed one, a development one,
-/// or the previous one a failed update restored.
-func setupCanReadGrants(_ stage: EngineInstallStage) -> Bool {
-    switch stage {
-    case .ready, .development, .restored: return true
-    case .idle, .preparing, .starting, .awaitingApproval, .failed, .recoveryBlocked: return false
-    }
-}
-
 /// True while the engine is still on its way, so the grants wait with a
 /// spinner; after a failed install the install row says what went wrong.
 func setupIsWaitingForEngine(_ stage: EngineInstallStage) -> Bool {
@@ -353,19 +350,20 @@ func setupGrantIcon(_ pane: PermissionPane) -> MaxIcon {
     case .accessibility: return .hand
     case .screenRecording: return .monitor
     case .automation: return .zap
+    case .contacts: return .list
     case .fullDiskAccess: return .chat
     case .calendar: return .calendar
     case .reminders: return .listChecks
     }
 }
 
-/// The agent glyph's color: green while Max runs in the background,
-/// yellow while it waits for the owner. The words stay `textPrimary`.
+/// The agent status dot's color: green while Max runs in the background,
+/// amber while it waits for the owner. The glyph and words stay monochrome.
 extension AgentStatus {
-    var glyphToken: MaxTheme.ColorToken {
+    var dotToken: MaxTheme.ColorToken {
         switch self {
         case .enabled: return .statusGreen
-        case .requiresApproval, .notRegistered, .notFound: return .badgeYellow
+        case .requiresApproval, .notRegistered, .notFound: return .statusAmber
         }
     }
 }

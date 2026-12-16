@@ -10,7 +10,7 @@ import logging
 from collections.abc import Callable, Coroutine, ValuesView
 from datetime import datetime
 from functools import partial
-from typing import Any
+from typing import Any, Literal
 
 from maxd.api.chat_advance import ChatAdvances
 from maxd.api.go_run import GoTools
@@ -41,6 +41,7 @@ from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import KeepAwake
 from maxd.engine_closing import EngineClosing as EngineClosing
 from maxd.erase_gate import EraseGate
+from maxd.live.handoff import OwnerControl
 from maxd.providers.base import ChatMessage, Error, Provider
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.secret_requests.broker import SecretBroker
@@ -70,6 +71,7 @@ class RunLauncher(LauncherEntries):
         *,
         go_tools: GoTools | None = None,
         erase_gate: EraseGate | None = None,
+        owner_control: OwnerControl | None = None,
     ) -> None:
         self.settings = settings
         self.provider = provider
@@ -107,7 +109,8 @@ class RunLauncher(LauncherEntries):
             self.advances.advance,
             self._schedules.watchdog_ended_schedule,
         )
-        self._watchdogs = RunWatchdogs(limits, self._end)
+        self._owner_control = owner_control
+        self._watchdogs = RunWatchdogs(limits, self._end, owner_control)
         self._no_progress = NoProgressStop(
             settings.database_path, self._end, lambda: self._broker.notify
         )
@@ -140,6 +143,7 @@ class RunLauncher(LauncherEntries):
             limits.scheduled_retry_seconds,
             limits.scheduled_concurrency,
             self.advances.advance,
+            lambda run_id, schedule_id: self._scheduled.track(run_id, schedule_id=schedule_id),
             self.stopping,
             self._now,
         )
@@ -147,12 +151,13 @@ class RunLauncher(LauncherEntries):
     def _stop_everything(self) -> StopAll:
         return StopAll(
             self.settings.database_path,
-            lambda run_id: self.stop(run_id),
+            partial(self.stop, reason="owner"),
             self._chats.hold,
             self._chats.forget_held,
             self.advances.cancel,
             self._chats.resume_except,
             self._scheduled.take_waiting,
+            self._retry,
         )
 
     def _scheduled_runs(self) -> ScheduledRuns:
@@ -162,6 +167,7 @@ class RunLauncher(LauncherEntries):
             self._desktop_ready,
             self._broker,
             self._scheduled,
+            self._retry,
             self.advances,
             self._scheduler_held,
             self._plans,
@@ -238,16 +244,19 @@ class RunLauncher(LauncherEntries):
                 self._scheduled.ended(run.id)
                 if not task.cancelled() and run.conversation_id is not None:
                     self.advances.advance(run.conversation_id)
-                # A scheduled run cut off with no outward call claims its
-                # one retry here, whatever ended it (provider error,
-                # watchdog, crash); a shutdown cancel claims too, and the
-                # pending claim fires after the restart.
+                # This catches a provider error even if its shielded commit
+                # raced a cancel. A winning timeout is not durable yet;
+                # watchdog_ended_schedule checks it after the write.
                 self._retry.run_ended(run.id, run.schedule_id)
             finally:
                 self._keep_awake.run_ended()
 
-    async def stop(self, run_id: str) -> StopOutcome:
+    async def stop(self, run_id: str, *, reason: Literal["owner", "esc_stop"]) -> StopOutcome:
         """Stop one in-flight run at the owner's request."""
+        if reason == "esc_stop":
+            if run_id not in self._run_tasks:
+                return "finished"
+            logger.info("run_stopped", extra={"reason": "esc_stop", "run_id": run_id})
         return await self._end(run_id, Error(code="interrupted", message=STOPPED_MESSAGE))
 
     async def _end(self, run_id: str, event: Error) -> StopOutcome:
@@ -375,6 +384,11 @@ class RunLauncher(LauncherEntries):
     async def close(self) -> None:
         """Refuse new work, then wind every run down (see ``run_shutdown``)."""
         self.begin_closing()
+        # Free tool calls waiting out an owner hold (task 597): they are
+        # HTTP request tasks, not run tasks, so cancelling runs alone
+        # would leave them parked until their slice expires.
+        if self._owner_control is not None:
+            self._owner_control.close()
         self._retry.close()
         await wind_down(
             LauncherWork(

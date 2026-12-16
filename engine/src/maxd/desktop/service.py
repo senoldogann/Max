@@ -5,12 +5,21 @@ import asyncio
 import contextlib
 from collections.abc import AsyncGenerator, Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import replace
 from typing import Protocol, runtime_checkable
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity, matches_identity
+from maxd.desktop.escape_stop import input_scope
 from maxd.desktop.input import OBSERVE_STEPS, Step
 from maxd.desktop.pointer import PointerOverlay
+from maxd.desktop.sight import Picture
+from maxd.desktop.sight_binding import (
+    PictureDriver,
+    PictureRequest,
+    approved_picture_snapshot,
+    capture_while_hidden,
+)
 from maxd.desktop.types import (
     ACTION_STOPPED,
     APP_STEPS,
@@ -124,7 +133,9 @@ class DesktopService:
                 yield
 
     async def _call[T](self, call: Callable[[], T]) -> T:
-        return await asyncio.get_running_loop().run_in_executor(self._worker, call)
+        # Copy the caller's context so step timing reaches the worker's settle wait.
+        context = copy_context()
+        return await asyncio.get_running_loop().run_in_executor(self._worker, context.run, call)
 
     def invalidate(self) -> None:
         self._epoch += 1
@@ -136,6 +147,34 @@ class DesktopService:
         self._expandable.clear()
         self._regions_shown.clear()
         self._base = None
+
+    async def model_picture(self, request: PictureRequest, allowed: Callable[[], bool]) -> Picture:
+        """Internal only. The caller must gate the same run, app and epoch."""
+        driver = self._driver
+        if not isinstance(driver, PictureDriver):
+            raise DesktopError("The installed desktop driver does not support Mac pictures.")
+
+        def approved() -> Snapshot:
+            return approved_picture_snapshot(
+                request,
+                base=self._base,
+                snapshot=self._snapshot,
+                epoch=self._epoch,
+                now=self._clock(),
+                allowed=lambda: not self._closed and allowed(),
+            )
+
+        async def capture() -> Picture:
+            snapshot = approved()
+            return await self._call(
+                lambda: driver.model_picture(snapshot, read_text=request.read_text)
+            )
+
+        async with self.actions:
+            _ = approved()
+            picture = await capture_while_hidden(self.pointer_hidden(), capture)
+            _ = approved()
+            return picture
 
     async def identify(self, app: str | None) -> str:
         return await self._call(lambda: self._driver.identify(app))
@@ -284,14 +323,27 @@ class DesktopService:
         )
         return Target(snapshot.app, step.action, node, snapshot, self._epoch, None, destination)
 
-    def _issued_node(self, view: DesktopView, ref: str | None, run_id: str | None) -> ViewNode:
+    def point_target(self, ref: str, run_id: str | None) -> Target:
+        """The element a guide points at (task 692): an issued ref of
+        this run's latest look or search, stale or withdrawn refused
+        exactly as an act's ref is. Pointing operates nothing, so a
+        disabled or secure element may still be shown."""
+        snapshot, view = self._snapshot, self._view
+        if snapshot is None or view is None:
+            raise DesktopError("Look at the app before using a desktop reference.")
+        node = self._issued_node(view, ref, run_id, operate=False)
+        return Target(snapshot.app, "look", node, snapshot, self._epoch, node.label or None)
+
+    def _issued_node(
+        self, view: DesktopView, ref: str | None, run_id: str | None, operate: bool = True
+    ) -> ViewNode:
         if ref not in self._issued or self._issued[ref] != run_id:
             if ref in self._withdrawn:
                 self._recover_withdrawn = True
             raise DesktopError("Look again and use a reference from the latest desktop view.")
         for node in view.nodes:
             if f"a{node.ref}" == ref:
-                if node.secure() or not node.enabled:
+                if operate and (node.secure() or not node.enabled):
                     raise DesktopError("This desktop control cannot be operated.")
                 return node
         raise DesktopError("Look again and use a reference from the latest desktop view.")
@@ -364,9 +416,10 @@ class DesktopService:
 
             def bring_in() -> str:
                 require_live()
-                if step.action == "open":
-                    return self._driver.open(target.app, still_live)
-                return self._driver.focus(target.app)
+                with input_scope():
+                    if step.action == "open":
+                        return self._driver.open(target.app, still_live)
+                    return self._driver.focus(target.app)
 
             return StepOutcome(focused=await self._call(bring_in))
         node = target.node
@@ -379,7 +432,8 @@ class DesktopService:
             if not matches_identity(approved, current.identity):
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
             require_live()
-            return current.act()
+            with input_scope():
+                return current.act()
 
         try:
             note = await self._call(perform)
@@ -421,7 +475,8 @@ class DesktopService:
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
             if not live():
                 raise DesktopError(ACTION_STOPPED)
-            return current.act()
+            with input_scope():
+                return current.act()
 
         try:
             return await self._call(perform)

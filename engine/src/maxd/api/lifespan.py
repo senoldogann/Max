@@ -6,6 +6,7 @@ import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager, suppress
 from datetime import datetime
+from functools import partial
 from typing import cast
 
 from fastapi import FastAPI
@@ -25,6 +26,7 @@ from maxd.pairing.state import Pairing
 from maxd.schedules.scheduler import FAILURE_BACKOFF_SECONDS, Clock, Scheduler
 from maxd.store.attachments import AttachmentStore
 from maxd.store.goals import ScheduleStore
+from maxd.vault.store import VaultStore
 
 logger = logging.getLogger(__name__)
 
@@ -65,10 +67,21 @@ def engine_lifespan(
     desktop: DesktopLiveHub,
     teach: TeachService,
     attachments: AttachmentStore,
+    vault: VaultStore,
     background: tuple[BackgroundLoop, ...] = (),
+    *,
+    esc_enabled: bool,
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        # Settle any vault write a crash left between the Keychain and
+        # the row, before runs resume and can stage a new entry. A
+        # vault failure never blocks startup; the journal stays for
+        # the next start (task 427).
+        try:
+            await vault.reconcile()
+        except Exception as error:
+            logger.warning("vault_reconcile_failed", extra={"error": type(error).__name__})
         async with AsyncExitStack() as stack:
             stack.push_async_callback(timed_step("browser", browser.close))
             stack.push_async_callback(timed_step("browser_teach", teach.close))
@@ -77,6 +90,10 @@ def engine_lifespan(
             for mcp in mcps:
                 await stack.enter_async_context(mcp.sessions.run())
             stack.push_async_callback(timed_step("runs", runs.close))
+            if esc_enabled:
+                await stack.enter_async_context(
+                    browser.escape_stop.running(partial(runs.stop, reason="esc_stop"))
+                )
             stack.callback(pairing.close)
             pairing.resume()
             runs.resume_queue()

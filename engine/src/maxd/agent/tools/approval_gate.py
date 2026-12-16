@@ -3,17 +3,18 @@
 The gate reads the policy fresh on every check (docs/permissions.md): the applicable categories are
 the tool's own category plus the resolved risk category, and Block beats Ask, which beats Allow,
 across them. An explicit Ask or Block applies in Full Auto too; Inherit keeps the run's saved mode
-deciding. A SOUL.md write, giving a page a file the run did not download, and a run download going
-to another site (task 398) always ask unless blocked, and so does a memory, goal or schedule write
-in a tainted conversation, which then carries the Memory category for that check (task 319). An
-unreadable policy fails closed for categorized tools, and ``live`` re-reads the policy so a mid-run
-Block refuses the next step of a multi-step act. Each check and each ``live`` reads the policy and
-the run state in one statement on one connection, off the event loop, so a locked database never
-blocks the loop (task 397).
+deciding. An IDENTITY.md or SOUL.md write, giving a page a file the run did not download, and a
+run download going to another site (task 398) always ask unless blocked, and so does a memory,
+goal or schedule write in a tainted conversation, which then carries the Memory category for that
+check (task 319). An unreadable policy fails closed for categorized tools, and ``live`` re-reads
+the policy so a mid-run Block refuses the next step of a multi-step act. Each check and each
+``live`` reads the policy and the run state in one statement on one connection, off the event
+loop, so a locked database never blocks the loop (task 397).
 """
 
 import asyncio
 from collections.abc import Callable
+from functools import partial
 from time import perf_counter
 
 from maxd.agent.run_context import RunContext
@@ -26,19 +27,20 @@ from maxd.agent.tools.gate_categories import (
     applicable_categories,
     blocked_reason,
     blocking_category,
-    desktop_risks,
-    line_category,
     never_asks,
     refuses_instead_of_asking,
-    risk_category,
-    shell_categories,
+    step_risks,
 )
-from maxd.agent.tools.gate_outcome import GateOutcome, hard_deny_text, unopened_card_outcome
-from maxd.agent.tools.gate_refusals import RunLiveness, live_check, step_refusal
+from maxd.agent.tools.gate_clipboard import clipboard_write_live
+from maxd.agent.tools.gate_outcome import (
+    GateOutcome,
+    hard_deny_text,
+    unopened_card_outcome,
+    write_gate_line,
+)
+from maxd.agent.tools.gate_refusals import LivePair, RunLiveness, live_check, step_refusal
 from maxd.approvals.broker import ApprovalAnswer, ApprovalBroker
 from maxd.approvals.types import ApprovalOpenRefusal
-from maxd.diagnostics.current import write_line
-from maxd.diagnostics.lines import GateDecision as GateDecisionLine
 from maxd.diagnostics.lines import GateReason
 from maxd.step_refused import RefusalReason, StepRefusal
 from maxd.store.gate_state import GateState, read_gate_state
@@ -74,6 +76,10 @@ class ApprovalGate:
         self.tokens = tokens
         self.policy = policy
 
+    def _live_for(self, rule: SiteRule | None) -> Callable[..., LivePair]:
+        """``live_check`` bound to this gate's snapshot for the step's site rule."""
+        return partial(live_check, self.tokens, lambda run: self._snapshot(run, rule))
+
     def _snapshot(self, run: RunContext, rule: SiteRule | None = None) -> GateState:
         """The policy and the run state, fresh, in one read.
 
@@ -99,16 +105,7 @@ class ApprovalGate:
         Inherit never asks, so its batches run whole. A Block or an
         unreadable policy is not an ask: ``check`` refuses that step.
         """
-        # A shell line's union can ask on a non-primary kind (r4):
-        # delete=Allow with send=Ask still asks. A desktop gesture with a
-        # second control asks on either control's risk (task 610).
-        if tool == "shell_run":
-            risks = shell_categories(target)
-        elif tool == "desktop_act":
-            risks = desktop_risks(target)
-        else:
-            risk = risk_category(tool, target)
-            risks = (risk,) if risk is not None else ()
+        risks = step_risks(tool, target)
         if not risks:
             return False
         categories, _ = applicable_categories(tool, target, run.taint.is_set())
@@ -138,7 +135,7 @@ class ApprovalGate:
             outcome = await self._decide(run, tool, target)
         except asyncio.CancelledError:
             answer = self.broker.take_cancelled_answer(run.run_id)
-            self._write_line(
+            write_gate_line(
                 run,
                 tool,
                 target,
@@ -154,7 +151,7 @@ class ApprovalGate:
             raise
         if not outcome.decision.allowed and outcome.reason is not None:
             note_step_refusal(_STEP_REASONS[outcome.reason])
-        self._write_line(run, tool, target, tainted, outcome)
+        write_gate_line(run, tool, target, tainted, outcome)
         return outcome.decision
 
     async def precheck(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
@@ -167,30 +164,8 @@ class ApprovalGate:
         outcome = await self._decide(run, tool, target, ask=False)
         if not outcome.decision.allowed and outcome.reason is not None:
             note_step_refusal(_STEP_REASONS[outcome.reason])
-            self._write_line(run, tool, target, run.taint.is_set(), outcome)
+            write_gate_line(run, tool, target, run.taint.is_set(), outcome)
         return outcome.decision
-
-    def _write_line(
-        self,
-        run: RunContext,
-        tool: str,
-        target: ToolTarget,
-        tainted: bool,
-        outcome: GateOutcome,
-    ) -> None:
-        """The sink's gate line, from what this check decided."""
-        allowed = outcome.decision.allowed
-        write_line(
-            GateDecisionLine(
-                run.run_id,
-                outcome.request_id,
-                tool,
-                "asked" if outcome.asked else ("allowed" if allowed else "refused"),
-                line_category(tool, target, tainted),
-                outcome.resolution,
-                outcome.reason,
-            )
-        )
 
     async def _decide(
         self, run: RunContext, tool: str, target: ToolTarget, *, ask: bool = True
@@ -213,17 +188,11 @@ class ApprovalGate:
             return GateOutcome(GateDecision(False, _ENDED), reason="ended")
         if (denied := hard_deny_text(tool, target)) is not None:
             return refused(denied, "hard_denied", "hard_deny")
-        live, live_refusal = live_check(
-            self.tokens,
-            lambda run: self._snapshot(run, rule),
-            run,
-            tool,
-            categories,
-            primary,
-            target,
-            mode,
-            tainted_at_check=tainted,
+        live, live_refusal = self._live_for(rule)(
+            run, tool, categories, primary, target, None, tainted_at_check=tainted
         )
+        if tool == "desktop_clipboard_write":
+            live = clipboard_write_live(live, run.taint.is_set, tainted)
         allowed = GateOutcome(GateDecision(True, live=live, live_refusal=live_refusal))
         if primary is None:
             return allowed
@@ -251,10 +220,23 @@ class ApprovalGate:
             return GateOutcome(
                 GateDecision(False, "Not fetched: this needs the owner's approval first.")
             )
-        if not forced and ("ask" not in results.values() or never_asks(tool)):
+        # Offered only on a sole Mac-control Ask from policy/mode (task 392).
+        offered = not forced and categories == ("desktop_control",) and results[primary] == "ask"
+        granted = offered and self.broker.has_run_grant(run.run_id, state.policy.revision)
+        if granted or (not forced and ("ask" not in results.values() or never_asks(tool))):
             if not self.tokens.is_live(run) or not state.running:
                 return GateOutcome(GateDecision(False, _ENDED), reason="ended")
-            return allowed
+            if granted:
+                live, live_refusal = self._live_for(rule)(
+                    run,
+                    tool,
+                    categories,
+                    primary,
+                    target,
+                    state.policy.revision,
+                    tainted_at_check=tainted,
+                )
+            return GateOutcome(GateDecision(True, live=live, live_refusal=live_refusal))
         # A stored site rule answers the Web Ask; Block was checked above.
         if rule is not None and state.site_allowed:
             if not self.tokens.is_live(run) or not state.running:
@@ -265,7 +247,10 @@ class ApprovalGate:
         shown = desktop_card_target(run, tool, target, tainted)
         if shown is None:
             return refused(UNSHOWABLE_TEXT, "unshowable", "unshowable")
-        return await self._ask(run, tool, shown, categories, primary, live, live_refusal, rule)
+        card = build_card(
+            run, tool, shown, categories, primary, rule, offered, state.policy.revision
+        )
+        return await self._ask(run, tool, shown, categories, primary, card, live, live_refusal)
 
     async def _ask(
         self,
@@ -274,13 +259,12 @@ class ApprovalGate:
         target: ToolTarget,
         categories: tuple[CategoryId, ...],
         primary: CategoryId,
+        card: ApprovalCard,
         live: Callable[[], bool],
         live_refusal: Callable[[], StepRefusal | None],
-        rule: SiteRule | None,
     ) -> GateOutcome:
         started = perf_counter()
         started_at = utc_now_iso()
-        card = build_card(run, tool, target, categories, primary, rule)
         try:
             answer = await self.broker.request(card.request)
         except asyncio.CancelledError:
@@ -356,6 +340,26 @@ class ApprovalGate:
             )
         if not self.tokens.is_live(run) or not state.running:
             return outcome(GateDecision(False, _ENDED), "ended")
+        # Bound to the offered revision; a change grants nothing (task 392).
+        if (
+            answer.scope == "run"
+            and categories == ("desktop_control",)
+            and state.policy is not None
+            and state.policy.revision == card.revision
+        ):
+            self.broker.grant_run(run.run_id, card.revision)
+            # Mac control carries no site rule, so the snapshot needs none. The
+            # card was offered only on an unforced Ask, so the check was clean:
+            # a taint landing later refuses the next step of the batch.
+            live, live_refusal = self._live_for(None)(
+                run,
+                tool,
+                categories,
+                categories[0],
+                target,
+                card.revision,
+                tainted_at_check=False,
+            )
         return outcome(GateDecision(True, live=live, live_refusal=live_refusal), None)
 
     async def _refused_without_card(

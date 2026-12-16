@@ -203,6 +203,22 @@ class RunStore:
             )
         return [run_from_row(row) for row in rows]
 
+    def list_for_schedule(self, schedule_id: str, limit: int) -> list[Run]:
+        """List one schedule's runs, newest first, at most ``limit`` rows."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            rows = cast(
+                "list[RunRow]",
+                connection.execute(
+                    "SELECT id, conversation_id, status, created_at, finished_at"
+                    " , approval_mode, provider, schedule_id, steered_into, kind"
+                    " FROM runs WHERE schedule_id = ?"
+                    " ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                    (schedule_id, limit),
+                ).fetchall(),
+            )
+        return [run_from_row(row) for row in rows]
+
     def terminal_error(self, run_id: str) -> Error | None:
         """The last ``error`` event of a run, or ``None`` when it has none."""
         self.initialize()
@@ -395,6 +411,22 @@ class RunStore:
             if isinstance(event, ToolStepEvent):
                 steps.append(event)
         return steps
+
+    def has_vault_fill(self, host: str, kinds: tuple[str, ...]) -> bool:
+        """Whether a ``vault_fill`` of ``kinds`` landed on ``host`` (376).
+
+        A failed fill wrote no event, so the next fill asks again.
+        """
+        self.initialize()
+        marks = ", ".join("?" for _ in kinds)
+        with closing(connect(self.database_path)) as connection:
+            row = connection.execute(
+                "SELECT 1 FROM run_events WHERE type = 'vault_fill'"
+                " AND json_extract(data, '$.host') = ?"
+                f" AND json_extract(data, '$.kind') IN ({marks}) LIMIT 1",
+                (host, *kinds),
+            ).fetchone()
+        return row is not None
 
     def read_event(self, event_id: int) -> EventPayload | None:
         """Read one persisted event back as a typed event, if it exists."""

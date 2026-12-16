@@ -38,6 +38,10 @@ _DENIED_SHORT_FLAGS: dict[str, frozenset[str]] = {
     # attributes to ``file``, so any ``-p…`` word (``-plist``, ``-p``,
     # ``-pl``) is a writer (task 589, review-531-r1).
     "mdls": frozenset("p"),
+    # ``-e`` and ``-E`` print every process's environment (task 719).
+    "ps": frozenset("eE"),
+    # ``-w`` sets a value; ``-f`` loads values from a file.
+    "sysctl": frozenset("wf"),
 }
 
 #: Most positional arguments a safe call may carry, where an extra one
@@ -49,6 +53,9 @@ _MAX_POSITIONAL: dict[str, int] = {"xxd": 1, "hostname": 0, "uniq": 1, "base64":
 _POSITIONAL_VALUE_FLAGS: dict[str, frozenset[str]] = {
     "uniq": frozenset({"-f", "-s", "-w", "--skip-fields", "--skip-chars", "--check-chars"}),
     "xxd": frozenset({"-c", "-g", "-l", "-o", "-s", "-n"}),
+    # Value flags whose words (``-o pcpu,pmem,comm``) hold letters that
+    # are not options.
+    "ps": frozenset({"-o", "-O", "-p", "-U", "-u", "-G", "-g", "-t", "-M", "-N"}),
 }
 
 #: Commands whose option parser stops at the first positional, so every

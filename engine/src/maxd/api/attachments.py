@@ -27,7 +27,8 @@ from maxd.attachments.limits import MAX_UPLOAD_BYTES
 from maxd.attachments.names import InvalidName, decode_header_name, encode_header_name
 from maxd.attachments.prepare import ImageTooLarge, TooLarge, TooManyPages, prepare_staged
 from maxd.attachments.sniff import UnsupportedAttachment
-from maxd.store.attachment_files import StagedUpload, UploadTooLarge
+from maxd.json_types import JsonObject
+from maxd.store.attachment_files import StagedUpload, UploadSlot, UploadTooLarge
 from maxd.store.attachments import (
     AttachmentCapacity,
     AttachmentRateLimited,
@@ -44,6 +45,7 @@ _NOT_FOUND = "attachment not found"
 _RATE_LIMIT = "Too many attachments. Try again later."
 _CLAIMED = "A message already uses this attachment."
 _LOG = logging.getLogger(__name__)
+_BINARY_SCHEMA: JsonObject = {"type": "string", "format": "binary"}
 
 
 def _attachment_key(raw: str) -> UUID:
@@ -74,17 +76,35 @@ def _capacity_error(error: AttachmentCapacity) -> HTTPException:
     return HTTPException(507, {"stored_bytes": error.stored_bytes, "limit_bytes": error.limit})
 
 
-async def _stream_body(request: Request, upload: StagedUpload) -> None:
+#: Staged bytes between quota checks while a body streams: often
+#: enough that a parallel burst overshoots the quota by about this
+#: much per upload, seldom enough not to query per network chunk.
+_QUOTA_CHECK_BYTES = 1024 * 1024
+
+
+async def _stream_body(
+    store: AttachmentStore, request: Request, upload: StagedUpload, slot: UploadSlot
+) -> None:
     """Stream the request body into ``upload``, hashing as it arrives.
 
     The body is never read back here: validation decides from the staged
     file's head and size what may be read whole (a bounded kind) and what
-    stays on disk (a video).
+    stays on disk (a video). Each chunk counts against the quota as it
+    arrives (task 646): staged bytes beside stored ones, checked every
+    ``_QUOTA_CHECK_BYTES``, so parallel uploads are stopped at the
+    quota instead of after each has staged a whole video.
     """
+    checked_at = 0
     try:
         async for chunk in request.stream():
             if chunk:
+                slot.add(len(chunk))
                 await run_in_threadpool(upload.write, chunk)
+                if upload.byte_size - checked_at >= _QUOTA_CHECK_BYTES:
+                    checked_at = upload.byte_size
+                    await run_in_threadpool(store.require_staged_within_quota, slot)
+    except AttachmentCapacity as error:
+        raise _capacity_error(error) from None
     except UploadTooLarge as error:
         raise HTTPException(
             413, {"code": "attachment_too_large", "limit_bytes": error.limit}
@@ -157,7 +177,7 @@ async def _store_upload(
     conversation_id = _conversation_id(request)
     name = _name(request)
     try:
-        await run_in_threadpool(
+        slot = await run_in_threadpool(
             store.admit, str(key), conversation_id, device_id, datetime.now(UTC)
         )
     except ConversationMissing:
@@ -166,9 +186,27 @@ async def _store_upload(
         raise HTTPException(429, _RATE_LIMIT) from None
     except AttachmentCapacity as error:
         raise _capacity_error(error) from None
+    # The slot is held until the upload settles, whatever the outcome:
+    # closing returns the device's concurrency place and takes these
+    # bytes out of the staged total the quota counts (task 646).
+    try:
+        return await _stream_and_store(store, request, key, conversation_id, name, slot)
+    finally:
+        slot.close()
+
+
+async def _stream_and_store(
+    store: AttachmentStore,
+    request: Request,
+    key: UUID,
+    conversation_id: str,
+    name: str,
+    slot: UploadSlot,
+) -> Response:
+    """Stream, validate and store one admitted upload."""
     upload = StagedUpload(store.root, MAX_UPLOAD_BYTES)
     try:
-        await _stream_body(request, upload)
+        await _stream_body(store, request, upload, slot)
         try:
             prepared = await run_in_threadpool(
                 prepare_staged, str(key), conversation_id, name, upload
@@ -205,7 +243,22 @@ async def _store_upload(
 def register_attachments(router: APIRouter, store: AttachmentStore) -> None:
     """Register the upload, read and delete routes on a protected router."""
 
-    @router.put("/v1/attachments/{attachment_id}", status_code=201)
+    @router.put(
+        "/v1/attachments/{attachment_id}",
+        status_code=201,
+        responses={
+            200: {
+                "description": "The same bytes are already stored under this id.",
+                "content": {"application/json": {"schema": {}}},
+            },
+        },
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {"*/*": {"schema": _BINARY_SCHEMA}},
+            }
+        },
+    )
     async def put_attachment(
         request: Request,
         attachment_id: str,
@@ -213,7 +266,16 @@ def register_attachments(router: APIRouter, store: AttachmentStore) -> None:
     ) -> Response:
         return await _store_upload(store, request, attachment_id, device_id)
 
-    @router.get("/v1/attachments/{attachment_id}")
+    @router.get(
+        "/v1/attachments/{attachment_id}",
+        response_class=Response,
+        responses={
+            200: {
+                "description": "The stored bytes with their stored media type.",
+                "content": {"*/*": {"schema": _BINARY_SCHEMA}},
+            },
+        },
+    )
     def get_attachment(attachment_id: str) -> Response:
         record = store.get(attachment_id)
         if record is None:

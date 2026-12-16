@@ -4,7 +4,7 @@ A provider streams typed events for a run: text deltas, tool calls, token
 usage, a terminal ``done`` event, or a terminal ``error`` event. Error codes
 are protocol-level categories (``auth``, ``entitlement``, ``quota``,
 ``reset``, ``transient``, ``malformed``, ``unavailable``, ``interrupted``,
-``timed_out``, ``no_progress``);
+``timed_out``, ``no_progress``, ``owner_hold_expired``);
 provider response bodies are never logged or surfaced, only the code and a
 short message.
 """
@@ -34,6 +34,7 @@ ErrorCode = Literal[
     "timed_out",
     "too_late",
     "no_progress",
+    "owner_hold_expired",
 ]
 
 ERROR_CODES: tuple[str, ...] = (
@@ -48,6 +49,7 @@ ERROR_CODES: tuple[str, ...] = (
     "timed_out",
     "too_late",
     "no_progress",
+    "owner_hold_expired",
 )
 
 
@@ -98,6 +100,9 @@ class ToolCall:
     agent: int = 0
     depth: int = 0
     agent_type: str | None = None
+    #: Clocks from the CLI stream (task 690); never persisted on the call.
+    model_gap_ms: int | None = None
+    ttft_ms: int | None = None
 
 
 RecoveryChannel = Literal["web_read", "web_search", "browser", "desktop", "calendar"]
@@ -146,6 +151,8 @@ class Usage:
 @dataclass(frozen=True, slots=True)
 class Done:
     """The run finished successfully; no more events follow."""
+
+    ttft_ms: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,7 +252,7 @@ class Provider(Protocol):
         """Stream events for a run over the conversation history.
 
         ``system_prompt`` is built fresh for every run (base prompt plus the
-        owner's SOUL.md and MEMORY.md), so it travels per call, not per
+        owner's IDENTITY.md, SOUL.md and MEMORY.md), so it travels per call, not per
         provider. A local MCP connection, when present, belongs only to that run.
         ``choice`` is the model and effort the owner asked for; a provider
         that cannot pick its model ignores it and never substitutes one.

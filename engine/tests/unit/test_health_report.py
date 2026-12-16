@@ -24,7 +24,7 @@ def test_report_compares_disjoint_windows_and_keeps_only_counts(
     monkeypatch.setattr("maxd.health_report._now", lambda: NOW)
 
     async def versions() -> ClaudeUpdateStatus:
-        return ClaudeUpdateStatus("2.1.1", "2.1.2", True)
+        return ClaudeUpdateStatus(None, "2.1.2", None, installed_error="cli_failed")
 
     monkeypatch.setattr("maxd.health_report.check_claude_updates", versions)
     db = tmp_path / "maxd.sqlite3"
@@ -65,12 +65,23 @@ def test_report_compares_disjoint_windows_and_keeps_only_counts(
         "queued": 1,
         "running": 1,
         "claude_code": {
-            "installed": "2.1.1",
+            "installed": None,
             "latest": "2.1.2",
-            "update_available": True,
-            "installed_error": None,
+            "update_available": None,
+            "installed_error": "cli_failed",
             "latest_error": None,
         },
+        "repair_proposals": [
+            {
+                "check": "claude_installed_version",
+                "proposal": "inspect_cli_version",
+                "reason": "The executable exited unsuccessfully while checking its version.",
+                "owner_step": (
+                    "In Terminal on the Mac, run the configured Claude executable with --version. "
+                    "Read the error shown there before deciding what to change."
+                ),
+            }
+        ],
     }
     assert db.read_bytes() == before
     assert not (tmp_path / "logs").exists()

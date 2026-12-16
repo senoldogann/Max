@@ -7,6 +7,7 @@ from typing import Protocol
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.registry import ToolResult
+from maxd.files.review import FileReview
 from maxd.memory.diff import LineChange, LineCounts
 from maxd.shell.classify import ShellKind, primary_kind
 from maxd.step_refused import StepRefusal
@@ -42,6 +43,10 @@ class ToolTarget:
     #: approves the text itself, so it is never cut. It is not a target
     #: the classifier reads and never enters the summary.
     stored: tuple[tuple[str, str], ...] = field(default=(), repr=False)
+    #: What a file change outside the workspace writes: the new text or a
+    #: unified diff. The approval record keeps it whole; the card shows it
+    #: capped (task 322). It never enters the summary or the run events.
+    file_review: FileReview | None = field(default=None, repr=False)
     #: A shell command and the folder it runs in, for the card: the owner
     #: approves the command itself, so unlike typed text it is shown.
     #: ``shell_kinds`` is its classification (the union of its segments'
@@ -65,6 +70,8 @@ class ToolTarget:
     fill_entry_label: str | None = None
     fill_username: str | None = None
     fill_field_ref: str | None = None
+    fill_kind: str | None = None
+    fill_first_for_host: bool = False
     #: Keys a memory_edit forgets. The card names these and their count
     #: only; the removed lines are kept out of the change it shows, so
     #: the forgotten text never lands in approvals.target_json.
@@ -103,8 +110,10 @@ class ToolTarget:
         entry_label: str,
         username: str | None,
         field_ref: str,
+        kind: str = "password",
+        first_for_host: bool = False,
     ) -> "ToolTarget":
-        """The gate's view of a fill: the field, and the saved login it fills."""
+        """The gate's view of a fill: the field, and the saved entry it fills."""
         return cls(
             url,
             "fill_secret",
@@ -113,6 +122,8 @@ class ToolTarget:
             fill_entry_label=entry_label,
             fill_username=username,
             fill_field_ref=field_ref,
+            fill_kind=kind,
+            fill_first_for_host=first_for_host,
         )
 
     @property

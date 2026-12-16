@@ -35,6 +35,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from maxd.desktop.escape_stop import EscapeStop, bound_input
 from maxd.desktop.pointer_look import LABEL_CHARS
 
 _LOG = logging.getLogger(__name__)
@@ -106,10 +107,15 @@ class PointerCommand(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    op: Literal["move", "thinking", "hide", "reveal", "rest"]
+    op: Literal["move", "thinking", "hide", "reveal", "rest", "guide"]
     x: float = 0.0
     y: float = 0.0
     click: bool = False
+    #: A guide's frame size and style (task 692): ``x``/``y`` are the
+    #: element frame's top-left, the arrow goes to its centre.
+    width: float = 0.0
+    height: float = 0.0
+    style: Literal["point", "highlight"] = "point"
     label: str = Field(default="", max_length=LABEL_CHARS)
     number: int = 0
 
@@ -139,6 +145,20 @@ def command_for_step(
     return PointerCommand(
         op="move", x=center[0], y=center[1], click=action in RIPPLE_ACTIONS, label=label
     )
+
+
+def guide_command(
+    frame: tuple[float, float, float, float], style: Literal["point", "highlight"], label: str
+) -> PointerCommand:
+    """Show where an element is without touching it (task 692): the
+    arrow glides to the frame's centre and the helper circles it
+    (``point``) or boxes it (``highlight``) under ``label``, the
+    model's own words for the owner, one line."""
+    x, y, width, height = frame
+    line = " ".join(label.split())
+    if len(line) > LABEL_CHARS:
+        line = f"{line[: LABEL_CHARS - 1]}…"
+    return PointerCommand(op="guide", x=x, y=y, width=width, height=height, style=style, label=line)
 
 
 def thinking_command(locale: str) -> PointerCommand:
@@ -229,6 +249,11 @@ class PointerOverlay:
         # comes back once the last of them ends, so one ending first
         # does not put it back over another still being taken.
         self._capturing = 0
+        self._escape: EscapeStop | None = None
+
+    @property
+    def enabled(self) -> bool:
+        return self._enabled
 
     @property
     def locale(self) -> str:
@@ -294,12 +319,27 @@ class PointerOverlay:
     async def show(self, command: PointerCommand) -> None:
         """Show one step (a ``move`` or ``thinking`` command)."""
         async with self._sending:
-            await self._send(command, start=True)
+            process = await self._send(command, start=True)
+            bound = bound_input()
+            if self._escape is not None and (bound is None or self._escape is not bound[0]):
+                self._escape.pointer(None)
+            self._escape = bound[0] if bound is not None else None
+            if bound is not None:
+                stop, run_id = bound
+
+                def visible_owner() -> str | None:
+                    if process is self._process and process is not None and not self._capturing:
+                        return run_id if process.returncode is None else None
+                    return None
+
+                stop.pointer(visible_owner if process is not None else None)
 
     async def rest(self) -> None:
         """Fade out at once: the run stopped, ended, or the owner took
         control. Never starts the helper just to fade it."""
         async with self._sending:
+            if self._escape is not None:
+                self._escape.pointer(None)
             await self._send(rest_command(), start=False)
 
     @contextlib.asynccontextmanager
@@ -316,6 +356,8 @@ class PointerOverlay:
                 self._capturing += 1
                 counted = True
                 if self._capturing == 1:
+                    if self._escape is not None:
+                        self._escape.pointer_changed()
                     await self._hide_now()
             yield
         finally:
@@ -325,6 +367,8 @@ class PointerOverlay:
                     async with self._sending:
                         if self._capturing == 0:
                             await self._send(PointerCommand(op="reveal"), start=False)
+                            if self._escape is not None:
+                                self._escape.pointer_changed()
 
     async def _hide_now(self) -> None:
         self._hides += 1
@@ -347,6 +391,8 @@ class PointerOverlay:
 
     async def aclose(self) -> None:
         """End the helper with maxd: its input closes and it stops."""
+        if self._escape is not None:
+            self._escape.pointer(None)
         process, self._process = self._process, None
         if process is None or process.returncode is not None:
             return

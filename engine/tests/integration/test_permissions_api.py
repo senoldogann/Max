@@ -26,6 +26,7 @@ def test_permissions_route_requires_a_device_token(tmp_path: Path) -> None:
     client, _ = _client(tmp_path)
     with client:
         assert client.get("/v1/permissions").status_code == 401
+        assert "esc_stop" not in client.get("/v1/health").json()
 
 
 def test_permissions_returns_501_outside_macos(
@@ -46,7 +47,9 @@ def test_permissions_serializes_the_engine_grants(
 
     monkeypatch.setattr(
         "maxd.api.permissions.read_permissions",
-        lambda: permission_report(True, False, "not_asked", "granted", "granted", "denied"),
+        lambda: permission_report(
+            True, False, "not_asked", "granted", "granted", "denied", contacts="denied"
+        ),
     )
     client, headers = _client(tmp_path)
     with client:
@@ -60,6 +63,8 @@ def test_permissions_serializes_the_engine_grants(
             "calendar": "not_asked",
             "reminders": "granted",
             "full_disk_access": "granted",
+            "contacts": "denied",
+            "esc_stop": "unavailable",
         }
 
 
