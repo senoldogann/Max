@@ -48,7 +48,7 @@ public struct MessageBubble: View {
     private let cardImages: CardImageLoader?
     /// Where attachment pictures and files load from, or nil in
     /// previews: attachments then draw their placeholder.
-    private let attachmentLoader: AttachmentLoader?
+    let attachmentLoader: AttachmentLoader?
     private let popsIn: Bool
     /// Characters of reply text that fit one screen of the chat area;
     /// only a reply longer than this splits.
@@ -59,7 +59,7 @@ public struct MessageBubble: View {
     /// Fetches a picture's bytes, while the engine lists the
     /// `attachments` feature; nil draws placeholders and requests
     /// nothing (task 623).
-    private let pictureLoader: ChatPictureLoader?
+    let pictureLoader: ChatPictureLoader?
     private let onChooseQuestion: (AskQuestion, QuestionOption) -> Void
     private let onPopped: () -> Void
     /// A further part just showed during a live arrival, by index, so the
@@ -132,11 +132,11 @@ public struct MessageBubble: View {
     }
 
     /// Whether the text block draws anything; a card-only reply is its
-    /// cards block alone, with no empty bubble above it.
-    private var hasTextBlock: Bool {
-        !message.text.isEmpty || message.replyQuote != nil
-            || !message.pictures.isEmpty
-            || !attachmentsBesidePictures(message).isEmpty
+    /// cards alone, a photo-only message its tiles, no empty bubble.
+    var hasTextBlock: Bool {
+        !message.text.isEmpty || message.replyQuote != nil || message.location != nil
+            || (layout.photoPlacement == .ridesWithText && !message.pictures.isEmpty)
+            || !bubbleAttachments.isEmpty
     }
 
     /// The reply's display parts; the owner's messages never split.
@@ -159,9 +159,10 @@ public struct MessageBubble: View {
     }
 
     public var body: some View {
-        // The column: text in its lane, rich cards as their own
-        // full-width block under it (task 805), then the action row.
+        // The column: photo tiles above the text (task 903), text in
+        // its lane, cards under it (task 805), then the action row.
         VStack(alignment: .leading, spacing: 10) {
+            if hasPhotoTiles { photoTilesLane }
             if hasTextBlock {
                 ChatBubbleLane(
                     trailing: message.role.isOwner,
@@ -181,9 +182,7 @@ public struct MessageBubble: View {
                     }
                 )
             }
-            if shownParts == parts.count, cardsBlock.hasContent {
-                cardsBlock
-            }
+            if shownParts == parts.count, cardsBlock.hasContent { cardsBlock }
             // The action row sits under a reply's text, left-aligned
             // with it (task 796). It is always in the layout when the
             // reply has actions, only faded, so revealing it never
@@ -251,7 +250,7 @@ public struct MessageBubble: View {
 
     /// The text block: the parts in one bubble or plain, as the style
     /// says. A split reply's parts share the one bubble and still read
-    /// as one text; pictures and attachments ride in the last part.
+    /// as one text; a reply's pictures ride in the last part.
     private var textBlock: some View {
         VStack(
             alignment: message.role.isOwner ? .trailing : .leading,
@@ -293,7 +292,7 @@ public struct MessageBubble: View {
     }
 
     /// One part of the text: the quote above an owner reply, the text,
-    /// and in the last part the pictures and attachments.
+    /// and in the last part a reply's pictures and the attachments.
     private func partContent(_ part: String, index: Int) -> some View {
         let isLast = index == parts.count - 1
         return VStack(alignment: .leading, spacing: 10) {
@@ -325,25 +324,29 @@ public struct MessageBubble: View {
                 .accessibilityIdentifier("chat-message-location")
             }
             if isLast {
-                if !message.pictures.isEmpty {
+                // A reply's pictures ride in the last part; the
+                // owner's photos are tiles above the bubble (903).
+                if layout.photoPlacement == .ridesWithText, !message.pictures.isEmpty {
                     ChatMessagePictures(pictures: message.pictures, role: message.role, loader: pictureLoader)
                 }
                 // The other attachments ride in the last part with the
                 // cards, the owner's and Max's alike; an attachment-only
                 // message is this part with no text above it.
-                if !attachmentsBesidePictures(message).isEmpty {
+                if !bubbleAttachments.isEmpty {
                     MessageAttachments(
-                        attachments: attachmentsBesidePictures(message), loader: attachmentLoader
+                        attachments: bubbleAttachments, loader: attachmentLoader
                     )
                 }
             }
         }
         // VoiceOver reads the parts as one message: the first part
         // carries the whole spoken text. A quote, picture or
-        // attachment keeps its own element inside the part.
+        // attachment keeps its own element inside the part; the
+        // owner's photo tiles are their own elements above it.
         .accessibilityElement(
             children: (index == 0 && message.replyQuote != nil)
-                || (isLast && (!message.pictures.isEmpty || !message.attachments.isEmpty))
+                || (isLast && (message.location != nil || !bubbleAttachments.isEmpty
+                    || (layout.photoPlacement == .ridesWithText && !message.pictures.isEmpty)))
                 ? .contain : .ignore
         )
         .accessibilityLabel(index == 0 ? spokenText : "")

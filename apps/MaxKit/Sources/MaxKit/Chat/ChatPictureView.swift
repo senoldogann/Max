@@ -32,8 +32,9 @@ struct ChatMessagePictures: View {
     }
 }
 
-/// One picture in a chat bubble, on the iPhone and in the Mac chat
-/// column alike: the same shared view, wider on the Mac. A tap opens
+/// One picture in a chat message, on the iPhone and in the Mac chat
+/// column alike: the same shared view; a reply's picture is wider
+/// on the Mac, the owner's tile the same 160 pt square (task 903). A tap opens
 /// it large (`ChatPictureViewer`), where it can be shared or saved;
 /// a right-click on the Mac, or a long press on the iPhone, offers
 /// Open and Copy.

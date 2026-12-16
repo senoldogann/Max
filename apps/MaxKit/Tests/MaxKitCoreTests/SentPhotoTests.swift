@@ -57,6 +57,7 @@ final class SentPhotoTests: XCTestCase {
 
     /// Task 791: adjacent photos fit exactly at the boundary, then
     /// wrap below the tallest preceding photo, not just its neighbour.
+    /// Task 903: the wrapped row right-aligns with the widest row.
     func testRowsWrapInOrderAtTheBubbleEdge() {
         let photos = [
             CGSize(width: 90, height: 120), CGSize(width: 120, height: 90),
@@ -65,10 +66,12 @@ final class SentPhotoTests: XCTestCase {
         let frames = sentPhotoFrames(sizes: photos, limit: 216, spacing: 6)
         XCTAssertEqual(frames.map(\.size), photos)
         XCTAssertEqual(frames.map(\.origin), [
-            CGPoint(x: 0, y: 0), CGPoint(x: 96, y: 0), CGPoint(x: 0, y: 126), CGPoint(x: 126, y: 126),
+            CGPoint(x: 0, y: 0), CGPoint(x: 96, y: 0), CGPoint(x: 46, y: 126), CGPoint(x: 172, y: 126),
         ])
+        // At 215 pt the rows are 90, 120 and 120 + 6 + 44 = 170 wide, so
+        // the second row right-aligns 50 pt in, under the widest row.
         let narrow = sentPhotoFrames(sizes: photos, limit: 215, spacing: 6)
-        XCTAssertEqual(narrow[1].origin, CGPoint(x: 0, y: 126))
+        XCTAssertEqual(narrow[1].origin, CGPoint(x: 50, y: 126))
         XCTAssertTrue(sentPhotoFrames(sizes: [], limit: 216, spacing: 6).isEmpty)
     }
 
@@ -80,7 +83,7 @@ final class SentPhotoTests: XCTestCase {
         ] as [(CGFloat, CGFloat, CGFloat, CGFloat)] {
             let photos = [CGSize(width: first, height: 120), CGSize(width: 120, height: 90)]
             let roomy = sentPhotoFrames(sizes: photos, limit: 260, spacing: 6)
-            let width = roomy[1].maxX
+            let width = roomy[1].origin.x + roomy[1].size.width
             let snappedWidth = sentPhotoPixelWidth(width, scale: scale, rule: .up)
             XCTAssertEqual(snappedWidth, outward, accuracy: 0.0001)
             XCTAssertGreaterThanOrEqual(snappedWidth, width)

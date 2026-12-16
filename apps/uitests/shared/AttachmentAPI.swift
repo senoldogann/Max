@@ -1,4 +1,7 @@
+import CoreGraphics
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 import XCTest
 
 /// The local maxd's attachment routes over plain HTTP, authenticated with
@@ -41,9 +44,7 @@ struct AttachmentAPI {
     /// client-picked id, named for the conversation it belongs to.
     /// Returns the attachment id the message then claims.
     func uploadImage(conversationID: String) async throws -> String {
-        guard let png = Data(base64Encoded: Self.pngBase64) else {
-            throw Failure.badFixture
-        }
+        let png = try Self.makePNG(width: 800, height: 600)
         let attachmentID = UUID().uuidString.lowercased()
         let (data, response) = try await send(
             "v1/attachments/\(attachmentID)", method: "PUT", body: png,
@@ -100,11 +101,28 @@ struct AttachmentAPI {
         let id: String
     }
 
-    /// A 16x16 solid PNG: a real image the engine's sniff and size checks
-    /// accept and the bubble can thumbnail, small enough to keep inline.
-    private static let pngBase64 =
-        "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGUlEQVR4nGPQqzX6TwlmGDVg1IBRA4aLAQAIqtwQ"
-        + "EpEPUQAAAABJRU5ErkJggg=="
+    /// A solid PNG of the given pixel size, encoded with ImageIO:
+    /// 800x600, so the sent tile's 160 pt bound is what the flow
+    /// measures, not a tiny picture's own size (task 903).
+    private static func makePNG(width: Int, height: Int) throws -> Data {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+            let context = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: 0, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        else { throw Failure.badFixture }
+        context.setFillColor(CGColor(red: 0.2, green: 0.4, blue: 0.8, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        guard let image = context.makeImage() else { throw Failure.badFixture }
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            output as CFMutableData, UTType.png.identifier as CFString, 1, nil
+        ) else { throw Failure.badFixture }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { throw Failure.badFixture }
+        return output as Data
+    }
 
     /// A one-second 160x90 H.264 MP4: a real video the engine's
     /// sniff and size checks accept and the bubble can poster and
