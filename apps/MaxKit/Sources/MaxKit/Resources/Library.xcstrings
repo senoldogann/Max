@@ -21,6 +21,16 @@
         }
       }
     },
+    "Load more" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daha fazla yükle"
+          }
+        }
+      }
+    },
     "Max made" : {
       "localizations" : {
         "tr" : {
@@ -47,6 +57,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu filtreye uyan bir şey yok"
+          }
+        }
+      }
+    },
+    "Older items are not loaded yet." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daha eski öğeler henüz yüklenmedi."
           }
         }
       }
