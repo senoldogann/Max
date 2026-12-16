@@ -72,10 +72,13 @@ def test_daily_cap_waits_for_the_next_day() -> None:
 
 def test_two_failures_advance_the_watermark_instead_of_running() -> None:
     target = NOW - timedelta(minutes=50)
-    decision = decide(state(failures=2, failure_examined_through=target), NOW)
+    decision = decide(
+        state(failures=2, failure_examined_through=target, failure_examined_through_id="m9"), NOW
+    )
     assert (decision.action, decision.reason) == ("skip", "failures_exhausted")
     assert decision.advance_watermark is True
     assert decision.advance_to == target
+    assert decision.advance_to_id == "m9"
     assert decide(state(failures=1), NOW).action == "run"
 
 
@@ -88,6 +91,7 @@ def test_failures_without_a_stored_target_never_guess_an_advance() -> None:
         assert (decision.action, decision.reason) == ("skip", "failures_exhausted")
         assert decision.advance_watermark is False
         assert decision.advance_to is None
+        assert decision.advance_to_id is None
 
 
 def test_unknown_kind_and_policy_fail_closed() -> None:
@@ -107,3 +111,40 @@ def test_in_flight_and_shutdown_start_nothing() -> None:
     assert decide(state(in_flight=True), NOW).action == "wait"
     decision = decide(state(shutting_down=True), NOW)
     assert (decision.action, decision.reason) == ("skip", "shutting_down")
+
+
+def test_same_timestamp_pair_comparisons() -> None:
+    # The (created_at, id) pair contract: a newest owner message at the
+    # watermark's exact timestamp is new when its id is after the
+    # watermark id, and a failure target at that timestamp advances
+    # only when its id is after it too.
+    at = NOW - timedelta(hours=2)
+    assert decide(state(watermark_id="a", newest_owner_at=at, newest_owner_id="b"), NOW).action == (
+        "run"
+    )
+    assert (
+        decide(state(watermark_id="b", newest_owner_at=at, newest_owner_id="a"), NOW).reason
+        == "nothing_new"
+    )
+    decision = decide(
+        state(
+            watermark_id="a",
+            failures=2,
+            failure_examined_through=at,
+            failure_examined_through_id="b",
+        ),
+        NOW,
+    )
+    assert decision.advance_watermark is True
+    assert (decision.advance_to, decision.advance_to_id) == (at, "b")
+    stale = decide(
+        state(
+            watermark_id="b",
+            failures=2,
+            failure_examined_through=at,
+            failure_examined_through_id="a",
+        ),
+        NOW,
+    )
+    assert stale.advance_watermark is False
+    assert stale.advance_to is None
