@@ -123,7 +123,6 @@ def insert_owner_message(
             *reply_columns(send.reply_to),
             send.source,
             _location_json(send.location),
-            send.source,
         ),
     )
     return stored_message_id
