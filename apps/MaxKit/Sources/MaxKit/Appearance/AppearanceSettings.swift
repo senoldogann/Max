@@ -93,39 +93,79 @@ extension AvatarBackgroundChoice: Codable {
     }
 }
 
+/// Which messages draw a bubble behind their text (task 805).
+///
+/// `.onlyMine` is the original look: the owner's messages sit in the
+/// chat theme's bubble and the assistant's are plain text. `.all` gives
+/// the assistant's text a bubble too; `.none` drops the owner's, leaving
+/// plain right-aligned text. Rich cards are never part of either
+/// bubble: they draw as their own block under the text in every style.
+public enum MessageBubbleStyle: String, CaseIterable, Codable, Sendable {
+    case onlyMine
+    case all
+    case none
+
+    /// Whether a message from this side draws a bubble behind its text.
+    public func drawsBubble(isOwner: Bool) -> Bool {
+        switch self {
+        case .onlyMine: return isOwner
+        case .all: return true
+        case .none: return false
+        }
+    }
+
+    /// The segment label for this style.
+    public var title: String {
+        switch self {
+        case .onlyMine:
+            return String(localized: "Mine only", table: "Appearance", bundle: .module)
+        case .all:
+            return String(localized: "All", table: "Appearance", bundle: .module)
+        case .none:
+            return String(localized: "None", table: "Appearance", bundle: .module)
+        }
+    }
+}
+
 /// Everything Appearance settings can change on this device.
 ///
 /// One pure value, persisted as JSON by `AppearanceSettingsStore`. The
-/// defaults are the original look: system mode, the ink swatch, the 80 pt
-/// avatar and no disc behind it. Decoding tolerates missing or unknown
-/// fields, so a value written by a newer build still loads with defaults
-/// for the parts this build does not know.
+/// defaults are the original look: system mode, the ink swatch, only the
+/// owner's messages in bubbles, the 80 pt avatar and no disc behind it.
+/// Decoding tolerates missing or unknown fields, so a value written by a
+/// newer build still loads with defaults for the parts this build does
+/// not know, and a value written before a field existed decodes with
+/// that field's default.
 public struct AppearanceSettings: Codable, Equatable, Sendable {
     public var mode: AppearanceChoice
     public var chatTheme: MaxTheme.ChatSwatch
+    public var messageBubbles: MessageBubbleStyle
     public var avatarSize: AvatarSizeChoice
     public var avatarBackground: AvatarBackgroundChoice
 
     public init(
         mode: AppearanceChoice = .system,
         chatTheme: MaxTheme.ChatSwatch = .ink,
+        messageBubbles: MessageBubbleStyle = .onlyMine,
         avatarSize: AvatarSizeChoice = .medium,
         avatarBackground: AvatarBackgroundChoice = .system
     ) {
         self.mode = mode
         self.chatTheme = chatTheme
+        self.messageBubbles = messageBubbles
         self.avatarSize = avatarSize
         self.avatarBackground = avatarBackground
     }
 
     private enum CodingKeys: String, CodingKey {
-        case mode, chatTheme, avatarSize, avatarBackground
+        case mode, chatTheme, messageBubbles, avatarSize, avatarBackground
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         mode = Self.value(.mode, in: container, default: .system)
         chatTheme = Self.value(.chatTheme, in: container, default: .ink)
+        messageBubbles = Self.value(.messageBubbles, in: container, default: .onlyMine)
         avatarSize = Self.value(.avatarSize, in: container, default: .medium)
         avatarBackground = Self.value(.avatarBackground, in: container, default: .system)
     }
@@ -153,6 +193,8 @@ public struct AppearanceTokens: Equatable, Sendable {
     public let accent: MaxTheme.ColorPair
     /// The glyph drawn on the accent.
     public let onAccent: MaxTheme.ColorPair
+    /// Which messages draw a bubble behind their text.
+    public let messageBubbles: MessageBubbleStyle
     /// The header avatar's diameter in points.
     public let avatarDiameter: CGFloat
     /// The disc behind the header mascot, or nil for the original look.
@@ -163,6 +205,7 @@ public struct AppearanceTokens: Equatable, Sendable {
         onUserBubble = settings.chatTheme.onBubble
         accent = settings.chatTheme.accent
         onAccent = settings.chatTheme.onAccent
+        messageBubbles = settings.messageBubbles
         avatarDiameter = settings.avatarSize.diameter
         switch settings.avatarBackground {
         case .system: avatarBackground = nil
