@@ -13,9 +13,9 @@ from pydantic import UUID4
 
 from maxd.agent.instant.admission import MessageSource
 from maxd.api.message_attachments import (
-    UNAVAILABLE,
     refuse_unsendable,
     too_large_for_one_message,
+    unavailable_error,
 )
 from maxd.api.message_bodies import (
     CreateMessageBody,
@@ -137,7 +137,7 @@ def _admit_message(
     except MessageIDConflict:
         raise HTTPException(status_code=409, detail="message id already used") from None
     except AttachmentUnavailable:
-        raise HTTPException(status_code=422, detail=UNAVAILABLE) from None
+        raise unavailable_error() from None
     except ReplyTargetInvalid as error:
         raise HTTPException(status_code=422, detail=str(error)) from None
     except (MessageTooLarge, MessageTooManyPages) as error:

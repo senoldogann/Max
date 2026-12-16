@@ -204,6 +204,14 @@
     "type": "ApprovalRequestedEvent (not read)"
   },
   {
+    "field": "PUT /v1/attachments/{attachment_id} response 422.detail.code",
+    "type": "EngineRefusalEnvelope.detail.code"
+  },
+  {
+    "field": "POST /v1/conversations/{conversation_id}/messages response 422.detail.code",
+    "type": "EngineRefusalEnvelope.detail.code"
+  },
+  {
     "field": "GET /v1/policy response 200.site_rules",
     "type": "PermissionPolicy.siteRules"
   },

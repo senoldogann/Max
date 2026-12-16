@@ -119,6 +119,8 @@ ROUTES: tuple[Route, ...] = (
     _route("schedule-delete", "DELETE", "/v1/schedules/{schedule_id}", "Void", "void"),
     _route("scheduler-hold", "GET", "/v1/schedules/hold", "SchedulerHold", "json"),
     _route("scheduler-hold-set", "PUT", "/v1/schedules/hold", "SchedulerHold", "json"),
+    _route("schedule-run", "POST", "/v1/schedules/{schedule_id}/run", "ScheduleRunStart", "json"),
+    _route("schedule-runs", "GET", "/v1/schedules/{schedule_id}/runs", "[ScheduleRun]", "json"),
     _route(
         "message-send-located",
         "PUT",
@@ -171,6 +173,7 @@ ROUTES: tuple[Route, ...] = (
     _route("idea-dismiss", "POST", "/v1/ideas/{idea_id}/dismiss", "Void", "void"),
     _route("memory", "GET", "/v1/memory/{file}", "MemoryDocument", "json"),
     _route("memory-write", "PUT", "/v1/memory/{file}", "MemoryDocument", "json"),
+    _route("memory-changes", "GET", "/v1/memory-changes", "MemoryChangesPage", "json"),
     _route("runs-active", "GET", "/v1/runs/active", "[ActiveRun]", "json"),
     _route("run-stop", "POST", "/v1/runs/{run_id}/stop", "Void", "void"),
     _route("run-resume", "POST", "/v1/runs/{run_id}/resume", "CreatedRun", "json"),
@@ -298,7 +301,6 @@ ROUTES: tuple[Route, ...] = (
 #: a route MaxKit starts calling must move into ROUTES, and the
 #: table test fails until it does.
 NOT_CALLED: dict[tuple[str, str], str] = {
-    ("GET", "/v1/memory-changes"): "no MaxKit call site reads recent changes yet (task 545)",
     ("GET", "/v1/goals/{goal_id}"): "the goal list carries every goal the app shows",
     ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
@@ -323,12 +325,6 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/feed/prompt"): "no MaxKit call site reads the feed prompt yet (task 659)",
     ("PUT", "/v1/feed/prompt"): "no MaxKit call site sets the feed prompt yet (task 659)",
     ("POST", "/v1/feed/generate"): "no MaxKit call site generates a feed post yet (task 659)",
-    ("POST", "/v1/schedules/{schedule_id}/run"): (
-        "no MaxKit call site runs a schedule now yet (task 541)"
-    ),
-    ("GET", "/v1/schedules/{schedule_id}/runs"): (
-        "no MaxKit call site reads a schedule's run history yet (task 541)"
-    ),
     ("GET", "/v1/browser/profiles"): "no MaxKit call site lists browser profiles yet",
     ("POST", "/v1/browser/profiles"): "no MaxKit call site adds a browser profile yet",
     ("PUT", "/v1/browser/profiles/in-use"): (
@@ -562,6 +558,8 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("message-send-located", ".run_state", _RUN_STATES),
     _slot("message-edit", ".run_state", _RUN_STATES),
     _slot("message-regenerate", ".run_state", _RUN_STATES),
+    _slot("schedule-run", ".state", ("started", "queued")),
+    _slot("schedule-runs", "[].status", ("queued", "running", "done", "error")),
 )
 
 #: The run-event stream is not in the schema, so its enum fields are

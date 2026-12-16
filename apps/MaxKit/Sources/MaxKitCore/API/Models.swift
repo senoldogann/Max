@@ -600,6 +600,9 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// The library listing: `GET /v1/library`, the files the owner sent
     /// and Max wrote, behind the Library tab (task 572).
     case library = "library"
+    /// A schedule's Run now and run history (task 541):
+    /// `POST /v1/schedules/{id}/run` and `GET /v1/schedules/{id}/runs`.
+    case scheduleRunNow = "schedule_run_now"
     /// The location opt-in and the location a message may carry:
     /// `GET` and `PUT /v1/turn-location`, and the `location` field on a
     /// sent message (task 460). An engine before it refuses that field,
@@ -619,6 +622,9 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     case alwaysAllowSite = "always_allow_site"
     /// Live Activity token routes (task 617).
     case liveActivity = "live_activity"
+    /// The recent MEMORY.md changes: `GET /v1/memory-changes`, behind
+    /// the Recent changes list (task 545).
+    case memoryChanges = "memory_changes"
 }
 
 /// The engine health check.

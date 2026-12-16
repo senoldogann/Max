@@ -165,6 +165,7 @@ public struct AppearanceSettingsScreen: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .maxPointerCursor()
         .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier(identifier)
@@ -191,6 +192,7 @@ public struct AppearanceSettingsScreen: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .maxPointerCursor()
         .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

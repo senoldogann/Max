@@ -197,7 +197,7 @@ private struct ScheduledEventPreview: View {
             summary: "Send the draft to Ada.",
             status: .pending, afterMessageID: nil, isDeciding: false, decisionError: nil
         ),
-        onDecide: { _, _ in }
+        onDecide: { _ in }
     )
     .padding(MaxTheme.Spacing.screenMargin)
     .background(MaxTheme.ColorToken.background.color)

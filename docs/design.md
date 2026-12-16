@@ -9,6 +9,7 @@ branding: avatar, illustrations and colors for identity are Max's own.
 - Calm, white, content-first. One accent per screen at most; color comes from content (avatar, cards, status dots).
 - Icon-only navigation and actions show the glyph itself, not a glass or filled disc. Use
   `MaxIconButtonStyle` with an accessibility label and at least a 44 pt touch target on iPhone.
+  Over photos, video and live frames, use white ink with a dark glyph shadow instead of a plate.
   The Mac shows the pointing hand on enabled actions through `maxPointerCursor()`; it has no effect on iOS.
 - Keep the glass on the name and status pills, composer, segmented bars, text buttons and system tab bar,
   and the prominent theme tint on primary actions. Use the shared MaxKit glass surfaces and group adjacent

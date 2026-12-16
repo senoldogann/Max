@@ -42,6 +42,7 @@ from maxd.desktop.service import (
     Target,
     hard_denied,
 )
+from maxd.desktop.types import WHOLE_APP_STEPS
 
 _LOG = logging.getLogger(__name__)
 
@@ -390,6 +391,11 @@ class DesktopTools:
                 raise DesktopError(RISKY_BATCH)
             if sum(step.seconds or 0 for step in steps) > 6:
                 raise DesktopError("A desktop batch can wait at most six seconds total.")
+            if run.instant and any(step.action in WHOLE_APP_STEPS for step in steps):
+                # No look of its own (task 691): the desktop layer holds the
+                # front app and names it from its metadata, not its content.
+                async with self._desktop.actions:
+                    run.instant_front.name = (await self._desktop.hold_front(run.run_id)).name
             targets = await self._targets(run, steps)
             if run.instant:
                 # No instant step in a terminal, script or code editor

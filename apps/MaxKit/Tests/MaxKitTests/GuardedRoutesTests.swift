@@ -147,6 +147,15 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.library(limit: 1, engine: engine)
             }
+        case "POST /v1/schedules/{schedule_id}/run":
+            // The engine sees the filled-in path, not the route template.
+            return GuardedCall(request: "POST /v1/schedules/schedule-1/run") { client, engine in
+                _ = try await client.runScheduleNow(id: "schedule-1", engine: engine)
+            }
+        case "GET /v1/schedules/{schedule_id}/runs":
+            return GuardedCall(request: "GET /v1/schedules/schedule-1/runs") { client, engine in
+                _ = try await client.scheduleRuns(id: "schedule-1", engine: engine)
+            }
         case "GET /v1/turn-location":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.turnLocationSetting(engine: engine)
@@ -170,6 +179,10 @@ final class GuardedRoutesTests: XCTestCase {
         case "GET /v1/needs-you":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.needsYou(engine: engine)
+            }
+        case "GET /v1/memory-changes":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.memoryChanges(limit: 1, before: nil, engine: engine)
             }
         case "GET /v1/push-preferences":
             return GuardedCall(request: route) { client, engine in

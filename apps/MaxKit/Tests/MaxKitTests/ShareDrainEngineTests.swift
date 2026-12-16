@@ -98,15 +98,54 @@ final class ShareDrainEngineTests: XCTestCase {
     }
 
     func testProviderRefusalIsTheRetryableOne() async throws {
+        // Task 672: the drain reads the detail's code, never the
+        // sentence; the sentence here says nothing it could match.
         let payload = try keep("photo", files: 1)
         await fake.failSendOnce(MaxClientError.http(
             statusCode: 422,
-            body: #"{"detail":"opencode-go cannot read a photo. Switch Max."}"#))
+            body: #"{"detail":{"code":"provider_refused","error":"No."}}"#))
         let report = await drain().drain()
         XCTAssertEqual(report.refused, [payload.id])
         let refusal = try XCTUnwrap(inbox.drainState(for: payload)?.refusal)
         XCTAssertEqual(refusal.code, .providerRefused)
         XCTAssertTrue(refusal.retryable)
+    }
+
+    func testUnavailableCodeRefusesForGood() async throws {
+        let payload = try keep("photo", files: 1)
+        await fake.failSendOnce(MaxClientError.http(
+            statusCode: 422,
+            body: #"{"detail":{"code":"unavailable","error":"Gone."}}"#))
+        let report = await drain().drain()
+        XCTAssertEqual(report.refused, [payload.id])
+        let refusal = try XCTUnwrap(inbox.drainState(for: payload)?.refusal)
+        XCTAssertEqual(refusal, ShareRefusal(code: .unavailable, retryable: false))
+    }
+
+    func testUnsupportedTypeCodeRefusesTheUpload() async throws {
+        let payload = try keep("odd", files: 1)
+        await fake.failUpload(MaxClientError.http(
+            statusCode: 422,
+            body: #"{"detail":{"code":"unsupported_type","error":"No."}}"#))
+        let report = await drain().drain()
+        XCTAssertEqual(report.refused, [payload.id])
+        let refusal = try XCTUnwrap(inbox.drainState(for: payload)?.refusal)
+        XCTAssertEqual(refusal, ShareRefusal(code: .unsupportedType, retryable: false))
+    }
+
+    func testCodelessSend422FromAnOlderEngineStaysRetryable() async throws {
+        // An engine older than task 672 sends only its sentence.
+        // Whatever the sentence says, the status decides, and a
+        // send 422 keeps Try again: the uploads just landed in
+        // this chat, so the provider reading is the likely one.
+        let payload = try keep("photo", files: 1)
+        await fake.failSendOnce(MaxClientError.http(
+            statusCode: 422,
+            body: #"{"detail":"This attachment is not available."}"#))
+        let report = await drain().drain()
+        XCTAssertEqual(report.refused, [payload.id])
+        let refusal = try XCTUnwrap(inbox.drainState(for: payload)?.refusal)
+        XCTAssertEqual(refusal, ShareRefusal(code: .providerRefused, retryable: true))
     }
 
     func testTransientFailureStopsAndKeepsOrder() async throws {
@@ -158,8 +197,8 @@ actor FakeDrainCalls {
     nonisolated var calls: ShareDrainCalls {
         ShareDrainCalls(
             createConversation: { await self.create() },
-            upload: { id, conversationID, _, _ in
-                try await self.upload(id: id, conversationID: conversationID) },
+            upload: { try await self.upload(
+                id: $0, conversationID: $1, file: $2, kept: $3) },
             send: { try await self.send(conversationID: $0, text: $1,
                                          messageID: $2, attachmentIDs: $3) })
     }
@@ -168,7 +207,14 @@ actor FakeDrainCalls {
         log.append(Entry(kind: "create")); return "c-new"
     }
 
-    private func upload(id: UUID, conversationID: String) throws {
+    private func upload(
+        id: UUID, conversationID: String, file: SharedFile, kept: ShareKeptFile
+    ) throws {
+        // A kept file must exist where the drain says it does; only
+        // bytes (a converted image) arrive without a file.
+        if case .file(let url) = kept {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        }
         let persisted = inbox.pending().contains {
             (try? inbox.drainState(for: $0)) != nil
         }

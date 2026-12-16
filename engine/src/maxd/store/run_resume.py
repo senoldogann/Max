@@ -54,12 +54,12 @@ _LITERAL_CHAT = (
 #: would start with no prompt and no note (review-491-r1).
 _NO_RESUME_PROVIDERS = frozenset({"opencode-go"})
 _UNCLAIMED = "NOT EXISTS (SELECT 1 FROM run_resumes WHERE original_run_id = runs.id)"
-#: An instant run is never resumable (task 691): no replay of its step.
-_NOT_INSTANT = "runs.instant = 0"
 _MANUAL_AVAILABLE = (
     "NOT EXISTS (SELECT 1 FROM run_resumes WHERE original_run_id = runs.id"
     f" AND NOT ({OWNER_STOPPED_RETRY}))"
 )
+#: An instant run is never resumable (task 691): no replay of its step.
+_NOT_INSTANT = "runs.instant = 0"
 
 
 @dataclass(frozen=True, slots=True)

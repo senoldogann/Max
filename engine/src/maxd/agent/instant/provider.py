@@ -4,16 +4,19 @@ Admission (``admission.py``) already decided this owner turn may skip
 the model. This provider implements the ``Provider.stream`` contract
 with no model call: it yields the ``ToolCall`` first, so the run stream
 names the call before dispatch waits for that name, then makes the same
-``desktop_look``/``desktop_act`` MCP call the Claude CLI would make,
+``desktop_act`` MCP call the Claude CLI would make,
 with the provider call id in the MCP ``_meta``. Gate, taint, tool steps
 and refusals are therefore exactly the CLI call's; nothing here calls
 native input directly.
 
-A chord first looks at the live front app in this same run and acts
-only on what that look named: Max itself, a terminal, a script editor
-and a code editor are refused before any act, and the reply names the
-app. A resolve failure or a refusal ends the run with that message;
-the model is never started in the same run (no fallback, no replay).
+An instant run takes no ``desktop_look`` of its own, so the taint rule
+is untouched. A chord's ``desktop_act`` holds the live front app inside
+the desktop layer and refuses Max itself, a terminal, a script editor
+or a code editor before any key is sent; the reply names the app from
+the front application's metadata, which ``desktop_act`` leaves in the
+run's :class:`FrontAppNote`, never from screen content. A refusal or a
+failure ends the run with that message; the model is never started in
+the same run (no fallback, no replay).
 SOUL.md and MEMORY.md standing rules reach only the model, so they do
 not reach this path; the ``instant_commands`` setting turns it off.
 """
@@ -27,10 +30,9 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import CallToolResult, TextContent
 
-from maxd.agent.gate.vocabulary import INSTANT_REFUSED_BUNDLE_IDS
 from maxd.agent.instant.grammar import InstantIntent
+from maxd.agent.run_context import FrontAppNote
 from maxd.agent.tools.mcp_server import PROVIDER_CALL_ID_META
-from maxd.desktop.types import MAX_BUNDLE_IDS
 from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ChatMessage,
@@ -55,7 +57,6 @@ _REPLIES: dict[str, tuple[str, str]] = {
     "zoom_in": ("Zoomed in in {app}.", "{app} içinde yakınlaştırıldı."),
     "zoom_out": ("Zoomed out in {app}.", "{app} içinde uzaklaştırıldı."),
 }
-_REFUSED = ("I won't run an instant command in {app}.", "{app} içinde anlık komut çalıştırmam.")
 _FAILED = ("That didn't work: {reason}", "Olmadı: {reason}")
 
 
@@ -68,17 +69,12 @@ def _result_text(result: CallToolResult) -> str:
     return "\n".join(item.text for item in result.content if isinstance(item, TextContent))
 
 
-def _looked_app(text: str) -> str | None:
-    """The bundle a ``desktop_look`` result names on its ``App:`` line."""
-    first = text.splitlines()[0] if text else ""
-    return first.removeprefix("App: ").strip() or None if first.startswith("App: ") else None
-
-
 class InstantProvider:
     """Streams one admitted instant command; ``locale`` picks EN or TR."""
 
-    def __init__(self, intent: InstantIntent, locale: str) -> None:
+    def __init__(self, intent: InstantIntent, locale: str, front: FrontAppNote) -> None:
         self._intent = intent
+        self._front = front
         self._turkish = locale.lower().startswith("tr")
 
     def _reply(self, pair: tuple[str, str], **fields: str) -> TextDelta:
@@ -101,34 +97,21 @@ class InstantProvider:
         pending: str | None = None
         reply: TextDelta | None = None
         try:
-            app = self._intent.text
-            if self._intent.keys is not None:
-                call_id = f"instant-{uuid4().hex[:12]}-look"
-                yield ToolCall(call_id, "desktop_look", json.dumps({}))
-                pending = call_id
-                look = await self._call(mcp, "desktop_look", {}, call_id)
-                pending = None
-                text = _result_text(look)
-                yield ToolResult(call_id, text, bool(look.is_error))
-                app = _looked_app(text)
-                if look.is_error or app is None:
-                    reply = self._reply(_FAILED, reason=text or "the front app is unknown")
-                elif app.casefold() in INSTANT_REFUSED_BUNDLE_IDS or app in MAX_BUNDLE_IDS:
-                    reply = self._reply(_REFUSED, app=_app_name(app))
-            if reply is None:
-                arguments = self._act_arguments()
-                call_id = f"instant-{uuid4().hex[:12]}-act"
-                yield ToolCall(call_id, "desktop_act", json.dumps(arguments))
-                pending = call_id
-                result = await self._call(mcp, "desktop_act", arguments, call_id)
-                pending = None
-                text = _result_text(result)
-                yield ToolResult(call_id, text, bool(result.is_error))
-                reply = (
-                    self._reply(_FAILED, reason=text)
-                    if result.is_error
-                    else self._reply(_REPLIES[self._intent.kind], app=_app_name(app or ""))
-                )
+            arguments = self._act_arguments()
+            call_id = f"instant-{uuid4().hex[:12]}-act"
+            yield ToolCall(call_id, "desktop_act", json.dumps(arguments))
+            pending = call_id
+            result = await self._call(mcp, "desktop_act", arguments, call_id)
+            pending = None
+            text = _result_text(result)
+            yield ToolResult(call_id, text, result.is_error)
+            app = self._intent.text if self._intent.keys is None else self._front.name
+            if result.is_error:
+                reply = self._reply(_FAILED, reason=text)
+            elif app is None:
+                reply = self._reply(_FAILED, reason="the front app is unknown")
+            else:
+                reply = self._reply(_REPLIES[self._intent.kind], app=_app_name(app))
         except Exception as error:
             # No fallback: a transport failure ends the run with the
             # message, never by starting the model in the same run.

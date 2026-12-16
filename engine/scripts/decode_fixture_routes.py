@@ -247,6 +247,7 @@ def capture_scripted(client: Client, capture: Capture, data_dir: Path) -> None:
         {"content": text(memory, "content"), "base_sha256": text(memory, "sha256")},
         {},
     )
+    call(client, "memory-changes", "/v1/memory-changes?limit=200", None, {})
     _capture_runs(client, capture, conversation_id)
     _capture_revisions(client, capture)
     _capture_run_resume(capture)
@@ -701,6 +702,30 @@ def capture_schedules(client: Client, capture: Capture) -> None:
     # synthesised so the capture leaves it as it found it.
     _capture_json_get(client, capture, "turn-location", "/v1/turn-location")
     capture.synthesise_body("turn-location-set", {"enabled": True})
+    # The created schedule is disabled, so a live Run now would refuse
+    # with 409; both answers are built here and the enum variants for
+    # `state` and `status` follow from ENUM_SLOTS in the capture.
+    capture.synthesise_body(
+        "schedule-run",
+        {
+            "run_id": "fixture-run",
+            "conversation_id": "fixture-chat",
+            "schedule_id": schedule_id,
+            "state": "started",
+        },
+        status=202,
+    )
+    capture.synthesise_body(
+        "schedule-runs",
+        [
+            {
+                "id": "fixture-run",
+                "status": "done",
+                "created_at": "2026-01-01T00:00:00+00:00",
+                "finished_at": "2026-01-01T00:01:00+00:00",
+            }
+        ],
+    )
 
 
 # The four switches as the route answers them with nothing waiting.

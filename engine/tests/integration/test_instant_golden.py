@@ -79,6 +79,9 @@ class _Driver:
         return 42
 
     def resolve_open(self, app: str) -> ResolvedApp:
+        if "." in app:
+            # A bundle id (the front app): its shown name is the last part.
+            return ResolvedApp(app, app.rsplit(".", 1)[-1])
         return ResolvedApp("com.apple.TextEdit", "TextEdit")
 
     def read(self, app: str | None) -> Snapshot:
@@ -201,18 +204,20 @@ def _stored(fixture: PolicyFixture, run_id: str, conversation_id: str) -> dict[s
     }
 
 
-async def _approve_cards(fixture: PolicyFixture) -> None:
-    """Answer every approval card Allow, as the owner would.
-
-    Main asks for every ``desktop_act`` once the chat holds a look's
-    text, and a chord's own look comes first, so the chord reaches the
-    desktop only after the owner allows its card (task 698 merge with
-    #558).
-    """
+async def _approve_pending(fixture: PolicyFixture) -> None:
+    """Allow every card the run raises, as the owner tapping Allow would."""
     while True:
         for card in fixture.store.list(["pending"], 10):
-            fixture.broker.decide(card.id, True, fixture.device_id, None)
+            _ = fixture.broker.decide(card.id, True, fixture.device_id, None)
         await asyncio.sleep(0.01)
+
+
+def _reply_text(events: object) -> str:
+    return "".join(
+        str(event["text"])
+        for event in cast(list[dict[str, object]], events)
+        if event["type"] == "text_delta"
+    )
 
 
 def _golden(
@@ -220,8 +225,9 @@ def _golden(
     blocked: bool,
     intent: InstantIntent | None = None,
     front: str = "com.apple.TextEdit",
-) -> list[str]:
+) -> tuple[list[str], str]:
     applied: list[str] = []
+    replies: list[str] = []
 
     async def scenario() -> None:
         fixture = PolicyFixture(tmp_path, 30)
@@ -232,6 +238,10 @@ def _golden(
         driver = _Driver()
         driver.front = front
         driver.applied = []
+        # A chord is the run's own desktop_act, which taints the chat before
+        # the gate looks (an instant run takes no look of its own, task 691),
+        # so the gate asks and this owner allows it.
+        approver = asyncio.create_task(_approve_pending(fixture)) if intent is not None else None
         desktop = DesktopService(driver, monotonic)
         browser = BrowserService(
             BrowserConfig(tmp_path / "profile", tmp_path / "runs", channel=None, headless=True),
@@ -283,38 +293,33 @@ def _golden(
                             else None,
                         )
                         provider = _NeverProvider() if instant else _CliProvider()
-                        owner = (
-                            asyncio.create_task(_approve_cards(fixture))
-                            if intent is not None
-                            else None
+                        await execute_run(
+                            fixture.settings,
+                            provider,
+                            fixture.broker,
+                            record,
+                            plan,
+                            None,
+                            None,
+                            True,
+                            finish_existing_run,
                         )
-                        try:
-                            await execute_run(
-                                fixture.settings,
-                                provider,
-                                fixture.broker,
-                                record,
-                                plan,
-                                None,
-                                None,
-                                True,
-                                finish_existing_run,
-                            )
-                        finally:
-                            if owner is not None:
-                                owner.cancel()
                         stored.append(_stored(fixture, record.id, conversation.id))
+                        if instant:
+                            replies.append(_reply_text(stored[-1]["events"]))
                     if intent is None:
                         assert stored[0] == stored[1]
                         types = [e["type"] for e in stored[0]["events"]]  # type: ignore[index]
                         assert ("step_refused" in types) is blocked
                     assert stored[0]["tainted"] is True
         finally:
+            if approver is not None:
+                _ = approver.cancel()
             applied.extend(driver.applied)
             await desktop.close()
 
     asyncio.run(scenario())
-    return applied
+    return applied, replies[0]
 
 
 @pytest.fixture(autouse=True)
@@ -336,17 +341,18 @@ def test_instant_open_blocked_matches_scripted_cli(tmp_path: Path) -> None:
 
 
 def test_instant_chord_acts_on_the_front_app_and_names_it(tmp_path: Path) -> None:
-    applied = _golden(
+    applied, reply = _golden(
         tmp_path,
         blocked=False,
         intent=InstantIntent("next_tab", None, ("control", "tab")),
         front="com.apple.Safari",
     )
     assert applied == ["ctrl+tab in com.apple.Safari"]
+    assert reply == "Next tab in Safari."
 
 
 def test_instant_chord_refuses_a_terminal_front_app(tmp_path: Path) -> None:
-    applied = _golden(
+    applied, _ = _golden(
         tmp_path,
         blocked=False,
         intent=InstantIntent("next_tab", None, ("control", "tab")),

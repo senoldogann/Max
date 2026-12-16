@@ -159,11 +159,14 @@ struct EngineInstallStatusView: View {
                     if session.stage.isRecoveryBlocked {
                         if let folder = session.recoveryFolder {
                             Button("Open Recovery Folder") { openURL(folder) }
+                                .maxPointerCursor()
                                 .accessibilityIdentifier("engine-open-recovery-folder")
                         }
                         Button("Try again after repair", action: retry)
+                            .maxPointerCursor()
                     } else {
                         Button("Try again", action: retry)
+                            .maxPointerCursor()
                     }
                     Button("Open engine logs") {
                         openURL(
@@ -171,6 +174,7 @@ struct EngineInstallStatusView: View {
                                 .appendingPathComponent("Library/Logs/Max")
                         )
                     }
+                    .maxPointerCursor()
                 }
             }
         }

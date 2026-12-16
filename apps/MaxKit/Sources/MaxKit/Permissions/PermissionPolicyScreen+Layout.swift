@@ -19,6 +19,10 @@ extension PermissionPolicyScreen {
         policySentence("What Max may do", locale: locale)
     }
 
+    private var siteRulesHeader: String {
+        policySiteRulesHeader(locale: locale)
+    }
+
     private var grantsHeader: String {
         policySentence("Mac permissions", locale: locale)
     }
@@ -36,6 +40,17 @@ extension PermissionPolicyScreen {
                 Text(verbatim: policyHeader)
             } footer: {
                 policyFooter
+            }
+            if policyShowsSiteRules(policy) {
+                Section {
+                    ForEach(policy.siteRules, id: \.site) { rule in
+                        macSiteRuleRow(rule, revision: policy.revision)
+                    }
+                } header: {
+                    Text(verbatim: siteRulesHeader)
+                } footer: {
+                    siteRulesFooter
+                }
             }
             if let permissions {
                 Section {
@@ -69,6 +84,7 @@ extension PermissionPolicyScreen {
                     Text(verbatim: policyChoiceLabel(category.choice, locale: locale))
                 }
                 .menuStyle(.button)
+                .maxPointerCursor()
                 .fixedSize(),
                 category: category
             )
@@ -77,6 +93,18 @@ extension PermissionPolicyScreen {
         // identifier would otherwise replace it.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("policy-row-\(category.id.rawValue)")
+    }
+
+    private func macSiteRuleRow(_ rule: SiteRule, revision: Int) -> some View {
+        HStack(spacing: 12) {
+            siteRuleText(rule)
+            Spacer(minLength: 12)
+            siteRuleRemoveButton(rule, revision: revision)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("policy-site-rule-\(rule.scheme)-\(rule.host)")
     }
 
     private func macGrantRow(_ row: PermissionRow) -> some View {
@@ -92,6 +120,7 @@ extension PermissionPolicyScreen {
                     openURL(url)
                 }
                 .buttonStyle(.bordered)
+                .maxPointerCursor()
                 .controlSize(.small)
                 .accessibilityLabel(
                     String(
@@ -125,6 +154,9 @@ extension PermissionPolicyScreen {
                 }
                 policyFooter
                     .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                if policyShowsSiteRules(policy) {
+                    phoneSiteRules(policy)
+                }
                 if let permissions {
                     phoneGrants(permissions)
                 }
@@ -133,6 +165,38 @@ extension PermissionPolicyScreen {
         }
         .scrollIndicators(.hidden)
         .background { MaxTheme.ColorToken.surfaceMuted.color.ignoresSafeArea() }
+    }
+
+    @ViewBuilder
+    private func phoneSiteRules(_ policy: PermissionPolicy) -> some View {
+        phoneHeader(siteRulesHeader)
+            .padding(.top, 16)
+        phoneCard {
+            ForEach(policy.siteRules, id: \.site) { rule in
+                phoneSiteRuleRow(rule, revision: policy.revision)
+                if rule.site != policy.siteRules.last?.site {
+                    PermissionPhoneDivider()
+                }
+            }
+        }
+        siteRulesFooter
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+    }
+
+    private func phoneSiteRuleRow(_ rule: SiteRule, revision: Int) -> some View {
+        HStack(spacing: 12) {
+            siteRuleText(rule)
+            Spacer(minLength: 8)
+            siteRuleRemoveButton(rule, revision: revision)
+                .buttonStyle(.plain)
+                .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
+                .contentShape(Rectangle())
+        }
+        .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)
+        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("policy-site-rule-\(rule.scheme)-\(rule.host)")
     }
 
     @ViewBuilder

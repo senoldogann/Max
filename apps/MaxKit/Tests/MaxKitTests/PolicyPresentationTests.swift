@@ -194,4 +194,45 @@ final class PolicyPresentationTests: XCTestCase {
             ["accessibility", "screen-recording", "full-disk-access", "automation:com.apple.MobileSMS"]
         )
     }
+
+    /// Task 246: the stored per-site rules section shows only once a
+    /// rule exists, and its words name the exact-site allowance in
+    /// both languages.
+    func testSiteRulesSectionShowsOnlyWithARule() {
+        let none = PermissionPolicy(revision: 1, categories: [])
+        XCTAssertFalse(policyShowsSiteRules(none))
+        let rule = SiteRule(scheme: "https", host: "example.com")
+        let stored = PermissionPolicy(revision: 2, categories: [], siteRules: [rule])
+        XCTAssertTrue(policyShowsSiteRules(stored))
+        XCTAssertEqual(policySiteRulesHeader(locale: english), "Always allowed sites")
+        XCTAssertEqual(policySiteRulesHeader(locale: turkish), "Her zaman izin verilen siteler")
+        XCTAssertTrue(policySiteRulesFooter(locale: english).contains("Subdomains still ask"))
+        XCTAssertTrue(policySiteRulesFooter(locale: turkish).contains("Alt alan adları yine sorar"))
+        XCTAssertEqual(policySiteRuleRemoveLabel(locale: english), "Remove")
+        XCTAssertEqual(policySiteRuleRemoveLabel(locale: turkish), "Kaldır")
+        XCTAssertEqual(
+            policySiteRuleRemoveAccessibilityLabel(rule, locale: english),
+            "Remove https://example.com"
+        )
+        XCTAssertEqual(
+            policySiteRuleRemoveAccessibilityLabel(rule, locale: turkish),
+            "https://example.com için izni kaldır"
+        )
+        XCTAssertTrue(
+            policySiteRuleRemoveUnavailableMessage(locale: english).contains("Update Max")
+        )
+        XCTAssertTrue(
+            policySiteRuleRemoveUnavailableMessage(locale: turkish).contains("Max’ı güncelle, sonra tekrar dene")
+        )
+    }
+
+    /// A stale revision or an already-removed rule reloads the
+    /// screen; every other refusal only reports.
+    func testSiteRuleRefusalsThatReload() {
+        XCTAssertTrue(policyRefusalReloads(.staleRevision))
+        XCTAssertTrue(policyRefusalReloads(.unknownSiteRule))
+        XCTAssertFalse(policyRefusalReloads(.needsDeviceProof))
+        XCTAssertFalse(policyRefusalReloads(.unknownCategory))
+        XCTAssertFalse(policyRefusalReloads(.unexpected))
+    }
 }

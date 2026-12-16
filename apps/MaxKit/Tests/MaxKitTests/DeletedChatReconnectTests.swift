@@ -86,8 +86,9 @@ final class DeletedChatReconnectTests: DeletedChatTestCase {
         let (session, store) = try makeSession()
 
         let opening = Task { await session.open(conversationID: "A") }
+        // The messages 404 can cancel the parallel approval-mode request
+        // before it arrives, so the test never waits for it.
         try await held("GET /v1/conversations/A/messages").answer(status: 404, body: notFound)
-        try await held("GET /v1/conversations/A").answer(status: 404, body: notFound)
         try await held("GET /v1/conversations").answer("[\(HeldEngine.conversationJSON("B"))]")
         try await answerMode("B")
         try await answerMessages("B")
@@ -110,8 +111,9 @@ final class DeletedChatReconnectTests: DeletedChatTestCase {
         try await open(session, "C")
 
         let opening = Task { await session.open(conversationID: "A") }
+        // The messages 404 can cancel the parallel approval-mode request
+        // before it arrives, so the test never waits for it.
         try await held("GET /v1/conversations/A/messages").answer(status: 404, body: notFound)
-        try await held("GET /v1/conversations/A").answer(status: 404, body: notFound)
         await opening.value
 
         XCTAssertEqual(session.openConversationID, "C")

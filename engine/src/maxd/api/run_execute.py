@@ -278,7 +278,7 @@ async def _run_outcome(
             # and MEMORY.md standing rules never reach this run; the
             # instant provider makes the same tool call the CLI would.
             prompt = ProviderPrompt([], "")
-            instant = InstantProvider(plan.instant, system_locale())
+            instant = InstantProvider(plan.instant, system_locale(), run.instant_front)
             return await _stream_with_lease(settings, instant, broker, run, plan, prompt, scheduled)
         prompt = plan.prompt()
         return await _stream_with_lease(settings, provider, broker, run, plan, prompt, scheduled)

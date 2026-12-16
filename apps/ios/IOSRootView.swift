@@ -9,6 +9,10 @@ import SwiftUI
 struct IOSRootView: View {
     /// Push registration and notification taps, owned by the app delegate.
     let push: PushRegistrar
+    /// The app's share drain (task 444): bound in
+    /// `IOSRootView+Connection.swift`, drained on foreground and
+    /// when a chat opens.
+    let shareDrain: ShareDrainCoordinator
     /// The connection and its sessions, owned by `IOSAppRoot` alone
     /// (task 433, M94): this view used to copy both into its own state,
     /// so a reconnect installed the new client and sessions here while
@@ -96,9 +100,11 @@ struct IOSRootView: View {
         sessions: Binding<IOSSessions>,
         onUnpaired: @escaping () -> Void,
         onWaitingForPairing: @escaping (PairedCredentials) -> Void,
-        push: PushRegistrar
+        push: PushRegistrar,
+        shareDrain: ShareDrainCoordinator
     ) {
         self.push = push
+        self.shareDrain = shareDrain
         _connection = connection
         _sessions = sessions
         _currentToken = State(initialValue: connection.wrappedValue.token)
@@ -108,6 +114,13 @@ struct IOSRootView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // Refused shares wait on the owner's decision, above
+            // the one-time push rows; while the token is rejected
+            // nothing but pairing again can work, and the row's
+            // Dismiss must not destroy shares meanwhile.
+            if !connection.isTokenRejected {
+                RefusedShareRow(coordinator: shareDrain)
+            }
             if push.showsExplanation {
                 PushExplanationRow(
                     onTurnOn: { Task { await push.requestPermission() } },
@@ -135,7 +148,21 @@ struct IOSRootView: View {
             if previous != phase && phase == .active {
                 retryTailnetOnForeground()
                 reloadFeed()
+                // A share kept while away sends now (task 444).
+                Task { await shareDrain.drain() }
             }
+        }
+        // A current-chat share waits for a chat to open; a sent
+        // share refreshes the open chat and the drawer list.
+        .onChange(of: chatSession?.openConversationID) { _, id in
+            if id != nil { Task { await shareDrain.drain() } }
+        }
+        .onChange(of: chatSession?.isConnected) { _, connected in
+            if connected == true { Task { await shareDrain.drain() } }
+        }
+        .onChange(of: shareDrain.sentRevision) { _, _ in
+            chatSession?.refreshOpenChat()
+            Task { await reloadDrawerIfOpen() }
         }
         .onAppear(perform: updatePushVisibleChat)
         .onChange(of: visibleChatID) { _, _ in updatePushVisibleChat() }
@@ -392,6 +419,11 @@ struct IOSRootView: View {
             presentProfile(segment: .activity)
         case .schedules:
             presentProfile(segment: .schedules)
+        case .ideas:
+            isSettingsPresented = false
+            profileSheetSegment = nil
+            pendingProfileSegment = nil
+            handleDeepLink(.show(.ideas))
         case .soulAndMemory(let file):
             profileSoulFile = file
             presentProfile(segment: .soulAndMemory)
@@ -469,6 +501,7 @@ struct IOSRootView: View {
         sessions: .constant(.none),
         onUnpaired: {},
         onWaitingForPairing: { _ in },
-        push: PushRegistrar(defaults: .standard)
+        push: PushRegistrar(defaults: .standard),
+        shareDrain: ShareDrainCoordinator(inbox: nil)
     )
 }

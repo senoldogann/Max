@@ -188,6 +188,20 @@ class DesktopService:
         """
         return await self._call(lambda: self._driver.resolve_open(app))
 
+    async def hold_front(self, run_id: str) -> ResolvedApp:
+        """Hold the live front app as this run's own whole-app target (task 691).
+
+        An instant run has no model to read a look, so the service reads the
+        window itself and presents nothing: no tool result carries it, so the
+        taint rule is untouched. The returned bundle and shown name come from
+        the front application's metadata, never from the window's content.
+        """
+        await self.look(None, run_id, str)
+        snapshot = self._snapshot
+        if snapshot is None:
+            raise DesktopError("There is no front Mac app.")
+        return await self.resolve_open(snapshot.app)
+
     async def look(self, app: str | None, run_id: str | None, redact: Callable[[str], str]) -> str:
         """Read an app and present it: a skeleton when the window is dense, a
         diff on a repeat look at the same window within ``run_id``, else the

@@ -13,6 +13,12 @@ import SwiftUI
 struct MacPushPreferencesPane: View {
     let client: MaxClient
     @State private var model = PushPreferencesModel()
+    @State private var dailyIdeas: DailyIdeaNotificationSession
+
+    init(client: MaxClient) {
+        self.client = client
+        _dailyIdeas = State(initialValue: DailyIdeaNotificationSession.live(client: client))
+    }
 
     var body: some View {
         Form {
@@ -34,6 +40,13 @@ struct MacPushPreferencesPane: View {
                     )
                 }
             }
+            if dailyIdeas.isShown {
+                Section {
+                    DailyIdeaNotificationRow(session: dailyIdeas)
+                } footer: {
+                    Text(localized("This setting applies on all your devices.", table: "Notifications"))
+                }
+            }
             if let notice = model.notice {
                 Section {
                     MaxTheme.verbatim(notice, style: .caption)
@@ -53,6 +66,7 @@ struct MacPushPreferencesPane: View {
         }
         .formStyle(.grouped)
         .task { await model.load(client: client) }
+        .task { await dailyIdeas.load() }
     }
 
     /// One switch. Its identifier carries the kind, so a UI test reads the
