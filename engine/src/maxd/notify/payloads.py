@@ -27,8 +27,10 @@ APPROVAL_DENY_ONLY_CATEGORY = "APPROVAL_DENY_ONLY"
 APPROVAL_OPEN_CATEGORY = "APPROVAL_OPEN"
 #: The title keys whose notification may offer Allow: the summary
 #: names the whole action. Every other key -- memory, goal and
-#: schedule writes, the generic card, and any key this engine does not
-#: know -- opens the card instead.
+#: schedule writes, a tainted ``web_fetch`` send (its summary names
+#: only the host, the query is on the card, task 358), the generic
+#: card, and any key this engine does not know -- opens the card
+#: instead.
 _ALLOW_TITLE_KEYS = frozenset(
     {
         "browser_open_site",

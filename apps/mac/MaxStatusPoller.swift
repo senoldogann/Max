@@ -184,7 +184,7 @@ final class MaxStatusPoller {
             activeRuns: polled.runs,
             needsYou: waiting
         )
-        NSApp.dockTile.badgeLabel = dockBadgeLabel(needsYou: waiting)
+        NSApp.dockTile.badgeLabel = dockBadgeLabel(needsYou: polled.waitingCount)
         scheduleNotifierWork(polled)
     }
 
@@ -214,13 +214,21 @@ final class MaxStatusPoller {
         NSApp.dockTile.badgeLabel = nil
     }
 
-    /// The three reads one poll makes, together: one round trip each, all
-    /// needed for the bar, the badge or the banners.
+    /// The reads one poll makes, together: one round trip each, all needed for
+    /// the bar, the badge or the banners. The needs-you list feeds the Dock
+    /// badge; an engine without the route falls back to the approvals count.
     private func read(_ client: MaxClient) async throws -> PolledState {
         async let runs = client.listActiveRuns()
         async let approvals = client.listApprovals(status: .pending, limit: Self.approvalLimit)
         async let feed = client.feed(limit: Self.feedLimit)
-        return try await PolledState(runs: runs, approvals: approvals, feed: feed)
+        let listed = try? await client.needsYou(engine: client.serverInfo())
+        let polledRuns = try await runs
+        let polledApprovals = try await approvals
+        let polledFeed = try await feed
+        return PolledState(
+            runs: polledRuns, approvals: polledApprovals, feed: polledFeed,
+            waitingCount: listed?.count ?? polledApprovals.count
+        )
     }
 
     /// The client, made from maxd's current token file when there is none.
@@ -239,9 +247,11 @@ final class MaxStatusPoller {
     }
 }
 
-/// Everything one poll answered. A poll either has all three or failed.
+/// Everything one poll answered. A poll either has all of them or failed.
 private struct PolledState: Sendable {
     let runs: [ActiveRun]
     let approvals: [Approval]
     let feed: [FeedItem]
+    /// The needs-you count: the Dock badge's number.
+    let waitingCount: Int
 }

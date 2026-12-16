@@ -398,6 +398,7 @@ _TITLE_KEYS = (
     "calendar_create_event",
     "calendar_create_reminder",
     "schedule_create",
+    "web_fetch_send",
     "generic",
 )
 

@@ -35,6 +35,7 @@ private struct DrawerViewPreview: View {
             ],
             sideChatsFailure: nil,
             chatsAvailability: .available,
+            needsYouCount: 2,
             searchText: $searchText,
             onSelect: { _ in },
             onSearch: { _ in },
@@ -42,7 +43,8 @@ private struct DrawerViewPreview: View {
             onRenameSideChat: { _, _ in },
             onDeleteSideChat: { _ in },
             onSettings: {},
-            onNewChat: {}
+            onNewChat: {},
+            onNeedsYou: {}
         )
     }
 }

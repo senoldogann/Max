@@ -32,5 +32,10 @@ builds, and the sheet says the share could not be kept.
    instead of duplicating.
 4. The drain engine in MaxKit (`ShareDrain`): oldest first, one
    flight, state before upload, coded refusals skipped.
-5. Wiring: triggers, HEIC to JPEG (2048 px), refused row, sheet.
-6. Simulator check sharing a Safari link; Mac share sheet check.
+5. Sheet limits and image conversion: the sheet refuses what maxd
+   cannot take (a movie, an unknown type, a sixth file, over 20 MiB
+   in total) and converts HEIC and oversized pictures to JPEG at
+   2048 px before keeping them; the drain converts again as a guard
+   for shares kept earlier.
+6. Wiring: triggers and the refused row.
+7. Simulator check sharing a Safari link; Mac share sheet check.
