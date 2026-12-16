@@ -61,6 +61,13 @@ public struct SharePayload: Codable, Equatable, Sendable, Identifiable {
     public var isEmpty: Bool { messageText.isEmpty && files.isEmpty }
 }
 
+/// One file a share keeps: bytes already in memory, or a file the
+/// inbox copies in without reading it (a video, task 444).
+public enum ShareKeptFile: Sendable {
+    case data(Data)
+    case file(URL)
+}
+
 /// The App Group inbox both share extensions write and both apps read.
 public struct ShareInbox: Sendable {
     /// The App Group both apps and both extensions share.
@@ -92,8 +99,15 @@ public struct ShareInbox: Sendable {
 
     /// Keeps a payload and its files (`fileData` parallel to `files`).
     public func keep(_ payload: SharePayload, fileData: [Data]) throws {
+        try keep(payload, files: fileData.map(ShareKeptFile.data))
+    }
+
+    /// Keeps a payload and its files (`files` parallel to the
+    /// payload's files). A file source is copied, never read, so a
+    /// video stays out of the extension's memory.
+    public func keep(_ payload: SharePayload, files: [ShareKeptFile]) throws {
         let storedNames = payload.files.map(\.storedName)
-        guard fileData.count == payload.files.count,
+        guard files.count == payload.files.count,
             Set(storedNames).count == storedNames.count,
             storedNames.allSatisfy(Self.isSafeStoredName)
         else {
@@ -101,8 +115,15 @@ public struct ShareInbox: Sendable {
         }
         let folder = folder(for: payload.id)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        for (file, data) in zip(payload.files, fileData) {
-            try data.write(to: folder.appending(path: file.storedName), options: .atomic)
+        for (file, kept) in zip(payload.files, files) {
+            let destination = folder.appending(path: file.storedName)
+            switch kept {
+            case .data(let data):
+                try data.write(to: destination, options: .atomic)
+            case .file(let source):
+                try? FileManager.default.removeItem(at: destination)
+                try FileManager.default.copyItem(at: source, to: destination)
+            }
         }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .secondsSince1970
@@ -132,10 +153,21 @@ public struct ShareInbox: Sendable {
 
     /// The bytes of one kept file, for the attachment upload.
     public func data(for file: SharedFile, in payload: SharePayload) throws -> Data {
+        try Data(contentsOf: fileURL(for: file, in: payload))
+    }
+
+    /// Where one kept file sits, so the drain uploads it from disk
+    /// instead of loading it (a video, task 444). A missing file
+    /// throws, which the drain reports as blocked.
+    public func fileURL(for file: SharedFile, in payload: SharePayload) throws -> URL {
         guard Self.isSafeStoredName(file.storedName) else {
             throw CocoaError(.fileReadInvalidFileName)
         }
-        return try Data(contentsOf: folder(for: payload.id).appending(path: file.storedName))
+        let url = folder(for: payload.id).appending(path: file.storedName)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        return url
     }
 
     /// A stored name stays in its folder and never shadows the payload
