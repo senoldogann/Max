@@ -94,5 +94,17 @@
   {
     "route": "POST /v1/privacy/chrome-history/import",
     "capability": "chrome_history"
+  },
+  {
+    "route": "PUT /v1/devices/me/live-activity-start-token",
+    "capability": "live_activity"
+  },
+  {
+    "route": "DELETE /v1/devices/me/live-activity-start-token",
+    "capability": "live_activity"
+  },
+  {
+    "route": "PUT /v1/runs/{run_id}/live-activity-token",
+    "capability": "live_activity"
   }
 ]
