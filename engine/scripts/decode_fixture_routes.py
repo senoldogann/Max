@@ -299,7 +299,7 @@ def _capture_conversation_change(client: Client, capture: Capture, conversation_
 # A 1x1 transparent PNG: the picture the attachment capture stores
 # and reads back, so the fixture is a real image's bytes.
 _FIXTURE_PNG = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII="
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNgAAIAAAUAAen63NgAAAAASUVORK5CYII="
 )
 
 
@@ -818,6 +818,8 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
     _capture_json_get(client, capture, "settings", "/v1/settings")
     capture.synthesise_body("settings-save", {"restart_follows": True, "path": "settings.json"})
     capture.synthesise_body("settings-claude", {"status": 200})
+    _capture_json_get(client, capture, "daily-idea-setting", "/v1/settings/daily-ideas")
+    capture.synthesise_body("daily-idea-setting-save", {"status": 204}, status=204)
     capture.synthesise_body(
         "privacy",
         {
@@ -834,6 +836,12 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
     # so the history answers are synthesised, never called.
     capture.synthesise_body(
         "chrome-history", {"consent": False, "imported_count": 0, "imported_at": None}
+    )
+    # A delete is synthesised like the import: the baseline engine has
+    # no such route, and its answer is the empty, tick-off status.
+    capture.synthesise_body(
+        "chrome-history-delete",
+        {"consent": False, "imported_count": 0, "imported_at": None},
     )
     capture.synthesise_body(
         "chrome-history-consent",

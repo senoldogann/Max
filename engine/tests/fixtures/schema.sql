@@ -1,4 +1,4 @@
--- user_version 58
+-- user_version 60
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -498,7 +498,10 @@ CREATE TABLE "messages" (
     reply_to_message_id TEXT,
     reply_to_item_id TEXT,
     reply_to_option_id TEXT,
-    origin TEXT CHECK (origin IS NULL OR origin = 'idea'), location_json TEXT,
+    origin TEXT CHECK (origin IS NULL OR origin = 'idea'), location_json TEXT, source TEXT CHECK (
+        source IS NULL
+        OR source IN ('composer', 'dictation', 'voice', 'intent', 'share')
+    ),
     CONSTRAINT reply_item_requires_message
         CHECK (reply_to_item_id IS NULL OR reply_to_message_id IS NOT NULL)
 );
@@ -592,14 +595,14 @@ CREATE TABLE run_events (
     );
 
 -- table run_resumes on run_resumes
-CREATE TABLE run_resumes (
+CREATE TABLE "run_resumes" (
         original_run_id TEXT PRIMARY KEY REFERENCES runs(id),
         new_run_id TEXT UNIQUE REFERENCES runs(id),
         kind TEXT NOT NULL CHECK (kind IN ('manual', 'scheduled_retry')),
         note TEXT NOT NULL,
         due_at TEXT,
         created_at TEXT NOT NULL,
-        skipped TEXT CHECK (skipped IN ('chat_moved_on'))
+        skipped TEXT CHECK (skipped IN ('chat_moved_on', 'owner_stopped'))
     );
 
 -- table runs on runs

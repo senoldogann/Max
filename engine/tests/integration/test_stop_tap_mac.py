@@ -37,3 +37,18 @@ def test_can_mount_a_disarmed_listen_only_tap_without_prompting() -> None:
     if ready == "needs_input_monitoring":
         pytest.skip("the isolated test process has no Input Monitoring grant")
     assert ready == "ready"
+
+
+def test_borrowed_tap_mounts_disarmed_without_posting_input() -> None:
+    quartz = pytest.importorskip("Quartz")
+    from maxd.desktop.stop_tap import mac_borrowed_tap
+
+    if not quartz.CGPreflightListenEventAccess():
+        pytest.skip("the isolated test process has no Input Monitoring grant")
+    with mac_borrowed_tap() as tap:
+        assert tap.port is not None
+        assert not quartz.CGEventTapIsEnabled(tap.port)
+        assert tap.arm(lambda _: None, lambda: True)
+        assert quartz.CGEventTapIsEnabled(tap.port)
+        tap.arm(None, None)
+        assert not quartz.CGEventTapIsEnabled(tap.port)
