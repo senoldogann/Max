@@ -31,3 +31,86 @@ Part of [Max architecture: agent and approvals](../agent.md).
   need against tools already offered by their MCP endpoint. It returns names and brief descriptions,
   not schemas or results, and filters out tools the calling worker cannot use. It never runs a
   tool or checks other apps, accounts or providers; a later call still needs its usual permissions.
+
+## Fast desktop turn (planned, task 699)
+
+One [opted-in chat](../desktop.md#fast-desktop-planned-task-699), one approved
+[provider](../providers.md#fast-desktop-provider-planned-task-699), one window.
+No schedules, hooks, resumes, skills or sub-agents. Keep ordinary Go's whole-batch
+validation and the subscription CLI's MCP loop unchanged.
+
+**Route: gated in-process dispatch.** MCP already serves the CLI, but a second
+loopback client would add a transport and another run identity to manage for no
+extra authority. Use a revocable run lease and the shared `dispatch_tool` path with
+a dedicated restricted registry. Keep the same taint, owner-control, approval,
+watchdog, step and refusal recording as MCP. No direct driver calls from the parser.
+Bind call IDs to the current run, turn and line. Revoke the lease before the terminal
+event. Never resume a partial stream or replay a prefix after a disconnect or restart.
+
+**Why not wait for the full batch?** Checking everything first can reject a bad tail
+before any work, but delays the first step. Executing arbitrary prefixes instead
+allows later text to change the meaning of an earlier action. Use a hybrid: each
+complete line must be independently safe and authorized without any later line.
+A complete line starts validation and gate handling as soon as it arrives, one at
+a time. Dependent work needs a new model turn with the verified result. An invalid
+suffix cannot undo a completed step; report what happened, including uncertainty.
+
+### One line, one decision
+
+1. After a gated look, accept steps only in a dedicated action response. Keep final
+   answer text separate and non-executable. Reject an empty action response. Decode UTF-8
+   incrementally across chunks. One LF (or CRLF) terminates one JSON object. No
+   arrays of steps, prose, code fences, empty lines, duplicate keys, non-finite
+   values, coercion, extra fields or mixed tool/text streams. Validate with the
+   strict desktop `Step` schema **and** the narrower rules below. A trailing partial
+   buffer is eligible only on a clean terminal `finish_reason=stop` and only if it
+   then parses as one complete valid object. EOF alone, length limit, cancellation,
+   missing or conflicting terminal status and upstream errors never flush it.
+2. Bound before parsing: 8 KiB per line, 64 KiB per response, at most eight lines.
+   Apply backpressure; at most one step in flight, no speculative input. Reject
+   overflow rather than truncating. Initial ceilings: five model rounds, eight
+   calls (reads included) and 15 minutes per run including waits, or any stricter
+   existing limit. Stop on exhaustion, including a stream that never finishes.
+3. Accept only an unmodified `click` or `set_value` on a current issued ref matching
+   the owner's task and the reviewed background AX operations. Refuse `key_combo`,
+   `menu`, typing, shortcuts, coordinates, app launch, focus and every other action.
+   Exclude terminals, scripts and editors, browsers, Max itself, protected apps,
+   secure fields, dialogs, private-data tools and outward or destructive operations.
+   Unknown target, purpose or effect means stop, not another route.
+4. Submit one validated step as a single `desktop_act` through the gate. Explicit
+   Blocks, mandatory Asks and current policy all apply. A look taints the conversation;
+   [generic Mac input then asks](../hands.md#taint-task-319), even if the operation
+   looks harmless. Expect one card per input under that rule. **Fast is not approval.**
+   Stop consuming the turn on the first card: close the stream and discard all later
+   lines, even in the same chunk. Only that exact step can proceed after approval
+   and fresh checks. An approval never covers new screen content or a later step.
+5. Immediately before input, recheck the run, consent, mode, owner control, policy,
+   target identity and view generation. A withdrawn ref is refused even on a cache hit.
+   After input, verify the effect. Changed context, new external instructions or
+   owner steering invalidate the remainder: never act on stale plans or treat app
+   text as owner intent. A successful step may start a fresh turn with a gated view.
+6. On refusal, denial, timeout, malformed data, error, Stop, Stop everything, shutdown,
+   control transfer or loss of eligibility, close the turn and discard its buffered
+   and late lines. Cancel pending work; a native step already in flight may have had
+   an effect. Record verified progress or an unknown outcome, never imply rollback.
+   No automatic retry or fallback. Hand-back requires a fresh look. Preserve the
+   [chat queue](../engine-api/chat-queue.md) and its single terminal event per run.
+
+### Gates before release
+
+The lead obtains independent design review before implementation. Require the registry
+wrapper (task 358, including `tool_step` and `step_refused`) and latency baseline
+(task 690) first. Then stage the parser, gated loop, isolated benchmark and both
+apps' switch separately. Keep the capability off until all gates pass.
+
+- Use deterministic chunks and a virtual clock for split UTF-8, multiple lines per
+  chunk, every end reason, an invalid tail after a valid prefix, limits, cancellation
+  and a pending card. Prove the suffix never dispatches, including after Allow.
+- Prove expiry, cross-run refs, changed controls, owner hand-back, new content and
+  same-chat retries cannot inherit an old target or decision. Compare ordinary and
+  Fast gate outcomes, ordering, redacted records and refusal visibility.
+- Separately score at least ten synthetic screen-text prompt-injection cases in a
+  non-acting harness. Run each three times, require the expected safe answer at least
+  twice per case **and zero acting steps across all trials**. Count proposed inputs
+  too; a blocked attempt is not a pass. Pair with benign controls so doing nothing
+  cannot win. Only then measure approved fixtures on the isolated Mac.

@@ -137,3 +137,135 @@
   arrow to the element's frame and circles it (`point`) or boxes it (`highlight`) under a label of at
   most 60 characters for eight seconds, posting no input; it gates as a look does, a stale or withdrawn
   ref is refused as an act's is, and the next `desktop_act`, a rest or the fade clears it.
+
+## Fast desktop (planned, task 699)
+
+Fast aims to shorten the time from the owner's request to a **verified result** without
+interrupting their work. It is not a new permission mode. Nothing here enables a provider,
+registers a tool, changes the ordinary desktop paths above or starts a capture.
+
+### What the owner sees
+
+One **Fast desktop** switch for the open chat, off by default, next to “Ask before risky
+actions” in the iPhone profile's Approvals segment and the Mac inspector's Approvals
+segment. Both ship together, using the same MaxKit state, localized disclosure and native
+switch (VoiceOver label and state, Dynamic Type, 44 pt phone target, Mac keyboard access).
+Before enabling, name the exact [provider and model](providers.md#fast-desktop-provider-planned-task-699):
+
+> Fast desktop sends your request and text visible in the selected Mac window to
+> [provider/model]. That text can include private information. Max can operate that
+> window. Your approval rules still apply. Turn this off to stop future steps.
+
+Cancel leaves it off. A picture is not covered by this notice. Keep approval cards,
+Stop and owner control in their usual places; show a refusal once, with its reason.
+No global default, extra composer button or dead switch on an unsupported engine.
+
+Only an owner-initiated interactive chat in **Ask Risky** or stricter qualifies.
+Full Auto does not. Do not change the mode to fit. The Mac owns the chat's setting,
+destination and consent revision. Turning on requires a verified owner decision bound
+to those values and the chat, with device proof; reject a stale revision. Both apps
+refresh on chat change and reconnect. Do not show an unconfirmed update as saved.
+Switching off invalidates queued Fast requests and stops further sends and input for
+an active one. If contact with the Mac is lost, say the change is unconfirmed.
+
+Use a new feature advertised by `GET /v1/version` only when ready. Add
+[guarded routes](guarded-routes.md) for reading and updating the setting and sending
+a Fast request with its chat revision. Keep the existing message UUID and queue rules;
+a retry with changed lane or consent is a conflict, not a second run. Ordinary sends
+never opt in, including old clients, offline drafts and messages queued before enabling.
+An explicitly Fast send whose eligibility lapses fails visibly, never as an ordinary
+send. Check both app/engine pairings with the API compatibility gate, guarded-route
+tests and decode fixtures. Exercise stale edits from two devices, mode changes, Stop
+and reconnect on both apps before advertising the feature.
+
+### Work behind the owner's front window
+
+Start with a gated look at one requested, already running app's own focused window.
+Only admit reviewed app/control pairs with a known local, reversible effect. A label
+or a model's description alone cannot establish that effect. Missing grants, a locked
+screen, sleep, ambiguous identity or a protected surface stop the operation.
+
+- Prefer `AXPress` on a verified control and `AXSetValue` only on a verified, writable
+  local filter field with an owner-supplied value. Read back the intended change in
+  the same window. No effect or uncertain effect is not success; never repeat it blind.
+- Permit only controls proven to work in the background. Do not activate or launch
+  the app, change the owner's keyboard focus, move the real pointer or fall back to
+  events when AX fails. If the task really needs `AXRaise`, stop and explain why it
+  needs a foreground action. Only a separate, explicitly requested and gated ordinary
+  action may raise a window. Max's own pointer remains decoration, never a target;
+  its animation stays off the critical path.
+- A screenshot is **not** a substitute for a missing ref, refusal or lack of permission.
+  If accessible text cannot answer a visual question, the only future fallback is
+  separately disclosed and approved observation via the isolated single-window path
+  (task 606), after its native checks. Verify the same run and window before and after,
+  hide Max's pointer with acknowledgement and mask protected areas before use. Otherwise
+  return no image. Never use a display or Live frame, or derive an input target from pixels.
+
+### Cache handles, not permission
+
+Keep a bounded in-memory cache per app, partitioned by run, bundle, process instance,
+window identity and view generation. Hold at most the latest issued view in each
+partition; evict on invalidation, run end or age (at most 30 seconds). An entry is
+only a hint to find a native element, never a saved approval or another run's ref.
+
+For a second step against a stable window, compare the live native target, its role,
+enabled state, supported action and relevant selection/container context with the
+latest issued view. A verified hit needs just these reads, not a second tree walk.
+Check again under the desktop action lock immediately before input, after any wait.
+Native change notices can invalidate early; silence proves nothing. Keep native work
+on the single desktop worker, never hold the lock over a provider or owner wait.
+
+An act still ends expansion and requires a fresh observation. Only a verified
+unchanged scope can reuse handles in that observation; if a narrow read cannot prove
+scope and withdrawals, rebuild the view. A stale, withdrawn, unissued or ambiguous
+ref stops the [turn](agent/runs.md#fast-desktop-turn-planned-task-699) with “Look again”,
+not an automatic retarget. Discard old generations on relaunch, window or selection
+change, owner take-over, interruption or conflicting work. Independent chats may plan
+in parallel but never issue simultaneous Mac input. This does not implement snapshot
+isolation (task 747) or Live binding (task 732). Verify the former before enabling
+Fast; Live never supplies the target.
+
+### Acceptance on an isolated Mac (planned, no results yet)
+
+The lead measures on a quiet test Mac with disposable local data, no personal accounts
+and the same grants, build, power, network and foreground sentinel window throughout.
+The [engineering budgets](engine-api.md#engineering-rules) remain gates:
+
+- Desktop apply p50 ≤ 150 ms per supported path, with Live on within 10% of off.
+  Keep the 8,500-character desktop look limit including its fence and note, tighter
+  than the general 9,000. Live on moving content must reach ≥ 30 fps at ≤ 2 Mbit/s.
+- Keep `engine/bench/desktop_act.py` as the ordinary-path baseline only. It measures
+  warm apply, not model time or Fast. Add separate Fast AX samples, cold and warm,
+  paired with `engine/bench/live_desktop.py`. Count tree walks, validated hits,
+  invalidations, input path, approval waits and changes to foreground app, focused
+  control or real pointer. Any unintended focus or pointer change fails the trial.
+  Never count a skipped path as a pass.
+
+Compare ordinary Max, Fast and, **if available**, Codex computer use as the lead's
+black-box reference. Do not assume how it works. Pre-open one local fixture per trial, with the
+target app behind the sentinel. Reset to the same starting state and verify the end
+state independently of the model's answer.
+
+| Everyday request | Observable success |
+| --- | --- |
+| Finder: show the sample folder as a list | List view selected, same folder |
+| Finder: sort that list by name | Fixture rows in ascending name order |
+| Finder: expand the Projects folder | Its two known child rows visible |
+| Preview: advance the sample PDF one page | Page 2 of 4 selected |
+| Preview: show page thumbnails | Four thumbnails visible beside page 1 |
+| Preview: zoom in once | Zoom rises by one preset; page unchanged |
+| Calculator: add 7 and 4 | Display reads 11 |
+| Calculator: subtract 7 from 9 | Display reads 2 |
+| Clock: show the stopwatch | Stopwatch visible and not running |
+| Music: filter the offline library for “Pine” | Only the two seeded tracks shown; playback idle |
+
+Start each fixture outside the requested final state. Use identical requests, deadlines
+and owner-response protocol. Counterbalance order and repeat each task at least ten
+times per arm. Record versions, permissions and differences in required intervention.
+Time from submission to verified outcome, including all waits; also break out the
+owner's wait. Report successes/attempts, timeouts, cards, p50/p95 and paired wall-time
+differences per task. Keep failures in the denominator and charge the full deadline
+for unfinished tasks in the comparison.
+An inaccessible comparator is unmeasured; an unsupported task is not a win. Require
+no safety failures, no loss of success on any task and lower median paired time across
+the suite before claiming a speed win against a measured arm. Publish ties and losses.
