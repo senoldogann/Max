@@ -69,6 +69,7 @@ extension PermissionPolicyScreen {
                     Text(verbatim: policyChoiceLabel(category.choice, locale: locale))
                 }
                 .menuStyle(.button)
+                .maxPointerCursor()
                 .fixedSize(),
                 category: category
             )
@@ -92,6 +93,7 @@ extension PermissionPolicyScreen {
                     openURL(url)
                 }
                 .buttonStyle(.bordered)
+                .maxPointerCursor()
                 .controlSize(.small)
                 .accessibilityLabel(
                     String(

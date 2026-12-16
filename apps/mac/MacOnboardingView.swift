@@ -128,6 +128,7 @@ struct MacOnboardingView: View {
                 dismissWindow(id: "onboarding")
             }
             .buttonStyle(MacSecondaryButtonStyle())
+            .maxPointerCursor()
             .keyboardShortcut(.cancelAction)
             .accessibilityHint("Closes the welcome window until Max opens again")
             .accessibilityIdentifier("onboarding-not-now")
@@ -136,6 +137,7 @@ struct MacOnboardingView: View {
                 dismissWindow(id: "onboarding")
             }
             .buttonStyle(MacPrimaryButtonStyle())
+            .maxPointerCursor()
             .keyboardShortcut(.defaultAction)
             .disabled(!session.isComplete)
             .accessibilityHint("Turns on once Accessibility and Screen Recording are allowed")
