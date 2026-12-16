@@ -1,9 +1,10 @@
 """Message drafts Max saved for the owner to send (task 866).
 
-A draft is a row with its recipient, text and status. Nothing sends,
-edits or discards a draft yet; the card only shows it. Cutting the turn
-that saved a draft (an edit or ask-again) deletes its pending draft in
-the same transaction, so no draft outlives its card.
+A draft is a row with its recipient, text and status. The card's Send
+action goes through the gated ``messages_send`` path; Edit changes the
+text while the draft is pending; Discard closes it without sending.
+Cutting the turn that saved a draft (an edit or ask-again) deletes its
+pending draft in the same transaction, so no draft outlives its card.
 """
 
 import sqlite3
@@ -86,6 +87,35 @@ class MessageDraftStore:
                 ).fetchone(),
             )
         return _draft(row) if row is not None else None
+
+    def update_text(self, draft_id: str, text: str) -> MessageDraft | None:
+        """Change a pending draft's text; None when it is missing or closed."""
+        initialize_database(self.database_path)
+        with closing(connect(self.database_path)) as connection, connection:
+            changed = connection.execute(
+                "UPDATE message_drafts SET text = ?, updated_at = ?"
+                " WHERE id = ? AND status = 'pending'",
+                (text, datetime.now(UTC).isoformat(), draft_id),
+            ).rowcount
+        return self.get(draft_id) if changed else None
+
+    def _close(self, draft_id: str, status: Literal["sent", "discarded"]) -> MessageDraft | None:
+        initialize_database(self.database_path)
+        with closing(connect(self.database_path)) as connection, connection:
+            changed = connection.execute(
+                "UPDATE message_drafts SET status = ?, updated_at = ?"
+                " WHERE id = ? AND status = 'pending'",
+                (status, datetime.now(UTC).isoformat(), draft_id),
+            ).rowcount
+        return self.get(draft_id) if changed else None
+
+    def mark_sent(self, draft_id: str) -> MessageDraft | None:
+        """Mark a pending draft sent; None when it is missing or closed."""
+        return self._close(draft_id, "sent")
+
+    def discard(self, draft_id: str) -> MessageDraft | None:
+        """Close a pending draft without sending; None when missing or closed."""
+        return self._close(draft_id, "discarded")
 
 
 def delete_cut_drafts(

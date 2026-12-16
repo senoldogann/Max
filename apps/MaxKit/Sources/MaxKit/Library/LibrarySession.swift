@@ -74,6 +74,10 @@ public final class LibrarySession {
     /// is served only when it lists the `library` feature, so an engine
     /// without it is never asked. Not observed: no view reads it.
     @ObservationIgnored private var engine: VersionOut?
+    /// Whether the standing failure came from a load-more, so a
+    /// retry grows the window again instead of shrinking it back
+    /// to the first page. Not observed: no view reads it.
+    @ObservationIgnored private var failedLoadMore = false
 
     private let client: MaxClient
     /// How many rows one load asks for; a load-more asks again for this
@@ -99,6 +103,7 @@ public final class LibrarySession {
             let limit = min(pageLimit, Self.maxLimit)
             items = try await fetch(limit: limit)
             canLoadMore = items.count >= limit && limit < Self.maxLimit
+            failedLoadMore = false
             loadedAt = .now
             isUnavailable = false
         } catch is EngineCapabilityMissing {
@@ -137,6 +142,7 @@ public final class LibrarySession {
         defer { isLoadingMore = false }
         do {
             let fetched = try await fetch(limit: limit)
+            failedLoadMore = false
             canLoadMore = fetched.count >= limit && limit < Self.maxLimit
             guard fetched.count > items.count else { return }
             items = fetched
@@ -144,7 +150,18 @@ public final class LibrarySession {
         } catch is EngineCapabilityMissing {
             isUnavailable = true
         } catch {
+            failedLoadMore = true
             failure = ownerFacingErrorText(for: error)
+        }
+    }
+
+    /// Retries whichever fetch failed: a load-more failure grows
+    /// the window again, keeping the rows already loaded.
+    public func retry() async {
+        if failedLoadMore {
+            await loadMore()
+        } else {
+            await load()
         }
     }
 

@@ -87,6 +87,7 @@ public struct LibraryScreen: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .maxPointerCursor()
                 .accessibilityAddTraits(session.tab == tab ? [.isSelected] : [])
                 .accessibilityIdentifier("library-tab-\(tab.rawValue)")
             }
@@ -116,6 +117,7 @@ public struct LibraryScreen: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .maxPointerCursor()
                 .accessibilityAddTraits(session.filter == chip ? [.isSelected] : [])
                 .accessibilityIdentifier("library-filter-\(chip.rawValue)")
             }
@@ -192,10 +194,13 @@ public struct LibraryScreen: View {
             } else {
                 mediaDays(shown)
             }
-            if session.isLoadingMore {
-                ProgressView()
+            // The explicit way on stays under a non-empty list
+            // too: a page of only the other tab's items leaves the
+            // last shown item unchanged, so its onAppear alone
+            // would strand the owner here.
+            if session.canLoadMore || session.isLoadingMore {
+                loadMoreButton
                     .padding(.vertical, 12)
-                    .frame(maxWidth: .infinity)
             }
         }
     }
@@ -253,9 +258,11 @@ public struct LibraryScreen: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .maxPointerCursor()
         .disabled(session.isLoadingMore)
         .frame(maxWidth: .infinity)
         .padding(.top, 4)
+        .accessibilityLabel(Text(localized("Load more", table: "Library")))
         .accessibilityIdentifier("library-load-more")
     }
 
@@ -271,7 +278,7 @@ public struct LibraryScreen: View {
             Section {
                 LazyVGrid(columns: columns, spacing: 3) {
                     ForEach(section.items) { item in
-                        LibraryMediaCell(item: item, loader: session.attachments) {
+                        LibraryMediaCell(item: item, loader: session.attachments, showWho: session.filter == .all) {
                             detailItem = item
                         }
                         .onAppear {
@@ -304,7 +311,7 @@ public struct LibraryScreen: View {
         MaxStateAction(
             title: localized("Try again", table: "Shared"), isRunning: session.isLoading
         ) {
-            Task { await session.load() }
+            Task { await session.retry() }
         }
     }
 }
@@ -330,6 +337,7 @@ private struct LibraryRow: View {
             rowContent
         }
         .buttonStyle(.plain)
+        .maxPointerCursor()
         .accessibilityIdentifier("library-row")
     }
 
