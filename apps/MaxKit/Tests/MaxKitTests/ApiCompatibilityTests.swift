@@ -10,7 +10,10 @@ final class ApiCompatibilityTests: XCTestCase {
     }
 
     func testSameApiVersionIsOk() {
-        XCTAssertEqual(compatibility(server: server(3), client: .current), .ok)
+        XCTAssertEqual(
+            compatibility(server: server(ClientVersion.current.apiVersion), client: .current),
+            .ok
+        )
     }
 
     /// The client 3 table: an API 2 engine asks for a Mac update, API 3
@@ -87,6 +90,21 @@ final class ApiCompatibilityTests: XCTestCase {
         )
     }
 
+    /// Task 500: the live view's refusal is flat (`code`, `error`,
+    /// `api_version`, no `detail` wrapper), and it names the side the
+    /// same way: an older engine updates Max on the Mac, a newer one
+    /// updates this app. Before the fix the flat shape fell back to
+    /// this app even for an older engine.
+    func testTheLiveViewsFlatRefusalNamesTheSideToUpdate() {
+        let client = ClientVersion(apiVersion: 3)
+        func flat(_ apiVersion: Int) -> String {
+            #"{"code":"api_version_mismatch","error":"too old","api_version":\#(apiVersion)}"#
+        }
+        XCTAssertEqual(updateNeededSide(body: flat(2), client: client), .mac)
+        XCTAssertEqual(updateNeededSide(body: flat(4), client: client), .app)
+        XCTAssertEqual(updateNeededSide(body: flat(3), client: client), .app)
+    }
+
     /// Each side's update sentence exists in English and Turkish, and
     /// the two sides never read the same in either language.
     func testEachSidesUpdateMessageExistsInEnglishAndTurkish() {
@@ -121,9 +139,10 @@ final class ApiCompatibilityTests: XCTestCase {
     }
 
     func testAnEngineDecodesThePublishedVersionFields() throws {
-        let json = Data(#"{"api_version":3,"engine_version":"0.1.0"}"#.utf8)
+        let current = ClientVersion.current.apiVersion
+        let json = Data(#"{"api_version":\#(current),"engine_version":"0.1.0"}"#.utf8)
         let decoded = try JSONDecoder().decode(VersionOut.self, from: json)
-        XCTAssertEqual(decoded, server(3))
+        XCTAssertEqual(decoded, server(current))
         XCTAssertEqual(compatibility(server: decoded, client: .current), .ok)
     }
 

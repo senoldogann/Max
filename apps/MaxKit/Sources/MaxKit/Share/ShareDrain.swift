@@ -17,17 +17,19 @@ public struct ShareDrainCalls: Sendable {
                 switch kept {
                 case .data(let data):
                     try await client.uploadAttachment(
-                        id: id, conversationID: conversationID,
-                        name: file.name, contentType: file.contentType, data: data)
+                        id: id, conversationID: conversationID, filename: file.name,
+                        data: data, contentType: file.contentType, progress: { _ in })
                 case .file(let url):
                     try await client.uploadAttachment(
-                        id: id, conversationID: conversationID,
-                        name: file.name, contentType: file.contentType, fileURL: url)
+                        id: id, conversationID: conversationID, filename: file.name,
+                        fileURL: url, contentType: file.contentType, progress: { _ in })
                 }
             },
             send: { conversationID, text, messageID, attachmentIDs in
-                _ = try await client.sendMessage(conversationID: conversationID, text: text,
-                    messageID: messageID, attachmentIDs: attachmentIDs)
+                _ = try await client.sendMessage(
+                    conversationID: conversationID, text: text,
+                    attachmentIDs: attachmentIDs.map { $0.uuidString.lowercased() },
+                    messageID: messageID)
             }
         )
     }

@@ -29,7 +29,7 @@ from pathlib import Path
 from maxd.memory.entries import KeyRecord, OwnerMessage, Row, key_hash
 from maxd.memory.entry_content import text_hash
 
-__all__ = ["DroppedPending", "MemoryHistoryStore", "Tombstone", "text_hash"]
+__all__ = ["ChangeRow", "DroppedPending", "MemoryHistoryStore", "Tombstone", "text_hash"]
 from maxd.store.db import connect, initialize_database
 from maxd.store.memory_blanking import blank_forgotten, checkpoint, mark_of
 
@@ -46,6 +46,27 @@ class DroppedPending:
 
     kind: str
     key_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class ChangeRow:
+    """One committed MEMORY.md change, for the Recent changes list.
+
+    A forgotten entry's texts are blanked to None by the forget, so a
+    remove with reason ``forget`` carries no text. An owner save and a
+    tidy rewrite are text-less rows (op ``owner_save`` / ``tidy``).
+    """
+
+    id: int
+    actor: str
+    op: str
+    section: str | None
+    section_before: str | None
+    before_text: str | None
+    after_text: str | None
+    source: str | None
+    reason: str | None
+    created_at: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,6 +127,46 @@ class MemoryHistoryStore:
                 )
         return state
 
+    def recent_changes(
+        self, limit: int, before_id: int | None
+    ) -> tuple[tuple[ChangeRow, ...], int | None]:
+        """Committed MEMORY.md changes, newest first, one page.
+
+        ``before_id`` pages backwards: only rows older than it. The
+        second value is the cursor for the next page, or None at the
+        end. Pending rows never show: they are a crash window, not a
+        change that landed. A SOUL.md owner save is not a MEMORY.md
+        change and stays out.
+        """
+        with closing(self._connect()) as connection:
+            rows = connection.execute(
+                "SELECT id, actor, op, section, section_before, before_text,"
+                " after_text, source, reason, created_at FROM memory_changes"
+                " WHERE state = 'committed'"
+                " AND NOT (op = 'owner_save' AND key_hash = ?)"
+                " AND (? IS NULL OR id < ?)"
+                " ORDER BY id DESC LIMIT ?",
+                (key_hash("soul"), before_id, before_id, limit + 1),
+            ).fetchall()
+        page = rows[:limit]
+        changes = tuple(
+            ChangeRow(
+                id=row[0],
+                actor=row[1],
+                op=row[2],
+                section=row[3],
+                section_before=row[4],
+                before_text=row[5],
+                after_text=row[6],
+                source=row[7],
+                reason=row[8],
+                created_at=_moment(row[9]),
+            )
+            for row in page
+        )
+        next_before = page[-1][0] if len(rows) > limit and page else None
+        return changes, next_before
+
     def tombstones(self) -> tuple[Tombstone, ...]:
         """The active forgets: committed, and not lifted for their text.
 
@@ -152,11 +213,22 @@ class MemoryHistoryStore:
         return tuple(sorted(texts))
 
     def owner_messages(self, conversation_id: str) -> tuple[OwnerMessage, ...]:
-        """This chat's owner messages, oldest first, for evidence and quotes."""
+        """Owner-authored messages only, oldest first, for evidence and quotes.
+
+        Scheduled turns (including hooks) use the user role for provider
+        compatibility, not authorship. Older schedule prompts lacked a
+        kind and run link, but share the scheduled run's exact timestamp.
+        """
         with closing(self._connect()) as connection:
             rows = connection.execute(
-                "SELECT text, created_at FROM messages"
-                " WHERE conversation_id = ? AND role = 'user' ORDER BY created_at, id",
+                "SELECT m.text, m.created_at FROM messages m"
+                " JOIN conversations c ON c.id = m.conversation_id"
+                " WHERE m.conversation_id = ? AND m.role = 'user'"
+                " AND m.kind IS NULL AND m.origin IS NULL AND c.kind != 'engine'"
+                " AND NOT EXISTS (SELECT 1 FROM runs r"
+                "   WHERE r.conversation_id = m.conversation_id AND r.schedule_id IS NOT NULL"
+                "   AND (r.id = m.run_id OR (m.run_id IS NULL AND r.created_at = m.created_at)))"
+                " ORDER BY m.created_at, m.id",
                 (conversation_id,),
             ).fetchall()
         return tuple((text, _moment(created)) for text, created in rows)
@@ -298,10 +370,8 @@ class MemoryHistoryStore:
         ).fetchall()
         return blank_forgotten(connection, (mark_of(row) for row in forgotten))
 
-    def reconcile(
-        self, memory_sha256: str, soul_sha256: str, now: datetime
-    ) -> tuple[DroppedPending, ...]:
-        """Settle pending batches against the file hashes on disk.
+    def reconcile(self, on_disk: dict[str, str], now: datetime) -> tuple[DroppedPending, ...]:
+        """Settle pending batches against each file's hash on disk, by file name.
 
         Walks each file's pending chain in order: batches whose after-hash
         the file has reached commit, the rest drop. A file matching no hash
@@ -322,28 +392,25 @@ class MemoryHistoryStore:
                     " FROM memory_changes WHERE state = 'pending' ORDER BY id"
                 ).fetchall()
                 rows_by_batch: dict[str, list[tuple[str, str, str | None]]] = {}
-                by_file: dict[str, list[tuple[str, str, str]]] = {"memory": [], "soul": []}
+                by_file: dict[str, list[tuple[str, str, str]]] = {file: [] for file in on_disk}
+                # An owner save names its file by key hash; every other batch is MEMORY.md.
+                saved = {key_hash(file): file for file in on_disk}
                 for batch_id, before, after, op, hashed, reason in pending:
                     if batch_id not in rows_by_batch:
                         rows_by_batch[batch_id] = []
-                        file = (
-                            "soul"
-                            if op == "owner_save" and hashed == key_hash("soul")
-                            else "memory"
-                        )
+                        file = saved.get(hashed, "memory") if op == "owner_save" else "memory"
                         by_file[file].append((batch_id, before, after))
                     rows_by_batch[batch_id].append((op, hashed, reason))
                 commit: list[str] = []
                 drop: list[str] = []
                 unmatched: list[DroppedPending] = []
                 for file, chain in by_file.items():
-                    on_disk = soul_sha256 if file == "soul" else memory_sha256
-                    settled = self._settled(chain, on_disk)
+                    settled = self._settled(chain, on_disk[file])
                     commit.extend(settled)
                     dropped = [b for b, _, _ in chain if b not in settled]
                     drop.extend(dropped)
                     hashes = {hashed for _, before, after in chain for hashed in (before, after)}
-                    if dropped and on_disk not in hashes:
+                    if dropped and on_disk[file] not in hashes:
                         unmatched.extend(
                             DroppedPending(op, hashed)
                             for batch_id in dropped

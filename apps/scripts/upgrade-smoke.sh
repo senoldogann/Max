@@ -33,9 +33,11 @@
 #     finishes the install itself (no schema guard, marker or finish form).
 # Any older revision stops the script with an error.
 #
-# The failure half (an update that fails at each step leaves OLD running)
-# is part 3, after the rollback hooks of task 347; the CI job is part 4,
-# after task 209.
+# Between seeding and the real update, the rollback leg (task 394,
+# part 3) installs a planted NEW that fails the health verdict, rolls
+# it back as the app does and verifies the restored OLD data against
+# the same manifest; see upgrade-rollback-lib.sh. The CI job is part
+# 4, after task 209.
 set -euo pipefail
 
 usage="Usage: apps/scripts/upgrade-smoke.sh /path/to/OLD.app /path/to/OLD-checkout /path/to/NEW.app"
@@ -49,6 +51,8 @@ new_app="$(cd "$new_app" && pwd)"
 scratch="$(mktemp -d)"
 # shellcheck source=install-smoke-lib.sh
 source "$repo/apps/scripts/install-smoke-lib.sh"
+# shellcheck source=upgrade-rollback-lib.sh
+source "$repo/apps/scripts/upgrade-rollback-lib.sh"
 smoke_setup
 cleanup() {
     stop_engine || true
@@ -221,14 +225,11 @@ wait_health || fail "OLD did not answer its health check under its real provider
 stop_engine || fail "stopping OLD after seeding schedules"
 check "OLD seeded with real-shaped data"
 
-schema_before="$("$python" -I - "$root/maxd.sqlite3" <<'PY'
-import sqlite3
-import sys
-from contextlib import closing
-with closing(sqlite3.connect(sys.argv[1])) as connection:
-    print(connection.execute("PRAGMA user_version").fetchone()[0])
-PY
-)" || fail "reading the pre-upgrade database schema"
+schema_before="$(schema_of "$root/maxd.sqlite3")" || fail "reading the pre-upgrade database schema"
+
+# A planted NEW fails its health verdict and is rolled back; OLD and
+# the seeded data are verified restored before the real update.
+rollback_leg
 
 # fail_update <reason>: the update to NEW did not install; says whether
 # OLD is still the installed engine, as the app promises.
@@ -255,14 +256,7 @@ check "update installed NEW and the receipt reports it"
 backup_name="$(cat "$engine/.max-database-backup" 2>/dev/null || true)"
 [[ -n "$backup_name" && -f "$root/backups/$backup_name" ]] \
     || fail "database backup was not recorded"
-backup_schema="$("$python" -I - "$root/backups/$backup_name" <<'PY'
-import sqlite3
-import sys
-from contextlib import closing
-with closing(sqlite3.connect(sys.argv[1])) as connection:
-    print(connection.execute("PRAGMA user_version").fetchone()[0])
-PY
-)" || fail "reading the database backup's schema"
+backup_schema="$(schema_of "$root/backups/$backup_name")" || fail "reading the database backup's schema"
 [[ "$backup_schema" == "$schema_before" ]] \
     || fail "backup schema $backup_schema is not the pre-upgrade schema $schema_before"
 check "database backup taken before the switch, at the old schema"
@@ -278,6 +272,8 @@ wait_health || fail "NEW did not answer its health check after the update (daemo
 finish_install || fail "finishing NEW's install"
 [[ ! -e "$root/.engine-install-verifying" ]] || fail "install marker survived the finish"
 check "NEW started, health verdict in, marker cleared"
+# Verify also checks IDENTITY.md (review-423): compared with the other
+# memory files when OLD served it, else NEW's copy must be the template.
 "$python" "$seed" verify --base-url "$endpoint" \
     --token-file "$root/local-device-token" --manifest "$manifest" \
     --paired-token-file "$paired_token" --expect-api "$new_api" \
@@ -285,14 +281,7 @@ check "NEW started, health verdict in, marker cleared"
     --data-dir "$root" || fail "verifying the upgraded data"
 stop_engine || fail "stopping NEW after verifying"
 
-schema_after="$("$python" -I - "$root/maxd.sqlite3" <<'PY'
-import sqlite3
-import sys
-from contextlib import closing
-with closing(sqlite3.connect(sys.argv[1])) as connection:
-    print(connection.execute("PRAGMA user_version").fetchone()[0])
-PY
-)" || fail "reading the upgraded database schema"
+schema_after="$(schema_of "$root/maxd.sqlite3")" || fail "reading the upgraded database schema"
 new_schema="$(env -i HOME="$home" PATH="/usr/bin:/bin" "$engine/.venv/bin/maxd" --schema-version)" \
     || fail "asking NEW's engine for its schema version"
 [[ "$schema_after" == "$new_schema" && "$schema_after" -ge "$schema_before" ]] \

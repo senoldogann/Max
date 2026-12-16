@@ -1,0 +1,404 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Biometric approval is not available on this device." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biometric approval is not available on this device."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihazda biyometrik onay kullanılamıyor."
+          }
+        }
+      }
+    },
+    "Biometric check cancelled. Nothing changed." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biometric check cancelled. Nothing changed."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biyometrik doğrulama iptal edildi. Hiçbir şey değişmedi."
+          }
+        }
+      }
+    },
+    "Biometric check failed. Nothing changed." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biometric check failed. Nothing changed."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biyometrik doğrulama başarısız oldu. Hiçbir şey değişmedi."
+          }
+        }
+      }
+    },
+    "Can approve" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can approve"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylayabilir"
+          }
+        }
+      }
+    },
+    "Code expired" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code expired"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kodun süresi doldu"
+          }
+        }
+      }
+    },
+    "Expires in %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expires in %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ içinde sona eriyor"
+          }
+        }
+      }
+    },
+    "Last seen: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last seen: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son görülme: %@"
+          }
+        }
+      }
+    },
+    "Never seen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Never seen"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiç görülmedi"
+          }
+        }
+      }
+    },
+    "No Face ID or Touch ID is set up. Set it up to use biometric approval." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Face ID or Touch ID is set up. Set it up to use biometric approval."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face ID veya Touch ID ayarlı değil. Biyometrik onay için ayarla."
+          }
+        }
+      }
+    },
+    "Paired device" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paired device"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirilmiş cihaz"
+          }
+        }
+      }
+    },
+    "Permissions changed just now. Review the current settings and try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permissions changed just now. Review the current settings and try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzinler az önce değişti. Güncel ayarları gözden geçirip tekrar dene."
+          }
+        }
+      }
+    },
+    "Save this secret to your vault" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save this secret to your vault"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu gizli bilgiyi kasana kaydet"
+          }
+        }
+      }
+    },
+    "The Mac running Max" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac running Max"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in çalıştığı Mac"
+          }
+        }
+      }
+    },
+    "The pairing could not be read from the Keychain (error %@)." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirme Anahtar Zinciri’nden okunamadı (hata %@)."
+          }
+        }
+      }
+    },
+    "The pairing could not be removed from the Keychain (error %@)." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirme Anahtar Zinciri’nden kaldırılamadı (hata %@)."
+          }
+        }
+      }
+    },
+    "The pairing could not be saved to the Keychain (error %@)." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirme Anahtar Zinciri’ne kaydedilemedi (hata %@)."
+          }
+        }
+      }
+    },
+    "This Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac"
+          }
+        }
+      }
+    },
+    "This approval is unknown, expired, already used, or from another device. Start again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This approval is unknown, expired, already used, or from another device. Start again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu onay bilinmiyor, süresi doldu, zaten kullanıldı ya da başka bir cihazdan geldi. Baştan başla."
+          }
+        }
+      }
+    },
+    "This device has no biometric approval key. Remove this device on your Mac and pair it again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device can’t approve looser permissions yet. Remove it on your Mac, then pair it again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihaz daha gevşek izinleri henüz onaylayamıyor. Mac’inden bu cihazı kaldır, sonra yeniden eşleştir."
+          }
+        }
+      }
+    },
+    "This device was removed. Pair it again to continue." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device was removed. Pair it again to continue."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihaz kaldırıldı. Devam etmek için yeniden eşleştir."
+          }
+        }
+      }
+    },
+    "This iPhone" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This iPhone"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone"
+          }
+        }
+      }
+    },
+    "To approve from this device, remove it on your Mac and pair it again with Face ID or Touch ID on." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To approve from this device, remove it on your Mac and pair it again with Face ID or Touch ID on."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihazdan onaylamak için onu Mac’inden kaldırıp Face ID veya Touch ID açıkken yeniden eşle."
+          }
+        }
+      }
+    },
+    "Too many failed attempts. Try again later." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many failed attempts. Try again later."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çok fazla başarısız deneme. Daha sonra tekrar dene."
+          }
+        }
+      }
+    },
+    "Touch ID is not available on this Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touch ID is not available on this Mac"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac’te Touch ID yok"
+          }
+        }
+      }
+    },
+    "Unlock this device and try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlock this device and try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihazın kilidini açıp tekrar dene."
+          }
+        }
+      }
+    },
+    "Your Face ID or Touch ID changed. Set up biometric approval again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Face ID or Touch ID changed. Set up biometric approval again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face ID veya Touch ID ayarın değişti. Biyometrik onayı yeniden kur."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

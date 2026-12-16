@@ -30,6 +30,11 @@ public final class GoalsSession {
     /// dropped instead of overwriting it (task 434).
     @ObservationIgnored private var changeGeneration = 0
 
+    /// Called when a goal this session already held moved to done, so the
+    /// apps can play the avatar's `goal_achieved` reaction once. The rule is
+    /// the pure `goalAchievedReactions`; this is the wire to the avatar.
+    @ObservationIgnored public var onGoalAchieved: (@MainActor () -> Void)?
+
     private let client: MaxClient
 
     public init(client: MaxClient) {
@@ -67,6 +72,7 @@ public final class GoalsSession {
                 isLoading = false
                 return
             }
+            noteGoalAchievements(from: goals, to: fetched)
             goals = fetched
             supportsHierarchy = version?.goalHierarchy == true
             loadedAt = .now
@@ -112,7 +118,9 @@ public final class GoalsSession {
         defer { changing.remove(goal.id) }
         actionFailure = nil
         do {
+            let before = goals
             replace(try await client.updateGoal(id: goal.id, patch))
+            noteGoalAchievements(from: before, to: goals)
         } catch {
             actionFailure = ownerFacingErrorText(for: error)
         }
@@ -132,7 +140,7 @@ public final class GoalsSession {
             title: title, category: category, tracking: tracking,
             parentID: parentID, supportsHierarchy: supportsHierarchy
         ) else {
-            editorFailure = String(localized: "Max on the Mac does not support subgoals.", bundle: .module)
+            editorFailure = String(localized: "Max on the Mac does not support subgoals.", table: "Goals", bundle: .module)
             return false
         }
         do {
@@ -147,19 +155,31 @@ public final class GoalsSession {
     }
 
     /// Edits a goal's title, category and tracking through `updateGoal`.
+    /// `opened` is the goal as the sheet opened it; only the fields the
+    /// owner changed are sent, checked against maxd's current goal, so a
+    /// stale sheet never undoes a newer change from another device (task 741).
     /// Returns true when it was saved and the sheet can close.
     public func edit(
-        _ goal: Goal, title: String, category: String, tracking: Bool
+        _ opened: Goal, title: String, category: String, tracking: Bool
     ) async -> Bool {
         editorFailure = nil
-        let patch = GoalPatch(
-            title: title,
-            category: category,
-            status: editedGoalStatus(current: goal.status, tracking: tracking),
-            progressNote: nil
-        )
         do {
-            replace(try await client.updateGoal(id: goal.id, patch))
+            let before = goals
+            guard let current = try await client.listGoals().first(where: { $0.id == opened.id }) else {
+                editorFailure = goalChangedElsewhere
+                return false
+            }
+            switch goalEditOutcome(opened: opened, current: current, title: title, category: category, tracking: tracking) {
+            case .unchanged:
+                replace(current)
+            case .patch(let patch):
+                replace(try await client.updateGoal(id: opened.id, patch))
+            case .conflict:
+                replace(current)
+                editorFailure = goalChangedElsewhere
+                return false
+            }
+            noteGoalAchievements(from: before, to: goals)
             return true
         } catch {
             editorFailure = ownerFacingErrorText(for: error)
@@ -178,13 +198,24 @@ public final class GoalsSession {
             return true
         } catch MaxClientError.http(let statusCode, _) where statusCode == 409 {
             actionFailure = String(
-                localized: "Detach or remove any subgoals and unlink any schedules before deleting this goal.",
+                localized: "Detach or remove any subgoals and unlink any schedules before deleting this goal.", table: "Goals",
                 bundle: .module
             )
             return false
         } catch {
             actionFailure = ownerFacingErrorText(for: error)
             return false
+        }
+    }
+
+    private var goalChangedElsewhere: String {
+        String(localized: "This goal changed on another device. Close and try again.", table: "Goals", bundle: .module)
+    }
+
+    /// Plays the one-shot reaction once for a goal that moved to done here.
+    private func noteGoalAchievements(from old: [Goal], to new: [Goal]) {
+        if !goalAchievedReactions(from: old, to: new).isEmpty {
+            onGoalAchieved?()
         }
     }
 

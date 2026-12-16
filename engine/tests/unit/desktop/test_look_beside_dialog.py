@@ -12,7 +12,7 @@ be read past its skeleton.
 import asyncio
 from time import monotonic
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.desktop.service import DesktopService, Snapshot
 from maxd.desktop.view import AxNode
@@ -20,7 +20,7 @@ from maxd.desktop.window_root import APP_ROOT_KEY, focused_window_key
 from support.gates import FullAutoGate
 from unit.test_desktop_look import DenseDriver
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 class DenseDriverBesideDialog(DenseDriver):
@@ -47,7 +47,7 @@ def test_a_region_expands_while_the_app_shows_a_dialog_window() -> None:
     async def scenario() -> None:
         service = DesktopService(DenseDriverBesideDialog(), monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             looked = await tools.call(_RUN, "desktop_look", {})
             assert not looked.is_error
             assert "# dense window" in looked.text

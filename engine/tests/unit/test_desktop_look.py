@@ -5,14 +5,14 @@ from collections.abc import Callable
 from time import monotonic
 
 from maxd.action_identity import ActionIdentity
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.desktop.input import Step
 from maxd.desktop.service import DesktopService, PreparedControl, ResolvedApp, Snapshot
 from maxd.desktop.view import AxNode
 from support.gates import FullAutoGate
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 class DenseDriver:
@@ -183,7 +183,7 @@ def test_a_dense_look_returns_a_skeleton_that_expands_to_actable_refs() -> None:
         driver = DenseDriver()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             looked = await tools.call(_RUN, "desktop_look", {})
             assert not looked.is_error
             assert "# dense window" in looked.text
@@ -212,7 +212,7 @@ def test_a_repeat_look_in_the_same_run_returns_a_diff() -> None:
         driver = DenseDriver()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
             driver.status = "Inbox (3)"
             looked = await tools.call(_RUN, "desktop_look", {})
@@ -221,7 +221,9 @@ def test_a_repeat_look_in_the_same_run_returns_a_diff() -> None:
             assert '"Inbox (3)"' in looked.text
             assert "Sender 42" not in looked.text
             # A different run never diffs against a view it never saw.
-            other = RunContext("other-run", "full_auto", None, "fixture-chat")
+            other = RunContext(
+                "other-run", "full_auto", None, "fixture-chat", ConversationTaint(False)
+            )
             fresh = await tools.call(other, "desktop_look", {})
             assert "# dense window" in fresh.text
             # Nor does the same run at a different window of the same app.
@@ -239,14 +241,16 @@ def test_expand_is_refused_without_a_skeleton_from_the_same_run() -> None:
         driver = DenseDriver()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             # No look yet in this run.
             refused = await tools.call(_RUN, "desktop_look", {"expand": "a1"})
             assert refused.is_error
             looked = await tools.call(_RUN, "desktop_look", {})
             region = _region_ref(looked.text, "Messages")
             # Another run cannot expand this run's skeleton.
-            other = RunContext("other-run", "full_auto", None, "fixture-chat")
+            other = RunContext(
+                "other-run", "full_auto", None, "fixture-chat", ConversationTaint(False)
+            )
             refused = await tools.call(other, "desktop_look", {"expand": region})
             assert refused.is_error
             # A ref that is not a shown region cannot be expanded.
@@ -268,8 +272,10 @@ def test_a_ref_can_only_be_used_by_the_run_it_was_issued_to() -> None:
         driver = DenseDriver()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
-            other = RunContext("other-run", "full_auto", None, "fixture-chat")
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
+            other = RunContext(
+                "other-run", "full_auto", None, "fixture-chat", ConversationTaint(False)
+            )
             looked = await tools.call(_RUN, "desktop_look", {})
             expanded = await tools.call(
                 _RUN, "desktop_look", {"expand": _region_ref(looked.text, "Mailboxes")}

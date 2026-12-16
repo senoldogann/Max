@@ -135,6 +135,6 @@ def test_a_scheduled_slot_stores_a_schedule_kind_chat(tmp_path: Path) -> None:
 
     assert run is not None
     assert _kinds(store.database_path) == {run.conversation_id: "schedule"}
-    summary = store.get_conversation_summary(run.conversation_id)
+    summary = store.get_conversation_summary(run.require_conversation_id())
     assert summary is not None
     assert summary.origin == "scheduled"

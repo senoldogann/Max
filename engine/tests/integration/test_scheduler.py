@@ -12,6 +12,7 @@ import pytest
 from maxd.agent.firing_frames import SCHEDULED_FIRING_FRAME
 from maxd.api import app as app_factory
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.api.go_run import GO_CHAT_PROMPT
 from maxd.desktop.service import DesktopError
 from maxd.providers.base import ChatMessage
@@ -192,7 +193,7 @@ def test_a_finished_schedule_opens_its_own_chat_and_feed_shows_the_final_turn(
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://test",
-            headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+            headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"},
         ) as client:
             chat = await client.post("/v1/conversations", json={"title": "My chat"})
             assert chat.status_code == 201
@@ -211,7 +212,11 @@ def test_a_finished_schedule_opens_its_own_chat_and_feed_shows_the_final_turn(
                 assert [event for event in events if event["type"] == "text_delta"] == [
                     {"type": "text_delta", "text": "I will "},
                     {"type": "text_delta", "text": "check the notes."},
-                    {"type": "text_delta", "text": "\n\nThe weekly notes "},
+                    {
+                        "type": "text_delta",
+                        "text": "\n\nThe weekly notes ",
+                        "starts_turn": True,
+                    },
                     {"type": "text_delta", "text": "are ready."},
                 ]
                 assert events[-1]["type"] == "done"
@@ -228,7 +233,7 @@ def test_a_finished_schedule_opens_its_own_chat_and_feed_shows_the_final_turn(
                 assert scheduled.status_code == 200
                 assert [(message["role"], message["text"]) for message in scheduled.json()] == [
                     ("user", "Review weekly notes"),
-                    ("assistant", "I will check the notes.\n\nThe weekly notes are ready."),
+                    ("assistant", "The weekly notes are ready."),
                 ]
 
     asyncio.run(scenario())
@@ -380,7 +385,7 @@ def test_follow_up_in_a_scheduled_chat_keeps_the_schedule_approval_mode(
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://test",
-                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"},
             ) as client,
         ):
             assert await clock.slept() == 60.0

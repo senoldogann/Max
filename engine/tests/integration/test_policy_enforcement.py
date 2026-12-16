@@ -28,6 +28,7 @@ from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.recall import RecallTools
 from maxd.api.app import create_app_with_approvals
+from maxd.api.auth import API_VERSION
 from maxd.approvals.types import Approval
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
@@ -94,7 +95,7 @@ def test_blocked_desktop_act_applies_no_step(tmp_path: Path) -> None:
         driver = _Driver()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, fixture.gate).registry()
+            tools = DesktopTools(service, fixture.gate, None).registry()
             run = fixture.run("full_auto")
             assert not (await tools.call(run, "desktop_look", {})).is_error
             fixture.set_policy("desktop_control", "block")
@@ -296,7 +297,7 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
                 "/v1/policy/categories/send",
                 json={"choice": "block"},
                 headers={
-                    "X-Max-API": "3",
+                    "X-Max-API": str(API_VERSION),
                     "Authorization": f"Bearer {token}",
                     "If-Match": f'"{revision}"',
                 },
@@ -351,15 +352,15 @@ async def _blocked_calls(session: ClientSession, port: int, revision: str) -> No
     navigated = await session.call_tool(
         "browser_navigate", {"url": f"http://127.0.0.1:{port}/fixture"}
     )
-    assert navigated.isError and "web_browsing" in _text(navigated)
+    assert navigated.is_error and "web_browsing" in _text(navigated)
     acted = await session.call_tool(
         "desktop_act", {"steps": [{"action": "focus", "app": "test.editor"}]}
     )
-    assert acted.isError and "desktop_control" in _text(acted)
+    assert acted.is_error and "desktop_control" in _text(acted)
     wrote = await session.call_tool(
         "memory_write", {"file": "memory", "revision": revision, "content": "new\n"}
     )
-    assert wrote.isError and "memory" in _text(wrote)
+    assert wrote.is_error and "memory" in _text(wrote)
 
 
 def test_blocked_tools_over_real_local_mcp(tmp_path: Path) -> None:
@@ -384,7 +385,7 @@ def test_blocked_tools_over_real_local_mcp(tmp_path: Path) -> None:
         registry = (
             BrowserTools(browser, fixture.gate)
             .registry()
-            .combined(DesktopTools(service, fixture.gate).registry())
+            .combined(DesktopTools(service, fixture.gate, None).registry())
             .combined(
                 MemoryTools(
                     files, fixture.gate, tmp_path / "memory-backups", tmp_path / "maxd.sqlite3"
@@ -409,7 +410,7 @@ def test_blocked_tools_over_real_local_mcp(tmp_path: Path) -> None:
                 mcp_http_client(fixture.token_for(run)) as authorized,
                 streamable_http_client(
                     f"http://127.0.0.1:{port}{MCP_PATH}", http_client=authorized
-                ) as (read, write, _),
+                ) as (read, write),
                 ClientSession(read, write) as session,
             ):
                 await session.initialize()

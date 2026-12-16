@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.providers.base import Done, Error, TextDelta
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleOut, ScheduleSpec
@@ -42,11 +43,11 @@ def _seed(
     runs.append_event(scheduled.id, TextDelta("The original "))
     runs.append_event(scheduled.id, TextDelta("reply.\nNext line."))
     finish_run(runs, scheduled.id, Done())
-    conversations.add_message(scheduled.conversation_id, "assistant", "A later reply")
+    conversations.add_message(scheduled.require_conversation_id(), "assistant", "A later reply")
     unrelated = runs.create_run(scheduled.conversation_id)
     finish_run(runs, unrelated.id, Done())
     client = cast(httpx.Client, TestClient(app))
-    auth = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+    auth = {"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
     return settings, client, auth, schedules, schedule, scheduled, runs
 
 

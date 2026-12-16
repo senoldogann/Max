@@ -5,7 +5,8 @@ import XCTest
 /// reply's part bubbles by accessibility identifier, never by words.
 /// Guarded by `MAX_E2E_BUBBLES=1`, because the fixture's scripted turn is
 /// a three-paragraph reply the shared chat fixture does not have;
-/// `run-ui-tests.sh` arranges that phase on a fresh maxd.
+/// `run-ui-tests.sh` arranges that phase on a fresh maxd. Checks throw
+/// through `check(_:_:)`, so the flow ends at its first failure (task 476).
 enum ReplyBubblesFlow {
 
     @MainActor
@@ -18,11 +19,11 @@ enum ReplyBubblesFlow {
         )
         let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
         let composer = E2EHarness.composer(in: app)
-        XCTAssertTrue(composer.waitForExistence(timeout: 20), "composer did not appear")
+        try check(composer.waitForExistence(timeout: 20), "composer did not appear")
         E2EHarness.activate(composer)
         composer.typeText(E2EHarness.outgoingText)
         let send = app.buttons[E2EHarness.ID.send]
-        XCTAssertTrue(send.waitForExistence(timeout: 5), "send button missing")
+        try check(send.waitForExistence(timeout: 5), "send button missing")
         E2EHarness.activate(send)
 
         // The fixture reply is about 1,800 characters in three
@@ -32,9 +33,29 @@ enum ReplyBubblesFlow {
         let parts = app.descendants(matching: .any).matching(identifier: "chat-message-part")
         let splitParts = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "count >= 2"), object: parts)
-        XCTAssertEqual(
+        try checkEqual(
             XCTWaiter.wait(for: [splitParts], timeout: 20), .completed,
             "long reply did not arrive as part bubbles; saw \(parts.count)")
-        XCTAssertLessThanOrEqual(parts.count, 3)
+        let count = parts.count
+        try check(count <= 3, "long reply arrived as \(count) part bubbles, more than 3")
+
+        #if os(iOS)
+            // Task 790, owner's phone: even the first vertical drag on a
+            // reply must scroll. Reopen this fixture as history so neither
+            // the keyboard nor a late part moves it for us.
+            app.terminate()
+            app.launch()
+            let record = app.buttons[E2EHarness.ID.record]
+            try check(record.waitForExistence(timeout: 20), "chat did not reopen")
+            try check(parts.firstMatch.waitForExistence(timeout: 10), "reply history did not load")
+            let last = parts.element(boundBy: parts.count - 1)
+            try check(last.wait(for: \.isHittable, toEqual: true, timeout: 10), "reply end not visible")
+            let owner = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat-owner-message-")).firstMatch
+            try check(!owner.exists || !owner.isHittable, "long reply did not overflow this phone")
+            last.swipeDown(velocity: .fast)
+            try check(owner.wait(for: \.isHittable, toEqual: true, timeout: 5), "swipe did not reveal the prompt")
+            try check(!E2EHarness.element(E2EHarness.ID.replyChip, in: app).exists, "scroll triggered Reply")
+        #endif
     }
 }

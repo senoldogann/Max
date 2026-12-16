@@ -16,7 +16,7 @@ from time import monotonic, sleep
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.desktop.mac import MacDriver
@@ -40,7 +40,7 @@ pytestmark = [
 ]
 
 _BUNDLE = "com.apple.TextEdit"
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 def _textedit_pids() -> set[int]:
@@ -115,7 +115,7 @@ def test_make_plain_text_sheet_is_listed_first_and_cancel_keeps_the_document(
     async def scenario() -> None:
         service = DesktopService(MacDriver(tmp_path / "data"), monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             await _look_until(tools, marker)
             opened = await tools.call(
                 _RUN,

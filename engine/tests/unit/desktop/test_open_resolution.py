@@ -14,14 +14,14 @@ from time import monotonic
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopError, DesktopService
 from support.fake_mac import FakeApp, FakeMac, NoWindowAX
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 def _live() -> bool:
@@ -285,7 +285,7 @@ def test_each_open_failure_reaches_the_tool_result(
     async def scenario() -> str:
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, gate).registry()
+            tools = DesktopTools(service, gate, None).registry()
             result = await tools.call(
                 _RUN, "desktop_act", {"steps": [{"action": "open", "app": selector}]}
             )
@@ -313,7 +313,7 @@ def test_the_gate_sees_the_resolved_bundle_id_for_a_name(
     async def scenario() -> None:
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, gate).registry()
+            tools = DesktopTools(service, gate, None).registry()
             result = await tools.call(
                 _RUN, "desktop_act", {"steps": [{"action": "open", "app": "textedit"}]}
             )

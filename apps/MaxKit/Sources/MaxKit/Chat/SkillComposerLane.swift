@@ -24,7 +24,7 @@ struct SkillComposerLane: View {
                 picker(skillPickerMatches(catalog, prefix: prefix), scope: session.skillScope)
             }
             if draft.isSlashLeading, let issue = session.skillIssue {
-                ChatNotice(icon: .alert, iconColor: .textSecondary, text: issue.ownerText, alignment: .leading)
+                ChatNotice(icon: .alert, text: issue.ownerText, alignment: .leading)
             }
             if offersLiteral {
                 Button {
@@ -37,7 +37,7 @@ struct SkillComposerLane: View {
                         )
                     }
                 } label: {
-                    MaxTheme.text(localized("Send as text"), style: .caption)
+                    MaxTheme.text(localized("Send as text", table: "Chat"), style: .caption)
                         .frame(minHeight: MaxTheme.Spacing.minTouchTarget, alignment: .leading)
                 }
                 .buttonStyle(.plain)
@@ -54,12 +54,12 @@ struct SkillComposerLane: View {
     @ViewBuilder
     private func picker(_ matches: [SkillSummary], scope: UUID) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            MaxTheme.text(localized("Skills"), style: .caption)
+            MaxTheme.text(localized("Skills", table: "Shared"), style: .caption)
                 .accessibilityAddTraits(.isHeader)
             if matches.isEmpty {
                 MaxTheme.text(
                     session.skillCatalog?.isEmpty == true
-                        ? localized("No saved skills") : localized("Skill is no longer available."),
+                        ? localized("No saved skills", table: "Shared") : localized("Skill is no longer available.", table: "Chat"),
                     style: .caption
                 )
             } else {
@@ -121,7 +121,7 @@ private struct SkillRevisionReview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            MaxTheme.text(localized("Skill changed. Review it before sending."), style: .rowSubtitle)
+            MaxTheme.text(localized("Skill changed. Review it before sending.", table: "Chat"), style: .rowSubtitle)
             MaxTheme.verbatim("/" + summary.slug, style: .body)
             if let title = summary.title { MaxTheme.verbatim(title, style: .body) }
             if let instructions {
@@ -130,15 +130,15 @@ private struct SkillRevisionReview: View {
                     session.chooseSkill(summary, in: scope)
                     close()
                 } label: {
-                    Text(localized("Use this revision"))
+                    Text(localized("Use this revision", table: "Chat"))
                 }
                 .accessibilityIdentifier("chat-skill-use-revision")
             } else if failed {
-                MaxTheme.text(localized("Skill is no longer available."), style: .caption)
+                MaxTheme.text(localized("Skill is no longer available.", table: "Chat"), style: .caption)
             } else {
                 ProgressView()
             }
-            Button(action: close) { Text(localized("Cancel")) }
+            Button(action: close) { Text(localized("Cancel", table: "Shared")) }
         }
         .padding(MaxTheme.Spacing.screenMargin)
         .frame(minWidth: 280, idealWidth: 400, maxHeight: 420)

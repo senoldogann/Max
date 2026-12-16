@@ -83,9 +83,12 @@ final class PolicyPresentationTests: XCTestCase {
         let inEnglish = policyDefaultFootnote(locale: english)
         XCTAssertTrue(inEnglish.contains("“Ask before risky actions”"), inEnglish)
         XCTAssertTrue(inEnglish.contains("“Full Auto”"), inEnglish)
+        // Full Auto's Default has the tainted-chat exception (task 319).
+        XCTAssertTrue(inEnglish.contains("read outside content"), inEnglish)
         let inTurkish = policyDefaultFootnote(locale: turkish)
         XCTAssertTrue(inTurkish.contains("“Riskli işlemlerden önce sor”"), inTurkish)
         XCTAssertTrue(inTurkish.contains("“Tam Otomatik”"), inTurkish)
+        XCTAssertTrue(inTurkish.contains("dış içerik okumuş"), inTurkish)
     }
 
     func testStaleRevisionMessageReadsInBothLanguages() {
@@ -106,10 +109,10 @@ final class PolicyPresentationTests: XCTestCase {
             category(.desktopControl, .inherit, askRisky: .allow, fullAuto: .allow),
         ])
         let missing = Permissions(
-            accessibility: .denied, screenRecording: .granted, automation: []
+            accessibility: .denied, screenRecording: .granted, automation: [], escStop: nil
         )
         let granted = Permissions(
-            accessibility: .granted, screenRecording: .granted, automation: []
+            accessibility: .granted, screenRecording: .granted, automation: [], escStop: nil
         )
         XCTAssertTrue(
             policyShowsAccessibilityWarning(policy: policy, permissions: missing)
@@ -136,7 +139,8 @@ final class PolicyPresentationTests: XCTestCase {
     func testGrantRowsHideAutomationOnThePhone() {
         let permissions = Permissions(
             accessibility: .granted, screenRecording: .denied,
-            automation: [Permissions.Automation(bundleID: "com.example.App", status: .denied)]
+            automation: [Permissions.Automation(bundleID: "com.example.App", status: .denied)],
+            escStop: nil
         )
         XCTAssertEqual(
             policyGrantRows(permissions, surface: .phone, appNames: [:]).map(\.id),
@@ -153,7 +157,7 @@ final class PolicyPresentationTests: XCTestCase {
         let permissions = Permissions(
             accessibility: .granted, screenRecording: .granted,
             automation: [Permissions.Automation(bundleID: "com.apple.MobileSMS", status: .granted)],
-            fullDiskAccess: .granted
+            fullDiskAccess: .granted, escStop: nil
         )
         XCTAssertEqual(
             policyGrantRows(permissions, surface: .phone, appNames: [:]).map(\.id),

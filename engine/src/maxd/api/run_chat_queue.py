@@ -13,6 +13,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from maxd.agent.instant.admission import InstantFacts, MessageSource, instant_intent
+from maxd.agent.instant.grammar import InstantIntent
 from maxd.api.chat_advance import ChatAdvances
 from maxd.api.chat_history import chat_history
 from maxd.api.run_execute import FinalizeRun, RunPlan, RunToolAccess, StartFailure
@@ -21,13 +23,25 @@ from maxd.api.run_plans import RunPlans
 from maxd.api.scheduled_queue import ScheduledQueue
 from maxd.providers.base import ChatMessage, Error
 from maxd.providers.user_input import skill_user_input
+from maxd.reply_to import ReplyTarget
 from maxd.run_error_detail import STOPPED_MESSAGE
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
-from maxd.store.chat_queue import SkillInvocation, admit_chat_message
+from maxd.store.chat_queue import (
+    SkillInvocation,
+    admit_chat_message,
+    current_chat_message,
+    current_chat_text,
+)
 from maxd.store.message_revise import revise_message
-from maxd.store.run_resume import claim_manual_resume, load_cut_off, provider_supports_resume
+from maxd.store.run_resume import (
+    claim_manual_resume,
+    load_cut_off,
+    provider_supports_resume,
+    resume_note_for,
+)
 from maxd.store.skills import Skill, SkillStore
+from maxd.turn_location import TurnLocation
 
 # The launcher's own logger: the split moved this code, not the name its
 # records carry, and tests attach their handlers to ``run_launch.logger``.
@@ -102,6 +116,9 @@ class ChatQueue:
         attachment_ids: tuple[str, ...],
         skill: SkillInvocation | None,
         literal: bool,
+        reply_to: ReplyTarget | None = None,
+        location: TurnLocation | None = None,
+        source: MessageSource | None = None,
     ) -> str | None:
         admission = admit_chat_message(
             self._settings.database_path,
@@ -111,6 +128,9 @@ class ChatQueue:
             message_id,
             attachment_ids,
             skill=skill,
+            reply_to=reply_to,
+            location=location,
+            source=source,
         )
         if admission is None:
             return None
@@ -163,11 +183,15 @@ class ChatQueue:
 
     def hold(self, run: Run) -> None:
         """Remember a waiting run whose stop everything end write failed."""
+        if run.conversation_id is None:
+            return  # A reflection run waits in no chat.
         held = self._held_waiting.setdefault(run.conversation_id, [])
         if run.id not in held:
             held.append(run.id)
 
     def forget_held(self, run: Run) -> None:
+        if run.conversation_id is None:
+            return
         held = self._held_waiting.get(run.conversation_id)
         if held is not None and run.id in held:
             held.remove(run.id)
@@ -252,7 +276,8 @@ class ChatQueue:
         try:
             self._start_queued_chat(run)
         except Exception as error:
-            self._advances.end_failed_start(run.id, run.conversation_id)
+            if run.conversation_id is not None:
+                self._advances.end_failed_start(run.id, run.conversation_id)
             raise QueuedStartFailed from error
 
     def end_failed_start(self, run_id: str) -> None:
@@ -278,6 +303,8 @@ class ChatQueue:
             self._start_schedule(run)
             return
         settings = self._settings
+        if run.conversation_id is None:
+            raise ValueError("a queued chat run has no conversation")
         history = chat_history(
             settings.database_path, settings.attachments_dir, run.conversation_id, run.id
         )
@@ -297,6 +324,9 @@ class ChatQueue:
             plan, failure = self._plans.go_chat_plan(run, skill, failure)
         else:
             plan = self._plans.owner_chat_plan(run, history)
+            if failure is None:
+                # The one place instant admission is decided (task 691).
+                plan = replace(plan, instant=self._instant(run, plan, skill))
         if skill is not None and isinstance(plan.access, RunToolAccess):
             # Search is Max's own gated web_search tool (task 351), so a skill run keeps it;
             # it starts no sub-agents (task 547), so the skill's steps stay its own.
@@ -306,6 +336,20 @@ class ChatQueue:
                 keep_tool_digest=False,
             )
         self._spawn(run, plan, failure, True, self._seams.finalize(), "chat")
+
+    def _instant(self, run: Run, plan: RunPlan, skill: Skill | None) -> InstantIntent | None:
+        path = self._settings.database_path
+        message = current_chat_message(path, run)
+        if message is None:
+            return None
+        return instant_intent(InstantFacts(
+            text=current_chat_text(path, run), source=message.source, origin=message.origin,
+            scheduled=run.schedule_id is not None, resume_note=resume_note_for(path, run.id),
+            reply_to=message.reply_to, skill=skill is not None, attachments=message.attachments,
+            steered=run.steered_into is not None or message.steered,
+            provider=self._settings.provider,
+            tool_access=isinstance(plan.access, RunToolAccess),
+        ))  # fmt: skip
 
     def _skill_history(
         self, skill: Skill, history: list[ChatMessage]
@@ -343,6 +387,8 @@ class ChatQueue:
             settings.database_path, run_id, cut_off.note, settings.provider
         )
         if new_run_id is None:
+            return "not_resumable", None
+        if cut_off.run.conversation_id is None:
             return "not_resumable", None
         # The owner's resume un-holds the chat, as an owner message does.
         self._advances.release(cut_off.run.conversation_id)

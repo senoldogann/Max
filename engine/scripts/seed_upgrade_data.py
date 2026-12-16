@@ -38,7 +38,8 @@ nonzero when any check fails. Chat runs one chat round end to end with
 the test provider, after the manifest checks, because it adds a
 message. The client, seed plan, ideas seed, manifest and pure
 comparisons are in upgrade_client.py, upgrade_data.py,
-upgrade_ideas.py, upgrade_manifest.py and upgrade_checks.py.
+upgrade_ideas.py, upgrade_manifest.py and upgrade_checks.py; IDENTITY.md
+is in upgrade_identity.py.
 """
 
 import argparse
@@ -54,6 +55,7 @@ from upgrade_client import ApiError, Client, connect, http_status_json
 from upgrade_data import (
     CHAT_REPLY,
     REPORT_ID,
+    ReportState,
     file_report,
     messages,
     pair_device,
@@ -67,8 +69,10 @@ from upgrade_data import (
     wait_run,
 )
 from upgrade_ideas import seed_ideas
+from upgrade_identity import seed_identity, verify_identity, with_identity
 from upgrade_json import JsonShapeError, optional_text, parse
 from upgrade_manifest import Manifest, conversation_ids, manifest_from_json, manifest_to_json
+from upgrade_runs import require_seed_history, snapshot_run_history
 
 #: The settings.json the shell writes before OLD first starts; seed
 #: asserts it reached the manifest, so the settings check cannot pass
@@ -129,23 +133,29 @@ def seed(args: argparse.Namespace) -> int:
     # (task 364 round 4; see upgrade_ideas.seed_ideas).
     seed_ideas(client)
     seed_settings(client)
+    seed_identity(client)
     paired_token = pair_device(client)
     body = file_report(client)
-    manifest = snapshot(client)
+    manifest = with_identity(client, snapshot(client))
     if manifest.settings_file != SEEDED_SETTINGS or manifest.settings_problem is not None:
         raise ApiError(
             f"seeded settings did not reach the manifest: {manifest.settings_file!r}, "
             f"problem {manifest.settings_problem!r}"
         )
-    state = report_state(Path(string_option(args, "data_dir")))
-    if state.error is not None:
-        raise ApiError(state.error)
+    data_dir = Path(string_option(args, "data_dir"))
+    state = report_state(data_dir)
+    errors = state_errors(state)
+    if errors:
+        raise ApiError("; ".join(errors))
     if state.row is None:
         raise ApiError("no problem_reports row for the seed report after filing it")
     if state.screenshot_sha256 is None:
         raise ApiError("the seed report's screenshot file is missing after filing it")
+    history = snapshot_run_history(client, data_dir)
+    require_seed_history(history)
     manifest = replace(
         manifest,
+        run_history=history,
         report_body=body,
         report_row=state.row,
         report_screenshot_sha256=state.screenshot_sha256,
@@ -170,8 +180,9 @@ def seed_schedules_command(args: argparse.Namespace) -> int:
     client = connect_args(args)
     seed_schedules(client)
     refreshed = replace(
-        snapshot(client),
+        with_identity(client, snapshot(client)),
         report_body=before.report_body,
+        run_history=before.run_history,
         report_row=before.report_row,
         report_screenshot_sha256=before.report_screenshot_sha256,
     )
@@ -191,6 +202,11 @@ def paired_token_authenticates(client: Client, token: str, tailnet_port: int) ->
             "paired device token still authenticates on the tailnet listener", False, str(error)
         )
     return Check("paired device token still authenticates on the tailnet listener", True, "")
+
+
+def state_errors(state: ReportState) -> list[str]:
+    """The stored report's read errors, row first."""
+    return [error for error in (state.row_error, state.screenshot_error) if error is not None]
 
 
 def report_survived(client: Client, before: Manifest) -> Check:
@@ -218,22 +234,26 @@ def report_survived(client: Client, before: Manifest) -> Check:
 def verify(args: argparse.Namespace) -> int:
     before = read_manifest(string_option(args, "manifest"))
     client = connect_args(args)
-    now = snapshot(client)
+    data_dir = Path(string_option(args, "data_dir"))
+    now = with_identity(
+        client, replace(snapshot(client), run_history=snapshot_run_history(client, data_dir))
+    )
     checks = manifest_checks(before, now)
+    checks.append(verify_identity(client, before, now))
     # The stored report row and screenshot are compared before the
-    # re-PUT below can repair them (task 364 re-check N1).
-    try:
-        state = report_state(Path(string_option(args, "data_dir")))
-    except ApiError as error:
-        # The screenshot itself could not be read (round 5): name that,
-        # with no invented row or digest line beside it.
-        stored = [Check("problem report state readable", False, str(error))]
-    else:
-        # A SQLite failure still carries the real digest, so the
-        # screenshot line compares the file as it is (round 5).
-        stored = report_checks(before, state.row, state.screenshot_sha256)
-        if state.error is not None:
-            stored.append(Check("problem report state readable", False, state.error))
+    # re-PUT below can repair them. A failed read of one never skips
+    # the other: the row is compared even when the screenshot cannot
+    # be read, and one run names both.
+    state = report_state(data_dir)
+    stored = report_checks(
+        before,
+        state.row,
+        state.screenshot_sha256,
+        screenshot_read=state.screenshot_error is None,
+    )
+    errors = state_errors(state)
+    if errors:
+        stored.append(Check("problem report state readable", False, "; ".join(errors)))
     checks += stored
     checks.append(Check(f"version reports api_version {client.api_version}", True, ""))
     checks.append(build_check(client.version, string_option(args, "expect_build")))

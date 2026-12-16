@@ -6,14 +6,14 @@ from typing import Literal
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.desktop.service import DesktopService, Snapshot
 from maxd.desktop.view import AxNode
 from support.gates import FullAutoGate
 from unit.test_desktop_look import DenseDriver
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 class _ListDriver(DenseDriver):
@@ -52,7 +52,7 @@ def test_a_withdrawn_ref_recovers_only_when_needed(
     async def verify() -> None:
         driver = _ListDriver()
         service = DesktopService(driver, monotonic)
-        tools = DesktopTools(service, FullAutoGate()).registry()
+        tools = DesktopTools(service, FullAutoGate(), None).registry()
         try:
             first = await tools.call(_RUN, "desktop_look", {})
             ref = _ref(first.text, "Action 10")

@@ -7,7 +7,9 @@ from typing import cast
 import httpx
 from fastapi.testclient import TestClient
 
+from maxd.agent.progress import SILENCE_MESSAGE
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.api.responses import ErrorEvent, run_event_from_json
 from maxd.api.run_limits import RunKind, timed_out_message
 from maxd.providers.base import Error
@@ -52,7 +54,9 @@ def test_rename_replaces_the_title_kind_even_when_the_english_text_matches(
     token = DeviceTokenStore(settings.database_path).create_device_token("local")
     with cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+        TestClient(
+            app, headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
+        ),
     ) as client:
         # An engine conversation is out of the chat list (task 565); it
         # still reads and renames by id, as its Activity row opens it.
@@ -77,7 +81,9 @@ def test_provider_mismatch_is_structured_in_activity_and_sse(tmp_path: Path) -> 
     token = DeviceTokenStore(settings.database_path).create_device_token("local")
     with cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+        TestClient(
+            app, headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
+        ),
     ) as client:
         item = client.get("/v1/activity?limit=10").json()[0]
         assert item["error_code"] == "unavailable"
@@ -110,6 +116,14 @@ def test_a_timed_out_run_carries_its_kind_as_a_copy_hint() -> None:
     assert error_detail("timed_out", "Timed out: the reply took too long.", None) is None
 
 
+def test_a_silent_run_carries_its_own_copy_hint() -> None:
+    """Found in the task 339 round-2 review: the silence watch ends a run
+    as ``timed_out`` with its own text, which mapped to no detail kind,
+    so the apps could only word it as a generic timeout."""
+    detail = error_detail("timed_out", SILENCE_MESSAGE, None)
+    assert detail is not None and detail.kind == "timed_out_silent"
+
+
 def test_only_the_original_engine_messages_get_copy_hints(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, None)
@@ -124,7 +138,9 @@ def test_only_the_original_engine_messages_get_copy_hints(tmp_path: Path) -> Non
     token = DeviceTokenStore(settings.database_path).create_device_token("local")
     with cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+        TestClient(
+            app, headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
+        ),
     ) as client:
         for index, chat in enumerate((literal, ideas)):
             path = f"/v1/conversations/{chat.id}"

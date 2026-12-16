@@ -8,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from maxd.action_identity import ActionIdentity
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonValue
@@ -24,7 +24,7 @@ from maxd.desktop.settle import tree_digest, wait_until_settled
 from maxd.desktop.view import AxNode, Frame
 from maxd.desktop.windows import modal_first
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 @pytest.mark.parametrize(
@@ -195,7 +195,7 @@ def _run(steps: list[JsonValue], look: bool) -> tuple[_Driver, _Recording, str, 
     async def scenario() -> tuple[str, bool]:
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, gate).registry()
+            tools = DesktopTools(service, gate, None).registry()
             if look:
                 await tools.call(_RUN, "desktop_look", {})
             result = await tools.call(_RUN, "desktop_act", {"steps": steps})

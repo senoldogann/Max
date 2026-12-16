@@ -1,0 +1,118 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Max could not convert the microphone audio into the format the dictation model needs." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max could not convert the microphone audio into the format the dictation model needs."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max mikrofon sesini dikte modelinin ihtiyaç duyduğu formata çeviremedi."
+          }
+        }
+      }
+    },
+    "Max could not download the dictation model. Check the connection and try again. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max could not download the dictation model. Check the connection and try again. %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max dikte modelini indiremedi. Bağlantıyı kontrol edip tekrar dene. %@"
+          }
+        }
+      }
+    },
+    "Max could not find a microphone on this device." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max could not find a microphone on this device."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu cihazda mikrofon bulamadı."
+          }
+        }
+      }
+    },
+    "Max could not find an audio format for this dictation model." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max could not find an audio format for this dictation model."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu dikte modeli için bir ses formatı bulamadı."
+          }
+        }
+      }
+    },
+    "Max could not finish dictation. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max could not finish dictation. %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max dikteyi bitiremedi. %@"
+          }
+        }
+      }
+    },
+    "Max could not start dictation. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max could not start dictation. %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max dikteyi başlatamadı. %@"
+          }
+        }
+      }
+    },
+    "Max needs the microphone. Turn it on in System Settings → Privacy & Security → Microphone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max needs the microphone. Turn it on in System Settings → Privacy & Security → Microphone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in mikrofona ihtiyacı var. Sistem Ayarları → Gizlilik ve Güvenlik → Mikrofon bölümünden aç."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

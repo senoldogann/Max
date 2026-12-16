@@ -5,12 +5,18 @@ folded the way migration 15's columns were (``search_keys``, Turkish
 I included), and matched with ``instr()`` over the stored folded
 text. Every term must match somewhere in a conversation (title or
 messages); when nothing matches all terms, any term may match.
+Conversations rank by how many terms they cover, then by newest
+activity (task 775), and a conversation's snippets cover distinct
+terms before repeating one, so a later correction carrying the rare
+term is not crowded out by earlier tentative matches.
 
-Only the owner's chats are eligible: a conversation needs a chat run
-(``prompt_version`` recorded, no schedule) and must not be a
-scheduled run's chat, an engine conversation (memory tidy, ideas:
-their runs record no prompt version) or the current conversation.
-A deleted chat has no rows, so it cannot come back.
+Only the owner's chats are eligible: a conversation must be of kind
+``chat`` with a chat run (``prompt_version`` recorded, no schedule),
+so a dedicated schedule chat, an engine conversation (memory tidy,
+ideas) and the current conversation stay out. A reminder that fires
+inside an owner chat hides only its own generated event and the turns
+linked to that run, never the chat or the owner's genuine turns
+(task 774). A deleted chat has no rows, so it cannot come back.
 """
 
 import sqlite3
@@ -35,15 +41,29 @@ class RecallHit:
     title: str
     last_activity: str
     snippets: tuple[str, ...]
+    #: Whether untrusted text entered that conversation (task 319): an
+    #: excerpt of it taints the conversation the excerpt enters.
+    tainted: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _Candidate:
+    """One matching message that could become a snippet."""
+
+    terms: frozenset[int]
+    #: Row order; within a conversation it is chronological.
+    order: int
+    text: str
 
 
 @dataclass
 class _Conversation:
+    tainted: bool
     title: str | None
     first_user_text: str | None
     last_activity: str
     matched_terms: set[int]
-    snippets: list[str]
+    candidates: list[_Candidate]
 
 
 def _ascii_fold(text: str) -> str:
@@ -102,9 +122,39 @@ def _snippet(text: str, terms: list[_Term]) -> str | None:
     return ("…" if start else "") + piece + ("…" if end < len(collapsed) else "")
 
 
+def _choose_snippets(candidates: list[_Candidate], terms: list[_Term]) -> tuple[str, ...]:
+    """Up to ``MAX_SNIPPETS`` excerpts covering distinct terms first.
+
+    Greedy by new terms covered, then by the message's own coverage,
+    then by recency (a later correction supersedes a tentative match);
+    slots left once every term is covered fill the same way. The
+    chosen excerpts read in chronological order.
+    """
+    # An exact repeat keeps only its latest occurrence.
+    pool = list({candidate.text: candidate for candidate in candidates}.values())
+    chosen: list[tuple[int, str]] = []
+    covered: set[int] = set()
+    while pool and len(chosen) < MAX_SNIPPETS:
+        best = max(
+            pool,
+            key=lambda candidate: (
+                len(candidate.terms - covered),
+                len(candidate.terms),
+                candidate.order,
+            ),
+        )
+        pool.remove(best)
+        snippet = _snippet(best.text, terms)
+        if snippet is None or any(snippet == taken for _, taken in chosen):
+            continue
+        chosen.append((best.order, snippet))
+        covered |= best.terms
+    return tuple(snippet for _, snippet in sorted(chosen))
+
+
 def _rows(
     connection: sqlite3.Connection, terms: list[_Term], current_run_id: str
-) -> list[tuple[str, str | None, str | None, str, str]]:
+) -> list[tuple[str, int, str | None, str | None, str, str]]:
     """Matching messages of eligible chats, newest activity first.
 
     One row per matching message: conversation id, stored title,
@@ -128,22 +178,25 @@ def _rows(
     for term in terms:
         parameters += list(term)
     return cast(
-        "list[tuple[str, str | None, str | None, str, str]]",
+        "list[tuple[str, int, str | None, str | None, str, str]]",
         connection.execute(
             f"""
-            SELECT c.id, c.title,
+            SELECT c.id, c.tainted, c.title,
                    (SELECT m2.text FROM messages m2
                      WHERE m2.conversation_id = c.id AND m2.role = 'user'
+                       AND m2.kind IS NULL
                      ORDER BY m2.created_at, m2.id LIMIT 1),
                    (SELECT max(m3.created_at) FROM messages m3
                      WHERE m3.conversation_id = c.id) AS last_at,
                    m.text
             FROM conversations c
             JOIN messages m ON m.conversation_id = c.id
-            WHERE c.id IS NOT (SELECT conversation_id FROM runs WHERE id = ?)
+            WHERE c.kind = 'chat'
+              AND c.id IS NOT (SELECT conversation_id FROM runs WHERE id = ?)
               AND EXISTS (SELECT 1 FROM runs r WHERE r.conversation_id = c.id
                             AND r.prompt_version IS NOT NULL AND r.schedule_id IS NULL)
-              AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.conversation_id = c.id
+              AND m.kind IS NULL
+              AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.id = m.run_id
                                 AND r.schedule_id IS NOT NULL)
               AND (({message_match}) OR ({title_match}))
             ORDER BY last_at DESC, c.id DESC, m.created_at, m.id
@@ -154,17 +207,22 @@ def _rows(
 
 
 def recall(database_path: Path, query: str, current_run_id: str) -> list[RecallHit]:
-    """Up to five past chats matching ``query``, newest activity first."""
+    """Up to five past chats matching ``query``.
+
+    Chats covering every term exclude partial matches; within the
+    eligible set, term coverage ranks first and newest activity
+    breaks ties (the row order, which the sort keeps stable).
+    """
     terms = _terms(query)
     if not terms:
         return []
     with closing(connect(database_path)) as connection:
         rows = _rows(connection, terms, current_run_id)
     conversations: dict[str, _Conversation] = {}
-    for conversation_id, title, first_user, last_at, text in rows:
+    for order, (conversation_id, tainted, title, first_user, last_at, text) in enumerate(rows):
         found = conversations.get(conversation_id)
         if found is None:
-            found = _Conversation(title, first_user, last_at, set(), [])
+            found = _Conversation(tainted == 1, title, first_user, last_at, set(), [])
             conversations[conversation_id] = found
             if title:
                 folded, turkish = search_keys(title)
@@ -182,17 +240,13 @@ def recall(database_path: Path, query: str, current_run_id: str) -> list[RecallH
         if not matched:
             continue  # the row matched on the title only
         found.matched_terms.update(matched)
-        if len(found.snippets) < MAX_SNIPPETS:
-            snippet = _snippet(text, terms)
-            if snippet is not None and snippet not in found.snippets:
-                found.snippets.append(snippet)
-    every = [found for found in conversations.values() if len(found.matched_terms) == len(terms)]
-    chosen = every or list(conversations.values())
+        found.candidates.append(_Candidate(frozenset(matched), order, text))
+    items = list(conversations.items())
+    every = [item for item in items if len(item[1].matched_terms) == len(terms)]
+    ranked = sorted(every or items, key=lambda item: -len(item[1].matched_terms))
     hits: list[RecallHit] = []
-    for conversation_id, found in list(conversations.items()):
-        if found not in chosen:
-            continue
-        snippets = tuple(found.snippets) or (
+    for conversation_id, found in ranked[:MAX_CONVERSATIONS]:
+        snippets = _choose_snippets(found.candidates, terms) or (
             _snippet(found.title or "", terms) or (found.title or ""),
         )
         hits.append(
@@ -201,8 +255,7 @@ def recall(database_path: Path, query: str, current_run_id: str) -> list[RecallH
                 display_title(found.title, found.first_user_text) or "Untitled chat",
                 found.last_activity[:10],
                 snippets,
+                found.tainted,
             )
         )
-        if len(hits) == MAX_CONVERSATIONS:
-            break
     return hits

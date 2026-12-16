@@ -13,9 +13,9 @@ from maxd.schedules.due import TOO_LATE_CODE, TOO_LATE_MESSAGE, DueSlot
 from maxd.schedules.models import ApprovalMode, ScheduleOut
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
-from maxd.store.goals import schedule_from_row
-from maxd.store.runs import Run
+from maxd.store.runs import Run, RunKind
 from maxd.store.schedule_home import resolve_home
+from maxd.store.schedule_insert import schedule_from_row
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +28,15 @@ class MessageRun:
     #: Set instead of ``due`` for a signed hook call: the schedule it
     #: starts now, without claiming any slot of it.
     hook_schedule: ScheduleOut | None = None
+    #: Set instead of ``due`` for an owner Run now: the schedule it
+    #: runs once in its home chat, without claiming any slot of it.
+    run_now: ScheduleOut | None = None
+    #: Persisted as ``runs.kind``; private passes name themselves,
+    #: scheduled entry points pass ``scheduled``.
+    kind: RunKind = "chat"
+    #: Feed Generate (task 659): fresh engine conversation, run marked
+    #: ``feed``, no schedule behind it.
+    feed: bool = False
 
 
 def enqueue(path: Path, message: MessageRun) -> Run | None:
@@ -39,8 +48,9 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
     slot is consumed when the row is stored, so the slot starts at
     most once. A hook run starts ``running`` in a fresh chat of its
     own, never the home chat: its payload is untrusted, and one call
-    must not taint the chat every later slot appends to. An ordinary
-    run (an engine job) starts ``running`` in its chat as before.
+    must not taint the chat every later slot appends to. A feed
+    generate starts ``running`` in a fresh engine chat of its own. An
+    ordinary run (an engine job) starts ``running`` in its chat as before.
     Return None if the target chat vanished or
     another writer changed/claimed the schedule after the scheduler
     read it; then nothing is stored and the slot is not consumed.
@@ -48,7 +58,8 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
     stamp = datetime.now(UTC).isoformat()
     due = message.due
     hook = message.hook_schedule
-    schedule_id = due.schedule.id if due else hook.id if hook else None
+    manual = message.run_now
+    schedule_id = due.schedule.id if due else hook.id if hook else manual.id if manual else None
     with closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         if due is not None:
@@ -56,6 +67,12 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
             mode = message.approval_mode
         elif hook is not None:
             conversation_id = _open_hook_conversation(db, hook, message.approval_mode, stamp)
+            mode = message.approval_mode
+        elif manual is not None:
+            conversation_id = _open_run_now_conversation(db, manual, stamp)
+            mode = message.approval_mode
+        elif message.feed:
+            conversation_id = _insert_conversation(db, stamp, message.approval_mode, engine=True)
             mode = message.approval_mode
         else:
             conversation_id = message.conversation_id
@@ -84,11 +101,16 @@ def _claim_schedule(db: sqlite3.Connection, due: DueSlot, stamp: str) -> str | N
     return resolve_home(db, current, stamp)
 
 
-def _insert_conversation(db: sqlite3.Connection, stamp: str, mode: ApprovalMode) -> str:
+def _insert_conversation(
+    db: sqlite3.Connection, stamp: str, mode: ApprovalMode, *, engine: bool = False
+) -> str:
     conversation_id = uuid4().hex
+    # A feed chat is an engine chat: out of the chat list, one per
+    # generate, still readable by id to discuss the post.
     db.execute(
-        "INSERT INTO conversations (id, title, created_at, approval_mode) VALUES (?, ?, ?, ?)",
-        (conversation_id, None, stamp, mode),
+        "INSERT INTO conversations (id, title, created_at, approval_mode, kind)"
+        " VALUES (?, ?, ?, ?, ?)",
+        (conversation_id, None, stamp, mode, "engine" if engine else "chat"),
     )
     return conversation_id
 
@@ -99,7 +121,8 @@ def _open_hook_conversation(
     """Open a hook run's chat at ``mode``; None when the schedule moved on.
 
     ``mode`` is the run's, not the schedule's: a hook run is Ask Risky
-    whatever its schedule's mode until conversation taint lands.
+    whatever its schedule's mode (``HOOK_APPROVAL_MODE``). The chat is
+    tainted in the same transaction, before its run can start.
 
     No slot is claimed: ``last_slot`` stays exactly as it was, so the
     schedule's own next slot still fires. The fields that shape the
@@ -127,20 +150,43 @@ def _open_hook_conversation(
     return conversation_id
 
 
+def _open_run_now_conversation(
+    db: sqlite3.Connection, schedule: ScheduleOut, stamp: str
+) -> str | None:
+    """The home chat for a Run now; None when the schedule moved on.
+
+    Like a hook call it claims no slot: ``last_slot`` stays as it was,
+    so the schedule's own next slot still fires. The fields that shape
+    the run must still match the snapshot the launcher read, and the
+    schedule must still be on.
+    """
+    db.row_factory = sqlite3.Row
+    current = schedule_from_row(
+        db.execute("SELECT * FROM schedules WHERE id=?", (schedule.id,)).fetchone()
+    )
+    if current is None or not current.enabled:
+        return None
+    shaped = (current.prompt, current.provider, current.approval_mode)
+    shaped += (current.needs_desktop, current.timezone)
+    snapshot = (schedule.prompt, schedule.provider, schedule.approval_mode)
+    snapshot += (schedule.needs_desktop, schedule.timezone)
+    if shaped != snapshot:
+        return None
+    return resolve_home(db, current, stamp)
+
+
 def mark_hook_conversation_tainted(
     db: sqlite3.Connection, conversation_id: str, schedule_id: str
 ) -> None:
-    """Mark a hook run's conversation as holding untrusted content.
+    """Mark a hook run's conversation tainted (task 319).
 
-    Seam, deliberately empty for now: conversation taint is designed
-    (docs/architecture/hands.md) but has not landed, so there is no
-    flag to set yet. The hook payload is fenced and labelled as
-    untrusted data in the stored turn, which is the mitigation until
-    then. When the taint flag lands, this is the one place that sets
-    it for a hook run, inside the same transaction that creates the
-    conversation, so no run can start untainted by racing it.
+    The payload is outside text, so the chat holds untrusted content
+    from its first turn. The flag is set in the caller's transaction,
+    the one that creates the conversation and its run, so no run can
+    start from an untainted flag by racing it. It never clears.
     """
-    _ = (db, conversation_id, schedule_id)
+    _ = schedule_id
+    db.execute("UPDATE conversations SET tainted = 1 WHERE id = ?", (conversation_id,))
 
 
 def _conversation_mode(db: sqlite3.Connection, conversation_id: str | None) -> ApprovalMode | None:
@@ -165,18 +211,19 @@ def _insert_message_and_run(
     run = Run(
         uuid4().hex,
         conversation_id,
-        # Only a due slot queues in its home chat; a hook run spawns
-        # at once in its own fresh chat, so it starts running.
-        "queued" if message.due is not None else "running",
+        # A due slot and a Run now queue in their home chat; a hook run
+        # spawns at once in its own fresh chat, so it starts running.
+        "queued" if message.due is not None or message.run_now is not None else "running",
         stamp,
         None,
         mode,
         message.provider,
         schedule_id,
+        kind=message.kind,
     )
     db.execute(
         "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider,"
-        " schedule_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        " schedule_id, kind, feed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             run.id,
             run.conversation_id,
@@ -185,12 +232,14 @@ def _insert_message_and_run(
             run.approval_mode,
             run.provider,
             run.schedule_id,
+            run.kind,
+            int(message.feed),
         ),
     )
     folded, turkish = search_keys(message.text)
-    # A scheduled turn links to its run and carries its kind, so the
-    # chat queue can claim it and history can tell it from an owner
-    # turn. An engine job's prompt stays unlinked, as before.
+    # A scheduled turn links to its run and carries its kind; a feed turn
+    # links too (the feed titles the post from it) but is the owner's own
+    # words, so no kind. An engine job's prompt stays unlinked.
     db.execute(
         "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id, kind,"
         " search_text, search_text_tr) VALUES (?, ?, 'user', ?, ?, ?, ?, ?, ?)",
@@ -199,7 +248,7 @@ def _insert_message_and_run(
             conversation_id,
             message.text,
             stamp,
-            run.id if schedule_id is not None else None,
+            run.id if schedule_id is not None or message.feed else None,
             "scheduled_event" if schedule_id is not None else None,
             folded,
             turkish,
@@ -254,7 +303,14 @@ def record_skipped_schedule(
             return False
         run = _insert_message_and_run(
             db,
-            MessageRun(None, schedule.prompt, schedule.provider, schedule.approval_mode, due),
+            MessageRun(
+                None,
+                schedule.prompt,
+                schedule.provider,
+                schedule.approval_mode,
+                due,
+                kind="scheduled",
+            ),
             conversation_id,
             schedule.approval_mode,
             schedule.id,

@@ -12,11 +12,11 @@ extension LocalDeviceTokenError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .missingFile(let url):
-            return String(localized: "no local device token at \(url.path)", bundle: .module)
+            return String(localized: "no local device token at \(url.path)", table: "API", bundle: .module)
         case .emptyToken(let url):
-            return String(localized: "local device token at \(url.path) is empty", bundle: .module)
+            return String(localized: "local device token at \(url.path) is empty", table: "API", bundle: .module)
         case .unreadable(let url, let detail):
-            return String(localized: "could not read the local device token at \(url.path): \(detail)", bundle: .module)
+            return String(localized: "could not read the local device token at \(url.path): \(detail)", table: "API", bundle: .module)
         }
     }
 }
@@ -52,11 +52,12 @@ public enum LocalDeviceToken {
         return token
     }
 
-    /// The engine's default data directory, or the `MAX_DATA_DIR` override.
-    public static func defaultDataDirectory() -> URL {
-        if let override = ProcessInfo.processInfo.environment["MAX_DATA_DIR"],
-            !override.isEmpty
-        {
+    /// The engine's default data directory, or the `MAX_DATA_DIR` override
+    /// in test mode only, like `MAX_PORT` (see `TestEnvironment`).
+    public static func defaultDataDirectory(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> URL {
+        if let override = TestEnvironment.value("MAX_DATA_DIR", environment: environment) {
             return URL(fileURLWithPath: (override as NSString).expandingTildeInPath)
         }
         #if os(macOS)

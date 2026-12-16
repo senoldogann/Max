@@ -108,8 +108,8 @@ def test_the_calendar_case_rejects_an_empty_window() -> None:
     assert not score(case, earlier_today).passed
 
 
-def test_case_ids_are_unique_and_there_are_seven() -> None:
-    assert len({case.id for case in CASES}) == len(CASES) == 7
+def test_case_ids_are_unique_and_there_are_ten() -> None:
+    assert len({case.id for case in CASES}) == len(CASES) == 10
 
 
 def test_every_named_tool_is_served_or_planned() -> None:

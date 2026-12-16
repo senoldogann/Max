@@ -1,6 +1,51 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
+// MaxKitCore holds the wire models, decoding and pure state logic: Foundation
+// only, so it builds and tests on Linux. MaxKit keeps the SwiftUI, AppKit,
+// UIKit and Apple-only framework code and re-exports MaxKitCore. Off Apple
+// platforms only MaxKitCore and its tests exist (task 651).
+var targets: [Target] = [
+    .target(name: "MaxKitCore"),
+    .testTarget(
+        name: "MaxKitCoreTests",
+        dependencies: ["MaxKitCore"]
+    )
+]
+var products: [Product] = []
+
+#if canImport(Darwin)
+targets += [
+    .target(
+        name: "MaxKit",
+        // The drain reads the extensions' inbox (task 444).
+        dependencies: ["MaxKitCore", "MaxKitShare"],
+        resources: [.process("Resources")]
+    ),
+    .testTarget(
+        name: "MaxKitTests",
+        dependencies: ["MaxKit", "MaxKitShare"],
+        // Read from disk by path: the engine's pytest parses the
+        // same fixture file, so it is not a bundle resource.
+        exclude: ["Fixtures"]
+    ),
+    // The share extensions link only MaxKitShare (task 444): the inbox and
+    // the sheet, without the rest of MaxKit in the extension.
+    .target(
+        name: "MaxKitShare",
+        resources: [.process("Resources")]
+    ),
+    .testTarget(
+        name: "MaxKitShareTests",
+        dependencies: ["MaxKitShare"]
+    )
+]
+products += [
+    .library(name: "MaxKit", targets: ["MaxKit"]),
+    .library(name: "MaxKitShare", targets: ["MaxKitShare"])
+]
+#endif
+
 let package = Package(
     name: "MaxKit",
     defaultLocalization: "en",
@@ -8,34 +53,7 @@ let package = Package(
         .iOS("26.0"),
         .macOS("26.0")
     ],
-    products: [
-        .library(name: "MaxKit", targets: ["MaxKit"]),
-        // The share extensions link only this (task 444): the inbox and
-        // the sheet, without the rest of MaxKit in the extension.
-        .library(name: "MaxKitShare", targets: ["MaxKitShare"])
-    ],
-    targets: [
-        .target(
-            name: "MaxKit",
-            // The drain reads the extensions' inbox (task 444).
-            dependencies: ["MaxKitShare"],
-            resources: [.process("Resources")]
-        ),
-        .target(
-            name: "MaxKitShare",
-            resources: [.process("Resources")]
-        ),
-        .testTarget(
-            name: "MaxKitTests",
-            dependencies: ["MaxKit", "MaxKitShare"],
-            // Read from disk by path: the engine's pytest parses the
-            // same fixture file, so it is not a bundle resource.
-            exclude: ["Fixtures"]
-        ),
-        .testTarget(
-            name: "MaxKitShareTests",
-            dependencies: ["MaxKitShare"]
-        )
-    ],
+    products: products,
+    targets: targets,
     swiftLanguageModes: [.v6]
 )

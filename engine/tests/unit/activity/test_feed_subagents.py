@@ -50,9 +50,11 @@ def test_a_run_without_sub_agents_counts_none() -> None:
 
 
 def test_the_sub_agent_start_has_no_action_kind_of_its_own() -> None:
-    assert {"subagent"} == NON_ACTION_TOOLS
+    # find_help (task 619) is a lookup of tool descriptions, also no action.
+    assert {"subagent", "find_help"} == NON_ACTION_TOOLS
     assert "subagent" not in TOOL_ACTION_KINDS
     assert action_kinds(["subagent"]) == ("replied",)
+    assert action_kinds(["find_help"]) == ("replied",)
 
 
 def test_a_stored_tool_name_with_no_kind_is_skipped_not_raised_on() -> None:

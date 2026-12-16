@@ -1,0 +1,68 @@
+[
+  {
+    "tag": "stable-20261214",
+    "pair": "old_app_new_engine",
+    "detail": "GET /v1/approvals response 200[].category: value 'run_commands' added",
+    "reason": "task 561, lead-accepted for PR #312 (tasks 319/320): at stable-20261214 Approval.init(from:) decodes category as ApprovalCategory (apps/MaxKit/Sources/MaxKit/Approvals/ApprovalCardModels.swift:327), an OpenEnum whose unknown raw value maps to .unknown(raw:) (apps/MaxKit/Sources/MaxKit/API/ApprovalCategory.swift:12,31; OpenEnum.swift:22-24), proven by ApprovalTests.swift:166; the card shows it with only Deny enabled"
+  },
+  {
+    "tag": "stable-20261214",
+    "pair": "old_app_new_engine",
+    "detail": "GET /v1/approvals response 200[].title_key: value 'schedule_create' added",
+    "reason": "task 561, lead-accepted for PR #312 (tasks 319/320): at stable-20261214 Approval.init(from:) decodes title_key with decodeIfPresent as ApprovalTitleKey (ApprovalCardModels.swift:349), an OpenEnum with .unknown(String) (ApprovalCardModels.swift:59,88; OpenEnum.swift:22-24), proven by ApprovalTests.swift:301; an unknown kind reads as the generic title"
+  },
+  {
+    "tag": "stable-20261214",
+    "pair": "old_app_new_engine",
+    "detail": "POST /v1/approvals/{approval_id}/decision response 200.categories[]: value 'run_commands' added",
+    "reason": "task 561, lead-accepted for PR #312 (tasks 319/320): at stable-20261214 Approval.init(from:) decodes categories as [ApprovalCategory] (ApprovalCardModels.swift:332-335), each unknown value .unknown(raw:) (ApprovalCategory.swift:31; OpenEnum.swift:22-24), proven by ApprovalTests.swift:244 (POST decision decodes the same Approval type, MaxClient.swift:324-331)"
+  },
+  {
+    "tag": "stable-20261214",
+    "pair": "old_app_new_engine",
+    "detail": "POST /v1/approvals/{approval_id}/decision response 200.category: value 'run_commands' added",
+    "reason": "task 561, lead-accepted for PR #312 (tasks 319/320): at stable-20261214 Approval.init(from:) decodes category as ApprovalCategory (apps/MaxKit/Sources/MaxKit/Approvals/ApprovalCardModels.swift:327), an OpenEnum whose unknown raw value maps to .unknown(raw:) (apps/MaxKit/Sources/MaxKit/API/ApprovalCategory.swift:12,31; OpenEnum.swift:22-24), proven by ApprovalTests.swift:166; the card shows it with only Deny enabled (POST decision decodes the same Approval type, MaxClient.swift:324-331)"
+  },
+  {
+    "tag": "stable-20261214",
+    "pair": "old_app_new_engine",
+    "detail": "POST /v1/approvals/{approval_id}/decision response 200.title_key: value 'schedule_create' added",
+    "reason": "task 561, lead-accepted for PR #312 (tasks 319/320): at stable-20261214 Approval.init(from:) decodes title_key with decodeIfPresent as ApprovalTitleKey (ApprovalCardModels.swift:349), an OpenEnum with .unknown(String) (ApprovalCardModels.swift:59,88; OpenEnum.swift:22-24), proven by ApprovalTests.swift:301; an unknown kind reads as the generic title (POST decision decodes the same Approval type, MaxClient.swift:324-331)"
+  },
+  {
+    "tag": "stable-20261214",
+    "pair": "old_app_new_engine",
+    "detail": "GET /v1/policy response 200.categories[].id: value 'run_commands' added",
+    "reason": "task 561, lead-accepted for PR #312 (tasks 319/320): at stable-20261214 PermissionPolicy decodes each row's id as PolicyCategoryID (apps/MaxKit/Sources/MaxKit/Permissions/PermissionPolicy.swift:162), whose Decodable init keeps an unknown raw id as .unknown(String) (PermissionPolicy.swift:50,63-67), proven by PolicyTests.swift:26; GET and PATCH both decode PermissionPolicy (MaxClient+Policy.swift:16-17,48-49)"
+  },
+  {
+    "tag": "stable-20261214",
+    "pair": "old_app_new_engine",
+    "detail": "PATCH /v1/policy/categories/{category_id} response 200.categories[].id: value 'run_commands' added",
+    "reason": "task 561, lead-accepted for PR #312 (tasks 319/320): at stable-20261214 PermissionPolicy decodes each row's id as PolicyCategoryID (apps/MaxKit/Sources/MaxKit/Permissions/PermissionPolicy.swift:162), whose Decodable init keeps an unknown raw id as .unknown(String) (PermissionPolicy.swift:50,63-67), proven by PolicyTests.swift:26; GET and PATCH both decode PermissionPolicy (MaxClient+Policy.swift:16-17,48-49)"
+  },
+  {
+    "tag": "stable-20261214",
+    "pair": "old_app_new_engine",
+    "detail": "GET /v1/runs/{run_id}/events response 200<approval_requested>.categories[]: value 'run_commands' added",
+    "reason": "task 561, lead-accepted for PR #312 (tasks 319/320): at stable-20261214 RunEvent approval_requested decodes categories as [ApprovalCategory] (RunEvent.swift:126-128), each unknown value .unknown(raw:) (ApprovalCategory.swift:31; OpenEnum.swift:22-24), proven by RunEventTests.swift:122"
+  },
+  {
+    "tag": "stable-20261214",
+    "pair": "old_app_new_engine",
+    "detail": "GET /v1/runs/{run_id}/events response 200<approval_requested>.category: value 'run_commands' added",
+    "reason": "task 561, lead-accepted for PR #312 (tasks 319/320): at stable-20261214 RunEvent approval_requested reads category as a String and maps it with ApprovalCategory(rawValue:) (apps/MaxKit/Sources/MaxKit/API/RunEvent.swift:121-122), unknown -> .unknown(raw:) (ApprovalCategory.swift:31), proven by RunEventTests.swift:112"
+  },
+  {
+    "tag": "stable-20261214",
+    "pair": "old_app_new_engine",
+    "detail": "GET /v1/runs/{run_id}/events response 200<approval_requested>.title_key: value 'schedule_create' added",
+    "reason": "task 561, lead-accepted for PR #312 (tasks 319/320): at stable-20261214 RunEvent approval_requested decodes title_key with decodeIfPresent as ApprovalTitleKey (RunEvent.swift:136-138), an OpenEnum with .unknown(String) (ApprovalCardModels.swift:59,88; OpenEnum.swift:22-24), proven by ApprovalTests.swift:301"
+  },
+  {
+    "tag": "stable-20261215",
+    "pair": "new_app_old_engine",
+    "detail": "POST /v1/approvals/{approval_id}/decision request.scope: field added",
+    "reason": "task 392 (exceptions list task 561): at stable-20261215 DecisionBody is extra='forbid' (engine/src/maxd/api/approvals.py:87), so scope must never reach an old engine; an old engine never sets scope_offered on the card (absent on GET /v1/approvals rows and approval_requested events), and the apps slice sends scope only when the card's scope_offered is true, gated where the decision body is built (ApprovalDecisionRequest/decideApproval, apps/MaxKit/Sources/MaxKit/API/MaxClient.swift:30,347-353), so a card from an old engine sends no scope field"
+  }
+]

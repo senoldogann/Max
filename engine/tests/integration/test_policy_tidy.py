@@ -23,6 +23,7 @@ from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
 from maxd.api.app import MemoryMaintenance, create_app_with_maintenance
+from maxd.api.auth import API_VERSION
 from maxd.approvals.broker import ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
@@ -56,7 +57,7 @@ class _TidyProvider:
         assert mcp is not None
         async with (
             mcp_http_client(mcp.token) as authorized,
-            streamable_http_client(mcp.url, http_client=authorized) as (read, write, _),
+            streamable_http_client(mcp.url, http_client=authorized) as (read, write),
             ClientSession(read, write) as session,
         ):
             await session.initialize()
@@ -102,7 +103,7 @@ class _Setup:
         )
         devices = DeviceTokenStore(self.settings.database_path)
         self.headers = {
-            "X-Max-API": "3",
+            "X-Max-API": str(API_VERSION),
             "Authorization": f"Bearer {devices.create_device_token('phone')}",
         }
 
@@ -160,7 +161,7 @@ def test_unanswered_memory_ask_expires_and_the_tidy_ends_skipped(tmp_path: Path)
             await asyncio.wait_for(asyncio.gather(*setup.app.state.run_tasks), HANG_GUARD_SECONDS)
             assert (tmp_path / "MEMORY.md").read_bytes() == before
             [result] = setup.provider.results
-            assert result.isError
+            assert result.is_error
             [expired] = setup.broker.store.list(["expired"], 10)
             assert expired.category == "memory"
             assert expired.categories == ("memory",)
@@ -204,6 +205,6 @@ def test_approved_memory_ask_lets_the_tidy_rewrite(tmp_path: Path) -> None:
             await asyncio.wait_for(asyncio.gather(*setup.app.state.run_tasks), HANG_GUARD_SECONDS)
             assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "tidy fact\n"
             [result] = setup.provider.results
-            assert not result.isError
+            assert not result.is_error
 
     asyncio.run(scenario())

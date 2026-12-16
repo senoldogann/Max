@@ -28,14 +28,24 @@ extension ChatSession {
             await leaveDeletedChat(id: post.conversationID)
             return
         }
-        let retriable = (isConnectionError(error) || isEngineStopping(error)) && engineHasQueue == true
+        // An attachment post replays by its stable message id and
+        // the same attachment ids, so it is retriable on the same
+        // terms as a queued post even without the queue.
+        let retriable = (isConnectionError(error) || isEngineStopping(error))
+            && (engineHasQueue == true || post.hasAttachments)
         if let live = posts.first(where: { $0.id == post.id }), !isRecovered(live, held: heldRecoveredIDs),
            !retriable
         {
             deferPendingForReview(live)
-            if conversationID == live.conversationID, draft.isEmpty {
-                restoreDraft(live.text, dictated: live.dictated)
-                retryPost = live
+            // With chips already in the composer, the text is not
+            // restored without its files; the entry stays in review.
+            if conversationID == live.conversationID, draft.isEmpty,
+               !live.hasAttachments || pendingAttachments.isEmpty {
+                // The same restore as a manual review, reply target
+                // included: an unclear 500 or an undecodable ACK may
+                // hide a committed run, and only an exact resend under
+                // the same id is answered with that run.
+                restoreReviewedPost(live)
             }
         }
         if isConnectionError(error) || isEngineStopping(error) {
