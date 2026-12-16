@@ -226,6 +226,10 @@ class DesktopTools:
                     decision, "Desktop access was not approved."
                 ):
                     return denied
+                # A card fill can land while the gate waits (a parallel call
+                # of the same run), so the first check is not enough.
+                if run.activity.has_card_fill() and bundle.casefold() in BROWSER_BUNDLE_IDS:
+                    return ToolResult(CARD_FILL_DESKTOP_REFUSAL, True)
                 return ToolResult(await read(bundle), False)
         except DesktopRefusal as error:
             return ToolResult(str(error), True, refusal=error.refusal)
