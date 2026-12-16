@@ -100,6 +100,9 @@ class ProviderCall:
     tokens_in: int | None
     tokens_out: int | None
     ttft_ms: int | None = None
+    prompt_chars: int | None = None
+    history_chars: int | None = None
+    prompt_version: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -19,6 +19,42 @@ public enum ClaudeModelChoice {
         )
     }
 
+    /// The shared words of the Claude settings screen on both apps.
+    public static var title: String {
+        String(localized: "Claude settings title", table: "ClaudeModels", bundle: .module)
+    }
+
+    public static var modelLabel: String {
+        String(localized: "Model", table: "ClaudeModels", bundle: .module)
+    }
+
+    public static var effortLabel: String {
+        String(localized: "Effort", table: "ClaudeModels", bundle: .module)
+    }
+
+    public static var saveLabel: String {
+        String(localized: "Save Claude choice", table: "ClaudeModels", bundle: .module)
+    }
+
+    public static var unavailableText: String {
+        String(
+            localized: "Update Max on the Mac to change the Claude model.",
+            table: "ClaudeModels", bundle: .module
+        )
+    }
+
+    public static func effortName(_ level: ClaudeEffort) -> String {
+        switch level {
+        case .default:
+            return String(localized: "Effort default", table: "ClaudeModels", bundle: .module)
+        case .low: return String(localized: "Low", table: "ClaudeModels", bundle: .module)
+        case .medium:
+            return String(localized: "Effort medium", table: "ClaudeModels", bundle: .module)
+        case .high: return String(localized: "High", table: "ClaudeModels", bundle: .module)
+        case .unknown(let raw): return raw
+        }
+    }
+
     /// The model's own efforts, or the standard levels for the default or
     /// a saved model the route does not name.
     public static func efforts(for modelID: String, in models: [ProviderModel]) -> [ClaudeEffort] {

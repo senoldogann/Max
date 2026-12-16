@@ -115,6 +115,8 @@ def _policy_checks(before: Manifest, now: Manifest) -> list[Check]:
     problems: list[str] = []
     if now.policy.revision != before.policy.revision:
         problems.append(f"revision {before.policy.revision} -> {now.policy.revision}")
+    if now.policy.never_ask != before.policy.never_ask:
+        problems.append(f"never_ask {before.policy.never_ask} -> {now.policy.never_ask}")
     for category, choice in before.policy.choices.items():
         current = now.policy.choices.get(category)
         if current != choice:

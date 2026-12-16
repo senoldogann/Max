@@ -562,6 +562,9 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     case scheduleHomeChat = "schedule_home_chat"
     /// Optional Claude model and effort writes on the local Mac.
     case claudeModelChoice = "claude_model_choice"
+    /// The phone-writable Claude choice: `GET`/`PUT /v1/settings/claude-choice`,
+    /// limited to `claude_model` and `claude_effort` (task 629).
+    case claudeChoicePhone = "claude_choice_phone"
     /// Provider model lists: `GET /v1/providers/{id}/models`, behind the
     /// Claude model picker (task 629). An engine before it lists no
     /// `provider_models`, so the pane keeps its text field.
