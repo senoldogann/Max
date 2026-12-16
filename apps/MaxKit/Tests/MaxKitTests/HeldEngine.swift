@@ -231,6 +231,9 @@ final class HeldRequest: @unchecked Sendable {
     /// The timeout the request was sent with, as URL loading received it.
     var timeoutInterval: TimeInterval { loader.request.timeoutInterval }
 
+    /// The cache policy the request was sent with (task 893).
+    var cachePolicy: URLRequest.CachePolicy { loader.request.cachePolicy }
+
     /// The body as text, as the tests read the JSON the app sent.
     var bodyText: String { String(decoding: body, as: UTF8.self) }
 

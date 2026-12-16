@@ -31,6 +31,8 @@ public struct LibraryScreen: View {
     @Bindable private var session: LibrarySession
     private let onOpenConversation: (String) -> Void
     @State private var detailItem: LibraryEntry?
+    /// Export recheck refused (task 893): inline error shown.
+    @State private var exportRefused = false
 
     public init(
         session: LibrarySession,
@@ -45,6 +47,23 @@ public struct LibraryScreen: View {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                 capsule
                 chips
+                if exportRefused, session.failure == nil {
+                    MaxInlineError(
+                        message: String(
+                            localized: "Could not load this item. Try again.",
+                            table: "Library", bundle: .module
+                        ),
+                        action: MaxStateAction(
+                            title: localized("Try again", table: "Shared"),
+                            isRunning: session.isLoading
+                        ) {
+                            exportRefused = false
+                            Task { await session.load() }
+                        }
+                    )
+                    .padding(.bottom, 8)
+                    .accessibilityIdentifier("library-export-refused")
+                }
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -58,11 +77,24 @@ public struct LibraryScreen: View {
         .task(id: ObjectIdentifier(session)) {
             await session.loadIfStale(now: .now)
         }
+        .onChange(of: detailItem?.id) { _, id in
+            if id != nil { exportRefused = false }
+        }
         .sheet(item: $detailItem) { item in
             LibraryDetail(
                 item: item, loader: session.attachments,
-                onOpenConversation: onOpenConversation
+                onOpenConversation: onOpenConversation,
+                onExportRefused: {
+                    exportRefused = true
+                    // Reload: deleted row/preview leave too.
+                    Task { await session.load() }
+                }
             )
+            // Keyed by loader too: after a reconnect replaces the
+            // session's loader, the detail (and its @State
+            // exporter) is rebuilt on the new one, so an export
+            // never runs on the old pairing's loader (task 893).
+            .id("\(item.id)|\(ObjectIdentifier(session.attachments))")
         }
     }
 
