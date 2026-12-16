@@ -7,6 +7,7 @@ Cutting the turn that saved a draft (an edit or ask-again) deletes its
 pending draft in the same transaction, so no draft outlives its card.
 """
 
+import hashlib
 import sqlite3
 import uuid
 from contextlib import closing
@@ -39,6 +40,12 @@ class MessageDraft:
     status: StoredStatus
     created_at: datetime
     updated_at: datetime
+
+
+def draft_revision(draft: MessageDraft) -> str:
+    """The opaque revision binding a card's send to recipient, text and stamp."""
+    payload = f"{draft.recipient}\0{draft.text}\0{draft.updated_at.isoformat()}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def _read(db: sqlite3.Connection, draft_id: str) -> MessageDraft | None:
@@ -100,7 +107,13 @@ class MessageDraftStore:
             return _read(connection, draft_id)
 
     def admit(
-        self, draft_id: str, action: DraftAction, text: str | None, claim: str | None
+        self,
+        draft_id: str,
+        action: DraftAction,
+        text: str | None,
+        claim: str | None,
+        *,
+        revision: str | None = None,
     ) -> MessageDraft | None:
         """Commit a card edit, discard or exclusive send claim before any delivery."""
         initialize_database(self.database_path)
@@ -113,6 +126,8 @@ class MessageDraftStore:
                 raise DraftConflict(f"draft_{draft.status}")
             if not _retained(db, draft):
                 raise DraftConflict("draft_stale")
+            if action == "sending" and revision != draft_revision(draft):
+                raise DraftConflict("draft_changed")
             db.execute(
                 "UPDATE message_drafts SET text = COALESCE(?, text), updated_at = ?,"
                 " status = ?, claim = ? WHERE id = ?",

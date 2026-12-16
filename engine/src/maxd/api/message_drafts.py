@@ -7,6 +7,7 @@ is touched. Edit changes a pending draft's text; Discard closes it.
 
 import asyncio
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
@@ -20,15 +21,18 @@ from maxd.messages.logic import text_refusal
 from maxd.messages.sender import AppleScriptSender
 from maxd.messages.store import ChatDatabase
 from maxd.response_model import ResponseModel
+from maxd.store.conversation_taint import ConversationTaintStore
 from maxd.store.message_drafts import (
     DraftAction,
     DraftConflict,
-    DraftStatus,
     MessageDraft,
     MessageDraftStore,
     SendOutcome,
+    draft_revision,
 )
 from maxd.store.policy import PolicyCorruptError, PolicyStore
+
+DraftStatusOut = Literal["pending", "sent", "discarded", "sending", "delivery_unknown"]
 
 
 class MessageDraftOut(ResponseModel):
@@ -37,13 +41,22 @@ class MessageDraftOut(ResponseModel):
     id: str
     to: str
     text: str
-    status: DraftStatus
+    status: DraftStatusOut
+    revision: str = Field(
+        default="", description="Opaque revision of the recipient, text and update stamp."
+    )
 
 
 class MessageDraftEditBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: str = Field(min_length=1, max_length=MAX_SEND_CHARS)
+
+
+class MessageDraftSendBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    revision: str
 
 
 class _CardApprovedGate:
@@ -69,8 +82,14 @@ class _CardApprovedGate:
         return False
 
 
-def _out(draft: MessageDraft, status: DraftStatus) -> MessageDraftOut:
-    return MessageDraftOut(id=draft.id, to=draft.recipient, text=draft.text, status=status)
+def _out(draft: MessageDraft, status: DraftStatusOut) -> MessageDraftOut:
+    return MessageDraftOut(
+        id=draft.id,
+        to=draft.recipient,
+        text=draft.text,
+        status=status,
+        revision=draft_revision(draft),
+    )
 
 
 async def _admit(
@@ -80,9 +99,12 @@ async def _admit(
     *,
     text: str | None = None,
     claim: str | None = None,
+    revision: str | None = None,
 ) -> MessageDraft:
     try:
-        draft = await asyncio.to_thread(store.admit, draft_id, action, text, claim)
+        draft = await asyncio.to_thread(
+            store.admit, draft_id, action, text, claim, revision=revision
+        )
     except DraftConflict as error:
         raise HTTPException(409, detail={"code": str(error)}) from None
     if draft is None:
@@ -99,10 +121,19 @@ def register_message_drafts(router: APIRouter, database_path: Path) -> None:
         AppleScriptSender(),
     )
 
+    @router.get("/v1/message-drafts/{draft_id}")
+    async def get_message_draft(draft_id: str) -> MessageDraftOut:
+        draft = await asyncio.to_thread(store.get, draft_id)
+        if draft is None:
+            raise HTTPException(status_code=404, detail="message draft not found")
+        return _out(draft, draft.status)
+
     @router.post("/v1/message-drafts/{draft_id}/send")
-    async def send_message_draft(draft_id: str) -> MessageDraftOut:
+    async def send_message_draft(draft_id: str, body: MessageDraftSendBody) -> MessageDraftOut:
         claim = uuid4().hex
-        admitting = asyncio.create_task(_admit(store, draft_id, "sending", claim=claim))
+        admitting = asyncio.create_task(
+            _admit(store, draft_id, "sending", claim=claim, revision=body.revision)
+        )
         try:
             draft = await asyncio.shield(admitting)
         except asyncio.CancelledError:
@@ -112,8 +143,11 @@ def register_message_drafts(router: APIRouter, database_path: Path) -> None:
             raise
         outcome: SendOutcome = "delivery_unknown"
         try:
+            tainted = await asyncio.to_thread(
+                ConversationTaintStore(database_path).is_tainted, draft.conversation_id
+            )
             run = RunContext(
-                draft.run_id, "full_auto", None, draft.conversation_id, ConversationTaint(False)
+                draft.run_id, "full_auto", None, draft.conversation_id, ConversationTaint(tainted)
             )
             result = await tools.send(run, {"to": draft.recipient, "text": draft.text})
             if result.error_code in ("timeout", "other"):
