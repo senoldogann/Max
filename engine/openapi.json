@@ -2700,6 +2700,89 @@
         }
       }
     },
+    "/v1/devices/me/live-activity-start-token": {
+      "put": {
+        "summary": "Put Start Token",
+        "operationId": "put_start_token_v1_devices_me_live_activity_start_token_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushTokenBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Start Token",
+        "description": "The app says it has no start token now (activities switched off).",
+        "operationId": "delete_start_token_v1_devices_me_live_activity_start_token_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/v1/runs/{run_id}/live-activity-token": {
+      "put": {
+        "summary": "Put Activity Token",
+        "operationId": "put_activity_token_v1_runs__run_id__live_activity_token_put",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushTokenBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/push-preferences": {
       "get": {
         "summary": "Get Push Preferences",
