@@ -404,3 +404,33 @@ def test_add_after_a_fenced_block_stays_outside_the_fence() -> None:
     op = add(section="How-to", key="new-way", text="New way.", source="work")
     applied = run((op,), text=text)
     assert applied.text.index("```\n# comment\n```") < applied.text.index("new-way")
+
+
+def test_add_hidden_by_an_unclosed_fence_is_refused() -> None:
+    """Dot audit (task 729): an unclosed Markdown fence made add report
+    success for an entry no parse could address, so forget then said
+    unknown_key. The op must refuse and leave the document intact."""
+    text = (
+        "## Preferences\n"
+        "- Prices in euros. _said · 2026-12-01 · prices-euros_\n\n"
+        "```\n"
+        "owner notes, fence never closed\n"
+    )
+    applied = run((add(section="Preferences", key="tea", text="Likes tea."),), text=text)
+    assert applied.rows == ()
+    assert applied.dropped[0].reason == "not_parseable"
+    assert applied.text == text
+    forget = Op(
+        "remove", key="tea", reason="forget", bases=keyed("tea", "Likes tea."), evidence_at=NOW
+    )
+    assert run((forget,), text=applied.text).dropped[0].reason == "unknown_key"
+
+
+def test_add_for_a_missing_section_hidden_by_an_unclosed_fence_is_refused() -> None:
+    """Dot audit (task 729): same round-trip rule when the heading itself
+    would land inside the unclosed fence."""
+    text = "## Preferences\n- Prices in euros. _said · 2026-12-01 · prices-euros_\n\n~~~\nnotes\n"
+    applied = run((add(section="Projects", key="project-max"),), text=text)
+    assert applied.rows == ()
+    assert applied.dropped[0].reason == "not_parseable"
+    assert applied.text == text

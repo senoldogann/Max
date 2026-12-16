@@ -136,7 +136,7 @@ def scheduled_claim(
 
         def briefed() -> ProviderPrompt:
             built = prompt()
-            return ProviderPrompt(built.history, built.system.rstrip() + "\n\n" + note + "\n")
+            return replace(built, system=built.system.rstrip() + "\n\n" + note + "\n")
 
         plan = replace(plan, prompt=briefed)
     return ScheduledClaim(plan, failure)

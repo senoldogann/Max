@@ -223,7 +223,7 @@ def _insert_message_and_run(
     )
     db.execute(
         "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider,"
-        " schedule_id, kind, feed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " schedule_id, kind, feed, chat_started) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             run.id,
             run.conversation_id,
@@ -234,6 +234,11 @@ def _insert_message_and_run(
             run.schedule_id,
             run.kind,
             int(message.feed),
+            # A run stored ``running`` (hook, feed, engine job) has truly
+            # started: mark it, or a later follow-up's history drops its
+            # turns as a waiting message's (task 723). A queued slot or
+            # Run now is marked by its chat-queue claim instead.
+            int(run.status == "running"),
         ),
     )
     folded, turkish = search_keys(message.text)

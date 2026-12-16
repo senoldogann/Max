@@ -241,6 +241,22 @@
         }
       }
     },
+    "Lets Max hear you for dictation." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lets Max hear you for dictation."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in dikte için seni duymasını sağlar."
+          }
+        }
+      }
+    },
     "Lets Max look up a contact’s phone number or email address." : {
       "localizations" : {
         "en" : {
@@ -385,6 +401,22 @@
         }
       }
     },
+    "Microphone" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Microphone"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mikrofon"
+          }
+        }
+      }
+    },
     "Not asked" : {
       "localizations" : {
         "en" : {
@@ -525,6 +557,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ekran Kaydı"
+          }
+        }
+      }
+    },
+    "Show MaxAgent in Finder" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show MaxAgent in Finder"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder’da MaxAgent’ı göster"
           }
         }
       }
