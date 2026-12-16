@@ -24,14 +24,13 @@ public func libraryItems(
 
 /// The Library segment both platforms embed (task 863): files and
 /// photos sent in chats, newest first under day headers, behind the
-/// Files | Media capsule and the source filter chips. A file row
-/// opens its chat; a media cell opens the viewer. The host names
+/// Files | Media capsule and the source filter chips. A row or a
+/// cell opens the item's detail. The host names
 /// the segment, so the screen has no title.
 public struct LibraryScreen: View {
     @Bindable private var session: LibrarySession
     private let onOpenConversation: (String) -> Void
-    @State private var viewingImage: ChatAttachment?
-    @State private var viewingVideo: ChatAttachment?
+    @State private var detailItem: LibraryEntry?
 
     public init(
         session: LibrarySession,
@@ -59,27 +58,12 @@ public struct LibraryScreen: View {
         .task(id: ObjectIdentifier(session)) {
             await session.loadIfStale(now: .now)
         }
-        #if os(iOS)
-            .fullScreenCover(item: $viewingImage) { attachment in
-                MediaViewer(attachment: attachment, loader: session.attachments)
-            }
-            .fullScreenCover(item: $viewingVideo) { attachment in
-                VideoViewer(
-                    attachment: attachment, loader: session.attachments,
-                    startTime: 0, forceRefresh: false
-                )
-            }
-        #else
-            .sheet(item: $viewingImage) { attachment in
-                MediaViewer(attachment: attachment, loader: session.attachments)
-            }
-            .sheet(item: $viewingVideo) { attachment in
-                VideoViewer(
-                    attachment: attachment, loader: session.attachments,
-                    startTime: 0, forceRefresh: false
-                )
-            }
-        #endif
+        .sheet(item: $detailItem) { item in
+            LibraryDetail(
+                item: item, loader: session.attachments,
+                onOpenConversation: onOpenConversation
+            )
+        }
     }
 
     /// The Files | Media segmented capsule: one glass track, the
@@ -222,7 +206,7 @@ public struct LibraryScreen: View {
         return ForEach(sections) { section in
             Section {
                 ForEach(section.items) { item in
-                    LibraryRow(item: item, onOpenConversation: onOpenConversation)
+                    LibraryRow(item: item) { detailItem = item }
                         .onAppear {
                             if item.id == shown.last?.id {
                                 Task { await session.loadMore() }
@@ -288,11 +272,7 @@ public struct LibraryScreen: View {
                 LazyVGrid(columns: columns, spacing: 3) {
                     ForEach(section.items) { item in
                         LibraryMediaCell(item: item, loader: session.attachments) {
-                            if item.isVideo {
-                                viewingVideo = item.chatAttachment
-                            } else {
-                                viewingImage = item.chatAttachment
-                            }
+                            detailItem = item
                         }
                         .onAppear {
                             if item.id == shown.last?.id {
@@ -340,24 +320,17 @@ extension LibrarySourceFilter {
 }
 
 /// One library row: the bare glyph, the name, and a caption of type,
-/// size, who sent it and the time. A row with a chat opens it.
+/// size, who sent it and the time. A tap opens the detail.
 private struct LibraryRow: View {
     let item: LibraryEntry
-    let onOpenConversation: (String) -> Void
+    let onTap: () -> Void
 
     var body: some View {
-        if let conversationID = item.conversationID {
-            Button {
-                onOpenConversation(conversationID)
-            } label: {
-                rowContent
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("library-row")
-        } else {
+        Button(action: onTap) {
             rowContent
-                .accessibilityIdentifier("library-row")
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("library-row")
     }
 
     private var rowContent: some View {
@@ -368,15 +341,13 @@ private struct LibraryRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 MaxTheme.verbatim(item.name, style: .body)
                     .lineLimit(1)
-                MaxTheme.verbatim(caption, style: .caption, color: .textSecondary)
+                MaxTheme.verbatim(item.captionText, style: .caption, color: .textSecondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            if item.conversationID != nil {
-                MaxIcon.disclosure.view(size: 14)
-                    .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                    .accessibilityHidden(true)
-            }
+            MaxIcon.disclosure.view(size: 14)
+                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                .accessibilityHidden(true)
         }
         .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
         .contentShape(Rectangle())
@@ -389,11 +360,5 @@ private struct LibraryRow: View {
         return .fileText
     }
 
-    private var caption: String {
-        let type = (item.name as NSString).pathExtension.uppercased()
-        let size = Int64(item.size).formatted(.byteCount(style: .file))
-        let time = activityRowTimeText(item.createdAt, calendar: .current, locale: .current)
-        return [type, size, item.whoText, time].filter { !$0.isEmpty }.joined(separator: " · ")
-    }
 
 }

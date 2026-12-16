@@ -27,6 +27,15 @@ extension LibraryEntry {
         )
     }
 
+    /// The caption facts under the name: type, size, who sent it
+    /// and the time, as the row and the detail both show them.
+    var captionText: String {
+        let type = (name as NSString).pathExtension.uppercased()
+        let size = Int64(size).formatted(.byteCount(style: .file))
+        let time = activityRowTimeText(createdAt, calendar: .current, locale: .current)
+        return [type, size, whoText, time].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     /// Who sent it, as the row caption and the grid pill name it;
     /// empty for a source this build does not know.
     var whoText: String {

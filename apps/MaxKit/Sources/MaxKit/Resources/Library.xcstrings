@@ -31,6 +31,16 @@
         }
       }
     },
+    "Go to chat" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbete git"
+          }
+        }
+      }
+    },
     "Load more" : {
       "localizations" : {
         "tr" : {
