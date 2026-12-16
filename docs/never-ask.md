@@ -14,9 +14,11 @@ run without a card while the mode is on, even when the instruction may
 have come from a prompt-injected page. The owner heard that risk, and
 earlier rejected a payment floor in Full Auto for the same reason; it is
 the owner's accepted risk, so no floor is kept under the mode. One rule
-stays: an action the owner denied, or a card that expired unanswered,
-earlier in a run keeps refusing the rest of that run, also under Never
-ask, whether the later action would have opened a card or not.
+stays: the same action the owner denied earlier in a run, under an
+unchanged policy, keeps refusing when it is checked again after Never
+ask is turned on. This note makes no claim about a card that expired
+unanswered, or about an equivalent action whose classification has
+changed.
 
 **Status:** built in task 830 (engine gate slice). The note below was
 revised after the independent red-team review recorded at the end.
