@@ -2,7 +2,7 @@ import SwiftUI
 import MaxKit
 
 /// The profile sheet: the close circle, the avatar, the name and the
-/// connection status, and the five-segment bar. Every segment runs on the
+/// connection status, and the six-segment bar. Every segment runs on the
 /// connection's client, or shows why there is no connection; Approvals also
 /// reads the open chat from `chatSession` for its ask-first switch. The header
 /// stays fixed so those screens scroll themselves instead of nesting inside
@@ -34,6 +34,7 @@ struct ProfileSheet: View {
     @State private var activitySession: ActivitySession?
     @State private var schedulesSession: SchedulesSession?
     @State private var approvalsSession: ApprovalsSession?
+    @State private var librarySession: LibrarySession?
     /// The Soul and Memory sessions, kept here rather than in their
     /// segment so a draft survives a segment switch and an offline
     /// spell; the reconnect adopts its client into them (task 728).
@@ -68,6 +69,7 @@ struct ProfileSheet: View {
         _activitySession = State(initialValue: sessions.activity)
         _schedulesSession = State(initialValue: sessions.schedules)
         _approvalsSession = State(initialValue: sessions.approvals)
+        _librarySession = State(initialValue: sessions.library)
         if case .connected(let client, _) = connection {
             _memoryDocuments = State(initialValue: MemoryDocumentsSession(client: client))
             _liveClient = State(initialValue: client)
@@ -78,16 +80,18 @@ struct ProfileSheet: View {
     /// none without one.
     private static func sessions(for connection: IOSConnection) -> (
         identity: MemoryDocumentSession?, activity: ActivitySession?,
-        schedules: SchedulesSession?, approvals: ApprovalsSession?
+        schedules: SchedulesSession?, approvals: ApprovalsSession?,
+        library: LibrarySession?
     ) {
         guard case .connected(let client, _) = connection else {
-            return (nil, nil, nil, nil)
+            return (nil, nil, nil, nil, nil)
         }
         return (
             MemoryDocumentSession(file: .identity, client: client),
             ActivitySession(client: client, limit: 50),
             SchedulesSession(client: client),
-            ApprovalsSession(client: client)
+            ApprovalsSession(client: client),
+            LibrarySession(client: client, limit: 50)
         )
     }
 
@@ -108,6 +112,7 @@ struct ProfileSheet: View {
         activitySession = sessions.activity
         schedulesSession = sessions.schedules
         approvalsSession = sessions.approvals
+        librarySession = sessions.library
         if case .connected(let client, _) = connection {
             liveClient = client
             // The same sessions on the new client, so a draft typed
@@ -314,6 +319,15 @@ struct ProfileSheet: View {
             // browser sheet and its desktop stream survive the switch.
             if let client = liveSegmentClient {
                 LiveViewSegment(client: client, phase: connection.livePhase, open: $liveOpen)
+            } else {
+                unavailable
+            }
+        case .library:
+            if let librarySession {
+                LibraryScreen(session: librarySession) { id in
+                    dismiss()
+                    onOpenConversation(id)
+                }
             } else {
                 unavailable
             }

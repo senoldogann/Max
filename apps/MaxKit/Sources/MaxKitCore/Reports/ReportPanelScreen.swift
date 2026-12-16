@@ -5,6 +5,7 @@ public enum ReportPanelSegment: String, Sendable {
     case approvals
     case live
     case schedules
+    case library
     case identity
 
     public enum Container: String, Sendable {
