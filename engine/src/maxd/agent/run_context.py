@@ -108,6 +108,10 @@ class RunActivity:
     #: sets ``_card_denied``: no further card fill this run.
     _card_approvals: set[tuple[str, str, str | None]] = field(default_factory=set, repr=False)
     _card_denied: bool = False
+    #: Hosts a card fill landed on this run (task 311): a desktop read
+    #: of a browser app is refused while one stands, because the
+    #: window may show the filled card and its screenshot is unmasked.
+    _card_filled_hosts: set[str] = field(default_factory=set, repr=False)
 
     step_writes: StepWrites = field(
         default_factory=StepWrites, init=False, compare=False, repr=False
@@ -309,6 +313,20 @@ class RunActivity:
         """Whether this run filled a secret on ``host`` (task 359)."""
         with self._lock:
             return _normalized_host(host) in self._filled_hosts
+
+    def add_card_filled_host(self, host: str) -> None:
+        """Remember a host a card fill landed on (task 311).
+
+        Also a filled host, so the screenshot refusal covers it.
+        """
+        with self._lock:
+            self._card_filled_hosts.add(_normalized_host(host))
+            self._filled_hosts.add(_normalized_host(host))
+
+    def has_card_fill(self) -> bool:
+        """Whether this run filled a card (task 311)."""
+        with self._lock:
+            return bool(self._card_filled_hosts)
 
     def card_approved(self, host: str, ref: str, amount: str | None) -> bool:
         """Whether this run's owner already approved this card on ``host``
