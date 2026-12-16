@@ -42,6 +42,7 @@ def test_osascript_returns_two_plus_two() -> None:
     assert "4" in jxa.text
 
 
+@pytest.mark.mac_tcc
 def test_notes_round_trip() -> None:
     marker = f"max-task324-{uuid.uuid4().hex}"
     created = _run(

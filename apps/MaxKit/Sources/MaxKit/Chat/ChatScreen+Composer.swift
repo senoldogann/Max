@@ -72,6 +72,18 @@ extension ChatScreen {
                     canSend: session.canSendDraft
                 )
                 .disabled(!session.canCompose)
+                .background(alignment: .top) {
+                    ComposerMascotCompanion(
+                        mode: resolveComposerMascotMode(
+                            isRunning: session.runningRunID != nil,
+                            isComposerFocused: composerFocused,
+                            isBehindDrawer: isBehindDrawer,
+                            isReadOnly: session.isReadOnly
+                        ),
+                        draftLength: session.draft.count
+                    )
+                    .offset(y: -46)
+                }
             }
             dictationStatus
             readOnlyStatus

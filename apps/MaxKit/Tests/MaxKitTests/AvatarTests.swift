@@ -45,6 +45,9 @@ final class AvatarTests: XCTestCase {
         for state in AvatarState.allCases {
             XCTAssertTrue(FileManager.default.fileExists(atPath: AvatarMedia.clipURL(for: state).path))
         }
+        for clip in AvatarCompanionClip.allCases {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: clip.url.path))
+        }
     }
 
     func testTheStillShipsInTheBundle() {

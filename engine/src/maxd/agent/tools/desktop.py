@@ -46,6 +46,32 @@ from maxd.desktop.types import WHOLE_APP_STEPS
 
 _LOG = logging.getLogger(__name__)
 
+#: Browser apps a desktop read could show a filled card in (task 311).
+#: Max fills cards in its own Chrome, but the owner may have the same
+#: checkout open in another browser, so every known browser counts.
+BROWSER_BUNDLE_IDS = frozenset(
+    bundle.casefold()
+    for bundle in (
+        "com.google.Chrome",
+        "com.google.Chrome.beta",
+        "com.google.Chrome.canary",
+        "org.chromium.Chromium",
+        "com.apple.Safari",
+        "org.mozilla.firefox",
+        "com.microsoft.edgemac",
+        "com.brave.Browser",
+        "company.thebrowser.Browser",
+        "com.operasoftware.Opera",
+        "com.vivaldi.Vivaldi",
+    )
+)
+
+CARD_FILL_DESKTOP_REFUSAL = (
+    "Max did not allow this look: a saved card was filled in this run, "
+    "and the browser window may show it. The owner can take control "
+    "and look at the page directly."
+)
+
 
 class _Look(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -184,6 +210,8 @@ class DesktopTools:
             async with self._desktop.actions:
                 bundle = await self._desktop.identify(app)
                 epoch = self._desktop.epoch
+            if run.activity.has_card_fill() and bundle.casefold() in BROWSER_BUNDLE_IDS:
+                return ToolResult(CARD_FILL_DESKTOP_REFUSAL, True)
             decision = await self._gate.check(
                 run, tool, ToolTarget("", "look", app_bundle_id=bundle)
             )
@@ -198,6 +226,10 @@ class DesktopTools:
                     decision, "Desktop access was not approved."
                 ):
                     return denied
+                # A card fill can land while the gate waits (a parallel call
+                # of the same run), so the first check is not enough.
+                if run.activity.has_card_fill() and bundle.casefold() in BROWSER_BUNDLE_IDS:
+                    return ToolResult(CARD_FILL_DESKTOP_REFUSAL, True)
                 return ToolResult(await read(bundle), False)
         except DesktopRefusal as error:
             return ToolResult(str(error), True, refusal=error.refusal)
@@ -316,9 +348,11 @@ class DesktopTools:
                 restored = True
                 try:
                     # An open step may name the app; its bundle is what was opened.
-                    view = await self._desktop.look(
-                        focused or targets[-1].app, run.run_id, run.activity.redact
-                    )
+                    look_app = focused or targets[-1].app
+                    if run.activity.has_card_fill() and look_app.casefold() in BROWSER_BUNDLE_IDS:
+                        view = CARD_FILL_DESKTOP_REFUSAL
+                    else:
+                        view = await self._desktop.look(look_app, run.run_id, run.activity.redact)
                 except Exception as error:
                     return _failed(error, completed, join_notes(path_notes, focus))
             except asyncio.CancelledError:
