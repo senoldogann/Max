@@ -30,6 +30,36 @@ final class DrawerSwipeTests: XCTestCase {
         )
     }
 
+    /// Task 790: a closed row leaves a rightward nudge to the tap and
+    /// both row states leave vertical and diagonal movement to the scroll.
+    func testAClosedRowOnlyTakesLeftwardSwipesButAnOpenRowTakesBoth() {
+        for isRevealed in [false, true] {
+            XCTAssertFalse(DrawerSwipe.beginsSwipe(isRevealed: isRevealed, translation: .zero))
+            for sign: CGFloat in [-1, 1] {
+                func begins(_ width: CGFloat, _ height: CGFloat) -> Bool {
+                    DrawerSwipe.beginsSwipe(isRevealed: isRevealed, translation: CGSize(width: width, height: height))
+                }
+                XCTAssertFalse(begins(0, sign * 30))
+                XCTAssertFalse(begins(sign * 150, -100))
+                XCTAssertEqual(begins(sign * 151, 100), isRevealed || sign < 0)
+            }
+        }
+    }
+
+    /// Task 790: only a completed pan may change which action is exposed.
+    func testFlicksSettleInBothDirectionsAndCancellationKeepsTheRestingState() {
+        let left = HorizontalPanUpdate(
+            startX: 120, translation: CGSize(width: -30, height: 2), velocity: CGSize(width: -100, height: 0)
+        )
+        let right = HorizontalPanUpdate(
+            startX: 120, translation: CGSize(width: 30, height: 2), velocity: CGSize(width: 100, height: 0)
+        )
+        XCTAssertTrue(DrawerSwipe.revealsDelete(isRevealed: false, end: left))
+        XCTAssertFalse(DrawerSwipe.revealsDelete(isRevealed: true, end: right))
+        XCTAssertFalse(DrawerSwipe.revealsDelete(isRevealed: false, end: nil))
+        XCTAssertTrue(DrawerSwipe.revealsDelete(isRevealed: true, end: nil))
+    }
+
     func testTheActionGrowsOnlyLeftAndNoFurtherThanItsWidth() {
         XCTAssertEqual(DrawerSwipe.revealedWidth(isRevealed: false, dragWidth: 40), 0)
         XCTAssertEqual(DrawerSwipe.revealedWidth(isRevealed: false, dragWidth: -30), 30)

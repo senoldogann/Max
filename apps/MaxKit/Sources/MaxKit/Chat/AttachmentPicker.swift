@@ -27,7 +27,11 @@ struct AttachmentPickerHost<Content: View>: View {
     let isEnabled: Bool
     /// How many more files may be picked, for the photo picker's cap.
     let remainingCount: Int
-    let onPicked: ([PickedAttachment]) -> Void
+    /// The chat selection now open; a pick captures it when its load
+    /// starts, so a load finishing after a chat switch is dropped by
+    /// the session instead of binding to the new chat (task 720).
+    let selectionGeneration: UInt64
+    let onPicked: ([PickedAttachment], UInt64) -> Void
     @ViewBuilder let content: (@escaping (AttachAction) -> Void) -> Content
 
     @State private var isShowingFiles = false
@@ -79,9 +83,10 @@ struct AttachmentPickerHost<Content: View>: View {
                     CameraPicker { data in
                         isShowingCamera = false
                         if let data {
-                            onPicked([
-                                PickedAttachment(name: "Photo.jpg", data: Self.capped(data))
-                            ])
+                            onPicked(
+                                [PickedAttachment(name: "Photo.jpg", data: Self.capped(data))],
+                                selectionGeneration
+                            )
                         }
                     }
                     .ignoresSafeArea()
@@ -203,13 +208,14 @@ struct AttachmentPickerHost<Content: View>: View {
                 return
             }
             photoItems = []
+            let generation = selectionGeneration
             Task { @MainActor in
                 var picked: [PickedAttachment] = []
                 for item in items {
                     picked.append(await Self.loadLibraryItem(item))
                 }
                 if !picked.isEmpty {
-                    onPicked(picked)
+                    onPicked(picked, generation)
                 }
             }
         }
@@ -253,11 +259,12 @@ struct AttachmentPickerHost<Content: View>: View {
     private func pickFiles(_ urls: [URL]) {
         let urls = Array(urls.filter(\.isFileURL).prefix(max(0, remainingCount)))
         guard !urls.isEmpty else { return }
+        let generation = selectionGeneration
         Task { @MainActor in
             let picked = await Task.detached(priority: .userInitiated) {
                 urls.map { Self.readFile($0) }
             }.value
-            onPicked(picked)
+            onPicked(picked, generation)
         }
     }
 
@@ -341,9 +348,15 @@ struct AttachmentPickerHost<Content: View>: View {
                 return
             }
             if let data = pasteboard.data(forType: .png) {
-                onPicked([PickedAttachment(name: "Pasted image.png", data: Self.capped(data))])
+                onPicked(
+                    [PickedAttachment(name: "Pasted image.png", data: Self.capped(data))],
+                    selectionGeneration
+                )
             } else if let data = pasteboard.data(forType: .tiff) {
-                onPicked([PickedAttachment(name: "Pasted image.tiff", data: Self.capped(data))])
+                onPicked(
+                    [PickedAttachment(name: "Pasted image.tiff", data: Self.capped(data))],
+                    selectionGeneration
+                )
             }
         }
     #endif

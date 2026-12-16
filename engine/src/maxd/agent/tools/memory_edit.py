@@ -17,10 +17,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from maxd.agent.prompt import cap_memory_text, section
+from maxd.agent.prompt import section
+from maxd.agent.prompt_caps import cap_memory_text
 from maxd.agent.tools.registry import JsonObject, ToolResult
 from maxd.hidden_text import strip_hidden_characters, strip_prompt_characters
-from maxd.memory import MEMORY_BUDGET_BYTES
+from maxd.memory import IDENTITY_MAX_BYTES, MEMORY_BUDGET_BYTES
 from maxd.memory.diff import LineChange, LineCounts, line_change
 from maxd.memory.entries import Applied, Entry, Op, Row, line_hash, parse, prompt_copy
 from maxd.memory.entry_content import text_hash
@@ -239,7 +240,7 @@ def changed_result(file: MemoryFile, current: MemorySnapshot) -> ToolResult:
     text = strip_hidden_characters(current.data.decode("utf-8")).strip()
     fenced = section(file, text, revision)
     return ToolResult(
-        f"{'SOUL.md' if file == 'soul' else 'MEMORY.md'} changed since you read it, "
+        f"{_FILE_NAMES[file]} changed since you read it, "
         f"so nothing was written. Read it again: its current text is below, "
         f"revision {revision}, and only "
         f'</{file} revision="{revision}"> ends it. Apply your change to this text '
@@ -248,14 +249,20 @@ def changed_result(file: MemoryFile, current: MemorySnapshot) -> ToolResult:
     )
 
 
+_FILE_NAMES: dict[MemoryFile, str] = {
+    "identity": "IDENTITY.md",
+    "soul": "SOUL.md",
+    "memory": "MEMORY.md",
+}
 _WRITE_USAGE = (
-    "memory_write writes SOUL.md only: give file='soul', the revision you "
-    "last read, and nonempty content up to 64 KB. For MEMORY.md use "
-    "memory_edit. Nothing was written."
+    "memory_write writes IDENTITY.md or SOUL.md only: give file='identity' or "
+    "file='soul', the revision you last read, and nonempty content up to 8 KB "
+    "for IDENTITY.md or 64 KB for SOUL.md. For MEMORY.md use memory_edit. "
+    "Nothing was written."
 )
 _REVISION_USAGE = (
-    "memory_write needs revision: the 16-hex revision attribute of the <soul> "
-    "tag you read, or the newer revision your last memory tool result gave. "
+    "memory_write needs revision: the 16-hex revision attribute of the <identity> "
+    "or <soul> tag you read, or the newer revision your last memory tool result gave. "
     "Nothing was written."
 )
 
@@ -263,10 +270,10 @@ _REVISION_USAGE = (
 class WriteRequest(BaseModel):
     # The title is the served schema's name; keep it stable.
     model_config = ConfigDict(extra="forbid", strict=True, title="_Write")
-    file: Literal["soul"]
+    file: Literal["identity", "soul"]
     revision: str = Field(
         pattern=r"^[0-9a-f]{16}$",
-        description="The revision of the <soul> tag you read, "
+        description="The revision of the <identity> or <soul> tag you read, "
         "or the newer one a memory tool result gave you.",
     )
     content: str = Field(max_length=MAX_CONTENT_BYTES)
@@ -286,9 +293,20 @@ def parse_write(arguments: JsonObject) -> WriteRequest | ToolResult:
         return ToolResult(_WRITE_USAGE, True)
     if not request.content.strip():
         return ToolResult("memory_write needs nonempty content. Nothing was written.", True)
-    if len(request.content.encode("utf-8")) > MAX_CONTENT_BYTES:
+    size = len(request.content.encode("utf-8"))
+    if size > MAX_CONTENT_BYTES:
         return ToolResult("memory_write content must be at most 64 KB.", True)
+    if request.file == "identity" and size > IDENTITY_MAX_BYTES:
+        return ToolResult(identity_too_large(size), True)
     return request
+
+
+def identity_too_large(size: int) -> str:
+    """Why an IDENTITY.md over its cap is refused, with both sizes (review-423)."""
+    return (
+        f"IDENTITY.md must be at most {IDENTITY_MAX_BYTES // 1024} KB; this content is "
+        f"{size} bytes. Keep it to a few short lines. Nothing was written."
+    )
 
 
 def card_change(text: str, dry: Applied) -> tuple[LineChange | LineCounts, tuple[str, ...]]:

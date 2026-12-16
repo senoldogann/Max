@@ -285,7 +285,7 @@ def test_each_open_failure_reaches_the_tool_result(
     async def scenario() -> str:
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, gate).registry()
+            tools = DesktopTools(service, gate, None).registry()
             result = await tools.call(
                 _RUN, "desktop_act", {"steps": [{"action": "open", "app": selector}]}
             )
@@ -313,7 +313,7 @@ def test_the_gate_sees_the_resolved_bundle_id_for_a_name(
     async def scenario() -> None:
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, gate).registry()
+            tools = DesktopTools(service, gate, None).registry()
             result = await tools.call(
                 _RUN, "desktop_act", {"steps": [{"action": "open", "app": "textedit"}]}
             )

@@ -40,4 +40,37 @@ final class LocalEnginePortTests: XCTestCase {
         }
     }
 }
+
+/// The screen tour's pinned connection screen (task 665): read only in
+/// test mode, like `MAX_PORT`, so a variable left in the host environment
+/// can never pin the owner's app on a fixture screen.
+final class TourConnectionFixtureTests: XCTestCase {
+
+    func testNoFixtureWithoutTheVariable() {
+        XCTAssertNil(LocalEngine.tourConnectionFixture(environment: [:]))
+        XCTAssertNil(LocalEngine.tourConnectionFixture(environment: ["MAX_TEST_MODE": "1"]))
+        XCTAssertNil(
+            LocalEngine.tourConnectionFixture(
+                environment: ["MAX_TEST_MODE": "1", "MAX_TOUR_CONNECTION": "  "]
+            )
+        )
+    }
+
+    func testTestModeReadsEveryScreen() {
+        for fixture in TourConnectionFixture.allCases {
+            let environment = ["MAX_TEST_MODE": "1", "MAX_TOUR_CONNECTION": fixture.rawValue]
+            XCTAssertEqual(LocalEngine.tourConnectionFixture(environment: environment), fixture)
+        }
+    }
+
+    func testTheFixtureIsIgnoredOutsideTestMode() {
+        for environment in [
+            ["MAX_TOUR_CONNECTION": "not-running"],
+            ["MAX_TEST_MODE": "0", "MAX_TOUR_CONNECTION": "starting"],
+            ["MAX_TEST_MODE": "true", "MAX_TOUR_CONNECTION": "needs-update"],
+        ] {
+            XCTAssertNil(LocalEngine.tourConnectionFixture(environment: environment), "\(environment)")
+        }
+    }
+}
 #endif
