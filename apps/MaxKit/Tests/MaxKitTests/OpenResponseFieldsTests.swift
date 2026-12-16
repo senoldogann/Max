@@ -414,6 +414,28 @@ final class OpenResponseFieldsTests: XCTestCase {
                 """
             )
             return decoded.count == 1 && decoded.first?.conversationID == "home-1"
+        case "POST /v1/schedules/{schedule_id}/run response 202.state":
+            // A newer engine's state word stays readable, so Run now can
+            // word it or pass it through.
+            let decoded = try JSONDecoder().decode(
+                ScheduleRunStart.self,
+                from: Data(
+                    """
+                    {"run_id":null,"conversation_id":null,"schedule_id":"schedule-1",\
+                    "state":"a_value_from_the_future"}
+                    """.utf8
+                )
+            )
+            return decoded.state == "a_value_from_the_future"
+        case "GET /v1/schedules/{schedule_id}/runs response 200[].status":
+            let decoded = try rows(
+                ScheduleRun.self,
+                """
+                [{"id":"run-1","status":"a_value_from_the_future",\
+                  "created_at":"2026-01-01T00:00:00+00:00","finished_at":null}]
+                """
+            )
+            return decoded.count == 1 && decoded.first?.status == "a_value_from_the_future"
         case "GET /v1/runs/{run_id}/steps response 200.groups[].steps[].kind":
             return try runStepsRow("kind")
         case "GET /v1/runs/{run_id}/steps response 200.groups[].steps[].outcome":

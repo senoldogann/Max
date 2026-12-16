@@ -37,6 +37,7 @@ extension MacRootView {
                 Color.black.opacity(MaxTheme.Shadow.modalScrimOpacity)
                     .ignoresSafeArea()
                     .onTapGesture { closeCommandPalette() }
+                    .maxPointerCursor()
                     .accessibilityLabel(Text("Hide panel"))
                     .accessibilityIdentifier("command-palette-scrim")
                 MacCommandPalette(

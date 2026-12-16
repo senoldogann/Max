@@ -115,6 +115,11 @@ mac_approvals_act() {
     -only-testing:MaxMacUITests/MaxMacMenuBarUITests
 }
 
+mac_full_text_approvals() {
+  ui_test MaxMac 'platform=macOS' \
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testFullTextGateOpensAfterScrollingToEnd
+}
+
 mac_approvals_expire() {
   ui_test MaxMac 'platform=macOS' \
     -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalExpireEndsRunAsDenied
@@ -212,7 +217,8 @@ mac_offline() {
   TEST_RUNNER_MAX_E2E_OFFLINE=1
   export TEST_RUNNER_MAX_E2E_OFFLINE
   ui_test MaxMac 'platform=macOS' \
-    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testOfflineHistoryStaysWritable
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testOfflineHistoryStaysWritable \
+    -only-testing:MaxMacUITests/MaxMacRedesign9UITests/testOfflineRetryKeepsCachedChat
   unset TEST_RUNNER_MAX_E2E_OFFLINE
 }
 
@@ -311,6 +317,11 @@ ios_approvals_act() {
     -only-testing:MaxIOSUITests/MaxIOSApprovalUITests/testApprovalDenyEndsRun
 }
 
+ios_full_text_approvals() {
+  ui_test MaxIOS "$ios_destination" \
+    -only-testing:MaxIOSUITests/MaxIOSApprovalUITests/testFullTextGateOpensAfterScrollingToEnd
+}
+
 ios_approvals_expire() {
   ui_test MaxIOS "$ios_destination" \
     -only-testing:MaxIOSUITests/MaxIOSApprovalUITests/testApprovalExpireEndsRunAsDenied
@@ -380,7 +391,7 @@ run_cadence() {
 
 # The Mac phases, in order. Each one is recorded; none stops the others.
 # Every phase needs the Mac build, so a failed build leaves them not run.
-MAC_PHASE_COUNT=15
+MAC_PHASE_COUNT=16
 run_mac_phases() {
   chat="$apps_dir/uitests/fixtures/chat-reply.json"
   run_recorded_phase "$phase_results" "" mac-build build_mac
@@ -395,6 +406,7 @@ run_mac_phases() {
   run_recorded_phase "$phase_results" "$blocker" mac-chat run_phase "$chat" mac_chat
   run_recorded_phase "$phase_results" "$blocker" mac-approvals-act run_approvals 120 mac_approvals_act
   run_recorded_phase "$phase_results" "$blocker" mac-approvals-expire run_approvals 30 mac_approvals_expire
+  run_recorded_phase "$phase_results" "$blocker" mac-full-text-approvals run_full_text_approvals mac_full_text_approvals
   run_recorded_phase "$phase_results" "$blocker" mac-waiting-approval run_approvals 600 mac_waiting_approval
   run_recorded_phase "$phase_results" "$blocker" mac-ideas \
     run_phase "$apps_dir/uitests/fixtures/ideas.json" mac_ideas
@@ -438,6 +450,7 @@ run_ios_phases() {
   run_recorded_phase "$phase_results" "$blocker" ios-chat run_phase "$chat" ios_chat
   run_recorded_phase "$phase_results" "$blocker" ios-approvals-act run_approvals 120 ios_approvals_act
   run_recorded_phase "$phase_results" "$blocker" ios-approvals-expire run_approvals 30 ios_approvals_expire
+  run_recorded_phase "$phase_results" "$blocker" ios-full-text-approvals run_full_text_approvals ios_full_text_approvals
   run_recorded_phase "$phase_results" "$blocker" ios-ideas \
     run_phase "$apps_dir/uitests/fixtures/ideas.json" ios_ideas
   run_recorded_phase "$phase_results" "$blocker" ios-bubbles \

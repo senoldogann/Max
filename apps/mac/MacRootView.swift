@@ -94,7 +94,9 @@ struct MacRootView: View {
     /// `MacRootView+Connection.swift`, drained on activation and
     /// when a chat opens.
     let shareDrain: ShareDrainCoordinator
-    @Environment(\.scenePhase) private var scenePhase
+    /// Internal, not private, because the refused-share row in
+    /// `MacRootView+Columns.swift` shows in the active window only.
+    @Environment(\.scenePhase) var scenePhase
     @State private var seenLiveViewRequests = 0
     /// The inspector segment this window last showed, remembered per
     /// window (`docs/mac-design.md` step 4).

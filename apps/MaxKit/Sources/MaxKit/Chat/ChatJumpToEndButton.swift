@@ -1,9 +1,6 @@
 import SwiftUI
 
-/// The circle floating just above the composer that brings an owner reading
-/// further up back to the latest message: a 44 pt glass chrome circle
-/// with the `chevron-down`
-/// glyph. The transcript decides when it shows (`chatShowsJumpToEnd`).
+/// A plain chevron that returns to the latest message without shrinking its touch target.
 struct ChatJumpToEndButton: View {
     let action: () -> Void
 
@@ -14,12 +11,9 @@ struct ChatJumpToEndButton: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .frame(width: MaxTheme.Spacing.chromeButtonSize, height: MaxTheme.Spacing.chromeButtonSize)
-                .maxGlassSurface(Circle())
-                .contentShape(Circle())
         }
-        .buttonStyle(MaxPressedOpacityStyle())
+        .buttonStyle(MaxIconButtonStyle.chrome)
         .accessibilityLabel(Text(localized("Scroll to the latest message", table: "Chat")))
         .accessibilityIdentifier("chat-jump-to-end")
     }

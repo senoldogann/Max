@@ -394,7 +394,7 @@ public struct Composer: View {
     private func target(_ content: some View) -> some View {
         content
             .frame(width: MaxTheme.Spacing.minTouchTarget, height: MaxTheme.Spacing.minTouchTarget)
-            .contentShape(Circle())
+            .contentShape(Circle()).maxPointerCursor()
     }
 
     private func icon(_ icon: MaxIcon, color: Color) -> some View {

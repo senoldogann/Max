@@ -1,9 +1,7 @@
 import SwiftUI
 
-/// Liquid Glass for the floating control layer (`docs/design.md`): the
-/// chrome circles, the name pill, the composer, sheet and drawer controls,
-/// segmented bars and, on the Mac, the rail, the pills and the inspector
-/// controls. Content — bubbles, cards, list rows, sheet bodies — never
+/// Liquid Glass for pills, text actions, composers and segmented controls.
+/// A standalone glyph, bubble, card, list row or sheet body never
 /// wears glass.
 ///
 /// Every floating control takes its glass from here, never hand-rolled in

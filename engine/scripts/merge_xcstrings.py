@@ -72,6 +72,17 @@ def parse_catalog(text: str) -> Catalog:
     return parsed
 
 
+def parse_base_catalog(text: str) -> Catalog:
+    """The common ancestor as a catalog; an empty ancestor has no strings.
+
+    Git passes an empty ``%O`` when both branches add the same catalog (an
+    add/add merge): the two sides share nothing, so every key is new on each.
+    """
+    if not text.strip():
+        return {"strings": {}}
+    return parse_catalog(text)
+
+
 def render_catalog(catalog: Catalog) -> str:
     """The catalog in canonical form: Xcode's two-space layout and ``" : "``, every key sorted."""
     return (
@@ -122,7 +133,8 @@ def _strings(catalog: Catalog) -> dict[str, Json]:
 
 def merge_catalogs(base_text: str, ours_text: str, theirs_text: str) -> MergeResult:
     """The three-way merge of three catalog texts, in canonical form."""
-    base, ours, theirs = (parse_catalog(t) for t in (base_text, ours_text, theirs_text))
+    base = parse_base_catalog(base_text)
+    ours, theirs = (parse_catalog(t) for t in (ours_text, theirs_text))
     conflicts: list[str] = []
     merged: Catalog = {}
     fields = [key for key in ours if key != "strings"]

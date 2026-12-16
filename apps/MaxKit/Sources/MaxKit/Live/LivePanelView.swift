@@ -71,6 +71,7 @@ public struct LivePanelView: View {
                     .tag(LiveStreamChoice.desktop)
             }
             .pickerStyle(.segmented)
+            .maxPointerCursor()
             .labelsHidden()
             .accessibilityIdentifier("inspector-live-source")
             switch selection.presentation(hasChatBrowser: chatBrowser != nil) {
@@ -142,6 +143,7 @@ public struct LivePanelView: View {
         }
         .buttonStyle(MaxPressedOpacityStyle())
         .accessibilityIdentifier(browserSelected ? "inspector-open-browser" : "inspector-show-desktop")
+        .maxPointerCursor()
     }
 }
 

@@ -125,10 +125,11 @@ The chat is the home screen and the one the reference leads with.
   row with no snapping, since a Mac window shows several cards at once. One card
   keeps the shared full-width row.
 - **Product detail** (task 642). A click on a result card opens a sheet over the chat, about
-  560 × 720 pt, `background` fill: a close icon top-right, two plain arrows top-left
-  (dimmed at either end), the large picture, the brand or store, the title, the price with the
-  original price struck through, "Buy with Max" as the primary capsule, "Open page", a Reply
-  icon and a `…` menu (Copy link, Share), then the page dots. The left and right arrow keys page
+  560 × 720 pt, `background` fill: a close icon top-right, the large picture, the brand or
+  store, the title, the price with the original price struck through, "Buy with Max" as the
+  primary capsule, a Reply icon and a `…` menu (Open page, Copy link, Share), and at the
+  bottom the previous/next plain arrows exactly centred with the page dots between them
+  (dimmed at either end, task 796). The left and right arrow keys page
   through the reply's cards; Escape closes. A sheet rather than the inspector: the inspector's
   segments stay about the run, and the detail belongs to one reply.
 - **Reply chip.** "Reply" sits in a message's right-click menu and hover actions, ⌘R replies to the
@@ -143,10 +144,12 @@ The chat is the home screen and the one the reference leads with.
 - **Suggested replies** render as dashed-outline rounded boxes under the assistant reply
   (1 pt dashed `controlStroke`, radius 12), stacked full-width, when the engine offers them.
   Until the engine sends suggestions, nothing shows.
-- **Hover actions.** Hovering a message shows small icon buttons at its trailing edge (beside
-  the owner bubble): reply, copy, and `ellipsis` for the rest. They appear on hover only, never shift the
-  layout, and every action
-  is also in the right-click menu.
+- **Hover actions** (task 796). Hovering a reply shows small plain icon buttons in a row
+  under it, left-aligned with its text: reply, copy, and `ellipsis` for the rest, no
+  background plate. The row is always in the layout, only faded, so revealing it never
+  shifts the text. The owner's bubble reserves no row: hovering it shows the same icons
+  overlaid beside the bubble, over the column's empty side. Tabbing to a button reveals
+  them too, and every action is also in the right-click menu.
 - **Composer.** A floating Liquid Glass pill at the bottom of the column, 64 pt tall: `plus` on the
   left (hidden until attachments work, per the unbuilt-parts rule), placeholder "Message", `mic` on
   the right; with text present, a prominent-glass round send button tinted with the theme accent
@@ -181,7 +184,7 @@ closes it.
 Header: the avatar large (120 pt on the Mac; the reference draws ~150) with an edit pencil
 badge (hidden until avatar editing exists), the name in bold under it, and a green "Connected"
 status line — or the actual state, in its token color, when not connected. The header's close `x`
-is a glass circle. Clicking the header
+is a plain icon, like the panel toggle. Clicking the header
 avatar opens the same menu as the iPhone's: "Soul and Memory" (the inspector's Memory segment)
 and "Background color" (the Appearance avatar background choices, checked on the current one);
 the rail avatar toggles the panel where it shows, ⌘I everywhere. Under the header, a glass segmented control with icon
@@ -258,7 +261,7 @@ macOS standard density, as a floor under today's taller rows.
   Interests, Productivity, Something else), each with a chevron. The shared `GoalsScreen`
   keeps its session; the Mac frame supplies the column and title.
 - **Schedules** lists recurring (`clock-3`) and one-off (calendar with the yellow badge) rows
-  with title, detail and next run, create in the title row as a plus circle, the same control as the iPhone, and the existing
+  with title, detail and next run, create in the title row as a plain plus, the same control as the iPhone, and the existing
   create sheet restyled as a centered card. It stays a rail page, not only an inspector
   segment, because creating and editing need the width — the same reason it is a sidebar
   destination today.

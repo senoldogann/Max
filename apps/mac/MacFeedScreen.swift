@@ -154,7 +154,7 @@ private struct MacFeedRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.maxPlain)
                 .accessibilityLabel(Text(verbatim: "\(row.title), \(row.subtitle), \(row.meta)"))
                 .accessibilityHint(Text("Opens the chat"))
                 .accessibilityIdentifier("feed-row")
@@ -187,7 +187,7 @@ private struct MacFeedRow: View {
                 .contentShape(Rectangle())
         }
         .menuIndicator(.hidden)
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityLabel(Text("Discuss"))
         .accessibilityIdentifier("feed-row-menu")
     }
