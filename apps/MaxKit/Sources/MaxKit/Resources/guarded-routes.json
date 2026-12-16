@@ -138,5 +138,9 @@
   {
     "route": "PUT /v1/runs/{run_id}/live-activity-token",
     "capability": "live_activity"
+  },
+  {
+    "route": "GET /v1/memory-changes",
+    "capability": "memory_changes"
   }
 ]
