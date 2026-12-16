@@ -211,7 +211,11 @@ def test_a_finished_schedule_opens_its_own_chat_and_feed_shows_the_final_turn(
                 assert [event for event in events if event["type"] == "text_delta"] == [
                     {"type": "text_delta", "text": "I will "},
                     {"type": "text_delta", "text": "check the notes."},
-                    {"type": "text_delta", "text": "\n\nThe weekly notes "},
+                    {
+                        "type": "text_delta",
+                        "text": "\n\nThe weekly notes ",
+                        "starts_turn": True,
+                    },
                     {"type": "text_delta", "text": "are ready."},
                 ]
                 assert events[-1]["type"] == "done"

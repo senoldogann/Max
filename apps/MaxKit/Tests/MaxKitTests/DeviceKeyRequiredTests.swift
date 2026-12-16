@@ -4,8 +4,9 @@ import XCTest
 
 /// The engine's 403 `needs_device_key` (task 279): once any of the
 /// owner's devices has a proof key, a paired device without one cannot
-/// allow an approval. The app maps the code to its own failure, never
-/// prompts for it, and shows the Settings hint in English and Turkish.
+/// save a secret (plain approvals are bearer-only since task 717).
+/// The app maps the code to its own failure, never prompts for it, and
+/// shows the Settings hint in English and Turkish.
 final class DeviceKeyRequiredTests: XCTestCase {
 
     private static let refusalBody =
@@ -44,13 +45,13 @@ final class DeviceKeyRequiredTests: XCTestCase {
         )
     }
 
-    /// An allow refused for want of a key throws the typed failure after
-    /// one send: no challenge, no prompt, no retry.
-    func testDecidingThrowsTheFailureWithoutPrompting() async {
+    /// A secret save refused for want of a key throws the typed failure
+    /// after one send: no challenge, no prompt, no retry.
+    func testSavingThrowsTheFailureWithoutPrompting() async {
         let stub = KeyRefusalStub()
         do {
-            _ = try await stub.flow.deciding(
-                approvalID: "a1", allow: true, reason: "test"
+            _ = try await stub.flow.saving(
+                requestID: "s1", reason: "test"
             ) { proof in
                 try await stub.send(proof)
             }

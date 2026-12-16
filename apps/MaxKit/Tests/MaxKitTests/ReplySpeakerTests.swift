@@ -113,6 +113,26 @@ final class ReplySpeakerTests: XCTestCase {
         XCTAssertEqual(log.events, ["activate playback", "speak One.", "stop speaking"])
     }
 
+    func testDuckHoldsTheVoiceAndUnduckResumesIt() {
+        let log = EventLog()
+        let speaker = makeSpeaker(log: log)
+        speaker.duck()
+        speaker.enqueue("One.", language: "en-US")
+        speaker.duck()
+        speaker.duck()
+        speaker.unduck()
+        speaker.unduck()
+        speaker.duck()
+        speaker.stop()
+        speaker.unduck()
+        XCTAssertEqual(
+            log.events,
+            [
+                "activate playback", "speak One.", "pause speaking", "continue speaking",
+                "pause speaking", "stop speaking", "deactivate playback",
+            ])
+    }
+
     private func makeSpeaker(log: EventLog) -> ReplySpeaker {
         ReplySpeaker(
             synthesizer: RecordingSynthesizer(log: log),
@@ -166,6 +186,14 @@ private final class RecordingSynthesizer: ReplySynthesizing {
 
     func stopSpeaking() {
         log.events.append("stop speaking")
+    }
+
+    func pauseSpeaking() {
+        log.events.append("pause speaking")
+    }
+
+    func continueSpeaking() {
+        log.events.append("continue speaking")
     }
 
     /// The oldest utterance finishes (or its cancel callback arrives).

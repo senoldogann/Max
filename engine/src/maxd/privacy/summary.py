@@ -43,5 +43,8 @@ def read_privacy_summary(settings: Settings, files: MemoryFiles) -> PrivacySumma
             f"SELECT COUNT(*) FROM devices WHERE kind='paired' AND {ACTIVE_SQL}",
             settings,
         ),
-        memory_bytes=len(contents.soul.encode("utf-8")) + len(contents.memory.encode("utf-8")),
+        memory_bytes=sum(
+            len(text.encode("utf-8"))
+            for text in (contents.identity, contents.soul, contents.memory)
+        ),
     )

@@ -90,7 +90,7 @@ public func hexPushToken(_ token: Data) -> String {
 /// The keys are the contract with maxd's push builder (task 85), fixed by
 /// the lead in the post office decision on payload keys: every payload carries `kind`
 /// (`approval`, `secret_request`, `owner_help`, `run_finished`, `run_blocked`,
-/// `soul_changed`, `run_failed` or `schedule_disabled`) at the top
+/// `identity_changed`, `soul_changed`, `run_failed` or `schedule_disabled`) at the top
 /// level, next to `aps`; an approval also carries a string
 /// `approval_id`, `summary` and `title_key`, and its `aps.category` is
 /// `APPROVAL` (Allow and Deny), or `APPROVAL_DENY_ONLY` (Deny only) when
@@ -131,10 +131,12 @@ public enum PushKind: Equatable, Sendable {
     /// formats the same reset from the feed; the push body stays the
     /// engine's text.
     case runBlocked(resetsAt: Int?)
-    /// A run changed SOUL.md (task 201's push): the payload carries only
-    /// the fixed title's localization key and the run id, never the
-    /// file's text, so a tap opens Soul and Memory and the app reloads
-    /// the file when it becomes active.
+    /// A run changed IDENTITY.md or SOUL.md (task 201's push, identity
+    /// added by review-423): the payload carries only the fixed title's
+    /// localization key and the run id, never the file's text, so a tap
+    /// opens Soul and Memory on that file and the app reloads it when it
+    /// becomes active.
+    case identityChanged
     case soulChanged
     /// A scheduled run's first failure after a success.
     case runFailed
@@ -169,6 +171,8 @@ public nonisolated func pushKind(userInfo: [String: Any]) -> PushKind? {
         return finishedKind(userInfo: userInfo)
     case "run_blocked":
         return .runBlocked(resetsAt: userInfo["resets_at"] as? Int)
+    case "identity_changed":
+        return .identityChanged
     case "soul_changed":
         return .soulChanged
     case "run_failed":
@@ -268,8 +272,9 @@ public enum PushDestination: Equatable, Sendable {
     /// phone and Mac that match.
     case approvalsAfterVersionGate
     /// The profile sheet on its Soul and Memory segment, with the named
-    /// file open in the shared viewer once it reloads (task 276). A
-    /// `soul_changed` push carries no text, so the screen shows the file
+    /// file open in the shared viewer once it reloads (task 276). An
+    /// `identity_changed`/`soul_changed` push carries no text, so the
+    /// screen shows the file
     /// the run left instead of keeping the change behind a second tap.
     /// The Mac inspector shows the same file for the same destination.
     case soulAndMemory(showing: MemoryDocumentFile)
@@ -296,6 +301,8 @@ public func pushDestination(for kind: PushKind) -> PushDestination {
         return .schedules
     case .approvalDecisionUpdateNeeded:
         return .approvalsAfterVersionGate
+    case .identityChanged:
+        return .soulAndMemory(showing: .identity)
     case .soulChanged:
         return .soulAndMemory(showing: .soul)
     }

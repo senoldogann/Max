@@ -59,7 +59,8 @@ final class PermissionsTests: XCTestCase {
             automation: [
                 .init(bundleID: "com.apple.Safari", status: .granted),
                 .init(bundleID: "com.example.Gone", status: .denied),
-            ]
+            ],
+            escStop: nil
         )
         let rows = permissionRows(permissions, appNames: ["com.apple.Safari": "Safari"])
         XCTAssertEqual(

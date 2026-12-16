@@ -119,6 +119,10 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.chromeHistoryStatus(engine: engine)
             }
+        case "DELETE /v1/privacy/chrome-history":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.deleteChromeHistory(engine: engine)
+            }
         case "PUT /v1/privacy/chrome-history/consent":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.setChromeHistoryConsent(enabled: true, engine: engine)

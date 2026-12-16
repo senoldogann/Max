@@ -192,6 +192,21 @@ def test_scheduled_runs_refused_every_memory_write(tmp_path: Path) -> None:
     for tool, arguments in calls:
         result = asyncio.run(registry.call(scheduled, tool, arguments))
         assert result.is_error and "Scheduled runs cannot write memory" in result.text, tool
+    # Review-423: a scheduled write naming no known file gets the usage
+    # refusal, never a step recorded under SOUL.md; an IDENTITY.md one
+    # records under its own name.
+    unknown: JsonObject = {"file": "memory", "revision": "0" * 16, "content": "Calm."}
+    result = asyncio.run(registry.call(scheduled, "memory_write", unknown))
+    assert result.is_error and "writes IDENTITY.md or SOUL.md only" in result.text
+    assert result.refusal is None
+    identity: JsonObject = {
+        "file": "identity",
+        "revision": files.snapshot("identity").revision,
+        "content": "Calm.",
+    }
+    result = asyncio.run(registry.call(scheduled, "memory_write", identity))
+    assert result.is_error and "Scheduled runs cannot write memory" in result.text
+    assert result.refusal is not None and result.refusal.title_args.file == "IDENTITY.md"
     assert "Likes tea" not in files.read().memory
 
 
