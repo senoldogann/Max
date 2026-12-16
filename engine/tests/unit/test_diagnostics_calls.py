@@ -11,18 +11,25 @@ import json
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Event
 
 import pytest
+from starlette.applications import Starlette
+from starlette.responses import Response
 from starlette.routing import Route
+from starlette.testclient import TestClient
 from starlette.types import Scope
 
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.gate_categories import line_category as _line_category
 from maxd.api import message_routes
-from maxd.api.listeners import _log_response
+from maxd.api.listeners import Listeners, _log_response
+from maxd.diagnostics import request_rollup
 from maxd.diagnostics.current import request_id_of, set_sink, write_line
 from maxd.diagnostics.lines import GateDecision, ToolStep
+from maxd.diagnostics.request_rollup import RequestRollup
 from maxd.diagnostics.sink import SINK_FILE_NAME, DiagnosticsSink
+from support.waits import HANG_GUARD_SECONDS
 
 _ID = "4e1c1d1c-0000-4000-8000-000000000001"
 _HEADER = b"x-max-request-id"
@@ -184,3 +191,56 @@ def test_a_tool_with_no_category_writes_a_gate_line_without_one(
         )
     )
     assert [line["category"] for line in written()] == [None]
+
+
+def test_rollup_repair_never_delays_the_response(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Task 946: repair of a bounded local rollup must not hold HTTP headers."""
+    entered, release = Event(), Event()
+    rewrite = RequestRollup._rewrite
+
+    def held_rewrite(rollup: RequestRollup) -> None:
+        entered.set()
+        if not release.wait(HANG_GUARD_SECONDS):
+            raise AssertionError("response did not arrive while compaction was held")
+        rewrite(rollup)
+
+    def health(_request: object) -> Response:
+        return Response("ok")
+
+    file = tmp_path / request_rollup.REQUEST_ROLLUP_FILE_NAME
+    neighbor = request_rollup.RequestMinute(
+        "2026-12-12T14:30", "GET", "/v1/version", 200, None, 1, 2.0, 2.0
+    )
+    valid = (
+        request_rollup._encode(neighbor)
+        + "café\n".encode("latin-1")
+        + request_rollup._encode(
+            request_rollup.RequestMinute(
+                "2026-12-12T14:30", "POST", "/v1/conversations", 201, None, 1, 3.0, 3.0
+            )
+        )
+    )
+    monkeypatch.setattr(request_rollup, "_MAX_FILE", 2048)
+    file.write_bytes(b" " * 2047 + b"\n" + valid)
+    monkeypatch.setattr(RequestRollup, "_rewrite", held_rewrite)
+    sink = DiagnosticsSink(tmp_path, _clock)
+    app = Starlette(routes=[Route("/v1/health", health)])
+    set_sink(sink)
+    try:
+        with TestClient(Listeners(app, app, 8771)) as client:
+            response = client.get("/v1/health", headers={"x-max-request-id": _ID})
+            assert response.status_code == 200
+            assert entered.wait(HANG_GUARD_SECONDS)
+    finally:
+        release.set()
+        set_sink(None)
+    assert sink.failures == 2
+    assert not list(tmp_path.glob(".request-rollup-*"))
+    assert caplog.messages.count("diagnostics_request_rollup_failed") == 2
+    assert {row.route for row in sink.request_rollup.buckets()} == {
+        "/v1/conversations",
+        "/v1/health",
+        "/v1/version",
+    }

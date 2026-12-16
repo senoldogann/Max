@@ -42,6 +42,7 @@ from maxd.data_dir_lock import DataDirLock
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.pointer import PointerOverlay
 from maxd.desktop.service import DesktopService
+from maxd.diagnostics.crash_loop import consume_crash_loop
 from maxd.diagnostics.current import set_sink, utc_now
 from maxd.diagnostics.download_files import remove_abandoned_bundles
 from maxd.diagnostics.sink import DiagnosticsSink
@@ -238,6 +239,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
         )
         if notifier is not None:
             memory_tools.on_standing_change(notifier.standing_changed)
+            await consume_crash_loop(settings.data_dir, notifier)
         try:
             await _serve(settings, app)
         finally:
@@ -334,7 +336,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         remove_abandoned_bundles(settings.data_dir)
     except OSError as error:
         logger.warning("diagnostic_download_sweep_failed", extra={"errno": error.errno})
-    _start(settings)
+    try:
+        _start(settings)
+    finally:
+        set_sink(None)
 
 
 def _start(settings: Settings) -> None:
