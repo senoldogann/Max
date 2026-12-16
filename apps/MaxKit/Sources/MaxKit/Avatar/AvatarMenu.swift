@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The menu a tap on Max's header avatar opens, the same on iPhone and
-/// the Mac: open Soul and Memory, and pick the disc behind the avatar.
+/// The menu a tap on Max's avatar opens — the iPhone header avatar,
+/// the Mac rail avatar — the same on both: open Soul and Memory, and
+/// pick the disc behind the avatar.
 ///
 /// The background choices write the same per-device
 /// `AppearanceSettingsStore` value Settings → Appearance writes, so the
@@ -20,8 +21,8 @@ public struct AvatarMenu<Content: View>: View {
     /// Opens the host's Soul surface (see the type note).
     let onEditName: () -> Void
     /// Opens the host's profile, where the avatar's tap used to go;
-    /// nil where the avatar already sits in that profile (the Mac
-    /// inspector header).
+    /// nil where there is no profile to open (the Mac rail avatar,
+    /// whose Soul and Memory item opens the inspector instead).
     let onOpenProfile: (() -> Void)?
     @ViewBuilder let label: () -> Content
 

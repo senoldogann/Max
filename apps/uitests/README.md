@@ -294,6 +294,10 @@ Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
   size once a message lands; the rail mascot (`rail-avatar`) stays
   absent and the inspector shows no `inspector-status` while connected,
   in light and dark, with screenshots attached (tasks 537 and 854).
+  Off the chat the rail avatar opens the avatar menu
+  (`avatar-menu-soul-and-memory`, `avatar-menu-background`); Soul and
+  Memory opens the inspector on its Memory segment, and ⌘I still
+  toggles the panel.
 - `testActivityReloadsOnReappear` — opens Etkinlik, returns to Sohbet,
   opens Etkinlik again, and asserts it loads both times (refresh toolbar
   button plus the empty state or a row; a failed load shows an error line

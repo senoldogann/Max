@@ -61,7 +61,10 @@ bottom:
   superseding task 795). In chat the mascot is in the chat itself, so the rail
   keeps the avatar's empty space (the destinations do not move) and ⌘I; the chat column's toggle
   pill and the panel's close `x` are the visible way to the inspector. Where the avatar shows,
-  clicking it opens the inspector on its header segment (below). One place per thing (the
+  clicking it opens the avatar menu: Soul and Memory (the inspector on its Memory segment) and
+  the avatar background picker (task 854, the menu the inspector header's avatar carried before
+  the mascot moved into the chat). The inspector itself toggles from the floating pill and ⌘I,
+  which sits on a hidden button in the rail so it works from every destination. One place per thing (the
   owner's decision, task 262): on those pages, where the status pill is not visible (Feed,
   Ideas, Goals, Activity, Schedules), a status dot on its lower-right edge carries connection
   state: `statusGreen` connected, `statusAmber` reconnecting, `destructive` not running. In
@@ -75,7 +78,7 @@ bottom:
   the others secondary ink. Hover and press change ink rather than adding a disc. Every icon has a
   tooltip and an accessibility label with the destination name, and a keyboard shortcut
   (`⌘1`…`⌘6` for the pages in rail order, `⌘K` search, `⌘N` new chat).
-- **Badges.** Approvals waiting shows a count badge on the avatar (the inspector entry point)
+- **Badges.** Approvals waiting shows a count badge on the avatar
   on the same pages as the status dot, because approvals have no rail icon of their own; the
   badge clears when the queue empties. In chat the status pill reads "Approval needed"
   instead. No other badges.
@@ -183,16 +186,17 @@ with the resize cursor; double click resets to 420 pt, VoiceOver adjusts it in s
 is remembered per window, clamped between 280 pt and 45% of the window while it pushes the content
 column — never squeezing the chat under 420 pt — and wider only as an overlay that keeps the rail
 and a scrim strip in sight. The segments reflow to the width (rows stretch, the Live picture keeps
-its aspect); the surface itself does not change. It is toggled from the rail avatar where it shows,
-the status pill, the menu bar item, `⌘I`, or the floating `panel-right` toggle at the trailing
+its aspect); the surface itself does not change. It is toggled from the status pill, the menu bar item, `⌘I`
+(a hidden button in the rail, since the rail avatar opens its menu), or the floating
+`panel-right` toggle at the trailing
 edge of the chat column, which sits beside the panel in both its states. On wide windows it pushes
 the content column; below 934 pt it overlays with a scrim. A close `x` sits top-right; `Esc`
 closes it.
 
 Header: the name in bold with its rename pencil (opening the Memory segment), and a status line
 only when not connected, in its token color — never "Connected" (task 854). The mascot stays in
-the chat header at the chosen size; the rail avatar toggles the panel where it shows, ⌘I
-everywhere. The header's close `x` is a plain icon, like the panel toggle. Under the header, a glass segmented control with icon
+the chat header at the chosen size; the rail avatar opens the avatar menu where it shows
+(Soul and Memory, background picker), and ⌘I toggles the panel everywhere. The header's close `x` is a plain icon, like the panel toggle. Under the header, a glass segmented control with icon
 tabs (the waiting count badged on Approvals), in this order:
 
 1. **Activity** (`list`): the schedules summary first — "N scheduled tasks", collapsible with a
