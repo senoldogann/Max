@@ -34,6 +34,24 @@ final class MaxIconTests: XCTestCase {
         }
     }
 
+    /// Every shipped SVG carries the one bold stroke, matching
+    /// `MaxIcon.strokeWidth`; `apps/scripts/regenerate-lucide-icons.py`
+    /// rewrites them all when it changes.
+    func testEveryIconCarriesTheBoldStroke() throws {
+        XCTAssertEqual(MaxIcon.strokeWidth, 2.25)
+        let catalog = Self.assetCatalogURL
+        for icon in MaxIcon.allCases {
+            let svgURL = catalog
+                .appendingPathComponent("\(icon.assetName).imageset", isDirectory: true)
+                .appendingPathComponent("\(icon.assetName).svg")
+            let svg = try String(contentsOf: svgURL, encoding: .utf8)
+            XCTAssertTrue(
+                svg.contains("stroke-width=\"2.25\""),
+                "\(icon.assetName) does not carry stroke-width 2.25"
+            )
+        }
+    }
+
     #if canImport(UIKit)
     /// On Apple platforms the asset must also load from the MaxKit resource bundle.
     func testEveryIconLoadsFromTheResourceBundle() {

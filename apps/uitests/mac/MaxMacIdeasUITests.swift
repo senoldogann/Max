@@ -20,7 +20,7 @@ final class MaxMacIdeasUITests: XCTestCase {
     private enum ID {
         static let ideas = "ideas"
         static let feed = "feed"
-        /// Ideas toolbar button, "New ideas".
+        /// Ideas title-row pill, "New ideas" (`MacIdeasPage`).
         static let newIdeas = "ideas-new"
         /// Idea row context menu item, "Hide".
         static let hide = "idea-hide"

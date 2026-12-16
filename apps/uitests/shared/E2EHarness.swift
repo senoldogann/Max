@@ -81,8 +81,9 @@ enum E2EHarness {
         static func menuBarStatus(_ state: String) -> String { "menu-bar-status-\(state)" }
         /// The report row only the open menu bar panel holds (Mac `MaxMenuBar`).
         static let menuBarReportProblem = "menu-bar-report-problem"
-        /// Activity toolbar refresh, empty state and rows (MaxKit `ActivityScreen`).
-        static let activityRefresh = "activity-refresh"
+        /// Activity page ellipsis refresh, empty state and rows
+        /// (Mac `MacActivityPage`, MaxKit `ActivityScreen`).
+        static let activityRefresh = "activity-page-refresh"
         static let activityEmpty = "activity-empty"
         static let activityRow = "activity-row"
         static let activityApprovalRow = "activity-row-approval"

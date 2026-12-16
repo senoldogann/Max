@@ -35,6 +35,11 @@ extension MaxTheme.Spacing {
     /// The Mac transcript's top inset: the floating pills sit at 12 pt
     /// and stand 36 pt tall, so the first row clears them by 12 pt.
     public static let macTranscriptTopInset: CGFloat = 60
+    /// The shortest a Mac content-page list row may be (task 670,
+    /// design pass 536 #12): the 28 pt Mac control size, macOS standard
+    /// density. Today's rows are taller (tile, two text lines, row
+    /// padding); the floor keeps a short row from collapsing under it.
+    public static let macRowMinHeight: CGFloat = 28
 }
 
 /// The chat list panel's height for a measured content height: the

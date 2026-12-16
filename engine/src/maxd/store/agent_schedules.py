@@ -15,15 +15,11 @@ from pathlib import Path
 from maxd.schedules.agent_rules import agent_cap_reached, agent_mode_allowed
 from maxd.schedules.models import ScheduleOut, ScheduleSpec
 from maxd.store.db import connect
-from maxd.store.schedule_insert import insert_schedule
+from maxd.store.schedule_insert import ACTIVE_SCHEDULE, insert_schedule
 
-#: Switched on and not a one-off that already fired: a fired one-off keeps
-#: its slot until it is moved, which clears the slot (``store.goals``).
-_ACTIVE_AGENT_SCHEDULES = """
-    SELECT COUNT(*) FROM schedules
-    WHERE created_by = 'agent' AND enabled = 1
-      AND NOT (kind = 'once' AND last_slot IS NOT NULL)
-"""
+_ACTIVE_AGENT_SCHEDULES = (
+    f"SELECT COUNT(*) FROM schedules WHERE created_by = 'agent' AND {ACTIVE_SCHEDULE}"
+)
 
 
 class TooManyAgentSchedulesError(Exception):
