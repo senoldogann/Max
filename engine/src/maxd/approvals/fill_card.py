@@ -1,4 +1,4 @@
-"""The approval card for filling a saved password (task 359), and the
+"""The approval card for filling a saved entry (tasks 359, 311), and the
 redaction of a run's filled secrets from any card."""
 
 from collections.abc import Callable
@@ -29,6 +29,31 @@ def fill_secret_card(category: ApprovalCategory, target: ToolTarget) -> Approval
     field_ref = clean_label(target.fill_field_ref, 32)
     field_name = clean_label(target.name, 100)
     field = f'{field_ref} "{field_name}"' if field_ref and field_name else field_ref or field_name
+    if target.fill_kind == "card":
+        # The payment card (task 311): merchant host, the field-frame
+        # host when it differs, brand + last4, and the amount as the
+        # page shows it — "amount not shown on page" when it does not,
+        # never an invented amount. Filling may sign in or charge:
+        # pages submit on input, change or blur.
+        brand = clean_label(target.fill_card_brand, 32)
+        last4 = clean_label(target.fill_card_last4, 4)
+        card = f"{brand} ending {last4}" if brand and last4 else entry
+        frame_host = clean_label(target.fill_frame_host, 160)
+        amount = clean_label(target.fill_amount, 80) or "amount not shown on page"
+        return ApprovalPresentation(
+            "browser_use_control",
+            ApprovalTitleArgs(site=host, entry=entry, username=username),
+            site_icon(host),
+            rows(
+                row("Site", host),
+                row("Card", card),
+                row("Card field site", frame_host if frame_host != host else ""),
+                row("Amount", amount),
+                row("Effect", "Filling this card may sign in or charge it."),
+                row("Field", field),
+                category_row(category),
+            ),
+        )
     return ApprovalPresentation(
         "browser_use_control",
         ApprovalTitleArgs(site=host, entry=entry, username=username),

@@ -22,10 +22,24 @@ from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.lines import GateDecision as GateDecisionLine
 from maxd.diagnostics.lines import GateReason
+from maxd.tool_steps import ToolStepReason
 
 _MAX_FOLDED = frozenset(bundle.casefold() for bundle in MAX_BUNDLE_IDS)
 _PROTECTED_FOLDED = frozenset(bundle.casefold() for bundle in PROTECTED_APP_BUNDLE_IDS)
 _REFUSED_FOLDED = frozenset(bundle.casefold() for bundle in REFUSED_APP_BUNDLE_IDS)
+
+
+#: The step reason each gate refusal records on the tool call it stopped.
+STEP_REASONS: dict[GateReason, ToolStepReason] = {
+    "owner": "owner_denied",
+    "block": "policy_blocked",
+    "expired": "approval_expired",
+    "already_asking": "already_asking",
+    "policy_unreadable": "policy_unreadable",
+    "ended": "run_ended",
+    "hard_deny": "hard_denied",
+    "unshowable": "unshowable",
+}
 
 
 @dataclass(frozen=True, slots=True)

@@ -135,6 +135,13 @@ final class MaxMacMascotUITests: XCTestCase {
             app.menuItems["avatar-menu-background"].firstMatch.exists,
             "the avatar menu has no background picker"
         )
+        // Approvals joins the menu only while any wait (task 854);
+        // none wait here, so no item. The waiting case is
+        // MaxMacApprovalUITests.
+        XCTAssertFalse(
+            app.menuItems["avatar-menu-approvals"].firstMatch.exists,
+            "the avatar menu offers Approvals with none waiting"
+        )
         XCTAssertFalse(
             E2EHarness.element("inspector-header", in: app).exists,
             "clicking the rail avatar toggled the inspector instead of opening its menu"

@@ -16,7 +16,7 @@ import pytest
 
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
-from maxd.agent.tools.gate_categories import always_asks
+from maxd.agent.tools.gate_categories import action_categories, always_asks
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.vault import FILL_REFUSALS, VaultTools
 from maxd.browser.driver import FILL_SECRET_CODES, ElementRef, FillSecretResult
@@ -672,6 +672,49 @@ def test_field_roles_map_autocomplete_tokens_to_blob_values() -> None:
     assert value_for_role("address", _ADDRESS_BLOB, "street-address") == "Fake Street 1\nApt 2"
     assert value_for_role("personal_info", _INFO_BLOB, "bday") == "1990-01-02"
     assert value_for_role("personal_info", "{}", "email") is None
+
+
+_CARD_BLOB = '{"number": "4242 4242 4242 4242", "expiry": "12/29", "cvc": "123", "name": "Ada"}'
+
+
+def test_card_field_roles_map_cc_tokens_to_blob_values() -> None:
+    """Task 311 slice 1: card roles exist before card fill is enabled.
+
+    Only cc-* tokens name a card value; a password/address token, cc-type
+    (brand is metadata, not a blob value) and a malformed expiry have no
+    honest value, so they refuse as the wrong field / invalid blob.
+    """
+    assert field_role_for("card", "cc-number") == "cc-number"
+    assert field_role_for("card", "section-blue cc-exp") == "cc-exp"
+    assert field_role_for("card", "current-password") is None
+    assert field_role_for("card", "cc-type") is None
+    assert field_role_for("password", "cc-number") is None
+    assert value_for_role("card", _CARD_BLOB, "cc-number") == "4242 4242 4242 4242"
+    assert value_for_role("card", _CARD_BLOB, "cc-exp") == "12/29"
+    assert value_for_role("card", _CARD_BLOB, "cc-exp-month") == "12"
+    assert value_for_role("card", _CARD_BLOB, "cc-exp-year") == "2029"
+    assert value_for_role("card", _CARD_BLOB, "cc-csc") == "123"
+    assert value_for_role("card", _CARD_BLOB, "cc-name") == "Ada"
+    bad = '{"number": "4242", "expiry": "13/29", "cvc": "12a"}'
+    assert value_for_role("card", bad, "cc-exp") is None
+    assert value_for_role("card", bad, "cc-exp-month") is None
+    assert value_for_role("card", bad, "cc-csc") is None
+    assert value_for_role("card", "{}", "cc-number") is None
+
+
+def test_a_card_fill_always_asks_as_payment() -> None:
+    """Task 311: a card fill is a payment, so full_auto cannot relax it
+    and a Payment Block still refuses it (the category applies)."""
+    target = ToolTarget.fill_secret(
+        "https://shop.example/checkout", "textbox", "Card number", "Visa", None, "e5", kind="card"
+    )
+    assert always_asks("fill_secret", target) is True
+    categories, primary, forced = action_categories("fill_secret", target, False)
+    assert "payment" in categories and primary == "payment" and forced is True
+    password = ToolTarget.fill_secret(
+        "https://shop.example/login", "textbox", "Password", "Shop", "ada", "e5"
+    )
+    assert always_asks("fill_secret", password) is False
 
 
 def test_address_fill_asks_first_time_per_host_only(tmp_path: Path) -> None:
