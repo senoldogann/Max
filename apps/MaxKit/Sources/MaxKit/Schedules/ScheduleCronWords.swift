@@ -30,7 +30,7 @@ private func minuteWords(_ fields: [String], locale: Locale) -> String? {
     if step == 1 {
         return word("Every minute", locale: locale)
     }
-    return String(localized: LocalizedStringResource("Every \(step) minutes", locale: locale, bundle: .module))
+    return String(localized: LocalizedStringResource("Every \(step) minutes", table: "Schedules", locale: locale, bundle: .module))
 }
 
 /// `M * * * *` and `M */N * * *`.
@@ -42,13 +42,13 @@ private func hourlyWords(_ fields: [String], locale: Locale) -> String? {
         return nil
     }
     if step > 1 {
-        return String(localized: LocalizedStringResource("Every \(step) hours", locale: locale, bundle: .module))
+        return String(localized: LocalizedStringResource("Every \(step) hours", table: "Schedules", locale: locale, bundle: .module))
     }
     if minute == 0 {
         return word("Every hour", locale: locale)
     }
     return String(
-        localized: LocalizedStringResource("Every hour at \(minute) min past", locale: locale, bundle: .module)
+        localized: LocalizedStringResource("Every hour at \(minute) min past", table: "Schedules", locale: locale, bundle: .module)
     )
 }
 
@@ -62,7 +62,7 @@ private func dailyWords(_ fields: [String], locale: Locale) -> String? {
         return nil
     }
     let time = localeClockText(hour: hour, minute: minute, locale: locale)
-    return String(localized: LocalizedStringResource("\(days) at \(time)", locale: locale, bundle: .module))
+    return String(localized: LocalizedStringResource("\(days) at \(time)", table: "Schedules", locale: locale, bundle: .module))
 }
 
 /// `M H D * *`: one day of every month.
@@ -76,7 +76,7 @@ private func monthlyWords(_ fields: [String], locale: Locale) -> String? {
     }
     let time = localeClockText(hour: hour, minute: minute, locale: locale)
     return String(
-        localized: LocalizedStringResource("Monthly on day \(day) at \(time)", locale: locale, bundle: .module)
+        localized: LocalizedStringResource("Monthly on day \(day) at \(time)", table: "Schedules", locale: locale, bundle: .module)
     )
 }
 
@@ -96,7 +96,7 @@ private func clockField(_ field: String, limit: Int) -> Int? {
 }
 
 private func word(_ key: String.LocalizationValue, locale: Locale) -> String {
-    String(localized: LocalizedStringResource(key, locale: locale, bundle: .module))
+    String(localized: LocalizedStringResource(key, table: "Schedules", locale: locale, bundle: .module))
 }
 
 /// The weekday words for a day-of-week field, or nil when unrecognised.

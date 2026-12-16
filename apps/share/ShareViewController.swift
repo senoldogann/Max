@@ -129,28 +129,19 @@ final class ShareModel {
             do {
                 if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
                     // loadFileRepresentation copies into the container, so
-                    // the sandbox can read what another app shared.
-                    let url = try await provider.loadFileRepresentation(
-                        forTypeIdentifier: UTType.fileURL.identifier
-                    )
-                    let name = url.lastPathComponent
-                    let contentType = UTType(filenameExtension: url.pathExtension)?
-                        .preferredMIMEType ?? "application/octet-stream"
-                    let kind = ShareFileKind.of(name: name, contentType: contentType)
-                    guard let kind else {
-                        problems.append(ShareAdmissionRefusal.unsupported.message(fileName: name))
-                        continue
+                    // the sandbox can read what another app shared; the copy
+                    // is read inside the handler, before the system deletes it.
+                    switch try await loadFile(
+                        provider, typeIdentifier: UTType.fileURL.identifier
+                    ) {
+                    case let .refused(refusal, name):
+                        problems.append(refusal.message(fileName: name))
+                    case let .read(name, contentType, kind, data):
+                        try keep(
+                            name: name, contentType: contentType, kind: kind,
+                            data: data, admission: &admission, problems: &problems
+                        )
                     }
-                    let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                    guard size <= ShareAdmission.maxTotalBytes else {
-                        problems.append(ShareAdmissionRefusal.tooLarge.message(fileName: name))
-                        continue
-                    }
-                    try keep(
-                        name: name, contentType: contentType, kind: kind,
-                        data: Data(contentsOf: url), admission: &admission,
-                        problems: &problems
-                    )
                 } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
                     let item = try await provider.loadItem(
                         forTypeIdentifier: UTType.url.identifier
@@ -242,4 +233,48 @@ final class ShareModel {
             isSending = false
         }
     }
+}
+
+/// A shared file read while the system still holds its copy, or the
+/// reason maxd cannot take it.
+private enum LoadedFile {
+    case refused(ShareAdmissionRefusal, name: String)
+    case read(name: String, contentType: String, kind: ShareFileKind, data: Data)
+}
+
+/// Reads a shared file inside the completion handler: the copy the system
+/// hands over is deleted when the handler returns, so it cannot be read
+/// afterwards. A file maxd cannot take, or one over the 20 MB limit, is
+/// refused before it is read into memory.
+private func loadFile(_ provider: NSItemProvider, typeIdentifier: String) async throws
+    -> LoadedFile
+{
+    try await withCheckedThrowingContinuation { continuation in
+        _ = provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { url, error in
+            do {
+                guard let url else {
+                    throw error ?? CocoaError(.fileReadUnknown)
+                }
+                continuation.resume(returning: try readSharedFile(at: url))
+            } catch {
+                continuation.resume(throwing: error)
+            }
+        }
+    }
+}
+
+private func readSharedFile(at url: URL) throws -> LoadedFile {
+    let name = url.lastPathComponent
+    let contentType = UTType(filenameExtension: url.pathExtension)?
+        .preferredMIMEType ?? "application/octet-stream"
+    guard let kind = ShareFileKind.of(name: name, contentType: contentType) else {
+        return .refused(.unsupported, name: name)
+    }
+    let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+    guard size <= ShareAdmission.maxTotalBytes else {
+        return .refused(.tooLarge, name: name)
+    }
+    return .read(
+        name: name, contentType: contentType, kind: kind, data: try Data(contentsOf: url)
+    )
 }

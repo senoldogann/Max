@@ -28,7 +28,7 @@ public func liveStreamErrorText(for error: Error) -> String {
 }
 
 private var liveStoppedText: String {
-    String(localized: "The live view stopped.", bundle: .module)
+    String(localized: "The live view stopped.", table: "Live", bundle: .module)
 }
 
 /// The owner's words for one coded live-view refusal from the engine.
@@ -36,22 +36,22 @@ private func liveCodedErrorText(code: String) -> String {
     switch code {
     case "screen_recording_required":
         return String(
-            localized: "Max needs Screen Recording permission on the Mac. Open System Settings, then Privacy & Security, then Screen & System Audio Recording, allow Max, and try again.",
+            localized: "Max needs Screen Recording permission on the Mac. Open System Settings, then Privacy & Security, then Screen & System Audio Recording, allow Max, and try again.", table: "Live",
             bundle: .module
         )
     case "desktop_locked":
         return String(
-            localized: "The Mac screen is locked. Unlock the Mac to see its desktop.",
+            localized: "The Mac screen is locked. Unlock the Mac to see its desktop.", table: "Live",
             bundle: .module
         )
     case "display_asleep":
         return String(
-            localized: "The Mac display is asleep. Wake the Mac to see its desktop.",
+            localized: "The Mac display is asleep. Wake the Mac to see its desktop.", table: "Live",
             bundle: .module
         )
     default:
         return String(
-            localized: "The Mac desktop is unavailable right now.",
+            localized: "The Mac desktop is unavailable right now.", table: "Live",
             bundle: .module
         )
     }

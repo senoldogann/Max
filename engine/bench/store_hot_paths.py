@@ -102,13 +102,14 @@ def _seed(path: Path) -> tuple[str, str]:
             )
         runs = []
         for index in range(500):
+            active = index == 7
             runs.append(
                 (
                     f"run-{index:04d}",
                     chats[index % CHATS],
-                    "error" if index % 7 == 0 else "done",
+                    "running" if active else "error" if index % 7 == 0 else "done",
                     _iso(20_000 + index),
-                    _iso(20_100 + index),
+                    None if active else _iso(20_100 + index),
                 )
             )
         db.executemany(

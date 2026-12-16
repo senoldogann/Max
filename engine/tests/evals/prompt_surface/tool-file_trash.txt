@@ -1,0 +1,20 @@
+{
+  "name": "file_trash",
+  "description": "Move a file or folder to the Trash; there is no other delete. Asks under the Delete permission.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "path": {
+        "maxLength": 4096,
+        "minLength": 1,
+        "title": "Path",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "title": "FilePathArgs",
+    "type": "object"
+  }
+}

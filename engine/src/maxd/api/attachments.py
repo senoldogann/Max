@@ -5,24 +5,29 @@ after a lost response is idempotent (201 create, 200 repeat, 409 other bytes
 under the same id). The body is streamed to a temporary file and hashed as it
 arrives, so ``Content-Length`` is never trusted and an oversized body is
 refused without being read to the end (docs/composer-attachments.md, "Data").
+A video stays on disk through validation, storage and download: it is
+sniffed from its first bytes, renamed into place and streamed back, never
+held whole in memory at its 200 MiB limit.
 """
 
 import logging
+import os
+import stat
 from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
 from maxd.api.auth import require_device_token
 from maxd.attachments.limits import MAX_UPLOAD_BYTES
 from maxd.attachments.names import InvalidName, decode_header_name, encode_header_name
-from maxd.attachments.prepare import ImageTooLarge, TooLarge, TooManyPages, prepare
+from maxd.attachments.prepare import ImageTooLarge, TooLarge, TooManyPages, prepare_staged
 from maxd.attachments.sniff import UnsupportedAttachment
-from maxd.store.attachment_files import StagedUpload, UploadTooLarge
+from maxd.store.attachment_files import StagedUpload, UploadSlot, UploadTooLarge
 from maxd.store.attachments import (
     AttachmentCapacity,
     AttachmentRateLimited,
@@ -69,13 +74,35 @@ def _capacity_error(error: AttachmentCapacity) -> HTTPException:
     return HTTPException(507, {"stored_bytes": error.stored_bytes, "limit_bytes": error.limit})
 
 
-async def _staged_body(request: Request, upload: StagedUpload) -> bytes:
-    """Stream the request body into ``upload`` and return the bytes read back."""
+#: Staged bytes between quota checks while a body streams: often
+#: enough that a parallel burst overshoots the quota by about this
+#: much per upload, seldom enough not to query per network chunk.
+_QUOTA_CHECK_BYTES = 1024 * 1024
+
+
+async def _stream_body(
+    store: AttachmentStore, request: Request, upload: StagedUpload, slot: UploadSlot
+) -> None:
+    """Stream the request body into ``upload``, hashing as it arrives.
+
+    The body is never read back here: validation decides from the staged
+    file's head and size what may be read whole (a bounded kind) and what
+    stays on disk (a video). Each chunk counts against the quota as it
+    arrives (task 646): staged bytes beside stored ones, checked every
+    ``_QUOTA_CHECK_BYTES``, so parallel uploads are stopped at the
+    quota instead of after each has staged a whole video.
+    """
+    checked_at = 0
     try:
         async for chunk in request.stream():
             if chunk:
+                slot.add(len(chunk))
                 await run_in_threadpool(upload.write, chunk)
-        return await run_in_threadpool(upload.finish)
+                if upload.byte_size - checked_at >= _QUOTA_CHECK_BYTES:
+                    checked_at = upload.byte_size
+                    await run_in_threadpool(store.require_staged_within_quota, slot)
+    except AttachmentCapacity as error:
+        raise _capacity_error(error) from None
     except UploadTooLarge as error:
         raise HTTPException(
             413, {"code": "attachment_too_large", "limit_bytes": error.limit}
@@ -116,11 +143,26 @@ def _refused(error: Exception) -> HTTPException:
             return HTTPException(422, str(error))
 
 
-def _download(record_name: str, media_type: str, data: bytes) -> Response:
-    encoded = encode_header_name(record_name)
-    return Response(
-        content=data,
+def _download(store: AttachmentStore, record_id: str, name: str, media_type: str) -> Response:
+    """The stored file streamed from disk, with its stored type.
+
+    ``FileResponse`` sends the file in chunks with a content length and
+    answers ``Range`` requests, so downloading a 200 MiB video holds
+    neither the whole file in memory nor the connection for a re-read
+    after a drop. A row whose file is gone answers 404, as before.
+    """
+    path = store.path(record_id)
+    try:
+        stat_result = os.stat(path)
+    except FileNotFoundError:
+        raise HTTPException(404, _NOT_FOUND) from None
+    if not stat.S_ISREG(stat_result.st_mode):
+        raise HTTPException(404, _NOT_FOUND)
+    encoded = encode_header_name(name)
+    return FileResponse(
+        path,
         media_type=media_type,
+        stat_result=stat_result,
         headers={
             "X-Content-Type-Options": "nosniff",
             "Content-Disposition": f"attachment; filename*=UTF-8''{encoded}",
@@ -137,7 +179,7 @@ async def _store_upload(
     conversation_id = _conversation_id(request)
     name = _name(request)
     try:
-        await run_in_threadpool(
+        slot = await run_in_threadpool(
             store.admit, str(key), conversation_id, device_id, datetime.now(UTC)
         )
     except ConversationMissing:
@@ -146,23 +188,46 @@ async def _store_upload(
         raise HTTPException(429, _RATE_LIMIT) from None
     except AttachmentCapacity as error:
         raise _capacity_error(error) from None
+    # The slot is held until the upload settles, whatever the outcome:
+    # closing returns the device's concurrency place and takes these
+    # bytes out of the staged total the quota counts (task 646).
+    try:
+        return await _stream_and_store(store, request, key, conversation_id, name, slot)
+    finally:
+        slot.close()
+
+
+async def _stream_and_store(
+    store: AttachmentStore,
+    request: Request,
+    key: UUID,
+    conversation_id: str,
+    name: str,
+    slot: UploadSlot,
+) -> Response:
+    """Stream, validate and store one admitted upload."""
     upload = StagedUpload(store.root, MAX_UPLOAD_BYTES)
     try:
-        raw = await _staged_body(request, upload)
+        await _stream_body(store, request, upload, slot)
+        try:
+            prepared = await run_in_threadpool(
+                prepare_staged, str(key), conversation_id, name, upload
+            )
+        except (UnsupportedAttachment, TooLarge, TooManyPages, ImageTooLarge) as error:
+            raise _refused(error) from None
+        try:
+            result = await run_in_threadpool(store.create, prepared, datetime.now(UTC))
+        except AttachmentCapacity as error:
+            raise _capacity_error(error) from None
+        except ConversationMissing:
+            raise HTTPException(404, "conversation not found") from None
+        finally:
+            # The store renames or unlinks a video's staged file; this
+            # only sweeps up when it never got the chance.
+            if prepared.staged_path is not None:
+                prepared.staged_path.unlink(missing_ok=True)
     finally:
         upload.discard()
-    try:
-        prepared = await run_in_threadpool(
-            prepare, str(key), conversation_id, name, raw, upload.sha256
-        )
-    except (UnsupportedAttachment, TooLarge, TooManyPages, ImageTooLarge) as error:
-        raise _refused(error) from None
-    try:
-        result = await run_in_threadpool(store.create, prepared, datetime.now(UTC))
-    except AttachmentCapacity as error:
-        raise _capacity_error(error) from None
-    except ConversationMissing:
-        raise HTTPException(404, "conversation not found") from None
     if result == "conflict":
         return Response(status_code=409)
     if result == "created":
@@ -171,7 +236,7 @@ async def _store_upload(
             extra={
                 "attachment_id": str(key),
                 "kind": prepared.kind,
-                "byte_size": len(prepared.data),
+                "byte_size": prepared.byte_size,
             },
         )
     return JSONResponse({"id": str(key)}, status_code=201 if result == "created" else 200)
@@ -193,11 +258,7 @@ def register_attachments(router: APIRouter, store: AttachmentStore) -> None:
         record = store.get(attachment_id)
         if record is None:
             raise HTTPException(404, _NOT_FOUND)
-        try:
-            data = store.path(record.id).read_bytes()
-        except FileNotFoundError:
-            raise HTTPException(404, _NOT_FOUND) from None
-        return _download(record.name, record.media_type, data)
+        return _download(store, record.id, record.name, record.media_type)
 
     @router.delete(
         "/v1/attachments/{attachment_id}",

@@ -3,7 +3,7 @@
 import asyncio
 from time import monotonic
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.desktop.service import DesktopService, Snapshot
 from maxd.desktop.view import AxNode
@@ -22,7 +22,7 @@ class _ReplayDriver(DenseDriver):
 
 def assert_act_refused(before: AxNode, after: AxNode, refs: tuple[str, ...]) -> None:
     async def verify() -> None:
-        run = RunContext("fixture", "full_auto", None, "fixture-chat")
+        run = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
         driver = _ReplayDriver(before)
         service = DesktopService(driver, monotonic)
         tools = DesktopTools(service, FullAutoGate()).registry()

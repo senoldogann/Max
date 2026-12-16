@@ -20,14 +20,26 @@ _SKILL_RUN_AT_OR_BEFORE = (
     " WHERE q.conversation_id = r.conversation_id AND q.status = 'queued'"
     " AND q.rowid <= r.rowid"
 )
+# A queued owner turn in the same chat at or before ``r`` whose message
+# carries a file: steering delivers text only, so that turn must run as
+# its own turn for the file to reach the provider, and later messages
+# wait behind it (task 723).
+_FILE_TURN_AT_OR_BEFORE = (
+    "SELECT 1 FROM runs q JOIN messages fm ON fm.run_id = q.id AND fm.role = 'user'"
+    " JOIN attachments a ON a.message_id = fm.id"
+    " WHERE q.conversation_id = r.conversation_id AND q.status = 'queued'"
+    " AND q.schedule_id IS NULL AND q.rowid <= r.rowid"
+)
 
 
 @dataclass(frozen=True, slots=True)
 class SteeredMessage:
-    """One queued owner message a running run took in, and its run's id."""
+    """One queued owner message a running run took in, its run's and chat's ids."""
 
     run_id: str
     text: str
+    message_id: str
+    conversation_id: str
 
 
 def claim_steered_messages(path: Path, run_id: str) -> list[SteeredMessage]:
@@ -44,11 +56,14 @@ def claim_steered_messages(path: Path, run_id: str) -> list[SteeredMessage]:
     When nothing qualifies the list is empty and the queued runs start
     next, as they did before steering. A queued skill run (task 236) is
     never steered: the claim stops before the first one, so it and every
-    message after it start as their own turns, in order.
+    message after it start as their own turns, in order. The same holds
+    for the first queued turn whose message carries a file (task 723):
+    the note could carry only its text, so steering it would mark the
+    turn done without the file ever reaching the run.
     """
     now = datetime.now(UTC).isoformat()
     data = event_to_dict(Done())
-    claimed: list[tuple[str, str, str]] = []  # run id, owner text, created_at
+    claimed: list[tuple[str, str, str, str]] = []  # run id, owner text, created_at, message id
     with closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         running = cast(
@@ -62,20 +77,21 @@ def claim_steered_messages(path: Path, run_id: str) -> list[SteeredMessage]:
         if running is None:
             return []
         rows = cast(
-            "list[tuple[str, str, str]]",
+            "list[tuple[str, str, str, str]]",
             db.execute(
-                "SELECT r.id, m.text, r.created_at FROM runs r"
+                "SELECT r.id, m.text, r.created_at, m.id FROM runs r"
                 " JOIN messages m ON m.run_id = r.id AND m.role = 'user'"
                 " WHERE r.conversation_id = ? AND r.status = 'queued'"
                 " AND r.schedule_id IS NULL AND r.id <> ?"
                 f" AND NOT EXISTS ({_SKILL_RUN_AT_OR_BEFORE})"
+                f" AND NOT EXISTS ({_FILE_TURN_AT_OR_BEFORE})"
                 " ORDER BY r.rowid, m.rowid",
                 (running[0], run_id),
             ).fetchall(),
         )
         seen: set[str] = set()
-        for steered_id, text, created_at in rows:
-            claimed.append((steered_id, text, created_at))
+        for steered_id, text, created_at, message_id in rows:
+            claimed.append((steered_id, text, created_at, message_id))
             if steered_id in seen:
                 continue
             seen.add(steered_id)
@@ -93,4 +109,7 @@ def claim_steered_messages(path: Path, run_id: str) -> list[SteeredMessage]:
         # The one run-end line every terminal run gets, before the notify.
         write_run_end(steered_id, Done(), created_at, now)
         notify_run_changed(path, steered_id)
-    return [SteeredMessage(run_id=item[0], text=item[1]) for item in claimed]
+    return [
+        SteeredMessage(run_id=item[0], text=item[1], message_id=item[3], conversation_id=running[0])
+        for item in claimed
+    ]

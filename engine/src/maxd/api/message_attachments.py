@@ -20,9 +20,10 @@ from maxd.attachments.limits import (
     MAX_PER_MESSAGE,
     MAX_TEXT_BYTES,
     MAX_UPLOAD_BYTES,
+    MAX_VIDEO_BYTES,
 )
 from maxd.attachments.message_limits import MessageTooLarge, MessageTooManyPages
-from maxd.attachments.sniff import IMAGE_MEDIA_TYPES, TEXT_MEDIA_TYPES
+from maxd.attachments.sniff import IMAGE_MEDIA_TYPES, TEXT_MEDIA_TYPES, VIDEO_MEDIA_TYPES
 from maxd.attachments.support import attachment_rejection
 from maxd.settings import ProviderName
 from maxd.store.attachments import AttachmentStore, AttachmentUnavailable
@@ -56,6 +57,8 @@ def attachment_limits() -> AttachmentLimitsOut:
         pdf_max_pages=MAX_PDF_PAGES,
         text_max_bytes=MAX_TEXT_BYTES,
         text_suffixes=sorted(TEXT_MEDIA_TYPES),
+        video_max_bytes=MAX_VIDEO_BYTES,
+        video_media_types=list(VIDEO_MEDIA_TYPES),
     )
 
 

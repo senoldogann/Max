@@ -24,7 +24,7 @@ from maxd.attachments.sniff import TEXT_MEDIA_TYPES
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from maxd.store.attachments import AttachmentStore, ConversationMissing
-from support.attachments import jpeg, pdf, png, text_file
+from support.attachments import jpeg, pdf, png, text_file, video
 
 
 def _client(tmp_path: Path, token_name: str = "test") -> tuple[Settings, httpx.Client]:
@@ -256,6 +256,8 @@ def test_the_version_answer_publishes_the_limits_the_engine_enforces(tmp_path: P
         "pdf_max_pages": limits.MAX_PDF_PAGES,
         "text_max_bytes": limits.MAX_TEXT_BYTES,
         "text_suffixes": sorted(TEXT_MEDIA_TYPES),
+        "video_max_bytes": limits.MAX_VIDEO_BYTES,
+        "video_media_types": ["video/mp4", "video/quicktime"],
     }
 
 
@@ -284,3 +286,68 @@ def test_an_upload_whose_chat_was_deleted_meanwhile_answers_404(tmp_path: Path) 
         with pytest.raises(ConversationMissing):
             _ = store.create(prepared, datetime.now(UTC))
         assert [path.name for path in settings.attachments_dir.iterdir()] == []
+
+
+def test_a_video_uploads_claims_and_reads_back_as_stored(tmp_path: Path) -> None:
+    """Task 574: upload, claim and GET for a video, like every other kind."""
+    settings, client = _client(tmp_path)
+    with client:
+        conversation = _conversation(client)
+        key = uuid4()
+        clip = video(b"qt  ", (b"qt  ",))
+        created = _put(client, conversation, clip, "clip.mov", str(key))
+        assert created.status_code == 201, created.text
+        assert _put(client, conversation, clip, "clip.mov", str(key)).status_code == 200
+
+        read = client.get(f"/v1/attachments/{key}")
+        assert read.status_code == 200
+        assert read.headers["content-type"] == "video/quicktime"
+        assert read.headers["x-content-type-options"] == "nosniff"
+        assert read.content == clip
+
+        posted = client.post(
+            f"/v1/conversations/{conversation}/messages",
+            json={"text": "watch this", "attachment_ids": [str(key)]},
+        )
+        assert posted.status_code == 201, posted.text
+        messages = client.get(f"/v1/conversations/{conversation}/messages").json()
+        carried = messages[0]["attachments"]
+        assert carried == [
+            {
+                "id": str(key),
+                "kind": "video",
+                "name": "clip.mov",
+                "byte_size": len(clip),
+                "width": None,
+                "height": None,
+            }
+        ]
+        assert client.delete(f"/v1/attachments/{key}").status_code == 409
+        assert client.get(f"/v1/attachments/{key}").content == clip
+    record = AttachmentStore(settings.database_path, settings.attachments_dir).get(str(key))
+    assert record is not None and record.kind == "video"
+    assert record.media_type == "video/quicktime" and record.message_id is not None
+
+
+def test_a_renamed_video_and_a_fake_one_are_decided_by_bytes(tmp_path: Path) -> None:
+    _, client = _client(tmp_path)
+    with client:
+        conversation = _conversation(client)
+        assert _put(client, conversation, video(), "notes.txt").status_code == 201
+        assert _put(client, conversation, b"MZ\x90\x00\x03\x00", "clip.mp4").status_code == 422
+        assert _put(client, conversation, video(b"zzzz"), "clip.mp4").status_code == 422
+
+
+def test_a_video_over_its_limit_answers_413_with_that_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("maxd.attachments.prepare.MAX_VIDEO_BYTES", 32)
+    _, client = _client(tmp_path)
+    with client:
+        conversation = _conversation(client)
+        refused = _put(client, conversation, video() + b"\x00" * 64, "clip.mp4")
+        assert refused.status_code == 413
+        assert refused.json()["detail"] == {
+            "code": "attachment_too_large",
+            "limit_bytes": 32,
+        }

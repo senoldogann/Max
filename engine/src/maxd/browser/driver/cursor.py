@@ -30,6 +30,7 @@ from typing import cast
 from playwright.async_api import CDPSession, Page
 from playwright.async_api import Error as PlaywrightError
 
+from maxd.browser.cdp import cdp_on
 from maxd.json_types import JsonObject
 
 _LOG = logging.getLogger(__name__)
@@ -239,7 +240,7 @@ class PageCursor:
             tree = await self._call(cdp, "Page.getFrameTree", {})
             layer = _Layer(cdp, _root_frame(tree), f"max-cursor-{secrets.token_hex(4)}")
             self._layers[page] = layer
-            cdp.on("Runtime.executionContextCreated", self._context_created(layer))
+            cdp_on(cdp, "Runtime.executionContextCreated", self._context_created(layer))
 
             def cleared(_event: JsonObject) -> None:
                 layer.context_id = None
@@ -247,13 +248,13 @@ class PageCursor:
             def loaded(_event: JsonObject) -> None:
                 _later(self._draw(layer))
 
-            cdp.on("Runtime.executionContextsCleared", cleared)
+            cdp_on(cdp, "Runtime.executionContextsCleared", cleared)
             await self._call(
                 cdp,
                 "Page.addScriptToEvaluateOnNewDocument",
                 {"source": overlay_script(layer.host, install=True), "worldName": CURSOR_WORLD},
             )
-            cdp.on("Page.loadEventFired", loaded)
+            cdp_on(cdp, "Page.loadEventFired", loaded)
             created = await self._call(
                 cdp,
                 "Page.createIsolatedWorld",
