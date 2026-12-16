@@ -103,6 +103,55 @@ final class MaxMacApprovalUITests: XCTestCase {
     }
 
 
+    /// Task 854: while an approval waits, the rail avatar's badge
+    /// counts it off the chat and its menu offers Approvals, opening
+    /// the inspector on the Approvals segment.
+    @MainActor
+    func testAvatarMenuApprovalsOpensInspectorSegment() async throws {
+        let app = try await launchAskRiskyChat()
+        requireActingWindow()
+        send(E2EHarness.outgoingText, in: app)
+        awaitApprovalCard(in: app)
+
+        // Setup's ask-first switch leaves the inspector open on
+        // Approvals; close it first, or the assertions below pass even
+        // if the menu item does nothing.
+        let segment = app.buttons["inspector-segment-approvals"].firstMatch
+        if segment.exists {
+            let close = app.buttons["inspector-close"].firstMatch
+            XCTAssertTrue(close.waitForExistence(timeout: 10), "no inspector close x")
+            E2EHarness.activate(close)
+        }
+        XCTAssertTrue(
+            segment.waitForNonExistence(timeout: 10),
+            "the Approvals segment is still there before the menu item"
+        )
+
+        let feed = app.buttons[E2EHarness.ID.rail("feed")].firstMatch
+        XCTAssertTrue(feed.waitForExistence(timeout: 10), "no Feed rail icon")
+        E2EHarness.activate(feed)
+        let avatar = E2EHarness.element(E2EHarness.ID.railAvatar, in: app)
+        XCTAssertTrue(avatar.waitForExistence(timeout: 10), "no rail avatar off the chat")
+        E2EHarness.activate(avatar)
+        let approvals = app.menuItems["avatar-menu-approvals"].firstMatch
+        XCTAssertTrue(
+            approvals.waitForExistence(timeout: 10),
+            "the avatar menu has no Approvals item while one waits. "
+                + "Accessibility tree:\n\(app.debugDescription)"
+        )
+        XCTAssertFalse(segment.exists, "the Approvals segment appeared before the menu item")
+        E2EHarness.activate(approvals)
+        XCTAssertTrue(segment.waitForExistence(timeout: 10), "no Approvals segment")
+        XCTAssertTrue(segment.isSelected, "the inspector did not open on Approvals")
+        // Decide from the segment so no approval leaks into later tests.
+        decide(E2EHarness.ID.approvalRowAllow, in: app)
+        XCTAssertTrue(
+            app.buttons[E2EHarness.ID.approvalRowAllow].firstMatch
+                .waitForNonExistence(timeout: 10),
+            "the decided approval still waits in the segment"
+        )
+    }
+
     /// Full text (task 361), on the approvals-full-text fixture: the chat
     /// card's Allow rests until the sheet was scrolled to its end, Deny
     /// never rests, and closing the sheet leaves the card's Allow open.

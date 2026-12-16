@@ -76,12 +76,12 @@ def test_permission_request_is_local_only_and_asks_once(
     from maxd.desktop.permissions import permission_report
     from maxd.store.local_token import ensure_local_token
 
-    asked: list[str] = []
+    asked: list[tuple[str, str | None]] = []
 
-    def fake_request_access(kind: str) -> None:
-        asked.append(kind)
+    def fake_request_permission(kind: str, bundle_id: str | None = None) -> None:
+        asked.append((kind, bundle_id))
 
-    monkeypatch.setattr("maxd.api.permissions.request_access", fake_request_access)
+    monkeypatch.setattr("maxd.api.permissions.ask_for_permission", fake_request_permission)
     monkeypatch.setattr(
         "maxd.api.permissions.read_permissions",
         lambda: permission_report(True, True, "granted", "not_asked"),
@@ -106,4 +106,57 @@ def test_permission_request_is_local_only_and_asks_once(
         )
         assert result.status_code == 200
         assert result.json()["calendar"] == "granted"
-        assert asked == ["calendar"]
+        assert asked == [("calendar", None)]
+
+
+def test_permission_request_accepts_every_kind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 857: setup can ask for each grant, not only Calendar."""
+    from maxd.desktop.permissions import permission_report
+    from maxd.store.local_token import ensure_local_token
+
+    asked: list[tuple[str, str | None]] = []
+
+    def fake_request_permission(kind: str, bundle_id: str | None = None) -> None:
+        asked.append((kind, bundle_id))
+
+    monkeypatch.setattr("maxd.api.permissions.ask_for_permission", fake_request_permission)
+    monkeypatch.setattr(
+        "maxd.api.permissions.read_permissions",
+        lambda: permission_report(True, True, "granted", "granted"),
+    )
+    settings = Settings(data_dir=tmp_path)
+    app = create_app(settings, None)
+    local_path = ensure_local_token(DeviceTokenStore(settings.database_path), tmp_path)
+    local = local_path.read_text().strip()
+    headers = {"X-Max-API": "3", "Authorization": f"Bearer {local}"}
+    kinds = [
+        "accessibility",
+        "screen_recording",
+        "input_monitoring",
+        "contacts",
+        "calendar",
+        "reminders",
+        "automation",
+    ]
+    with cast(httpx.Client, TestClient(app)) as client:
+        for kind in kinds:
+            result = client.post("/v1/permissions/request", json={"kind": kind}, headers=headers)
+            assert result.status_code == 200, kind
+        named = client.post(
+            "/v1/permissions/request",
+            json={"kind": "automation", "bundle_id": "com.apple.Safari"},
+            headers=headers,
+        )
+        assert named.status_code == 200
+        # A bundle id names an Automation target; it means nothing
+        # for another kind, and a malformed one names no app.
+        for body in (
+            {"kind": "calendar", "bundle_id": "com.apple.Safari"},
+            {"kind": "automation", "bundle_id": "not a bundle id"},
+            {"kind": "microphone"},
+        ):
+            refused = client.post("/v1/permissions/request", json=body, headers=headers)
+            assert refused.status_code == 422, body
+    assert asked == [(kind, None) for kind in kinds] + [("automation", "com.apple.Safari")]
