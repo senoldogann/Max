@@ -97,6 +97,22 @@
         }
       }
     },
+    "Max needs the microphone. Turn it on in Settings → Max → Microphone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max needs the microphone. Turn it on in Settings → Max → Microphone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in mikrofona ihtiyacı var. Ayarlar → Max → Mikrofon bölümünden aç."
+          }
+        }
+      }
+    },
     "Max needs the microphone. Turn it on in System Settings → Privacy & Security → Microphone." : {
       "localizations" : {
         "en" : {
