@@ -36,6 +36,9 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     /// The trailing inspector of the main window: the Mac toolbar's toggle
     /// and the menu bar panel's row.
     case panelRight = "panel-right"
+    /// The drawer the iPhone chrome's menu circle opens (task 901):
+    /// the mirror of `panelRight`, in place of the plain hamburger.
+    case panelLeft = "panel-left"
     /// The Setup checklist in the Mac Settings sidebar.
     case listChecks = "list-checks"
 

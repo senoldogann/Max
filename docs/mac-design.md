@@ -109,13 +109,16 @@ The chat is the home screen and the one the reference leads with.
   segment. While the inspector is open the pill is hidden. This
   is the status line's home. The Reconnect action lives in this pill's menu when disconnected.
 - **Header.** None on the Mac (the owner's one-place decision, task 262, superseding decision
-  6 below): no name pill at the top of the chat. The mascot stays in the chat (owner,
-  2026-12-16, task 854, superseding task 795), inspector open or closed, as on the iPhone —
-  centred above the quiet prompt of an empty chat, bobbing gently and still under Reduce Motion
+  6 below): no name pill at the top of the chat. With the inspector closed the mascot stays in
+  the chat (owner, 2026-12-16, task 854, superseding task 795), as on the iPhone — centred
+  above the quiet prompt of an empty chat, bobbing gently and still under Reduce Motion
   (task 537), and at the top centre of the column once the chat has messages, at the size chosen
   in Appearance settings (56 to 112 pt); the clear top bar the pills stand on grows to that size
-  and holds it, so the transcript never jumps. The inspector header carries the name and rename
-  pencil only. The rail avatar stands down in chat (see Avatar above).
+  and holds it. While the inspector is open the mascot moves into the inspector header, above
+  the name, and is not shown in the chat column (owner, 2026-12-16 21:38, task 897), so it
+  never covers the transcript; the top bar then keeps only the pills' height. One mascot on
+  screen at a time; the move cross-fades, instant under Reduce Motion. The rail avatar stands
+  down in chat (see Avatar above).
 - **Column.** The transcript is centered, maximum 720 pt wide. Date separators are centered
   `caption` timestamps between groups, as today.
 - **Bubbles.** Which side wears a bubble is the Message bubbles appearance setting (task 805): Only
@@ -184,9 +187,11 @@ edge of the chat column, which sits beside the panel in both its states. On wide
 the content column; below 934 pt it overlays with a scrim. A close `x` sits top-right; `Esc`
 closes it.
 
-Header: the name in bold with its rename pencil (opening the Memory segment), and a status line
-only when not connected, in its token color — never "Connected" (task 854). The mascot stays in
-the chat header at the chosen size; the rail avatar opens the avatar menu where it shows
+Header: while the panel is open over the chat, the large mascot above the name at the size
+chosen in Appearance settings (owner, 2026-12-16 21:38, task 897; it returns to the chat when
+the panel closes), then the name in bold with its rename pencil (opening the Memory segment),
+and a status line only when not connected, in its token color — never "Connected" (task 854).
+Off the chat the header carries no mascot and the rail avatar opens the avatar menu where it shows
 (Approvals while any wait, Soul and Memory, background picker), and ⌘I toggles the panel
 everywhere. The header's close `x` is a plain icon, like the panel toggle. Under the header, a glass segmented control with icon
 tabs (the waiting count badged on Approvals), in this order:

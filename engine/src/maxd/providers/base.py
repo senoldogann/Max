@@ -19,7 +19,7 @@ from maxd.attachments.records import PromptAttachment
 from maxd.live.help import HelpRequested, HelpResolved
 from maxd.model_choice import ModelChoice
 from maxd.secret_requests.types import SecretRequested, SecretResolved
-from maxd.step_refused import StepRefused
+from maxd.step_refused import ArchivedStepRefused, StepRefused
 from maxd.tool_steps import ToolStepEvent
 
 ErrorCode = Literal[
@@ -206,6 +206,7 @@ RunEvent = (
     | VaultFill
     | ToolStepEvent
     | StepRefused
+    | ArchivedStepRefused
     | SecretRequested
     | SecretResolved
     | HelpRequested

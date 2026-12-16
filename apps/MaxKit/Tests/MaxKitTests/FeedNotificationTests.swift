@@ -57,6 +57,20 @@ final class FeedNotificationTests: XCTestCase {
 
     // MARK: - The words
 
+    /// Task 899: the same reply was raw Markdown in the row and its banner.
+    func testFeedRowAndNoticeSharePlainWordsWithoutEditingTheStoredReply() {
+        let locale = Locale(identifier: "tr")
+        let item = Row.item(id: "run", status: .done, summary: "**Geldi**\n`bugün`", title: "## Posta")
+        let row = feedRowModel(item, now: item.finishedAt, calendar: .current, locale: locale)
+        let notice = runFinishedNotification(item, locale: locale)
+        XCTAssertEqual(row.title, "Posta")
+        XCTAssertEqual(row.subtitle, "Geldi bugün")
+        XCTAssertEqual(notice, RunFinishedNotification(title: row.title, body: row.subtitle))
+        XCTAssertEqual(item.summary, "**Geldi**\n`bugün`")
+        let quiet = Row.item(id: "quiet", status: .done, summary: "**")
+        XCTAssertEqual(runFinishedNotification(quiet, locale: locale).body, "Bitti.")
+    }
+
     func testAFinishedRunShowsItsPromptAndItsReply() {
         let text = runFinishedNotification(Row.done, locale: Locale(identifier: "en_US"))
         XCTAssertEqual(text.title, "Morning brief")
