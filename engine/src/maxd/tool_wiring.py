@@ -13,14 +13,17 @@ from functools import reduce
 from pathlib import Path
 
 from maxd.agent.local_time import system_zone
+from maxd.agent.tools.apple_script import AppleScriptTools
 from maxd.agent.tools.ask import AskOwner
 from maxd.agent.tools.calendar import CalendarTools
 from maxd.agent.tools.contacts import ContactTools
+from maxd.agent.tools.files import FileTools
 from maxd.agent.tools.find_help import with_find_help
 from maxd.agent.tools.flight_search import FlightSearchTools
 from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.generate_image import GenerateImage
 from maxd.agent.tools.goals import GoalTools
+from maxd.agent.tools.history_search import HistorySearchTools
 from maxd.agent.tools.mail import MailTools
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.messages import MessagesTools
@@ -43,6 +46,7 @@ from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS
 from maxd.browser.replay_trail import ReplayTrail
 from maxd.browser.service import BrowserService
 from maxd.desktop.service import DesktopService
+from maxd.files.refused import ProtectedPaths
 from maxd.live.help import HelpBroker
 from maxd.media.pictures import CardPictures
 from maxd.secret_requests.broker import SecretBroker
@@ -72,6 +76,7 @@ class ToolServices:
     shell_tools: ShellTools | None
     help_requests: HelpBroker
     taint: ConversationTaintStore
+    protected: ProtectedPaths
 
 
 #: One group of tools, built over the daemon's services.
@@ -121,7 +126,12 @@ TOOL_GROUPS: tuple[ToolGroup, ...] = (
     _goals,
     lambda s: s.memory_tools.registry(),
     lambda s: RecallTools(s.settings.database_path, s.held_gate).registry(),
-    lambda s: CalendarTools.on_this_mac(s.held_gate).registry(),
+    lambda s: HistorySearchTools(s.settings.database_path, s.held_gate).registry(),
+    # A calendar write asks in every mode once the conversation has read
+    # untrusted text (review-429), like a shell command.
+    lambda s: CalendarTools.on_this_mac(
+        s.held_gate, tainted=lambda run: run.taint.is_set()
+    ).registry(),
     lambda s: ContactTools.on_this_mac(s.held_gate).registry(),
     lambda s: MessagesTools.on_this_mac(s.held_gate, BrowserPageHost(s.browser)).registry(),
     lambda s: MailTools.on_this_mac(
@@ -130,7 +140,11 @@ TOOL_GROUPS: tuple[ToolGroup, ...] = (
     lambda s: WebSearchTools.on_this_mac(s.held_gate, untrusted_mark(s.taint)).registry(),
     lambda s: FlightSearchTools.on_this_mac(s.held_gate, untrusted_mark(s.taint)).registry(),
     _shell,
+    lambda s: AppleScriptTools.on_this_mac(s.held_gate, untrusted_mark(s.taint)).registry(),
     lambda s: WebFetchTools.on_this_mac(s.held_gate).registry(),
+    lambda s: FileTools.on_this_mac(
+        s.held_gate, Path.home(), s.settings.data_dir, s.settings.database_path, s.protected
+    ).registry(),
     lambda s: WatchVideoTools.on_this_mac(s.held_gate).registry(),
     lambda s: GenerateImage.on_this_mac(s.settings).registry(),
     lambda s: PresentItems(CardPictures.on_this_mac(s.settings), s.held_gate).registry(),
@@ -157,6 +171,7 @@ def tool_registry(
     replay_trail: ReplayTrail | None = None,
     secret_broker: SecretBroker | None = None,
     shell_tools: ShellTools | None = None,
+    protected: ProtectedPaths | None = None,
     help_broker: HelpBroker | None = None,
 ) -> ToolRegistry:
     """Every tool a claude-subscription run is served, as the model sees them.
@@ -203,6 +218,9 @@ def tool_registry(
         shell_tools,
         help_requests,
         taint,
+        # Without the daemon's startup paths (the eval harness, tests) the
+        # engine's own code is still refused; main passes the full set.
+        protected or ProtectedPaths(None, None, (), Path(__file__).resolve().parent, None),
     )
     tools = served_tools(services).wrapped(tainting(taint))
     return recording_refusals(with_find_help(tools), record_refusal)

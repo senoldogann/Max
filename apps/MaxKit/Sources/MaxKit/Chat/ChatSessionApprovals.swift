@@ -17,7 +17,8 @@ func approvalDecisionErrorText(for error: Error) -> String {
 /// Approval decisions and the approval mode on `ChatSession`.
 extension ChatSession {
 
-    /// Sends the owner's decision for one pending approval. The card shows
+    /// Sends the owner's decision for one pending approval by bearer alone
+    /// (task 717): no proof, no signing, no biometric prompt. The card shows
     /// the final state on success, and says so in the owner's language when
     /// the approval is no longer pending.
     public func decideApproval(id: String, allow: Bool) async {
@@ -26,14 +27,7 @@ extension ChatSession {
         else { return }
         transcript = decidingApproval(id: id, in: transcript)
         do {
-            let decided = try await proofFlow.deciding(
-                approvalID: id,
-                allow: allow,
-                reason: approvalDecisionReason(),
-                send: { [client] proof in
-                    try await client.decideApproval(id: id, allow: allow, proof: proof)
-                }
-            )
+            let decided = try await decideApprovalByBearer(client: client, id: id, allow: allow)
             removeApprovalDecisionFailureNotice(approvalID: id)
             removeQueuedApprovalDecision(approvalID: id)
             transcript = decidedApproval(decided, in: transcript)

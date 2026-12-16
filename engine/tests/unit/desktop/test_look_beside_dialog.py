@@ -47,7 +47,7 @@ def test_a_region_expands_while_the_app_shows_a_dialog_window() -> None:
     async def scenario() -> None:
         service = DesktopService(DenseDriverBesideDialog(), monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             looked = await tools.call(_RUN, "desktop_look", {})
             assert not looked.is_error
             assert "# dense window" in looked.text

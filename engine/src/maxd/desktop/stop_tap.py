@@ -75,6 +75,7 @@ class CoreLoop(Protocol):
     kCFRunLoopDefaultMode: object
 
     def CFRunLoopGetCurrent(self) -> object: ...
+    def CFRunLoopRunInMode(self, mode: object, timeout: float, once: bool) -> int: ...
     def CFMachPortCreateRunLoopSource(
         self, allocator: None, port: object, order: int
     ) -> object | None: ...
@@ -94,6 +95,7 @@ class EscapeTap:
         self._clock = clock
         self._first: float | None = None
         self._armed = False
+        self.guard: Callable[[], bool] = lambda: True
         self._recovered = False
         self.port: object | None = None
         self.readiness: Readiness = "needs_input_monitoring"
@@ -149,7 +151,12 @@ class EscapeTap:
         q = self._quartz
         if kind in (q.kCGEventTapDisabledByTimeout, q.kCGEventTapDisabledByUserInput):
             self._recover()
-        elif kind == q.kCGEventKeyDown and event is not None and is_stop_key_down(q, event):
+        elif (
+            kind == q.kCGEventKeyDown
+            and event is not None
+            and self.guard()
+            and is_stop_key_down(q, event)
+        ):
             self._first, stop = advance_escape(self._first, self._clock())
             if stop:
                 self._on_stop()
