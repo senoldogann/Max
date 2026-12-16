@@ -106,9 +106,20 @@ def test_a_successful_result_reports_usage_then_done() -> None:
                 "cache_read_input_tokens": 10,
                 "output_tokens": 8,
             },
+            "num_turns": 3,
         }
     )
-    assert parse_stream_line(result) == [Usage(input_tokens=942, output_tokens=8), Done()]
+    assert parse_stream_line(result) == [
+        Usage(
+            input_tokens=942,
+            output_tokens=8,
+            fresh_input_tokens=2,
+            cache_creation_tokens=930,
+            cache_read_tokens=10,
+            num_turns=3,
+        ),
+        Done(),
+    ]
 
 
 @pytest.mark.parametrize(

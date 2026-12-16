@@ -85,6 +85,37 @@ def test_provider_call_keeps_prompt_sizes_and_version() -> None:
     assert (line.prompt_chars, line.history_chars, line.prompt_version) == (1234, 567, 42)
 
 
+def test_provider_call_keeps_usage_fields_separate() -> None:
+    """Task 837: cache reads, cache writes, fresh input and turns stay apart."""
+    line = provider_call(
+        "claude-subscription",
+        "run-1",
+        12.5,
+        None,
+        700,
+        tokens_in=2,
+        tokens_out=8,
+        cache_read=10,
+        cache_creation=930,
+        num_turns=3,
+    )
+    assert (
+        line.tokens_in,
+        line.tokens_out,
+        line.cache_read,
+        line.cache_creation,
+        line.num_turns,
+    ) == (2, 8, 10, 930, 3)
+
+
+def test_tool_step_and_provider_call_carry_model_gap_and_ttft() -> None:
+    """Task 837: both lines keep the model gap and first-token clocks."""
+    step = ToolStep("run-1", "web_fetch", "ok", 30.0, None, model_gap_ms=900, ttft_ms=700)
+    call = provider_call("claude-subscription", "run-1", 12.5, None, 700, model_gap_ms=900)
+    assert (step.model_gap_ms, step.ttft_ms) == (900, 700)
+    assert (call.model_gap_ms, call.ttft_ms) == (900, 700)
+
+
 def test_every_line_kind_is_written_and_reads_back(tmp_path: Path) -> None:
     sink = _sink(tmp_path)
     written = _each_kind()

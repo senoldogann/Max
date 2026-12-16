@@ -76,6 +76,14 @@ def _usage_dict(usage: Usage) -> JsonObject:
     if usage.agent is not None:
         data["agent"] = usage.agent
         data["depth"] = usage.depth
+    for key, value in (
+        ("fresh_input_tokens", usage.fresh_input_tokens),
+        ("cache_read_tokens", usage.cache_read_tokens),
+        ("cache_creation_tokens", usage.cache_creation_tokens),
+        ("num_turns", usage.num_turns),
+    ):
+        if value is not None:
+            data[key] = value
     return data
 
 
@@ -377,6 +385,10 @@ def event_from_dict(data: JsonObject) -> RunEvent:
                 output_tokens=_optional_tokens(data, "output_tokens"),
                 agent=_optional_index(data, "agent"),
                 depth=_optional_index(data, "depth") or 0,
+                fresh_input_tokens=_optional_tokens(data, "fresh_input_tokens"),
+                cache_read_tokens=_optional_tokens(data, "cache_read_tokens"),
+                cache_creation_tokens=_optional_tokens(data, "cache_creation_tokens"),
+                num_turns=_optional_tokens(data, "num_turns"),
             )
         case "done":
             return Done()

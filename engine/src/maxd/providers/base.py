@@ -154,6 +154,11 @@ class Usage:
     output_tokens: int | None = None
     agent: int | None = None
     depth: int = 0
+    #: Fresh input tokens, kept apart from cache reads and cache writes.
+    fresh_input_tokens: int | None = None
+    cache_read_tokens: int | None = None
+    cache_creation_tokens: int | None = None
+    num_turns: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

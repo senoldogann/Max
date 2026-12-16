@@ -104,6 +104,10 @@ class ProviderCall:
     prompt_chars: int | None = None
     history_chars: int | None = None
     prompt_version: int | None = None
+    cache_read: int | None = None
+    cache_creation: int | None = None
+    num_turns: int | None = None
+    model_gap_ms: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +119,8 @@ class ToolStep:
     outcome: StepOutcome
     duration_ms: float
     code: ErrorCode | ToolStepError | None
+    model_gap_ms: int | None = None
+    ttft_ms: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
