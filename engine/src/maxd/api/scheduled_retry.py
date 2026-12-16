@@ -29,6 +29,7 @@ from maxd.store.run_resume import (
     provider_supports_resume,
     scheduled_cut_off_candidates,
 )
+from maxd.store.scheduled_retry_claims import release_hold_expiry_retries
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,7 @@ class ScheduledRetry:
     def startup(self) -> None:
         """Re-arm claimed retries and claim what a restart cut off."""
         try:
+            release_hold_expiry_retries(self._path)
             for pending in pending_retries(self._path):
                 self._arm(pending)
             since = self._now() - STARTUP_SCAN_WINDOW
@@ -158,6 +160,8 @@ class ScheduledRetry:
         if (
             cut_off is None
             or not cut_off.eligible
+            or cut_off.error is None
+            or cut_off.error.code == "owner_hold_expired"
             or cut_off.is_resume
             or cut_off.has_outward
             or cut_off.run.schedule_id is None
