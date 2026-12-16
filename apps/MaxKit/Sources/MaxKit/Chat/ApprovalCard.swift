@@ -89,8 +89,9 @@ public struct ApprovalCard: View {
             MaxTheme.verbatim(title, style: .rowTitle)
                 // One line at reading sizes; larger type wraps
                 // instead of clipping.
-                .lineLimit(dynamicTypeSize > .large ? nil : 1)
+                .lineLimit(dynamicTypeSize > .large || approval.titleKey == .webFetchSend ? nil : 1)
                 .accessibilityIdentifier("approval-card-title")
+            ApprovalReasonLine(reason: approval.askReason)
             target
             if isExpanded {
                 expandedRows

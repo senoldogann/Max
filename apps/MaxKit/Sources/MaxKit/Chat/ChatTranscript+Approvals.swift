@@ -24,6 +24,7 @@ public func requestingApproval(
             details: request.details,
             fullText: request.fullText,
             scopeOffered: request.scopeOffered,
+            askReason: request.askReason,
             alwaysAllowSite: request.alwaysAllowSite,
             status: .pending,
             afterMessageID: lastVisibleMessageBeforeReply(in: next),

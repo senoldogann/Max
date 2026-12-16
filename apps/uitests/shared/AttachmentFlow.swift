@@ -74,6 +74,41 @@ enum AttachmentFlow {
             E2EHarness.element(E2EHarness.ID.messageImage, in: app).exists,
             "the seeded image was drawn twice. Accessibility tree:\n\(app.debugDescription)"
         )
+        // Task 903: the sent photo is a tile above the text bubble,
+        // never inside it: the tiles container exists, the picture is
+        // not a descendant of the owner bubble element, it sits above
+        // the bubble, and its long side is at most 160 pt.
+        assertAppears(
+            E2EHarness.ID.messagePhotoTiles, in: app,
+            "the sent photo has no tiles container above the bubble"
+        )
+        let picture = E2EHarness.element(E2EHarness.ID.messagePicture, in: app)
+        let bubble = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "chat-owner-message-")
+        ).firstMatch
+        XCTAssertTrue(
+            bubble.waitForExistence(timeout: 10),
+            "the owner text bubble never appeared. Accessibility tree:\n\(app.debugDescription)"
+        )
+        XCTAssertFalse(
+            bubble.descendants(matching: .any)
+                .matching(identifier: E2EHarness.ID.messagePicture).firstMatch.exists,
+            "the sent photo tile is inside the text bubble"
+        )
+        XCTAssertLessThanOrEqual(
+            picture.frame.maxY, bubble.frame.minY + 1,
+            "the sent photo tile is not above the text bubble"
+        )
+        // The seeded photo is 800x600, so the tile is the full
+        // 160 pt wide and 120 pt tall, not a small picture's size.
+        XCTAssertEqual(
+            picture.frame.width, 160, accuracy: 1,
+            "the sent photo tile is not 160 pt on its long side"
+        )
+        XCTAssertEqual(
+            picture.frame.height, 120, accuracy: 1,
+            "the sent photo tile did not keep the photo's aspect"
+        )
         // The engine lists `attachments`, so the composer's plus shows.
         // Looked up as any element: on the Mac the plus is a Menu, not
         // a Button, in the accessibility tree.

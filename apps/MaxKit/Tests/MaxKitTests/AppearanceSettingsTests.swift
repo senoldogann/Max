@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import MaxKit
 
@@ -143,6 +144,23 @@ final class AppearanceSettingsTests: XCTestCase {
             AppearanceSettings(customBubbleColor: "plaid").customBubbleColor,
             "a malformed color is dropped, not stored"
         )
+        XCTAssertEqual(yellow.customBubbleColor, "#FFFF00")
+        XCTAssertNil(AppearanceTokens.default.customBubbleColor)
+    }
+
+    /// Custom bubble colors stay out of the never-evicting color cache
+    /// (task 920, dot's review of #1069); a preset's dynamic pair is cached.
+    func testCustomBubbleColorsStayOutOfTheColorCache() {
+        for hex in ["#767676", "#12AB34", "#7C3AED", "#B45309", "#0F766E"] {
+            let tokens = AppearanceTokens(settings: AppearanceSettings(customBubbleColor: hex))
+            _ = Color(pair: tokens.userBubble)
+            _ = Color(pair: tokens.onUserBubble)
+            XCTAssertFalse(themeColorCacheContains(tokens.userBubble), hex)
+            XCTAssertFalse(themeColorCacheContains(tokens.onUserBubble), hex)
+        }
+        let preset = MaxTheme.ChatSwatch.blue.bubble
+        _ = Color(pair: preset)
+        XCTAssertTrue(themeColorCacheContains(preset))
     }
 
     // MARK: - Coding

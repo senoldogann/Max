@@ -23,6 +23,13 @@ final class MessageBubbleLayoutTests: XCTestCase {
             XCTAssertEqual(layout.drawsTextBubble, draws, "\(style) owner=\(isOwner)")
             XCTAssertEqual(layout.textTakesColumnWidth, column, "\(style) owner=\(isOwner)")
             XCTAssertEqual(layout.cardsPlacement, .ownBlockUnderText, "\(style) owner=\(isOwner)")
+            // Task 903: the owner's photos are tiles above the bubble
+            // in every style; a reply's pictures ride with its text.
+            XCTAssertEqual(
+                layout.photoPlacement,
+                isOwner ? .ownTilesAboveText : .ridesWithText,
+                "\(style) owner=\(isOwner)"
+            )
         }
     }
 
@@ -57,6 +64,36 @@ final class MessageBubbleLayoutTests: XCTestCase {
         )
         message.cardLists = [CardList(id: "call_1", fallback: "", cards: [card])]
         XCTAssertTrue(block(for: message).hasContent)
+    }
+
+    /// Task 903: a photo-only owner message is its tiles alone, with
+    /// no text block (no empty bubble); with text both draw, and a
+    /// reply's picture keeps its text block.
+    @MainActor
+    func testPhotoOnlyOwnerMessageHasNoTextBlock() {
+        var photoOnly = ChatMessage(
+            id: UUID(), role: .owner, text: "",
+            date: Date(timeIntervalSince1970: 0), failure: nil
+        )
+        photoOnly.pictures = [ChatPicture(id: "p1", name: "photo.png", width: 800, height: 600)]
+        XCTAssertTrue(MessageBubble(photoOnly).hasPhotoTiles)
+        XCTAssertFalse(MessageBubble(photoOnly).hasTextBlock)
+
+        var withText = ChatMessage(
+            id: photoOnly.id, role: .owner, text: "Bu ne",
+            date: photoOnly.date, failure: nil
+        )
+        withText.pictures = photoOnly.pictures
+        XCTAssertTrue(MessageBubble(withText).hasPhotoTiles)
+        XCTAssertTrue(MessageBubble(withText).hasTextBlock)
+
+        var reply = ChatMessage(
+            id: UUID(), role: .assistant, text: "",
+            date: Date(timeIntervalSince1970: 0), failure: nil
+        )
+        reply.pictures = photoOnly.pictures
+        XCTAssertFalse(MessageBubble(reply).hasPhotoTiles)
+        XCTAssertTrue(MessageBubble(reply).hasTextBlock)
     }
 
     private func block(for message: ChatMessage) -> MessageCardsBlock {

@@ -35,8 +35,8 @@ final class MaxIOSDrawerEdgeUITests: XCTestCase {
         let reply = parts.element(boundBy: parts.count - 1)
         reply.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
             .press(forDuration: 0.1, thenDragTo: reply.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
-        let chip = E2EHarness.element(E2EHarness.ID.replyChip, in: app)
-        try check(chip.waitForExistence(timeout: 5), "bubble drag did not start a reply")
+        let layer = E2EHarness.element(E2EHarness.ID.replyFocusLayer, in: app)
+        try check(layer.waitForExistence(timeout: 5), "bubble drag did not start a reply")
         try check(!chatTab.exists, "bubble drag opened the drawer")
     }
 }
