@@ -106,8 +106,9 @@ final class DeletedChatSwapTests: DeletedChatTestCase {
         }
         XCTAssertEqual(successor.openConversationID, "A")
         let reload = Task { await successor.open(conversationID: "A") }
+        // The messages 404 can cancel the parallel approval-mode request
+        // before it arrives, so the test never waits for it.
         try await held("GET /v1/conversations/A/messages").answer(status: 404, body: notFound)
-        try await held("GET /v1/conversations/A").answer(status: 404, body: notFound)
         try await held("GET /v1/conversations").answer("[]")
         await settle(reload, "the reload ended")
 

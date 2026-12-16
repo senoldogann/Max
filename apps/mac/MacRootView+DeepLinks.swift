@@ -4,7 +4,8 @@ import MaxKit
 ///
 /// An ask goes to the chat: the question is typed into the composer and sent
 /// at once when nothing was there. A show switches the sidebar row, so the
-/// link opens the same screen a click does.
+/// link opens the same screen a click does. A conversation opens that
+/// chat, so a link copied from the phone lands where it landed there.
 extension MacRootView {
     func handleDeepLink(_ link: MaxDeepLink) {
         switch link {
@@ -12,6 +13,8 @@ extension MacRootView {
             askInChat(question)
         case .show(let screen):
             selection = Destination(screen)
+        case .conversation(let id, let runID):
+            openSideChat(id, runID: runID)
         }
     }
 
