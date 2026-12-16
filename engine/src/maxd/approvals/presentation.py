@@ -144,7 +144,8 @@ def _memory_text(target: ToolTarget) -> tuple[ApprovalDetail | None, ...]:
 
 
 def _memory(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
-    file = "SOUL.md" if target.name == "soul" else "MEMORY.md"
+    names: dict[str, str] = {"identity": "IDENTITY.md", "soul": "SOUL.md"}
+    file = names.get(target.name or "", "MEMORY.md")
     key: ApprovalTitleKey = "memory_append" if target.action == "memory_append" else "memory_edit"
     # A forget shows key and count only; the card is stored.
     count = len(target.forgotten)

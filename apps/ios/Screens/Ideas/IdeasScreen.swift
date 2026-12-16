@@ -1,7 +1,7 @@
 import SwiftUI
 import MaxKit
 
-/// Ideas: Max's suggestions as 56 pt tiles (a chat or a schedule glyph) with
+/// Ideas: Max's suggestions as bare icons (a chat or a schedule glyph) with
 /// a two-line title and the why under it, separated by full-width dividers.
 /// The text runs to the margin. Tapping a row switches to the chat with the
 /// idea in the composer, focused and not sent, and tells maxd the idea was
@@ -101,7 +101,7 @@ struct IdeasScreen: View {
     }
 }
 
-/// One idea row: the tile, the title and the why, as one button over the
+/// One idea row: the bare icon, the title and the why, as one button over the
 /// whole row that starts the idea in the chat composer. A long press, or a
 /// VoiceOver action, hides the idea instead.
 struct IdeaRow: View {
@@ -114,7 +114,7 @@ struct IdeaRow: View {
     var body: some View {
         Button(action: onOpen) {
             HStack(alignment: .top, spacing: 12) {
-                RowTile(icon: row.icon, tint: row.tint)
+                RowIcon(icon: row.icon, ink: row.ink, statusDot: row.statusDot)
                 VStack(alignment: .leading, spacing: 6) {
                     MaxTheme.verbatim(row.title, style: .rowTitle)
                         .lineLimit(2)
@@ -183,12 +183,8 @@ struct IdeasRefreshingRow: View {
         HStack(alignment: .center, spacing: 12) {
             ProgressView()
                 .frame(
-                    width: MaxTheme.Spacing.leadingAvatarSize,
-                    height: MaxTheme.Spacing.leadingAvatarSize
-                )
-                .background(
-                    MaxTheme.ColorToken.surfaceMuted.color,
-                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    width: MaxTheme.Spacing.rowIconColumn,
+                    height: MaxTheme.Spacing.rowIconColumn
                 )
             MaxTheme.text("Coming up with new ideas…", style: .rowSubtitle)
             Spacer(minLength: 0)

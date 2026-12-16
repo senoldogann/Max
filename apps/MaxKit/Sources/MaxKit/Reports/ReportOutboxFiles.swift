@@ -7,6 +7,10 @@ extension ReportOutbox {
         var state: ReportOutboxEntryState
         var attempts: Int
         var nextAttemptAt: Date?
+        /// Which write of this entry the state belongs to. Absent in
+        /// entries written before generations existed; those load as
+        /// generation 0 and are fenced against a missing state file.
+        var generation: Int?
     }
 
     struct LoadedEntry {
@@ -15,6 +19,7 @@ extension ReportOutbox {
         let state: ReportOutboxEntryState
         let attempts: Int
         let nextAttemptAt: Date?
+        let generation: Int
     }
 
     private func reportURL(_ id: UUID) -> URL {
@@ -29,10 +34,15 @@ extension ReportOutbox {
         directory.appendingPathComponent("\(id.uuidString.lowercased()).outbox.json")
     }
 
-    /// Writes one entry: the JPEG first, then the report JSON without
-    /// the screenshot, then the state, so the JSON is the commit
-    /// point and a crash cannot queue a report whose screenshot is
-    /// missing. On iOS every file is `.complete` file protection and
+    /// Writes one entry: the JPEG first, then the state, and the
+    /// report JSON without the screenshot last, so the JSON is the
+    /// commit point. A write that throws or crashes before it leaves
+    /// only leftovers the next flush sweeps, never a queued report
+    /// whose screenshot or state is missing, and the caller retrying
+    /// the send cannot duplicate a report that already queued. Each
+    /// write takes the next generation for the id, so a flush pass
+    /// still holding the previous write cannot apply its outcome to
+    /// this one. On iOS every file is `.complete` file protection and
     /// excluded from backup, as the report may hold a screenshot of
     /// whatever was on screen.
     func write(_ report: ProblemReport) throws {
@@ -52,29 +62,42 @@ extension ReportOutbox {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let stored = try report.withScreenshot(nil)
-        try writeProtected(try encoder.encode(stored), to: reportURL(report.id))
         try writeProtected(
             try encoder.encode(
-                EntryMeta(state: .waiting, attempts: 0, nextAttemptAt: nil)
+                EntryMeta(
+                    state: .waiting, attempts: 0, nextAttemptAt: nil,
+                    generation: nextGeneration(for: report.id)
+                )
             ),
             to: metaURL(report.id)
         )
+        // The commit point: only once this lands is the entry queued.
+        try writeProtected(try encoder.encode(stored), to: reportURL(report.id))
     }
 
-    /// Every entry on disk, oldest first. A report file that does not
-    /// decode stays as an `unreadable` entry; a state file that does
-    /// not decode is logged and the entry waits again, which is safe
-    /// because resubmitting the same report is idempotent. A JPEG or
-    /// state file without its report JSON belongs to no entry and is
-    /// swept at the start of a flush pass.
-    func loadEntries() -> [LoadedEntry] {
+    /// Every entry on disk, oldest first, or nil when the directory
+    /// cannot be read: unreadable is not empty, and no caller may
+    /// read it as "nothing queued" or "everything delivered". A
+    /// directory that does not exist yet is empty. A report file that
+    /// does not decode stays as an `unreadable` entry; a state file
+    /// that does not decode is logged and the entry waits again,
+    /// which is safe because resubmitting the same report is
+    /// idempotent. A JPEG or state file without its report JSON
+    /// belongs to no entry and is swept at the start of a flush pass.
+    func loadEntries() -> [LoadedEntry]? {
         let files: [URL]
         do {
             files = try FileManager.default.contentsOfDirectory(
                 at: directory, includingPropertiesForKeys: nil
             )
         } catch {
-            return []
+            if !FileManager.default.fileExists(atPath: directory.path) {
+                return []
+            }
+            outboxLogger.warning(
+                "Report outbox directory could not be read: \(error.localizedDescription, privacy: .public)"
+            )
+            return nil
         }
         var entries: [LoadedEntry] = []
         for file in files where file.pathExtension == "json" {
@@ -108,19 +131,22 @@ extension ReportOutbox {
             )
             return LoadedEntry(
                 id: id, report: nil, state: .unreadable, attempts: 0,
-                nextAttemptAt: nil
+                nextAttemptAt: nil, generation: 0
             )
         }
         let meta = loadMeta(id: id)
         return LoadedEntry(
             id: id, report: report, state: meta.state,
-            attempts: meta.attempts, nextAttemptAt: meta.nextAttemptAt
+            attempts: meta.attempts, nextAttemptAt: meta.nextAttemptAt,
+            generation: meta.generation ?? 0
         )
     }
 
     private func loadMeta(id: UUID) -> EntryMeta {
         guard FileManager.default.fileExists(atPath: metaURL(id).path) else {
-            return EntryMeta(state: .waiting, attempts: 0, nextAttemptAt: nil)
+            return EntryMeta(
+                state: .waiting, attempts: 0, nextAttemptAt: nil, generation: nil
+            )
         }
         do {
             return try JSONDecoder().decode(
@@ -130,8 +156,25 @@ extension ReportOutbox {
             outboxLogger.warning(
                 "Report entry \(id.uuidString, privacy: .public) state does not decode; it waits again: \(error.localizedDescription, privacy: .public)"
             )
-            return EntryMeta(state: .waiting, attempts: 0, nextAttemptAt: nil)
+            return EntryMeta(
+                state: .waiting, attempts: 0, nextAttemptAt: nil, generation: nil
+            )
         }
+    }
+
+    /// Whether the state file still belongs to the write this entry
+    /// was loaded from. A newer write of the same id (a resend while
+    /// a flush was in flight) supersedes it: the older pass must not
+    /// delete the new entry or overwrite its state with its outcome.
+    func isCurrentGeneration(_ entry: LoadedEntry) -> Bool {
+        guard FileManager.default.fileExists(atPath: metaURL(entry.id).path)
+        else {
+            // No state file: only a legacy entry, loaded as
+            // generation 0, still matches.
+            return entry.generation == 0
+        }
+        let meta = loadMeta(id: entry.id)
+        return (meta.generation ?? 0) == entry.generation
     }
 
     func saveMeta(_ meta: EntryMeta, for id: UUID) {
@@ -178,6 +221,11 @@ extension ReportOutbox {
                 at: directory, includingPropertiesForKeys: nil
             )
         } catch {
+            if FileManager.default.fileExists(atPath: directory.path) {
+                outboxLogger.warning(
+                    "Report outbox leftovers could not be swept: \(error.localizedDescription, privacy: .public)"
+                )
+            }
             return
         }
         for file in files {

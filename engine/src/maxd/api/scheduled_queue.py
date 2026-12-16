@@ -45,7 +45,28 @@ class HookCall:
         return f"hook:{self.key}"
 
 
-type QueueItem = DueSlot | HookCall
+@dataclass(slots=True)
+class RunNowCall:
+    """One owner Run now request waiting for (or holding) its run.
+
+    Like a hook call it claims no slot: the schedule's own timing is
+    untouched. The route learns from the outcome whether it started at
+    once and names the stored run.
+    """
+
+    schedule_id: str
+    key: str = field(default_factory=lambda: uuid4().hex)
+    outcome: Literal["waiting", "started", "dropped"] = "waiting"
+    run_id: str | None = None
+    conversation_id: str | None = None
+
+    @property
+    def queue_key(self) -> str:
+        # Every Run now is its own work: two taps start two runs in turn.
+        return f"run_now:{self.key}"
+
+
+type QueueItem = DueSlot | HookCall | RunNowCall
 
 
 class ScheduledQueue:
@@ -174,7 +195,7 @@ class ScheduledQueue:
         """
         waiting, self._waiting = self._waiting, ()
         for item in waiting:
-            if isinstance(item, HookCall):
+            if not isinstance(item, DueSlot):
                 item.outcome = "dropped"
         return tuple(item for item in waiting if isinstance(item, DueSlot))
 

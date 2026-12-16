@@ -189,8 +189,8 @@ def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
         # ("delete-me.txt") say nothing about the act, and its category
         # is its own (task 322).
         return None
-    if tool == "memory_write" and target.name == "soul":
-        # A SOUL.md write changes standing behavior: system settings on top
+    if tool == "memory_write" and target.name in ("identity", "soul"):
+        # An IDENTITY.md or SOUL.md write changes standing behavior: system settings on top
         # of memory, so a Block on either refuses it.
         return "system_settings"
     if tool == "shell_run":
@@ -298,7 +298,7 @@ def refuses_instead_of_asking(tool: str) -> bool:
 
 
 def always_asks(tool: str, target: ToolTarget) -> bool:
-    """A SOUL.md write asks in every mode, Full Auto included (owner
+    """An IDENTITY.md or SOUL.md write asks in every mode, Full Auto included (owner
     decision 2026-12-11). A Block still refuses it; an Allow or the mode
     cannot relax it below Ask. So does giving a page a file the run did
     not download itself (task 327): the upload happens after the run read
@@ -312,7 +312,7 @@ def always_asks(tool: str, target: ToolTarget) -> bool:
     until taint lands (``asks_until_taint``), and so does a desktop look,
     search or act aimed at the Mail or Messages app
     (``_SCREEN_MAIL_BUNDLES``), which shows the same strangers' words."""
-    if tool == "memory_write" and target.name == "soul":
+    if tool == "memory_write" and target.name in ("identity", "soul"):
         return True
     if tool == "fill_secret" and target.fill_first_for_host:
         return True  # first address/personal_info fill per host asks (376)
