@@ -92,7 +92,7 @@ extraPaths = ["src", "tests", "scripts"]
 timeout = 120
 testpaths = ["tests"]
 pythonpath = ["tests"]
-addopts = ["-m", "not perf"]
+addopts = ["-m", "not perf and not live"]
 markers = [
     "mac: macOS-only tests",
     "live: calls a real model provider; skipped when it is not set up",
