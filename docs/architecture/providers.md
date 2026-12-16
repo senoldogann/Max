@@ -9,8 +9,10 @@
     `effort` (an empty model and `default` ask for the CLI's own choice, and both left out follow settings).
     API 3 engines that advertise `claude_model_choice` accept `PUT /v1/settings/claude` for these settings and
     `PUT /v1/schedules/{schedule_id}/claude` for schedule overrides. Both routes require the Mac’s local
-    device token. The original schedule request bodies and proof hashes are unchanged. An unavailable model
-    is never replaced: the run fails with the CLI's own error.
+    device token. Engines that advertise `claude_choice_phone` also serve the paired phone’s
+    `GET`/`PUT /v1/settings/claude-choice`, which only reads and writes `claude_model` and `claude_effort` and
+    refuses every other settings field. The original schedule request bodies and proof hashes are unchanged.
+    An unavailable model is never replaced: the run fails with the CLI's own error.
   - `claude-api` (**planned, not built**): Messages API with prompt caching and the owner's Console key. The
     name exists in the schedule and store schemas and in MaxKit, but settings refuse it as the configured
     provider and no Messages API provider runs today.
