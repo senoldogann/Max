@@ -6,6 +6,7 @@ is touched. Edit changes a pending draft's text; Discard closes it.
 """
 
 import asyncio
+import logging
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -36,6 +37,8 @@ from maxd.store.message_drafts import (
     draft_revision,
 )
 from maxd.store.policy import PolicyCorruptError, PolicyStore
+
+logger = logging.getLogger(__name__)
 
 DraftStatusOut = Literal["pending", "sent", "discarded", "sending", "delivery_unknown"]
 
@@ -144,7 +147,16 @@ async def _await_send(job: asyncio.Task[MessageDraftOut], sender: _DraftSender) 
                 await asyncio.shield(job)
             except asyncio.CancelledError:
                 continue
-        _ = await job
+            except Exception:
+                # The shield relayed the settled job's failure.
+                break
+        if not job.cancelled() and (failure := job.exception()) is not None:
+            fields = (
+                {"status_code": failure.status_code}
+                if isinstance(failure, HTTPException)
+                else {"failure_type": type(failure).__name__}
+            )
+            logger.warning("draft_send_failed_after_cancellation", extra=fields)
         raise
 
 
@@ -186,9 +198,6 @@ def _draft_send(
             # SQLite may still commit in its worker, but delivery has not started.
             await admitting
             await asyncio.to_thread(store.settle, draft_id, claim, "pending")
-            raise
-        except HTTPException:
-            erase_gate.refuse()
             raise
         outcome: SendOutcome = "delivery_unknown"
         try:
