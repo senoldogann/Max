@@ -75,7 +75,7 @@ private struct ShareSheet: View {
             isSending: model.isSending,
             isReading: model.isReading,
             canSend: model.canSend,
-            onCancel: model.onCancel,
+            onCancel: { model.cancel() },
             onSend: { Task { await model.send() } }
         )
     }
@@ -91,7 +91,9 @@ final class ShareModel {
 
     private var texts: [String] = []
     private var urls: [String] = []
-    private var files: [(file: SharedFile, data: Data)] = []
+    private var files: [(file: SharedFile, kept: ShareKeptFile)] = []
+    /// Video copies this sheet owns until Send copies them into the inbox.
+    private var ownedCopies: [URL] = []
     var isReading = true
 
     private let items: [NSExtensionItem]
@@ -127,11 +129,14 @@ final class ShareModel {
         var problems: [String] = []
         for provider in items.flatMap({ $0.attachments ?? [] }) {
             do {
-                if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                    // loadFileRepresentation copies into the container, so
-                    // the sandbox can read what another app shared.
+                // A movie first: it also conforms to fileURL, and loading
+                // it as one can hand back an address the sandbox cannot
+                // read. loadFileRepresentation copies into the container.
+                if let fileType = [UTType.movie, UTType.fileURL].first(where: {
+                    provider.hasItemConformingToTypeIdentifier($0.identifier)
+                }) {
                     let url = try await provider.loadFileRepresentation(
-                        forTypeIdentifier: UTType.fileURL.identifier
+                        forTypeIdentifier: fileType.identifier
                     )
                     let name = url.lastPathComponent
                     let contentType = UTType(filenameExtension: url.pathExtension)?
@@ -146,11 +151,20 @@ final class ShareModel {
                         problems.append(ShareAdmissionRefusal.tooLarge.message(fileName: name))
                         continue
                     }
-                    try keep(
-                        name: name, contentType: contentType, kind: kind,
-                        data: Data(contentsOf: url), admission: &admission,
-                        problems: &problems
-                    )
+                    if kind == .video {
+                        // Never read into the extension's memory: check
+                        // the limits on its size, then copy the file.
+                        try keepVideo(
+                            name: name, contentType: contentType, url: url,
+                            bytes: size, admission: &admission, problems: &problems
+                        )
+                    } else {
+                        try keep(
+                            name: name, contentType: contentType, kind: kind,
+                            data: Data(contentsOf: url), admission: &admission,
+                            problems: &problems
+                        )
+                    }
                 } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
                     let item = try await provider.loadItem(
                         forTypeIdentifier: UTType.url.identifier
@@ -175,8 +189,8 @@ final class ShareModel {
                         kind: .image, data: data, admission: &admission, problems: &problems
                     )
                 } else {
-                    // A movie or anything else maxd cannot take: say so
-                    // instead of dropping it silently.
+                    // Anything else maxd cannot take: say so instead of
+                    // dropping it silently.
                     problems.append(
                         ShareAdmissionRefusal.unsupported.message(fileName: provider.suggestedName ?? "")
                     )
@@ -216,8 +230,46 @@ final class ShareModel {
                 name: name, contentType: contentType,
                 storedName: "\(files.count)-\(name)"
             ),
-            data
+            .data(data)
         ))
+    }
+
+    /// Checks a video against the limits on its size and copies it to
+    /// a file this sheet owns, without reading its bytes. Send copies
+    /// it into the inbox; the copy here is dropped with the sheet.
+    private func keepVideo(
+        name: String, contentType: String, url: URL, bytes: Int,
+        admission: inout ShareAdmission, problems: inout [String]
+    ) throws {
+        if let refusal = admission.admit(kind: .video, bytes: bytes) {
+            problems.append(refusal.message(fileName: name))
+            return
+        }
+        let copy = FileManager.default.temporaryDirectory.appending(
+            path: "share-video-\(UUID().uuidString)-\(name)")
+        try FileManager.default.copyItem(at: url, to: copy)
+        ownedCopies.append(copy)
+        files.append((
+            SharedFile(
+                name: name, contentType: contentType,
+                storedName: "\(files.count)-\(name)"
+            ),
+            .file(copy)
+        ))
+    }
+
+    /// Closes the sheet without keeping anything, dropping the
+    /// video copies this sheet owns.
+    func cancel() {
+        dropOwnedCopies()
+        onCancel()
+    }
+
+    private func dropOwnedCopies() {
+        for copy in ownedCopies {
+            try? FileManager.default.removeItem(at: copy)
+        }
+        ownedCopies = []
     }
 
     /// Keeps the share in the App Group inbox and closes the sheet. Max
@@ -235,7 +287,8 @@ final class ShareModel {
             guard let inbox = ShareInbox.inAppGroup() else {
                 throw CocoaError(.fileWriteUnknown)
             }
-            try inbox.keep(payload, fileData: files.map(\.data))
+            try inbox.keep(payload, files: files.map(\.kept))
+            dropOwnedCopies()
             onDone()
         } catch {
             problem = ShareInbox.keepFailedMessage

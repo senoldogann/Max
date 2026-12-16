@@ -45,6 +45,32 @@ extension MaxClient {
         _ = try await send(request, path: "v1/attachments/\(id.uuidString.lowercased())")
     }
 
+    /// Uploads one file from disk, streamed from `fileURL` so a video
+    /// never loads into memory; otherwise as the data form. The file
+    /// must stay in place until the call returns.
+    public func uploadAttachment(
+        id: UUID,
+        conversationID: String,
+        name: String,
+        contentType: String,
+        fileURL: URL
+    ) async throws {
+        var request = try authorizedRequest(
+            method: .put, path: "v1/attachments/\(id.uuidString.lowercased())", query: []
+        )
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        request.setValue(conversationID, forHTTPHeaderField: "X-Max-Conversation-Id")
+        request.setValue(
+            Self.headerEncodedFilename(name), forHTTPHeaderField: "X-Max-Filename"
+        )
+        guard let stream = InputStream(url: fileURL),
+            let size = try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize
+        else { throw CocoaError(.fileReadUnknown) }
+        request.setValue(String(size), forHTTPHeaderField: "Content-Length")
+        request.httpBodyStream = stream
+        _ = try await send(request, path: "v1/attachments/\(id.uuidString.lowercased())")
+    }
+
     /// Deletes an upload no message claims yet. maxd answers 204, 404
     /// for an unknown id and 409 once a message uses the attachment.
     public func deleteAttachment(id: UUID) async throws {
