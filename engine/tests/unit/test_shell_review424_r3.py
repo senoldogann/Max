@@ -1,7 +1,6 @@
 """Round-3 review findings on the shell tools (task 321, msg 3928)."""
 
 import asyncio
-import tempfile
 import time
 from pathlib import Path
 from typing import cast
@@ -165,7 +164,7 @@ def test_the_notifier_wires_the_command_kind_to_the_open_category(tmp_path: Path
             cast("ScheduleStore", object()),
             60,
             RunWatchers(),
-            PushPreferenceStore(Path(tempfile.gettempdir()) / "max-review424-r3" / "maxd.sqlite3"),
+            PushPreferenceStore(store_path),
         )
         await notifier.approval_needed(
             approval((ApprovalDetail("Command", "rm x", kind="command"),))
