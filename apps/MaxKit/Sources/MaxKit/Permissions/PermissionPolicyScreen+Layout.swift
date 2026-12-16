@@ -32,6 +32,11 @@ extension PermissionPolicyScreen {
     #if os(macOS)
     private func macLayout(_ policy: PermissionPolicy) -> some View {
         Form {
+            if showsNeverAskSwitch {
+                Section {
+                    neverAskRow(policy)
+                }
+            }
             Section {
                 ForEach(policyRowsInCatalogOrder(policy), id: \.id) { category in
                     macPolicyRow(category, revision: policy.revision)
@@ -92,6 +97,7 @@ extension PermissionPolicyScreen {
                 category: category
             )
         }
+        .opacity(neverAskDims(category) ? 0.55 : 1)
         // A container keeps the menu's own identifier; on macOS the row's
         // identifier would otherwise replace it.
         .accessibilityElement(children: .contain)
@@ -186,6 +192,15 @@ extension PermissionPolicyScreen {
     private func phoneLayout(_ policy: PermissionPolicy) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
+                if showsNeverAskSwitch {
+                    phoneCard {
+                        neverAskRow(policy)
+                            .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)
+                            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                            .padding(.vertical, 8)
+                    }
+                    .padding(.bottom, 16)
+                }
                 phoneHeader(policyHeader)
                 let rows = policyRowsInCatalogOrder(policy)
                 phoneCard {
@@ -284,6 +299,7 @@ extension PermissionPolicyScreen {
         .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.vertical, 8)
+        .opacity(neverAskDims(category) ? 0.55 : 1)
         // A container keeps the menu's own identifier.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("policy-row-\(category.id.rawValue)")

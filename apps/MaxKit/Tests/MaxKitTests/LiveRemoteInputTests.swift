@@ -22,6 +22,19 @@ final class LiveRemoteInputTests: XCTestCase {
         )
     }
 
+    func testPresenceEncoding() throws {
+        // Task 884: the shape `LivePresenceMessage` in the engine
+        // accepts, nothing beside the one key.
+        XCTAssertEqual(
+            try LiveControlMessage.presence(foreground: true).encoded(),
+            #"{"presence":"foreground"}"#
+        )
+        XCTAssertEqual(
+            try LiveControlMessage.presence(foreground: false).encoded(),
+            #"{"presence":"background"}"#
+        )
+    }
+
     func testInputBatchEncoding() throws {
         let events: [LiveInputEvent] = [
             .move(x: 0.5, y: 0.25),

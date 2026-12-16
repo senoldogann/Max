@@ -16,10 +16,11 @@ private nonisolated struct PresentationCompletion: @unchecked Sendable {
 /// click or action does. Split out of `ApprovalNotifier.swift` so that
 /// file stays under 400 lines.
 extension ApprovalNotifier: UNUserNotificationCenterDelegate {
-    /// While Max is the active app, only a notification that needs
-    /// the owner's answer banners (task 884), the same rule the
-    /// iPhone applies; everything else presents nothing, because
-    /// the app already shows what it is about. A notification with
+    /// While Max is the active app, no notification banners or
+    /// sounds, whatever its kind (task 884), the same rule the
+    /// iPhone applies: an approval, secret or help card is already
+    /// in the app. Everything presents nothing, because the app
+    /// already shows what it is about. A notification with
     /// no kind of its own, such as a device asking to pair, is quiet
     /// here too: its panel is already on screen while Max is active,
     /// and it is only posted while Max is not.

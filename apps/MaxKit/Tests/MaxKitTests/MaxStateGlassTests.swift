@@ -70,6 +70,30 @@ final class MaxStateGlassTests: XCTestCase {
         }
     }
 
+    /// The badge sites of slice 3 (the approvals "×N" count, the schedule
+    /// weekday chips) keep `textPrimary` words: on the wash blended over
+    /// every ground those capsules sit on, the words clear 4.5:1 in both
+    /// states and appearances, where `textSecondary` on the blended
+    /// inactive wash would not.
+    func testBadgeWordsClearAAOnTheBlendedWash() {
+        let grounds: [MaxTheme.ColorToken] = [.background, .surface, .groupedSurface]
+        let words = MaxTheme.ColorToken.textPrimary.pair
+        for active in [true, false] {
+            let style = MaxStateGlass.style(active: active)
+            for ground in grounds {
+                for (wash, base, text) in [
+                    (style.wash.pair.light, ground.pair.light, words.light),
+                    (style.wash.pair.dark, ground.pair.dark, words.dark),
+                ] {
+                    let blended = Self.blended(wash, over: base, opacity: style.washOpacity)
+                    XCTAssertGreaterThanOrEqual(
+                        MaxContrast.ratio(text, blended), 4.5,
+                        "\(ground), active=\(active)")
+                }
+            }
+        }
+    }
+
     /// The selected segment's pill is a translucent neutral wash in
     /// the directive's band with a stronger specular rim, never the
     /// flat muted fill it replaces (task 873 slice 2).
@@ -114,6 +138,17 @@ final class MaxStateGlassTests: XCTestCase {
                 )
             }
         }
+    }
+
+    /// One hex color at `opacity` over another, as the wash renders.
+    private static func blended(_ hex: String, over ground: String, opacity: Double) -> String {
+        let top = MaxHex.components(hex)
+        let bottom = MaxHex.components(ground)
+        func mix(_ a: Double, _ b: Double) -> Double { a * opacity + b * (1 - opacity) }
+        return MaxHex.string(
+            red: mix(top.red, bottom.red),
+            green: mix(top.green, bottom.green),
+            blue: mix(top.blue, bottom.blue))
     }
 
     /// The switch track is softened below the saturated fill, but stays
