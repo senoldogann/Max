@@ -377,7 +377,9 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     ),
     _conversations,
     lambda w: register_message_route(w.protected, w.parts.launcher, w.parts.attachments),
-    lambda w: register_message_drafts(w.protected, w.settings.database_path),
+    lambda w: register_message_drafts(
+        w.protected, w.settings.database_path, w.parts.launcher.erase_gate
+    ),
     lambda w: register_turn_location_route(w.protected, w.settings.database_path),
     lambda w: register_located_message_route(w.protected, w.parts.launcher, w.parts.attachments),
     _skills,
