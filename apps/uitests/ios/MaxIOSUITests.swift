@@ -45,6 +45,41 @@ final class MaxIOSUITests: XCTestCase {
         )
     }
 
+    /// The composer rim mini-mascot (task 898): absent with an empty
+    /// composer, present and fully inside the window while typing,
+    /// gone again once the text is sent.
+    @MainActor
+    func testComposerMascotShowsOnlyWhileTyping() throws {
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        let composer = E2EHarness.composer(in: app)
+        XCTAssertTrue(composer.waitForExistence(timeout: 20), "composer did not appear")
+        let mascot = E2EHarness.element(E2EHarness.ID.composerMascot, in: app)
+        XCTAssertFalse(mascot.exists, "composer mascot shows with an empty composer")
+
+        composer.tap()
+        composer.typeText("Merhaba Max")
+        XCTAssertTrue(
+            mascot.waitForExistence(timeout: 10),
+            "composer mascot did not appear while typing. Accessibility tree:\n\(app.debugDescription)"
+        )
+        XCTAssertTrue(
+            app.windows.firstMatch.frame.contains(mascot.frame),
+            "composer mascot frame \(mascot.frame) is clipped by the window \(app.windows.firstMatch.frame)"
+        )
+        let attachment = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        attachment.name = "composer-mascot-typing"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        let send = app.buttons[E2EHarness.ID.send].firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 10), "no send button")
+        send.tap()
+        XCTAssertTrue(
+            mascot.waitForNonExistence(timeout: 10),
+            "composer mascot stayed after the text was sent"
+        )
+    }
+
     /// The same launch with the app pinned to dark appearance through its
     /// own appearance choice. This only proves the app launches and
     /// reaches the composer in dark mode; it does not screenshot-verify

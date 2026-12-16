@@ -71,9 +71,10 @@ struct MainScreenChrome: ViewModifier {
             ZStack(alignment: .top) {
                 HStack(spacing: 0) {
                     CircleIconButton(
-                        icon: .menu,
+                        icon: .panelLeft,
                         label: String(localized: "Open the menu"),
                         diameter: MaxTheme.Spacing.chromeButtonSize,
+                        wearsGlass: true,
                         action: onMenu
                     )
                     .accessibilityHidden(isCovered)
@@ -95,6 +96,7 @@ struct MainScreenChrome: ViewModifier {
                                 icon: contextIcon,
                                 label: contextLabel,
                                 diameter: MaxTheme.Spacing.chromeButtonSize,
+                                wearsGlass: true,
                                 action: onContext
                             )
                             .accessibilityHidden(isCovered)
@@ -126,7 +128,10 @@ struct MainScreenChrome: ViewModifier {
             Button(contextLabel) { onOpenProfile() }
                 .accessibilityIdentifier("chrome-context-open-profile")
         } label: {
-            CircleIconLabel(icon: contextIcon, diameter: MaxTheme.Spacing.chromeButtonSize)
+            CircleIconLabel(
+                icon: contextIcon, diameter: MaxTheme.Spacing.chromeButtonSize,
+                wearsGlass: true
+            )
                 .frame(
                     minWidth: MaxTheme.Spacing.minTouchTarget,
                     minHeight: MaxTheme.Spacing.minTouchTarget
@@ -358,12 +363,20 @@ struct TopBarIdentity: View {
     /// the pending card it stands for; any other status is plain text.
     @ViewBuilder
     private func caption(_ status: ChatStatusLine) -> some View {
-        let text = MaxTheme.verbatim(
-            status.text, style: .caption,
-            color: status.needsApproval ? .link : .textSecondary
-        )
-        .lineLimit(1)
-        .truncationMode(.middle)
+        // An active run's words wear the white shimmer (task 902);
+        // the waiting and disconnected lines stay plain.
+        let text = Group {
+            if status.isRunActive {
+                RunStatusText(text: status.text, style: .caption, isRunActive: true)
+            } else {
+                MaxTheme.verbatim(
+                    status.text, style: .caption,
+                    color: status.needsApproval ? .link : .textSecondary
+                )
+                .lineLimit(1)
+                .truncationMode(.middle)
+            }
+        }
         if status.scrollsToPendingCard, let onCaptionTap {
             Button(action: onCaptionTap) { text }
                 .buttonStyle(MaxPressedOpacityStyle())
@@ -391,7 +404,8 @@ struct WatchLiveButton: View {
             CircleIconButton(
                 icon: .circlePlay,
                 label: String(localized: "Watch live"),
-                diameter: MaxTheme.Spacing.chromeButtonSize
+                diameter: MaxTheme.Spacing.chromeButtonSize,
+                wearsGlass: true
             ) {
                 session.requestLiveViewer()
             }
