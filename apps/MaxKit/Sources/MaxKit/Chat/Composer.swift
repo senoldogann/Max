@@ -24,6 +24,11 @@ import SwiftUI
 /// While the drawer covers the composer, the field and each trailing button
 /// leave the accessibility tree one by one and the field gives up the
 /// keyboard, so VoiceOver stays in the drawer (tasks 301 and 656).
+///
+/// While the Never ask mode is on, its pill stands inside the capsule
+/// at the field's left, after the plus (task 830): the one
+/// always-visible sign that approval cards are off, on iPhone and Mac
+/// alike. It is a state, not a control.
 public struct Composer: View {
     /// The Mac field's text size, scaling with Dynamic Type from
     /// `macChatBody`'s 16 pt base; on iOS the field keeps the `body`
@@ -70,6 +75,9 @@ public struct Composer: View {
     /// text rule (ready attachments, blocking chips); nil keeps the
     /// text-only rule.
     private let canSend: Bool?
+    /// Whether the Never ask pill shows inside the capsule: the
+    /// policy's mode is known to be on (task 830).
+    private let neverAskOn: Bool
     @FocusState private var fieldFocused: Bool
 
     /// - Parameters:
@@ -92,6 +100,7 @@ public struct Composer: View {
     ///   - onRemoveAttachment: Runs for a chip's remove button.
     ///   - onRetryAttachment: Runs for a failed chip's "Try again".
     ///   - canSend: Whether send is offered; nil applies the text-only rule.
+    ///   - neverAskOn: Whether the Never ask pill shows in the capsule.
     public init(
         text: Binding<String>,
         placeholder: LocalizedStringResource,
@@ -109,7 +118,8 @@ public struct Composer: View {
         onAttach: ((AttachAction) -> Void)? = nil,
         onRemoveAttachment: ((UUID) -> Void)? = nil,
         onRetryAttachment: ((UUID) -> Void)? = nil,
-        canSend: Bool? = nil
+        canSend: Bool? = nil,
+        neverAskOn: Bool = false
     ) {
         _text = text
         self.placeholder = placeholder
@@ -128,6 +138,7 @@ public struct Composer: View {
         self.onRemoveAttachment = onRemoveAttachment
         self.onRetryAttachment = onRetryAttachment
         self.canSend = canSend
+        self.neverAskOn = neverAskOn
     }
 
     public var body: some View {
@@ -148,6 +159,12 @@ public struct Composer: View {
             HStack(spacing: 6) {
                 if showsAttach, let onAttach {
                     attachMenu(onAttach)
+                }
+                if neverAskOn {
+                    // Hidden with the field while the drawer covers
+                    // the composer, like every control in it.
+                    NeverAskPill()
+                        .accessibilityHidden(isCovered)
                 }
                 focusedField
                 trailingControls
