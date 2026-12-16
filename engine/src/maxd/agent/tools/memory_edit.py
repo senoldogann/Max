@@ -1,11 +1,13 @@
 """``memory_edit``: keyed ops on MEMORY.md entries, and the append alias.
 
 The model names ops (add, update, move, remove); the engine fills each
-op's ``base`` from the snapshot it hands the approval card and its
-``evidence_at`` from the chat's latest owner message. The base is checked
-again after the gate, inside the writer, so an owner save during an Ask
-wait drops the op as ``stale_base`` instead of being overwritten. At most
-five ops, all-or-nothing: a refusal names the op and reason and writes
+op's ``base`` from the snapshot the run's prompt carried (task 729) and
+its ``evidence_at`` from the chat's latest owner message. The base is
+checked against the current file before the gate and again after it,
+inside the writer, so an owner save at any point during the run drops a
+conflicting op as ``stale_base`` instead of being overwritten, while an
+unrelated key still writes. At most five ops, all-or-nothing: a refusal
+names the op and reason and writes
 nothing. When the prompt copy was cut to the 16 KiB budget and an op names
 a key outside the visible copy, the first call gets the full file back and
 writes nothing; the next call may proceed.
@@ -61,9 +63,21 @@ class EditRequest(BaseModel):
 
 
 def parse_ops(
-    arguments: JsonObject, snapshot_text: str, evidence_at: datetime | None
+    arguments: JsonObject,
+    snapshot_text: str,
+    evidence_at: datetime | None,
+    view_bases: dict[str, str | None] | None = None,
 ) -> tuple[Op, ...] | ToolResult:
-    """The model's ops with engine-filled bases and evidence, or a refusal."""
+    """The model's ops with engine-filled bases and evidence, or a refusal.
+
+    ``view_bases`` is what the run's prompt carried, per key (task 729):
+    a targeted key's base is the line the run saw, so an owner edit since
+    then refuses as ``stale_base`` instead of being overwritten. A key
+    the run never saw, or saw duplicated, gets the empty hash, which no
+    real line matches. Without a recorded view (a run whose prompt
+    carried no memory snapshot) bases come from ``snapshot_text``, the
+    current file, as before.
+    """
     try:
         request = EditRequest.model_validate(arguments)
     except ValidationError:
@@ -73,8 +87,11 @@ def parse_ops(
     for given in request.ops:
         bases: tuple[tuple[str, str], ...] = ()
         if given.kind in ("update", "move", "remove") and given.key:
-            matches = [entry for entry in entries if entry.key == given.key]
-            base = line_hash(matches[0].text) if len(matches) == 1 else line_hash("")
+            if view_bases is not None:
+                base = view_bases.get(given.key) or line_hash("")
+            else:
+                matches = [entry for entry in entries if entry.key == given.key]
+                base = line_hash(matches[0].text) if len(matches) == 1 else line_hash("")
             bases = ((given.key, base),)
         ops.append(
             Op(
@@ -148,6 +165,17 @@ def refusal_result(applied: Applied, *, via_append: bool = False) -> ToolResult:
         hint = (
             " Use memory_edit instead, with a verbatim owner quote carrying "
             "the contact or sending words."
+        )
+    if dropped.reason == "stale_base":
+        hint = (
+            " The entry changed since you read it, so your copy is out of "
+            "date; do not retry the same op, and tell the owner."
+        )
+    if dropped.reason == "not_parseable":
+        hint = (
+            " MEMORY.md's current layout, for example an unclosed code "
+            "fence, would hide the entry from later reads; the owner must "
+            "fix the document first."
         )
     if dropped.reason == "forgotten":
         hint = (

@@ -134,6 +134,17 @@ def line_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
+def entry_bases(text: str) -> tuple[tuple[str, str | None], ...]:
+    """Each key's base in ``text``: its line hash, or None when the key is
+    duplicated and no single line is its base (task 729). A run records
+    these for the snapshot its prompt carried, so a later write checks
+    what the run saw, not what the file holds by then."""
+    seen: dict[str, str | None] = {}
+    for entry in parse(text).entries:
+        seen[entry.key] = line_hash(entry.text) if entry.key not in seen else None
+    return tuple(seen.items())
+
+
 def key_hash(key: str) -> str:
     """The store's name for a key: SHA-256 of the key, unsalted."""
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
