@@ -209,7 +209,7 @@ private struct LiveCard<Control: View, Detail: View>: View {
     }
 }
 
-/// A muted capsule with a 44 pt touch target.
+/// A glass capsule with a 44 pt touch target: the label, then an optional glyph.
 private struct LiveCapsule: View {
     let title: LocalizedStringResource
     let icon: MaxIcon?
@@ -231,8 +231,7 @@ private struct LiveCapsule: View {
             }
             .padding(.horizontal, 16)
             .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
-            .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
-            .overlay { Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1) }
+            .maxGlassSurface(Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(MaxPressedOpacityStyle())

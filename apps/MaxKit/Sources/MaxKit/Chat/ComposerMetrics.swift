@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The composer's sizes, paddings and shadow (`Composer`), per platform:
-/// the iPhone's raised surface and the Mac's floating pill of
+/// The composer's sizes and paddings (`Composer`), per platform:
+/// the iPhone's glass capsule and the Mac's floating pill of
 /// `docs/mac-design.md`. Split out of the composer at the merge of task
 /// 574's attachments, to keep the view file under 400 lines.
 enum ComposerMetrics {
@@ -56,30 +56,4 @@ enum ComposerMetrics {
     /// is as tall as a touch target, so the first line keeps its place as lines are added
     /// and a long draft never touches the surface's top or bottom edge.
     static let fieldVerticalPadding: CGFloat = 11
-
-    /// The surface shadow: the chrome circles' on iOS, the floating
-    /// pills' softer one on the Mac.
-    static var shadowOpacity: Double {
-        #if os(macOS)
-            MaxTheme.Shadow.pillOpacity
-        #else
-            MaxTheme.Shadow.circleOpacity
-        #endif
-    }
-
-    static var shadowRadius: CGFloat {
-        #if os(macOS)
-            MaxTheme.Shadow.pillRadius
-        #else
-            MaxTheme.Shadow.circleRadius
-        #endif
-    }
-
-    static var shadowY: CGFloat {
-        #if os(macOS)
-            MaxTheme.Shadow.pillY
-        #else
-            MaxTheme.Shadow.circleY
-        #endif
-    }
 }
