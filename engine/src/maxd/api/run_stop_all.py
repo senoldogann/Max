@@ -186,6 +186,7 @@ class StopAll:
                 if outcome == "stopped":
                     stopped.append(run.id)
         finally:
+            cleanup_finished = False
             try:
                 # Still paused, so no waiting slot can start between
                 # taking them and recording each one as skipped; slots
@@ -196,11 +197,14 @@ class StopAll:
                 await self._retries.spend_for_stop(
                     tuple(run.id for run in snapshot if run.schedule_id is not None)
                 )
-            except Exception:
-                self._held = None  # no later resume can infer a safe snapshot.
-                raise
+                cleanup_finished = True
             finally:
                 self._stopping_all -= 1
+                if not snapshot_read or not cleanup_finished:
+                    self._held = None
+                    # A watchdog may have claimed while paused. Restore only
+                    # timers, even when spending failed; never resume chats here.
+                    self._retries.rearm_pending()
             # Only a snapshot that was read may resume the queue: a
             # failed read has no held set, and resuming around an
             # empty one would start the queued messages this stop
@@ -216,9 +220,6 @@ class StopAll:
                 for conversation_id in held:
                     self._cancel_advance(conversation_id)
                 self._resume_except(held, 1)
-            else:
-                self._held = None
-                self._retries.rearm_pending()  # A claim may have committed after the spend.
         if failed or unskipped:
             cause = failed[0][1] if failed else None
             run_ids = tuple(run.id for run, _ in failed)
