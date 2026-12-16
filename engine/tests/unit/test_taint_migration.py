@@ -95,6 +95,14 @@ def test_existing_rows_backfill_from_their_tool_calls(
     }
 
 
+#: Untrusted tools registered after the taint migration shipped (its tool
+#: list is frozen): no chat stored before it can hold their calls, and every
+#: later call is marked live by the taint wrapper (tasks 631 and 679).
+_REGISTERED_AFTER_BACKFILL = frozenset(
+    {"contacts_lookup", "desktop_clipboard_read", "history_search"}
+)
+
+
 def test_backfill_covers_every_tool_trust_source_in_isolation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -116,11 +124,13 @@ def test_backfill_covers_every_tool_trust_source_in_isolation(
     db.initialize_database(path)
     # Contacts first exists after this migration. It is covered at the
     # actual read boundary by test_contacts_taint_is_stored_before_the_native_reader_runs.
-    post_backfill_sources = {"contacts_lookup"}
-    assert all(TOOL_TRUST[tool] == "untrusted" for tool in post_backfill_sources)
+    assert all(
+        TOOL_TRUST[tool] == "untrusted" for tool in _REGISTERED_AFTER_BACKFILL if tool in TOOL_TRUST
+    )
     assert _tainted(path) == {
         tool: int(
-            (trust == "untrusted" and tool not in post_backfill_sources) or tool == "memory_recall"
+            (trust == "untrusted" and tool not in _REGISTERED_AFTER_BACKFILL)
+            or tool == "memory_recall"
         )
         for tool, trust in TOOL_TRUST.items()
     }
