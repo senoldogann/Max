@@ -352,10 +352,13 @@ data and masked against known secrets.
 - exec of `/usr/bin/security`.
 
 **Classification.**
-- Only a single simple command, with no `$ \ ; | & < >`, newline or glob, from a trimmed allowlist with per-command
-  flag denylists, is `safe` (it still uses Run commands, but uses the restricted startup and PATH above). A long flag is denied
-  by any prefix of a denied one, as `getopt_long` resolves abbreviations (`sort --out=v`, `file --comp m`); a
-  command whose extra positional writes (`uniq`, `xxd`, `base64`) is safe with at most one, and `uniq`/`xxd` stop
+- Only allowlisted commands joined by nothing but `|`, `;` and `&` (no `$ \ < >`, newline or glob anywhere), each
+  from a trimmed allowlist with per-command flag denylists, are `safe` (task 719: `ps -Ao pcpu,comm -r | head` reads
+  only). The system checks `ps`, `top`, `sysctl`, `memory_pressure`, `pmset` and `diskutil` are safe only in their
+  read forms: no `ps` environment flags (`e`, `E`), `top` with `-l` 1 to 10, `sysctl` with no `-w`, `-f` or
+  `name=value`, `memory_pressure` with nothing but `-Q`, `pmset -g`, `diskutil list` and `diskutil info`. A safe
+  line still uses Run commands, but with the restricted startup and PATH above. A long flag is denied by any prefix
+  of a denied one, as `getopt_long` resolves abbreviations (`sort --out=v`, `file --comp m`); a command whose extra positional writes (`uniq`, `xxd`, `base64`) is safe with at most one, and `uniq`/`xxd` stop
   reading options at their first positional, so every later word — a dash word included — is the output file
   (`uniq in -x.zsh` writes `-x.zsh`, `xxd in -c` writes `-c`); `xxd` is read by each word's first letter as it
   parses them (`xxd -ps in out` writes `out`); and Spotlight's `mdls -plist` output option asks, including the
