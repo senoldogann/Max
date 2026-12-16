@@ -576,6 +576,22 @@ public struct ChatScreen: View {
                 .accessibilityIdentifier("chat-message-resume")
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
+            if message.notificationReplyFailed {
+                // Recoverable failed reply (task 930): Resume's capsule
+                // style, Try again and Dismiss under "Not sent".
+                HStack(spacing: 8) {
+                    MaxStateButton(action: MaxStateAction(
+                        title: localized("Try again", table: "Shared"),
+                        isRunning: session.retryingNotificationReplyIDs.contains(message.id),
+                        perform: { Task { await session.retryNotificationReply(message.id) } }))
+                    .accessibilityIdentifier("chat-notification-reply-retry")
+                    MaxStateButton(action: MaxStateAction(
+                        title: localized("Dismiss", table: "ShareMessages"), isRunning: false,
+                        perform: { session.dismissNotificationReply(message.id) }))
+                    .accessibilityIdentifier("chat-notification-reply-dismiss")
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
             if message.needsSendReview {
                 MaxStateButton(
                     action: MaxStateAction(
