@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The Identity, Soul and Memory document viewer, per `docs/design/documents.md`
 /// "Document viewer": a collapse control on the left, the file's title centered,
-/// an Edit capsule and a more menu on the right, the italic "About this file"
+/// an Edit control and a more menu on the right, the quiet "About this file"
 /// note (above the content, never part of the file), and the
 /// rendered Markdown. Editing opens `MemoryDocumentEditPage` in its own
 /// sheet, so the viewer never flips into raw text.
@@ -11,11 +11,17 @@ import SwiftUI
 /// Shared by the Mac inspector sheet and the iOS profile segment. Each
 /// target adds only its own chrome around it (the Mac's sheet size);
 /// `onDone` closes the sheet. All state lives in the session, which
-/// loads when the viewer appears.
+/// loads when the viewer appears. The sheet paints its themed
+/// background, header and loading state on the first frame: the
+/// rendered Markdown waits one runloop turn, so a long file's parse
+/// and layout can never hold the presentation itself (task 853).
 public struct MemoryDocumentEditor: View {
     @Bindable private var session: MemoryDocumentSession
     private let onDone: () -> Void
     @State private var showingEditor = false
+    /// False for the sheet's first frame, so presentation never waits
+    /// on the Markdown parse and layout below it (task 853).
+    @State private var contentReady = false
 
     public init(session: MemoryDocumentSession, onDone: @escaping () -> Void) {
         self.session = session
@@ -29,15 +35,19 @@ public struct MemoryDocumentEditor: View {
             if let issue = session.issue {
                 MemoryDocumentNotice(session: session, message: issue)
             }
-            if let document = session.document {
+            if let document = session.document, contentReady {
                 MemoryMarkdown(content: document.content)
-            } else if session.working {
+            } else if session.document != nil || session.working {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Spacer()
             }
         }
         .padding(MaxTheme.Spacing.screenMargin)
+        .background(MaxTheme.ColorToken.background.color)
+        .onAppear {
+            DispatchQueue.main.async { contentReady = true }
+        }
         .task { await session.load() }
         .sheet(isPresented: $showingEditor) {
             MemoryDocumentEditPage(session: session) { showingEditor = false }
@@ -54,14 +64,42 @@ public struct MemoryDocumentEditor: View {
             HStack {
                 MemoryCloseButton(action: onDone)
                 Spacer()
-                MemoryCapsuleButton(title: localized("Edit", table: "Shared"), icon: .pencil, fill: .surfaceMuted, ink: .textPrimary) {
-                    session.beginEdit()
-                    showingEditor = true
-                }
+                editButton
                 .disabled(session.document == nil || session.working || (session.conflict && !session.editing))
                 moreMenu
             }
         }
+    }
+
+    /// Edit: a plain button on the Mac, the glass capsule on iOS.
+    @ViewBuilder
+    private var editButton: some View {
+        #if os(macOS)
+            Button {
+                session.beginEdit()
+                showingEditor = true
+            } label: {
+                HStack(spacing: 5) {
+                    MaxIcon.pencil.image
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 14, height: 14)
+                    MaxTheme.text(localized("Edit", table: "Shared"), style: .namePill)
+                }
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .frame(minHeight: 30)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("memory-viewer-edit")
+        #else
+            MemoryCapsuleButton(title: localized("Edit", table: "Shared"), icon: .pencil, fill: .surfaceMuted, ink: .textPrimary) {
+                session.beginEdit()
+                showingEditor = true
+            }
+            .accessibilityIdentifier("memory-viewer-edit")
+        #endif
     }
 
     /// The more menu: the same Edit as the capsule, and a reload for a
@@ -90,26 +128,28 @@ public struct MemoryDocumentEditor: View {
             }
             .disabled(session.working)
         } label: {
-            MaxIcon.moreVertical.image
+            MaxIcon.more.image
                 .renderingMode(.template)
                 .resizable()
                 .scaledToFit()
                 .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .frame(width: MaxTheme.Spacing.chromeButtonSize, height: MaxTheme.Spacing.chromeButtonSize)
-                .background(MaxTheme.ColorToken.surface.color, in: Circle())
-                .overlay { Circle().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1) }
-                .contentShape(Circle())
+                .contentShape(Rectangle())
         }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
         .accessibilityLabel(Text(localized("More", table: "Shared")))
+        .accessibilityIdentifier("memory-viewer-more")
     }
 
-    /// "About this file", then what the file holds, both quiet and italic
-    /// so the note never outweighs the document under it.
+    /// "About this file", then what the file holds, both quiet so the
+    /// note never outweighs the document under it.
     private var about: some View {
         VStack(alignment: .leading, spacing: 2) {
-            MaxTheme.text(localized("About this file", table: "Memory"), style: .rowSubtitle).bold().italic()
-            MaxTheme.verbatim(session.file.about, style: .rowSubtitle).italic()
+            MaxTheme.text(localized("About this file", table: "Memory"), style: .rowSubtitle).bold()
+            MaxTheme.verbatim(session.file.about, style: .rowSubtitle)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
@@ -166,6 +206,7 @@ public struct MemoryDocumentEditPage: View {
                 )
         }
         .padding(MaxTheme.Spacing.screenMargin)
+        .background(MaxTheme.ColorToken.background.color)
         .onChange(of: session.editing) { _, editing in
             if !editing { onDone() }
         }
@@ -210,7 +251,7 @@ private struct MemoryDocumentNotice: View {
 }
 
 /// The viewer's way out: on iOS the 44 pt collapse button of the sheets, on
-/// the Mac a "Done" capsule that Escape also presses.
+/// the Mac a plain "Done" button that Escape also presses.
 private struct MemoryCloseButton: View {
     let action: () -> Void
 
@@ -228,8 +269,14 @@ private struct MemoryCloseButton: View {
             .keyboardShortcut(.cancelAction)
             .accessibilityLabel(Text(localized("Close", table: "Shared")))
         #else
-            MemoryCapsuleButton(title: localized("Done", table: "Shared"), icon: nil, fill: .surfaceMuted, ink: .textPrimary, action: action)
-                .keyboardShortcut(.cancelAction)
+            Button(action: action) {
+                MaxTheme.text(localized("Done", table: "Shared"), style: .namePill)
+                    .frame(minHeight: 30)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.cancelAction)
+            .accessibilityIdentifier("memory-viewer-done")
         #endif
     }
 }
@@ -302,7 +349,8 @@ private struct MemoryMarkdown: View {
                 } else {
                     MarkdownBlocksView(
                         content: content,
-                        foreground: MaxTheme.ColorToken.textPrimary.color
+                        foreground: MaxTheme.ColorToken.textPrimary.color,
+                        lazyRows: true
                     )
                 }
             }

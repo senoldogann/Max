@@ -67,6 +67,10 @@ public func stepRefusalTitleText(
         return refusalText("Adding an event to your calendar", locale: locale)
     case .calendarCreateReminder:
         return refusalText("Adding a reminder", locale: locale)
+    case .scheduleCreate:
+        return refusalText("Creating a schedule", locale: locale)
+    case .scheduleDelete:
+        return refusalText("Deleting a schedule", locale: locale)
     case .generic, .unknown:
         return genericRefusalTitle(tool: tool, actionKind: actionKind, locale: locale)
     }

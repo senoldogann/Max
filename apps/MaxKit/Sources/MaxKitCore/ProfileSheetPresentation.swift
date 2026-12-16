@@ -39,3 +39,17 @@ public func profileSheetPresentation<Segment: Equatable>(
     }
     return .present(requested)
 }
+
+/// The item the profile sheet is presented with. Its identity is one
+/// constant, whatever segment it shows: `sheet(item:)` dismisses and
+/// presents again whenever the item's id changes, so keying it on the
+/// segment made every tab switch drop the whole sheet and open it anew.
+public struct ProfileSheetItem<Segment: Equatable>: Identifiable, Equatable {
+    public let segment: Segment
+
+    public init(segment: Segment) {
+        self.segment = segment
+    }
+
+    public var id: String { "profile-sheet" }
+}

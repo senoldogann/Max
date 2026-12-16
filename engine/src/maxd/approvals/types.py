@@ -87,6 +87,8 @@ type ApprovalTitleKey = Literal[
     "web_fetch_send",
     "calendar_create_event",
     "calendar_create_reminder",
+    "schedule_create",
+    "schedule_delete",
     "generic",
 ]
 
@@ -285,6 +287,8 @@ def title_key_of(raw: object) -> ApprovalTitleKey:
             | "web_fetch_send"
             | "calendar_create_event"
             | "calendar_create_reminder"
+            | "schedule_create"
+            | "schedule_delete"
         ):
             return cast(ApprovalTitleKey, raw)
         case _:

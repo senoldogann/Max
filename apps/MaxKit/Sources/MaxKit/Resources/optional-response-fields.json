@@ -226,5 +226,9 @@
   {
     "field": "GET /v1/version response 200.identity_file",
     "type": "VersionOut.identityFile"
+  },
+  {
+    "field": "GET /v1/memory-changes response 200.passes_last_24h",
+    "type": "MemoryChangesPage (not read)"
   }
 ]
