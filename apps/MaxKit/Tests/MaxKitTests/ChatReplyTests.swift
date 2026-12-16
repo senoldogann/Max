@@ -87,6 +87,55 @@ final class ChatReplyTests: XCTestCase {
             from: Data(#"{"isOwnerAuthor":false,"snippet":"Hi","initial":"H","deleted":false}"#.utf8)
         )
         XCTAssertNil(old.targetID)
+        // Task 890: the old journal's letter is ignored and no kind was
+        // stored, so the thumbnail falls back to what the price proves.
+        XCTAssertNil(old.itemKind)
+        XCTAssertEqual(old.cardKind, .link)
+    }
+
+    /// Task 890: the chip's thumbnail needs the card's picture and kind,
+    /// so the target's quote carries both; a place card keeps its pin.
+    func testACardTargetQuotesThePictureAndKindForTheThumbnail() {
+        let card = RichCard(
+            id: "c", title: "Cafe", subtitle: "Maps", price: "",
+            url: URL(string: "https://maps.apple.com/?q=cafe")!,
+            imageID: "11111111-1111-1111-1111-111111111111"
+        )
+        let list = CardList(id: "call_1", fallback: "", cards: [card], messageID: "abc")
+        let quote = cardReplyTarget(for: card, in: list, conversationID: "chat").quote
+        XCTAssertEqual(quote.imageID, card.imageID)
+        XCTAssertEqual(quote.cardKind, .place)
+        // The thumbnail's picture choice is the shared rule: a loaded
+        // photo fills it, never a letter in any state.
+        XCTAssertEqual(
+            CardPictureContent(hasImage: quote.imageID != nil,
+                               load: .loaded(width: 512, height: 384), kind: quote.cardKind),
+            .photo)
+        XCTAssertEqual(
+            CardPictureContent(hasImage: false, load: .pending, kind: quote.cardKind),
+            .kindIcon(.place))
+    }
+
+    /// Task 890: a stored reply's quote resolves its kind from the
+    /// engine item's price (the item carries no url), and its picture id.
+    func testAStoredQuoteResolvesKindAndPictureFromTheEngineItem() throws {
+        let priced = chatReplyQuote(from: ReplyToOut(
+            messageID: engineMessageID(UUID()), author: "max",
+            item: ReplyItemOut(
+                title: "Shoe", price: "", originalPrice: "€90",
+                image: CardImageOut(id: "11111111-1111-1111-1111-111111111111"))))
+        XCTAssertEqual(priced.cardKind, .product)
+        XCTAssertEqual(priced.imageID, "11111111-1111-1111-1111-111111111111")
+        let plain = chatReplyQuote(from: ReplyToOut(
+            messageID: engineMessageID(UUID()), author: "max",
+            item: ReplyItemOut(title: "Page")))
+        XCTAssertEqual(plain.cardKind, .link)
+        XCTAssertNil(plain.imageID)
+        // The engine spells it `original_price` on the wire.
+        let wire = try JSONDecoder().decode(
+            ReplyItemOut.self,
+            from: Data(#"{"title":"Shoe","original_price":"€90"}"#.utf8))
+        XCTAssertEqual(wire.originalPrice, "€90")
     }
 
     /// Regression for #566 (task 275): card 2 of 3 encodes `option_id` 2.

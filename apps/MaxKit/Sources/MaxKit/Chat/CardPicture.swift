@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// One result card's picture (task 882), the one view the single-card tile,
-/// the sideways row and the product detail all draw.
+/// the sideways row, the product detail and the reply thumbnail (task 890)
+/// all draw.
 ///
 /// The item's own picture fills the slot; a site icon (a picture the engine
 /// stored at icon size) sits whole in the middle; a card with neither draws
@@ -10,10 +11,22 @@ import SwiftUI
 /// arrives. The caller gives the frame and the clip shape. Decorative: the
 /// card's spoken label already names it.
 struct CardPicture: View {
-    let card: RichCard
+    let imageID: String?
+    let kind: CardKind
     let images: CardImageLoader?
     /// The kind icon's side, in points; a site icon draws at twice this.
     let iconSize: CGFloat
+
+    init(card: RichCard, images: CardImageLoader?, iconSize: CGFloat) {
+        self.init(imageID: card.imageID, kind: card.kind, images: images, iconSize: iconSize)
+    }
+
+    init(imageID: String?, kind: CardKind, images: CardImageLoader?, iconSize: CGFloat) {
+        self.imageID = imageID
+        self.kind = kind
+        self.images = images
+        self.iconSize = iconSize
+    }
 
     /// Keyed by `loadKey` (task 894): a reused view clears the
     /// previous card's picture the moment its key changes, and a
@@ -22,7 +35,7 @@ struct CardPicture: View {
 
     private var content: CardPictureContent {
         CardPictureContent(
-            hasImage: card.imageID != nil, load: slot.load(for: loadKey), kind: card.kind)
+            hasImage: imageID != nil, load: slot.load(for: loadKey), kind: kind)
     }
 
     var body: some View {
@@ -63,7 +76,7 @@ struct CardPicture: View {
     /// answer arriving after first paint must not leave the kind icon up
     /// for good.
     private var loadKey: String {
-        "\(card.imageID ?? "")|\(images?.isAvailable == true)"
+        "\(imageID ?? "")|\(images?.isAvailable == true)"
     }
 
     private func fetch() async {
@@ -73,7 +86,7 @@ struct CardPicture: View {
         guard !Task.isCancelled else { return }
         let key = loadKey
         slot.begin(key: key)
-        guard let imageID = card.imageID, let images, images.isAvailable else {
+        guard let imageID, let images, images.isAvailable else {
             slot.markUnavailable(key: key)
             return
         }
