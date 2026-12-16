@@ -129,7 +129,7 @@ class RunPlans:
             current_prompt_text(path, run, current) if current is not None else "",
             with_tools=self._go_tools is not None,
             attachments=current_chat_attachments(
-                path, self._settings.attachments_dir, run.conversation_id, run.id
+                path, self._settings.attachments_dir, run.require_conversation_id(), run.id
             ),
         )
         plan = RunPlan(prompt, self._go_tools, keep_event, self._settings.claude_choice)

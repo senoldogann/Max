@@ -27,8 +27,9 @@ public enum MaxTheme {
         case background
         case surface
         case surfaceMuted
-        /// The assistant's chat bubble and the typing dots: a step darker than
-        /// `surfaceMuted` in light, so the bubble's edge shows on `background`.
+        /// Card, question and mail surfaces inside a reply: a step
+        /// darker than `surfaceMuted` in light, so their edge shows on
+        /// `background`. Assistant text itself has no bubble (task 682).
         case assistantBubble
         case textPrimary
         case textSecondary
@@ -198,6 +199,15 @@ public enum MaxTheme {
         public static let namePillOverlap: CGFloat = 4
         public static let rowIconColumn: CGFloat = 40
         public static let rowIconSize: CGFloat = 24
+        /// A glyph beside caption text, as on a chat card (task 668).
+        public static let captionIconSize: CGFloat = 14
+        /// The Mac's inline glyph: pills, settings and setup rows, hover
+        /// actions (task 668).
+        public static let smallIconSize: CGFloat = 16
+        /// A glyph in a Mac tile or inspector segment (task 668).
+        public static let tileIconSize: CGFloat = 18
+        /// The Mac card row's hover arrows (task 668).
+        public static let cardArrowIconSize: CGFloat = 20
         /// The circle in the top corners of every main screen, at the touch target size.
         public static let chromeButtonSize: CGFloat = 44
         /// A destination row in the drawer.
@@ -247,8 +257,11 @@ public enum MaxTheme {
     }
 
     public enum Radius {
+        /// The fill behind a hovered Mac row (task 668).
+        public static let rowHover: CGFloat = 12
         public static let bubble: CGFloat = 22
         public static let card: CGFloat = 24
+        public static let compactCard: CGFloat = 20
         public static let sheet: CGFloat = 32
         public static let imageCard: CGFloat = 24
     }
@@ -321,10 +334,11 @@ public enum MaxTheme {
         case rose
         case amber
 
-        /// The owner's chat bubble.
+        /// The owner's chat bubble. Ink is soft (task 682): a pale
+        /// grey pill, not the solid black one the owner called ugly.
         public var bubble: ColorPair {
             switch self {
-            case .ink: return ColorToken.userBubble.pair
+            case .ink: return ColorPair(light: "#EFEFF1", dark: "#2C2C2E")
             case .blue: return ColorPair(light: "#1D5FD6", dark: "#2F6FDE")
             case .violet: return ColorPair(light: "#6D28D9", dark: "#7C3AED")
             case .teal: return ColorPair(light: "#0F766E", dark: "#128277")
@@ -337,7 +351,7 @@ public enum MaxTheme {
         /// Text on the owner's bubble.
         public var onBubble: ColorPair {
             switch self {
-            case .ink: return ColorToken.background.pair
+            case .ink: return ColorToken.textPrimary.pair
             default: return ColorPair(light: "#FFFFFF", dark: "#FFFFFF")
             }
         }

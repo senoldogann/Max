@@ -253,6 +253,7 @@ class BrowserTools:
             return ToolResult("Open or look at a page before using browser_act.", True)
         targets: list[ToolTarget] = []
         identities: list[ActionIdentity] = []
+        local_network = await view.served_locally(url)
         for step in steps:
             ref = view.issued_ref(step.ref) if step.ref is not None else None
             if step.ref is not None and ref is None:
@@ -272,6 +273,10 @@ class BrowserTools:
                     key=step.key,
                     text=step.text,
                     fields=live.fields,
+                    # A public name served from a local address is a LAN
+                    # panel (task 246): the gate must see it, so a site
+                    # rule is never offered for or matched on it.
+                    local_network=local_network,
                 )
             )
         if view.changed_since(token):

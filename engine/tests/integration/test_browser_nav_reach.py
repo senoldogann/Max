@@ -12,6 +12,7 @@ from typing import cast
 import pytest
 from playwright.async_api import Page, Response
 
+from maxd.browser.cdp import cdp_on
 from maxd.json_types import JsonObject
 from support.browser_two_hosts import browser_tools, treat_v4_loopback_as_public, two_sites, until
 
@@ -38,7 +39,7 @@ async def _cache_refusals(page: Page) -> list[str]:
             if isinstance(item, dict) and isinstance(reason := item.get("reason"), str):
                 reasons.append(reason)
 
-    cdp.on("Page.backForwardCacheNotUsed", not_used)
+    cdp_on(cdp, "Page.backForwardCacheNotUsed", not_used)
     return reasons
 
 

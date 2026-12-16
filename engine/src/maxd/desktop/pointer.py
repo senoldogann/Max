@@ -107,10 +107,15 @@ class PointerCommand(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    op: Literal["move", "thinking", "hide", "reveal", "rest"]
+    op: Literal["move", "thinking", "hide", "reveal", "rest", "guide"]
     x: float = 0.0
     y: float = 0.0
     click: bool = False
+    #: A guide's frame size and style (task 692): ``x``/``y`` are the
+    #: element frame's top-left, the arrow goes to its centre.
+    width: float = 0.0
+    height: float = 0.0
+    style: Literal["point", "highlight"] = "point"
     label: str = Field(default="", max_length=LABEL_CHARS)
     number: int = 0
 
@@ -140,6 +145,20 @@ def command_for_step(
     return PointerCommand(
         op="move", x=center[0], y=center[1], click=action in RIPPLE_ACTIONS, label=label
     )
+
+
+def guide_command(
+    frame: tuple[float, float, float, float], style: Literal["point", "highlight"], label: str
+) -> PointerCommand:
+    """Show where an element is without touching it (task 692): the
+    arrow glides to the frame's centre and the helper circles it
+    (``point``) or boxes it (``highlight``) under ``label``, the
+    model's own words for the owner, one line."""
+    x, y, width, height = frame
+    line = " ".join(label.split())
+    if len(line) > LABEL_CHARS:
+        line = f"{line[: LABEL_CHARS - 1]}…"
+    return PointerCommand(op="guide", x=x, y=y, width=width, height=height, style=style, label=line)
 
 
 def thinking_command(locale: str) -> PointerCommand:
@@ -231,6 +250,10 @@ class PointerOverlay:
         # does not put it back over another still being taken.
         self._capturing = 0
         self._escape: EscapeStop | None = None
+
+    @property
+    def enabled(self) -> bool:
+        return self._enabled
 
     @property
     def locale(self) -> str:

@@ -50,7 +50,7 @@ def recorded(monkeypatch: pytest.MonkeyPatch) -> Recorded:
     """Each started run's first message text and whether its plan may start sub-agents."""
     runs: Recorded = []
 
-    async def record(*args: object) -> None:
+    async def record(*args: object, **_kwargs: object) -> None:
         settings, run, plan = cast(Settings, args[0]), cast(Run, args[3]), cast(RunPlan, args[4])
         runs.append((run.id, _sub_agents(plan)))
         # Ended as a cut-off run, so the chat run can be resumed and every place frees.
