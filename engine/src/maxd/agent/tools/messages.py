@@ -43,7 +43,7 @@ from maxd.messages.logic import (
     text_refusal,
 )
 from maxd.messages.reader import MessagesReader
-from maxd.messages.sender import AppleScriptSender, MessageSender, SendError
+from maxd.messages.sender import AppleScriptSender, DeliveryUnknown, MessageSender, SendError
 from maxd.messages.store import ChatDatabase, MessagesAccessError, MessagesUnavailable
 from maxd.rich_items import MESSAGE_DRAFT_TEXT, message_draft_item
 from maxd.store.message_drafts import MessageDraftStore
@@ -246,6 +246,8 @@ class MessagesTools:
             return ToolResult(refusal, True)
         try:
             await self._sender.send(recipient, args.text)
+        except DeliveryUnknown as error:
+            return ToolResult(str(error), True, error_code="other")
         except SendError as error:
             return ToolResult(str(error), True)
         except TimeoutError:
@@ -253,6 +255,7 @@ class MessagesTools:
                 "Messages did not answer in time; the message may or may not have gone. "
                 "Check the chat with messages_read before sending again.",
                 True,
+                error_code="timeout",
             )
         return ToolResult(f"Messages accepted the message to {recipient.value}.", False)
 

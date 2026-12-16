@@ -18,6 +18,7 @@ from collections.abc import Iterable
 
 from maxd.run_error_detail import INTERRUPTED_MESSAGE as INTERRUPTED_MESSAGE
 from maxd.store.chat_queue import waiting_run_ids
+from maxd.store.message_drafts import MessageDraftStore
 from maxd.store.runs import MEMORY_BACKGROUND_KINDS, Run, RunStore
 
 #: Run statuses that mean "the engine was still working on it".
@@ -48,6 +49,7 @@ def recover_interrupted_runs(run_store: RunStore, logger: logging.Logger) -> int
     between the read and the writes. Returns the number of recovered
     owner runs; reflection rows are ended silently and not counted.
     """
+    MessageDraftStore(run_store.database_path).interrupt_sends()
     waiting = waiting_run_ids(run_store.database_path)
     in_flight = [run for run in run_store.list_in_flight() if run.id not in waiting]
     runs = interrupted_runs(in_flight)

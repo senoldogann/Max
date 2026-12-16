@@ -107,8 +107,10 @@ def delete_conversation(
         if exists is None:
             return "missing"
         active = connection.execute(
-            "SELECT 1 FROM runs WHERE conversation_id = ? AND status IN ('queued', 'running')",
-            (conversation_id,),
+            "SELECT 1 FROM runs WHERE conversation_id = ? AND status IN ('queued', 'running')"
+            " UNION ALL SELECT 1 FROM message_drafts"
+            " WHERE conversation_id = ? AND status = 'sending'",
+            (conversation_id, conversation_id),
         ).fetchone()
         if active is not None:
             return "active"
