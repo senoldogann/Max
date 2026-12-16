@@ -109,7 +109,9 @@ class RunActivity:
     #: amount as shown) the owner approved; one covers number, expiry
     #: and CVC on that host and expires with the run. A deny or timeout
     #: sets ``_card_denied``: no further card fill this run.
-    _card_approvals: set[tuple[str, str, str | None]] = field(default_factory=set, repr=False)
+    _card_approvals: set[tuple[str, str, str | None, str | None]] = field(
+        default_factory=set, repr=False
+    )
     _card_denied: bool = False
     #: Hosts a card fill landed on this run (task 311): a desktop read
     #: of a browser app is refused while one stands, because the
@@ -331,30 +333,54 @@ class RunActivity:
         with self._lock:
             return bool(self._card_filled_hosts)
 
-    def card_approved(self, host: str, ref: str, amount: str | None) -> bool:
-        """Whether this run's owner already approved this card on ``host``
-        for ``amount`` as shown (task 311). A changed amount re-asks."""
+    def card_approved(
+        self, host: str, ref: str, frame_host: str | None, amount: str | None
+    ) -> bool:
+        """Whether this run's owner already approved this card on ``host``,
+        in the frame on ``frame_host`` (``None``: the merchant page
+        itself), for ``amount`` as shown (task 311). A changed frame or
+        amount re-asks: the card shows the frame it goes into."""
         with self._lock:
             return (
                 not self._card_denied
                 and (
                     _normalized_host(host),
                     ref,
+                    _normalized_frame_host(frame_host),
                     amount,
                 )
                 in self._card_approvals
             )
 
-    def approve_card(self, host: str, ref: str, amount: str | None) -> None:
+    def approve_card(self, host: str, ref: str, frame_host: str | None, amount: str | None) -> None:
         """Record the owner's card approval for this run (task 311)."""
         with self._lock:
-            self._card_approvals.add((_normalized_host(host), ref, amount))
+            self._card_approvals.add(
+                (_normalized_host(host), ref, _normalized_frame_host(frame_host), amount)
+            )
 
     def deny_card_fills(self) -> None:
         """Block further card fills this run after a deny/timeout (311)."""
         with self._lock:
             self._card_denied = True
             self._card_approvals.clear()
+
+    def card_pay_reask(self, host: str, amount: str | None) -> bool:
+        """Whether a Pay press must ask again after a card fill (311):
+        the host is not one a card was filled on, the amount the press
+        names is not one the owner approved on that host, or either
+        amount is unknown (a Pay button that names none, an approval
+        that recorded none) so no comparison can vouch for the total."""
+        with self._lock:
+            if not self._card_filled_hosts:
+                return False
+            normalized = _normalized_host(host)
+            if normalized not in self._card_filled_hosts:
+                return True
+            approved = {a for h, _ref, _frame, a in self._card_approvals if h == normalized}
+            if amount is None or not approved or None in approved:
+                return True
+            return amount not in approved
 
     def card_fills_denied(self) -> bool:
         """Whether a card deny/timeout already ended card fills (311)."""
@@ -537,6 +563,11 @@ def _normalized_host(host: str) -> str:
         return browser_host(host)
     except (UnicodeError, ValueError):
         return host.strip().lower().rstrip(".")
+
+
+def _normalized_frame_host(frame_host: str | None) -> str | None:
+    """A card frame host as approvals compare it; ``None`` stays ``None``."""
+    return None if frame_host is None else _normalized_host(frame_host)
 
 
 def _url_host(url: str) -> str | None:

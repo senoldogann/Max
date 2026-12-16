@@ -51,7 +51,6 @@ extension ChatScreen {
                                   !isNewSlash || (session.skillScope == scope && session.skillPin == pin)
                             else { return }
                             await session.sendFromComposer(
-                                spoken: dictated,
                                 language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
                             )
                         }

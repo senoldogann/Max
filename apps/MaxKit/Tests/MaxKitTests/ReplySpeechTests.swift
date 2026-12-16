@@ -2,9 +2,9 @@ import Foundation
 import XCTest
 @testable import MaxKit
 
-/// A spoken send reads the reply aloud sentence by sentence; a typed send is
-/// silent, and a failed run stops the speech. The engine is a stubbed
-/// URLSession, the speaker records instead of speaking.
+/// A spoken send reads the reply aloud sentence by sentence; a composer send,
+/// dictated or typed, is silent (task 880), and a failed run stops the speech.
+/// The engine is a stubbed URLSession, the speaker records instead of speaking.
 @MainActor
 final class ReplySpeechTests: XCTestCase {
 
@@ -105,6 +105,38 @@ final class ReplySpeechTests: XCTestCase {
         XCTAssertEqual(feedback, [.replyFinished])
     }
 
+    /// Task 880, reported by the owner: a message sent by dictation had its
+    /// reply read aloud. A dictated composer send posts no spoken language,
+    /// waiting offline or not, and the speaker hears nothing.
+    func testDictatedComposerSendStaysSilent() async {
+        let speaker = FakeSpeaker()
+        let session = await makeSession(speaker: speaker, events: [
+            #"{"type":"text_delta","text":"Uçuş hazır. Saat dokuzda."}"#,
+            #"{"type":"done"}"#,
+        ])
+        defer { session.stopWatching() }
+        session.restoreDraft("uçuş bul", dictated: true)
+        StubEngine.failRequests = true
+        defer { StubEngine.failRequests = false }
+        await session.sendFromComposer(language: "tr-TR")
+        await finishSend(session)
+
+        XCTAssertEqual(session.posts.map(\.text), ["uçuş bul"])
+        XCTAssertEqual(session.posts.first?.dictated, true)
+        XCTAssertNil(session.posts.first?.spokenLanguage)
+
+        StubEngine.failRequests = false
+        await session.applyConnectionSignal(.reachable, error: nil, saveCache: true)
+        await finishSend(session)
+        for _ in 0..<1000 where session.transcript.messages.last?.text != "Uçuş hazır. Saat dokuzda." {
+            await Task.yield()
+        }
+
+        XCTAssertEqual(session.transcript.messages.last?.text, "Uçuş hazır. Saat dokuzda.")
+        XCTAssertTrue(speaker.sentences.isEmpty)
+        XCTAssertEqual(speaker.stopCount, 0)
+    }
+
     func testErrorStopsSpeechAndDropsTheTail() async {
         let speaker = FakeSpeaker()
         let session = await makeSession(speaker: speaker, events: [
@@ -187,9 +219,9 @@ final class ReplySpeechTests: XCTestCase {
         XCTAssertNotNil(session.lastConnectionError)
     }
 
-    /// A dictated send that cannot reach maxd waits in the queue with
-    /// its spoken language, and the reply is still read aloud in that
-    /// language when the message finally posts (task 580).
+    /// A spoken send that cannot reach maxd waits in the queue with its
+    /// spoken language, and the reply is still read aloud in that language
+    /// when the message finally posts (task 580).
     func testOfflineSpokenSendKeepsItsLanguageWhenItFinallyPosts() async {
         let speaker = FakeSpeaker()
         let session = await makeSession(speaker: speaker, events: [
@@ -218,7 +250,7 @@ final class ReplySpeechTests: XCTestCase {
     }
 
     /// The queued entry's spoken language survives the journal, so a
-    /// dictated message written offline still speaks after a relaunch.
+    /// spoken message written offline still speaks after a relaunch.
     func testQueuedSpokenLanguageSurvivesTheJournal() throws {
         let post = PendingChatSend(
             id: UUID(), conversationID: "c1", text: "uçuş bul", date: .now,
