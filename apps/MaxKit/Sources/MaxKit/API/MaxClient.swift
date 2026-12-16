@@ -5,8 +5,22 @@ private struct CreateConversationRequest: Encodable {
     var title: String?
 }
 
-private struct CreateMessageRequest: Encodable {
+/// The create-message body. `reply_to` is left out when nil, so a message
+/// that replies to nothing sends the same bytes as before replies existed.
+struct CreateMessageRequest: Encodable, Equatable {
     var text: String
+    var replyTo: ReplyToIn? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case text
+        case replyTo = "reply_to"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(text, forKey: .text)
+        try container.encodeIfPresent(replyTo, forKey: .replyTo)
+    }
 }
 
 private struct RenameConversationRequest: Encodable {
@@ -97,6 +111,13 @@ public actor MaxClient {
     /// shared log; tests pass one of their own, so a test trail never
     /// mixes with the app's.
     public nonisolated let diagnostics: DiagnosticsLog
+    /// Waits between two reconnects of the event stream.
+    let eventBackoffSleep: @Sendable (Duration) async throws -> Void
+
+    /// The endpoint this client talks to, as a name a screen can follow
+    /// to tell a reconnect onto another endpoint from the same one
+    /// (`ConnectionKey`). Reads only a constant, so it is nonisolated.
+    public nonisolated var endpoint: String { baseURL.absoluteString }
 
     /// Maximum number of times in a row the event stream is (re)opened
     /// without a new event arriving; a connection that delivered one
@@ -116,10 +137,24 @@ public actor MaxClient {
     public init(
         baseURL: URL, deviceToken: String, session: URLSession, diagnostics: DiagnosticsLog
     ) {
+        self.init(
+            baseURL: baseURL, deviceToken: deviceToken, session: session, diagnostics: diagnostics,
+            eventBackoffSleep: { try await Task.sleep(for: $0) }
+        )
+    }
+
+    /// `eventBackoffSleep` is how the event stream waits between two
+    /// reconnects; the public initializer sleeps for real, tests pass a
+    /// sleeper that returns at once.
+    init(
+        baseURL: URL, deviceToken: String, session: URLSession, diagnostics: DiagnosticsLog,
+        eventBackoffSleep: @escaping @Sendable (Duration) async throws -> Void
+    ) {
         self.baseURL = baseURL
         self.deviceToken = deviceToken
         self.session = session
         self.diagnostics = diagnostics
+        self.eventBackoffSleep = eventBackoffSleep
     }
 
     /// The pairing's name for the files the chat keeps on this device: the
@@ -175,6 +210,22 @@ public actor MaxClient {
 
     public func permissions() async throws -> Permissions {
         try await perform(.get, path: "v1/permissions")
+    }
+
+    /// Asks macOS for Calendar or Reminders access (task 440). The prompt
+    /// belongs to MaxAgent, so the engine raises it; the answer is the
+    /// grant report after the owner replies. Guarded by
+    /// `permission_request`: an older engine is never sent the route.
+    /// The wait outlasts a person reading the prompt, so this call gets
+    /// a longer timeout than a read.
+    public func requestPermission(
+        _ kind: PermissionRequestKind, engine: VersionOut
+    ) async throws -> Permissions {
+        try engine.require(.permissionRequest)
+        return try await perform(
+            .post, path: "v1/permissions/request",
+            body: PermissionRequestBody(kind: kind.rawValue), timeout: 100
+        )
     }
 
     // MARK: - Settings
@@ -244,17 +295,21 @@ public actor MaxClient {
         try await perform(.get, path: "v1/conversations/\(conversationID)/messages")
     }
 
-    public func sendMessage(conversationID: String, text: String) async throws -> CreatedRun {
+    public func sendMessage(
+        conversationID: String, text: String, replyTo: ReplyToIn? = nil
+    ) async throws -> CreatedRun {
         try await perform(
             .post, path: "v1/conversations/\(conversationID)/messages",
-            body: CreateMessageRequest(text: text)
+            body: CreateMessageRequest(text: text, replyTo: replyTo)
         )
     }
 
-    func sendQueuedMessage(conversationID: String, text: String, messageID: UUID) async throws -> CreatedRun {
+    func sendQueuedMessage(
+        conversationID: String, text: String, messageID: UUID, replyTo: ReplyToIn? = nil
+    ) async throws -> CreatedRun {
         try await perform(
             .put, path: "v1/conversations/\(conversationID)/messages/\(messageID.uuidString)",
-            body: CreateMessageRequest(text: text)
+            body: CreateMessageRequest(text: text, replyTo: replyTo)
         )
     }
 
@@ -324,13 +379,16 @@ public actor MaxClient {
     /// proof is missing or invalid, 403 `needs_device_key` for an allow
     /// from a paired device with no key while another device has one,
     /// and 409 when the approval is no longer pending or its run has ended.
+    /// `timeout` bounds the POST (`approvalDecisionTimeout(origin:)`); nil
+    /// keeps the URL loading default every other write keeps.
     public func decideApproval(
-        id: String, allow: Bool, proof: DeviceProof?
+        id: String, allow: Bool, proof: DeviceProof?, timeout: TimeInterval? = nil
     ) async throws -> Approval {
         try await perform(
             .post,
             path: "v1/approvals/\(id)/decision",
-            body: ApprovalDecisionRequest(allow: allow, proof: proof)
+            body: ApprovalDecisionRequest(allow: allow, proof: proof),
+            headers: [:], timeout: timeout
         )
     }
 

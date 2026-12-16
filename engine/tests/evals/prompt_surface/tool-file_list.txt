@@ -1,0 +1,20 @@
+{
+  "name": "file_list",
+  "description": "List one folder's names, up to 300. Paths may start with ~; a relative path is in the Max workspace, ~/Max, where Max works freely.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "path": {
+        "maxLength": 4096,
+        "minLength": 1,
+        "title": "Path",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "title": "FilePathArgs",
+    "type": "object"
+  }
+}

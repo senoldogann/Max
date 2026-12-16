@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.messages import MESSAGES_BUNDLE_ID, MessagesTools
 from maxd.agent.tools.registry import ToolResult
@@ -28,7 +28,7 @@ from maxd.messages.logic import Recipient, Thread, text_refusal
 from maxd.notify.payloads import approval_payload
 
 _NOW = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
-_RUN = RunContext("review-528-r2-run", "full_auto", None, "fixture-chat")
+_RUN = RunContext("review-528-r2-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 def _text(message: str) -> IncomingText:
@@ -370,6 +370,7 @@ def test_the_push_body_is_worded_from_the_title_kind() -> None:
     code = approval_payload(
         "a1",
         "summary",
+        "desktop_control_app",
         "run",
         None,
         ("desktop_control",),
@@ -379,12 +380,13 @@ def test_the_push_body_is_worded_from_the_title_kind() -> None:
     assert isinstance(aps, dict)
     assert aps["alert"] == {
         "title-loc-key": "Max is waiting for you",
-        "body-loc-key": "Max wants to read a code from Messages for %@.",
-        "body-loc-args": ["sites.google.com"],
+        "loc-key": "Max wants to read a code from Messages for %@.",
+        "loc-args": ["sites.google.com"],
     }
     read = approval_payload(
         "a2",
         "summary",
+        "desktop_control_app",
         "run",
         None,
         ("desktop_control",),
@@ -394,5 +396,5 @@ def test_the_push_body_is_worded_from_the_title_kind() -> None:
     assert isinstance(aps, dict)
     assert aps["alert"] == {
         "title-loc-key": "Max is waiting for you",
-        "body-loc-key": "Max wants to read your Messages.",
+        "loc-key": "Max wants to read your Messages.",
     }

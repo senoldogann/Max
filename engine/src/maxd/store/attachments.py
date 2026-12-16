@@ -9,12 +9,13 @@ bytes as uploaded, image dimensions and when it arrived. Files are flat:
 import sqlite3
 from collections.abc import Generator, Sequence
 from contextlib import closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, cast
 
 from maxd.attachments.limits import (
+    MAX_CONCURRENT_UPLOADS_PER_DEVICE,
     MAX_PER_MESSAGE,
     MAX_STORED_BYTES,
     MAX_UPLOADS_PER_HOUR,
@@ -22,11 +23,15 @@ from maxd.attachments.limits import (
 )
 from maxd.attachments.message_limits import check_message_totals
 from maxd.attachments.records import AttachmentKind, AttachmentRecord, PreparedAttachment
-from maxd.store.attachment_files import publish_bytes, remove_orphans
+from maxd.store.attachment_files import UploadGate, UploadSlot, publish_bytes, remove_orphans
 from maxd.store.db import connect_existing
 
 type StoreResult = Literal["created", "replayed", "conflict"]
 type DeleteResult = Literal["deleted", "missing", "claimed"]
+
+#: A message's files in the order its send listed them (task 760); rows
+#: without a position (claimed before it, or drawn by a run) in upload order.
+CLAIM_ORDER = "claim_position, created_at, id"
 
 #: One row's columns, in the order the dataclass reads them.
 _FIELDS = (
@@ -142,15 +147,27 @@ def unclaimed_rows(
 
 
 def claim_rows(db: sqlite3.Connection, message_id: str, ids: Sequence[str]) -> None:
-    """Bind the ids to their message; raises if another writer claimed one first."""
-    for key in ids:
+    """Bind the ids to their message in ``ids`` order (task 760); raises on a lost race."""
+    for position, key in enumerate(ids):
         claimed = db.execute(
-            "UPDATE attachments SET message_id = ? WHERE id = ? AND message_id IS NULL"
-            " AND run_id IS NULL",
-            (message_id, key),
+            "UPDATE attachments SET message_id = ?, claim_position = ? WHERE id = ?"
+            " AND message_id IS NULL AND run_id IS NULL",
+            (message_id, position, key),
         )
         if claimed.rowcount != 1:
             raise AttachmentUnavailable
+
+
+def claimed_ids(db: sqlite3.Connection, message_id: str) -> tuple[str, ...]:
+    """The ids a message claimed, in the order its send listed them."""
+    rows = cast(
+        "list[tuple[str]]",
+        db.execute(
+            f"SELECT id FROM attachments WHERE message_id = ? ORDER BY {CLAIM_ORDER}",
+            (message_id,),
+        ).fetchall(),
+    )
+    return tuple(row[0] for row in rows)
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,6 +176,10 @@ class AttachmentStore:
 
     database_path: Path
     root: Path
+    #: The uploads in flight through this store (task 646). Only the
+    #: upload routes' store admits, so only its gate ever fills; a
+    #: store built to read carries an empty one.
+    gate: UploadGate = field(default_factory=UploadGate, compare=False, repr=False)
 
     @contextmanager
     def _writer(self) -> Generator[sqlite3.Connection]:
@@ -170,12 +191,16 @@ class AttachmentStore:
         """Where the file for ``key`` lives; the name never comes from a request."""
         return self.root / key
 
-    def admit(self, key: str, conversation_id: str, device_id: int, now: datetime) -> None:
-        """Refuse an upload before its body is read: unknown chat, rate, quota.
+    def admit(self, key: str, conversation_id: str, device_id: int, now: datetime) -> UploadSlot:
+        """Refuse an upload before its body is read: chat, rate, bounds, quota.
 
         Every admitted upload counts against the device's hour, whether it is
         later refused, replayed or stored, so a client cannot loop full-size
-        bodies the engine streams, parses and refuses without limit.
+        bodies the engine streams, parses and refuses without limit. The
+        returned slot is held until the upload settles: it bounds how many
+        uploads one device has in flight and counts their staged bytes
+        toward the quota, so parallel uploads cannot each stage a whole
+        video past a quota only the create step used to check (task 646).
         """
         with self._writer() as db:
             _require_conversation(db, conversation_id)
@@ -188,19 +213,52 @@ class AttachmentStore:
                 "INSERT INTO attachment_admissions (device_id, received_at) VALUES (?, ?)",
                 (device_id, now.timestamp()),
             )
-            if _find(db, key) is not None:
-                return
-            stored = _stored_bytes(db)
-            if stored >= MAX_STORED_BYTES:
-                raise AttachmentCapacity(stored, MAX_STORED_BYTES)
+            slot = self.gate.acquire(device_id, MAX_CONCURRENT_UPLOADS_PER_DEVICE)
+            if slot is None:
+                raise AttachmentRateLimited
+            try:
+                if _find(db, key) is not None:
+                    slot.replay = True
+                    return slot
+                held = _stored_bytes(db) + self.gate.staged_bytes
+                if held >= MAX_STORED_BYTES:
+                    raise AttachmentCapacity(held, MAX_STORED_BYTES)
+            except BaseException:
+                slot.close()
+                raise
+            return slot
+
+    def require_staged_within_quota(self, slot: UploadSlot) -> None:
+        """Refuse a streaming upload once held bytes pass the quota.
+
+        Stored plus every in-flight upload's staged bytes: admission
+        counted what was staged then, and this is the same sum while
+        bodies arrive, so the disk a parallel burst can claim is the
+        quota plus the check interval, not a video per upload. A
+        replay is exempt, as at admission.
+        """
+        if slot.replay:
+            return
+        with closing(connect_existing(self.database_path)) as db:
+            held = _stored_bytes(db) + slot.staged_bytes
+        if held > MAX_STORED_BYTES:
+            raise AttachmentCapacity(held, MAX_STORED_BYTES)
 
     def create(self, upload: PreparedAttachment, now: datetime) -> StoreResult:
         """Store the validated bytes and their row in one writer transaction.
 
-        The bytes are already synced under a temporary name, so the lock only
-        holds the lookup, the insert and the rename.
+        The bytes are already synced under a temporary name — written from
+        memory, or the staged file itself for a video — so the lock only
+        holds the lookup, the insert and the rename. The temporary is
+        unlinked afterwards whatever the outcome: after a rename that is
+        a no-op, and a conflict, a replay or a refusal leaves no copy.
         """
-        temporary = publish_bytes(self.root, upload.data)
+        if upload.data is not None:
+            temporary = publish_bytes(self.root, upload.data)
+        elif upload.staged_path is not None:
+            temporary = upload.staged_path
+        else:
+            raise ValueError("a prepared attachment carries no bytes")
         try:
             with self._writer() as db:
                 return self._create_locked(db, upload, now, temporary)
@@ -227,7 +285,7 @@ class AttachmentStore:
         # The chat may have been deleted while the body streamed.
         _require_conversation(db, upload.conversation_id)
         stored = _stored_bytes(db)
-        if stored + len(upload.data) > MAX_STORED_BYTES:
+        if stored + upload.byte_size > MAX_STORED_BYTES:
             raise AttachmentCapacity(stored, MAX_STORED_BYTES)
         db.execute(
             f"INSERT INTO attachments ({_FIELDS}) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -237,7 +295,7 @@ class AttachmentStore:
                 upload.kind,
                 upload.name,
                 upload.media_type,
-                len(upload.data),
+                upload.byte_size,
                 upload.raw_sha256,
                 upload.width,
                 upload.height,
@@ -268,7 +326,7 @@ class AttachmentStore:
                 "list[_Row]",
                 db.execute(
                     f"SELECT {_FIELDS} FROM attachments WHERE conversation_id = ?"
-                    " AND message_id IS NOT NULL ORDER BY created_at, id",
+                    f" AND message_id IS NOT NULL ORDER BY {CLAIM_ORDER}",
                     (conversation_id,),
                 ).fetchall(),
             )

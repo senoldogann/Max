@@ -15,9 +15,12 @@ extension MacRootView {
         let erased = connection.session
         connection = .starting
         shareDrain.unbind()
+        // The live models held through an offline spell hold the erased
+        // session's last frames; the reconnect must not adopt them.
+        heldLive = nil
         dropSessions()
         chatSearchText = ""
         await erased?.forgetAfterOwnerErase()
-        if isConnecting { reconnectWhenIdle = true } else { await connect() }
+        await connect(request: .afterErase)
     }
 }

@@ -367,9 +367,9 @@ def apply_ops(
     """
     bad = [index for index, op in enumerate(ops) if _bad_shape(op, actor)]
     if actor == "chat" and bad:
-        return Applied(file_text, (), (Dropped(bad[0], "bad_shape"),))
+        return Applied(file_text, (), (Dropped(bad[0], "bad_shape"),), file_text)
     if len(ops) > _OP_LIMITS[actor]:
-        return Applied(file_text, (), (Dropped(None, "too_many_ops"),))
+        return Applied(file_text, (), (Dropped(None, "too_many_ops"),), file_text)
     lines = split_lines(file_text)
     rows: list[Row] = []
     dropped: list[Dropped] = [Dropped(index, "bad_shape") for index in bad]
@@ -384,9 +384,9 @@ def apply_ops(
                 dropped.append(Dropped(index, "unchanged"))
                 continue
             if actor == "chat":
-                return Applied(file_text, (), (Dropped(index, refused.reason),))
+                return Applied(file_text, (), (Dropped(index, refused.reason),), file_text)
             dropped.append(Dropped(index, refused.reason))
             continue
         lines, row = _apply_one(lines, op, actor, targets, today, index)
         rows.append(row)
-    return Applied("".join(lines), tuple(rows), tuple(dropped))
+    return Applied("".join(lines), tuple(rows), tuple(dropped), file_text)
