@@ -135,7 +135,7 @@ def owner_prompt(
     history: list[ChatMessage],
     frame: Literal["chat", "scheduled", "hook"] = "chat",
 ) -> ProviderPrompt:
-    """Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs.
+    """Read per run: the owner may edit IDENTITY.md, SOUL.md or MEMORY.md while maxd runs.
 
     ``base`` is the provider's base prompt, or ``TOOL_FREE_BASE_PROMPT``
     for a run without tool access. ``zone`` names the IANA zone the run
@@ -367,10 +367,19 @@ async def stream_run(
                         event = Error(event.code, "The provider could not complete this job.")
                     code = event.code
                     return RunOutcome(event, "")
-                if isinstance(event, ToolCall) and taints_conversation(event.name):
+                if (
+                    isinstance(event, ToolCall)
+                    and event.name != "web_fetch"
+                    and taints_conversation(event.name)
+                ):
                     # Max's tools mark before they run; this second mark covers
                     # a tainting call the stream reports (web_search included)
                     # before its result reaches the model's next step.
+                    # ``web_fetch`` always runs through Max's registry, whose
+                    # wrapper snapshots the latch and then marks (task 358):
+                    # marking here first would make a clean conversation's
+                    # first fetch ask as a send, though its address was chosen
+                    # before any outside text entered.
                     await mark_tainted(ConversationTaintStore(settings.database_path), run)
                 if isinstance(event, ToolResult):
                     ledger.note_result(event)

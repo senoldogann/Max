@@ -17,26 +17,28 @@ func approvalDecisionErrorText(for error: Error) -> String {
 /// Approval decisions and the approval mode on `ChatSession`.
 extension ChatSession {
 
-    /// Sends the owner's decision for one pending approval. The card shows
+    /// Sends the owner's decision for one pending approval by bearer alone
+    /// (task 717): no proof, no signing, no biometric prompt. The card shows
     /// the final state on success, and says so in the owner's language when
     /// the approval is no longer pending.
-    public func decideApproval(id: String, allow: Bool) async {
+    public func decideApproval(
+        id: String, allow: Bool, scope: ApprovalScope? = nil
+    ) async {
         guard let approval = transcript.approvals.first(where: { $0.id == id }),
             approval.status == .pending, !approval.isDeciding
         else { return }
         transcript = decidingApproval(id: id, in: transcript)
         do {
-            let decided = try await proofFlow.deciding(
-                approvalID: id,
-                allow: allow,
-                reason: approvalDecisionReason(),
-                send: { [client] proof in
-                    try await client.decideApproval(id: id, allow: allow, proof: proof)
-                }
+            let decided = try await decideApprovalByBearer(
+                client: client, id: id, allow: allow,
+                scope: approvalDecisionScope(
+                    offered: approval.scopeOffered, allow: allow, requested: scope
+                )
             )
             removeApprovalDecisionFailureNotice(approvalID: id)
             removeQueuedApprovalDecision(approvalID: id)
             transcript = decidedApproval(decided, in: transcript)
+            haptic(allow ? .approvalAllowed : .approvalDenied)
         } catch {
             transcript = failingApprovalDecision(
                 id: id, message: approvalDecisionErrorText(for: error), in: transcript

@@ -68,4 +68,5 @@ def redacted_presentation(
         details=tuple(
             replace(detail, value=redact(detail.value)) for detail in presentation.details
         ),
+        full_text=tuple(replace(row, value=redact(row.value)) for row in presentation.full_text),
     )

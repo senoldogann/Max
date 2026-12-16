@@ -28,6 +28,12 @@ public struct MessageBubble: View {
     /// hides it under the pointer.
     @State private var bubbleHovered = false
     @State private var actionsHovered = false
+    /// The iPhone reveal: a tap on a reply shows its action row
+    /// (the long-press menu stays as it was); a second tap hides it.
+    @State private var actionsRevealed = false
+    /// Identifiers of action buttons holding keyboard focus, so tabbing
+    /// to one reveals the row instead of focusing an invisible button.
+    @State private var focusedActions: Set<String> = []
 
     private let message: ChatMessage
     /// Where card pictures load from, or nil in previews.
@@ -51,7 +57,8 @@ public struct MessageBubble: View {
     /// A further part just showed during a live arrival, by index, so the
     /// screen can scroll its top into view.
     private let onPartRevealed: (Int) -> Void
-    /// The Mac hover actions; nil on iOS and for a message with none.
+    /// The message actions: the row under a reply's text, or beside
+    /// the owner's bubble on the Mac; nil for a message with none.
     private let hoverActions: MessageHoverActions?
     /// Which hover buttons show, kept as plain values for `==`: the
     /// closures in `hoverActions` are not Sendable, so the nonisolated
@@ -130,26 +137,48 @@ public struct MessageBubble: View {
             trailing: message.role.isOwner,
             fullWidth: takesLaneWidth || !message.role.isOwner
         ) {
-            VStack(alignment: .leading, spacing: message.role.isOwner ? 4 : 10) {
-                ForEach(Array(parts.prefix(shownParts).enumerated()), id: \.offset) { index, part in
-                    partBubble(part, index: index)
+            VStack(
+                alignment: message.role.isOwner ? .trailing : .leading,
+                spacing: message.role.isOwner ? 4 : 10
+            ) {
+                VStack(
+                    alignment: message.role.isOwner ? .trailing : .leading,
+                    spacing: message.role.isOwner ? 4 : 10
+                ) {
+                    ForEach(Array(parts.prefix(shownParts).enumerated()), id: \.offset) { index, part in
+                        partBubble(part, index: index)
+                    }
+                    if shownParts < parts.count {
+                        TypingDots(showsLane: false)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(Text(localized("Max is typing", table: "Chat")))
+                    }
                 }
-                if shownParts < parts.count {
-                    TypingDots(showsLane: false)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(Text(localized("Max is typing", table: "Chat")))
+                // The iPhone tap reveal sits on the reply itself, not
+                // the action row, so tapping an action never hides it.
+                .modifier(
+                    MessageTapReveal(enabled: hoverActions != nil && !message.role.isOwner) {
+                        actionsRevealed.toggle()
+                    }
+                )
+                // The action row sits under a reply's text, left-aligned
+                // with it (task 796). It is always in the layout when the
+                // reply has actions, only faded, so revealing it never
+                // shifts the text or the messages below. The owner's
+                // bubble reserves no row: its actions overlay beside it
+                // on the Mac, and the phone keeps the long-press menu.
+                if !message.role.isOwner {
+                    messageActionsView
                 }
             }
             // The assistant has no bubble to catch the pointer, so the
             // whole rectangle stays the hover/swipe/menu area.
             .contentShape(Rectangle())
             .modifier(ReplySwipeGate(enabled: onSwipeReply != nil) { onSwipeReply?() })
-            // Beside the owner's bubble, over the column's empty side;
-            // at the trailing edge of an assistant message, which takes
-            // the whole column. An overlay, so layout never shifts.
-            .overlay(
-                alignment: message.role.isOwner ? .topLeading : .topTrailing
-            ) { hoverActionsView }
+            // Beside the owner's bubble, over the column's empty side.
+            // An overlay, so no space is reserved under the bubble and
+            // revealing the actions never shifts the transcript.
+            .overlay(alignment: .topLeading) { ownerActionsView }
             .onHover { bubbleHovered = $0 }
         }
         .scaleEffect(popsIn && !popped && !reduceMotion ? 0.85 : 1)
@@ -221,13 +250,8 @@ public struct MessageBubble: View {
                 .accessibilityIdentifier("chat-message-location")
             }
             if isLast {
-                ForEach(Array(message.pictures.enumerated()), id: \.element.id) { position, picture in
-                    ChatPictureView(
-                        picture: picture,
-                        position: position,
-                        count: message.pictures.count,
-                        loader: pictureLoader
-                    )
+                if !message.pictures.isEmpty {
+                    ChatMessagePictures(pictures: message.pictures, role: message.role, loader: pictureLoader)
                 }
                 // The other attachments ride in the last part with the
                 // cards, the owner's and Max's alike; an attachment-only
@@ -330,45 +354,50 @@ public struct MessageBubble: View {
         #endif
     }
 
-    /// The hover buttons beside the bubble, shown while the pointer is
-    /// over the bubble or the buttons themselves. They stay in the
-    /// accessibility tree while faded out, so VoiceOver reaches the same
-    /// actions the right-click menu holds.
+    /// The plain icon actions (task 796): reply, copy, and the
+    /// `ellipsis` menu, no background plate, in the row under a reply
+    /// or beside the owner's bubble. On the Mac they show while the
+    /// pointer is over the message or the row, or while one holds
+    /// keyboard focus; on the iPhone a tap on the reply reveals them.
+    /// They stay in the accessibility tree while faded out, so
+    /// VoiceOver reaches the same actions the menu holds.
     @ViewBuilder
-    private var hoverActionsView: some View {
-        #if os(macOS)
+    private var messageActionsView: some View {
         if let hoverActions {
-            let shown = bubbleHovered || actionsHovered
+            let shown = shownParts == parts.count
+                && (bubbleHovered || actionsHovered || actionsRevealed
+                    || !focusedActions.isEmpty)
             HStack(spacing: 4) {
                 if let reply = hoverActions.reply {
                     MessageHoverButton(
                         icon: .reply, label: localized("Reply", table: "Push"),
-                        identifier: "chat-message-hover-reply", action: reply
+                        identifier: "chat-message-hover-reply", action: reply,
+                        onFocusChange: { focusChanged("chat-message-hover-reply", $0) }
                     )
                 }
                 if let copy = hoverActions.copy {
                     MessageHoverButton(
                         icon: .copy, label: localized("Copy text", table: "Chat"),
-                        identifier: "chat-message-hover-copy", action: copy
+                        identifier: "chat-message-hover-copy", action: copy,
+                        onFocusChange: { focusChanged("chat-message-hover-copy", $0) }
                     )
                 }
                 if let menu = hoverActions.menu {
                     Menu {
                         menu()
                     } label: {
-                        MessageHoverButtonLabel(icon: .more)
+                        MessageHoverButtonLabel(icon: .more) {
+                            focusChanged("chat-message-hover-menu", $0)
+                        }
                     }
-                    .menuStyle(.borderlessButton)
+                    .menuStyle(.button)
+                    .buttonStyle(MaxIconButtonStyle.quiet)
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .accessibilityLabel(Text(localized("Message actions", table: "Chat")))
                     .accessibilityIdentifier("chat-message-hover-menu")
                 }
             }
-            // The padding on the bubble's side bridges the gap, so the
-            // pointer stays inside this frame on its way to a button.
-            .padding(message.role.isOwner ? .trailing : .leading, 4)
-            .offset(x: hoverActionsOffset(hoverActions))
             .opacity(shown ? 1 : 0)
             .allowsHitTesting(shown)
             .animation(
@@ -376,20 +405,42 @@ public struct MessageBubble: View {
             )
             .onHover { actionsHovered = $0 }
         }
-        #endif
     }
 
-    /// How far the actions sit from the message's edge: their own
-    /// width (28 pt buttons, 4 pt apart, 4 pt of bridging padding),
-    /// outward from the owner's bubble.
-    private func hoverActionsOffset(_ actions: MessageHoverActions) -> CGFloat {
+    /// The owner's actions beside the bubble, as before task 796: the
+    /// same row, overlaid on the column's empty side instead of
+    /// reserving a row under the bubble. The padding on the bubble's
+    /// side bridges the gap, so the pointer stays inside this frame
+    /// on its way to a button.
+    @ViewBuilder
+    private var ownerActionsView: some View {
+        if message.role.isOwner, let hoverActions {
+            messageActionsView
+                .padding(.trailing, 4)
+                .offset(x: -ownerActionsWidth(hoverActions))
+        }
+    }
+
+    /// How far the owner's actions sit from the bubble's edge: their
+    /// own width (one target per button, 4 pt apart, 4 pt of bridging
+    /// padding), outward from the bubble.
+    private func ownerActionsWidth(_ actions: MessageHoverActions) -> CGFloat {
         let buttons = (actions.reply == nil ? 0 : 1) + (actions.copy == nil ? 0 : 1)
             + (actions.menu == nil ? 0 : 1)
-        let width = CGFloat(buttons) * 28 + CGFloat(max(buttons - 1, 0)) * 4 + 4
-        // The assistant's text takes the whole column (task 682), so
-        // its actions sit at the trailing edge, over the text's end,
-        // instead of beyond the column.
-        return message.role.isOwner ? -width : 0
+        #if os(iOS)
+            let target = MaxTheme.Spacing.minTouchTarget
+        #else
+            let target: CGFloat = 28
+        #endif
+        return CGFloat(buttons) * target + CGFloat(max(buttons - 1, 0)) * 4 + 4
+    }
+
+    private func focusChanged(_ identifier: String, _ focused: Bool) {
+        if focused {
+            focusedActions.insert(identifier)
+        } else {
+            focusedActions.remove(identifier)
+        }
     }
 
     /// The owner's bubble color; the assistant has no bubble.

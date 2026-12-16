@@ -28,6 +28,8 @@ public struct CardsBlock: View {
     @State private var position: String?
     #if os(macOS)
         @State private var hovering = false
+        @FocusState private var rowFocused: Bool
+        @FocusState private var focusedCard: String?
         /// Whether the row sits at either end, so an arrow never promises a
         /// scroll the content has no room for.
         @State private var atStart = true
@@ -81,7 +83,7 @@ public struct CardsBlock: View {
                 } label: {
                     row(card)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.maxPlain)
                 // A button is already one element; its label replaces the
                 // row's texts, so VoiceOver stops once per card.
                 .accessibilityLabel(Text(spoken(card)))
@@ -151,7 +153,16 @@ public struct CardsBlock: View {
                     } label: {
                         face(card)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.maxPlain)
+                    #if os(macOS)
+                        .focused($focusedCard, equals: card.id)
+                        .overlay(alignment: .bottom) {
+                            if focusedCard == card.id {
+                                Capsule().fill(MaxTheme.ColorToken.textPrimary.color)
+                                    .frame(width: 32, height: 2).allowsHitTesting(false)
+                            }
+                        }
+                    #endif
                     .accessibilityLabel(Text(spoken(card)))
                     .accessibilityIdentifier("chat-card-\(index)")
                     .cardReplyAction(card, in: list, actions: actions)
@@ -160,7 +171,7 @@ public struct CardsBlock: View {
             .scrollTargetLayout()
             #if os(macOS)
                 // The arrows sit in these margins, never over card text
-                // (task 683): one chrome circle plus a breath each side.
+                // (task 683): one arrow target plus a breath each side.
                 .padding(.horizontal, MaxTheme.Spacing.chromeButtonSize + 8)
             #endif
         }
@@ -192,6 +203,8 @@ public struct CardsBlock: View {
             // The arrows are real buttons in the key loop; the row itself
             // also answers the arrow keys while it has focus.
             .focusable()
+            .focused($rowFocused)
+            .focusEffectDisabled()
             .onKeyPress(.leftArrow) {
                 scroll(by: -1)
                 return .handled
@@ -315,7 +328,7 @@ public struct CardsBlock: View {
                 icon: icon,
                 label: label,
                 enabled: enabled,
-                hovering: hovering
+                hovering: hovering || rowFocused
             ) {
                 scroll(by: step)
             }

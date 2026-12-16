@@ -130,7 +130,7 @@ struct VideoViewerRequest: Identifiable {
     }
 #endif
 
-/// The play or pause glyph in its dark circle, as the bubble and
+/// The play or pause glyph over the picture, as the bubble and
 /// the viewer draw it. There is no pause icon asset, so the pause
 /// bars are drawn.
 struct VideoPlayPauseCircle: View {
@@ -151,24 +151,21 @@ struct VideoPlayPauseCircle: View {
         }
         .foregroundStyle(MaxTheme.ColorToken.cardText.color)
         .frame(width: MaxTheme.Spacing.chromeButtonSize, height: MaxTheme.Spacing.chromeButtonSize)
-        .background(Color.black.opacity(MaxTheme.Shadow.pictureControlOpacity), in: Circle())
+        .shadow(color: .black, radius: 1)
     }
 }
 
 /// One video attachment in a bubble: a placeholder at the image
 /// card's size and radius — the cached poster when the loader has
-/// one, otherwise the video glyph, name and size on
-/// `surfaceMuted` — with a play circle over it. Appearing never
-/// downloads: a transcript scrolling past videos must not fetch
-/// them all for posters. The tap downloads through the loader and
-/// plays inline; expand opens the full-screen player, which asks
-/// the loader again and gets the cached file. A video that cannot
-/// be had keeps the placeholder — never error text in the
-/// bubble — and the next tap retries past the failure memory.
-/// The file is the loader's cache, shared with the viewer: this
-/// view never deletes it. Going away only pauses and drops the
-/// player, so returning draws the placeholder (now with the
-/// cached poster) and a tap plays from the cache.
+/// one, otherwise the video glyph, name and size — with a play
+/// icon over it. Appearing never downloads. The tap downloads
+/// through the loader and plays inline; expand opens the
+/// full-screen player, which leases the same file. A video that
+/// cannot be had keeps the placeholder, and the next tap retries
+/// past the failure memory. The lease holds the temporary file
+/// against eviction while this view plays it; going away pauses,
+/// drops the player and releases the lease, deleting the file
+/// when no view holds it, as the spec says (task 646).
 struct MessageVideoAttachment: View {
     let attachment: ChatAttachment
     let loader: AttachmentLoader?
@@ -181,6 +178,7 @@ struct MessageVideoAttachment: View {
     @State private var poster: CGImage?
     @State private var posterAttachmentID: String?
     @State private var player: AVPlayer?
+    @State private var lease: VideoFileLease?
     @State private var rateObservation: NSKeyValueObservation?
     @State private var isPlaying = false
     @State private var isLoadingFile = false
@@ -216,7 +214,7 @@ struct MessageVideoAttachment: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.maxPlain)
             .accessibilityLabel(Text(verbatim: spokenLabel))
             .accessibilityIdentifier("chat-message-video-player")
             .onReceive(
@@ -231,16 +229,16 @@ struct MessageVideoAttachment: View {
             }
         } else {
             Button { playAttempt += 1 } label: { placeholderSurface }
-            .buttonStyle(.plain)
+            .buttonStyle(.maxPlain)
             .disabled(isLoadingFile)
             .accessibilityLabel(Text(verbatim: spokenLabel))
             .accessibilityIdentifier("chat-message-video")
         }
     }
 
-    /// The cached poster under a play circle, or the placeholder:
+    /// The cached poster under a play icon, or the placeholder:
     /// video glyph, name and size on `surfaceMuted`, as an image
-    /// that cannot be had draws. Loading swaps the play circle
+    /// that cannot be had draws. Loading swaps the play icon
     /// for a spinner.
     private var placeholderSurface: some View {
         RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard, style: .continuous)
@@ -348,7 +346,7 @@ struct MessageVideoAttachment: View {
         isLoadingFile = true
         defer { isLoadingFile = false }
         guard
-            let url = await loader.videoFile(
+            let lease = await loader.videoFile(
                 id: attachment.id, name: attachment.name, forceRefresh: hasFailed
             )
         else {
@@ -356,11 +354,14 @@ struct MessageVideoAttachment: View {
             return
         }
         hasFailed = false
-        // Gone while loading: the file is the loader's cache and
-        // stays for the next tap; only the player is skipped,
-        // because `onDisappear` already ran.
-        guard !Task.isCancelled else { return }
-        let player = AVPlayer(url: url)
+        // Gone while loading: `onDisappear` already ran, so the
+        // lease goes back and the temporary file with it.
+        guard !Task.isCancelled else {
+            lease.release()
+            return
+        }
+        self.lease = lease
+        let player = AVPlayer(url: lease.url)
         self.player = player
         rateObservation = InlineVideoPlayback.shared.watch(player) { isPlaying = $0 }
         VideoAudioSession.activatePlayback()
@@ -381,11 +382,10 @@ struct MessageVideoAttachment: View {
         }
     }
 
-    /// Pauses and drops the player when the bubble goes; the file
-    /// is the loader's cache and is never deleted here.
-    /// Presenting the full-screen player also disappears this
-    /// view on iOS; that disappearance only pauses, so the player
-    /// survives for the return.
+    /// Pauses and drops the player when the bubble goes, and
+    /// releases the lease so the temporary file is deleted when
+    /// no view holds it. Presenting the full-screen player also
+    /// disappears this view on iOS; that only pauses.
     private func tearDown() {
         player?.pause()
         guard !isExpanded else { return }
@@ -393,6 +393,8 @@ struct MessageVideoAttachment: View {
         rateObservation?.invalidate()
         rateObservation = nil
         player = nil
+        lease?.release()
+        lease = nil
         isPlaying = false
     }
 }

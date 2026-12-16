@@ -10,7 +10,7 @@ import Foundation
 /// resolution or refusal reason decodes as `.unknown` instead of failing.
 public enum RunEvent: Equatable, Sendable {
     case started
-    case textDelta(String)
+    case textDelta(String, startsTurn: Bool = false)
     case toolCall(id: String, name: String, argumentsJSON: String?)
     case recoveryStep(id: String, channel: String, failed: Bool)
     case usage(inputTokens: Int?, outputTokens: Int?)
@@ -52,6 +52,7 @@ extension RunEvent: Decodable {
     enum CodingKeys: String, CodingKey {
         case type
         case text
+        case startsTurn = "starts_turn"
         case id
         case name
         case argumentsJSON = "arguments_json"
@@ -69,6 +70,8 @@ extension RunEvent: Decodable {
         case titleArgs = "title_args"
         case icon
         case details
+        case fullText = "full_text"
+        case scopeOffered = "scope_offered"
         case alwaysAllowSite = "always_allow_site"
         case status
         case requestID = "request_id"
@@ -90,7 +93,8 @@ extension RunEvent: Decodable {
             self = .started
         case "text_delta":
             let text = try container.decode(String.self, forKey: .text)
-            self = .textDelta(text)
+            let startsTurn = try container.decodeIfPresent(Bool.self, forKey: .startsTurn) ?? false
+            self = .textDelta(text, startsTurn: startsTurn)
         case "tool_call":
             let id = try container.decode(String.self, forKey: .id)
             let name = try container.decode(String.self, forKey: .name)
@@ -153,6 +157,12 @@ extension RunEvent: Decodable {
                     details: try container.decodeIfPresent(
                         [ApprovalDetail].self, forKey: .details
                     ) ?? [],
+                    fullText: try container.decodeIfPresent(
+                        [ApprovalFullTextRow].self, forKey: .fullText
+                    ) ?? [],
+                    scopeOffered: try container.decodeIfPresent(
+                        Bool.self, forKey: .scopeOffered
+                    ) ?? false,
                     alwaysAllowSite: try container.decodeIfPresent(
                         String.self, forKey: .alwaysAllowSite
                     )

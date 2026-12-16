@@ -22,6 +22,10 @@ public final class ChatSession {
     /// Whether the draft came from dictation and was not edited since. The screen reads
     /// this to send a spoken draft; it is the only dictation flag on the draft state.
     public internal(set) var draftIsDictated = false
+    /// Advances on every draft write, so a send that resumes after an
+    /// await can tell its own draft from a newer one the owner typed
+    /// meanwhile (task 720).
+    var draftGeneration: UInt64 = 0
     /// True after text was put in the composer for the owner to finish, until the
     /// composer takes focus. See `insertIntoComposer(_:)`.
     public internal(set) var isComposerFocusRequested = false
@@ -118,6 +122,7 @@ public final class ChatSession {
     /// How a Full Auto loosening signs its device proof. Live against
     /// the client and this device's key; tests replace it with a stub.
     var proofFlow: DeviceProofFlow
+    @ObservationIgnored var haptic: @MainActor (ChatHaptic) -> Void = playHaptic
     let speaker: any ReplySpeaking
     /// The reply text not yet spoken, held back until a sentence completes.
     var speechBuffer = ""
@@ -490,6 +495,7 @@ public final class ChatSession {
     public func setDraft(_ newValue: String) {
         let previous = draft
         draft = newValue
+        draftGeneration += 1
         if newValue != lastDictatedDraft {
             draftIsDictated = false
         }
@@ -505,6 +511,7 @@ public final class ChatSession {
     /// so its reply is still read aloud when it is sent.
     public func restoreDraft(_ text: String, dictated: Bool) {
         draft = text
+        draftGeneration += 1
         draftIsDictated = dictated
         lastDictatedDraft = dictated ? text : ""
         markRestoredSkillDraftForReview()
@@ -532,7 +539,10 @@ public final class ChatSession {
     /// the held-back tail when the run ends, silence when it fails.
     func speak(_ event: RunEvent, language: String) {
         switch event {
-        case .textDelta(let text):
+        case .textDelta(let text, let startsTurn):
+            // A retry invalidates the unfinished sentence. Leave playback
+            // alone: its queue can also contain a finished reply or tool narration.
+            if startsTurn { speechBuffer = "" }
             speechBuffer += text
             enqueueSpeakable(language: language, isFinal: false)
         case .toolCall, .approvalRequested, .secretRequested, .helpRequested:

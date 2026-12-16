@@ -1,4 +1,4 @@
--- user_version 61
+-- user_version 62
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -315,7 +315,8 @@ CREATE TABLE conversations (
         CHECK (approval_mode IN ('full_auto', 'ask_risky')), title_kind TEXT NOT NULL DEFAULT 'literal'
         CHECK (title_kind IN ('literal', 'ideas', 'memory_tidy')), title_search TEXT, title_search_tr TEXT, kind TEXT NOT NULL DEFAULT 'chat'
         CHECK (kind IN ('chat', 'schedule', 'engine')), history_summary TEXT, history_summary_through TEXT, tainted INTEGER NOT NULL DEFAULT 0
-        CHECK (tainted IN (0, 1)), memory_reflected_at TEXT, memory_reflected_message_id TEXT);
+        CHECK (tainted IN (0, 1)), memory_reflected_at TEXT, memory_reflected_message_id TEXT, pinned INTEGER NOT NULL DEFAULT 0
+        CHECK (pinned IN (0, 1)));
 
 -- table devices on devices
 CREATE TABLE devices (
@@ -498,7 +499,10 @@ CREATE TABLE "messages" (
     reply_to_message_id TEXT,
     reply_to_item_id TEXT,
     reply_to_option_id TEXT,
-    origin TEXT CHECK (origin IS NULL OR origin = 'idea'), location_json TEXT,
+    origin TEXT CHECK (origin IS NULL OR origin = 'idea'), location_json TEXT, source TEXT CHECK (
+        source IS NULL
+        OR source IN ('composer', 'dictation', 'voice', 'intent', 'share')
+    ),
     CONSTRAINT reply_item_requires_message
         CHECK (reply_to_item_id IS NULL OR reply_to_message_id IS NOT NULL)
 );

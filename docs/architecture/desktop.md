@@ -85,8 +85,9 @@
   our own steps, or within 50 ms after it, may have been the owner's, so it counts as the owner being present
   from that step's end), with the target brought forward, the pointer put back, and the owner's app restored
   after the batch; otherwise pid-targeted events, so the app may stay behind the owner's front app. Presence
-  is checked before each step, so an owner who returns mid-batch gets their pointer back at the next step
-  boundary, and a batch takes the real pointer for at most one step before presence must be earned again. Max never installs
+  is checked before each step, and an armed listen-only monitor is required for borrowing. Owner input during
+  that step stops further input, releases only Max's pending key or button, and leaves the owner's pointer and
+  focus alone. It never retries a partially sent step. Without the monitor, events stay pid-targeted. Max never installs
   cua-driver; when it is missing or the wrong version the result names the one install command
   (`curl -fsSL https://cua.ai/driver/install.sh | CUA_DRIVER_RS_VERSION=0.28.2 bash -s -- --no-connect --no-test`),
   and a driver that refuses a step before sending anything falls back by presence, saying so. A separate focus step

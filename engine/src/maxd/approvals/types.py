@@ -66,7 +66,7 @@ type DecidedCredentialKind = Literal["bearer", "device_proof"]
 #: kind to their own icon; an unknown kind from a newer engine reads as
 #: generic there, so adding a kind here never breaks an older app.
 type ApprovalIcon = Literal[
-    "browser", "desktop", "mail", "github", "memory", "goal", "settings", "generic"
+    "browser", "desktop", "mail", "github", "memory", "goal", "settings", "calendar", "generic"
 ]
 #: The closed set of card-title kinds. The engine sends the kind plus typed
 #: arguments and the apps word the question through their catalog (en + tr),
@@ -84,6 +84,9 @@ type ApprovalTitleKey = Literal[
     "memory_edit",
     "goal_read",
     "goal_update",
+    "web_fetch_send",
+    "calendar_create_event",
+    "calendar_create_reminder",
     "generic",
 ]
 
@@ -123,6 +126,17 @@ class ApprovalDetail:
 
 
 @dataclass(frozen=True, slots=True)
+class ApprovalFullTextRow:
+    """Text the owner approves verbatim (task 361), beside ``details``:
+    the matching detail row keeps its excerpt, and this row rides
+    whole only to a declaring client. Sensitive values arrive masked."""
+
+    label: str
+    value: str
+    sensitive: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class ApprovalPresentation:
     """One approval card: title kind and arguments, icon, detail rows."""
 
@@ -130,6 +144,7 @@ class ApprovalPresentation:
     title_args: ApprovalTitleArgs
     icon: ApprovalIcon
     details: tuple[ApprovalDetail, ...]
+    full_text: tuple[ApprovalFullTextRow, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,6 +161,7 @@ class ApprovalRequested:
     title_args: ApprovalTitleArgs = ApprovalTitleArgs()
     icon: ApprovalIcon = "generic"
     details: tuple[ApprovalDetail, ...] = ()
+    full_text: tuple[ApprovalFullTextRow, ...] = ()
     #: The "Always allow this site" offer (task 246): the exact
     #: ``scheme://host`` a rule would name, or None when the card
     #: carries no offer. Additive and optional on the wire.
@@ -172,6 +188,7 @@ class ApprovalRequest:
     title_args: ApprovalTitleArgs = ApprovalTitleArgs()
     icon: ApprovalIcon = "generic"
     details: tuple[ApprovalDetail, ...] = ()
+    full_text: tuple[ApprovalFullTextRow, ...] = ()
     scope_offered: bool = False
 
 
@@ -203,6 +220,7 @@ class Approval:
     title_args: ApprovalTitleArgs = ApprovalTitleArgs()
     icon: ApprovalIcon = "generic"
     details: tuple[ApprovalDetail, ...] = ()
+    full_text: tuple[ApprovalFullTextRow, ...] = ()
     scope_offered: bool = False
 
 
@@ -264,6 +282,9 @@ def title_key_of(raw: object) -> ApprovalTitleKey:
             | "memory_edit"
             | "goal_read"
             | "goal_update"
+            | "web_fetch_send"
+            | "calendar_create_event"
+            | "calendar_create_reminder"
         ):
             return cast(ApprovalTitleKey, raw)
         case _:
@@ -272,7 +293,9 @@ def title_key_of(raw: object) -> ApprovalTitleKey:
 
 def icon_of(raw: object) -> ApprovalIcon:
     match raw:
-        case "browser" | "desktop" | "mail" | "github" | "memory" | "goal" | "settings":
+        case (
+            "browser" | "desktop" | "mail" | "github" | "memory" | "goal" | "settings" | "calendar"
+        ):
             return cast(ApprovalIcon, raw)
         case _:
             return "generic"

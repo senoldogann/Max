@@ -3,13 +3,14 @@
 The gate reads the policy fresh on every check (docs/permissions.md): the applicable categories are
 the tool's own category plus the resolved risk category, and Block beats Ask, which beats Allow,
 across them. An explicit Ask or Block applies in Full Auto too; Inherit keeps the run's saved mode
-deciding. A SOUL.md write, giving a page a file the run did not download, and a run download going
-to another site (task 398) always ask unless blocked, and so does a memory, goal or schedule write
-in a tainted conversation, which then carries the Memory category for that check (task 319). An
-unreadable policy fails closed for categorized tools, and ``live`` re-reads the policy so a mid-run
-Block refuses the next step of a multi-step act. Each check and each ``live`` reads the policy and
-the run state in one statement on one connection, off the event loop, so a locked database never
-blocks the loop (task 397).
+deciding. An IDENTITY.md or SOUL.md write, giving a page a file the run did not download, and a
+run download going to another site (task 398) always ask unless blocked, and so does a memory,
+goal or schedule write in a tainted conversation, which then carries the Memory category for that
+check (task 319). A ``web_fetch`` in a tainted conversation asks as a send beside web browsing
+(task 358). An unreadable policy fails closed for categorized tools, and ``live`` re-reads the
+policy so a mid-run Block refuses the next step of a multi-step act. Each check and each ``live``
+reads the policy and the run state in one statement on one connection, off the event loop, so a
+locked database never blocks the loop (task 397).
 """
 
 import asyncio
@@ -18,6 +19,7 @@ from functools import partial
 from time import perf_counter
 
 from maxd.agent.run_context import RunContext
+from maxd.agent.taint import asks_when_tainted, effective_taint
 from maxd.agent.tools.desktop_card import UNSHOWABLE_TEXT, desktop_card_target
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.gate_card import ApprovalCard, build_card
@@ -29,7 +31,7 @@ from maxd.agent.tools.gate_categories import (
     blocking_category,
     never_asks,
     refuses_instead_of_asking,
-    step_risks,
+    risk_categories,
 )
 from maxd.agent.tools.gate_clipboard import clipboard_write_live
 from maxd.agent.tools.gate_outcome import (
@@ -101,25 +103,24 @@ class ApprovalGate:
     def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
         """Whether ``check`` would ask because of the target's risk category.
 
-        Reads the policy fresh under the run's mode. Full Auto with
-        Inherit never asks, so its batches run whole. A Block or an
-        unreadable policy is not an ask: ``check`` refuses that step.
+        Reads the policy fresh under the run's mode. Full Auto with Inherit never asks, so its
+        batches run whole, except a tainted ``web_fetch`` (task 358). A Block or an unreadable
+        policy is not an ask: ``check`` refuses that step.
         """
-        risks = step_risks(tool, target)
+        tainted = effective_taint(run, tool)
+        risks = risk_categories(tool, target, tainted)
         if not risks:
             return False
-        categories, _ = applicable_categories(tool, target, run.taint.is_set())
+        categories, _ = applicable_categories(tool, target, tainted)
         try:
             policy = self.policy.read()
         except PolicyCorruptError:
             return False
-        results = {
-            category: gate_result(
-                category, policy.choice_for(category), run.approval_mode, run.taint.is_set()
-            )
-            for category in categories
-        }
-        return any(results.get(risk) == "ask" for risk in risks) and "block" not in results.values()
+        mode = run.approval_mode
+        results = {c: gate_result(c, policy.choice_for(c), mode, tainted) for c in categories}
+        if "block" in results.values():
+            return False
+        return asks_when_tainted(tool, tainted) or any(results.get(risk) == "ask" for risk in risks)
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         """The gate's answer, and one sink line for it.
@@ -130,7 +131,7 @@ class ApprovalGate:
         answer when the card was already decided, ``expired`` when it was
         still open, and reason ``ended`` either way.
         """
-        tainted = run.taint.is_set()
+        tainted = effective_taint(run, tool)
         try:
             outcome = await self._decide(run, tool, target)
         except asyncio.CancelledError:
@@ -164,13 +165,13 @@ class ApprovalGate:
         outcome = await self._decide(run, tool, target, ask=False)
         if not outcome.decision.allowed and outcome.reason is not None:
             note_step_refusal(_STEP_REASONS[outcome.reason])
-            write_gate_line(run, tool, target, run.taint.is_set(), outcome)
+            write_gate_line(run, tool, target, effective_taint(run, tool), outcome)
         return outcome.decision
 
     async def _decide(
         self, run: RunContext, tool: str, target: ToolTarget, *, ask: bool = True
     ) -> GateOutcome:
-        tainted = run.taint.is_set()
+        tainted = effective_taint(run, tool)
         categories, primary, forced = action_categories(tool, target, tainted)
         mode = run.approval_mode
         # The per-site Web rule this step could match or be offered.

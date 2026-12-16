@@ -51,6 +51,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
     /// The last message as one line, at most 120 characters.
     public var preview: String?
     public var previewKind: EngineMessageKind?
+    public var pinned: Bool?
     /// How risky actions run in this conversation: `full_auto` or `ask_risky`.
     public var approvalMode: String?
     /// `chat` for the owner's own conversations, `scheduled` for a scheduled
@@ -88,6 +89,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
         case lastMessageAt = "last_message_at"
         case preview
         case previewKind = "preview_kind"
+        case pinned
         case approvalMode = "approval_mode"
         case origin
         case titleKind = "title_kind"
@@ -111,6 +113,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
             titleKind: titleKind
         )
         previewKind = try container.decodeIfPresent(EngineMessageKind.self, forKey: .previewKind)
+        pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned)
     }
 }
 
@@ -466,6 +469,10 @@ public struct VersionOut: Codable, Equatable, Sendable {
     /// Whether this Mac can send pushes: nil from an older engine, which
     /// never said, so the phone keeps asking as before.
     public var pushAvailable: Bool?
+    /// Whether this engine serves IDENTITY.md beside Soul and Memory:
+    /// nil from an older engine, which the profile then never asks for
+    /// the identity document (task 540).
+    public var identityFile: Bool?
     /// The optional route families this engine has, in its own words. Absent
     /// from an engine that predates the list, where every one of them is off.
     public var features: [String]?
@@ -473,6 +480,9 @@ public struct VersionOut: Codable, Equatable, Sendable {
     /// `attachments` (task 574); nil from an engine without them.
     public var attachmentLimits: AttachmentLimitsOut?
     public var goalHierarchy: Bool?
+    /// Whether a schedule create takes the client's intent `id` (task 761);
+    /// nil from an engine that predates it, which refuses the field.
+    public var scheduleCreateID: Bool?
 
     public init(apiVersion: Int, engineVersion: String) {
         self.apiVersion = apiVersion
@@ -496,6 +506,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
             AttachmentLimitsOut.self, forKey: .attachmentLimits
         )
         goalHierarchy = try container.decodeIfPresent(Bool.self, forKey: .goalHierarchy)
+        scheduleCreateID = try container.decodeIfPresent(Bool.self, forKey: .scheduleCreateID)
     }
 
     /// Whether the engine lists one optional capability.
@@ -509,9 +520,11 @@ public struct VersionOut: Codable, Equatable, Sendable {
         case engineBuild = "engine_build"
         case chatQueue = "chat_queue"
         case pushAvailable = "push_available"
+        case identityFile = "identity_file"
         case features
         case attachmentLimits = "attachment_limits"
         case goalHierarchy = "goal_hierarchy"
+        case scheduleCreateID = "schedule_create_id"
     }
 }
 
@@ -535,6 +548,7 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// another device; absent from older engines, which the live-update
     /// poll then leaves alone.
     case conversationChange = "conversation_change"
+    case conversationPinning = "conversation_pinning"
     /// A schedule's runs append to its home chat: messages carry
     /// `kind`, schedules carry `conversation_id`, and the chat list
     /// holds the home chat once (tasks 565-567).
@@ -554,6 +568,7 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// lists no `scheduler_hold`, so the app sends no request and the
     /// contract's 404 probe is not needed (task 448 review, item 3).
     case schedulerHold = "scheduler_hold"
+    case dailyIdeaNotifications = "daily_idea_notifications"
     /// The owner's data: Settings → Privacy's `GET /v1/privacy`,
     /// `GET /v1/privacy/export` and `POST /v1/privacy/erase` routes.
     case dataExport = "data_export"
@@ -579,6 +594,9 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// The library listing: `GET /v1/library`, the files the owner sent
     /// and Max wrote, behind the Library tab (task 572).
     case library = "library"
+    /// A schedule's Run now and run history (task 541):
+    /// `POST /v1/schedules/{id}/run` and `GET /v1/schedules/{id}/runs`.
+    case scheduleRunNow = "schedule_run_now"
     /// The location opt-in and the location a message may carry:
     /// `GET` and `PUT /v1/turn-location`, and the `location` field on a
     /// sent message (task 460). An engine before it refuses that field,
@@ -590,6 +608,12 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// The Privacy screen's Chrome history tick and manual import:
     /// the `…/privacy/chrome-history` routes (task 678).
     case chromeHistory = "chrome_history"
+    /// The push switches: `GET /v1/push-preferences` and `PUT
+    /// /v1/push-preferences/{kind}`, behind the Notifications pane (task 334).
+    case pushPreferences = "push_preferences"
+    /// Per-site Web rules: the card's always-allow offer and
+    /// `DELETE /v1/policy/site-rules/{scheme}/{host}` (task 246).
+    case alwaysAllowSite = "always_allow_site"
     /// Live Activity token routes (task 617).
     case liveActivity = "live_activity"
 }

@@ -32,6 +32,14 @@ final class GuardedRoutesTests: XCTestCase {
     /// The client call per listed route. A new entry adds its case here.
     private static func call(for route: String) -> GuardedCall? {
         switch route {
+        case "GET /v1/settings/daily-ideas":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.dailyIdeaNotifications(engine: engine)
+            }
+        case "PUT /v1/settings/daily-ideas":
+            return GuardedCall(request: route) { client, engine in
+                try await client.setDailyIdeaNotifications(true, engine: engine)
+            }
         case "GET /v1/schedules/hold":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.schedulerHold(engine: engine)
@@ -111,6 +119,10 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.chromeHistoryStatus(engine: engine)
             }
+        case "DELETE /v1/privacy/chrome-history":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.deleteChromeHistory(engine: engine)
+            }
         case "PUT /v1/privacy/chrome-history/consent":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.setChromeHistoryConsent(enabled: true, engine: engine)
@@ -126,6 +138,15 @@ final class GuardedRoutesTests: XCTestCase {
         case "GET /v1/library":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.library(limit: 1, engine: engine)
+            }
+        case "POST /v1/schedules/{schedule_id}/run":
+            // The engine sees the filled-in path, not the route template.
+            return GuardedCall(request: "POST /v1/schedules/schedule-1/run") { client, engine in
+                _ = try await client.runScheduleNow(id: "schedule-1", engine: engine)
+            }
+        case "GET /v1/schedules/{schedule_id}/runs":
+            return GuardedCall(request: "GET /v1/schedules/schedule-1/runs") { client, engine in
+                _ = try await client.scheduleRuns(id: "schedule-1", engine: engine)
             }
         case "GET /v1/turn-location":
             return GuardedCall(request: route) { client, engine in
@@ -151,9 +172,38 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.needsYou(engine: engine)
             }
+        case "GET /v1/push-preferences":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.pushPreferences(engine: engine)
+            }
+        case "PUT /v1/push-preferences/{kind}":
+            return GuardedCall(request: "PUT /v1/push-preferences/blocked") { client, engine in
+                _ = try await client.setPushPreference(kind: .blocked, enabled: false, engine: engine)
+            }
+        case "DELETE /v1/policy/site-rules/{scheme}/{host}":
+            return GuardedCall(request: "DELETE /v1/policy/site-rules/https/example.com") { client, engine in
+                let rule = SiteRule(scheme: "https", host: "example.com")
+                _ = try await client.removeSiteRule(rule, revision: 1, engine: engine)
+            }
         default:
             return nil
         }
+    }
+
+    /// The route exists on older engines, but sending its new field is guarded.
+    func testPinWritesOnlyWhenListed() async throws {
+        let (client, host) = RefusingEngine.makeClient()
+        defer { RefusingEngine.release(host: host) }
+        do {
+            _ = try await client.setPinned(id: "chat-1", pinned: true, engine: Self.version(listing: nil))
+            XCTFail("Pin accepted without the feature")
+        } catch let missing as EngineCapabilityMissing {
+            XCTAssertEqual(missing.capability, "conversation_pinning")
+        }
+        XCTAssertTrue(RefusingEngine.requests(host: host).isEmpty)
+        let engine = try Self.version(listing: "conversation_pinning")
+        _ = try? await client.setPinned(id: "chat-1", pinned: true, engine: engine)
+        XCTAssertEqual(RefusingEngine.requests(host: host), ["PATCH /v1/conversations/chat-1"])
     }
 
     private func entries() throws -> [Entry] {

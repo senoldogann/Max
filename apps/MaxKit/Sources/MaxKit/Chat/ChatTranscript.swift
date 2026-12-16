@@ -21,6 +21,10 @@ public struct ChatApproval: Identifiable, Equatable, Sendable {
     public var titleArgs: ApprovalTitleArgs
     public var icon: ApprovalIcon?
     public var details: [ApprovalDetail]
+    public var fullText: [ApprovalFullTextRow]
+    /// Whether the card offers "Allow for this run" (task 392); false
+    /// from an older engine, which never offers it.
+    public var scopeOffered: Bool
     public var status: ApprovalStatus
     public var afterMessageID: UUID?
     /// A decision call for this approval is in flight.
@@ -37,6 +41,8 @@ public struct ChatApproval: Identifiable, Equatable, Sendable {
         titleArgs: ApprovalTitleArgs = ApprovalTitleArgs(),
         icon: ApprovalIcon? = nil,
         details: [ApprovalDetail] = [],
+        fullText: [ApprovalFullTextRow] = [],
+        scopeOffered: Bool = false,
         status: ApprovalStatus,
         afterMessageID: UUID?,
         isDeciding: Bool,
@@ -50,6 +56,8 @@ public struct ChatApproval: Identifiable, Equatable, Sendable {
         self.titleArgs = titleArgs
         self.icon = icon
         self.details = details
+        self.fullText = fullText
+        self.scopeOffered = scopeOffered
         self.status = status
         self.afterMessageID = afterMessageID
         self.isDeciding = isDeciding
@@ -225,10 +233,9 @@ public func applying(
     switch event {
     case .started:
         next = startingQueuedReply(in: next)
-    case .textDelta(let text):
+    case .textDelta(let text, let startsTurn):
         next.activeToolName = nil
-        next.streamedTextLength += text.count
-        appendReplyText(text, at: date, to: &next)
+        appendReplyText(text, startsTurn: startsTurn, at: date, to: &next)
     case .toolCall(_, let name, let argumentsJSON):
         next = discardingProvisionalReply(in: next)
         next.activeToolName = name
@@ -341,14 +348,20 @@ public func avatarSnapshot(of transcript: ChatTranscript, isConnected: Bool) -> 
 }
 
 
-/// Streamed text extends the reply being written, or starts a new one after a tool call.
-private func appendReplyText(_ text: String, at date: Date, to transcript: inout ChatTranscript) {
+/// A turn marker takes back the candidate's text, not its identity or its neighbors.
+private func appendReplyText(
+    _ delta: String, startsTurn: Bool, at date: Date, to transcript: inout ChatTranscript
+) {
+    // Drop exactly the journal separator, never the answer's own indentation.
+    let text = startsTurn && delta.hasPrefix("\n\n") ? String(delta.dropFirst(2)) : delta
+    transcript.streamedTextLength = (startsTurn ? 0 : transcript.streamedTextLength) + text.count
     if let id = transcript.collectingReplyID,
         let index = transcript.messages.lastIndex(where: { $0.id == id })
     {
         let current = transcript.messages[index]
         transcript.messages[index] = ChatMessage(
-            id: id, role: .assistant, text: current.text + text, date: current.date, failure: nil
+            id: id, role: .assistant, text: startsTurn ? text : current.text + text,
+            date: current.date, failure: nil
         )
         return
     }

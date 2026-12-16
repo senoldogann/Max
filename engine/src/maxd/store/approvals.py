@@ -172,6 +172,7 @@ class ApprovalStore:
                     title_args=request.title_args,
                     icon=request.icon,
                     details=request.details,
+                    full_text=request.full_text,
                     always_allow_site=_offer_wire(
                         stored_offer(request.tool, categories, request.target)
                     ),
@@ -198,6 +199,7 @@ class ApprovalStore:
             title_args=request.title_args,
             icon=request.icon,
             details=request.details,
+            full_text=request.full_text,
             always_allow_site=_offer_wire(stored_offer(request.tool, categories, request.target)),
             scope_offered=request.scope_offered,
         ), None
@@ -318,6 +320,7 @@ class ApprovalStore:
                 title_args=presentation.title_args,
                 icon=presentation.icon,
                 details=presentation.details,
+                full_text=presentation.full_text,
                 always_allow_site=_offer_wire(
                     _offer_of_json(row[2], stored_categories(row[3], row[4]), row[11])
                 ),

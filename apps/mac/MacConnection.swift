@@ -19,6 +19,23 @@ enum MacConnection {
     /// maxd listens on loopback only; the app reads the device token maxd writes for it.
     static var engineURL: URL { LocalEngine.baseURL(environment: ProcessInfo.processInfo.environment) }
 
+    /// The screen tour's pinned connection screen, when it asked for one
+    /// (`LocalEngine.tourConnectionFixture`, test mode only); nil connects
+    /// for real. The needs-update side is `.mac`, the background-update
+    /// wording the owner meets first.
+    static var tourFixture: MacConnection? {
+        switch LocalEngine.tourConnectionFixture(environment: ProcessInfo.processInfo.environment) {
+        case .starting:
+            return .starting
+        case .notRunning:
+            return .unavailable(.notAnswering)
+        case .needsUpdate:
+            return .needsUpdate(.mac)
+        case nil:
+            return nil
+        }
+    }
+
     /// A client with the token maxd last wrote, without the version check or
     /// the chat: for background pollers that only need a few API calls and
     /// reconnect often.
@@ -136,6 +153,12 @@ enum MacConnection {
             client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory(),
             lastReached: nil
         )
+    }
+
+    /// The live client, or nil while there is no usable connection.
+    var client: MaxClient? {
+        if case .ready(_, _, _, _, let client) = self { return client }
+        return nil
     }
 
     var session: ChatSession? {

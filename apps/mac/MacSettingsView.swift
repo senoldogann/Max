@@ -165,6 +165,11 @@ struct MacSettingsView: View {
                 MacClaudeSettingsPane(client: client)
                     .id(token)
             }
+        case .notifications:
+            connected { client, token in
+                MacPushPreferencesPane(client: client)
+                    .id(token)
+            }
         case .about:
             AboutScreen(
                 appVersion: readAppVersion(in: .main),
@@ -233,6 +238,7 @@ struct MacSettingsView: View {
                     Text(verbatim: dictationLanguageName(stored: "en-US")).tag("en-US")
                 }
                 .pickerStyle(.segmented)
+                .maxPointerCursor()
                 LabeledContent {
                     HStack(spacing: 8) {
                         Text(verbatim: dictationModelStatusText(onboarding.modelState))
@@ -268,6 +274,7 @@ struct MacSettingsView: View {
                     Button("Show welcome window") {
                         openWindow(id: "onboarding")
                     }
+                    .maxPointerCursor()
                 }
             }
         }

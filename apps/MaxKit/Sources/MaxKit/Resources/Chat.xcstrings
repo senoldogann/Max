@@ -169,6 +169,22 @@
         }
       }
     },
+    "Allow for this run" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow for this run"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu çalışma için izin ver"
+          }
+        }
+      }
+    },
     "Allow this chat to run risky actions without asking" : {
       "localizations" : {
         "en" : {
@@ -935,6 +951,22 @@
         }
       }
     },
+    "Mac control only, until this run ends. Sending, deleting and payments still ask." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac control only, until this run ends. Sending, deleting and payments still ask."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca Mac kontrolü, bu çalışma bitene kadar. Gönderim, silme ve ödemeler yine sorulur."
+          }
+        }
+      }
+    },
     "Max asks about an action this app does not know yet; update this app to allow it." : {
       "localizations" : {
         "en" : {
@@ -1089,22 +1121,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mesaj eylemleri"
-          }
-        }
-      }
-    },
-    "More" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "More"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diğer"
           }
         }
       }
@@ -1451,6 +1467,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Resim yüklenemedi"
+          }
+        }
+      }
+    },
+    "Pin chat" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbeti sabitle"
           }
         }
       }
@@ -2233,6 +2259,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Başka bir yol deneniyor"
+          }
+        }
+      }
+    },
+    "Unpin chat" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sabitlemeyi kaldır"
           }
         }
       }

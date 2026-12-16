@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from maxd.approvals.broker import ApprovalBroker
 from maxd.notify import sender as sender_module
 from maxd.notify import service as service_module
+from maxd.notify.notifier import PushNotifier
 from maxd.notify.sender import Delivery, PushOptions, http2_available
 from maxd.notify.service import build_notifier
 from maxd.notify.token import ProviderToken
@@ -59,10 +60,12 @@ class _SenderSpy:
     ) -> None:
         self.token = token
         _ASKED.append(token)
+        self.sent: list[str] = []
 
     async def send(
         self, device_token: str, environment: str, options: PushOptions, payload: object
     ) -> Delivery:
+        self.sent.append(device_token)
         return "sent"
 
     async def aclose(self) -> None:
@@ -192,5 +195,30 @@ def test_the_issued_at_is_wall_clock_time(tmp_path: Path, monkeypatch: pytest.Mo
         assert isinstance(issued, int)
         # A monotonic clock would give seconds since boot, not this.
         assert before <= issued <= after
+
+    asyncio.run(scenario())
+
+
+def test_build_wires_live_activity_and_sweeps_an_empty_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 617 hooks: build constructs the wiring and starts the startup
+    sweep in the background; on an empty store it sends nothing."""
+
+    async def scenario() -> None:
+        spies: list[_SenderSpy] = []
+
+        def spy(*args: object) -> _SenderSpy:
+            made = _SenderSpy(*cast("tuple[object, ProviderToken, object, object]", args))
+            spies.append(made)
+            return made
+
+        monkeypatch.setattr(service_module, "ApnsSender", spy)
+        built = await _build(_settings(tmp_path, {}), _FixedSecrets(_pem(), None))
+        notifier = cast("PushNotifier | None", built)
+        assert notifier is not None
+        await notifier.wait_idle()  # the background sweep drains here
+        assert spies and spies[0].sent == []
+        await notifier.close()
 
     asyncio.run(scenario())

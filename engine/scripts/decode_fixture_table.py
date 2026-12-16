@@ -119,6 +119,8 @@ ROUTES: tuple[Route, ...] = (
     _route("schedule-delete", "DELETE", "/v1/schedules/{schedule_id}", "Void", "void"),
     _route("scheduler-hold", "GET", "/v1/schedules/hold", "SchedulerHold", "json"),
     _route("scheduler-hold-set", "PUT", "/v1/schedules/hold", "SchedulerHold", "json"),
+    _route("schedule-run", "POST", "/v1/schedules/{schedule_id}/run", "ScheduleRunStart", "json"),
+    _route("schedule-runs", "GET", "/v1/schedules/{schedule_id}/runs", "[ScheduleRun]", "json"),
     _route(
         "message-send-located",
         "PUT",
@@ -131,6 +133,13 @@ ROUTES: tuple[Route, ...] = (
     _route("privacy", "GET", "/v1/privacy", "PrivacySummary", "json"),
     _route("privacy-erase", "POST", "/v1/privacy/erase", "EraseReport", "json"),
     _route("chrome-history", "GET", "/v1/privacy/chrome-history", "ChromeHistoryStatus", "json"),
+    _route(
+        "chrome-history-delete",
+        "DELETE",
+        "/v1/privacy/chrome-history",
+        "ChromeHistoryStatus",
+        "json",
+    ),
     _route(
         "chrome-history-consent",
         "PUT",
@@ -150,6 +159,14 @@ ROUTES: tuple[Route, ...] = (
     _route("activity", "GET", "/v1/activity", "[ActivityItem]", "json"),
     _route("feed", "GET", "/v1/feed", "[FeedItem]", "json"),
     _route("library", "GET", "/v1/library", "[LibraryItem]", "json"),
+    _route("push-preferences", "GET", "/v1/push-preferences", "PushPreferences", "json"),
+    _route(
+        "push-preference-set",
+        "PUT",
+        "/v1/push-preferences/{kind}",
+        "PushPreferences",
+        "json",
+    ),
     _route("needs-you", "GET", "/v1/needs-you", "NeedsYouList", "json"),
     _route("ideas", "GET", "/v1/ideas", "[Idea]", "json"),
     _route("ideas-refresh", "POST", "/v1/ideas/refresh", "CreatedRun", "json"),
@@ -171,6 +188,13 @@ ROUTES: tuple[Route, ...] = (
         "json",
     ),
     _route("policy-challenge", "POST", "/v1/policy/challenges", "PolicyChallenge", "json"),
+    _route(
+        "policy-site-rule",
+        "DELETE",
+        "/v1/policy/site-rules/{scheme}/{host}",
+        "PermissionPolicy",
+        "json",
+    ),
     _route("proof-key", "PUT", "/v1/devices/self/proof-key", "Void", "void"),
     _route("pairing-create", "POST", "/v1/pairing", "PairingCode", "json"),
     _route("pairing-pending", "GET", "/v1/pairing/pending", "[PendingDevice]", "json"),
@@ -224,6 +248,14 @@ ROUTES: tuple[Route, ...] = (
     ),
     _route("browser-teach-save", "POST", "/v1/browser-teach/save", "BrowserTeachState", "json"),
     _route("settings", "GET", "/v1/settings", "EngineSettingsOut", "json"),
+    _route(
+        "daily-idea-setting",
+        "GET",
+        "/v1/settings/daily-ideas",
+        "DailyIdeaNotificationSettings",
+        "json",
+    ),
+    _route("daily-idea-setting-save", "PUT", "/v1/settings/daily-ideas", "Void", "void"),
     _route("settings-save", "PUT", "/v1/settings", "EngineSettingsSaved", "json"),
     _route("settings-claude", "PUT", "/v1/settings/claude", "Void", "void"),
     _route(
@@ -254,6 +286,7 @@ ROUTES: tuple[Route, ...] = (
 #: a route MaxKit starts calling must move into ROUTES, and the
 #: table test fails until it does.
 NOT_CALLED: dict[tuple[str, str], str] = {
+    ("GET", "/v1/memory-changes"): "no MaxKit call site reads recent changes yet (task 545)",
     ("GET", "/v1/goals/{goal_id}"): "the goal list carries every goal the app shows",
     ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
@@ -264,13 +297,6 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ),
     ("GET", "/v1/runs/{run_id}/artifacts/{artifact_id}"): (
         "no MaxKit call site downloads a run artifact yet"
-    ),
-    ("GET", "/v1/push-preferences"): (
-        "the Notifications settings pane lands in a later task; "
-        "no MaxKit call site lists the switches"
-    ),
-    ("PUT", "/v1/push-preferences/{kind}"): (
-        "the Notifications settings pane lands in a later task; no MaxKit call site moves a switch"
     ),
     ("GET", "/v1/providers/{provider_id}/models"): (
         "the apps slice adds the MaxKit client behind the provider_models capability"
@@ -353,6 +379,25 @@ _PROVIDERS = ("claude-subscription", "claude-api", "opencode-go")
 _RUN_STATES = ("queued", "running", "done", "error")
 _TEXT_KINDS = ("ideas_prompt", "ideas_ready", "memory_tidy_prompt")
 _EFFORTS = ("default", "low", "medium", "high")
+#: The approval card's title kinds; a refused step carries the same ones.
+_TITLE_KEYS = (
+    "browser_open_site",
+    "browser_read_site",
+    "browser_use_control",
+    "browser_submit_form",
+    "desktop_read_app",
+    "desktop_control_app",
+    "settings_change",
+    "memory_append",
+    "memory_edit",
+    "goal_read",
+    "goal_update",
+    "calendar_create_event",
+    "calendar_create_reminder",
+    "schedule_create",
+    "web_fetch_send",
+    "generic",
+)
 
 #: A run step's kinds and reasons (task 539), as ``maxd.tool_steps``
 #: names them.
@@ -404,25 +449,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "unshowable",
         ),
     ),
-    _slot(
-        "activity",
-        "[].refusal.title_key",
-        (
-            "browser_open_site",
-            "browser_read_site",
-            "browser_use_control",
-            "browser_submit_form",
-            "desktop_read_app",
-            "desktop_control_app",
-            "settings_change",
-            "memory_append",
-            "memory_edit",
-            "goal_read",
-            "goal_update",
-            "schedule_create",
-            "generic",
-        ),
-    ),
+    _slot("activity", "[].refusal.title_key", _TITLE_KEYS),
     _slot("approvals", "[].category", _CATEGORIES),
     _slot("approvals", "[].categories[]", _CATEGORIES),
     _slot("approvals", "[].status", ("pending", "allowed", "denied", "expired")),
@@ -434,6 +461,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "browser",
             "desktop",
             "mail",
+            "calendar",
             "github",
             "memory",
             "goal",
@@ -441,25 +469,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "generic",
         ),
     ),
-    _slot(
-        "approvals",
-        "[].title_key",
-        (
-            "browser_open_site",
-            "browser_read_site",
-            "browser_use_control",
-            "browser_submit_form",
-            "desktop_read_app",
-            "desktop_control_app",
-            "settings_change",
-            "memory_append",
-            "memory_edit",
-            "goal_read",
-            "goal_update",
-            "schedule_create",
-            "generic",
-        ),
-    ),
+    _slot("approvals", "[].title_key", _TITLE_KEYS),
     _slot("approvals", "[].decided_credential_kind", ("bearer", "device_proof")),
     _slot("conversations", "[].origin", ("chat", "scheduled")),
     _slot("conversations", "[].title_kind", ("literal", "ideas", "memory_tidy")),
@@ -478,11 +488,12 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("feed", "[].error_detail.kind", _DETAIL_KINDS),
     _slot("library", "[].kind", ("file", "media")),
     _slot("library", "[].source", ("you", "max", "web")),
+    _slot("push-preferences", ".kinds[].kind", ("approval", "finished", "blocked", "question")),
     _slot("needs-you", ".items[].kind", ("approval", "question", "blocked")),
     _slot("goals", "[].status", ("tracking", "active", "done")),
     _slot("goals", "[].previous_status", ("tracking", "active")),
     _slot("ideas", "[].kind", ("chat", "schedule")),
-    _slot("memory", ".file", ("soul", "memory")),
+    _slot("memory", ".file", ("soul", "memory", "identity")),
     _slot("browser-teach", ".phase", ("recording", "review", "unsupported")),
     _slot(
         "browser-teach",
@@ -513,6 +524,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("permissions", ".calendar", ("granted", "denied", "not_asked")),
     _slot("permissions", ".reminders", ("granted", "denied", "not_asked")),
     _slot("permissions", ".full_disk_access", ("granted", "denied")),
+    _slot("permissions", ".esc_stop", ("ready", "needs_input_monitoring", "unavailable")),
     _slot("permissions", ".automation[].status", ("granted", "denied", "not_asked")),
     _slot("policy", ".categories[].id", _CATEGORIES),
     _slot("policy", ".categories[].choice", ("inherit", "allow", "ask", "block")),
@@ -532,6 +544,8 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("message-send-located", ".run_state", _RUN_STATES),
     _slot("message-edit", ".run_state", _RUN_STATES),
     _slot("message-regenerate", ".run_state", _RUN_STATES),
+    _slot("schedule-run", ".state", ("started", "queued")),
+    _slot("schedule-runs", "[].status", ("queued", "running", "done", "error")),
 )
 
 #: The run-event stream is not in the schema, so its enum fields are
@@ -588,4 +602,5 @@ POLICY_ERROR_CODES: tuple[str, ...] = (
     "unknown_category",
     "unknown_choice",
     "precondition_required",
+    "unknown_site_rule",
 )

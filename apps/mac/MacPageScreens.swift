@@ -68,16 +68,12 @@ struct MacSchedulesPage: View {
             isCreating = true
         } label: {
             MaxIcon.plus.view(size: 20)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                .frame(width: 32, height: 32)
-                .background(MaxTheme.ColorToken.surfaceMuted.color, in: Circle())
                 .frame(
                     width: MaxTheme.Spacing.minTouchTarget,
                     height: MaxTheme.Spacing.minTouchTarget
                 )
-                .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MaxIconButtonStyle.chrome)
         .accessibilityLabel(Text("Create a schedule"))
         .accessibilityIdentifier("schedules-create")
     }
@@ -156,10 +152,24 @@ struct MacIdeasPage: View {
     }
 
     /// The generate action, in the title row: asking Max for a new
-    /// batch, disabled while one is already being made or loaded.
+    /// batch, with a spinner in place of its glyph while one is
+    /// being made, as the iPhone's button shows it (task 662);
+    /// disabled while a batch is being made or the list loaded.
     private var newIdeasButton: some View {
-        Button("New ideas") {
+        Button {
             Task { await session.refresh() }
+        } label: {
+            HStack(spacing: 6) {
+                ZStack {
+                    MaxIcon.refresh.view(size: 14)
+                        .opacity(session.isRefreshing ? 0 : 1)
+                    if session.isRefreshing {
+                        ProgressView().controlSize(.mini)
+                    }
+                }
+                .accessibilityHidden(true)
+                Text("New ideas")
+            }
         }
         .buttonStyle(MacPrimaryButtonStyle())
         .help("Ask Max for new ideas")

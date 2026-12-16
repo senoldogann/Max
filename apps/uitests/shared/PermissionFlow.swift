@@ -54,6 +54,17 @@ enum PermissionFlow {
         }
     }
 
+    /// The Esc-to-stop grant row is on the screen (task 695). Its grant
+    /// button exists only while the Mac still needs Input Monitoring, so
+    /// the flow asserts the row, never the button's presence.
+    static func assertEscStopRow(in app: XCUIApplication) throws {
+        let row = app.descendants(matching: .any)["permission-row-esc-stop"].firstMatch
+        try check(
+            row.waitForExistence(timeout: 10),
+            "no Esc-to-stop row. Accessibility tree:\n\(app.debugDescription)"
+        )
+    }
+
     /// Opens one row's choice menu. The menu's identifier carries the
     /// current choice, so `choice` is the row's state before the tap.
     static func openMenu(_ id: String, choice: String, in app: XCUIApplication) throws {

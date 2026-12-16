@@ -6,8 +6,9 @@ import SwiftUI
 /// segment — Activity, Approvals, Live view, Soul and Memory — all on
 /// the window background so the three read as one place.
 ///
-/// The root owns the frame around it: 420 pt pushing the column on wide
-/// windows, overlaying with a scrim below ~900 pt. This view only draws
+/// The root owns the frame around it: 420 pt until the owner drags its
+/// edge (task 797), pushing the column on wide windows, overlaying with
+/// a scrim below 934 pt; the segments reflow to the width. This view only draws
 /// the panel and its close `x`; `Esc` and the toggles live with the root
 /// and the rail. The header avatar opens its menu; no pencil badge.
 struct MacInspector: View {
@@ -27,6 +28,9 @@ struct MacInspector: View {
     let activitySession: ActivitySession?
     let schedulesSession: SchedulesSession?
     let approvalsSession: ApprovalsSession?
+    /// The root's Soul and Memory sessions; nil before the first
+    /// connect builds them.
+    let memoryDocuments: MemoryDocumentsSession?
     let chatSession: ChatSession
     let highlightedApprovalID: String?
     let onClose: () -> Void
@@ -91,13 +95,10 @@ struct MacInspector: View {
     private var closeButton: some View {
         Button(action: onClose) {
             MaxIcon.close.view(size: 16)
-                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .frame(width: 28, height: 28)
-                .maxGlassSurface(Circle())
-                .contentShape(Circle())
                 .accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MaxIconButtonStyle.quiet)
         .help(Text("Hide panel"))
         .accessibilityLabel(Text("Hide panel"))
         .accessibilityIdentifier("inspector-close")
@@ -139,7 +140,12 @@ struct MacInspector: View {
                 livePanel
             }
         case .memory:
-            MemoryInspector(client: client)
+            if let memoryDocuments {
+                MemoryInspector(documents: memoryDocuments, client: client)
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
     }
 
@@ -375,6 +381,7 @@ struct MacInspectorSegments: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .maxPointerCursor()
         .keyboardShortcut(panel.shortcut, modifiers: [.command, .option])
         .help(Text(verbatim: panel.title))
         .accessibilityLabel(label(for: panel))

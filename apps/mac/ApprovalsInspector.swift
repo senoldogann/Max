@@ -66,8 +66,8 @@ struct ApprovalsInspector: View {
                         isDeciding: session.decidingIDs.contains(approval.id),
                         density: .mac,
                         isHighlighted: approval.id == highlightedApprovalID
-                    ) { allow in
-                        Task { await session.decide(id: approval.id, allow: allow) }
+                    ) { allow, scope in
+                        Task { await session.decide(id: approval.id, allow: allow, scope: scope) }
                     }
                     .id(approval.id)
                 }
@@ -162,6 +162,7 @@ struct ApprovalsInspector: View {
                 MaxTheme.text("Ask before risky actions", style: .body)
             }
             .toggleStyle(.switch)
+            .maxPointerCursor()
             .tint(MaxTheme.ColorToken.statusGreen.color)
             .disabled(!chatSession.canSetApprovalMode)
             .accessibilityIdentifier("ask-first-switch")

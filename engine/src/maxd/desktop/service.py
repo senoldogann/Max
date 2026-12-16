@@ -10,6 +10,7 @@ from dataclasses import replace
 from typing import Protocol, runtime_checkable
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity, matches_identity
+from maxd.desktop.escape_stop import input_scope
 from maxd.desktop.input import OBSERVE_STEPS, Step
 from maxd.desktop.pointer import PointerOverlay
 from maxd.desktop.sight import Picture
@@ -186,6 +187,20 @@ class DesktopService:
         name (task 323); the name rides along for the approval card.
         """
         return await self._call(lambda: self._driver.resolve_open(app))
+
+    async def hold_front(self, run_id: str) -> ResolvedApp:
+        """Hold the live front app as this run's own whole-app target (task 691).
+
+        An instant run has no model to read a look, so the service reads the
+        window itself and presents nothing: no tool result carries it, so the
+        taint rule is untouched. The returned bundle and shown name come from
+        the front application's metadata, never from the window's content.
+        """
+        await self.look(None, run_id, str)
+        snapshot = self._snapshot
+        if snapshot is None:
+            raise DesktopError("There is no front Mac app.")
+        return await self.resolve_open(snapshot.app)
 
     async def look(self, app: str | None, run_id: str | None, redact: Callable[[str], str]) -> str:
         """Read an app and present it: a skeleton when the window is dense, a
@@ -420,9 +435,10 @@ class DesktopService:
 
             def bring_in() -> str:
                 require_live()
-                if step.action == "open":
-                    return self._driver.open(target.app, still_live)
-                return self._driver.focus(target.app)
+                with input_scope():
+                    if step.action == "open":
+                        return self._driver.open(target.app, still_live)
+                    return self._driver.focus(target.app)
 
             return StepOutcome(focused=await self._call(bring_in))
         node = target.node
@@ -435,7 +451,8 @@ class DesktopService:
             if not matches_identity(approved, current.identity):
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
             require_live()
-            return current.act()
+            with input_scope():
+                return current.act()
 
         try:
             note = await self._call(perform)
@@ -477,7 +494,8 @@ class DesktopService:
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
             if not live():
                 raise DesktopError(ACTION_STOPPED)
-            return current.act()
+            with input_scope():
+                return current.act()
 
         try:
             return await self._call(perform)

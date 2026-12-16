@@ -1,7 +1,9 @@
 """Authorization data fixed when a run starts."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from threading import Lock
 from urllib.parse import urlsplit
@@ -360,6 +362,10 @@ class ConversationTaint:
         # stored flag is already known set and marking writes nothing.
         self._stored = tainted
         self._lock = Lock()
+        # The latch as the tool call now running found it, per call: a
+        # context variable, so parallel calls of one run each keep the
+        # snapshot they started with.
+        self._before_call: ContextVar[bool | None] = ContextVar("taint_before_call", default=None)
 
     def mark(self) -> None:
         with self._lock:
@@ -379,6 +385,37 @@ class ConversationTaint:
         with self._lock:
             self._tainted = True
             self._stored = True
+
+    @contextmanager
+    def call_snapshot(self) -> Generator[None]:
+        """Hold the latch as this call found it, for the call's duration.
+
+        An untrusted tool marks before its handler runs, so inside the
+        handler the latch alone cannot tell taint that was already there
+        from the mark this call just made. The gate reads the snapshot
+        for ``web_fetch`` (task 358): an address chosen before any
+        outside text entered is not a send, the next one is.
+        """
+        token = self._before_call.set(self.is_set())
+        try:
+            yield
+        finally:
+            self._before_call.reset(token)
+
+    def tainted_before_call(self) -> bool | None:
+        """The latch as the running call found it, or None outside one."""
+        return self._before_call.get()
+
+
+@dataclass(slots=True)
+class FrontAppNote:
+    """The front app an instant chord acted on, by its localized name (task 691).
+
+    ``desktop_act`` writes it from the desktop layer's front-app metadata and
+    the instant provider reads it for its reply; it is never screen content.
+    """
+
+    name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -402,6 +439,8 @@ class RunContext:
     #: An instant run (task 691): no model turn, so owner steering never
     #: joins it; a message sent during it starts its own run.
     instant: bool = field(default=False, repr=False, compare=False)
+    #: What an instant chord reports back about the app it pressed keys in.
+    instant_front: FrontAppNote = field(default_factory=FrontAppNote, repr=False, compare=False)
 
 
 def _normalized_host(host: str) -> str:
