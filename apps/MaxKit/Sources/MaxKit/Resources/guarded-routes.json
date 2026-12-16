@@ -60,6 +60,26 @@
     "capability": "library"
   },
   {
+    "route": "GET /v1/turn-location",
+    "capability": "turn_location"
+  },
+  {
+    "route": "PUT /v1/turn-location",
+    "capability": "turn_location"
+  },
+  {
+    "route": "PUT /v1/conversations/{conversation_id}/located-messages/{message_id}",
+    "capability": "turn_location"
+  },
+  {
+    "route": "POST /v1/browser/import-chrome",
+    "capability": "chrome_sign_in_import"
+  },
+  {
+    "route": "POST /v1/browser/sign-in-window",
+    "capability": "chrome_sign_in_import"
+  },
+  {
     "route": "GET /v1/needs-you",
     "capability": "needs_you"
   },
@@ -74,5 +94,17 @@
   {
     "route": "POST /v1/privacy/chrome-history/import",
     "capability": "chrome_history"
+  },
+  {
+    "route": "PUT /v1/devices/me/live-activity-start-token",
+    "capability": "live_activity"
+  },
+  {
+    "route": "DELETE /v1/devices/me/live-activity-start-token",
+    "capability": "live_activity"
+  },
+  {
+    "route": "PUT /v1/runs/{run_id}/live-activity-token",
+    "capability": "live_activity"
   }
 ]

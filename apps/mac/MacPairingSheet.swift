@@ -25,7 +25,7 @@ struct MacPairingSheet: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            MacRowTile(icon: .smartphone, tint: .textPrimary)
+            MacRowIcon(icon: .smartphone, ink: .textPrimary)
             MaxTheme.text("Pair an iPhone", style: .sheetTitle)
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 content(now: context.date)
@@ -135,7 +135,7 @@ struct MacPairingSheet: View {
         icon: MaxIcon, @ViewBuilder content: () -> some View
     ) -> some View {
         VStack(spacing: 12) {
-            MacRowTile(icon: icon, tint: .textSecondary)
+            MacRowIcon(icon: icon, ink: .textSecondary)
             content()
         }
         .padding(24)
