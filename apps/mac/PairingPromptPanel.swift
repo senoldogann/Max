@@ -96,7 +96,7 @@ private struct PairingPromptView: View {
         let arm = Arm(device: device, epoch: notifier.identityEpoch)
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                MacRowTile(icon: .smartphone, tint: .textPrimary)
+                MacRowIcon(icon: .smartphone, ink: .textPrimary)
                 VStack(alignment: .leading, spacing: 2) {
                     MaxTheme.verbatim(
                         String(format: String(localized: "Pair “%@”?"), device.name),
@@ -164,7 +164,7 @@ private struct PairingPromptView: View {
 
     private func noticeRows(_ notices: [PairingNotice]) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            MacRowTile(icon: .alert, tint: .textSecondary)
+            MacRowIcon(icon: .alert, ink: .textSecondary)
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(notices) { notice in
                     MaxTheme.verbatim(notice.text, style: .rowSubtitle)
