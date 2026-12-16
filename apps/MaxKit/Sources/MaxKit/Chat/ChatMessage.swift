@@ -68,6 +68,9 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// drawn pictures, or images the owner sent. Empty for a plain
     /// text message and for files that are not images (task 623).
     public internal(set) var pictures: [ChatPicture] = []
+    /// The approximate location this owner turn carried (task 460);
+    /// the bubble draws it as a chip. Nil on every other message.
+    public var location: TurnLocation? = nil
 
     public init(id: UUID, role: Role, text: String, date: Date, failure: String?) {
         self.id = id

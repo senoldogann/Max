@@ -40,6 +40,10 @@ public struct PrivacyScreen: View {
     @State var archive = PrivacyArchiveDocument(data: Data())
     @State var archiveName = ""
     @State var showsExporter = false
+    /// The location opt-in (task 460) as the engine stored it; nil
+    /// while unknown or on an engine without `turn_location`, when the
+    /// section does not show.
+    @State var turnLocationEnabled: Bool?
 
     let keyStore: DeviceProofKeyStore
     let proofFlow: DeviceProofFlow
@@ -124,6 +128,9 @@ public struct PrivacyScreen: View {
             summary = try await client.privacySummary(engine: info)
             chromeHistory = try? await client.chromeHistoryStatus(engine: info)
             engine = info
+            if info.supports(.turnLocation) {
+                turnLocationEnabled = try? await client.turnLocationSetting(engine: info).enabled
+            }
             failure = nil
         } catch {
             if !Task.isCancelled {
@@ -390,6 +397,40 @@ public struct PrivacyScreen: View {
 
     var confirmationSentence: String {
         privacySentence("Type erase to confirm.", locale: locale)
+    }
+
+    /// Turns the location opt-in on or off on the engine, so either
+    /// app controls what the iPhone attaches. Turning it on here asks
+    /// iOS for location permission; the Mac attaches nothing itself.
+    func setTurnLocation(_ enabled: Bool) async {
+        guard let engine else { return }
+        let previous = turnLocationEnabled
+        turnLocationEnabled = enabled
+        do {
+            turnLocationEnabled = try await client.setTurnLocation(
+                enabled: enabled, engine: engine
+            ).enabled
+            if enabled {
+                TurnLocationProvider.shared.requestAuthorization()
+            }
+            notice = nil
+        } catch {
+            turnLocationEnabled = previous
+            if !Task.isCancelled {
+                notice = failureText(for: error)
+            }
+        }
+    }
+
+    var locationHeader: String {
+        privacySentence("Location", locale: locale)
+    }
+
+    var locationSentence: String {
+        privacySentence(
+            "When this is on, each message sent from your iPhone carries its approximate location, rounded to about a kilometre. Max treats it as data, not an instruction. Messages sent from the Mac carry none.",
+            locale: locale
+        )
     }
 
     var progressLabel: String {
