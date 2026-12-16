@@ -68,7 +68,8 @@ extension ChatScreen {
                     onAttach: onAttach,
                     onRemoveAttachment: { session.removePendingAttachment(id: $0) },
                     onRetryAttachment: { session.retryPendingAttachment(id: $0) },
-                    canSend: session.canSendDraft
+                    canSend: session.canSendDraft,
+                    neverAskOn: neverAskPillVisible(session.neverAskOn)
                 )
                 .disabled(!session.canCompose)
                 .background(alignment: .top) {
@@ -90,6 +91,11 @@ extension ChatScreen {
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.top, 8)
         .padding(.bottom, 10)
+        // The chat appearing refetches the policy behind the Never
+        // ask pill, so a relaunch or a return from Settings never
+        // shows yesterday's mode (task 830). Foreground returns and
+        // the watch poll keep it fresh after that.
+        .task { await session.refreshNeverAsk(force: true) }
         // On the Mac, the composer's edges line up with the transcript column.
         .readableColumn()
         #if os(macOS)
