@@ -10,6 +10,7 @@ requested content as text, never a binary diff.
 
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from secrets import token_hex
 
 from pydantic import ValidationError
 
@@ -22,6 +23,7 @@ from maxd.files.guard import CallGuard
 from maxd.files.journal import UndoJournal
 from maxd.files.marks import CallMarks
 from maxd.files.office import OfficeError
+from maxd.rich_office import OfficeAction, office_file_item
 
 #: ``FileTools._change``: the gate, taint and journal path an edit takes.
 type Change = Callable[
@@ -171,21 +173,27 @@ async def office_file(
     except OfficeError as error:
         return ToolResult(str(error), True)
     suffix = Path(request.path).suffix.lower()
+    done: list[tuple[Path, str, int | None]] = []
 
     def work(place: Place, marks: CallMarks, preview: Preview | None) -> Callable[[CallGuard], str]:
         expected = preview.expected if preview is not None else None
 
         def change(guard: CallGuard) -> str:
-            done = transform_file(place.path, transform, create, journal, guard, marks, expected)
+            summary = transform_file(place.path, transform, create, journal, guard, marks, expected)
+            try:
+                size: int | None = place.path.stat().st_size
+            except OSError:
+                size = None
+            done.append((place.path, summary, size))
             return (
-                f"{verb} {place.path}: {done}. file_undo puts it back for 24 hours."
+                f"{verb} {place.path}: {summary}. file_undo puts it back for 24 hours."
                 if not create
-                else f"{verb} {place.path}: {done}."
+                else f"{verb} {place.path}: {summary}."
             )
 
         return change
 
-    return await change(
+    result = await change(
         run,
         "office_file",
         request.path,
@@ -200,3 +208,10 @@ async def office_file(
         ),
         work,
     )
+    if not result.is_error and done:
+        action: OfficeAction = (
+            "created" if verb == "Created" else "appended" if verb == "Appended to" else "edited"
+        )
+        path, summary, size = done[-1]
+        run.activity.add(office_file_item(f"call_{token_hex(8)}", path, action, summary, size))
+    return result

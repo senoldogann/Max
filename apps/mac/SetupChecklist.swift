@@ -231,6 +231,9 @@ struct SetupChecklist: View {
             ForEach(session.steps) { step in
                 grantRow(step)
             }
+            // The microphone is this app's own grant, read locally
+            // beside MaxAgent's (task 870).
+            MacMicrophonePermissionRow()
         }
     }
 

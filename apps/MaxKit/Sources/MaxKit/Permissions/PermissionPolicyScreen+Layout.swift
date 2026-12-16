@@ -52,14 +52,17 @@ extension PermissionPolicyScreen {
                     siteRulesFooter
                 }
             }
-            if let permissions {
-                Section {
+            Section {
+                if let permissions {
                     ForEach(policyGrantRows(permissions, surface: surface, appNames: appNames)) { row in
                         macGrantRow(row)
                     }
-                } header: {
-                    Text(verbatim: grantsHeader)
                 }
+                // The microphone is this app's own grant, read locally
+                // beside MaxAgent's (task 870).
+                MacMicrophonePermissionRow()
+            } header: {
+                Text(verbatim: grantsHeader)
             }
         }
         .formStyle(.grouped)

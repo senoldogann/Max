@@ -136,31 +136,24 @@ async def _start_context(
     try:
         store = ConversationTaintStore(settings.database_path)
         tainted = await asyncio.to_thread(store.is_tainted, conversation_id)
-        run = RunContext(
-            record.id,
-            record.approval_mode,
-            record.schedule_id,
-            conversation_id,
-            ConversationTaint(tainted),
-            schedule_goal=schedule_goal,
-            instant=instant,
-        )
-        return run, failure
     except (sqlite3.Error, OSError, ConversationMissingError) as error:
         logger.error(
             "run_taint_unreadable",
             extra={"run_id": record.id, "error": type(error).__name__},
         )
-        run = RunContext(
-            record.id,
-            record.approval_mode,
-            record.schedule_id,
-            conversation_id,
-            ConversationTaint(True),
-            schedule_goal=schedule_goal,
-            instant=instant,
-        )
-        return run, StartFailure("maxd could not start this run", False)
+        tainted = True
+        failure = StartFailure("maxd could not start this run", False)
+    run = RunContext(
+        record.id,
+        record.approval_mode,
+        record.schedule_id,
+        conversation_id,
+        ConversationTaint(tainted),
+        start_policy=record.start_policy,
+        schedule_goal=schedule_goal,
+        instant=instant,
+    )
+    return run, failure
 
 
 #: The whole Go run, tool rounds included, ends within this many seconds.
@@ -332,6 +325,9 @@ async def execute_run(
     secret_broker: SecretBroker | None = None,
     stop_sink: Callable[[str], None] | None = None,
 ) -> None:
+    if plan.access is not None and record.start_policy is None:
+        logger.error("run_start_policy_unavailable", extra={"run_id": record.id})
+        failure = failure or StartFailure("Max could not verify the starting permissions.", False)
     run, failure = await _start_context(
         settings,
         record,
