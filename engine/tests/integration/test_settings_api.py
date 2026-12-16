@@ -233,6 +233,30 @@ def test_get_reports_a_broken_file_and_a_put_repairs_it(tmp_path: Path) -> None:
     }
 
 
+def test_get_reports_invalid_utf8_and_a_put_repairs_it(tmp_path: Path) -> None:
+    path = tmp_path / FILE
+    path.write_bytes(b'{"version": 1, "provider": "\xff"}')
+    app, auth = _app(tmp_path)
+
+    async def check() -> None:
+        async with _client(app) as mac:
+            before = (await mac.get("/v1/settings", headers=auth)).json()
+            assert before["file_problem"]["path"] == str(path)
+            assert before["file_problem"]["setting"] is None
+            assert "UTF-8" in before["file_problem"]["reason"]
+            assert before["values"]["provider"] == "claude-subscription"
+            saved = await mac.put("/v1/settings", headers=auth, json={"provider": "opencode-go"})
+            assert saved.status_code == 200
+            after = (await mac.get("/v1/settings", headers=auth)).json()
+            assert after["file_problem"] is None
+
+    asyncio.run(check())
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "version": 1,
+        "provider": "opencode-go",
+    }
+
+
 def test_put_refuses_while_a_run_is_active(tmp_path: Path) -> None:
     app, auth = _app(tmp_path)
     settings = cast(Settings, app.state.settings)

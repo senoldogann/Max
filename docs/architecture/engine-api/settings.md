@@ -15,5 +15,6 @@ Part of [Max architecture: engine and API](../engine-api.md).
   engine so launchd starts it again with the new values; a dev `uv run maxd` only stops. While a run is active
   the PUT is refused with 409 unless the body sets `restart_now`, and once the file is saved the engine takes
   no new chat message (503, as during any shutdown) until it has restarted. A file that cannot be
-  read, parsed or validated is logged at error, reported as `file_problem` and ignored, so maxd starts with the
-  values it can trust and a later PUT repairs the file.
+  read (OS error or invalid UTF-8), parsed or validated is logged at error with its path and
+  `error_type`, reported as `file_problem` and ignored, so maxd starts with the values it can trust;
+  maxd never rewrites the file on its own, and a later PUT repairs it.
