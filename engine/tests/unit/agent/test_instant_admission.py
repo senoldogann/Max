@@ -19,7 +19,7 @@ _OWNER = InstantFacts(
 @pytest.mark.parametrize("source", ["composer", "dictation"])
 def test_the_owners_own_turn_is_admitted(source: MessageSource) -> None:
     facts = replace(_OWNER, source=source)
-    assert instant_intent(facts) == InstantIntent("open", "Safari", None)
+    assert instant_intent(facts) == InstantIntent("open", "Safari", None, None)
 
 
 @pytest.mark.parametrize(

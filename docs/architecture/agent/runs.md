@@ -31,8 +31,9 @@ Part of [Max architecture: agent and approvals](../agent.md).
   owner-chat branch, from the run's own message; the instant provider then streams the same
   `ToolCall`/`ToolResult`/text/`Done` contract with no CLI spawn and no prompt built. Owner
   steering never joins an instant run — a message sent during one starts its own run. A resolve
-  failure or refusal ends the run with that message; there is no fallback to the model in the
-  same run and no replay. SOUL.md and MEMORY.md standing rules reach only the model.
+  failure or refusal ends the run with that message and nothing replays; the one fallback is
+  an element command (task 697) that names no unique element, which reaches the model in the
+  same run because no instant step has run yet. SOUL.md and MEMORY.md standing rules reach only the model.
 - **Tool help (task 619):** Claude subscription runs can use `find_help` to match a short
   need against tools already offered by their MCP endpoint. It returns names and brief descriptions,
   not schemas or results, and filters out tools the calling worker cannot use. It never runs a

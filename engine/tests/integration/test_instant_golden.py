@@ -288,7 +288,7 @@ def _golden(
                             keep=keep_event,
                             choice=fixture.settings.claude_choice,
                             keep_tool_digest=True,
-                            instant=(intent or InstantIntent("open", "TextEdit", None))
+                            instant=(intent or InstantIntent("open", "TextEdit", None, None))
                             if instant
                             else None,
                         )
@@ -344,7 +344,7 @@ def test_instant_chord_acts_on_the_front_app_and_names_it(tmp_path: Path) -> Non
     applied, reply = _golden(
         tmp_path,
         blocked=False,
-        intent=InstantIntent("next_tab", None, ("control", "tab")),
+        intent=InstantIntent("next_tab", None, ("control", "tab"), None),
         front="com.apple.Safari",
     )
     assert applied == ["ctrl+tab in com.apple.Safari"]
@@ -355,7 +355,7 @@ def test_instant_chord_refuses_a_terminal_front_app(tmp_path: Path) -> None:
     applied, _ = _golden(
         tmp_path,
         blocked=False,
-        intent=InstantIntent("next_tab", None, ("control", "tab")),
+        intent=InstantIntent("next_tab", None, ("control", "tab"), None),
         front="com.apple.Terminal",
     )
     assert applied == []
