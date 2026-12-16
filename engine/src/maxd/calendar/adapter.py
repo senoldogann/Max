@@ -10,6 +10,7 @@ built, saved, and read back through the same field readers, so the tool
 reports what EventKit holds rather than what it was asked for.
 """
 
+import logging
 import sys
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
@@ -25,6 +26,7 @@ from maxd.calendar.eventkit_protocols import (
     EventItem,
     EventKit,
     Foundation,
+    NativeError,
     ReminderItem,
     Store,
 )
@@ -44,6 +46,8 @@ from maxd.calendar.logic import (
     authorization_state,
     outcome_error,
 )
+
+logger = logging.getLogger(__name__)
 
 #: EKEntityType raw values.
 _ENTITY = {"calendar": 0, "reminders": 1}
@@ -102,7 +106,17 @@ def _request(
     done = Event()
     answer: list[bool] = []
 
-    def completion(granted: bool, _error: object | None) -> None:
+    def completion(granted: bool, error: NativeError | None) -> None:
+        if error is not None:
+            # Task 857: the request once completed at once with no prompt
+            # and this error was dropped. Domain and code only: the
+            # message and user info may name calendars or reminders.
+            logger.warning(
+                "EventKit %s request failed: domain %s, code %s",
+                kind,
+                error.domain(),
+                error.code(),
+            )
         answer.append(granted)
         done.set()
 
