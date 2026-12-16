@@ -118,6 +118,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "schedule_run_now",
                 "needs_you",
                 "live_activity",
+                "never_ask",
                 "schedule_run_now",
             ],
             # The limits the attachments feature enforces, from one place.

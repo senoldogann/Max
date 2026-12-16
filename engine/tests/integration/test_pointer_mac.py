@@ -26,6 +26,7 @@ def _on_screen(pid: int) -> bool:
     return any(window.get("kCGWindowOwnerPID") == pid for window in list(windows or []))
 
 
+@pytest.mark.mac_tcc
 def test_the_panel_shows_and_hides_for_a_model_capture() -> None:
     async def scenario() -> None:
         process = await asyncio.create_subprocess_exec(
