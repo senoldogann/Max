@@ -127,6 +127,8 @@ def test_a_scheduled_retry_waits_for_the_erase_and_fires_after(tmp_path: Path) -
 class _Chrome:
     def __init__(self) -> None:
         self.starts = 0
+        # Read by the service before a launch since task 555 (PR #418).
+        self.is_started = False
 
     async def start(self) -> None:
         self.starts += 1

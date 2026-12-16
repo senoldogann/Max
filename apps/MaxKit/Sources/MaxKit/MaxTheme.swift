@@ -40,6 +40,9 @@ public enum MaxTheme {
         case link
         case statusGreen
         case statusBlue
+        /// The amber status dot: darkened in light mode so the dot clears
+        /// 3:1 on `background` and `surface`; the badge yellow in dark mode.
+        case statusAmber
         case badgeYellow
         /// The glyph on a `badgeYellow` badge: dark in both appearances,
         /// because the badge color does not change with them.
@@ -82,8 +85,9 @@ public enum MaxTheme {
             case .separator: return ColorPair(light: "#E6E6E8", dark: "#2C2C2E")
             case .controlStroke: return ColorPair(light: "#C7C7CC", dark: "#48484A")
             case .link: return ColorPair(light: "#2F6FDE", dark: "#5A93F0")
-            case .statusGreen: return ColorPair(light: "#34A853", dark: "#34A853")
+            case .statusGreen: return ColorPair(light: "#2E7D46", dark: "#34A853")
             case .statusBlue: return ColorPair(light: "#2F6FDE", dark: "#2F6FDE")
+            case .statusAmber: return ColorPair(light: "#B45309", dark: "#E3B341")
             case .badgeYellow: return ColorPair(light: "#E3B341", dark: "#E3B341")
             case .onBadge: return ColorPair(light: "#111111", dark: "#111111")
             case .destructive: return ColorPair(light: "#E5484D", dark: "#E5484D")
@@ -159,6 +163,9 @@ public enum MaxTheme {
             case .cardMeta: return .system(.caption, design: .monospaced, weight: .regular)
             case .code: return .system(.subheadline, design: .monospaced, weight: .regular)
             case .namePill: return .system(.subheadline, design: .default, weight: .semibold)
+            // The two Mac styles are fixed sizes at the default Dynamic
+            // Type size; use sites scale them with `@ScaledMetric`
+            // through `font(atScaledSize:)` (`MaxTheme+MacFrame.swift`).
             case .macPageTitle: return .system(size: 34, weight: .bold, design: .default)
             case .macChatBody: return .system(size: 16, weight: .regular, design: .default)
             }
@@ -226,8 +233,8 @@ public enum MaxTheme {
         public static let settingsSectionGap: CGFloat = 24
         public static let leadingAvatarSize: CGFloat = 56
         public static let sectionDotSize: CGFloat = 10
-        public static let sectionDotContainer: CGFloat = 28
-        public static let sectionDotOpacity: Double = 0.2
+        /// The small status dot badged on a bare row icon.
+        public static let statusDotSize: CGFloat = 8
         /// The smallest allowed touch target.
         public static let minTouchTarget: CGFloat = 44
         /// The gap between the status bar and the main chrome.
@@ -280,14 +287,20 @@ public enum MaxTheme {
     ///
     /// A `foregroundStyle` applied to the result of `text(_:style:)` does not win over the style's own
     /// color, so callers that need a different color pass it here.
-    public static func text(_ resource: LocalizedStringResource, style: TextStyle, color: ColorToken) -> Text {
+    public static func text(
+        _ resource: LocalizedStringResource, style: TextStyle, color: ColorToken,
+        scaledSize: CGFloat? = nil
+    ) -> Text {
         // Uppercase styles need the resolved string first, uppercased with the resource's
         // locale so Turkish keeps its dotted İ; other styles keep the resource so the text
         // follows the locale while the view is alive.
         let content = style.isUppercase
             ? Text(verbatim: String(localized: resource).uppercased(with: resource.locale))
             : Text(resource)
-        return styled(content, style: style, color: color)
+        return styled(
+            content, style: style, color: color,
+            font: scaledSize.map { style.font(atScaledSize: $0) } ?? style.font
+        )
     }
 
     /// Text shown exactly as it arrived, in one style: message bodies, goal titles,
@@ -310,9 +323,11 @@ public enum MaxTheme {
         string
     }
 
-    private static func styled(_ content: Text, style: TextStyle, color: ColorToken) -> Text {
+    private static func styled(
+        _ content: Text, style: TextStyle, color: ColorToken, font: Font? = nil
+    ) -> Text {
         let styled = content
-            .font(style.font)
+            .font(font ?? style.font)
             .foregroundStyle(color.color)
         guard let tracking = style.tracking else { return styled }
         return styled.tracking(tracking)

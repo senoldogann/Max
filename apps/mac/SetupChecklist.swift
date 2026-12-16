@@ -88,7 +88,13 @@ struct SetupChecklist: View {
     private var agentRow: some View {
         HStack(spacing: 10) {
             MaxIcon.circlePlay.view(size: MaxTheme.Spacing.smallIconSize)
-                .foregroundStyle(agent.status.glyphToken.color)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .overlay(alignment: .bottomTrailing) {
+                    Circle()
+                        .fill(agent.status.dotToken.color)
+                        .frame(width: 6, height: 6)
+                        .offset(x: 2, y: 2)
+                }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: agent.status.label)
@@ -200,7 +206,7 @@ struct SetupChecklist: View {
         } else if let errorText = session.errorText {
             HStack(spacing: 10) {
                 MaxIcon.alert.view(size: MaxTheme.Spacing.smallIconSize)
-                    .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                     .accessibilityHidden(true)
                 MaxTheme.verbatim(errorText, style: .caption)
                     .fixedSize(horizontal: false, vertical: true)
@@ -357,13 +363,13 @@ func setupGrantIcon(_ pane: PermissionPane) -> MaxIcon {
     }
 }
 
-/// The agent glyph's color: green while Max runs in the background,
-/// yellow while it waits for the owner. The words stay `textPrimary`.
+/// The agent status dot's color: green while Max runs in the background,
+/// amber while it waits for the owner. The glyph and words stay monochrome.
 extension AgentStatus {
-    var glyphToken: MaxTheme.ColorToken {
+    var dotToken: MaxTheme.ColorToken {
         switch self {
         case .enabled: return .statusGreen
-        case .requiresApproval, .notRegistered, .notFound: return .badgeYellow
+        case .requiresApproval, .notRegistered, .notFound: return .statusAmber
         }
     }
 }

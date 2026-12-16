@@ -25,6 +25,11 @@ import SwiftUI
 /// leave the accessibility tree one by one and the field gives up the
 /// keyboard, so VoiceOver stays in the drawer (tasks 301 and 656).
 public struct Composer: View {
+    /// The Mac field's text size, scaling with Dynamic Type from
+    /// `macChatBody`'s 16 pt base; on iOS the field keeps the `body`
+    /// style, which scales on its own and ignores this metric.
+    @ScaledMetric(relativeTo: .body) private var macChatSize: CGFloat = 16
+
     /// The appearance store, when an app root injected one; previews and
     /// components without it draw the default look.
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
@@ -199,7 +204,10 @@ public struct Composer: View {
 
     private var field: some View {
         TextField(localized("Message", table: "Shared"), text: $text,
-            prompt: MaxTheme.text(placeholder, style: ComposerMetrics.fieldTextStyle, color: placeholderColor),
+            prompt: MaxTheme.text(
+                placeholder, style: ComposerMetrics.fieldTextStyle, color: placeholderColor,
+                scaledSize: macChatSize
+            ),
             axis: .vertical
         )
             .textFieldStyle(.plain)
@@ -209,7 +217,7 @@ public struct Composer: View {
             // from cannot wrap into five lines and push the composer below
             // the window (task 570, PR #432). A draft still grows to five.
             .lineLimit(text.isEmpty ? 1...1 : 1...5)
-            .font(ComposerMetrics.fieldTextStyle.font)
+            .font(ComposerMetrics.fieldTextStyle.font(atScaledSize: macChatSize))
             .foregroundStyle(ComposerMetrics.fieldTextStyle.colorToken.color)
             .onSubmit { send() }
             // A covered field is disabled as well as hidden: SwiftUI resigns

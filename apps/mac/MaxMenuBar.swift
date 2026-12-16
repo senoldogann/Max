@@ -141,11 +141,19 @@ struct MaxMenuBar: View {
         "Max, \(session.needsYou) approvals waiting"
     }
 
-    /// The status in words, with only the glyph in the status color.
+    /// The status in words, the glyph monochrome with its status dot.
     private var statusLine: some View {
         HStack(spacing: 8) {
             session.status.icon.view(size: 16)
-                .foregroundStyle(session.status.tint.color)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .overlay(alignment: .bottomTrailing) {
+                    if let dot = session.status.statusDot {
+                        Circle()
+                            .fill(dot.color)
+                            .frame(width: 6, height: 6)
+                            .offset(x: 2, y: 2)
+                    }
+                }
             MaxTheme.verbatim(session.status.title, style: .rowTitle)
             Spacer(minLength: 0)
         }
@@ -159,7 +167,13 @@ struct MaxMenuBar: View {
     private var agentWarning: some View {
         HStack(spacing: 8) {
             MaxIcon.circlePlay.view(size: 16)
-                .foregroundStyle(agent.status.glyphToken.color)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .overlay(alignment: .bottomTrailing) {
+                    Circle()
+                        .fill(agent.status.dotToken.color)
+                        .frame(width: 6, height: 6)
+                        .offset(x: 2, y: 2)
+                }
                 .accessibilityHidden(true)
             MaxTheme.text("Not running in the background", style: .caption, color: .textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
