@@ -156,7 +156,7 @@ private struct MacFeedRow: View {
             }
             .padding(.vertical, MaxTheme.Spacing.listRowVertical)
             .contentShape(Rectangle())
-            .maxRowHover()
+            .maxRowHover(wholeRow: true)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)

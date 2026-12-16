@@ -90,11 +90,13 @@ struct MaxMenuBar: View {
                     Button("Cancel") {
                         isConfirmingStop = false
                     }
+                    .maxPointerCursor()
                     .keyboardShortcut(.cancelAction)
                     Button("Stop", role: .destructive) {
                         isConfirmingStop = false
                         Task { await session.stopEverything() }
                     }
+                    .maxPointerCursor()
                     // `role: .destructive` does not tint a bordered button on the Mac.
                     .tint(destructiveButtonTint.color)
                     .keyboardShortcut(.defaultAction)
@@ -106,6 +108,7 @@ struct MaxMenuBar: View {
             Button("Stop everything", role: .destructive) {
                 isConfirmingStop = true
             }
+            .maxPointerCursor()
             // `role: .destructive` does not tint a bordered button on the Mac.
             .tint(destructiveButtonTint.color)
             .disabled(session.runs.isEmpty || session.isStopping)
@@ -144,6 +147,7 @@ struct MaxMenuBar: View {
                     engineInstall.startIfNeeded(agent: agent)
                 }
             }
+            .maxPointerCursor()
             .controlSize(.small)
             .accessibilityLabel("Start Max in the background")
         }
@@ -197,6 +201,7 @@ struct MenuRowButtonStyle: ButtonStyle {
                 )
                 .contentShape(Rectangle())
                 .onHover { isHovered = $0 }
+                .maxPointerCursor()
         }
     }
 }

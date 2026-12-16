@@ -71,6 +71,7 @@ public struct LivePanelView: View {
                     .tag(LiveStreamChoice.desktop)
             }
             .pickerStyle(.segmented)
+            .maxPointerCursor()
             .labelsHidden()
             switch selection.presentation(hasChatBrowser: chatBrowser != nil) {
             case .preview:
@@ -110,6 +111,7 @@ public struct LivePanelView: View {
             Text(browserSelected ? localized("Open browser", table: "Shared") : localized("Show desktop", table: "Live"))
         }
         .accessibilityIdentifier(browserSelected ? "inspector-open-browser" : "inspector-show-desktop")
+        .maxPointerCursor()
     }
 }
 

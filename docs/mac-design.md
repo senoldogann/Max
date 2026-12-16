@@ -170,7 +170,7 @@ column; below ~900 pt it overlays with a scrim. A close `x` sits top-right; `Esc
 Header: the avatar large (120 pt on the Mac; the reference draws ~150) with an edit pencil
 badge (hidden until avatar editing exists), the name in bold under it, and a green "Connected"
 status line — or the actual state, in its token color, when not connected. The header's close `x`
-is a glass circle. Clicking the header
+is a plain icon, like the panel toggle. Clicking the header
 avatar opens the same menu as the iPhone's: "Soul and Memory" (the inspector's Memory segment)
 and "Background color" (the Appearance avatar background choices, checked on the current one);
 the rail avatar keeps toggling the panel. Under the header, a glass segmented control with icon
@@ -241,7 +241,7 @@ right-click menus for row actions that today hide behind swipe or buttons.
   Interests, Productivity, Something else), each with a chevron. The shared `GoalsScreen`
   keeps its session; the Mac frame supplies the column and title.
 - **Schedules** lists recurring (`clock-3`) and one-off (calendar with the yellow badge) rows
-  with title, detail and next run, create in the title row as a plus circle, the same control as the iPhone, and the existing
+  with title, detail and next run, create in the title row as a plain plus, the same control as the iPhone, and the existing
   create sheet restyled as a centered card. It stays a rail page, not only an inspector
   segment, because creating and editing need the width — the same reason it is a sidebar
   destination today.

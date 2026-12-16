@@ -126,6 +126,7 @@ extension MacRootView {
                 Color.black.opacity(MaxTheme.Shadow.modalScrimOpacity)
                     .ignoresSafeArea()
                     .onTapGesture { showInspector = false }
+                    .maxPointerCursor()
                     .accessibilityLabel(Text("Hide panel"))
                     .accessibilityIdentifier("inspector-scrim")
                     .transition(.opacity)

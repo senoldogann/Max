@@ -167,7 +167,7 @@ private struct MemoryDocumentNotice: View {
     }
 }
 
-/// The viewer's way out: on iOS the 44 pt collapse circle of the sheets, on
+/// The viewer's way out: on iOS the 44 pt collapse button of the sheets, on
 /// the Mac a "Done" capsule that Escape also presses.
 private struct MemoryCloseButton: View {
     let action: () -> Void
@@ -180,12 +180,9 @@ private struct MemoryCloseButton: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
-                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                     .frame(width: MaxTheme.Spacing.chromeButtonSize, height: MaxTheme.Spacing.chromeButtonSize)
-                    .maxGlassSurface(Circle())
-                    .contentShape(Circle())
             }
-            .buttonStyle(MaxPressedOpacityStyle())
+            .buttonStyle(MaxIconButtonStyle.chrome)
             .keyboardShortcut(.cancelAction)
             .accessibilityLabel(Text(localized("Close", table: "Shared")))
         #else

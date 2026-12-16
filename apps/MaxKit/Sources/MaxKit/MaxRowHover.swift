@@ -7,6 +7,7 @@ import SwiftUI
 /// does not move. On iOS there is no pointer hover, so rows are
 /// unchanged.
 private struct MaxRowHover: ViewModifier {
+    let wholeRow: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
 
@@ -23,6 +24,7 @@ private struct MaxRowHover: ViewModifier {
                         .padding(.horizontal, -12)
                 }
                 .onHover { isHovered = $0 }
+                .maxPointerCursor(when: wholeRow)
                 .animation(
                     reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered
                 )
@@ -34,7 +36,7 @@ private struct MaxRowHover: ViewModifier {
 
 extension View {
     /// Highlights the row under the pointer on the Mac; a no-op on iOS.
-    public func maxRowHover() -> some View {
-        modifier(MaxRowHover())
+    public func maxRowHover(wholeRow: Bool = false) -> some View {
+        modifier(MaxRowHover(wholeRow: wholeRow))
     }
 }

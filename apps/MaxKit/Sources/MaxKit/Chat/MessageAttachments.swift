@@ -221,6 +221,7 @@ private struct MessageImageAttachment: View {
         .buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: spokenLabel))
         .accessibilityIdentifier("chat-message-image")
+        .maxPointerCursor()
         .task(id: loadKey) { await load() }
     }
 
@@ -345,6 +346,7 @@ private struct MessageFileAttachment: View {
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)
+        .maxPointerCursor()
         .disabled(isLoading)
         .accessibilityLabel(Text(verbatim: spokenLabel))
         .accessibilityIdentifier("chat-message-file")

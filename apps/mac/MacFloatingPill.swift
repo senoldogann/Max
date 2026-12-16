@@ -20,6 +20,7 @@ struct MacChatsPill: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .maxPointerCursor()
         .help(Text("Chats"))
         .accessibilityLabel(Text("Chats"))
         .accessibilityIdentifier("mac-chats-pill")
@@ -44,13 +45,10 @@ struct MacInspectorTogglePill: View {
     var body: some View {
         Button(action: action) {
             MaxIcon.panelRight.view(size: 16)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .frame(width: 36, height: 36)
-                .maxGlassSurface(Capsule())
-                .contentShape(Circle())
                 .accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MaxIconButtonStyle.chrome)
         .help(isInspectorShown ? Text("Hide panel") : Text("Show panel"))
         .accessibilityLabel(isInspectorShown ? Text("Hide panel") : Text("Show panel"))
         .accessibilityIdentifier(isInspectorShown ? "inspector-hide" : "inspector-show")
@@ -121,6 +119,7 @@ struct MacStatusPill: View {
             }
         }
         .menuStyle(.borderlessButton)
+        .maxPointerCursor()
         .menuIndicator(.hidden)
         .accessibilityLabel(Text(verbatim: statusText))
         .accessibilityIdentifier("mac-status-pill")

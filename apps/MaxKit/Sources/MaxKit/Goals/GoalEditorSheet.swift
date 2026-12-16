@@ -125,6 +125,7 @@ private struct GoalEditorSheet: View {
                     }
                 }
                 .pickerStyle(.menu)
+                .maxPointerCursor()
                 .labelsHidden()
                 .tint(MaxTheme.ColorToken.textSecondary.color)
             }
@@ -135,6 +136,7 @@ private struct GoalEditorSheet: View {
             Toggle(isOn: $tracking) {
                 MaxTheme.text(localized("Track this goal", table: "Goals"), style: .body)
             }
+            .maxPointerCursor()
             .padding(.horizontal, 16)
             .frame(minHeight: GoalEditorMetrics.rowHeight)
         }

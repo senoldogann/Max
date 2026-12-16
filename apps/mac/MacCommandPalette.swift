@@ -90,10 +90,8 @@ struct MacCommandPalette: View {
                     query = ""
                 } label: {
                     MaxIcon.close.view(size: 12)
-                        .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MaxIconButtonStyle.quiet)
                 .help("Clear search")
                 .accessibilityLabel("Clear search")
             }
@@ -201,7 +199,7 @@ struct MacCommandPalette: View {
             .macRowSelection(isSelected)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .onHover { hovering in
             if hovering { selection = index }
         }

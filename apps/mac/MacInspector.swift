@@ -91,13 +91,10 @@ struct MacInspector: View {
     private var closeButton: some View {
         Button(action: onClose) {
             MaxIcon.close.view(size: 16)
-                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .frame(width: 28, height: 28)
-                .maxGlassSurface(Circle())
-                .contentShape(Circle())
                 .accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MaxIconButtonStyle.quiet)
         .help(Text("Hide panel"))
         .accessibilityLabel(Text("Hide panel"))
         .accessibilityIdentifier("inspector-close")
@@ -375,6 +372,7 @@ struct MacInspectorSegments: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .maxPointerCursor()
         .keyboardShortcut(panel.shortcut, modifiers: [.command, .option])
         .help(Text(verbatim: panel.title))
         .accessibilityLabel(label(for: panel))

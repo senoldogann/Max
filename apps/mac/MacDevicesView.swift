@@ -40,6 +40,7 @@ struct MacDevicesSection: View {
                     session.endPairingSheet()
                     showingPairing = true
                 }
+                .maxPointerCursor()
                 .accessibilityIdentifier("devices-pair-iphone")
             }
         }
@@ -112,6 +113,7 @@ struct MacDevicesSection: View {
                 Button("Try again") {
                     Task { await session.load() }
                 }
+                .maxPointerCursor()
                 .controlSize(.small)
                 .disabled(session.isLoading)
             }
@@ -141,6 +143,7 @@ struct MacDevicesSection: View {
                 MaxIcon.more.view(size: 16)
             }
             .menuStyle(.borderlessButton)
+            .maxPointerCursor()
             .menuIndicator(.hidden)
             .fixedSize()
             .disabled(session.revokingIDs.contains(device.id))

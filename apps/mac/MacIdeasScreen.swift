@@ -153,7 +153,7 @@ private struct MacIdeaRow: View {
             .padding(.vertical, MaxTheme.Spacing.listRowVertical)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .maxRowHover()
+            .maxRowHover(wholeRow: true)
         }
         .buttonStyle(.plain)
         .contextMenu {

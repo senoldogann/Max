@@ -31,7 +31,7 @@ Part of [Max design language](../design.md).
 | `groupedSeparator` | `#E6E6E8` | `#3A3A3C` | hairline dividers inside grouped settings cards |
 | `destructiveText` | `#C8333A` | `#FF6369` | destructive words the owner reads, such as "Unpair this iPhone" (4.5:1 on grouped cards) |
 | `scrim` | black at 16% | black at 50% | the dim over the live screen while the drawer is open (`Shadow.scrimOpacityLight` / `Dark`) |
-| `pictureControl` | black at 45% | same | the circle behind the expand and close controls on a live picture (`Shadow.pictureControlOpacity`) |
+| `pictureControl` | black at 45% | same | the noninteractive play badge on a pending video thumbnail (`Shadow.pictureControlOpacity`) |
 | `pictureBarScrim` | black at 60% | same | the dim under the full-screen viewer's top and bottom bars (`Shadow.pictureBarScrimOpacity`) |
 
 Section dots are a 10 pt filled circle inside a 28 pt circle of the same color at 20% opacity.

@@ -54,6 +54,7 @@ public struct ShareSheetView: View {
                         Text(String(localized: "Current chat", bundle: .module))
                             .tag(ShareTarget.currentChat)
                     }
+                    .maxPointerCursor()
                     .labelsHidden()
                     .accessibilityIdentifier("share.target")
                 }
@@ -81,6 +82,7 @@ public struct ShareSheetView: View {
                     Button(String(localized: "Cancel", bundle: .module), role: .cancel) {
                         onCancel()
                     }
+                    .maxPointerCursor()
                     .disabled(isSending)
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -88,6 +90,7 @@ public struct ShareSheetView: View {
                         ProgressView()
                     } else {
                         Button(String(localized: "Send", bundle: .module)) { onSend() }
+                            .maxPointerCursor()
                             .disabled(!canSend)
                             .accessibilityIdentifier("share.send")
                     }

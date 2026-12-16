@@ -84,6 +84,7 @@ public struct ApprovalCard: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .maxPointerCursor()
                     .disabled(approval.isDeciding)
                     .accessibilityIdentifier("approval-card-deny")
                 }

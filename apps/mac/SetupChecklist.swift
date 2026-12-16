@@ -73,6 +73,7 @@ struct SetupChecklist: View {
                 Button("Open System Settings") {
                     openURL(url)
                 }
+                .maxPointerCursor()
                 .controlSize(.small)
                 .accessibilityLabel("Open System Settings for sleep")
             }
@@ -109,6 +110,7 @@ struct SetupChecklist: View {
             Button("Open System Settings") {
                 agent.openLoginItemsSettings()
             }
+            .maxPointerCursor()
             .controlSize(.small)
             .accessibilityLabel("Open System Settings for Login Items")
         } else if agent.status.canRegister
@@ -118,6 +120,7 @@ struct SetupChecklist: View {
                 agent.register()
                 engineInstall.startIfNeeded(agent: agent)
             }
+            .maxPointerCursor()
             .controlSize(.small)
             .accessibilityLabel("Start Max in the background")
         }
@@ -156,6 +159,7 @@ struct SetupChecklist: View {
                 Button("Open System Settings") {
                     loginItem.openLoginItemsSettings()
                 }
+                .maxPointerCursor()
                 .controlSize(.small)
                 .accessibilityLabel("Open System Settings for Login Items")
             }
@@ -204,6 +208,7 @@ struct SetupChecklist: View {
                 Button("Try again") {
                     Task { await session.refresh() }
                 }
+                .maxPointerCursor()
                 .controlSize(.small)
                 .accessibilityLabel("Try to read the grants again")
             }
@@ -251,6 +256,7 @@ struct SetupChecklist: View {
                 Button("Allow…") {
                     Task { await session.ask(kind) }
                 }
+                .maxPointerCursor()
                 .controlSize(.small)
                 .disabled(session.asking != nil)
                 .accessibilityLabel("Allow \(step.pane.label) access")
@@ -260,6 +266,7 @@ struct SetupChecklist: View {
             Button("Open System Settings") {
                 openURL(url)
             }
+            .maxPointerCursor()
             .controlSize(.small)
             .accessibilityLabel("Open System Settings for \(step.pane.label)")
         }
@@ -315,12 +322,14 @@ struct DictationInstallButton: View {
             Button("Install") {
                 Task { await session.installDictationModel() }
             }
+            .maxPointerCursor()
             .controlSize(.small)
             .accessibilityLabel("Download the dictation model")
         case .failed:
             Button("Try again") {
                 Task { await session.installDictationModel() }
             }
+            .maxPointerCursor()
             .controlSize(.small)
             .accessibilityLabel("Try the dictation model download again")
         case .unknown, .installed, .downloading:

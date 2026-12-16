@@ -66,6 +66,7 @@ extension AppearanceSettingsScreen {
                     Text(verbatim: store.settings.avatarSize.title)
                 }
                 .menuStyle(.button)
+                .maxPointerCursor()
                 .fixedSize()
             } label: {
                 Text(localized("Size", table: "Appearance"))
@@ -105,6 +106,7 @@ extension AppearanceSettingsScreen {
                     .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .maxPointerCursor()
                 .accessibilityLabel(choice.title)
                 .accessibilityAddTraits(store.settings.mode == choice ? .isSelected : [])
                 .accessibilityIdentifier("appearance-mode-\(choice.rawValue)")
