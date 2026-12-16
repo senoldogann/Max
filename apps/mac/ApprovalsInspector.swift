@@ -208,10 +208,11 @@ struct ApprovalsInspector: View {
                     approvalSourceText(for: approval, locale: .current), style: .caption
                 )
                 HStack(spacing: 6) {
-                    MaxTheme.verbatim(
-                        presentation.statusText, style: .caption,
-                        color: presentation.statusColor
-                    )
+                    Circle()
+                        .fill(presentation.statusDot.color)
+                        .frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                    MaxTheme.verbatim(presentation.statusText, style: .caption)
                     MaxTheme.verbatim(metaLine(approval), style: .caption)
                 }
             }

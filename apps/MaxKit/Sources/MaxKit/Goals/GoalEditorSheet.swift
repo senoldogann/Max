@@ -163,7 +163,7 @@ private struct GoalEditorSheet: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 16, height: 16)
-                .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .accessibilityHidden(true)
             MaxTheme.verbatim(failure, style: .caption)
                 .fixedSize(horizontal: false, vertical: true)

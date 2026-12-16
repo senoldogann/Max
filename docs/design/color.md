@@ -8,7 +8,7 @@ Part of [Max design language](../design.md).
 |---|---|---|---|
 | `background` | `#FAFAFA` | `#000000` | screen background |
 | `surface` | `#FFFFFF` | `#1C1C1E` | grouped cards, sheets, tab bar |
-| `surfaceMuted` | `#F2F2F3` | `#2C2C2E` | selected tab capsule, state circles and capsule buttons |
+| `surfaceMuted` | `#F2F2F3` | `#2C2C2E` | selected tab capsule and capsule buttons |
 | `assistantBubble` | `#EBEBED` | `#1F1F1F` | card, question and mail surfaces inside a reply (assistant text itself has no bubble) |
 | `textPrimary` | `#111111` | `#F5F5F5` | titles, body |
 | `textSecondary` | `#6B6B70` | `#9A9AA0` | subtitles, timestamps |
@@ -17,8 +17,9 @@ Part of [Max design language](../design.md).
 | `separator` | `#E6E6E8` | `#2C2C2E` | list dividers |
 | `controlStroke` | `#C7C7CC` | `#48484A` | unchecked checkbox and other control outlines |
 | `link` | `#2F6FDE` | `#5A93F0` | inline links, PR/issue refs |
-| `statusGreen` | `#34A853` | same | connected, "Tracking" section dot |
-| `statusBlue` | `#2F6FDE` | same | "Goals" section dot |
+| `statusGreen` | `#2E7D46` | `#34A853` | connected and done status dots, "Tracking" section dot |
+| `statusBlue` | `#2F6FDE` | same | scheduled status dots, "Goals" section dot |
+| `statusAmber` | `#B45309` | `#E3B341` | interrupted, waiting and reconnecting status dots |
 | `badgeYellow` | `#E3B341` | same | scheduled-once badge |
 | `onBadge` | `#111111` | same | the glyph on a `badgeYellow` badge |
 | `destructive` | `#E5484D` | same | unread dot, destructive actions |
@@ -34,7 +35,10 @@ Part of [Max design language](../design.md).
 | `pictureControl` | black at 45% | same | the noninteractive play badge on a pending video thumbnail (`Shadow.pictureControlOpacity`) |
 | `pictureBarScrim` | black at 60% | same | the dim under the full-screen viewer's top and bottom bars (`Shadow.pictureBarScrimOpacity`) |
 
-Section dots are a 10 pt filled circle inside a 28 pt circle of the same color at 20% opacity.
+Section dots are a plain 10 pt filled circle, with no halo. Status dots badged on a bare icon are 8 pt
+at its bottom-trailing corner; every status dot token (`statusGreen`, `statusBlue`, `statusAmber`,
+`destructive`) clears 3:1 against `background` and `surface` in both appearances (unit-tested), which
+is why the light `statusGreen` and `statusAmber` are darkened.
 
 Every switch is the system switch on a `statusGreen` track (`.toggleStyle(.maxSwitch)`, set once at the iOS
 root): the ink accent would put the white knob on a near-white track in dark mode.

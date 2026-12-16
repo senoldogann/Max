@@ -203,7 +203,7 @@ struct MacEngineSettingsPane: View {
     private func failureRow(_ text: String, retry: @escaping () -> Void) -> some View {
         HStack(spacing: 10) {
             MaxIcon.alert.view(size: 16)
-                .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .accessibilityHidden(true)
             MaxTheme.verbatim(text, style: .caption)
                 .fixedSize(horizontal: false, vertical: true)
@@ -217,7 +217,7 @@ struct MacEngineSettingsPane: View {
     private func failureText(_ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             MaxIcon.alert.view(size: 14)
-                .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .accessibilityHidden(true)
             MaxTheme.verbatim(text, style: .caption)
                 .fixedSize(horizontal: false, vertical: true)

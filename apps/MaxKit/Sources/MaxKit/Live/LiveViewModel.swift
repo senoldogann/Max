@@ -206,11 +206,20 @@ public final class LiveViewModel: Identifiable {
             )
         case .control(.owner, _):
             controlErrorMessage = nil
-        case .browserIdle(true), .reconnecting(_):
-            // Idle and reconnecting have their own screens; a decode
-            // error left over from the last picture must not cover
-            // them, least of all idle, where no new frame is coming
-            // to clear it.
+        case .browserIdle(true):
+            // The page went blank: the last picture is stale and must
+            // not come back when idle ends, in the mini player or the
+            // full view, before the new page's first frame (task 780).
+            latestFrameImage = nil
+            latestFrame = nil
+            decodeGate.reset()
+            // Idle has its own screen; a decode error left over from
+            // the last picture must not cover it, where no new frame
+            // is coming to clear it.
+            if errorMessage == frameDecodeError {
+                errorMessage = nil
+            }
+        case .reconnecting(_):
             if errorMessage == frameDecodeError {
                 errorMessage = nil
             }
@@ -246,7 +255,11 @@ public final class LiveViewModel: Identifiable {
                 self.decodeGate.reset()
                 return
             }
-            let next = self.decodeGate.finish()
+            // A frame the gate no longer holds was invalidated while
+            // it decoded (the page went blank): its picture is stale
+            // and must not come back over the idle state.
+            guard self.decodeGate.decoding == frame else { return }
+            let next = self.decodeGate.finish(frame)
             if let image {
                 self.latestFrameImage = image
                 self.latestFrame = frame

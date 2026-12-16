@@ -24,7 +24,7 @@ struct SkillComposerLane: View {
                 picker(skillPickerMatches(catalog, prefix: prefix), scope: session.skillScope)
             }
             if draft.isSlashLeading, let issue = session.skillIssue {
-                ChatNotice(icon: .alert, iconColor: .textSecondary, text: issue.ownerText, alignment: .leading)
+                ChatNotice(icon: .alert, text: issue.ownerText, alignment: .leading)
             }
             if offersLiteral {
                 Button {
