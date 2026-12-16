@@ -160,7 +160,7 @@ private struct CardDetailMoreMenu: View {
         .menuStyle(.button)
         .buttonStyle(MaxPressedOpacityStyle())
         .menuIndicator(.hidden)
-        .accessibilityLabel(Text(localized("More", table: "Chat")))
+        .accessibilityLabel(Text(localized("More", table: "Shared")))
         .accessibilityIdentifier("card-detail-more")
     }
 }

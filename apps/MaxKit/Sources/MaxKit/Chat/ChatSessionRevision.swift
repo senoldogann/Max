@@ -54,11 +54,20 @@ extension ChatSession {
         guard let id = editingMessageID else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isReadOnly, let conversationID else { return }
+        // The draft this edit owns: if the owner cancels and types a
+        // new draft (or edits another message) while maxd answers,
+        // the late success must not erase what replaced it (task 720).
+        let generation = draftGeneration
         guard let accepted = await revise(conversationID: conversationID, messageID: id, text: text)
         else { return }
         guard !isDiscarded, self.conversationID == conversationID else { return }
-        editingMessageID = nil
-        restoreDraft("", dictated: false)
+        if editingMessageID == id, draftGeneration == generation {
+            editingMessageID = nil
+            restoreDraft("", dictated: false)
+        } else if editingMessageID == id {
+            // The edit landed; words typed since are a plain draft now.
+            editingMessageID = nil
+        }
         if spoken { spokenRuns[accepted.runID] = language }
         startRevisedRun(messageID: id, text: text, runID: accepted.runID)
     }

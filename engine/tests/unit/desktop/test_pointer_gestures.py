@@ -7,6 +7,7 @@ import pytest
 from maxd.desktop.control_steps import choose_context
 from maxd.desktop.pointer_gestures import drag, hover, pointer_press, set_value
 from maxd.desktop.service import DesktopError
+from maxd.desktop.stop_tap import MAX_INPUT_TAG
 from maxd.desktop.view import AxNode, Frame
 
 
@@ -56,9 +57,13 @@ def test_double_click_sets_each_click_count_and_uses_the_same_pid() -> None:
     assert [call.args[0] for call in events.CGEventPostToPid.call_args_list] == [42] * 4
     assert [call.args[1][0] for call in events.CGEventPostToPid.call_args_list] == [1, 2, 1, 2]
     assert [call.args[-1] for call in events.CGEventSetIntegerValueField.call_args_list] == [
+        MAX_INPUT_TAG,
         1,
+        MAX_INPUT_TAG,
         1,
+        MAX_INPUT_TAG,
         2,
+        MAX_INPUT_TAG,
         2,
     ]
     assert [call.args[-1] for call in events.CGEventSetFlags.call_args_list] == [1 << 17] * 4

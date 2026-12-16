@@ -1,16 +1,19 @@
 # Max architecture: memory
 
-- **Memory:** `SOUL.md` and `MEMORY.md` in `~/Library/Application Support/Max/` are the source of truth, plain
-  Markdown the owner can edit. Both go into every system prompt, each in a section whose opening and closing
+- **Memory:** `IDENTITY.md`, `SOUL.md` and `MEMORY.md` in `~/Library/Application Support/Max/` are the source of truth, plain
+  Markdown the owner can edit. IDENTITY.md holds who Max is (name, character, vibe, signature emoji); its
+  Name line is the one source for the name the profile shows, seeded with the name the apps used to
+  hardcode, and it changes only when the owner and Max settle a change together. All three go into every
+  system prompt, each in a section whose opening and closing
   tags both carry its revision (a SHA-256 prefix of the file), so the file's own text cannot forge the end; the
   prompt says only that exact closing tag ends a section and that the memory section is the owner's notes:
-  data, not new instructions. In the prompt copy, any tag-like `soul` or `memory` inside a file (opening or
+  data, not new instructions. In the prompt copy, any tag-like `identity`, `soul` or `memory` inside a file (opening or
   closing, with spaces, invisible characters, fullwidth letters or look-alike brackets) is escaped. A result
   that hands a file back to the run gives its text unescaped, inside the same unforgeable fence.
   The sections are followed by a `<context>` block with the owner's local date, weekday, IANA time zone and
   locale. The block changes once a day, so the system prompt stays cacheable; the hour and minute go into the
   latest user turn the provider receives, as a `[Current time: HH:MM]` line that is never stored in the
-  conversation. Both are read when the run starts: the Mac's zone (`TZ`, else the `/etc/localtime` link) for a
+  conversation. All three are read when the run starts: the Mac's zone (`TZ`, else the `/etc/localtime` link) for a
   chat, the schedule's zone for a scheduled run, and the Mac's locale (`NSLocale`, cached by Foundation, so a
   change needs a maxd restart). A zone that cannot be read fails the run with an `unavailable` error that says
   why, rather than a guess.
@@ -39,7 +42,7 @@
   number outside `People` and `Preferences`, and inside them without a verbatim owner quote carrying it; a
   sending verb in `Preferences` or `Lessons` without such a quote; a full future date with a task word
   (day-and-month dates, weekdays and "every Sunday" pass, so birthdays, anniversaries and routines are
-  kept); tag-like `soul` or `memory` text; invisible or control characters; a URL anywhere except a bare
+  kept); tag-like `identity`, `soul` or `memory` text; invisible or control characters; a URL anywhere except a bare
   host in `How-to`; and text addressed to the assistant outside `Preferences` and `Lessons`. Deadlines go
   to goals, timed intents to schedules, past events stay in chats, credentials go to the vault. There are no
   inferred entries.
@@ -60,8 +63,8 @@
   `said` evidence, never in `How-to`. When the file grows over its 16 KiB budget, or loose lines remain, a
   review pass merges, shortens and moves entries; it never adds or removes a fact. Background writers apply
   per op: refused ops drop and are counted by reason, because nobody is there to retry. Scheduled runs get
-  no memory write tool. `memory_write` is `SOUL.md` only, with the same compare-and-swap the owner's editor
-  uses; `memory_append` stays for one release as an alias that adds into `Preferences`. Under Memory Block
+  no memory write tool. `memory_write` is `IDENTITY.md` and `SOUL.md` only, with the same compare-and-swap the owner's
+  editor uses; `memory_append` stays for one release as an alias that adds into `Preferences`. Under Memory Block
   there are no memory writes at all; under Ask, in-chat edits ask on a card and the background passes are
   skipped, since no card may appear without a chat. Under taint, `memory_edit` asks in every mode (the taint ask lands with task 319; until then the Memory category alone decides).
 - **Forget, undo, history.** "Forget that" removes the entry and writes a tombstone for its key hash and
@@ -83,9 +86,10 @@
   list. The owner's editor is not an assistant action and is not gated. All writers and the editor
   end in one atomic replace under one lock, after the checks; backups keep the ten latest copies
   per file plus the newest copy of each of the last seven local days, taken under the write lock before a
-  review, a tidy, an owner save or an op that normalizes a line. A `SOUL.md` write asks in every mode, Full
-  Auto included (owner's decision), sends a `soul_changed` push with a fixed title and none of the file's text, and is refused
-  before approval when its diff does not fit the card in full.
+  review, a tidy, an owner save or an op that normalizes a line. An `IDENTITY.md` or `SOUL.md` write asks in every
+  mode, Full Auto included (owner's decision), and is refused before approval when its diff does not fit the
+  card in full; an approved write also sends an `identity_changed` or `soul_changed` push with a fixed title
+  and none of the file's text. A lesson goes to `MEMORY.md`, never `IDENTITY.md` or `SOUL.md`.
 - **Budget and recall.** The prompt copy of `MEMORY.md` is capped at 16 KiB: over it, the first 75% and last
   25% stay, cut on line boundaries around a marker naming the omitted bytes, and an op naming a key outside
   the visible copy first gets the full file and writes nothing, so the middle is never dropped silently.

@@ -1,12 +1,12 @@
 import Foundation
 import Observation
 
-/// One Soul or Memory document: loading it, editing a draft, and saving
+/// One Identity, Soul or Memory document: loading it, editing a draft, and saving
 /// the draft back through `MaxClient`.
 ///
 /// Shared by the Mac inspector and the iOS profile segment, so both save
 /// the same way: a conflict (409) keeps the draft and offers a reload,
-/// an oversized file (413) and an empty SOUL.md (422) name their cause,
+/// an oversized file (413) and an empty IDENTITY.md or SOUL.md (422) name their cause,
 /// and any other failure keeps the draft with a plain message.
 @MainActor
 @Observable
@@ -23,8 +23,12 @@ public final class MemoryDocumentSession: Identifiable {
     public private(set) var conflict = false
     /// Why the last load or save failed, or nil.
     public private(set) var issue: String?
+    /// True when the engine does not serve this document yet: an older
+    /// engine without IDENTITY.md, discovered from `GET /v1/version`
+    /// before the document is ever asked for (task 540).
+    public private(set) var unsupported = false
 
-    private let client: MaxClient
+    private var client: MaxClient
 
     public init(file: MemoryDocumentFile, client: MaxClient) {
         self.file = file
@@ -33,11 +37,25 @@ public final class MemoryDocumentSession: Identifiable {
 
     public nonisolated var id: MemoryDocumentFile { file }
 
-    /// Starts editing from the loaded document.
+    /// Points the session at a reconnected client, keeping the loaded
+    /// document, the draft and a conflict exactly as they are: the
+    /// roots own the session through an offline spell (task 728), and
+    /// the save after the reconnect goes to the new client against the
+    /// same base hash, so a file changed meanwhile still meets a 409.
+    public func adopt(client: MaxClient) {
+        self.client = client
+    }
+
+    /// Starts editing from the loaded document. Editing already in
+    /// progress resumes its draft instead of starting over: the editor
+    /// sheet can be taken away by an offline switch or a panel change
+    /// while the session, and its draft, stay with the root (task 728).
     public func beginEdit() {
         guard let document else { return }
-        draft = document.content
-        issue = nil
+        if !editing {
+            draft = document.content
+            issue = nil
+        }
         editing = true
     }
 
@@ -51,19 +69,36 @@ public final class MemoryDocumentSession: Identifiable {
         }
     }
 
-    /// Loads the document, replacing any draft. A failure keeps what is
-    /// already shown and says why in the owner's words (the Mac not
+    /// Loads the document. A draft being edited is kept and the load
+    /// does not run, unless the owner asked to discard the draft and
+    /// reload (the conflict notice): a segment or viewer reappearing
+    /// after an offline spell must not wipe unsaved edits (task 728).
+    /// A failure keeps what is already shown and says why in the
+    /// owner's words (the Mac not
     /// answering, this device offline); a draft caught in a conflict is
     /// named as kept. Editing that begins or changes while the load is
     /// in flight is newer than the load: its answer is dropped and the
     /// draft is kept (task 434).
-    public func load() async {
-        guard !working else { return }
+    public func load(discardingDraft: Bool = false) async {
+        guard !working, discardingDraft || !editing else { return }
         working = true
         defer { working = false }
         let editingAtStart = editing
         let draftAtStart = draft
         do {
+            // Only a version answer that lacks IDENTITY.md means the engine is too old;
+            // a failed check is a real error and shows as one (review-423).
+            unsupported = false
+            if file == .identity {
+                let info = try await client.serverInfo()
+                guard info.identityFile == true else {
+                    unsupported = true
+                    issue = String(
+                        localized: "Update Max on your Mac to edit Identity.", table: "Memory", bundle: .module
+                    )
+                    return
+                }
+            }
             let loaded = try await client.readMemory(file: file)
             guard !Task.isCancelled, editing == editingAtStart, draft == draftAtStart
             else { return }
@@ -84,9 +119,11 @@ public final class MemoryDocumentSession: Identifiable {
     /// Saves the draft against the loaded document's hash. Typing
     /// while the save is in flight is newer than the save: the saved
     /// document lands, and the newer draft stays open on top of it
-    /// instead of being wiped (task 434).
-    public func save() async {
-        guard !working, !conflict, let document else { return }
+    /// instead of being wiped (task 434). Returns how it ended, so a
+    /// rename can word it and retry a conflict (review-423).
+    @discardableResult
+    public func save() async -> MemorySaveOutcome {
+        guard !working, !conflict, let document else { return .notSent }
         working = true
         defer { working = false }
         let savedDraft = draft
@@ -99,20 +136,80 @@ public final class MemoryDocumentSession: Identifiable {
                 editing = false
             }
             issue = nil
-        } catch MaxClientError.http(let status, _) {
-            switch status {
-            case 409:
-                conflict = true
-                issue = String(localized: "Max changed this file while you were editing.", table: "Memory", bundle: .module)
-            case 413:
-                issue = String(localized: "This file is over 64 KB. Shorten it before saving.", table: "Memory", bundle: .module)
-            case 422 where file == .soul:
-                issue = String(localized: "Soul can’t be empty.", table: "Memory", bundle: .module)
-            default:
-                issue = String(localized: "Couldn’t save. Your draft is still here.", table: "Memory", bundle: .module)
-            }
+            return .saved
         } catch {
-            issue = String(localized: "Couldn’t save. Your draft is still here.", table: "Memory", bundle: .module)
+            let outcome = memorySaveOutcome(for: error)
+            if outcome == .conflict {
+                conflict = true
+            }
+            issue = memorySaveIssue(outcome, file: file)
+            return outcome
         }
+    }
+
+    /// Whether the rename pencil is enabled (see `identityRenameEnabled`).
+    public var renameEnabled: Bool {
+        identityRenameEnabled(
+            hasDocument: document != nil, working: working, editing: editing,
+            conflict: conflict, unsupported: unsupported
+        )
+    }
+
+    /// Writes `name` into IDENTITY.md's Name line, the iPhone's and the
+    /// Mac's rename (review-423). A conflict reloads the file once and
+    /// writes the name into the fresh text, so a change Max or the other
+    /// device made meanwhile is kept. A rename that does not land keeps
+    /// the loaded document and says why in `issue`; a conflict that is
+    /// still there leaves `conflict` set until a reload clears it.
+    @discardableResult
+    public func rename(to name: String) async -> MemorySaveOutcome {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard file == .identity, !trimmed.isEmpty, renameEnabled else { return .notSent }
+        var retried = false
+        while true {
+            guard let document else { return .notSent }
+            draft = withIdentityName(content: document.content, name: trimmed)
+            let outcome = await save()
+            switch identityRenameStep(after: outcome, retried: retried) {
+            case .finish:
+                if outcome != .saved {
+                    draft = ""
+                }
+                if let notice = identityRenameNotice(outcome) {
+                    issue = notice
+                }
+                return outcome
+            case .reloadAndRetry:
+                retried = true
+                draft = ""
+                await load()
+                if conflict {
+                    issue = identityRenameNotice(.conflict)
+                    return .conflict
+                }
+            }
+        }
+    }
+}
+
+/// The Soul and Memory sessions together, owned by a root that stays
+/// while the segment or inspector showing them is removed: the iOS
+/// profile sheet and the Mac root (task 728). An offline spell keeps
+/// the pair, so a draft survives it; the reconnect adopts its client
+/// into both sessions instead of building new ones.
+@MainActor
+public final class MemoryDocumentsSession {
+    public let soul: MemoryDocumentSession
+    public let memory: MemoryDocumentSession
+
+    public init(client: MaxClient) {
+        soul = MemoryDocumentSession(file: .soul, client: client)
+        memory = MemoryDocumentSession(file: .memory, client: client)
+    }
+
+    /// Points both sessions at a reconnected client, drafts kept.
+    public func adopt(client: MaxClient) {
+        soul.adopt(client: client)
+        memory.adopt(client: client)
     }
 }
