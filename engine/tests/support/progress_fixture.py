@@ -24,11 +24,14 @@ from maxd.settings import Settings
 from maxd.store import Run, RunStore
 from support.waits import HANG_GUARD_SECONDS
 
+# Far beyond the hang guard: under a loaded full suite the run's own
+# watchdog must not race the test's wait and end it as timed_out first
+# (task 712).
 RUN_LIMITS = RunLimits(
-    chat_seconds=60,
-    scheduled_seconds=60,
-    tidy_seconds=60,
-    text_job_seconds=60,
+    chat_seconds=3600,
+    scheduled_seconds=3600,
+    tidy_seconds=3600,
+    text_job_seconds=3600,
     scheduled_concurrency=2,
     advance_retry_seconds=(0.0, 0.0, 0.0),
 )
