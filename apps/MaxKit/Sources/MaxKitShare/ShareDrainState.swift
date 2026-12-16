@@ -1,18 +1,40 @@
 import Foundation
 
+/// The stable code a refusal is stored under (task 444): the app
+/// localizes it for the "Could not share" row; the engine's English
+/// sentence is never stored. An unknown code decodes as itself and
+/// shows the generic line.
+public struct ShareRefusalCode: RawRepresentable, Codable, Equatable, Sendable {
+    public var rawValue: String
+
+    public init(rawValue: String) { self.rawValue = rawValue }
+
+    public init(from decoder: Decoder) throws {
+        rawValue = try decoder.singleValueContainer().decode(String.self)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    public static let providerRefused = Self(rawValue: "provider_refused")
+    public static let tooLarge = Self(rawValue: "too_large")
+    public static let unsupportedType = Self(rawValue: "unsupported_type")
+    public static let unavailable = Self(rawValue: "unavailable")
+}
+
 /// Why maxd refused one share for good, kept with its payload so
 /// the "Could not share" row survives a relaunch and the drain skips
 /// the payload instead of retrying it on every open (task 444).
 public struct ShareRefusal: Codable, Equatable, Sendable {
-    /// The plain reason the row shows, in the owner's words.
-    public var reason: String
+    public var code: ShareRefusalCode
     /// Whether trying again can succeed: only a provider refusal
-    /// (this provider cannot read the file kind) can, once the
-    /// provider changes; over-limit and unsupported stay refused.
+    /// can, once the provider changes; the rest stay refused.
     public var retryable: Bool
 
-    public init(reason: String, retryable: Bool) {
-        self.reason = reason
+    public init(code: ShareRefusalCode, retryable: Bool) {
+        self.code = code
         self.retryable = retryable
     }
 }

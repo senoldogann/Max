@@ -84,6 +84,7 @@ type ApprovalTitleKey = Literal[
     "memory_edit",
     "goal_read",
     "goal_update",
+    "web_fetch_send",
     "calendar_create_event",
     "calendar_create_reminder",
     "generic",
@@ -281,6 +282,7 @@ def title_key_of(raw: object) -> ApprovalTitleKey:
             | "memory_edit"
             | "goal_read"
             | "goal_update"
+            | "web_fetch_send"
             | "calendar_create_event"
             | "calendar_create_reminder"
         ):

@@ -184,6 +184,18 @@
     "type": "ApprovalRequestedEvent (not read)"
   },
   {
+    "field": "GET /v1/policy response 200.site_rules",
+    "type": "PermissionPolicy.siteRules"
+  },
+  {
+    "field": "PATCH /v1/policy/categories/{category_id} response 200.site_rules",
+    "type": "PermissionPolicy.siteRules"
+  },
+  {
+    "field": "DELETE /v1/policy/site-rules/{scheme}/{host} response 200.site_rules",
+    "type": "PermissionPolicy.siteRules"
+  },
+  {
     "field": "GET /v1/version response 200.identity_file",
     "type": "VersionOut.identityFile"
   }

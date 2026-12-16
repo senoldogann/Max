@@ -14,10 +14,11 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import AwareDatetime, BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from maxd.api.auth import require_device_token
 from maxd.approvals.broker import ApprovalBroker
+from maxd.response_model import ResponseModel
 from maxd.schedules.models import ProofBody
 from maxd.store.policy import (
     CATEGORIES,
@@ -36,6 +37,7 @@ from maxd.store.policy import (
     StoredChoice,
     effective_result,
 )
+from maxd.store.site_rules import normalize_site
 
 _LOG = logging.getLogger(__name__)
 _STRONG_ETAG = re.compile(r'"(0|[1-9][0-9]*)"')
@@ -56,11 +58,20 @@ class PolicyCategoryOut(BaseModel):
     effective: EffectiveOut
 
 
-class PolicyOut(BaseModel):
+class SiteRuleOut(BaseModel):
+    """One stored per-site Web rule (task 246): exact scheme and host."""
+
+    scheme: str
+    host: str
+
+
+class PolicyOut(ResponseModel):
     """The whole policy at one revision, rows in catalog order."""
 
     revision: int
     categories: list[PolicyCategoryOut]
+    # Additive optional (API stays 3): empty when absent in older apps.
+    site_rules: list[SiteRuleOut] = Field(default_factory=list)
 
 
 class PolicyPatchBody(BaseModel):
@@ -106,6 +117,7 @@ def _out(policy: Policy, response: Response) -> PolicyOut:
             )
             for row in policy.categories
         ],
+        site_rules=[SiteRuleOut(scheme=rule.scheme, host=rule.host) for rule in policy.site_rules],
     )
 
 
@@ -234,4 +246,23 @@ def register_policy(router: APIRouter, store: PolicyStore, broker: ApprovalBroke
             body.proof,
             device_id,
         )
+        return _out(policy, response)
+
+    @router.delete("/v1/policy/site-rules/{scheme}/{host}")
+    def delete_site_rule(scheme: str, host: str, request: Request, response: Response) -> PolicyOut:
+        """Remove one per-site rule; tightening, so no proof is needed.
+        ``If-Match`` must match, like a category PATCH."""
+        if request.headers.get("if-match") is None:
+            raise _problem(428, "precondition_required", "Send If-Match with the policy ETag.")
+        rule = normalize_site(scheme, host)
+        if rule is None:
+            raise _problem(404, "unknown_site_rule", "No such site rule.")
+        try:
+            policy = store.remove_site_rule(rule, _expected_revision(request))
+        except StalePolicyRevisionError:
+            raise _problem(412, "stale_revision", "The permission policy has changed.") from None
+        except PolicyCorruptError:
+            raise _corrupt() from None
+        if policy is None:
+            raise _problem(404, "unknown_site_rule", "No such site rule.")
         return _out(policy, response)
