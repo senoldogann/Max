@@ -115,6 +115,13 @@ extension PermissionPolicyScreen {
             grantText(row)
             Spacer(minLength: 12)
             grantStatus(row)
+            // Full Disk Access names MaxAgent, inside the bundle: one
+            // click shows it in Finder to drag into the list (task 870).
+            if row.pane == .fullDiskAccess, row.showsSettingsButton {
+                ShowMaxAgentInFinderButton(
+                    accessibilityIdentifier: "permission-row-\(row.id)-show-agent"
+                )
+            }
             if row.showsSettingsButton, let url = row.pane.settingsURL {
                 Button(policySentence("Open System Settings", locale: locale)) {
                     openURL(url)

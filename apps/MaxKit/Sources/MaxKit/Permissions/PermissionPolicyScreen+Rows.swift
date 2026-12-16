@@ -111,6 +111,7 @@ extension PermissionPolicyScreen {
         case .inputMonitoring: return .zap
         case .calendar: return .calendar
         case .reminders: return .listChecks
+    case .microphone: return .microphone
         }
     }
 
