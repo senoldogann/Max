@@ -51,6 +51,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
     /// The last message as one line, at most 120 characters.
     public var preview: String?
     public var previewKind: EngineMessageKind?
+    public var pinned: Bool?
     /// How risky actions run in this conversation: `full_auto` or `ask_risky`.
     public var approvalMode: String?
     /// `chat` for the owner's own conversations, `scheduled` for a scheduled
@@ -88,6 +89,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
         case lastMessageAt = "last_message_at"
         case preview
         case previewKind = "preview_kind"
+        case pinned
         case approvalMode = "approval_mode"
         case origin
         case titleKind = "title_kind"
@@ -111,6 +113,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
             titleKind: titleKind
         )
         previewKind = try container.decodeIfPresent(EngineMessageKind.self, forKey: .previewKind)
+        pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned)
     }
 }
 
@@ -545,6 +548,7 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// another device; absent from older engines, which the live-update
     /// poll then leaves alone.
     case conversationChange = "conversation_change"
+    case conversationPinning = "conversation_pinning"
     /// A schedule's runs append to its home chat: messages carry
     /// `kind`, schedules carry `conversation_id`, and the chat list
     /// holds the home chat once (tasks 565-567).

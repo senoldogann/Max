@@ -125,6 +125,7 @@ extension ChatSession {
     /// only when the fold changed it, so a delta for the hidden reply
     /// segment re-renders nothing.
     func receive(_ event: RunEvent) {
+        if case .done = event { haptic(.replyFinished) }
         let step = streaming(
             event, at: .now, into: transcript, pending: pendingReply, locale: .current
         )

@@ -73,6 +73,7 @@ public final class ApprovalsSession {
                     offered: approval.scopeOffered, allow: allow, requested: scope
                 )
             )
+            playHaptic(allow ? .approvalAllowed : .approvalDenied)
             removeApprovalDecisionFailureNotice(approvalID: id)
             removeQueuedApprovalDecision(approvalID: id)
         } catch {

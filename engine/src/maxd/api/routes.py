@@ -115,6 +115,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "message_edit",
     "attachments",
     "conversation_change",
+    "conversation_pinning",
     "schedule_home_chat",
     "claude_model_choice",
     "live_remote_input",
