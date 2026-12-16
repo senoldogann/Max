@@ -315,7 +315,8 @@ CREATE TABLE conversations (
         CHECK (approval_mode IN ('full_auto', 'ask_risky')), title_kind TEXT NOT NULL DEFAULT 'literal'
         CHECK (title_kind IN ('literal', 'ideas', 'memory_tidy')), title_search TEXT, title_search_tr TEXT, kind TEXT NOT NULL DEFAULT 'chat'
         CHECK (kind IN ('chat', 'schedule', 'engine')), history_summary TEXT, history_summary_through TEXT, tainted INTEGER NOT NULL DEFAULT 0
-        CHECK (tainted IN (0, 1)), memory_reflected_at TEXT, memory_reflected_message_id TEXT);
+        CHECK (tainted IN (0, 1)), memory_reflected_at TEXT, memory_reflected_message_id TEXT, pinned INTEGER NOT NULL DEFAULT 0
+        CHECK (pinned IN (0, 1)));
 
 -- table devices on devices
 CREATE TABLE devices (

@@ -15,6 +15,22 @@ extension MacRootView {
         Binding(get: { inspectorPanel }, set: { inspectorPanel = $0 })
     }
 
+    /// The stored inspector width, for the resize handle to write.
+    var inspectorWidthBinding: Binding<Double> {
+        Binding(get: { storedInspectorWidth }, set: { storedInspectorWidth = $0 })
+    }
+
+    /// The width the inspector shows in this window: the stored width
+    /// clamped by `clampedInspectorWidth` (task 797).
+    func inspectorWidth(windowWidth: CGFloat, overlays: Bool) -> CGFloat {
+        CGFloat(
+            clampedInspectorWidth(
+                storedInspectorWidth, windowWidth: Double(windowWidth),
+                railWidth: Double(MaxTheme.Spacing.railWidth) + 1, overlays: overlays
+            )
+        )
+    }
+
     /// Approvals waiting whose card is not on screen: the Approvals
     /// segment's badge count (decision 3319). The notifier's count can
     /// lag the transcript, so it never goes below zero.
@@ -83,14 +99,15 @@ extension MacRootView {
 
 
     /// The window frame: the rail, the column, and the inspector
-    /// (`docs/mac-design.md` step 4). On wide windows the 420 pt panel
-    /// pushes the column; below ~900 pt it overlays with a scrim that
+    /// (`docs/mac-design.md` step 4). On wide windows the panel (420 pt
+    /// until the owner drags its edge, task 797) pushes the column;
+    /// below 934 pt it overlays with a scrim that
     /// closes it on a click. `Esc` closes it in both. The panel exists
     /// only while shown and maxd answers, so closing stops the live
     /// streams and a lost engine leaves no stale panel.
     @ViewBuilder
     func windowFrame(width: CGFloat) -> some View {
-        let overlays = width < 900
+        let overlays = width < CGFloat(MacInspectorWidth.overlayBreakpoint)
         ZStack(alignment: .trailing) {
             HStack(spacing: 0) {
                 MacRail(
@@ -124,7 +141,10 @@ extension MacRootView {
                         .fill(MaxTheme.ColorToken.separator.color)
                         .frame(width: 1)
                         .accessibilityHidden(true)
-                    inspectorPanelView(width: MaxTheme.Spacing.inspectorWidth)
+                    inspectorPanelView(
+                        width: inspectorWidth(windowWidth: width, overlays: false),
+                        windowWidth: width, overlays: false
+                    )
                         .transition(inspectorTransition)
                 }
             }
@@ -135,12 +155,15 @@ extension MacRootView {
                     .accessibilityLabel(Text("Hide panel"))
                     .accessibilityIdentifier("inspector-scrim")
                     .transition(.opacity)
-                inspectorPanelView(width: overlayInspectorWidth(windowWidth: width))
-                    .shadow(
-                        color: .black.opacity(MaxTheme.Shadow.modalOpacity),
-                        radius: MaxTheme.Shadow.modalRadius, x: -MaxTheme.Shadow.modalY
-                    )
-                    .transition(inspectorTransition)
+                inspectorPanelView(
+                    width: inspectorWidth(windowWidth: width, overlays: true),
+                    windowWidth: width, overlays: true
+                )
+                .shadow(
+                    color: .black.opacity(MaxTheme.Shadow.modalOpacity),
+                    radius: MaxTheme.Shadow.modalRadius, x: -MaxTheme.Shadow.modalY
+                )
+                .transition(inspectorTransition)
             }
             if showSettings {
                 MacSettingsCard(dependencies: settingsDependencies) {
@@ -168,17 +191,13 @@ extension MacRootView {
         reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity)
     }
 
-    /// The overlay keeps the rail in sight where the window allows.
-    private func overlayInspectorWidth(windowWidth: CGFloat) -> CGFloat {
-        min(
-            MaxTheme.Spacing.inspectorWidth,
-            max(300, windowWidth - MaxTheme.Spacing.railWidth)
-        )
-    }
-
     /// The inspector itself, while maxd answers; nothing otherwise.
+    /// The resize handle rides its leading edge, half over the column
+    /// it pushes or overlays, so the grip sits on the seam.
     @ViewBuilder
-    private func inspectorPanelView(width: CGFloat) -> some View {
+    private func inspectorPanelView(
+        width: CGFloat, windowWidth: CGFloat, overlays: Bool
+    ) -> some View {
         if case .ready(let session, let live, let desktop, _, let client) = connection {
             MacInspector(
                 panel: inspectorPanelBinding,
@@ -202,6 +221,14 @@ extension MacRootView {
             )
             .frame(width: width)
             .frame(maxHeight: .infinity)
+            .overlay(alignment: .leading) {
+                MacInspectorResizeHandle(
+                    width: inspectorWidthBinding,
+                    displayedWidth: Double(width),
+                    windowWidth: windowWidth, overlays: overlays
+                )
+                .offset(x: -6)
+            }
         }
     }
 

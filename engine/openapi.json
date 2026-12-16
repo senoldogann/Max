@@ -4644,6 +4644,31 @@
         ],
         "title": "ApprovalDetailOut"
       },
+      "ApprovalFullTextRowOut": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "sensitive": {
+            "type": "boolean",
+            "title": "Sensitive",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "value",
+          "sensitive"
+        ],
+        "title": "ApprovalFullTextRowOut",
+        "description": "Text the owner approves verbatim (task 361), beside ``details``\n(whose matching row keeps its excerpt); sent only to a client\ndeclaring ``X-Max-Capabilities: approval-full-text``."
+      },
       "ApprovalIcon": {
         "type": "string",
         "enum": [
@@ -4794,6 +4819,20 @@
             "title": "Details",
             "default": []
           },
+          "full_text": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ApprovalFullTextRowOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Text"
+          },
           "always_allow_site": {
             "anyOf": [
               {
@@ -4889,6 +4928,20 @@
             "type": "array",
             "title": "Details",
             "default": []
+          },
+          "full_text": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ApprovalFullTextRowOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Text"
           },
           "always_allow_site": {
             "anyOf": [
@@ -5732,6 +5785,17 @@
             "title": "Tainted",
             "default": false
           },
+          "pinned": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned"
+          },
           "preview_kind": {
             "anyOf": [
               {
@@ -5799,6 +5863,17 @@
                 "type": "null"
               }
             ]
+          },
+          "pinned": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned"
           }
         },
         "additionalProperties": false,
