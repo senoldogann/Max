@@ -35,6 +35,7 @@ from maxd.memory.backups import BACKUP_DIR_NAME
 from maxd.memory.reflection_wiring import MemoryReflection
 from maxd.memory.review_trigger import MemoryReview, memory_policy, wire_memory_review
 from maxd.memory.writer import MemoryWriter
+from maxd.notify.presence import ClientPresence
 from maxd.pairing.sessions import DeviceSessions
 from maxd.pairing.state import Pairing
 from maxd.private_data import (
@@ -142,14 +143,25 @@ def create_app_with_maintenance(
     memory: MemoryMaintenance,
     secret_broker: SecretBroker | None = None,
     shell_tools: ShellTools | None = None,
+    presence: ClientPresence | None = None,
 ) -> FastAPI:
     """Create the local tool app with memory maintenance wired.
 
     ``shell_tools`` is the daemon's shared shell tools, so deleting a
-    chat kills its background jobs (review-424-r3).
+    chat kills its background jobs (review-424-r3). ``presence`` is the
+    daemon's shared client presence, so the live socket reports into
+    the same object the push notifier reads (task 884).
     """
     return _create_app(
-        settings, provider, mcp.browser, mcp, broker, memory, secret_broker, shell_tools
+        settings,
+        provider,
+        mcp.browser,
+        mcp,
+        broker,
+        memory,
+        secret_broker,
+        shell_tools,
+        presence=presence,
     )
 
 
@@ -290,6 +302,7 @@ def _build_parts(
     secret_broker: SecretBroker | None = None,
     shell_tools: ShellTools | None = None,
     hook_secrets: HookSecretStore | None = None,
+    presence: ClientPresence | None = None,
 ) -> EngineParts:
     live_hub = BrowserLiveHub(browser.session)
     desktop = desktop_hub()
@@ -366,6 +379,7 @@ def _build_parts(
         browser.reset,
         shell_tools.kill_all_jobs if shell_tools is not None else None,
         reflection.run_forever if reflection is not None else None,
+        presence=presence if presence is not None else ClientPresence(),
     )
 
 
@@ -435,6 +449,7 @@ def _create_app(
     secret_broker: SecretBroker | None = None,
     shell_tools: ShellTools | None = None,
     hook_secrets: HookSecretStore | None = None,
+    presence: ClientPresence | None = None,
     *,
     skills_test_harness: bool = False,
 ) -> FastAPI:
@@ -443,7 +458,16 @@ def _create_app(
     ):
         raise ValueError("Skills require an explicit supported test harness.")
     parts = _build_parts(
-        settings, provider, browser, mcp, broker, memory, secret_broker, shell_tools, hook_secrets
+        settings,
+        provider,
+        browser,
+        mcp,
+        broker,
+        memory,
+        secret_broker,
+        shell_tools,
+        hook_secrets,
+        presence,
     )
     if skills_test_harness:
         SkillStore(settings.database_path).expire()

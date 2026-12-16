@@ -21,6 +21,18 @@ final class CardPictureSourceTests: XCTestCase {
         }
     }
 
+    /// Task 894: the slot's key rules only hold if the view wires
+    /// them in — begin on fetch, publish through the slot, draw
+    /// through the key gate, and drop a cancelled fetch at both ends.
+    func testTheSharedViewWiresTheKeyRulesIn() throws {
+        let picture = try source("CardPicture.swift")
+        XCTAssertTrue(picture.contains("slot.begin(key: key)"))
+        XCTAssertTrue(picture.contains("slot.publish("))
+        XCTAssertTrue(picture.contains("slot.picture(for: loadKey)"))
+        XCTAssertTrue(picture.contains("slot.load(for: loadKey)"))
+        XCTAssertEqual(picture.components(separatedBy: "Task.isCancelled").count - 1, 2)
+    }
+
     func testEveryCardPictureIsTheSharedView() throws {
         XCTAssertTrue(try source("CardsBlock.swift").contains("CardPicture(card: card"))
         XCTAssertTrue(try source("CardDetailPage.swift").contains("CardPicture(card: card"))

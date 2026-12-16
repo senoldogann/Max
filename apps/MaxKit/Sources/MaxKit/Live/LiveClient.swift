@@ -370,6 +370,9 @@ public actor LiveClient {
                     continuation.yield(control)
                 } else if Self.isInputRefusal(text) {
                     continuation.yield(.inputRefused)
+                } else if Self.isPresenceRefusal(text) {
+                    // Dropped: an old engine refusing a presence report
+                    // changes no visible state (task 884).
                 } else {
                     try handleTextMessage(text)
                 }
@@ -430,6 +433,20 @@ public actor LiveClient {
         else { return false }
         return message.error == "the run is not held by this connection"
             || message.error == "the held page cannot take input right now"
+    }
+
+    /// Whether a text message is an old engine refusing a presence
+    /// report it does not know (task 884). Presence is best-effort: the
+    /// old engine answers this uncoded error and keeps the socket open,
+    /// presence never registers, and today's alerts keep sending, so
+    /// the reply is dropped and no visible state changes.
+    static func isPresenceRefusal(_ text: String) -> Bool {
+        guard let data = text.data(using: .utf8),
+            let message = try? JSONDecoder().decode(ErrorMessage.self, from: data),
+            message.code == nil
+        else { return false }
+        return message.error
+            == "expected watch browser, watch desktop, request key frame, stop, control, or input"
     }
 
     private func handleTextMessage(_ text: String) throws {
