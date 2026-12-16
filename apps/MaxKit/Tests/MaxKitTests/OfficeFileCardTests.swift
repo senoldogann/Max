@@ -22,7 +22,10 @@ final class OfficeFileCardTests: XCTestCase {
     private let fallback = "Created Report.docx — 4 sections (~/Documents/Report.docx)"
 
     private func item(
-        format: String? = "docx", action: String? = "created", name: String? = "Report.docx"
+        format: String? = "docx", action: String? = "created", name: String? = "Report.docx",
+        path: String? = "~/Documents/Report.docx",
+        openPath: String? = (NSHomeDirectory() as NSString)
+            .appendingPathComponent("Documents/Report.docx")
     ) -> MessageItemOut {
         MessageItemOut(
             id: "call_1",
@@ -33,7 +36,8 @@ final class OfficeFileCardTests: XCTestCase {
             action: action,
             summary: "4 sections",
             sizeBytes: 12_288,
-            path: "~/Documents/Report.docx"
+            path: path,
+            openPath: openPath
         )
     }
 
@@ -67,12 +71,55 @@ final class OfficeFileCardTests: XCTestCase {
     func testTheWireKeysDecode() throws {
         let json = #"{"id":"c","type":"office_file","fallback":"f","name":"Book.xlsx","#
             + #""format":"xlsx","action":"appended","summary":"2 sheets","size_bytes":2048,"#
-            + #""path":"~/Book.xlsx"}"#
+            + #""path":"~/Book.xlsx","open_path":"/Users/owner/Book.xlsx"}"#
         let decoded = try JSONDecoder().decode(MessageItemOut.self, from: Data(json.utf8))
         XCTAssertEqual(decoded.name, "Book.xlsx")
         XCTAssertEqual(decoded.format, "xlsx")
         XCTAssertEqual(decoded.action, "appended")
         XCTAssertEqual(decoded.sizeBytes, 2048)
         XCTAssertEqual(decoded.path, "~/Book.xlsx")
+        XCTAssertEqual(decoded.openPath, "/Users/owner/Book.xlsx")
+    }
+
+    /// Task 889: the display path is escaped and shortened text, so a
+    /// legacy card that carries only it keeps its name and action but
+    /// has nothing Open, Finder or Copy path may use.
+    func testALegacyCardWithoutOpenPathHasNoUsablePath() throws {
+        let mapped = try chatMessage(
+            from: message(
+                text: fallback,
+                items: [item(path: "~/Documents/Repor\\u2026.docx", openPath: nil)]
+            )
+        )
+        let card = try XCTUnwrap(mapped.officeFileCards.first)
+        XCTAssertEqual(card.name, "Report.docx")
+        XCTAssertNil(card.verifiedPath)
+        XCTAssertNil(card.fileURL)
+    }
+
+    /// Task 889: only the engine's exact path is used, and only when
+    /// it is absolute, names this card's format and sits under an
+    /// allowed root.
+    func testOnlyTheVerifiedPathUnderAnAllowedRootOpens() throws {
+        let home = NSHomeDirectory()
+        let exact = (home as NSString).appendingPathComponent("Documents/Re port.docx")
+        let mapped = try chatMessage(
+            from: message(text: fallback, items: [item(openPath: exact)])
+        )
+        let card = try XCTUnwrap(mapped.officeFileCards.first)
+        XCTAssertEqual(card.verifiedPath, exact)
+        XCTAssertEqual(card.fileURL?.path, exact)
+
+        for unusable in [
+            "", "Documents/Report.docx", "/etc/Report.docx",
+            (home as NSString).appendingPathComponent("Documents/Report.app"),
+            (home as NSString).appendingPathComponent("Documents/Report.xlsx"),
+        ] {
+            let mapped = try chatMessage(
+                from: message(text: fallback, items: [item(openPath: unusable)])
+            )
+            let card = try XCTUnwrap(mapped.officeFileCards.first)
+            XCTAssertNil(card.fileURL, unusable)
+        }
     }
 }

@@ -13,7 +13,10 @@ Part of [Max architecture: agent and approvals](../agent.md).
   host mismatch refuses before the gate is asked, and the URL the gate judged travels into the fill
   (a page that moved on refuses as changed). One check — owner control, then the gate's live check —
   runs before the field is resolved and again immediately before the secret is sent, with no await
-  in between. The model never sees the value, its length or the account. A filled value and its
+  in between. Card fields require a readable total. After isolated-world setup and before that
+  final live check, Max rereads the merchant total and checks the page URL and field frame against
+  the approval. A changed or unreadable payment refuses without dispatch. This compares what the
+  page displays, not what the merchant will charge. The model never sees the value, its length or the account. A filled value and its
   encoded forms (WHATWG form encoding, `quote_plus`, JSON-escaped, matched case-insensitively;
   digits-only, spaced and dashed forms for card-like values only) are redacted out of every
   model-bound string for the rest of the run — one run only, so a later run can see an echo left

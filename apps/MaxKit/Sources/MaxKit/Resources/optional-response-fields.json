@@ -136,6 +136,10 @@
     "type": "CardOut.originalPrice"
   },
   {
+    "field": "GET /v1/conversations/{conversation_id}/messages response 200[].items[]<office_file>.open_path",
+    "type": "MessageItemOut.openPath"
+  },
+  {
     "field": "GET /v1/version response 200.reply_to",
     "type": "VersionOut (not read)"
   },

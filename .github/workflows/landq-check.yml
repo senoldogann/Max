@@ -1,0 +1,91 @@
+name: landq check
+
+# The merge queue's Linux gate: the engine suite in shards, ruff, format, basedpyright and the
+# MaxKitCore Linux tests on a candidate the queue pushes as landq/check/<main sha>/<id>. The main
+# sha in the branch name is the main the candidate is built on: the OpenAPI removal tests diff
+# against origin/main, which must not move while a check runs. The queue deletes the branch when
+# the run ends. Every job reports its own failures; the queue reads them from the run's logs.
+on:
+  push:
+    branches: ["landq/check/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: landq-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    name: ruff, format, basedpyright
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run basedpyright
+
+  engine:
+    name: engine shard ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Pin origin/main to the candidate's base
+        run: |
+          base=$(echo "$GITHUB_REF_NAME" | cut -d/ -f3)
+          git update-ref refs/remotes/origin/main "$base"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run playwright install --with-deps chromium
+      # Test files in sorted order, dealt round-robin to the shards, so each shard gets a share of
+      # every folder (the integration tests are the slow ones).
+      - name: Engine tests
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: "3"
+        run: |
+          find tests -name 'test_*.py' -not -path 'tests/perf/*' | sort \
+            | awk -v s="$SHARD" -v n="$SHARDS" 'NR % n == s' > "$RUNNER_TEMP/files"
+          wc -l < "$RUNNER_TEMP/files"
+          xargs uv run --with pytest-xdist pytest -q -p no:cacheprovider -n 4 --dist worksteal \
+            -m 'not mac and not live and not perf' < "$RUNNER_TEMP/files"
+
+  maxkit-core:
+    name: MaxKitCore tests (linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: swift:6.2-noble@sha256:27e5cc21c07d96c69772d5ac5051c96fbb5c0ea4732ffcc598f173d8a29e4670
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: MaxKitCore tests when the apps changed
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          base=$(echo "$GITHUB_REF_NAME" | cut -d/ -f3)
+          if git diff --quiet "$base" HEAD -- apps/MaxKit; then echo "no MaxKit change"; exit 0; fi
+          cd apps/MaxKit && swift test --filter MaxKitCoreTests

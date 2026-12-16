@@ -39,5 +39,5 @@ Part of [Max design language](../design.md).
   - Chrome: `menu`, `ellipsis`, `x`, `share`, `copy` (the Mac bubble hover action), `pencil`, `plus`, `mic`, `camera`, `paperclip`, `circle-play`,
     `settings`, `square-pen`, `sliders-horizontal`, `maximize-2`, `chevron-left` (settings back),
     `chevron-down` (collapse the document viewer),
-    `panel-right` (Mac inspector).
+    `panel-right` (Mac inspector), `panel-left` (the iPhone chrome's drawer button, task 901).
   - Result cards without a picture (task 882): `shopping-bag` (product), `map-pin` (place), `globe` (link).
