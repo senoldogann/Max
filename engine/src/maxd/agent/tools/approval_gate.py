@@ -17,14 +17,13 @@ import asyncio
 from collections.abc import Callable
 from functools import partial
 from time import perf_counter
-from urllib.parse import urlsplit
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.taint import asks_when_tainted, effective_taint
 from maxd.agent.tools.desktop_card import UNSHOWABLE_TEXT, desktop_card_target
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.gate_card import ApprovalCard, build_card
-from maxd.agent.tools.gate_card_binding import card_binding, card_run_outcome
+from maxd.agent.tools.gate_card_binding import card_binding, card_run_outcome, pay_press_reasks
 from maxd.agent.tools.gate_categories import (
     action_categories,
     always_asks,
@@ -46,7 +45,6 @@ from maxd.agent.tools.gate_outcome import (
 from maxd.agent.tools.gate_refusals import LivePair, RunLiveness, live_check, step_refusal
 from maxd.approvals.broker import ApprovalAnswer, ApprovalBroker
 from maxd.approvals.types import ApprovalOpenRefusal
-from maxd.browser.driver.fill_secret_logic import amount_as_shown
 from maxd.diagnostics.lines import GateReason
 from maxd.step_refused import RefusalReason, StepRefusal
 from maxd.store.gate_state import GateState, read_gate_state
@@ -165,12 +163,7 @@ class ApprovalGate:
     ) -> GateOutcome:
         tainted = effective_taint(run, tool)
         categories, primary, forced = action_categories(tool, target, tainted)
-        if tool == "browser_act" and "payment" in categories:
-            # Re-ask at the Pay press when the host or amount changed
-            # since the card approval (task 311), Full Auto included.
-            host = urlsplit(target.url).hostname or ""
-            if run.activity.card_pay_reask(host, amount_as_shown(target.name or "")):
-                forced = True
+        forced = forced or pay_press_reasks(run, tool, categories, target)
         mode = run.approval_mode
         # The per-site Web rule this step could match or be offered.
         rule = (
@@ -213,7 +206,6 @@ class ApprovalGate:
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
             return refused(blocked_reason(blocking), "blocked_by_policy", "block")
-        # Task 311: an earlier card answer in this run, never past the Block check.
         card_outcome = card_run_outcome(
             run, card_binding(tool, target), self.tokens.is_live(run) and state.running, allowed
         )

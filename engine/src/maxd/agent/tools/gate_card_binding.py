@@ -1,4 +1,4 @@
-"""What one card approval covers (task 311).
+"""What one card approval covers (task 311); it never answers past a Block.
 
 Split from :mod:`maxd.agent.tools.approval_gate` (the 400-line limit). One
 approval of a card fill binds to the merchant host, the frame host the card
@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.gate_outcome import GateOutcome
+from maxd.browser.driver.fill_secret_logic import amount_as_shown
 
 _CARD_FILLS_DENIED = (
     "The owner did not approve a card fill in this run, so no "
@@ -59,3 +60,14 @@ def card_run_outcome(
             return GateOutcome(GateDecision(False, _ENDED), reason="ended")
         return allowed
     return None
+
+
+def pay_press_reasks(
+    run: RunContext, tool: str, categories: tuple[str, ...], target: ToolTarget
+) -> bool:
+    """Whether a Pay press must ask again (task 311): the host or the amount
+    changed since the card approval. Applies in Full Auto too."""
+    if tool != "browser_act" or "payment" not in categories:
+        return False
+    host = urlsplit(target.url).hostname or ""
+    return run.activity.card_pay_reask(host, amount_as_shown(target.name or ""))
