@@ -7,7 +7,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 from uuid import uuid4
 
 from maxd.approvals.types import (
@@ -34,6 +34,7 @@ from maxd.store.approval_rows import (
     listed_approval,
     presentation_for,
     stored_categories,
+    stored_forced,
     stored_scope_offered,
 )
 from maxd.store.db import connect
@@ -125,23 +126,20 @@ class ApprovalStore:
             if policy_blocks(db, categories):
                 return None, "blocked"
             # Mode on after the gate's read: resolve allowed in this
-            # transaction, no push/rule/grant (task 830).
-            mode_resolved = policy_never_ask(db)
+            # transaction, no push/rule/grant (task 830). A forced card
+            # asks in every mode and stays pending.
+            mode_resolved = policy_never_ask(db) and not request.forced
             # One at a time; a denied or timed-out risky action sticks for
             # this run. The refusal names which, so the gate never reports
             # an owner decision on a card that was never shown.
-            earlier = (
-                None
-                if mode_resolved
-                else cast(
-                    "tuple[ApprovalStatus] | None",
-                    db.execute(
-                        "SELECT status FROM approvals WHERE run_id=?"
-                        " AND status IN ('pending','denied','expired')"
-                        " ORDER BY created_at DESC, id DESC LIMIT 1",
-                        (request.run_id,),
-                    ).fetchone(),
-                )
+            earlier = cast(
+                "tuple[ApprovalStatus] | None",
+                db.execute(
+                    "SELECT status FROM approvals WHERE run_id=?"
+                    " AND status IN ('pending','denied','expired')"
+                    " ORDER BY created_at DESC, id DESC LIMIT 1",
+                    (request.run_id,),
+                ).fetchone(),
             )
             if earlier is not None:
                 match earlier[0]:
@@ -163,7 +161,13 @@ class ApprovalStore:
                     request.category,
                     json.dumps(list(categories)),
                     request.summary,
-                    json.dumps({**request.target, "scope_offered": request.scope_offered}),
+                    json.dumps(
+                        {
+                            **request.target,
+                            "scope_offered": request.scope_offered,
+                            "forced": request.forced,
+                        }
+                    ),
                     "allowed" if mode_resolved else "pending",
                     now,
                     now if mode_resolved else None,
@@ -409,10 +413,29 @@ class ApprovalStore:
             ).fetchone()
         return str(row[0]) if row is not None and row[0] is not None else None
 
+    def earlier_unanswered(
+        self, run_id: str
+    ) -> Literal["earlier_denied", "earlier_expired"] | None:
+        """The owner's earlier Deny or an unanswered timeout in this run.
+
+        Sticks for the rest of the run, so Never ask (task 830) must not
+        run an action around it; None when the run has neither.
+        """
+        with closing(connect(self.database_path)) as db:
+            row = db.execute(
+                "SELECT status FROM approvals WHERE run_id=? AND status IN ('denied','expired')"
+                " ORDER BY created_at DESC, id DESC LIMIT 1",
+                (run_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return "earlier_denied" if row[0] == "denied" else "earlier_expired"
+
     def resolve_pending_never_ask(self) -> tuple[tuple[str, ...], tuple[str, ...]]:
         """Resolve pending cards as the mode allows (task 830).
 
-        Unreadable or Blocked cards expire instead. Returns
+        Unreadable, Blocked and forced cards (they ask in every mode)
+        expire instead. Returns
         (allowed ids, expired ids); no rule or grant is created.
         """
         now = _now()
@@ -424,18 +447,22 @@ class ApprovalStore:
             if not policy_never_ask(db):
                 return (), ()
             pending = cast(
-                list[tuple[str, str, str, ApprovalCategory]],
+                list[tuple[str, str, str, ApprovalCategory, str]],
                 db.execute(
-                    "SELECT id, run_id, categories_json, category FROM approvals"
+                    "SELECT id, run_id, categories_json, category, target_json FROM approvals"
                     " WHERE status='pending'"
                 ).fetchall(),
             )
-            for approval_id, run_id, categories_json, primary in pending:
+            for approval_id, run_id, categories_json, primary, target_json in pending:
                 try:
                     categories = stored_categories(primary, categories_json)
                 except ValueError:
                     categories = ()
-                ok = bool(categories) and not policy_blocks(db, categories)
+                ok = (
+                    bool(categories)
+                    and not stored_forced(target_json)
+                    and not policy_blocks(db, categories)
+                )
                 status = "allowed" if ok else "expired"
                 db.execute(
                     "UPDATE approvals SET status=?, decided_at=?,"

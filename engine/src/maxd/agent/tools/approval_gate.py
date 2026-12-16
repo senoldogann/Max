@@ -30,6 +30,7 @@ from maxd.agent.tools.gate_categories import (
     applicable_categories,
     blocked_reason,
     blocking_category,
+    never_ask_floor,
     never_asks,
     refuses_instead_of_asking,
     risk_categories,
@@ -83,9 +84,9 @@ class ApprovalGate:
         tainted: bool,
         basis: bool,
     ) -> LivePair:
-        """``live`` carrying the Never ask basis (task 830), no clipboard
-        taint wrapper: a taint change is an ask the mode overrides."""
-        return self._live_for(rule)(
+        """``live`` carrying the Never ask basis (task 830). A taint ask
+        is a floor, so the clipboard-write taint wrapper applies here too."""
+        live, live_refusal = self._live_for(rule)(
             run,
             tool,
             categories,
@@ -95,6 +96,9 @@ class ApprovalGate:
             tainted_at_check=tainted,
             never_ask_basis=basis,
         )
+        if tool == "desktop_clipboard_write":
+            live = clipboard_write_live(live, run.taint.is_set, tainted)
+        return live, live_refusal
 
     def _snapshot(self, run: RunContext, rule: SiteRule | None = None) -> GateState:
         """The policy and the run state, fresh, in one read.
@@ -128,11 +132,14 @@ class ApprovalGate:
         categories, _ = applicable_categories(tool, target, tainted)
         # Same snapshot helper as the decision (task 830).
         policy = self._snapshot(run).policy
-        if policy is None or policy.never_ask:
-            # Unreadable is not an ask; under the mode nothing asks.
+        if policy is None:
+            # Unreadable is not an ask: ``check`` refuses that step.
             return False
         mode = run.approval_mode
-        results = {c: gate_result(c, policy.choice_for(c), mode, tainted) for c in categories}
+        never_ask = policy.never_ask and not never_ask_floor(tool, target, tainted, categories)
+        results = {
+            c: gate_result(c, policy.choice_for(c), mode, tainted, never_ask) for c in categories
+        }
         if "block" in results.values():
             return False
         return asks_when_tainted(tool, tainted) or any(results.get(risk) == "ask" for risk in risks)
@@ -224,7 +231,9 @@ class ApprovalGate:
                 "policy_unreadable",
                 "policy_unreadable",
             )
-        never_ask = state.policy.never_ask
+        # The floor keeps its card under the mode (review of #1020).
+        floor = never_ask_floor(tool, target, tainted, categories)
+        never_ask = state.policy.never_ask and not floor
         results: dict[CategoryId, EffectiveResult] = {
             category: gate_result(
                 category, state.policy.choice_for(category), mode, tainted, never_ask
@@ -241,24 +250,29 @@ class ApprovalGate:
         if card_outcome is not None:
             return card_outcome
         if never_ask:
-            # Block refused above; the mode allows the rest, forced
-            # included, creating no site rule or grant (task 830).
+            # Block refused above; the mode allows the rest, never a
+            # floor call, creating no site rule or grant (task 830).
             # Basis: would this have asked without the mode?
             raw_ask = any(
                 gate_result(category, state.policy.choice_for(category), mode, tainted) == "ask"
                 for category in categories
             )
             # No basis if it would have run anyway (rule/grant/no-card).
-            granted = (
-                not forced
-                and categories == ("desktop_control",)
-                and self.broker.has_run_grant(run.run_id, state.policy.revision)
+            granted = categories == ("desktop_control",) and self.broker.has_run_grant(
+                run.run_id, state.policy.revision
             )
-            basis = (forced or raw_ask) and not (
-                never_asks(tool) or granted or (not forced and state.site_allowed)
-            )
+            basis = raw_ask and not (never_asks(tool) or granted or state.site_allowed)
             if not self.tokens.is_live(run) or not state.running:
                 return GateOutcome(GateDecision(False, _ENDED), reason="ended")
+            if basis:
+                # An owner Deny or a timeout earlier in this run sticks
+                # under the mode too, as it does for a card (task 424).
+                earlier = await asyncio.to_thread(self.broker.store.earlier_unanswered, run.run_id)
+                if earlier is not None:
+                    summary = build_card(
+                        run, tool, target, categories, primary, None, False, 0, forced=floor
+                    ).summary
+                    return unopened_card_outcome(earlier, summary)
             live, live_refusal = self._mode_live(
                 run, tool, categories, primary, target, rule, tainted, basis
             )
@@ -299,7 +313,15 @@ class ApprovalGate:
         if shown is None:
             return refused(UNSHOWABLE_TEXT, "unshowable", "unshowable")
         card = build_card(
-            run, tool, shown, categories, primary, rule, offered, state.policy.revision
+            run,
+            tool,
+            shown,
+            categories,
+            primary,
+            rule,
+            offered,
+            state.policy.revision,
+            forced=floor,
         )
         return await self._ask(
             run, tool, shown, categories, primary, card, live, live_refusal, rule, tainted

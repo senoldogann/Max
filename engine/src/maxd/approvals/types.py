@@ -196,6 +196,9 @@ class ApprovalRequest:
     details: tuple[ApprovalDetail, ...] = ()
     full_text: tuple[ApprovalFullTextRow, ...] = ()
     scope_offered: bool = False
+    #: Asks in every mode, so Never ask (task 830) neither allows it at
+    #: opening nor resolves it while pending.
+    forced: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -107,18 +107,13 @@ def live_check(
                 target,
             )
             return False
-        mode_on = state.policy is not None and state.policy.never_ask
         # A plan formed before outside content entered the chat cannot use
-        # its clean decision for input that now requires an approval card.
-        # While Never ask is on that ask is overridden with the rest
-        # (task 830); an unreadable policy suppresses nothing.
-        if (
-            not mode_on
-            and not tainted_at_check
-            and asks_when_tainted(tool, effective_taint(run, tool))
-        ):
+        # its clean decision for input that now requires an approval card,
+        # Never ask included: the taint ask is a floor (task 830).
+        if not tainted_at_check and asks_when_tainted(tool, effective_taint(run, tool)):
             refused[0] = None
             return False
+        mode_on = state.policy is not None and state.policy.never_ask
         if never_ask_basis and not mode_on:
             # Allowed only because Never ask was on at check time, and
             # it has been turned off since: a queued batch must not

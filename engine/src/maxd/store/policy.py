@@ -176,18 +176,24 @@ def gate_result(
     """What the gate does for one category in a run: the policy's effect,
     raised from Allow to Ask where a tainted conversation must ask.
 
-    Taint never weakens a result. Never ask (task 830) turns Ask
-    into Allow; Block/corrupt still block. ``effective_result``
-    never sees the mode.
+    Taint never weakens a result. Never ask (task 830) turns an Ask
+    from the policy or Ask Risky into Allow, but never the taint ask:
+    the instruction may come from a hostile page. Block/corrupt still
+    block. ``effective_result`` never sees the mode.
     """
     result = effective_result(category, choice, mode)
     if result == "block":
         return result
+    if taint_asks(category, tainted):
+        return "ask"
     if never_ask:
         return "allow"
-    if tainted and result == "allow" and category in _TAINT_ASKS:
-        return "ask"
     return result
+
+
+def taint_asks(category: CategoryId, tainted: bool) -> bool:
+    """Whether a tainted conversation must ask for ``category`` in every mode."""
+    return tainted and category in _TAINT_ASKS
 
 
 def policy_never_ask(connection: sqlite3.Connection) -> bool:

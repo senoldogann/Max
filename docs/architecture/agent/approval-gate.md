@@ -25,6 +25,11 @@ Part of [Max architecture: agent and approvals](../agent.md).
   runs the agent unattended later, and until conversation taint (task 319) and the `run_commands`
   category (task 320) land every chat counts as tainted. Create sits under System settings and delete
   under Delete, so a Block on either refuses without a card; `schedule_list` never asks.
+  Never ask (task 830) only turns an Ask from the policy or Ask Risky into Allow; it keeps the asks
+  that hold in every mode, so a card fill, a login creation, a clipboard read, an IDENTITY.md or SOUL.md
+  write, an upload, an extension load, schedule and calendar writes, Mail and Messages, and every taint
+  ask still show a card. Turning it on expires pending cards of those instead of allowing them, and an
+  owner Deny or timeout earlier in the run still sticks.
   Regardless of mode: web page text
   and desktop views enter the prompt tagged as untrusted data, and Max never types into password fields or
   operates system security prompts (macOS blocks most of that anyway).
