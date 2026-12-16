@@ -208,8 +208,9 @@ def _delete_rows(connection: sqlite3.Connection) -> int:
     removed = 0
     for table in ERASE_TABLES:
         if table == "goals":
-            # A parent goal is RESTRICTed by its sub-goals, so they go first.
-            removed += connection.execute("DELETE FROM goals WHERE parent_id IS NOT NULL").rowcount
+            # parent_id is ON DELETE RESTRICT at every depth, so the links go
+            # first and the whole tree then leaves in one statement (task 733).
+            _ = connection.execute("UPDATE goals SET parent_id = NULL WHERE parent_id IS NOT NULL")
         removed += connection.execute(f"DELETE FROM {table}").rowcount
     return removed
 
