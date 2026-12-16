@@ -224,8 +224,8 @@ final class ChatLiveUpdateTests: XCTestCase {
         let session = ChatSession(client: client, speaker: SilentSpeaker(), cacheStore: nil, lastReached: nil)
         addTeardownBlock { @MainActor in
             session.stopWatching()
-            transport.invalidateAndCancel()
             ChangeEngine.register(nil, for: host)
+            retireTestTransport(transport)
         }
 
         // A baseline token is set before its reload finishes. Don't let

@@ -54,14 +54,17 @@ public struct QueuedNotificationReply: Codable, Equatable, Sendable {
     public let messageID: UUID
     /// When the owner typed it, for expiry.
     public let queuedAt: Date
+    public let localOrigin: String?
 
     public init(
-        conversationID: String, text: String, messageID: UUID = UUID(), queuedAt: Date = Date()
+        conversationID: String, text: String, messageID: UUID = UUID(), queuedAt: Date = Date(),
+        localOrigin: String? = nil
     ) {
         self.conversationID = conversationID
         self.text = text
         self.messageID = messageID
         self.queuedAt = queuedAt
+        self.localOrigin = localOrigin
     }
 }
 
