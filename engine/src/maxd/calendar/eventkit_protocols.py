@@ -9,6 +9,13 @@ from collections.abc import Callable, Sequence
 from typing import Protocol
 
 
+class NativeError(Protocol):
+    """The slice of NSError that is safe to log: no message, no user info."""
+
+    def domain(self) -> str: ...
+    def code(self) -> int: ...
+
+
 class Date(Protocol):
     def timeIntervalSince1970(self) -> float: ...
 
@@ -69,10 +76,10 @@ class Predicate(Protocol):
 
 class Store(Protocol):
     def requestFullAccessToEventsWithCompletion_(
-        self, handler: Callable[[bool, object | None], None]
+        self, handler: Callable[[bool, NativeError | None], None]
     ) -> None: ...
     def requestFullAccessToRemindersWithCompletion_(
-        self, handler: Callable[[bool, object | None], None]
+        self, handler: Callable[[bool, NativeError | None], None]
     ) -> None: ...
     def predicateForEventsWithStartDate_endDate_calendars_(
         self, start: Date, end: Date, calendars: None

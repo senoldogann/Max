@@ -2,6 +2,9 @@
 
 import asyncio
 import json
+import logging
+import plistlib
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -28,6 +31,9 @@ class Fixture:
         self.status = 3
         self.calls: list[tuple[object, tuple[str, ...]]] = []
         self.failure = False
+        self.requested: list[int] = []
+        self.request_answer = True
+        self.request_error: object | None = None
         self.contacts = [self.contact(f"Fixture {n}") for n in range(13)]
 
     def contact(self, given_name: str) -> object:
@@ -56,11 +62,18 @@ class Fixture:
         def predicate(name: str) -> tuple[str, str]:
             return ("name", name)
 
+        def request_access(entity: int, handler: Callable[[bool, object | None], None]) -> None:
+            self.requested.append(entity)
+            if self.request_answer:
+                self.status = 3
+            handler(self.request_answer, self.request_error)
+
         store = SimpleNamespace(
             authorizationStatusForEntityType_=authorization,
             alloc=lambda: SimpleNamespace(
                 init=lambda: SimpleNamespace(
-                    unifiedContactsMatchingPredicate_keysToFetch_error_=self.find
+                    unifiedContactsMatchingPredicate_keysToFetch_error_=self.find,
+                    requestAccessForEntityType_completionHandler_=request_access,
                 )
             ),
         )
@@ -115,6 +128,43 @@ def test_revoked_authorization_is_not_an_empty_match() -> None:
     fixture.failure = True
     with pytest.raises(ContactAccessError, match="Contacts"):
         ContactStore(fixture.framework).lookup("Fixture Example", "phone")
+
+
+def test_request_access_prompts_only_when_never_asked() -> None:
+    """Task 857: setup asks once; a denied grant is left to Settings."""
+    fixture = Fixture()
+    fixture.status = 0
+    store = ContactStore(fixture.framework)
+    assert store.request_access() == "granted"
+    assert fixture.requested == [0]
+    assert store.request_access() == "granted"
+    fixture.status = 2
+    assert store.request_access() == "denied"
+    assert fixture.requested == [0]
+
+
+def test_request_access_logs_the_native_error_domain_and_code(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Task 857: the prompt failed silently on the owner's Mac; the log
+    must name the NSError domain and code, and nothing about contacts."""
+    fixture = Fixture()
+    fixture.status = 0
+    fixture.request_answer = False
+    fixture.request_error = SimpleNamespace(domain=lambda: "CNErrorDomain", code=lambda: 100)
+    with caplog.at_level(logging.WARNING, logger="maxd.contacts"):
+        assert ContactStore(fixture.framework).request_access() == "not_asked"
+    assert "CNErrorDomain" in caplog.text
+    assert "100" in caplog.text
+
+
+def test_maxagent_entitlements_allow_the_contacts_prompt() -> None:
+    """Task 857: without the addressbook entitlement, hardened runtime
+    denies Contacts silently and no prompt ever appears."""
+    path = Path(__file__).parents[3] / "apps/agent/MaxAgent.entitlements"
+    with path.open("rb") as handle:
+        entitlements = plistlib.load(handle)
+    assert entitlements["com.apple.security.personal-information.addressbook"] is True
 
 
 class BlockedGate(FullAutoGate):
