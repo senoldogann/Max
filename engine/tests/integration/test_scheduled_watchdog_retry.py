@@ -21,6 +21,7 @@ from maxd.store import RunStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.run_resume import (
+    CutOffRun,
     PendingRetry,
     claim_scheduled_retry,
     pending_retries,
@@ -94,6 +95,21 @@ def _observe_claims(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
     monkeypatch.setattr(scheduled_retry, "claim_scheduled_retry", observe)
     return claims
+
+
+def _observe_watchdog_checks(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    checks: list[str] = []
+    loop_thread = threading.get_ident()
+    original = scheduled_retry.load_cut_off
+
+    def observe(path: Path, run_id: str) -> CutOffRun | None:
+        cut_off = original(path, run_id)
+        if cut_off is not None and threading.get_ident() != loop_thread:
+            checks.append(run_id)
+        return cut_off
+
+    monkeypatch.setattr(scheduled_retry, "load_cut_off", observe)
+    return checks
 
 
 async def _timeout(
@@ -176,6 +192,7 @@ def test_an_ineligible_scheduled_end_never_retries(
         watchdog = WatchdogGate(monkeypatch, _LIMIT)
         launcher, run_id = _start(settings, provider, FakeClock("2026-12-16T09:05:00Z"), None)
         terminal = TryEndGate(monkeypatch, run_id, 0)
+        checks = _observe_watchdog_checks(monkeypatch)
         try:
             await asyncio.wait_for(provider.started(_PROMPT).wait(), HANG_GUARD_SECONDS)
             if ending == "outward_timeout":
@@ -192,6 +209,7 @@ def test_an_ineligible_scheduled_end_never_retries(
                     assert run_events(settings, run_id) == [("error", "no_progress")]
             assert pending_retries(settings.database_path) == []
             assert only_run_id(settings) == run_id
+            assert checks == ([run_id] if ending == "outward_timeout" else [])
         finally:
             terminal.release.set()
             provider.release_all()
@@ -248,6 +266,7 @@ def test_a_scheduled_retry_that_times_out_has_no_second_claim(
         watchdog = WatchdogGate(monkeypatch, _LIMIT)
         timer = WatchdogGate(monkeypatch, 15)
         claims = _observe_claims(monkeypatch)
+        checks = _observe_watchdog_checks(monkeypatch)
         launcher, original = _start(settings, provider, clock, None)
         first = TryEndGate(monkeypatch, original, 0)
         try:
@@ -269,6 +288,7 @@ def test_a_scheduled_retry_that_times_out_has_no_second_claim(
                 resumed[0]: original
             }
             assert claims == [original]
+            assert checks == [original, resumed[0]]
             assert pending_retries(settings.database_path) == []
             assert provider.prompts == [_PROMPT, _PROMPT]
         finally:
@@ -294,6 +314,7 @@ def test_hold_expiry_only_resumes_by_hand_after_restart(
         WatchdogGate(monkeypatch, _LIMIT)
         launcher, run_id = _start(settings, provider, clock, control)
         gate = TryEndGate(monkeypatch, run_id, 0)
+        checks = _observe_watchdog_checks(monkeypatch)
         try:
             await asyncio.wait_for(provider.started(_PROMPT).wait(), HANG_GUARD_SECONDS)
             control.take_over(run_id, "phone")
@@ -301,6 +322,7 @@ def test_hold_expiry_only_resumes_by_hand_after_restart(
             await gate.wait_entered()
             await _finish_watchdog(launcher, run_id, gate)
             assert run_events(settings, run_id) == [("error", "owner_hold_expired")]
+            assert checks == [run_id]
             assert pending_retries(settings.database_path) == []
         finally:
             gate.release.set()

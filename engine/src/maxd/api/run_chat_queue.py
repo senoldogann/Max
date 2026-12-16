@@ -129,13 +129,7 @@ class ChatQueue:
         return run_id
 
     def dispatch(self, conversation_id: str) -> None:
-        """Advance a chat for an owner send or resume that is already durable.
-
-        A transient store error (ending a held waiting message, or
-        the claim itself) must not report a failure or strand the committed
-        run: the advance retry tries again on the bounded schedule, and the
-        held waiting messages stay waiting until their end write lands.
-        """
+        """Advance durable owner work, retrying any transient store error."""
         self._advances.release(conversation_id)
         try:
             self.advance(conversation_id)
@@ -207,6 +201,9 @@ class ChatQueue:
                 return
             self._end_held_waiting(conversation_id)
             while (run := await asyncio.to_thread(self._claim, conversation_id)) is not None:
+                if run.status == "error":
+                    self._scheduled.ended(run.id)
+                    continue
                 try:
                     if self._paused():
                         await asyncio.to_thread(return_unstarted, path, run.id)
@@ -236,6 +233,9 @@ class ChatQueue:
 
     def _start_and_retry(self, run: Run | None) -> bool:
         if run is not None:
+            if run.status == "error":
+                self._scheduled.ended(run.id)
+                return True
             try:
                 self._start_claimed(run)
             except QueuedStartFailed as error:

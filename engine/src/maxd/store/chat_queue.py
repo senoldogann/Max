@@ -3,7 +3,7 @@
 import logging
 import sqlite3
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
@@ -25,6 +25,7 @@ from maxd.store.reply_targets import check_reply_target, stored_reply_target
 from maxd.store.run_reply import ReplyItems, insert_reply, insert_terminal_event
 from maxd.store.run_wake import notify_run_changed
 from maxd.store.runs import Run, RunRow, run_from_row
+from maxd.store.scheduled_retry_claims import STALE_RETRY_ERROR, end_stale_retry_at_claim
 from maxd.store.skills import SkillError, active_revision, pin_invocation
 from maxd.turn_location import TurnLocation
 
@@ -260,7 +261,7 @@ def message_id_taken(path: Path, message_id: str | None) -> bool:
 def claim_next_chat_message(
     path: Path, conversation_id: str, *, include_scheduled: bool = True
 ) -> Run | None:
-    """Only the oldest waiting record may claim an idle chat.
+    """Claim the oldest eligible record, or return an ended stale retry.
 
     An owner message takes the chat's current approval mode; a
     scheduled run queued in its home chat keeps the schedule's own
@@ -298,9 +299,14 @@ def claim_next_chat_message(
                 (conversation_id,),
             ).fetchone(),
         )
-    run = run_from_row(row) if row is not None else None
+        run = run_from_row(row) if row is not None else None
+        if run is not None and run.schedule_id is not None:
+            ended = end_stale_retry_at_claim(db, run.id)
+            if ended is not None:
+                run = replace(run, status="error", finished_at=ended)
     if run is not None:
-        # chat_started flipped: a watching SSE reader can send "started".
+        if run.status == "error" and run.finished_at is not None:
+            write_run_end(run.id, STALE_RETRY_ERROR, run.created_at, run.finished_at)
         notify_run_changed(path, run.id)
     return run
 
