@@ -104,6 +104,7 @@ class ApprovalOut(ResponseModel):
     #: no offer. Additive optional; listed in optional-response-fields.
     always_allow_site: str | None = None
     scope_offered: bool = False
+    ask_reason: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class DecisionBody(BaseModel):

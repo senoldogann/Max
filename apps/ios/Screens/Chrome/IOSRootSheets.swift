@@ -14,6 +14,7 @@ struct IOSRootSheets: ViewModifier {
     @Binding var profileSoulFile: MemoryDocumentFile?
     @Binding var profileReportSelection: ReportProfileSelection?
     @Binding var isSettingsPresented: Bool
+    @State private var showPermissions = false
     let onOpenConversation: (String) -> Void
     let onUnpaired: () -> Void
     let unavailableButton: (@escaping () -> Void) -> IOSUnavailableButton?
@@ -38,7 +39,7 @@ struct IOSRootSheets: ViewModifier {
             .sheet(item: profileItem, onDismiss: {
                 profileSoulFile = nil
                 profileReportSelection = nil
-                onSheetDismissed()
+                if showPermissions { isSettingsPresented = true } else { onSheetDismissed() }
             }) { item in
                 ProfileSheet(
                     connection: connection,
@@ -72,7 +73,10 @@ struct IOSRootSheets: ViewModifier {
                 )
                     .presentationDetents([.large])
             }
-            .sheet(isPresented: $isSettingsPresented, onDismiss: onSheetDismissed) {
+            .sheet(isPresented: $isSettingsPresented, onDismiss: {
+                showPermissions = false
+                onSheetDismissed()
+            }) {
                 SettingsSheet(
                     connection: connection,
                     onUnpaired: {
@@ -83,9 +87,18 @@ struct IOSRootSheets: ViewModifier {
                     },
                     unavailableButton: unavailableButton { isSettingsPresented = false },
                     reportCenter: reportCenter,
-                    onReportProblem: onReportProblem
+                    onReportProblem: onReportProblem,
+                    showPermissions: showPermissions
                 )
                     .presentationDetents([.large])
             }
+            .environment(\.openApprovalPermissions, {
+                showPermissions = true
+                if profileSheetSegment == nil {
+                    isSettingsPresented = true
+                } else {
+                    profileSheetSegment = nil
+                }
+            })
     }
 }

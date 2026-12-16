@@ -21,7 +21,7 @@ public func stepRefusalTitleText(
 ) -> String {
     let args = refusal.titleArgs
     switch refusal.titleKey {
-    case .browserOpenSite:
+    case .browserOpenSite, .webFetchSend:
         return args.site.isEmpty
             ? refusalText("Opening this site", locale: locale)
             : refusalText("Opening the site \(args.site)", locale: locale)

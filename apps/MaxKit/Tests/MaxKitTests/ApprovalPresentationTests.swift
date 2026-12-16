@@ -22,6 +22,41 @@ final class ApprovalPresentationTests: ApprovalTestCase {
         XCTAssertEqual(approval.details?.last?.sensitive, true)
     }
 
+    func testPageQuestionKeepsTheSiteAndRequiresOpeningTheCard() throws {
+        let wire = #"{"type":"approval_requested","approval_id":"a","category":"send","summary":"Fetch","title_key":"web_fetch_send","title_args":{"site":"example.org"},"ask_reason":"tainted"}"#
+        let row = try JSONDecoder().decode(RunEvent.self, from: Data(wire.utf8))
+        guard case .approvalRequested(let event) = row else { return XCTFail("Missing card") }
+        XCTAssertEqual(event.askReason, "tainted")
+        XCTAssertEqual(approvalReasonText(event.askReason, locale: Locale(identifier: "en")),
+                       "Max asks even with Allow because this chat may include outside content.")
+        XCTAssertEqual(approvalReasonText(event.askReason, locale: Locale(identifier: "tr")),
+                       "Bu sohbette dışarıdan içerik olabileceği için Max, izin versen de onay istiyor.")
+        XCTAssertNil(approvalReasonText("future", locale: .current))
+        XCTAssertNil(approvalReasonText(nil, locale: .current))
+        XCTAssertFalse(approvalNotificationOffersAllow(event.titleKey))
+        XCTAssertTrue(approvalListRowShowsDetails(event.titleKey))
+        for (locale, title) in [("en", "Max open this page?"), ("tr", "Max bu sayfayı açsın mı?")] {
+            XCTAssertEqual(
+                approvalTitleText(key: event.titleKey, args: event.titleArgs, category: event.category,
+                                  locale: Locale(identifier: locale)),
+                title + " example.org"
+            )
+        }
+    }
+
+    func testApprovalReasonIsOptionalForBothReaderGenerations() throws {
+        struct OlderRow: Decodable { let id: String; let status: String; let summary: String }
+        let old = #"{"id":"a","run_id":"r","tool":"web_fetch","category":"send","summary":"Page","status":"pending","created_at":"2026-12-15T00:00:00Z"}"#
+        var row = try JSONDecoder().decode(Approval.self, from: Data(old.utf8))
+        XCTAssertNil(row.askReason)
+        for reason in ["tainted", "future"] {
+            row.askReason = reason
+            let wire = try JSONEncoder().encode(row)
+            XCTAssertEqual(try JSONDecoder().decode(Approval.self, from: wire).askReason, reason)
+            XCTAssertEqual(try JSONDecoder().decode(OlderRow.self, from: wire).status, "pending")
+        }
+    }
+
     func testUnknownApprovalIconDecodesAsUnknown() throws {
         let icon = try JSONDecoder().decode(ApprovalIcon.self, from: Data(#""hologram""#.utf8))
         XCTAssertEqual(icon, .unknown("hologram"))

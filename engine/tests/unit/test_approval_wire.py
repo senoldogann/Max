@@ -100,3 +100,31 @@ def test_approval_requested_without_presentation_still_parses() -> None:
     parsed = event_from_dict(newer)
     assert isinstance(parsed, ApprovalRequested)
     assert parsed.title_key == "generic"
+
+
+def test_new_and_legacy_ask_reason_shapes() -> None:
+    """New responses remain the previous object plus one optional hint."""
+    from dataclasses import replace
+
+    from maxd.approvals.presentation_wire import presentation_from_json, presentation_json
+    from maxd.approvals.types import ApprovalPresentation
+
+    title = ApprovalPresentation(
+        "web_fetch_send", ApprovalTitleArgs(site="example.org"), "generic", ()
+    )
+    old = presentation_json(title)
+    new = presentation_json(replace(title, ask_reason="tainted"))
+    assert new == {**old, "ask_reason": "tainted"}
+    assert (
+        presentation_from_json(old)
+        == presentation_from_json({**new, "ask_reason": "future"})
+        == title
+    )
+    event = ApprovalRequested("id", "send", "Read", categories=("web_browsing", "send"))
+    wire = event_to_dict(replace(event, ask_reason="tainted"))
+    assert wire == {**event_to_dict(event), "ask_reason": "tainted"}
+    assert (
+        event_from_dict({**wire, "ask_reason": "future"})
+        == event_from_dict(event_to_dict(event))
+        == event
+    )

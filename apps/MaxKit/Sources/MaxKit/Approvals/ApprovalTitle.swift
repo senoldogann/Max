@@ -18,6 +18,9 @@ public func approvalTitleText(
         return titleText("Approval needed", table: "Shared", locale: locale)
     }
     switch key ?? .generic {
+    case .webFetchSend:
+        let question = titleText("Max open this page?", locale: locale)
+        return args.site.isEmpty ? question : question + " " + args.site
     case .browserOpenSite, .browserReadSite, .browserUseControl, .browserSubmitForm:
         return browserTitleText(key ?? .generic, args: args, locale: locale)
     case .desktopReadApp, .desktopControlApp, .settingsChange:
@@ -194,4 +197,9 @@ private func genericTitleText(category: ApprovalCategory, locale: Locale) -> Str
     case .unknown:
         return titleText("Approval needed", table: "Shared", locale: locale)
     }
+}
+
+func approvalReasonText(_ reason: String?, locale: Locale) -> String? {
+    guard reason == "tainted" else { return nil }
+    return titleText("Max asks even with Allow because this chat may include outside content.", locale: locale)
 }
