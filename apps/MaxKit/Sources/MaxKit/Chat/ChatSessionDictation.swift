@@ -63,6 +63,7 @@ extension ChatSession {
     private func setDictatedDraft(_ text: String) {
         lastDictatedDraft = text
         draft = text
+        draftGeneration += 1
         draftIsDictated = text != draftBeforeDictation
         if draftIsDictated { markRestoredSkillDraftForReview() }
     }
