@@ -450,6 +450,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("permissions", ".calendar", ("granted", "denied", "not_asked")),
     _slot("permissions", ".reminders", ("granted", "denied", "not_asked")),
     _slot("permissions", ".full_disk_access", ("granted", "denied")),
+    _slot("permissions", ".esc_stop", ("ready", "needs_input_monitoring", "unavailable")),
     _slot("permissions", ".automation[].status", ("granted", "denied", "not_asked")),
     _slot("policy", ".categories[].id", _CATEGORIES),
     _slot("policy", ".categories[].choice", ("inherit", "allow", "ask", "block")),
