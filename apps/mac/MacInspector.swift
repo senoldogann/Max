@@ -341,8 +341,8 @@ extension MacConnectionState {
 }
 
 /// The inspector's icon segments in a glass capsule, the Mac form of the
-/// iPhone profile's bar: the selected segment on a `surfaceMuted`
-/// capsule inside the glass, the others in `textSecondary`, each with its name as a
+/// iPhone profile's bar: the selected segment on the soft glass
+/// selection pill inside the glass, the others in `textSecondary`, each with its name as a
 /// tooltip and spoken label, ⌥⌘1 to ⌥⌘5 in segment order, and the
 /// waiting count badged on Approvals.
 struct MacInspectorSegments: View {
@@ -366,7 +366,7 @@ struct MacInspectorSegments: View {
             if reduceMotion {
                 selection = panel
             } else {
-                withAnimation(.easeOut(duration: 0.15)) { selection = panel }
+                withAnimation(MaxStateGlass.selectionAnimation) { selection = panel }
             }
         } label: {
             panel.icon.image
@@ -381,11 +381,7 @@ struct MacInspectorSegments: View {
                 )
                 .frame(maxWidth: .infinity)
                 .frame(height: 32)
-                .background {
-                    if isSelected {
-                        Capsule().fill(MaxTheme.ColorToken.surfaceMuted.color)
-                    }
-                }
+                .maxSegmentSelection(selected: isSelected)
                 .overlay(alignment: .topTrailing) {
                     if panel == .approvals, approvalsBadge > 0 {
                         badge
