@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The message composer: one raised surface with the field, `mic` or send, and stop
+/// The message composer: one glass capsule with the field, `mic` or send, and stop
 /// while Max replies. Where attachments are possible a plus menu stands at the
 /// field's left and pending attachments draw as chips above the field, inside
 /// the surface. It is a capsule while the draft is one line, and grows into a
@@ -16,15 +16,20 @@ import SwiftUI
 /// its place; typed text still sends, and the engine queues it behind the reply.
 ///
 /// The round controls draw at 36 pt inside a 44 pt touch target, so one line is 48 pt
-/// tall with 2 pt around the targets. It carries the chrome circles' hairline and shadow,
-/// so its edge shows on the light background too. On the Mac it is the floating
-/// 64 pt pill of `docs/mac-design.md` instead: the same `surface` and hairline, the
-/// softer pill shadow, and the chat text at `macChatBody`.
+/// tall with 2 pt around the targets. The capsule is Liquid Glass from the shared
+/// dress; send and stop are the one primary action, prominent glass tinted with
+/// the chat accent. On the Mac it is the floating 64 pt pill of `docs/mac-design.md`
+/// instead, with the chat text at `macChatBody`.
 ///
 /// While the drawer covers the composer, the field and each trailing button
 /// leave the accessibility tree one by one and the field gives up the
 /// keyboard, so VoiceOver stays in the drawer (tasks 301 and 656).
 public struct Composer: View {
+    /// The Mac field's text size, scaling with Dynamic Type from
+    /// `macChatBody`'s 16 pt base; on iOS the field keeps the `body`
+    /// style, which scales on its own and ignores this metric.
+    @ScaledMetric(relativeTo: .body) private var macChatSize: CGFloat = 16
+
     /// The appearance store, when an app root injected one; previews and
     /// components without it draw the default look.
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
@@ -149,12 +154,8 @@ public struct Composer: View {
         .padding(.trailing, ComposerMetrics.trailingPadding)
         .padding(.vertical, ComposerMetrics.verticalPadding)
         .frame(minHeight: ComposerMetrics.oneLineHeight)
-        .maxRaisedSurface(
-            RoundedRectangle(cornerRadius: ComposerMetrics.cornerRadius, style: .continuous),
-            fill: .surface, border: .separator,
-            shadowOpacity: ComposerMetrics.shadowOpacity,
-            shadowRadius: ComposerMetrics.shadowRadius,
-            shadowY: ComposerMetrics.shadowY
+        .maxGlassSurface(
+            RoundedRectangle(cornerRadius: ComposerMetrics.cornerRadius, style: .continuous)
         )
         .onAppear { takeFocusIfRequested() }
         .onChange(of: focusRequested) { takeFocusIfRequested() }
@@ -203,7 +204,10 @@ public struct Composer: View {
 
     private var field: some View {
         TextField(localized("Message", table: "Shared"), text: $text,
-            prompt: MaxTheme.text(placeholder, style: ComposerMetrics.fieldTextStyle, color: placeholderColor),
+            prompt: MaxTheme.text(
+                placeholder, style: ComposerMetrics.fieldTextStyle, color: placeholderColor,
+                scaledSize: macChatSize
+            ),
             axis: .vertical
         )
             .textFieldStyle(.plain)
@@ -213,7 +217,7 @@ public struct Composer: View {
             // from cannot wrap into five lines and push the composer below
             // the window (task 570, PR #432). A draft still grows to five.
             .lineLimit(text.isEmpty ? 1...1 : 1...5)
-            .font(ComposerMetrics.fieldTextStyle.font)
+            .font(ComposerMetrics.fieldTextStyle.font(atScaledSize: macChatSize))
             .foregroundStyle(ComposerMetrics.fieldTextStyle.colorToken.color)
             .onSubmit { send() }
             // A covered field is disabled as well as hidden: SwiftUI resigns
@@ -334,7 +338,9 @@ public struct Composer: View {
                 target(
                     icon(.send, color: Color(pair: appearance.tokens.onAccent))
                         .frame(width: ComposerMetrics.controlSize, height: ComposerMetrics.controlSize)
-                        .background(Color(pair: appearance.tokens.accent), in: Circle())
+                        .maxProminentGlassSurface(
+                            Circle(), tint: Color(pair: appearance.tokens.accent)
+                        )
                 )
             }
             .buttonStyle(.plain)
@@ -374,7 +380,9 @@ public struct Composer: View {
                     .fill(Color(pair: appearance.tokens.onAccent))
                     .frame(width: 12, height: 12)
                     .frame(width: ComposerMetrics.controlSize, height: ComposerMetrics.controlSize)
-                    .background(Color(pair: appearance.tokens.accent), in: Circle())
+                    .maxProminentGlassSurface(
+                            Circle(), tint: Color(pair: appearance.tokens.accent)
+                        )
             )
         }
         .buttonStyle(.plain)
