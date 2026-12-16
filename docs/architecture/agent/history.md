@@ -9,8 +9,12 @@ Part of [Max architecture: agent and approvals](../agent.md).
   and private runs (memory tidy, text jobs) never store one, because their tool results can hold
   memory text or private input. History has a budget (24,000 characters, digests and summary
   included): past it, older turns fold extractively — one short line each, tool record kept —
-  into a summary stored on the conversation with the last folded message as its watermark, and
-  the newest twelve turns stay verbatim unless they alone pass the budget; the latest turn never
-  folds. Folding is a pure function, no provider call. The summary carries no taint yet: that
-  arrives with task 319, and until then a summary is only as trusted as the turns it folded,
-  which the prompt rule above covers.
+  into a summary stored on the conversation with the last folded message as its watermark.
+  Reserve the current question and its steered corrections, then as many of the newest twelve
+  turns as fit verbatim. If the current input alone exceeds the budget, it still travels whole.
+  The summary shown to the provider uses only the space left: whole lines, with tool records and
+  attachment stubs preferred. It does not shorten the stored summary. A prior watermark that
+  covers a reserved turn is ignored; any needed summary is rebuilt from the earlier turns,
+  without rewriting messages or files (task 784). Folding is a pure function, no provider call.
+  The summary carries no taint yet: that arrives with task 319, and until then a summary is only
+  as trusted as the turns it folded, which the prompt rule above covers.

@@ -209,6 +209,6 @@ extension MaxClient {
 
     private func backoff(attempt: Int) async throws {
         let milliseconds = min(250 * (1 << attempt), 4000)
-        try await Task.sleep(for: .milliseconds(milliseconds))
+        try await eventBackoffSleep(.milliseconds(milliseconds))
     }
 }

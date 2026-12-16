@@ -63,7 +63,7 @@ def _cut_off_slot(settings: Settings, provider: str | None = None, at: datetime 
 def _conversation_of(settings: Settings, run_id: str) -> str:
     run = RunStore(settings.database_path).get_run(run_id)
     assert run is not None
-    return run.conversation_id
+    return run.require_conversation_id()
 
 
 def test_scheduled_retry_skips_when_the_chat_moved_on(tmp_path: Path) -> None:
@@ -130,6 +130,7 @@ def test_go_scheduled_run_is_not_retried(tmp_path: Path) -> None:
             delay_seconds=0.0,
             scheduled_limit=2,
             advance=lambda conversation_id: None,
+            track=lambda run_id, schedule_id: None,
             paused=lambda: False,
             now=lambda: datetime.now(UTC),
         )
@@ -147,8 +148,8 @@ def test_go_never_starts_a_claimed_retry_with_an_empty_prompt(tmp_path: Path) ->
     async def scenario() -> None:
         settings = Settings(data_dir=tmp_path, provider="opencode-go")
         original = _cut_off_slot(settings, provider="opencode-go")
-        due = datetime.now(UTC) - timedelta(seconds=1)
-        assert claim_scheduled_retry(settings.database_path, original, "note", due)
+        # Due before the launcher's pinned clock (task 781), not the wall clock.
+        assert claim_scheduled_retry(settings.database_path, original, "note", NOW)
         bodies: list[bytes] = []
         launcher = launcher_for(settings, go_provider(bodies), retry_seconds=0.01)  # pyright: ignore[reportArgumentType]
         launcher.resume_queue()

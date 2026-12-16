@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from typing import TypedDict, cast
 from urllib.parse import urlsplit
 
+from maxd.net.addresses import browser_host
+
 #: The last-moment check the service passes in: ``"owner_control"``
 #: or ``"run_ended"`` when the fill must not happen, else ``None``.
 #: It is called right after the isolated world is created and
@@ -75,7 +77,12 @@ def origin_refusal(url: str, host: str) -> str | None:
         return "bad_frame"
     if parsed.scheme != "https":
         return "not_https"
-    if parsed.hostname != host:
+    try:
+        page_host = browser_host(parsed.hostname or "")
+        entry_host = browser_host(host)
+    except (UnicodeError, ValueError):
+        return "host_mismatch"
+    if page_host != entry_host:
         return "host_mismatch"
     try:
         port = parsed.port

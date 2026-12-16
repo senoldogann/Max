@@ -23,7 +23,6 @@ from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
-from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import ConversationStore, RunStore
 from maxd.store.approvals import ApprovalStore
@@ -32,6 +31,7 @@ from maxd.store.policy import PolicyStore
 from support.run_lifecycle import DUE as _DUE
 from support.run_lifecycle import NOW as _NOW
 from support.run_lifecycle import desktop_ready as _desktop_ready
+from support.run_lifecycle import due_clock
 from support.run_lifecycle import limits as _limits
 from support.run_lifecycle import only_run_id as _only_run_id
 from support.run_lifecycle import terminal_events as _terminal_events
@@ -83,7 +83,7 @@ def _launcher(
         ),
         broker,
         limits,
-        SystemClock().now,
+        due_clock(),
         None,
         disabled_keep_awake(),
     )
@@ -219,7 +219,7 @@ def test_the_watchdog_counts_approval_waits(tmp_path: Path) -> None:
             ),
             broker,
             _limits(60, _APPROVAL_WAIT_LIMIT_SECONDS),
-            SystemClock().now,
+            due_clock(),
             None,
             disabled_keep_awake(),
         )

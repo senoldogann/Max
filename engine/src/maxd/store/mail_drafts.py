@@ -80,9 +80,22 @@ class MailDraftStore:
         return datetime.fromisoformat(row[0]) if row is not None else None
 
     def set_last_sweep(self, moment: datetime) -> None:
-        """Persist the sweep's high-water mark after a pass that completed."""
+        """Persist the sweep's high-water mark after a window that completed.
+
+        The mark only moves forward (task 735): a timed-out pass's worker
+        thread that finishes late never pulls back a newer pass's mark.
+        """
         initialize_database(self.database_path)
         with closing(connect(self.database_path)) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = cast(
+                "tuple[str] | None",
+                connection.execute(
+                    "SELECT last_sweep_at FROM mail_reply_mark WHERE id = 1"
+                ).fetchone(),
+            )
+            if row is not None and datetime.fromisoformat(row[0]) >= moment:
+                return
             connection.execute(
                 "INSERT INTO mail_reply_mark (id, last_sweep_at) VALUES (1, ?)"
                 " ON CONFLICT(id) DO UPDATE SET last_sweep_at = excluded.last_sweep_at",

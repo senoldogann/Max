@@ -11,7 +11,6 @@ import logging
 import sqlite3
 from collections.abc import AsyncIterator, Callable
 from contextlib import closing
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -31,16 +30,15 @@ from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamE
 from maxd.run_error_detail import NOT_SAVED_MESSAGE
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
-from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore, connect
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
+from support.run_lifecycle import DUE as _DUE
+from support.run_lifecycle import NOW as _NOW
+from support.run_lifecycle import due_clock
 from support.turns import owner_text
 from support.waits import HANG_GUARD_SECONDS
-
-_NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
-_DUE = datetime(2026, 12, 10, 9, 5, tzinfo=UTC)
 
 
 def _desktop_ready() -> None:
@@ -53,6 +51,7 @@ def _limits(seconds: float, concurrency: int) -> RunLimits:
         scheduled_seconds=seconds,
         tidy_seconds=seconds,
         text_job_seconds=seconds,
+        memory_reflection_seconds=seconds,
         scheduled_concurrency=concurrency,
         advance_retry_seconds=(0.0, 0.0, 0.0),
     )
@@ -123,7 +122,7 @@ def _launcher_with(
         ),
         broker,
         limits,
-        SystemClock().now,
+        due_clock(),
         tabs,
         disabled_keep_awake(),
     )
@@ -327,8 +326,16 @@ def _start(launcher: RunLauncher, settings: Settings, kind: RunKind) -> str:
             run_id = launcher.text_job(job)
         case "scheduled":
             raise AssertionError("test_run_lifecycle covers the scheduled watchdog")
+        case "memory_reflection":
+            run_id = launcher.memory_reflection(_hang_reflection)
+        case "memory_review":
+            raise AssertionError("the review pass has no launcher entry yet")
     assert run_id is not None
     return run_id
+
+
+async def _hang_reflection(run: Run) -> None:
+    await asyncio.Event().wait()
 
 
 class _Hanging(_Provider):
@@ -346,7 +353,7 @@ class _Hanging(_Provider):
         yield Done()
 
 
-@pytest.mark.parametrize("kind", ["chat", "tidy", "text_job"])
+@pytest.mark.parametrize("kind", ["chat", "tidy", "text_job", "memory_reflection"])
 def test_a_run_past_its_limit_times_out(tmp_path: Path, kind: RunKind) -> None:
     settings = _settings(tmp_path)
 

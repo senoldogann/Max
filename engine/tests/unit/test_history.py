@@ -15,6 +15,7 @@ from maxd.agent.history import (
     build_history,
     digest_tool_uses,
 )
+from maxd.attachments.records import PromptAttachment
 
 
 def _turns(count: int, size: int = 100) -> list[HistoryTurn]:
@@ -132,6 +133,31 @@ def test_one_huge_latest_turn_is_never_folded() -> None:
     assert len(window.messages[-1].text) == HISTORY_BUDGET_CHARS + 1
 
 
+def test_folded_summary_carries_attachment_stubs() -> None:
+    """Task 574 review: folding dropped the video stub with its turn.
+
+    While the turn travelled verbatim the stub named the video and said
+    Max cannot watch it; the folded summary must keep saying so, as it
+    keeps an earlier file's stub.
+    """
+    turns = _turns(80, size=400)
+    turns[0] = HistoryTurn(
+        "m0",
+        "user",
+        "watch this",
+        attachments=(
+            PromptAttachment("clip-id", "video", "clip.mov", "video/quicktime", 12345, None),
+            PromptAttachment("photo-id", "image", "photo.jpg", "image/jpeg", 678, None),
+        ),
+    )
+    window = build_history(turns, summary=None, summary_through=None)
+    assert window.summary is not None
+    assert "clip-id" in window.summary
+    assert "clip.mov" in window.summary
+    assert "cannot watch videos" in window.summary
+    assert "photo-id" in window.summary
+
+
 def test_mail_tools_leave_a_fixed_line_and_no_mail_text() -> None:
     """review-522-r1, finding 11: a reply's digest kept 240 characters of a
     read mail and 100 of a draft's addresses and subject in history."""
@@ -149,3 +175,34 @@ def test_mail_tools_leave_a_fixed_line_and_no_mail_text() -> None:
         "- mail_draft -> saved a draft in Mail\n"
         "- mail_read -> error"
     )
+
+
+def test_file_tool_digest_keeps_only_the_path_and_lengths() -> None:
+    """Task 322 security review: raw file_write content, file_edit old/new
+    and file_read results entered the stored tool record later turns read,
+    and the cut could drop the closing file_content fence."""
+    digest = digest_tool_uses(
+        [
+            ToolUse(
+                "file_write",
+                '{"path": "/Users/o/a.md", "content": "secret-content"}',
+                "Created /Users/o/a.md (14 bytes).",
+            ),
+            ToolUse(
+                "file_edit",
+                '{"path": "/Users/o/a.md", "old": "old-secret", "new": "new-secret"}',
+                "Edited /Users/o/a.md: replaced 1 occurrence(s).",
+            ),
+            ToolUse(
+                "file_read",
+                '{"path": "/Users/o/a.md", "offset": 1}',
+                '/Users/o/a.md\n<file_content nonce="n">\nread-secret\n</file_content nonce="n">',
+            ),
+        ]
+    )
+    assert digest is not None
+    assert "/Users/o/a.md" in digest
+    assert "content_length=14" in digest and "old_length=10" in digest
+    assert "new_length=10" in digest
+    for secret in ("secret-content", "old-secret", "new-secret", "read-secret", "file_content"):
+        assert secret not in digest

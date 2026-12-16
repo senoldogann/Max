@@ -45,18 +45,20 @@ class SteeringProvider:
         self.started = asyncio.Event()
         self.call_tool = asyncio.Event()
         self.histories: list[list[str]] = []
+        self.messages: list[list[ChatMessage]] = []
         self.tool_texts: list[list[str]] = []
+        self.all_tool_texts: list[list[list[str]]] = []
 
     async def _call(self, mcp: McpConnection, call_id: str) -> list[str]:
         async with (
             mcp_http_client(mcp.token) as authorized,
-            streamable_http_client(mcp.url, http_client=authorized) as (read, write, _),
+            streamable_http_client(mcp.url, http_client=authorized) as (read, write),
             ClientSession(read, write) as session,
         ):
             await session.initialize()
             # As the CLI does: the call's id, which the stream named (review 529 r4, M1).
             result = await session.call_tool("echo", {}, meta={PROVIDER_CALL_ID_META: call_id})
-        assert not result.isError
+        assert not result.is_error
         return [item.text for item in result.content if isinstance(item, types.TextContent)]
 
     async def stream(
@@ -67,6 +69,7 @@ class SteeringProvider:
         choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         self.histories.append([owner_text(item) for item in messages])
+        self.messages.append(list(messages))
         self.started.set()
         await self.call_tool.wait()
         assert mcp is not None
@@ -78,6 +81,7 @@ class SteeringProvider:
             self.tool_texts = list(await asyncio.gather(*calls))
         else:
             self.tool_texts = [await self._call(mcp, "call-1"), await self._call(mcp, "call-2")]
+        self.all_tool_texts.append(self.tool_texts)
         yield TextDelta("reply with X")
         yield Done()
 

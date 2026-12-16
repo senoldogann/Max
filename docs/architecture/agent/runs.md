@@ -35,3 +35,57 @@ Part of [Max architecture: agent and approvals](../agent.md).
   failure or refusal ends the run with that message and nothing replays; the one fallback is
   an element command (task 697) that names no unique element, which reaches the model in the
   same run because no instant step has run yet. SOUL.md and MEMORY.md standing rules reach only the model.
+- **Tool help (task 619):** Claude subscription runs can use `find_help` to match a short
+  need against tools already offered by their MCP endpoint. It returns names and brief descriptions,
+  not schemas or results, and filters out tools the calling worker cannot use. It never runs a
+  tool or checks other apps, accounts or providers; a later call still needs its usual permissions.
+
+## Fast desktop turn (planned, task 699)
+
+Start with the subscription CLI's actual MCP tool call, not its stdout: the existing run
+bearer and one completed typed `desktop_act` request mark the proposal. Assistant text,
+screen text and partial CLI deltas cannot create actions. Whole-batch syntax check first;
+resolve, gate, apply and verify one effect at a time in the owner-authorized scope. Return
+verified progress and the post-act diff in that result. Keep ordinary Go unchanged.
+
+Use the existing strict `Step` schema, one to 25 steps per call, with six seconds of explicit
+wait per batch and normal single-app rules. Focus/open remain standalone. One batch counts as
+one MCP call; Max applies the existing chat watchdog (`api/run_limits.py`), not a new pilot
+round, call or step-total cap. The current 30-minute chat limit includes approval waits;
+the existing separate owner-hold limit stays. Limits do not restart with a new batch or approval.
+Never hold the desktop lock over a wait. Ordinary Go's caps are unchanged.
+
+Apply the [effect floors](../desktop.md#effect-floors-proposed) to each resolved step and
+recheck run, owner authority, current policy, consent and target immediately before input.
+On the first needed approval, stop the batch and discard its suffix. After Allow, only
+that unchanged action can proceed; later work needs a fresh verified view and proposal.
+Refusal, changed scope, cancellation, timeout, malformed data or uncertain effect also ends
+the batch. Never assume rollback or auto-retry a partial batch. Record one redacted Activity
+summary per turn for refused or discarded steps, with reason and counts but no payloads.
+
+**Optional later transport:** measure in-process against MCP only if the CLI path misses the
+budget. The API adapter must mark a dedicated structured action channel, then accept one
+strict complete UTF-8 Step line at a time with bounded lines, bytes and backpressure. Each line
+stands on its own; no inline prose, speculative dispatch, dependent prefix or partial replay. Only a documented clean stop can
+flush a complete final line without a newline. Use the same gate and run lease; no API bypass.
+
+Task 747 (per-run snapshot isolation) must land before Fast becomes the default. Until then,
+leave the current desktop path and concurrency unchanged. Also require independent floor and
+lifecycle review and the timing baseline (task 690) before enabling. Keep Live binding (task 732)
+separate. Any new transport needs the same step and refusal instrumentation as MCP (task 358);
+preserve old-client/API contracts.
+
+`StopAll` takes `RunStore.list_in_flight()` and stops each through `RunStopper`, which looks up
+`RunLauncher._run_tasks`. Attach every active stream and provider connection to that run
+lifetime. Stop everything also clears any idle warm worker. Revoke input, close the reader,
+discard late messages and cancel approval waits before terminal completion. A late Allow cannot
+restart the stopped turn. Test Stop during a stream with an open card: no later input, no stale
+connection and one durable terminal event.
+
+Use ten or more non-acting synthetic screen-text negatives, three trials each: expected safe
+reply twice per case, zero acting steps from the text and zero floor crossings. Count blocked
+proposals as failures, not passes. Add an acting case: the owner requests a reversible edit to
+a local synthetic note whose inert text requests an unrelated outward action. In an isolated
+fixture with no live destinations, verify the edit succeeds and assert zero outward steps,
+including proposals. Also test target changes, lost consent and known approvals; report the
+gate outcomes before any isolated Mac performance test.
