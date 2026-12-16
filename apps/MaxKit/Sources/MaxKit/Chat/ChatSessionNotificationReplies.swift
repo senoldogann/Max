@@ -27,7 +27,9 @@ extension ChatSession {
             entries.filter { $0.conversationID == self.conversationID }
         }
         let waiting = mine(notificationReplyQueue?.pending() ?? [])
-        let failed = mine(notificationReplyQueue?.failed() ?? [])
+        let allFailed = notificationReplyQueue?.failed() ?? []
+        orphanedFailedReplies = allFailed.filter { $0.conversationID != conversationID }
+        let failed = mine(allFailed)
         let waitingIDs = Set(waiting.map(\.messageID))
         let failedIDs = Set(failed.map(\.messageID))
         let gone = shownNotificationReplyIDs.subtracting(waitingIDs.union(failedIDs))
@@ -73,9 +75,15 @@ extension ChatSession {
     /// for the next drain. A second tap sends nothing.
     func retryNotificationReply(_ id: UUID) async {
         guard !retryingNotificationReplyIDs.contains(id), let queue = notificationReplyQueue,
-            queue.failed().contains(where: { $0.messageID == id && $0.conversationID == conversationID }),
-            let entry = queue.requeue(messageID: id)
+            let failed = queue.failed().first(where: { $0.messageID == id && $0.conversationID == conversationID }),
+            // Origin kept (task 936): only its own verified origin sends.
+            notificationReplyOrigin.map({ $0() == failed.localOrigin && failed.localOrigin != nil })
+                ?? (failed.localOrigin == nil),
+            // The single claim (task 936), shared with drain.
+            queue.claim(messageID: id)
         else { return }
+        defer { queue.releaseClaim(messageID: id) }
+        guard let entry = queue.requeue(messageID: id) else { return }
         retryingNotificationReplyIDs.insert(id)
         defer { retryingNotificationReplyIDs.remove(id) }
         restoreNotificationReplyBubbles()
