@@ -62,9 +62,9 @@ CLAIMS = {
         "apps/mac/ApprovalNotifier.swift",
         "UNUserNotification",
     ),
-    "Drawer": ("apps/mac/MacChatListPanel.swift", "Search chats"),
-    "Search": ("apps/mac/MacChatListPanel.swift", "Search chats"),
-    "Activity": ("apps/mac/MacRootView+Columns.swift", "ActivityScreen("),
+    "Drawer": ("apps/mac/MacCommandPalette.swift", "Show all chats"),
+    "Search": ("apps/mac/MacCommandPalette.swift", "Search chats"),
+    "Activity": ("apps/mac/MacPageScreens.swift", "ActivityScreen("),
     "Voice": ("apps/mac/MacSettingsView.swift", "dictation"),
 }
 
