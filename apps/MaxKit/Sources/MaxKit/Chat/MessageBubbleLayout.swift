@@ -59,12 +59,14 @@ struct MessageCardsBlock: View {
 
     var hasContent: Bool {
         !message.cardLists.isEmpty || !message.mailCards.isEmpty || !message.questions.isEmpty
+            || !message.officeFileCards.isEmpty
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(message.cardLists) { CardsBlock($0, images: cardImages) }
             ForEach(message.mailCards) { MailCardBlock($0) }
+            ForEach(message.officeFileCards) { OfficeFileCardBlock($0) }
             ForEach(message.questions) { question in
                 QuestionBlock(question, showsNumberHints: question.id == numberedQuestionID) {
                     onChooseQuestion(question, $0)
