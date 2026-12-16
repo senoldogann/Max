@@ -30,6 +30,10 @@ the old run (task 340) into the new one, in order: their
 ``steered_into`` moves with the turn, so the provider is asked the
 question and the corrections together and the new answer lands after
 them, not before them.
+
+A Mail reply notice (task 612) answers no run, so it is refused (task
+767). The cut must keep the owner message: an owner inside the cut, or
+an owner row the new run does not claim exactly once, rolls back.
 """
 
 import logging
@@ -111,7 +115,13 @@ def revise_message(
             " kind) VALUES (?, ?, 'queued', ?, ?, ?, 'chat')",
             (run_id, conversation_id, datetime.now(UTC).isoformat(), mode, provider),
         )
-        db.execute("UPDATE messages SET run_id = ? WHERE id = ?", (run_id, owner_id))
+        claimed = db.execute(
+            "UPDATE messages SET run_id = ? WHERE id = ? AND conversation_id = ?",
+            (run_id, owner_id, conversation_id),
+        ).rowcount
+        if claimed != 1:
+            # Raising inside the transaction rolls back the cut and the run.
+            raise NotRevisable("there is no message to ask again")
         if carry_from is not None:
             # The steered corrections answered with this turn move to
             # the new run; only ones whose message survived the cut.
@@ -195,11 +205,28 @@ def _cut(
     if role == "user":
         _refuse_scheduled_owner(db, conversation_id, message_id)
         return message_id, tuple(transcript[transcript.index(message_id) + 1 :]), None
+    if run_id is None and _is_mail_notice(db, message_id):
+        raise NotRevisable("a notice cannot be asked again")
     owner = _owner_of_reply(db, conversation_id, rowid, run_id)
     if owner is None:
         raise NotRevisable("there is no message to ask again")
     _refuse_scheduled_owner(db, conversation_id, owner)
-    return owner, tuple(transcript[transcript.index(message_id) :]), run_id
+    cut_ids = tuple(transcript[transcript.index(message_id) :])
+    if owner in cut_ids:
+        raise NotRevisable("there is no message to ask again")
+    return owner, cut_ids, run_id
+
+
+def _is_mail_notice(db: sqlite3.Connection, message_id: str) -> bool:
+    """Whether the message is a Mail reply notice (task 612): it carries a
+    ``mail_reply`` item and answers no run, so no turn stands behind it."""
+    row = db.execute(
+        "SELECT 1 FROM messages m WHERE m.id = ? AND json_valid(m.items_json)"
+        " AND EXISTS (SELECT 1 FROM json_each(m.items_json)"
+        " WHERE json_extract(value, '$.type') = 'mail_reply')",
+        (message_id,),
+    ).fetchone()
+    return row is not None
 
 
 def _mail_notices(db: sqlite3.Connection, conversation_id: str) -> set[str]:
