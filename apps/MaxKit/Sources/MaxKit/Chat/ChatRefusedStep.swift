@@ -45,7 +45,7 @@ func refusingStep(
 }
 
 /// One refused step in the chat, drawn like a resolved approval card:
-/// the surface card, the category's icon tile (the shield when the
+/// the surface card, the category's bare icon (the shield when the
 /// refusal carries no category), the step named as its card would
 /// have named it, and the reason in a quiet caption under it, where
 /// a resolved card says "Denied". No buttons: there is nothing to

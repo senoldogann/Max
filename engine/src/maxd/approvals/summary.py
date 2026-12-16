@@ -164,7 +164,9 @@ def display_origin(url: str) -> str:
 
 
 def target_details(target: ToolTarget) -> JsonObject:
-    return {
+    """The stored target of an approval. A file change keeps its whole review
+    here, in the approval record only: the summary and the API read the card."""
+    details: JsonObject = {
         "host": display_host(target.url),
         "bundle_id": clean_label(target.app_bundle_id, 160),
         "action": clean_label(target.action, 32),
@@ -189,6 +191,12 @@ def target_details(target: ToolTarget) -> JsonObject:
         "command": target.command or "",
         "cwd": clean_label(target.cwd, 160),
     }
+    if target.file_review is not None:
+        details["file_review"] = {
+            "kind": target.file_review.kind,
+            "body": target.file_review.body,
+        }
+    return details
 
 
 def approval_summary(category: ApprovalCategory, details: JsonObject) -> str:

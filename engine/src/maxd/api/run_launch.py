@@ -143,6 +143,7 @@ class RunLauncher(LauncherEntries):
             limits.scheduled_retry_seconds,
             limits.scheduled_concurrency,
             self.advances.advance,
+            lambda run_id, schedule_id: self._scheduled.track(run_id, schedule_id=schedule_id),
             self.stopping,
             self._now,
         )
@@ -165,6 +166,7 @@ class RunLauncher(LauncherEntries):
             self._desktop_ready,
             self._broker,
             self._scheduled,
+            self._retry,
             self.advances,
             self._scheduler_held,
             self._plans,
@@ -241,10 +243,9 @@ class RunLauncher(LauncherEntries):
                 self._scheduled.ended(run.id)
                 if not task.cancelled() and run.conversation_id is not None:
                     self.advances.advance(run.conversation_id)
-                # A scheduled run cut off with no outward call claims its
-                # one retry here, whatever ended it (provider error,
-                # watchdog, crash); a shutdown cancel claims too, and the
-                # pending claim fires after the restart.
+                # This catches a provider error even if its shielded commit
+                # raced a cancel. A winning timeout is not durable yet;
+                # watchdog_ended_schedule checks it after the write.
                 self._retry.run_ended(run.id, run.schedule_id)
             finally:
                 self._keep_awake.run_ended()

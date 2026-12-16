@@ -19,6 +19,16 @@ Everything else Max knows (which provider, which model, the tailnet address) is 
 page says so in one sentence: the work the owner asks for goes to the model they chose, and nothing else
 leaves the Mac.
 
+## Location on a turn (task 460)
+
+The same screen carries the location opt-in, off by default and stored in the engine
+(`GET`/`PUT /v1/turn-location`, behind the `turn_location` feature), so either app controls it.
+While it is on, a message sent from the iPhone carries its approximate location: reduced
+accuracy, rounded to two decimals on the phone and again in the engine before storage, shown
+as a chip on that turn, and passed to the run as a data line, never an instruction. Messages
+sent from the Mac carry none. Erasing Max deletes the stored locations with their messages
+and turns the opt-in off.
+
 ## `GET /v1/privacy`
 
 Device-authenticated, both listeners, `Cache-Control: no-store`. Answers one object of integers:

@@ -39,9 +39,15 @@ def now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
 
+#: Switched on and not a one-off that already fired. A fired one-off can
+#: never fire again, so it holds no place under either cap until it is
+#: moved, which clears its slot (``store.goals``; task 734).
+ACTIVE_SCHEDULE = "enabled = 1 AND NOT (kind = 'once' AND last_slot IS NOT NULL)"
+
+
 def require_enabled_room(db: sqlite3.Connection) -> None:
-    """Refuse one more enabled schedule past the cap, inside the caller's transaction."""
-    row = db.execute("SELECT COUNT(*) FROM schedules WHERE enabled = 1").fetchone()
+    """Refuse one more active schedule past the cap, inside the caller's transaction."""
+    row = db.execute(f"SELECT COUNT(*) FROM schedules WHERE {ACTIVE_SCHEDULE}").fetchone()
     if row is not None and int(row[0]) >= MAX_ENABLED_SCHEDULES:
         raise TooManyEnabledSchedulesError
 
