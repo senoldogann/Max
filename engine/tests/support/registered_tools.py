@@ -42,6 +42,8 @@ REGISTERED_TOOLS: tuple[str, ...] = (
     "contacts_lookup",
     "desktop_act",
     "desktop_apps",
+    "desktop_clipboard_read",
+    "desktop_clipboard_write",
     "desktop_look",
     "desktop_point",
     "desktop_search",

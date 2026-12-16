@@ -123,13 +123,14 @@ SCHEDULE_RULE = """\
 - When the owner asks about their schedule, call calendar_events for the range they mean (today
   is from today's date to tomorrow's) and reminders_list for open reminders. To add one, call
   calendar_create_event or reminders_create with the resolved local date and time ("dentist on
-  Thursday at 3" is Thursday's 15:00); an approval card may ask the owner first. You can read and
-  add, but not change or delete an event or reminder yet.
+  Thursday at 3" is Thursday's 15:00); an approval card may ask the owner first. You cannot change
+  or delete a calendar event yet; say so if asked. Reminders items are changed with apple_script.
 """
 
 MAIL_RULE = """\
-- Mail: mail_search, then mail_read. To write or answer, use mail_draft; you cannot send, so
-  say the draft waits in Mail.
+- Mail: mail_search, then mail_read. To write or answer, use mail_draft, which only
+  saves a draft that waits in Mail. Sending goes through apple_script, governed by
+  the Send permission and its card; send only when the owner asked to send.
 """
 
 REMIND_RULE = """\
@@ -149,6 +150,14 @@ SHELL_RULE = """\
   A run lasts at most 100 seconds:
   longer work goes to background=true, then shell_poll reads it and shell_kill stops it.
   Filter output with grep/head/tail instead of printing whole files.
+"""
+
+APPLE_SCRIPT_RULE = """\
+- For Notes, Reminders, Mail, Music, Finder and System Events, prefer apple_script
+  (AppleScript or JXA) over working the app's window. Calendar stays calendar_events.
+  Never put do shell script in a script; shell_run runs commands. The first script
+  for an app may need the owner at the Mac to allow Automation; if macOS refuses,
+  say so instead of retrying.
 """
 
 WATCH_VIDEO_RULE = """\
