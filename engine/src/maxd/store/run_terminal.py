@@ -18,7 +18,7 @@ from maxd.diagnostics.current import write_run_end
 from maxd.providers.base import Done, Error
 from maxd.providers.events import event_to_dict
 from maxd.run_summary import write_run_summary
-from maxd.store.approvals import expire_run_approvals
+from maxd.store.approval_run import expire_run_approvals
 from maxd.store.db import connect
 from maxd.store.run_reply import ReplyItems, insert_reply, insert_terminal_event
 from maxd.store.secret_requests import expire_run_secret_requests

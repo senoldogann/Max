@@ -276,8 +276,8 @@ def register_policy(router: APIRouter, store: PolicyStore, broker: ApprovalBroke
         device_id: Annotated[int, Depends(require_device_token)],
     ) -> PolicyOut:
         """Move the Never ask switch (task 830). On needs the device
-        proof a loosening takes; off is tightening and instant. The
-        gate does not read the mode yet, so this changes no decision."""
+        proof a loosening takes and resolves every pending card as
+        allowed; off is tightening and instant."""
         if request.headers.get("if-match") is None:
             raise _problem(428, "precondition_required", "Send If-Match with the policy ETag.")
         proof = (
@@ -304,8 +304,10 @@ def register_policy(router: APIRouter, store: PolicyStore, broker: ApprovalBroke
             ) from None
         except PolicyCorruptError:
             raise _corrupt() from None
-        # Who moved the switch stays answerable from the log; the
-        # Activity-visible record rides the gate slice (task 830).
+        if policy.never_ask:
+            broker.resolve_never_ask()
+        # Who moved the switch stays answerable from the log, naming
+        # the device (task 830).
         _LOG.info(
             "policy_never_ask_changed",
             extra={

@@ -51,6 +51,8 @@ class ApprovalAnswer:
     refusal: ApprovalOpenRefusal | None = None
     request_id: str | None = None
     scope: ApprovalScope = "once"
+    #: The mode resolved the card, not the owner (task 830).
+    never_ask: bool = False
 
 
 def _wake_expired(pending: _Pending, ending: dict[str, int]) -> None:
@@ -75,6 +77,8 @@ class ApprovalBroker:
         #: Live run grants (task 392) by run id; memory only.
         self._run_grants: dict[str, int] = {}
         self._decision_scopes: dict[str, ApprovalScope] = {}
+        #: Cards Never ask resolved, until the waiting gate reads it.
+        self._never_ask: set[str] = set()
         self._ending: dict[str, int] = {}
         self._expired_at_end: set[str] = set()
 
@@ -134,6 +138,7 @@ class ApprovalBroker:
                     "expired",
                     scope=self._decision_scopes.pop(approval_id, "once"),
                     request_id=self._decision_requests.pop(approval_id, None),
+                    never_ask=approval_id in self._never_ask,
                 )
             except asyncio.CancelledError:
                 # The waiter may already hold the owner's answer: a
@@ -153,9 +158,11 @@ class ApprovalBroker:
                 resolution,
                 scope=self._decision_scopes.pop(approval_id, "once"),
                 request_id=self._decision_requests.pop(approval_id, None),
+                never_ask=approval_id in self._never_ask,
             )
         finally:
             self._pending.pop(approval_id, None)
+            self._never_ask.discard(approval_id)
             self._expired_at_end.discard(approval_id)
             pending.finished.set_result(None)
 
@@ -182,6 +189,8 @@ class ApprovalBroker:
             settled if settled is not None else "expired",
             request_id=self._decision_requests.pop(approval_id, None),
             scope=self._decision_scopes.pop(approval_id, "once"),
+            never_ask=approval_id in self._never_ask
+            or await asyncio.to_thread(self.store.decided_kind_of, approval_id) == "never_ask",
         )
 
     def _record_cancelled(self, run_id: str, approval_id: str, pending: _Pending) -> None:
@@ -195,6 +204,7 @@ class ApprovalBroker:
             answered if answered is not None else "expired",
             request_id=self._decision_requests.pop(approval_id, None),
             scope=self._decision_scopes.pop(approval_id, "once"),
+            never_ask=approval_id in self._never_ask,
         )
 
     def note_cancelled_answer(self, run_id: str, answer: ApprovalAnswer) -> None:
@@ -306,6 +316,24 @@ class ApprovalBroker:
         """
 
         for approval_id in self.store.expire_category(category):
+            pending = self._pending.get(approval_id)
+            if pending is not None and not pending.waiter.done():
+                pending.loop.call_soon_threadsafe(_wake_expired, pending, self._ending)
+
+    def resolve_never_ask(self) -> None:
+        """Resolve pending cards as Never ask allows (task 830).
+
+        May run on a worker thread; waiters wake on their own loop.
+        """
+        allowed, expired = self.store.resolve_pending_never_ask()
+        for approval_id in allowed:
+            self._never_ask.add(approval_id)
+            pending = self._pending.get(approval_id)
+            if pending is not None and not pending.waiter.done():
+                pending.loop.call_soon_threadsafe(
+                    lambda p=pending: not p.waiter.done() and p.waiter.set_result("allowed")
+                )
+        for approval_id in expired:
             pending = self._pending.get(approval_id)
             if pending is not None and not pending.waiter.done():
                 pending.loop.call_soon_threadsafe(_wake_expired, pending, self._ending)

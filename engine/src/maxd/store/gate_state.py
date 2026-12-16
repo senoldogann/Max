@@ -8,13 +8,20 @@ thread; a locked database must never hold the loop (task 397).
 """
 
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
 from maxd.store.db import connect, initialize_database
-from maxd.store.policy import CATEGORIES, Policy, PolicyCorruptError, policy_from_row
+from maxd.store.policy import (
+    CATEGORIES,
+    Policy,
+    PolicyCorruptError,
+    PolicyStore,
+    policy_from_row,
+)
 from maxd.store.site_rules import SITE_RULE_CATEGORY, SiteRule
 
 # Column names are fixed here, never built from request input. The LEFT
@@ -80,3 +87,28 @@ def read_gate_state(database_path: Path, run_id: str, rule: SiteRule | None = No
     except PolicyCorruptError:
         policy = None
     return GateState(policy, bool(row[0]), bool(row[-1]))
+
+
+def snapshot_gate_state(
+    policy_store: PolicyStore,
+    approvals_path: Path,
+    is_running: Callable[[str], bool],
+    run_id: str,
+    rule: SiteRule | None,
+) -> GateState:
+    """The policy and the run state, fresh, in one read.
+
+    Both stores sit on the one engine database, so the read is one
+    statement on one connection. A gate built over two databases (no
+    production wiring does) keeps the separate reads rather than reading
+    the run state from the policy's database. Synchronous: async callers
+    run it in a thread.
+    """
+    if policy_store.database_path == approvals_path:
+        return read_gate_state(approvals_path, run_id, rule)
+    try:
+        policy: Policy | None = policy_store.read()
+    except PolicyCorruptError:
+        policy = None
+    site_allowed = rule is not None and rule in policy_store.site_rules()
+    return GateState(policy, is_running(run_id), site_allowed)

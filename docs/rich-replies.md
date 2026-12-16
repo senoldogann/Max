@@ -183,8 +183,11 @@ so a card cannot become a tracking pixel on the phone.
 - The model may pass `image_url` itself. When it does not, the card's own page is read for an
   `og:image`, then a `twitter:image`, then a JSON-LD `Product` image; each page read is capped at
   512 KiB and every card resolves at the same time under one budget of about three seconds.
-- A card whose picture cannot be had keeps `image: null` and draws its letter tile. The page's text
-  never reaches the reply or the log.
+- Without the item's picture the site's icon stands in (task 882): `apple-touch-icon` links, then
+  `icon` links (never SVG or `.ico`), then `/apple-touch-icon.png` at the origin, also tried when the
+  page or the model's `image_url` fails. Same gate and guard; no third-party favicon service.
+- A card with neither keeps `image: null`, and the app draws an outline icon for the card's kind.
+  The page's text never reaches the reply or the log.
 - One cache holds card pictures: a row per hash of the image URL with its media type, bytes,
   digest and `fetched_at`. Files live under `artifacts/media/` with a random name, never one
   derived from the URL.
