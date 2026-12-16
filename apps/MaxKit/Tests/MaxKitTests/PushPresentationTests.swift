@@ -1,8 +1,8 @@
 import XCTest
 @testable import MaxKit
 
-/// Task 884: while the owner is in the app, only a notification that
-/// needs their answer banners; in the background nothing changes.
+/// Task 884: while the owner is in the app, no notification banners
+/// or sounds, whatever its kind; in the background nothing changes.
 /// One row per kind, in the foreground and in the background, so a
 /// new kind cannot slip in without its row being decided here too.
 final class PushPresentationTests: XCTestCase {
@@ -14,25 +14,28 @@ final class PushPresentationTests: XCTestCase {
 
     private var rows: [Row] {
         [
-            // The kinds that need the owner's answer banner either way.
+            // The kinds that need the owner's answer are quiet in the
+            // app too: their card is already on screen there. They
+            // still banner in the background (checked below).
             Row(
                 kind: .approval(id: "appr_1", summary: nil, titleKey: nil),
-                foreground: .banner
+                foreground: .quiet
             ),
-            Row(kind: .secretRequest(conversationID: "c7"), foreground: .banner),
+            Row(kind: .secretRequest(conversationID: "c7"), foreground: .quiet),
             Row(
                 kind: .ownerHelp(conversationID: "c7", runID: "r1"),
-                foreground: .banner
+                foreground: .quiet
             ),
-            // The owner's own answer did not land: it needs them again.
-            Row(kind: .approvalDecisionFailed(id: "appr_1"), foreground: .banner),
+            // The owner's own answer did not land: quiet in the app,
+            // where Approvals shows it still waiting.
+            Row(kind: .approvalDecisionFailed(id: "appr_1"), foreground: .quiet),
             Row(
                 kind: .approvalDecisionUpdateNeeded(id: "appr_1", side: .app),
-                foreground: .banner
+                foreground: .quiet
             ),
             Row(
                 kind: .notificationReplyFailed(conversationID: "c7"),
-                foreground: .banner
+                foreground: .quiet
             ),
             // A finished run about another chat is quiet in the app;
             // about the open chat it refreshes it (its own test below).

@@ -28,6 +28,10 @@ struct IOSRootView: View {
     @Environment(\.scenePhase) var scenePhase
     // This reference survives the root view values held by startup and reconnect tasks.
     @State var chatSceneForeground = ChatSceneForeground()
+    /// Tells maxd this iPhone is in the foreground, so a push that
+    /// does not need the owner's answer is not sent at all while
+    /// they are looking at Max (task 884).
+    @State private var presenceReporter = PresenceReporter()
     /// The shared reconnect machine: guards `reconnect(trigger:)`
     /// against a second run, queueing instead of dropping. Internal,
     /// as the connection logic lives in `IOSRootView+Connection.swift`.
@@ -149,12 +153,18 @@ struct IOSRootView: View {
         ))
         .onChange(of: scenePhase, initial: true) { previous, phase in
             chatSceneForeground.sceneChanged(isActive: phase == .active)
+            reportPresence(foreground: phase == .active)
             if previous != phase && phase == .active {
                 retryTailnetOnForeground()
                 reloadFeed()
                 // A share kept while away sends now (task 444).
                 Task { await shareDrain.drain() }
             }
+        }
+        // A reconnect hands presence the new client, so the report
+        // follows the connection the app actually holds (task 884).
+        .onChange(of: connection.client.map(ObjectIdentifier.init)) { _, _ in
+            reportPresence(foreground: scenePhase == .active)
         }
         // A current-chat share waits for a chat to open; a sent
         // share refreshes the open chat and the drawer list.
@@ -438,6 +448,13 @@ struct IOSRootView: View {
             isSettingsPresented = false
             handleUpdateNoticeTap()
         }
+    }
+
+    /// Hands the presence reporter the current client and whether
+    /// the scene is active (task 884).
+    private func reportPresence(foreground: Bool) {
+        let client = connection.client
+        Task { await presenceReporter.update(client: client, foreground: foreground) }
     }
 
     /// Fetches the Feed now, past its freshness window: its screen loads
