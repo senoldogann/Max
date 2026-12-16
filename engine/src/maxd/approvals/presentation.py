@@ -20,7 +20,8 @@ form (JSON out and back) lives in :mod:`maxd.approvals.presentation_wire`
 
 from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.calendar_card import calendar_write
-from maxd.approvals.card_fit import EXCERPT_LIMIT, joined_lines
+from maxd.approvals.card_fit import EXCERPT_LIMIT
+from maxd.approvals.card_fit import excerpt as _excerpt
 from maxd.approvals.card_rows import category_row as _category
 from maxd.approvals.card_rows import command_rows as _command_rows
 from maxd.approvals.card_rows import row as _row
@@ -31,6 +32,7 @@ from maxd.approvals.file_card import file_presentation
 from maxd.approvals.fill_card import fill_secret_card
 from maxd.approvals.message_card import message_presentation, messages_read_presentation
 from maxd.approvals.presentation_mail import mail_presentation
+from maxd.approvals.presentation_memory import memory_presentation
 from maxd.approvals.presentation_web import upload_card, web_fetch_card
 from maxd.approvals.presentation_wire import presentation_from_json as presentation_from_json
 from maxd.approvals.presentation_wire import presentation_json as presentation_json
@@ -46,7 +48,6 @@ from maxd.approvals.types import (
     ApprovalTitleKey,
 )
 from maxd.json_types import JsonObject
-from maxd.memory.diff import LineCounts, change_counts
 
 _MAIL_BUNDLES = frozenset({"com.apple.mail", "com.apple.mobilesms"})
 _SETTINGS_BUNDLES = frozenset({"com.apple.systempreferences", "com.apple.settings"})
@@ -120,55 +121,6 @@ def _desktop(category: ApprovalCategory, target: ToolTarget, look: bool) -> Appr
             if target.reviewed_text is None
             else _row("Typed text", target.reviewed_text),
             _row("Status", "Known secrets are hidden.") if target.text_was_redacted else None,
-            _category(category),
-        ),
-    )
-
-
-def _excerpt(text: str) -> str:
-    """Text for a card row, cleaned and cut to ``EXCERPT_LIMIT`` with an ellipsis."""
-    flat = clean_label(text, EXCERPT_LIMIT + 1)
-    return flat if len(flat) <= EXCERPT_LIMIT else flat[: EXCERPT_LIMIT - 1] + "…"
-
-
-def _memory_text(target: ToolTarget) -> tuple[ApprovalDetail | None, ...]:
-    """What the owner approves: the appended text, or a short diff of a rewrite."""
-    change = target.change
-    if change is None:
-        return (_row("Text", _excerpt(target.text)),) if target.text is not None else ()
-    if isinstance(change, LineCounts):
-        return (_row("Change", change_counts(change)),)
-    return (
-        _row("Change", change_counts(change)),
-        _row("Adds", _excerpt(joined_lines(change.added))),
-        _row("Removes", _excerpt(joined_lines(change.removed))),
-    )
-
-
-def _memory(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
-    names: dict[str, str] = {"identity": "IDENTITY.md", "soul": "SOUL.md"}
-    file = names.get(target.name or "", "MEMORY.md")
-    key: ApprovalTitleKey = "memory_append" if target.action == "memory_append" else "memory_edit"
-    # A forget shows key and count only; the card is stored.
-    count = len(target.forgotten)
-    forgotten = (
-        _row(
-            "Forget",
-            f"{', '.join(clean_label(k, 40) for k in target.forgotten)} "
-            f"({count} {'entry' if count == 1 else 'entries'})",
-        )
-        if count
-        else None
-    )
-    return ApprovalPresentation(
-        key,
-        ApprovalTitleArgs(file=file),
-        "memory",
-        _rows(
-            _row("File", file),
-            _row("Action", clean_label(target.action, 32)),
-            forgotten,
-            *_memory_text(target),
             _category(category),
         ),
     )
@@ -295,7 +247,7 @@ def approval_presentation(
         case "desktop_clipboard_read" | "desktop_clipboard_write":
             return clipboard_presentation(target, _category(category))
         case "memory_recall" | "memory_write" | "memory_append" | "memory_edit":
-            return _memory(category, target)
+            return memory_presentation(category, target)
         case "goal_list" | "schedule_list":
             return _goal(category, target, "goal_read")
         case "goal_create" | "goal_update_progress":
