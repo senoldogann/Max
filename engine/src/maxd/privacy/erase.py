@@ -80,6 +80,7 @@ ERASE_TABLES: tuple[str, ...] = (
     "mail_draft_replies",
     "mail_drafts",
     "mail_reply_mark",
+    "message_drafts",
     "media",
     "messages",
     "runs",

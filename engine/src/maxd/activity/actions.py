@@ -96,6 +96,7 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "memory_recall": "read_memory",
     "memory_write": "updated_memory",
     # Messages are the Mac's own app, read and sent through it (task 611).
+    "message_draft": "used_mac",
     "messages_read": "used_mac",
     "messages_send": "used_mac",
     "office_file": "used_mac",
