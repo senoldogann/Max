@@ -76,6 +76,8 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "goal_create": "updated_goals",
     "goal_list": "read_goals",
     "goal_update_progress": "updated_goals",
+    # Imported Chrome history reads as browsing (task 679).
+    "history_search": "browsed_web",
     "mail_draft": "used_mac",
     "mail_read": "used_mac",
     "mail_search": "used_mac",

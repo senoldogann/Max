@@ -46,6 +46,7 @@ def test_approval_run_events_match_maxkit_wire_shape() -> None:
                 "details": [
                     {"label": "File", "value": "SOUL.md", "sensitive": False, "kind": "detail"}
                 ],
+                "always_allow_site": None,
             },
         ),
         (
@@ -86,6 +87,7 @@ def test_approval_requested_without_presentation_still_parses() -> None:
         "icon": "generic",
         "scope_offered": False,
         "details": [],
+        "always_allow_site": None,
     }
 
     # An unknown title kind from a newer engine reads as generic, and an

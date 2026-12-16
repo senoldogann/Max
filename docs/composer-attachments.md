@@ -251,7 +251,7 @@ model says it cannot see the file again.
 - A failed chip announces its error once through `AccessibilityNotification.Announcement`. Chips grow with
   Dynamic Type and never shrink a name below one line with a middle ellipsis.
 - VoiceOver order follows the visual order: `plus`, chips, field, send or mic. Chip text uses
-  `textPrimary` on `surfaceMuted`, the pair the assistant bubble already uses.
+  `textPrimary` on `surfaceMuted`.
 
 ## Localization keys
 
