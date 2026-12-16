@@ -19,9 +19,9 @@ links (the design language) before any change. Setup, test, lint and run command
 - Merges: once per clone, and again when `.gitattributes` or `engine/scripts/merge_xcstrings.py` changes, run
   `sh engine/scripts/setup_merge_drivers.sh`. `.gitattributes` then merges
   `*.xcstrings` by key (a conflict only when both sides change one key differently) and keeps our side of
-  `engine/openapi.json`, the prompt surface and the schema fixture. After merging `main` into a branch, run
-  `sh engine/scripts/finish_merge.sh`, which regenerates all three from the merged tree and stops while
-  conflict markers remain; commit what it stages.
+  `engine/openapi.json`, `engine/live-schema.json`, the prompt surface and the schema fixture. After merging
+  `main` into a branch, run `sh engine/scripts/finish_merge.sh`, which regenerates all four from the merged
+  tree and stops while conflict markers remain; commit what it stages.
 - Migrations: never run an unmerged branch's migration against the owner's real database. The numbered list
   in `engine/src/maxd/store/migrations/` is closed; a new migration is its own module there,
   `m<YYYYMMDDHHMMSS>_<slug>.py` (UTC time of writing, then `SQL` and an optional `backfill(connection)`),

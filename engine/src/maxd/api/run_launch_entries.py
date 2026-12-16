@@ -13,6 +13,7 @@ from maxd.api.run_feed import FeedOutcome, FeedRuns
 from maxd.api.run_private import PrivateRuns
 from maxd.api.run_reflection import MemoryBackgroundRuns, ReflectionWork
 from maxd.api.run_scheduled import ScheduledRuns
+from maxd.api.run_stop_all import StopAll
 from maxd.api.scheduled_queue import HookCall
 from maxd.api.text_job import TextJob
 from maxd.erase_gate import EraseGate
@@ -30,6 +31,7 @@ class LauncherEntries:
     _schedules: ScheduledRuns
     _feed: FeedRuns
     erase_gate: EraseGate
+    stops: StopAll
 
     def refuse_when_closing(self) -> None:
         """Refuse new work while closing or erasing; the launcher's own."""
@@ -80,8 +82,12 @@ class LauncherEntries:
         return self._chats.resume_run(run_id)
 
     def scheduled(self, due: DueSlot) -> None:
-        """Fire one due slot (see ``ScheduledRuns.offer``); none fires during an erase."""
-        if not self.erase_gate.up:
+        """Fire one due slot (see ``ScheduledRuns.offer``); none fires during an erase.
+
+        A slot stop everything failed to skip never fires: its offer
+        retries the skip instead (``StopAll.held_skip``, task 785).
+        """
+        if not self.erase_gate.up and not self.stops.held_skip(due):
             self._schedules.offer(due)
 
     def generate_feed(self) -> tuple[FeedOutcome, str | None]:
