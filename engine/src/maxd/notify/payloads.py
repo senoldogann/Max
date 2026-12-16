@@ -27,8 +27,10 @@ APPROVAL_DENY_ONLY_CATEGORY = "APPROVAL_DENY_ONLY"
 APPROVAL_OPEN_CATEGORY = "APPROVAL_OPEN"
 #: The title keys whose notification may offer Allow: the summary
 #: names the whole action. Every other key -- memory, goal and
-#: schedule writes, the generic card, and any key this engine does not
-#: know -- opens the card instead.
+#: schedule writes, a tainted ``web_fetch`` send (its summary names
+#: only the host, the query is on the card, task 358), the generic
+#: card, and any key this engine does not know -- opens the card
+#: instead.
 _ALLOW_TITLE_KEYS = frozenset(
     {
         "browser_open_site",
@@ -85,6 +87,7 @@ KIND_RUN_BLOCKED = "run_blocked"
 KIND_IDENTITY_CHANGED = "identity_changed"
 KIND_SOUL_CHANGED = "soul_changed"
 KIND_RUN_FAILED = "run_failed"
+KIND_DAILY_IDEAS = "daily_ideas"
 KIND_SCHEDULE_DISABLED = "schedule_disabled"
 KIND_BACKGROUND = "background"
 
@@ -345,6 +348,11 @@ def standing_changed_payload(
     kind = KIND_IDENTITY_CHANGED if file == "identity" else KIND_SOUL_CHANGED
     alert: JsonObject = {"title-loc-key": title}
     return {"aps": _aps(alert, None, conversation_id), "kind": kind, "run_id": run_id}
+
+
+def daily_ideas_payload() -> JsonObject:
+    """A fixed localized title, never any idea text, identifier or count."""
+    return {"aps": _aps({"title-loc-key": "Ideas"}, None, None), "kind": KIND_DAILY_IDEAS}
 
 
 def _failed_payload(

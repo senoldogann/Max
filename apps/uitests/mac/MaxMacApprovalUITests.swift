@@ -29,6 +29,7 @@ final class MaxMacApprovalUITests: XCTestCase {
     private enum Card {
         static let allow = E2EHarness.ID.approvalCardAllow
         static let deny = E2EHarness.ID.approvalCardDeny
+        static let allowRun = E2EHarness.ID.approvalCardAllowRun
     }
 
     /// What the fixture's browser_use_control question names: the control
@@ -54,6 +55,8 @@ final class MaxMacApprovalUITests: XCTestCase {
         requireActingWindow()
         send(E2EHarness.outgoingText, in: app)
         awaitApprovalCard(in: app)
+        // The fixture's send step is never offered the run grant (task 392).
+        XCTAssertFalse(app.buttons[Card.allowRun].exists, "unoffered card shows Allow for this run")
         decide(Card.allow, in: app)
         assertText(Self.allowedText, in: app, timeout: 8)
         XCTAssertFalse(
