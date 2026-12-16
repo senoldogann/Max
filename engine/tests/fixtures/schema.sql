@@ -1,4 +1,4 @@
--- user_version 54
+-- user_version 59
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -137,6 +137,9 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- index sqlite_autoindex_idea_pushes_2 on idea_pushes
 -- (implicit);
 
+-- index sqlite_autoindex_live_activities_1 on live_activities
+-- (implicit);
+
 -- index sqlite_autoindex_mail_draft_replies_1 on mail_draft_replies
 -- (implicit);
 
@@ -223,6 +226,9 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 
 -- index sqlite_autoindex_vault_pending_ops_1 on vault_pending_ops
 -- (implicit);
+
+-- index tainted_files_inode on tainted_files
+CREATE INDEX tainted_files_inode ON tainted_files(inode);
 
 -- index vault_entries_host_kind on vault_entries
 CREATE INDEX vault_entries_host_kind ON vault_entries(host, kind);
@@ -320,7 +326,7 @@ CREATE TABLE devices (
         revoked_at TEXT
     , kind TEXT NOT NULL DEFAULT 'local'
         CHECK (kind IN ('local', 'paired')), pending_until REAL, tailscale_login TEXT, push_token TEXT, push_environment TEXT, name_set_by_owner INTEGER NOT NULL DEFAULT 0
-        CHECK (name_set_by_owner IN (0, 1)), proof_public_key TEXT);
+        CHECK (name_set_by_owner IN (0, 1)), proof_public_key TEXT, live_activity_start_token TEXT, live_activity_environment TEXT);
 
 -- table feed_state on feed_state
 CREATE TABLE feed_state (
@@ -341,6 +347,14 @@ CREATE TABLE goals (
         CHECK (parent_id IS NULL OR parent_id <> id), previous_status TEXT
         CHECK (previous_status IN ('tracking', 'active')));
 
+-- table idea_push_settings on idea_push_settings
+CREATE TABLE idea_push_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled INTEGER CHECK (enabled IN (0, 1)),
+    responded_at TEXT,
+    unanswered_at TEXT
+);
+
 -- table idea_pushes on idea_pushes
 CREATE TABLE idea_pushes (
     idea_id TEXT PRIMARY KEY NOT NULL,
@@ -353,10 +367,20 @@ CREATE TABLE idea_pushes (
     apns_status INTEGER CHECK (apns_status BETWEEN 100 AND 599),
     reason TEXT NOT NULL CHECK (reason IN ('new', 'quiet_hours', 'zone_unavailable',
         'apns_off', 'idea_gone', 'daily_limit', 'claimed', 'accepted', 'failed', 'unknown'))
-);
+, claimed_at TEXT, accepted_at TEXT);
 
 -- table keyed_migrations on keyed_migrations
 CREATE TABLE keyed_migrations (id TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
+
+-- table live_activities on live_activities
+CREATE TABLE live_activities (
+    device_id INTEGER NOT NULL REFERENCES devices(id),
+    run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    update_token TEXT NOT NULL,
+    environment TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (device_id, run_id)
+);
 
 -- table mail_draft_replies on mail_draft_replies
 CREATE TABLE mail_draft_replies (
@@ -474,7 +498,7 @@ CREATE TABLE "messages" (
     reply_to_message_id TEXT,
     reply_to_item_id TEXT,
     reply_to_option_id TEXT,
-    origin TEXT CHECK (origin IS NULL OR origin = 'idea'),
+    origin TEXT CHECK (origin IS NULL OR origin = 'idea'), location_json TEXT,
     CONSTRAINT reply_item_requires_message
         CHECK (reply_to_item_id IS NULL OR reply_to_message_id IS NOT NULL)
 );
@@ -568,14 +592,14 @@ CREATE TABLE run_events (
     );
 
 -- table run_resumes on run_resumes
-CREATE TABLE run_resumes (
+CREATE TABLE "run_resumes" (
         original_run_id TEXT PRIMARY KEY REFERENCES runs(id),
         new_run_id TEXT UNIQUE REFERENCES runs(id),
         kind TEXT NOT NULL CHECK (kind IN ('manual', 'scheduled_retry')),
         note TEXT NOT NULL,
         due_at TEXT,
         created_at TEXT NOT NULL,
-        skipped TEXT CHECK (skipped IN ('chat_moved_on'))
+        skipped TEXT CHECK (skipped IN ('chat_moved_on', 'owner_stopped'))
     );
 
 -- table runs on runs
@@ -707,6 +731,22 @@ CREATE TABLE skill_revisions (
 
 -- table sqlite_sequence on sqlite_sequence
 CREATE TABLE sqlite_sequence(name,seq);
+
+-- table tainted_files on tainted_files
+CREATE TABLE tainted_files (
+        device INTEGER NOT NULL,
+        inode INTEGER NOT NULL,
+        path TEXT NOT NULL,
+        marked_at TEXT NOT NULL,
+        PRIMARY KEY (device, inode)
+    ) WITHOUT ROWID;
+
+-- table turn_location_state on turn_location_state
+CREATE TABLE turn_location_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+    updated_at TEXT NOT NULL
+);
 
 -- table vault_entries on vault_entries
 CREATE TABLE vault_entries (

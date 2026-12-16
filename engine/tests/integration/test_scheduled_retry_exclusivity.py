@@ -7,7 +7,7 @@ per-schedule exclusivity the normal launch guard applies.
 """
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -47,7 +47,7 @@ def test_a_due_retry_waits_for_a_hook_run_of_the_same_schedule(tmp_path: Path) -
         )
         assert record is not None
         RunStore(settings.database_path).interrupt_run(record.id, INTERRUPTED_MESSAGE)
-        due = datetime.now(UTC) - timedelta(seconds=1)
+        due = DUE - timedelta(seconds=1)  # already due on the launcher's pinned clock
         assert claim_scheduled_retry(settings.database_path, record.id, "note", due)
 
         # The hook run hangs; the retry's second turn would complete.

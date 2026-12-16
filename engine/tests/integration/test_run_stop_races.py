@@ -14,7 +14,6 @@ import asyncio
 import logging
 import sqlite3
 import threading
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -29,6 +28,8 @@ from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore, connect
 from maxd.store.goals import ScheduleStore
+from support.run_lifecycle import DUE as _DUE
+from support.run_lifecycle import NOW as _NOW
 from support.run_stop import (
     AppendGate,
     GetRunGate,
@@ -44,9 +45,6 @@ from support.run_stop import (
     wait_cancelling,
 )
 from support.waits import HANG_GUARD_SECONDS
-
-_NOW = datetime(2026, 12, 12, 9, 0, tzinfo=UTC)
-_DUE = datetime(2026, 12, 12, 9, 5, tzinfo=UTC)
 
 
 def _scheduled_run(launcher: RunLauncher, settings: Settings, prompt: str) -> tuple[str, str]:
@@ -278,7 +276,9 @@ def test_a_timeout_whose_terminal_write_commits_then_raises_counts(
                     await entered()
 
             await asyncio.wait_for(pushed(), HANG_GUARD_SECONDS)
-            await asyncio.gather(*launcher.tasks, return_exceptions=True)
+            await asyncio.wait_for(
+                asyncio.gather(*launcher.tasks, return_exceptions=True), HANG_GUARD_SECONDS
+            )
             assert calls == 2
             assert run_events(settings, run_id) == [("error", "timed_out")]
             schedule = ScheduleStore(settings.database_path).get(schedule_id)
