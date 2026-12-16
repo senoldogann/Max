@@ -13,18 +13,17 @@ from maxd.activity import (
     ActivityTitleKind,
 )
 from maxd.api.approvals import ApprovalTitleArgsOut
+from maxd.api.diagnostic_codes import RefusalReason, ToolStepKind
 from maxd.approvals.types import ApprovalTitleKey
 from maxd.engine_message_copy import EngineMessageKind
 from maxd.response_model import ResponseModel
 from maxd.run_error_detail import RunErrorDetail, error_detail
-from maxd.step_refused import RefusalReason
 from maxd.store.activity import ActivityStore
 from maxd.store.conversations import EngineTitleKind
 from maxd.store.runs import RunStore
 from maxd.tool_steps import (
     ToolStepCounts,
     ToolStepEvent,
-    ToolStepKind,
     ToolStepOutcome,
     ToolStepReason,
     group_steps,

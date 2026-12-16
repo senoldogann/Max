@@ -15,6 +15,7 @@ from maxd.api.approval_events import (
     ApprovalResolvedEvent,
     StepRefusedEvent,
 )
+from maxd.api.diagnostic_codes import ToolStepKind
 from maxd.api.reply_out import ReplyToOut
 from maxd.attachments.records import AttachmentKind
 from maxd.engine_message_copy import EngineMessageKind
@@ -27,7 +28,7 @@ from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.schedules.models import ApprovalMode
 from maxd.secret_requests.types import SecretKind, SecretResolution
 from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
-from maxd.tool_steps import ToolStepKind, ToolStepOutcome, ToolStepReason
+from maxd.tool_steps import ToolStepOutcome, ToolStepReason
 from maxd.turn_location import TurnLocation
 
 

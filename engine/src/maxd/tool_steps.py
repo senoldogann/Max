@@ -33,6 +33,7 @@ from maxd.tool_step_codes import TOOL_STEP_ERRORS as TOOL_STEP_ERRORS
 from maxd.tool_step_codes import (
     TOOL_STEP_OUTCOMES,
     UnknownStepCodes,
+    future_code,
     replay_codes,
 )
 from maxd.tool_step_codes import TOOL_STEP_REASONS as TOOL_STEP_REASONS
@@ -40,7 +41,7 @@ from maxd.tool_step_codes import ToolStepError as ToolStepError
 from maxd.tool_step_codes import ToolStepOutcome as ToolStepOutcome
 from maxd.tool_step_codes import ToolStepReason as ToolStepReason
 
-type ToolStepKind = Literal[
+ToolStepKind = Literal[
     "page_open",
     "page_read",
     "page_act",
@@ -70,6 +71,7 @@ type ToolStepKind = Literal[
     "subagent_start",
 ]
 
+type DisplayStepKind = Literal[ToolStepKind, "unknown"]
 TOOL_STEP_KINDS: tuple[ToolStepKind, ...] = (
     "page_open",
     "page_read",
@@ -136,7 +138,7 @@ class ToolStepEvent:
     """
 
     call_id: str
-    kind: ToolStepKind
+    kind: DisplayStepKind
     tool: str
     target: str | None
     outcome: ToolStepOutcome
@@ -325,15 +327,30 @@ def _counts_from_dict(raw: JsonValue) -> ToolStepCounts:
 
 def replay_tool_step(data: JsonObject) -> ToolStepEvent:
     """Adapt newer descriptors only on persisted event replay (task 885)."""
+    fields, raw = step_display_fields(data)
+    return _read_tool_step(fields, raw)
+
+
+def step_display_fields(data: JsonObject) -> tuple[JsonObject, UnknownStepCodes | None]:
+    """Keep unknown kinds visible without guessing the action that took place."""
+    kind = future_code(data.get("kind"), TOOL_STEP_KINDS)
     fields, raw = replay_codes(data)
-    step = tool_step_from_dict(fields)
-    return step if raw is None else replace(step, raw_codes=raw)
+    if kind is None:
+        return fields, raw
+    raw = replace(raw, kind=kind) if raw else UnknownStepCodes(None, None, None, kind)
+    return {**fields, "kind": "unknown"}, raw
 
 
 def tool_step_from_dict(data: JsonObject) -> ToolStepEvent:
     """Decode a step strictly against this build's vocabulary and shape."""
+    return _read_tool_step(data, None)
+
+
+def _read_tool_step(data: JsonObject, raw: UnknownStepCodes | None) -> ToolStepEvent:
     kind = data.get("kind")
-    if kind not in TOOL_STEP_KINDS:
+    if raw is not None and raw.kind is not None:
+        kind = "unknown"
+    elif kind not in TOOL_STEP_KINDS:
         raise ValueError(f"unknown tool step kind {kind!r}")
     outcome = data.get("outcome")
     if outcome not in TOOL_STEP_OUTCOMES:
@@ -369,6 +386,7 @@ def tool_step_from_dict(data: JsonObject) -> ToolStepEvent:
         counts=_counts_from_dict(data.get("counts")),
         timings=timings,
         error_code=error_code,
+        raw_codes=raw,
     )
 
 
