@@ -1,10 +1,9 @@
 """Helper protocol: the JSON shapes maxd and the vault helper speak.
 
-The helper is a signed binary inside Max.app (vault 2). MaxAgent passes
-its path in exactly one environment variable,
-``MAX_VAULT_HELPER_PATH``. If the variable is missing or empty, or the
-helper exits non-zero, the vault is unavailable: a typed error, no
-fallback, and no in-memory cache of values.
+The production engine does not start a helper until a caller-verified
+transport is available (task 309). The legacy path variable cannot
+authorize that transport. Without a trusted transport, or if it fails,
+the vault is unavailable: a typed error, no fallback or value cache.
 
 Transport
 ---------
@@ -101,8 +100,7 @@ it was given.
 
 from typing import Literal, TypedDict, get_args
 
-#: The one environment variable carrying the helper path, set by
-#: MaxAgent. Missing or empty means the vault is unavailable.
+#: Historical path variable. It is not a production transport setting.
 VAULT_HELPER_PATH_ENV = "MAX_VAULT_HELPER_PATH"
 
 #: Largest blob the helper accepts, in bytes; larger is invalid_request.
