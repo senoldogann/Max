@@ -1,7 +1,7 @@
 """Ask macOS for one grant, from Mac setup (task 857).
 
 Each kind calls the native registration or prompt API, so clicking to
-grant either shows the system prompt or registers MaxAgent in that
+grant either shows the system prompt or registers the app in that
 System Settings pane for the owner to flip. The route that calls this
 is Mac-local only; a paired phone must not raise a dialog on the Mac.
 """
@@ -47,7 +47,7 @@ def prompt_accessibility(api: AccessibilityAPI) -> bool:
 
 
 def prompt_screen_recording(api: RecordingAPI) -> bool:
-    """Register MaxAgent in the Screen Recording pane, prompting if new."""
+    """Register Max in the Screen Recording pane, prompting if new."""
     return api.CGRequestScreenCaptureAccess()
 
 

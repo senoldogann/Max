@@ -1,5 +1,7 @@
 """Private atomic storage for the open ideas, the dismissed ones and the daily slot."""
 
+import json
+import logging
 import os
 import tempfile
 import threading
@@ -9,13 +11,15 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from hashlib import sha256
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from maxd.erase_generation import ERASE_GENERATION
-from maxd.ideas.models import IdeaSpec, StoredIdea
+from maxd.ideas.models import IdeaSpec, StoredIdea, valid_emoji
+
+_LOG = logging.getLogger(__name__)
 
 
 class IdeaStoreError(RuntimeError):
@@ -32,6 +36,8 @@ class IdeaStoreError(RuntimeError):
 MAX_OPEN_IDEAS = 20
 #: Dismissed keys kept, oldest dropped first: months of daily batches.
 _MAX_DISMISSED = 500
+_EMOJI_MAP = TypeAdapter(Annotated[dict[str, str], Field(max_length=MAX_OPEN_IDEAS)])
+_MAX_EMOJI_BYTES = 4096
 
 
 class _State(BaseModel):
@@ -123,6 +129,47 @@ def restored_state(state: _State, idea: StoredIdea, retired: tuple[IdeaSpec, ...
     return _State(last_attempt=state.last_attempt, ideas=ideas, dismissed=dismissed)
 
 
+def _atomic_write(path: Path, text: str) -> None:
+    descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=".ideas-", suffix=".tmp")
+    scratch = Path(name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            _ = handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(scratch, path)
+    finally:
+        scratch.unlink(missing_ok=True)
+
+
+def _emoji_path(ideas_path: Path) -> Path:
+    # Shipped engines erase .ideas-*.tmp, even after rolling back from this
+    # version. The cache matches that glob but never a generated scratch name.
+    return ideas_path.with_name(f".{ideas_path.stem}-emoji.cache.tmp")
+
+
+def _read_emoji_map(path: Path) -> dict[str, str]:
+    """Read bounded optional metadata; a damaged decoration cannot hide the ideas."""
+    try:
+        with path.open("rb") as handle:
+            raw = handle.read(_MAX_EMOJI_BYTES + 1)
+        if len(raw) > _MAX_EMOJI_BYTES:
+            raise ValueError("Idea decorations exceed their size bound.")
+        return _EMOJI_MAP.validate_json(raw, strict=True)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        _LOG.warning("idea_emoji_read_failed")
+        return {}
+
+
+def _with_emoji(idea: StoredIdea, glyphs: dict[str, str]) -> StoredIdea:
+    glyph = valid_emoji(glyphs.get(idea.id))
+    if idea.spec.emoji == glyph:
+        return idea
+    return idea.model_copy(update={"spec": idea.spec.model_copy(update={"emoji": glyph})})
+
+
 @dataclass(frozen=True, slots=True)
 class IdeaStore:
     """Atomic file store; routes call it on worker threads, off the event loop.
@@ -142,17 +189,31 @@ class IdeaStore:
         except ValidationError as error:
             raise IdeaStoreError("the ideas file is corrupt") from error
 
+    def _read_ideas(self) -> _State:
+        current = self._read()
+        if not current.ideas:
+            return current
+        glyphs = _read_emoji_map(_emoji_path(self.path))
+        return current.model_copy(
+            update={"ideas": [_with_emoji(idea, glyphs) for idea in current.ideas]}
+        )
+
     def _write(self, state: _State) -> None:
-        descriptor, name = tempfile.mkstemp(dir=self.path.parent, prefix=".ideas-", suffix=".tmp")
-        scratch = Path(name)
+        _atomic_write(self.path, state.model_dump_json() + "\n")
+
+    def _write_ideas(self, state: _State) -> None:
+        self._write(state)
+        # Ideas are committed at this point. A decoration write must not roll
+        # back a dismissal/accept or report a committed publication as failed.
+        glyphs = {idea.id: glyph for idea in state.ideas if (glyph := idea.spec.emoji) is not None}
+        path = _emoji_path(self.path)
         try:
-            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                _ = handle.write(state.model_dump_json() + "\n")
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(scratch, self.path)
-        finally:
-            scratch.unlink(missing_ok=True)
+            if glyphs:
+                _atomic_write(path, json.dumps(glyphs, ensure_ascii=False) + "\n")
+            else:
+                path.unlink(missing_ok=True)
+        except OSError:
+            _LOG.warning("idea_emoji_write_failed")
 
     @contextmanager
     def locked(self) -> Generator[None]:
@@ -162,8 +223,13 @@ class IdeaStore:
             yield
 
     def list_open(self) -> list[StoredIdea]:
-        # A replace is atomic, so a read needs no lock.
-        return self._read().ideas
+        # Read the ideas file and its optional decoration snapshot together.
+        with self._lock:
+            return self._read_ideas().ideas
+
+    def open_ids(self) -> set[str]:
+        """The IDs for daily delivery; do not hydrate optional idea decorations."""
+        return {idea.id for idea in self._read().ideas}
 
     def allowance(self) -> Allowance:
         """The stored allowance the daily decision reads, in one snapshot."""
@@ -217,7 +283,7 @@ class IdeaStore:
         with self._lock:
             if ERASE_GENERATION.moved_since(read_at):
                 return False
-            current = self._read()
+            current = self._read_ideas()
             fresh = [
                 StoredIdea.new(uuid4().hex, now, spec, zone)
                 for spec in fresh_ideas(batch, current.ideas, current.dismissed)
@@ -227,7 +293,7 @@ class IdeaStore:
             if stage is not None:
                 stage(tuple(idea.id for idea in fresh[:MAX_OPEN_IDEAS]), now)
             ideas = (fresh + current.ideas)[:MAX_OPEN_IDEAS]
-            self._write(
+            self._write_ideas(
                 _State(last_attempt=current.last_attempt, ideas=ideas, dismissed=current.dismissed)
             )
             return True
@@ -246,6 +312,7 @@ class IdeaStore:
                 return False
             if len(current.ideas) >= MAX_OPEN_IDEAS:
                 return False
+            # The built-in idea has no emoji, and admission cannot evict other IDs.
             idea = StoredIdea.new(uuid4().hex, now, spec, zone)
             self._write(
                 _State(
@@ -264,7 +331,7 @@ class IdeaStore:
         is never offered again, even after the owner deletes what it created.
         """
         with self._lock:
-            current = self._read()
+            current = self._read_ideas()
             idea = _find(current.ideas, idea_id)
             if idea is not None:
                 ideas = _without(current.ideas, idea_id)
@@ -273,7 +340,7 @@ class IdeaStore:
                     if known_idea(retired, [idea], [])
                     else current.dismissed
                 )
-                self._write(
+                self._write_ideas(
                     _State(last_attempt=current.last_attempt, ideas=ideas, dismissed=dismissed)
                 )
             return idea
@@ -281,12 +348,12 @@ class IdeaStore:
     def dismiss(self, idea_id: str) -> StoredIdea | None:
         """Remove an idea and remember it, so a later batch cannot bring it back."""
         with self._lock:
-            current = self._read()
+            current = self._read_ideas()
             idea = _find(current.ideas, idea_id)
             if idea is not None:
                 ideas = _without(current.ideas, idea_id)
                 dismissed = remember(current.dismissed, idea_key(idea.spec))
-                self._write(
+                self._write_ideas(
                     _State(last_attempt=current.last_attempt, ideas=ideas, dismissed=dismissed)
                 )
             return idea
@@ -303,4 +370,4 @@ class IdeaStore:
         with self._lock:
             if ERASE_GENERATION.moved_since(read_at):
                 return
-            self._write(restored_state(self._read(), idea, retired))
+            self._write_ideas(restored_state(self._read_ideas(), idea, retired))

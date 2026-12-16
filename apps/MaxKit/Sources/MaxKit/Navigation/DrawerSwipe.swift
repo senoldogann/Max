@@ -10,9 +10,13 @@ public enum DrawerSwipeAxis: Equatable, Sendable {
     case vertical
 }
 
-/// The swipe-to-delete rules of a drawer side chat row, pure so the
-/// direction lock and the reveal threshold are tested without a screen.
+/// The drawer's swipe rules, pure so they are tested without a screen:
+/// swipe to delete, and the edge pan that opens the drawer (task 927).
 public enum DrawerSwipe {
+
+    /// How close to the leading edge a touch must start to open the
+    /// drawer; further right it belongs to the screen under it.
+    public static let edgePanWidth: CGFloat = 20
 
     /// The Delete action's width behind the row, and so the most the row
     /// gives up to it.
@@ -49,9 +53,50 @@ public enum DrawerSwipe {
     /// a flick counts. An interrupted swipe leaves the row as it was.
     public static func revealsDelete(isRevealed: Bool, end: HorizontalPanUpdate?) -> Bool {
         guard let end else { return isRevealed }
+        return revealsDelete(
+            isRevealed: isRevealed,
+            predictedWidth: end.translation.width + predictedTravel(velocityWidth: end.velocity.width)
+        )
+    }
+
+    /// How far a release at this speed would still travel under normal
+    /// deceleration (0.998 per ms): a flick counts toward the threshold.
+    static func predictedTravel(velocityWidth: CGFloat) -> CGFloat {
         let rate: CGFloat = 0.998
-        let travel = end.velocity.width / 1000 * rate / (1 - rate)
-        return revealsDelete(isRevealed: isRevealed, predictedWidth: end.translation.width + travel)
+        return velocityWidth / 1000 * rate / (1 - rate)
+    }
+
+    /// Whether a pan is the drawer's own (task 927): closed, only a
+    /// rightward pan from the edge strip; open, only a leftward pan on
+    /// the strip beside it. Clearly horizontal either way.
+    public static func beginsEdgePan(
+        isOpen: Bool, drawerWidth: CGFloat, pan: HorizontalPanUpdate
+    ) -> Bool {
+        guard drawerWidth > 0,
+            axis(locked: .undecided, translationWidth: pan.translation.width,
+                 translationHeight: pan.translation.height) == .horizontal
+        else { return false }
+        return isOpen
+            ? pan.translation.width < 0 && pan.startX > drawerWidth
+            : pan.translation.width > 0 && pan.startX <= edgePanWidth
+    }
+
+    /// How far out the drawer is while dragged: from its resting place,
+    /// never less than shut and never past its own width.
+    public static func edgePanOffset(
+        isOpen: Bool, drawerWidth: CGFloat, translationWidth: CGFloat
+    ) -> CGFloat {
+        min(max((isOpen ? drawerWidth : 0) + translationWidth, 0), max(0, drawerWidth))
+    }
+
+    /// Whether the drawer rests open when the finger lifts: its
+    /// predicted end is past a third of its width from where it started.
+    public static func settlesOpen(
+        isOpen: Bool, offset: CGFloat, velocityWidth: CGFloat, drawerWidth: CGFloat
+    ) -> Bool {
+        guard drawerWidth > 0 else { return isOpen }
+        let predicted = offset + predictedTravel(velocityWidth: velocityWidth)
+        return predicted > drawerWidth * (isOpen ? 2 : 1) / 3
     }
 
     /// How much of the Delete action is revealed while dragging: from its

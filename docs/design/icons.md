@@ -23,7 +23,8 @@ Part of [Max design language](../design.md).
     `circle-alert` (failed and interrupted runs, `destructive` dot); the glyph itself is monochrome.
     On the Mac, Activity is its own rail icon (`list`).
   - Feed rows: `clock` in `textPrimary` with a status dot (green done, destructive failed, amber
-    interrupted, none for an unknown status). Ideas rows follow Activity: every kind the engine names
+    interrupted, none for an unknown status). Ideas can show an emoji as content, not chrome. Without an emoji,
+    Ideas rows follow Activity: every kind the engine names
     draws its own glyph, `message-circle` in `textSecondary` with no dot for a chat idea and `clock-3` in
     `textPrimary` with a `statusBlue` dot for a schedule idea; a kind this build does not know draws
     `ellipsis` in `textSecondary` with no dot. "New ideas": `refresh-cw`. Goal row options: `ellipsis-vertical`.
@@ -41,3 +42,5 @@ Part of [Max design language](../design.md).
     `chevron-down` (collapse the document viewer),
     `panel-right` (Mac inspector), `panel-left` (the iPhone chrome's drawer button, task 901).
   - Result cards without a picture (task 882): `shopping-bag` (product), `map-pin` (place), `globe` (link).
+  - Office file row (task 915): `file-text` (Word), `file-spreadsheet` (Excel), `presentation`
+    (PowerPoint), bare at 20 pt Mac / 22 pt iPhone; trailing `copy`, `check` while copied shows.

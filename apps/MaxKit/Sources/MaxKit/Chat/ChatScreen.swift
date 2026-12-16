@@ -48,6 +48,13 @@ public struct ChatScreen: View {
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     /// Reply bubbles that already popped in, so scrolling never replays one.
     @State private var poppedReplyIDs: Set<UUID> = []
+    /// The reply that completed while this screen was watching, the
+    /// only one that may pop (task 907): a completion already in the
+    /// transcript when the chat opens is history. Nil between runs.
+    @State private var liveReplyID: UUID?
+    /// Live replies whose bubble has been on screen, so the
+    /// appearance window only retires completions nobody saw.
+    @State private var appearedReplyIDs: Set<UUID> = []
     /// The transcript's size, for the one-screen reply budget. Written
     /// only when it changes; the budget buckets it, so a resize that does
     /// not move the budget re-renders nothing.
@@ -205,6 +212,22 @@ public struct ChatScreen: View {
             }
             .onChange(of: revealedPart) { _, part in
                 if let part { scrollToRevealedPart(part, proxy: proxy) }
+            }
+            // A completion observed live may pop; one already in the
+            // transcript at open never reaches this change (task 907).
+            .onChange(of: session.transcript.completedReplyID) { _, id in
+                liveReplyID = id
+            }
+            // A live completion nobody sees within the window — the
+            // owner reading scrolled up — becomes history, so
+            // scrolling down to it later never pops or replays the
+            // part reveal.
+            .task(id: liveReplyID) {
+                guard let id = liveReplyID else { return }
+                try? await Task.sleep(
+                    for: .milliseconds(BubbleArrival.appearanceWindowMilliseconds))
+                guard !Task.isCancelled, !appearedReplyIDs.contains(id) else { return }
+                poppedReplyIDs.insert(id)
             }
             .onScrollPhaseChange { _, phase, context in
                 scrollPhaseChanged(to: phase, metrics: ChatScrollMetrics(context.geometry), proxy: proxy)
@@ -408,13 +431,15 @@ public struct ChatScreen: View {
             onPopped: {
                 // Mark it after the pop, so the mark cannot cut it short.
                 Task {
-                    try? await Task.sleep(for: .milliseconds(450))
+                    try? await Task.sleep(
+                        for: .milliseconds(BubbleArrival.markDelayMilliseconds))
                     poppedReplyIDs.insert(message.id)
                 }
             },
             onPartRevealed: { index in
                 revealedPart = ChatReplyPartID(messageID: message.id, index: index)
             },
+            onArrivalAppeared: { appearedReplyIDs.insert(message.id) },
             hoverActions: hoverActions(for: message),
             onSwipeReply: session.canReply(to: message)
                 ? { session.beginReply(to: message) } : nil,
@@ -697,10 +722,10 @@ public struct ChatScreen: View {
         return max(200, budget / 50 * 50)
     }
 
-    /// Only the reply that just completed pops in, and only once.
+    /// Only the reply that completed while this screen watched pops
+    /// in, and only once (task 907).
     private func popsIn(_ message: ChatMessage) -> Bool {
-        message.id == session.transcript.completedReplyID
-            && !poppedReplyIDs.contains(message.id)
+        message.id == liveReplyID && !poppedReplyIDs.contains(message.id)
     }
 
     private var typingIndicator: some View {

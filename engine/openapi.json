@@ -6666,6 +6666,17 @@
                 "type": "null"
               }
             ]
+          },
+          "picture_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picture Id"
           }
         },
         "type": "object",
@@ -7179,6 +7190,17 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "emoji": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emoji"
           }
         },
         "type": "object",
@@ -9017,6 +9039,17 @@
               }
             ],
             "title": "Original Price"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
           },
           "image": {
             "anyOf": [

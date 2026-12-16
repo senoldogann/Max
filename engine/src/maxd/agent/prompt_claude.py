@@ -37,6 +37,7 @@ You cannot show cards, ask the owner or request a secret; when you need one, say
     + rules.NO_QUITTING_APPS_RULE
     + "- You cannot change memory. Put anything worth keeping in your report, and Max decides.\n"
     + rules.SEARCH_WITH_TOOL_RULE
+    + rules.SHELL_PRIVACY_RULE
     + rules.SHELL_STEP_RULE
     + rules.REPEAT_WRITE_RULE
     + rules.VERIFY_REPORT_RULE

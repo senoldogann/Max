@@ -56,6 +56,7 @@ extension AppearanceSettingsScreen {
         }
         Section {
             chatThemeSwatches
+            customBubbleColorPicker
         } header: {
             Text(localized("Chat theme", table: "Appearance"))
         }
@@ -104,13 +105,10 @@ extension AppearanceSettingsScreen {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
-                    .background {
-                        if store.settings.mode == choice {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(MaxTheme.ColorToken.surface.color)
-                                .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
-                        }
-                    }
+                    .maxSegmentSelection(
+                        selected: store.settings.mode == choice,
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    )
                     .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(.plain)
@@ -121,9 +119,9 @@ extension AppearanceSettingsScreen {
             }
         }
         .padding(2)
-        .background(
-            MaxTheme.ColorToken.surfaceMuted.color,
-            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        .maxGlassSurface(
+            RoundedRectangle(cornerRadius: 10, style: .continuous),
+            fill: .surfaceMuted, interactive: false, fallbackShadow: false
         )
     }
     #endif
@@ -136,7 +134,13 @@ extension AppearanceSettingsScreen {
             VStack(spacing: MaxTheme.Spacing.sectionGap) {
                 AppearancePreview()
                 phoneSection(localized("Chat theme", table: "Appearance")) {
-                    chatThemeSwatches
+                    VStack(spacing: 0) {
+                        chatThemeSwatches
+                        AppearanceDivider()
+                        customBubbleColorPicker
+                            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                            .frame(minHeight: MaxTheme.Spacing.settingsRowHeight)
+                    }
                 }
                 phoneSection(localized("Message bubbles", table: "Appearance")) {
                     messageBubblesSegmented(expands: true)

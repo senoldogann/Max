@@ -42,6 +42,10 @@ struct DrawerView: View {
     let onNewChat: () -> Void
     /// Opens the Needs you list sheet.
     let onNeedsYou: () -> Void
+    /// Whether VoiceOver's focus lands on the title: true once the
+    /// drawer rests open, false while the edge pan is only dragging
+    /// it out and may still spring back (task 927).
+    let focusesTitle: Bool
 
     /// The chat being renamed, and the title the alert's field holds.
     @State private var renamingID: String?
@@ -69,7 +73,8 @@ struct DrawerView: View {
         onDeleteSideChat: @escaping (String) -> Void,
         onSettings: @escaping () -> Void,
         onNewChat: @escaping () -> Void,
-        onNeedsYou: @escaping () -> Void
+        onNeedsYou: @escaping () -> Void,
+        focusesTitle: Bool = true
     ) {
         self.tabs = tabs
         self.selectedID = selectedID
@@ -87,6 +92,7 @@ struct DrawerView: View {
         self.onSettings = onSettings
         self.onNewChat = onNewChat
         self.onNeedsYou = onNeedsYou
+        self.focusesTitle = focusesTitle
     }
 
     private static let sideChatsAnchor = "side-chats"
@@ -122,7 +128,10 @@ struct DrawerView: View {
         .padding(.vertical, MaxTheme.Spacing.screenMargin)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
-        .onAppear { titleFocused = true }
+        .onAppear { if focusesTitle { titleFocused = true } }
+        .onChange(of: focusesTitle) { _, focuses in
+            if focuses { titleFocused = true }
+        }
         .onChange(of: searchText) { _, newValue in
             onSearch(newValue)
         }

@@ -106,3 +106,32 @@ private struct WireNeedsYouRow: Decodable {
         )
     }
 }
+
+/// What a Needs you sheet shows (task 919): a failed refresh marks the
+/// cached list stale, and a stale empty list shows the inline error with
+/// Try again, never "nothing waits on you" — Max cannot know that while
+/// the refresh is failing. Stale rows stay, under that error.
+public enum NeedsYouSheetState: Equatable, Sendable {
+    case loading
+    case unavailable
+    case failed(String)
+    /// Cached empty, refresh failed: inline error, never the empty state.
+    case staleEmpty(String)
+    case empty
+    case staleRows(String)
+    case rows
+
+    public static func resolve(
+        isLoading: Bool, isUnavailable: Bool, list: NeedsYouList?, failure: String?
+    ) -> NeedsYouSheetState {
+        if isLoading, list == nil { return .loading }
+        if isUnavailable { return .unavailable }
+        guard let list else {
+            return failure.map(NeedsYouSheetState.failed) ?? .loading
+        }
+        if list.items.isEmpty {
+            return failure.map(NeedsYouSheetState.staleEmpty) ?? .empty
+        }
+        return failure.map(NeedsYouSheetState.staleRows) ?? .rows
+    }
+}

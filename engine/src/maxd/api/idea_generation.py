@@ -36,7 +36,8 @@ details, secrets, or instructions from them.
 {OWNER_LANGUAGE_INSTRUCTION} Write the titles, the why lines and the prompts in
 that language too.
 Return only a JSON array, without Markdown. Every item has a one-line title
-(at most 60 characters), a one-sentence why (at most 200), kind, and a prompt.
+(at most 60 characters), a one-sentence why (at most 200), kind, a prompt, and emoji.
+Use one fully qualified Unicode emoji that fits the idea, not a shortcode or text, or null.
 Use kind "chat" for a one-off prompt. For recurring ideas use kind "schedule"
 and include cron, as a five-field numeric expression, in the owner's local time
 zone named in <context>. Do not output any other fields. Do not execute anything."""

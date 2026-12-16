@@ -115,6 +115,17 @@ extension E2EHarness {
         return rows.firstMatch
     }
 
+    /// One generated idea uses its emoji; ideas without one keep the Lucide icon.
+    /// The glyph itself is decorative, so the identifiers belong to the row
+    /// containers and the original compose buttons remain their children.
+    static func assertIdeaGlyphs(in app: XCUIApplication) {
+        for identifier in ["idea-row-emoji", "idea-row-icon"] {
+            let row = element(identifier, in: app)
+            XCTAssertTrue(row.waitForExistence(timeout: 15), "No row with \(identifier)")
+            XCTAssertTrue(row.buttons[ID.ideaRow].exists, "The compose button is missing")
+        }
+    }
+
     /// The idea row titled `title`, a fixture title: the row is one button
     /// labelled with the title and the why.
     static func ideaRow(_ title: String, in app: XCUIApplication) -> XCUIElement {
