@@ -274,6 +274,8 @@ def approval_presentation(
             return file_presentation(_category(category), target)
         case "messages_send":
             return message_presentation(_category(category), target)
+        case "message_draft":
+            return message_presentation(_category(category), target, "draft")
         case "messages_read" | "one_time_code":
             return messages_read_presentation(tool, _category(category), target)
         case _:
