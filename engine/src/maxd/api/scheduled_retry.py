@@ -78,7 +78,8 @@ class ScheduledRetry:
                 self._arm(pending)
             since = self._now() - STARTUP_SCAN_WINDOW
             for run_id in scheduled_cut_off_candidates(self._path, since):
-                self._maybe_claim(run_id)
+                if (retry := self._claim_if_eligible(run_id)) is not None:
+                    self._arm(retry)
         except (sqlite3.Error, OSError, ValueError) as error:
             logger.error(
                 "scheduled_retry_startup_failed",
@@ -88,16 +89,26 @@ class ScheduledRetry:
 
     def run_ended(self, run_id: str, schedule_id: str | None) -> None:
         """A run finished: claim its retry if it qualifies, then fire dues."""
-        if schedule_id is not None:
-            try:
-                self._maybe_claim(run_id)
-            except (sqlite3.Error, OSError, ValueError) as error:
-                logger.error(
-                    "scheduled_retry_claim_failed",
-                    extra={"run_id": run_id, "error_type": type(error).__name__},
-                    exc_info=error,
-                )
+        if schedule_id is not None and (retry := self._claim_on_end(run_id)) is not None:
+            self._arm(retry)
         self.poke()
+
+    async def timeout_ended(self, run_id: str) -> None:
+        """Check the durable timeout off the loop, then arm only its own timer."""
+        retry = await asyncio.to_thread(self._claim_on_end, run_id)
+        if retry is not None:
+            self._arm(retry)
+
+    def _claim_on_end(self, run_id: str) -> PendingRetry | None:
+        try:
+            return self._claim_if_eligible(run_id)
+        except (sqlite3.Error, OSError, ValueError) as error:
+            logger.error(
+                "scheduled_retry_claim_failed",
+                extra={"run_id": run_id, "error_type": type(error).__name__},
+                exc_info=error,
+            )
+            return None
 
     def poke(self) -> None:
         """Fire every due pending retry the launch guard allows.
@@ -142,7 +153,7 @@ class ScheduledRetry:
             timer.cancel()
         self._timers.clear()
 
-    def _maybe_claim(self, run_id: str) -> None:
+    def _claim_if_eligible(self, run_id: str) -> PendingRetry | None:
         cut_off = load_cut_off(self._path, run_id)
         if (
             cut_off is None
@@ -153,21 +164,20 @@ class ScheduledRetry:
             or cut_off.run.provider != self._provider
             or not provider_supports_resume(self._provider)
         ):
-            return
+            return None
         due_at = self._now() + timedelta(seconds=self._delay)
         if claim_scheduled_retry(self._path, run_id, cut_off.note, due_at):
             logger.info(
                 "scheduled_retry_claimed",
                 extra={"run_id": run_id, "schedule_id": cut_off.run.schedule_id},
             )
-            self._arm(
-                PendingRetry(
-                    run_id,
-                    cut_off.run.require_conversation_id(),
-                    cut_off.run.schedule_id,
-                    due_at,
-                )
+            return PendingRetry(
+                run_id,
+                cut_off.run.require_conversation_id(),
+                cut_off.run.schedule_id,
+                due_at,
             )
+        return None
 
     def _fire(self, retry: PendingRetry) -> bool:
         """Create and advance the retry run; whether a run now exists."""
