@@ -179,6 +179,21 @@ def desktop_risks(target: ToolTarget) -> tuple[CategoryId, ...]:
     return risks or (("send",) if target.action == "drag" else ())
 
 
+def step_risks(tool: str, target: ToolTarget) -> tuple[CategoryId, ...]:
+    """Every risk category one step carries.
+
+    A shell line's union can ask on a non-primary kind (r4): delete=Allow
+    with send=Ask still asks. A desktop gesture with a second control asks
+    on either control's risk (task 610).
+    """
+    if tool == "shell_run":
+        return shell_categories(target)
+    if tool == "desktop_act":
+        return desktop_risks(target)
+    risk = risk_category(tool, target)
+    return (risk,) if risk is not None else ()
+
+
 def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
     if tool == "memory_write" and target.name == "soul":
         # A SOUL.md write changes standing behavior: system settings on top

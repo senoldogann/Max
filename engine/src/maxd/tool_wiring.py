@@ -22,6 +22,7 @@ from maxd.agent.tools.flight_search import FlightSearchTools
 from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.generate_image import GenerateImage
 from maxd.agent.tools.goals import GoalTools
+from maxd.agent.tools.history_search import HistorySearchTools
 from maxd.agent.tools.mail import MailTools
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.messages import MessagesTools
@@ -122,6 +123,7 @@ TOOL_GROUPS: tuple[ToolGroup, ...] = (
     _goals,
     lambda s: s.memory_tools.registry(),
     lambda s: RecallTools(s.settings.database_path, s.held_gate).registry(),
+    lambda s: HistorySearchTools(s.settings.database_path, s.held_gate).registry(),
     lambda s: CalendarTools.on_this_mac(s.held_gate).registry(),
     lambda s: ContactTools.on_this_mac(s.held_gate).registry(),
     lambda s: MessagesTools.on_this_mac(s.held_gate, BrowserPageHost(s.browser)).registry(),

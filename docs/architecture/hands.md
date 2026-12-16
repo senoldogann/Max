@@ -375,6 +375,22 @@ Dot's 5,230-line parser is not ported. The boundary is taint plus the sandbox, a
 the approval card. A Delete or Send Block covers only the recognised patterns, and blocking Run commands
 blocks the whole shell.
 
+## Interactive terminal (task 614, transport only)
+
+The engine has a dormant PTY transport, with non-inheritable descriptors, nonblocking master I/O and a
+16 KiB limit per operation. It retains no buffer, starts no child, and has no API or agent tool. A private
+session binds it to one live run and stops new I/O before one shared cleanup task; a caller cancelling
+its wait does not cancel cleanup. The transport closes after stop so a hangup cannot preempt the
+helper's wait for its child.
+
+The bundled MaxShellHelper has an opt-in controlling-terminal mode for a new session with terminal stdio;
+it refuses to run without the fixed sandbox executable and keeps the existing responsibility-disclaimed
+spawn path. An unregistered fixture exercises the gate and this host path with only the fixed local
+echo program. It persists taint before requesting Run commands approval, rechecks approval at launch
+and uses the no-network sandbox. After a controlled stop the helper must reap its child; escalation to
+killing the helper alone reports unverified child cleanup. General command launch and model-facing I/O
+remain out of scope until device-side isolation, output masking, and whole-session cleanup are proven.
+
 ## File tools (task 322)
 
 The file tools are `file_read`, `file_write`, `file_edit`, `file_list` and `file_trash`.

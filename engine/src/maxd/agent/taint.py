@@ -103,6 +103,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # Other people's mail (task 612): search results and a mail's text.
     "mail_search": "untrusted",
     "mail_read": "untrusted",
+    # Imported Chrome history (task 679): page titles and addresses are
+    # the pages' own words, like a browser read.
+    "history_search": "untrusted",
     # It only saves a draft for the owner to send; the result is a fixed
     # confirmation. Like messages_send it asks in every mode.
     "mail_draft": "trusted",
@@ -227,7 +230,9 @@ def asks_when_tainted(tool: str, tainted: bool) -> bool:
 
 #: The tools that bring other people's words into a chat through the
 #: seam main added before taint landed (task 611).
-type TaintSource = Literal["messages_read", "one_time_code", "mail_search", "mail_read"]
+type TaintSource = Literal[
+    "messages_read", "one_time_code", "mail_search", "mail_read", "history_search"
+]
 
 #: The Messages calls that ask in every mode (task 611, review 528 r1
 #: M1): on main every chat counted as tainted while taint was unknown.
