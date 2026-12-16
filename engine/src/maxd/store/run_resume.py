@@ -32,6 +32,7 @@ from maxd.providers.base import Error
 from maxd.providers.events import event_from_dict
 from maxd.store.db import connect, initialize_database
 from maxd.store.runs import Run, RunRow, run_from_row
+from maxd.store.scheduled_retry_claims import release_hold_expiry_retry
 
 _RUN_FIELDS = (
     "id, conversation_id, status, created_at, finished_at, approval_mode, provider, schedule_id,"
@@ -282,6 +283,8 @@ def create_retry_run(path: Path, original_run_id: str) -> tuple[RetryOutcome, st
             ).fetchone(),
         )
         if row is None or row[0] is not None or row[1] is not None:
+            return "gone", None
+        if release_hold_expiry_retry(db, original_run_id):
             return "gone", None
         original = _original(db, original_run_id)
         if original is None:
