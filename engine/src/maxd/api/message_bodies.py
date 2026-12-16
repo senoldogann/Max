@@ -11,6 +11,7 @@ from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator, model
 from maxd.agent.instant.admission import MessageSource
 from maxd.attachments.limits import MAX_PER_MESSAGE
 from maxd.reply_to import ReplyTarget
+from maxd.turn_location import TurnLocation
 
 # One message is at most this many characters; over it the route answers 422.
 MAX_MESSAGE_TEXT_LENGTH = 100_000
@@ -65,6 +66,25 @@ class MessageText(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: str = Field(min_length=1, max_length=MAX_MESSAGE_TEXT_LENGTH)
+
+
+class LocatedMessageBody(BaseModel):
+    """Body of PUT .../located-messages/{id} (task 460).
+
+    Its own route, like the literal one: a field added to the message
+    bodies would be a breaking change for a new app on an old engine,
+    which refuses unknown fields. The route is guarded by the
+    `turn_location` feature, so the phone sends here only when the
+    engine lists it.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=MAX_MESSAGE_TEXT_LENGTH)
+    location: TurnLocation
+    #: What this message replies to (task 641); a reply keeps its target when
+    #: it also carries a location.
+    reply_to: ReplyToBody | None = None
 
 
 class PutMessageBody(MessageText):

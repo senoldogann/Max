@@ -26,6 +26,7 @@ from maxd.store.run_reply import ReplyItems, insert_reply, insert_terminal_event
 from maxd.store.run_wake import notify_run_changed
 from maxd.store.runs import Run, RunRow, run_from_row
 from maxd.store.skills import SkillError, active_revision, pin_invocation
+from maxd.turn_location import TurnLocation
 
 logger = logging.getLogger(__name__)
 
@@ -95,15 +96,18 @@ def admit_chat_message(
     *,
     skill: SkillInvocation | None = None,
     reply_to: ReplyTarget | None = None,
+    location: TurnLocation | None = None,
     source: MessageSource | None = None,
 ) -> ChatAdmission | None:
     """Store an owner message and its queued run in one transaction.
 
     A retry with a stored message id replays its run when the text, files and
-    reply target all match, and is a conflict otherwise. A new message's reply
+    reply target and location all match, and is a conflict otherwise. A new message's reply
     target is checked here, against the rows it commits with (task 641).
     """
-    send = OwnerSend(conversation_id, text, message_id, attachment_ids, skill, reply_to, source)
+    send = OwnerSend(
+        conversation_id, text, message_id, attachment_ids, skill, reply_to, location, source
+    )
     run_id = uuid4().hex
     with closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")

@@ -41,6 +41,7 @@ from maxd.store.run_resume import (
     resume_note_for,
 )
 from maxd.store.skills import Skill, SkillStore
+from maxd.turn_location import TurnLocation
 
 # The launcher's own logger: the split moved this code, not the name its
 # records carry, and tests attach their handlers to ``run_launch.logger``.
@@ -116,6 +117,7 @@ class ChatQueue:
         skill: SkillInvocation | None,
         literal: bool,
         reply_to: ReplyTarget | None = None,
+        location: TurnLocation | None = None,
         source: MessageSource | None = None,
     ) -> str | None:
         admission = admit_chat_message(
@@ -127,6 +129,7 @@ class ChatQueue:
             attachment_ids,
             skill=skill,
             reply_to=reply_to,
+            location=location,
             source=source,
         )
         if admission is None:

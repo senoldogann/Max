@@ -21,6 +21,7 @@ from maxd.erase_gate import EraseGate
 from maxd.reply_to import ReplyTarget
 from maxd.schedules.due import DueSlot
 from maxd.store.chat_queue import SkillInvocation
+from maxd.turn_location import TurnLocation
 
 
 class LauncherEntries:
@@ -66,11 +67,20 @@ class LauncherEntries:
         skill: SkillInvocation | None = None,
         literal: bool = False,
         reply_to: ReplyTarget | None = None,
+        location: TurnLocation | None = None,
         source: MessageSource | None = None,
     ) -> str | None:
         self.refuse_when_closing()
         return self._chats.interactive(
-            conversation_id, text, message_id, attachment_ids, skill, literal, reply_to, source
+            conversation_id,
+            text,
+            message_id,
+            attachment_ids,
+            skill,
+            literal,
+            reply_to,
+            location,
+            source,
         )
 
     def revise(self, conversation_id: str, message_id: str, text: str | None) -> str | None:

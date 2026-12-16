@@ -53,6 +53,24 @@ extension PrivacyScreen {
             .accessibilityIdentifier("privacy-notice")
     }
 
+    /// The location opt-in switch (task 460), the same on both apps:
+    /// the engine stores it, the iPhone attaches, the Mac only controls.
+    @ViewBuilder
+    var turnLocationToggle: some View {
+        if let enabled = turnLocationEnabled {
+            Toggle(
+                isOn: Binding(
+                    get: { enabled },
+                    set: { value in Task { await setTurnLocation(value) } }
+                )
+            ) {
+                Text(verbatim: privacySentence("Attach my location to messages", locale: locale))
+            }
+            .toggleStyle(.maxSwitch)
+            .accessibilityIdentifier("privacy-turn-location")
+        }
+    }
+
     /// The Chrome history tick, its warning, the snapshot line and the
     /// import button: one section, the same on iPhone and Mac. On the
     /// phone the tick and button are disabled; only the Mac may change
@@ -155,6 +173,15 @@ extension PrivacyScreen {
             } footer: {
                 MaxTheme.verbatim(downloadSentence, style: .caption)
             }
+            if turnLocationEnabled != nil {
+                Section {
+                    turnLocationToggle
+                } header: {
+                    Text(verbatim: locationHeader)
+                } footer: {
+                    Text(verbatim: locationSentence)
+                }
+            }
             if let chromeHistory {
                 Section {
                     chromeHistoryContent(chromeHistory)
@@ -222,6 +249,15 @@ extension PrivacyScreen {
                     downloadRowView
                 }
                 phoneFooter(downloadSentence)
+                if turnLocationEnabled != nil {
+                    phoneHeader(locationHeader)
+                        .padding(.top, 16)
+                    SettingsCard {
+                        turnLocationToggle
+                            .settingsRowFrame()
+                    }
+                    phoneFooter(locationSentence)
+                }
                 if let chromeHistory {
                     phoneHeader(chromeHistoryHeader)
                         .padding(.top, 16)
