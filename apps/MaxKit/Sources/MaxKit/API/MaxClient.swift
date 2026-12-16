@@ -112,6 +112,11 @@ public actor MaxClient {
     /// mixes with the app's.
     public nonisolated let diagnostics: DiagnosticsLog
 
+    /// The endpoint this client talks to, as a name a screen can follow
+    /// to tell a reconnect onto another endpoint from the same one
+    /// (`ConnectionKey`). Reads only a constant, so it is nonisolated.
+    public nonisolated var endpoint: String { baseURL.absoluteString }
+
     /// Maximum number of times in a row the event stream is (re)opened
     /// without a new event arriving; a connection that delivered one
     /// starts the count again.

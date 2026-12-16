@@ -112,6 +112,11 @@ extension ChatScreen {
                 session.syncLiveControl(to: model)
             }
         }
+        .task(id: session.transcript.hasPendingHelp) {
+            if let model = session.liveBrowserModel {
+                session.syncLiveControl(to: model)
+            }
+        }
         .sheet(isPresented: $showingLiveViewer) {
             if let browser = session.liveBrowserModel,
                 let desktop = session.liveDesktopModel
@@ -202,7 +207,7 @@ extension ChatScreen {
                 .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         } else if let error = session.dictationError {
             ChatNotice(
-                icon: .alert, iconColor: .destructive, text: ownerFacingErrorText(for: error),
+                icon: .alert, text: ownerFacingErrorText(for: error),
                 alignment: .leading
             )
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)

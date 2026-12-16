@@ -1,12 +1,11 @@
 import Foundation
 import SwiftUI
 
-/// A short failure or notice in the chat: a 16 pt glyph and one caption
-/// sentence in `textSecondary`. Red is only on the glyph of a failure, so
-/// the sentence keeps 4.5:1 and the screen keeps its one accent.
+/// A short failure or notice in the chat: a 16 pt monochrome glyph and
+/// one caption sentence in `textSecondary`, so the sentence keeps 4.5:1
+/// and the screen keeps its one accent.
 struct ChatNotice: View {
     let icon: MaxIcon
-    let iconColor: MaxTheme.ColorToken
     let text: String
     /// Leading under an assistant reply or the transcript, trailing under
     /// the owner's message the notice belongs to.
@@ -19,7 +18,7 @@ struct ChatNotice: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 14, height: 14)
-                .foregroundStyle(iconColor.color)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
                 .accessibilityHidden(true)
             MaxTheme.verbatim(text, style: .caption)
@@ -237,9 +236,9 @@ struct ChatEditingRow: View {
     }
 }
 
-/// Three dots pulsing big to small in turn while Max works or a reply is
-/// being collected, in a bubble as tall as a one-line reply. Reduce Motion
-/// keeps the static dots.
+/// Three dots pulsing big to small in turn while Max works or a reply
+/// is being collected, on the background with no bubble (task 682), as
+/// tall as a one-line reply. Reduce Motion keeps the static dots.
 ///
 /// The pulse is one repeating animation started when the dots appear: the
 /// render loop interpolates it, so no body runs per frame while Max works.
@@ -248,7 +247,7 @@ struct TypingDots: View {
     /// for the next part of a reply arriving part by part.
     var showsLane = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// One body line, so the dots' bubble matches a one-line reply.
+    /// One body line, so the dots match a one-line reply's height.
     @ScaledMetric(relativeTo: .body) private var lineHeight: CGFloat = 22
     /// Turns on once the dots appear; the repeating animation carries the rest.
     @State private var pulsing = false
@@ -256,32 +255,26 @@ struct TypingDots: View {
     var body: some View {
         Group {
             if showsLane {
-                ChatBubbleLane(trailing: false) { dotsBubble }
+                ChatBubbleLane(trailing: false) { dots }
             } else {
-                dotsBubble
+                dots
             }
         }
         .onAppear { pulsing = true }
     }
 
-    private var dotsBubble: some View {
+    private var dots: some View {
         HStack(spacing: 6) {
             ForEach(0..<3, id: \.self) { index in
                 dot(index)
             }
         }
         .frame(height: lineHeight)
-        .padding(.horizontal, 18)
-        .padding(.vertical, 12)
-        .background(
-            MaxTheme.ColorToken.assistantBubble.color,
-            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.bubble, style: .continuous)
-        )
     }
 
     /// Small and faint to full and back on a 0.9 s cycle, each dot 0.15 s
-    /// after the one before it. The animation is scoped to the dot's scale
-    /// and opacity, so it never moves the bubble.
+    /// after the one before it. The animation is scoped to the dot's
+    /// scale and opacity, so it never moves the row.
     @ViewBuilder
     private func dot(_ index: Int) -> some View {
         let circle = Circle()

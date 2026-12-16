@@ -28,6 +28,7 @@ from maxd.schedules.models import ApprovalMode
 from maxd.secret_requests.types import SecretKind, SecretResolution
 from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
 from maxd.tool_steps import ToolStepKind, ToolStepOutcome, ToolStepReason
+from maxd.turn_location import TurnLocation
 
 
 class ConversationOut(ResponseModel):
@@ -101,6 +102,27 @@ class MessageAttachmentOut(BaseModel):
     height: int | None
 
 
+class TurnLocationOut(ResponseModel):
+    """The approximate location a turn carried, as the apps read it (task 460).
+
+    A separate model from :class:`maxd.turn_location.TurnLocation`, which a
+    request body reads: a response model is never read from a request.
+    """
+
+    latitude: float
+    longitude: float
+    accuracy_m: float | None
+
+
+def location_out(location: TurnLocation | None) -> TurnLocationOut | None:
+    """The response form of a stored location, or ``None`` for none."""
+    if location is None:
+        return None
+    return TurnLocationOut(
+        latitude=location.latitude, longitude=location.longitude, accuracy_m=location.accuracy_m
+    )
+
+
 class MessageOut(ResponseModel):
     """One message, as returned by the message routes.
 
@@ -143,6 +165,10 @@ class MessageOut(ResponseModel):
     #: The message, card or option this owner message replies to, resolved
     #: (task 641); omitted unless the message is a reply.
     reply_to: ReplyToOut | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The phone's approximate location this turn carried (task 460),
+    #: omitted on every message sent without one, so an old app reads
+    #: the same bytes. Behind the `turn_location` version feature.
+    location: TurnLocationOut | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CreatedRun(BaseModel):
@@ -240,6 +266,40 @@ class HealthOut(BaseModel):
     """The engine health check."""
 
     status: str
+
+
+class CopiedFileOut(ResponseModel):
+    """One file a sign-in import copied: its name and size, never contents."""
+
+    name: str
+    byte_size: int
+
+
+class ChromeImportOut(ResponseModel):
+    """What importing the owner's Chrome sign-ins did.
+
+    ``readable_cookies`` is how many cookies Max's Chrome could read
+    back from the profile after the copy — the check that ends the
+    import. Cookie values are never part of it.
+    """
+
+    source_profile: str
+    readable_cookies: int
+    copied: list[CopiedFileOut]
+    staging_left: str | None = None
+
+
+class SignInWindowOut(ResponseModel):
+    """Whether the sign-in window's Chrome took Max's profile.
+
+    ``opened`` is true only once that Chrome holds the profile; when the
+    bounded wait for its lock runs out, ``opened`` is false and ``reason``
+    names why (``window_hold_timeout``) instead of claiming a window that
+    may never have started (task 555, PR #418 follow-up).
+    """
+
+    opened: bool
+    reason: str | None = None
 
 
 class TextDeltaEvent(BaseModel):

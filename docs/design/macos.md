@@ -16,12 +16,13 @@ Live view, Soul and Memory) at the right.
   top-right. Pages carry their own `screenTitle` until the page frame (step 5) lands.
   Chat dress (step 2): bubbles at radius 18 with 16/12 padding and `macChatBody` text
   (16 pt, 1.45 line height; iOS keeps radius 22 and `body`), the composer a floating
-  64 pt pill (`surface`, hairline, the pill shadow), hover actions beside a bubble
+  64 pt Liquid Glass pill, hover actions beside a bubble
   (`reply`, `copy`, and `ellipsis` for the same items the right-click menu holds), and date
   separators centered `caption` in the column.
 - **Rail:** 24 pt `textPrimary` glyphs, no labels, tooltips and accessibility labels with the
-  destination names, ⌘1 to ⌘6 in rail order, ⌘K search, ⌘N new chat. The selected icon sits
-  on a soft `surfaceMuted` circle (44 pt), never the accent. Search and the "Chats" pill open
+  destination names, ⌘1 to ⌘6 in rail order, ⌘K search, ⌘N new chat. Every icon sits on its own
+  glass circle (44 pt) in one container; the selected one's glass is tinted `surfaceMuted`, never
+  the accent. Search and the "Chats" pill open
   the chat list panel: a 340 pt popover with the "Search chats" field (28 pt, `surfaceMuted`,
   radius 8, clear button), every chat newest first with preview and relative time, the open
   one selected, and New chat pinned at the foot. A chat row's context menu renames it or
@@ -34,8 +35,8 @@ Live view, Soul and Memory) at the right.
   while the panel is open, and the middle of an empty chat while it is
   closed; a chat with messages shows no large mascot.
 - **Inspector:** the 420 pt panel of `docs/mac-design.md` step 4 — header (avatar, name,
-  connection state), then Activity, Approvals, Live view and Soul and Memory as an icon
-  capsule bar on `background`, the choice remembered per window. Wide windows push the
+  connection state, a glass close circle), then Activity, Approvals, Live view and Soul and Memory as a
+  glass icon capsule bar on `background`, the choice remembered per window. Wide windows push the
   column; below ~900 pt it overlays with a scrim; a close `x` sits top-right and `Esc`
   closes it. One floating toggle (`panel-right`) at the trailing edge of the chat column
   sits beside the panel it opens in both its states — next to the status pill while the
@@ -44,7 +45,8 @@ Live view, Soul and Memory) at the right.
   the status pill is not visible, the Approvals segment badges the ones whose chat card is
   not on screen, and opening it while approvals wait shows them. While the panel is open
   the status pill and the avatar's dot and badge stand down: the header is the one place.
-- **Rows and actions:** feed and idea rows use a 40 pt tile with an 18 pt glyph; an idea's actions sit under its
+- **Rows and actions:** feed and idea rows use a bare 18 pt glyph in the 40 pt column, with its status
+  dot; an idea's actions sit under its
   text. Row actions are 28 pt capsules: the primary one in the chat theme's accent with its on-accent label, the
   others `surfaceMuted` with `textPrimary`.
 - **Connection screens:** a spinner with "Starting Max…" until the first connect answers; then "Max is not
@@ -67,8 +69,8 @@ apps already prompted. "Done" turns on once Accessibility
 and Screen Recording are granted; "Not now" only closes the window. The power row says whether the Mac sleeps
 while it is plugged in, since a sleeping Mac cannot answer the iPhone, and offers System Settings while it does.
 
-A menu bar item shows status, the live view and the kill switch: a status line with a Lucide glyph in its tint
-and the words in `textPrimary` (idle, working with a task count, needs you with a waiting-approval count, or not
+A menu bar item shows status, the live view and the kill switch: a status line with a monochrome Lucide
+glyph badged with its status dot and the words in `textPrimary` (idle, working with a task count, needs you with a waiting-approval count, or not
 running), a warning row with "Fix" only while Max is not running in the background, "Open Max" and "Show live
 view" as Lucide menu rows, and a destructive "Stop everything" that asks before it stops every task. The question
 is inline in the panel, not a sheet: no dialog over a menu bar panel, so a mouse click always lands. The item's

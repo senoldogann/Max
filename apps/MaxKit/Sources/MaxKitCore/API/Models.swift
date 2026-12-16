@@ -254,6 +254,30 @@ public struct SkillProposalReferenceOut: Codable, Equatable, Sendable {
     }
 }
 
+/// The phone's approximate location on one owner turn (task 460),
+/// rounded to two decimals before it is sent or stored.
+public struct TurnLocation: Codable, Equatable, Hashable, Sendable {
+    public var latitude: Double
+    public var longitude: Double
+    public var accuracyM: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case latitude, longitude
+        case accuracyM = "accuracy_m"
+    }
+
+    public init(latitude: Double, longitude: Double, accuracyM: Double? = nil) {
+        self.latitude = (latitude * 100).rounded() / 100
+        self.longitude = (longitude * 100).rounded() / 100
+        self.accuracyM = accuracyM.map { $0.rounded() }
+    }
+
+    /// The chip's words: the rounded coordinates, nothing more precise.
+    public var chipText: String {
+        String(format: "%.2f, %.2f", locale: Locale(identifier: "en_US_POSIX"), latitude, longitude)
+    }
+}
+
 /// One message, as returned by the message routes.
 ///
 /// `failure` is set on the owner's message when its run ended in error before
@@ -288,6 +312,9 @@ public struct MessageOut: Codable, Equatable, Sendable {
     /// by the engine; absent on a message that is not a reply and from an
     /// engine without replies.
     public var replyTo: ReplyToOut?
+    /// The approximate location this turn carried (task 460), absent on
+    /// every message sent without one and from an older engine.
+    public var location: TurnLocation?
 
     public init(
         id: String,
@@ -323,6 +350,7 @@ public struct MessageOut: Codable, Equatable, Sendable {
         case kind
         case attachments
         case replyTo = "reply_to"
+        case location
     }
 
     public init(from decoder: Decoder) throws {
@@ -343,6 +371,7 @@ public struct MessageOut: Codable, Equatable, Sendable {
         )
         kind = try container.decodeIfPresent(MessageKind.self, forKey: .kind)
         replyTo = try container.decodeIfPresent(ReplyToOut.self, forKey: .replyTo)
+        location = try container.decodeIfPresent(TurnLocation.self, forKey: .location)
         // Lossy on purpose: an absent field is no attachments, and a
         // malformed element (or a field that is not a list at all)
         // drops out instead of failing the whole message.
@@ -516,6 +545,10 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     case scheduleHomeChat = "schedule_home_chat"
     /// Optional Claude model and effort writes on the local Mac.
     case claudeModelChoice = "claude_model_choice"
+    /// Importing the owner's Chrome sign-ins and opening an ordinary
+    /// sign-in window: the `v1/browser/import-chrome` and
+    /// `v1/browser/sign-in-window` routes.
+    case chromeSignInImport = "chrome_sign_in_import"
     /// The owner clicks and types into a held run's page from the live
     /// view: the take-control, finish-step and input messages on the
     /// live socket.
@@ -550,9 +583,19 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// The library listing: `GET /v1/library`, the files the owner sent
     /// and Max wrote, behind the Library tab (task 572).
     case library = "library"
+    /// The location opt-in and the location a message may carry:
+    /// `GET` and `PUT /v1/turn-location`, and the `location` field on a
+    /// sent message (task 460). An engine before it refuses that field,
+    /// so the phone attaches nothing until this name is listed.
+    case turnLocation = "turn_location"
+    /// What waits on the owner: `GET /v1/needs-you`, behind the Needs you
+    /// list (task 334).
+    case needsYou = "needs_you"
     /// The Privacy screen's Chrome history tick and manual import:
     /// the `…/privacy/chrome-history` routes (task 678).
     case chromeHistory = "chrome_history"
+    /// Live Activity token routes (task 617).
+    case liveActivity = "live_activity"
 }
 
 /// The engine health check.

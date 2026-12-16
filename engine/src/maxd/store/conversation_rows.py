@@ -91,6 +91,9 @@ class Message:
     reply_to: ReplyTarget | None = None
     #: ``idea`` on an accepted idea's prompt (task 641), null otherwise.
     origin: str | None = None
+    #: The phone's approximate location on this turn as JSON (task 460),
+    #: rounded before storage; null on a message sent without one.
+    location_json: str | None = None
 
 
 type ConversationRow = tuple[
@@ -121,6 +124,7 @@ type MessageRow = tuple[
     str | None,
     str | None,
     str | None,
+    str | None,
 ]
 
 
@@ -137,6 +141,7 @@ def row_to_message(row: MessageRow) -> Message:
         row[13],
         reply_to,
         row[17],
+        row[18],
     )
 
 

@@ -147,7 +147,7 @@ def create_app_with_maintenance(
 
 
 def _start_memory_maintenance(
-    settings: Settings, launcher: RunLauncher, memory: MemoryMaintenance
+    settings: Settings, launcher: RunLauncher, memory: MemoryMaintenance, files: MemoryFiles
 ) -> None:
     """Let memory changes launch tidy runs that lease tokens from the tidy endpoint only."""
     tidy = RunToolAccess(
@@ -159,6 +159,19 @@ def _start_memory_maintenance(
         latest_tidy_finish(settings.database_path),
         launcher.refuse_when_closing,
     )
+    # Reconstruction rechecks too (task 779): memory already over
+    # budget at startup schedules the tidy without waiting for a write.
+    # The daemon builds the app on its loop; a synchronous construction
+    # (tests) has no loop to launch or recheck on, and changed() would
+    # stamp a failed finish, so it waits for the first write instead.
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    try:
+        memory.state.changed(len(files.snapshot("memory").data))
+    except OSError:
+        logger.exception("memory_consolidation_size_check_failed")
 
 
 def _prepare_stores(
@@ -285,7 +298,7 @@ def _build_parts(
         system_locale,
     )
     if memory is not None:
-        _start_memory_maintenance(settings, launcher, memory)
+        _start_memory_maintenance(settings, launcher, memory, files)
     mcps = tuple(server for server in (mcp, memory.mcp if memory else None) if server)
     return EngineParts(
         live_hub,
@@ -308,6 +321,7 @@ def _build_parts(
         ideas,
         mcps,
         AttachmentStore(settings.database_path, settings.attachments_dir),
+        browser,
         browser.owner_control,
         RunWatchers(),
         TeachService(
@@ -320,6 +334,7 @@ def _build_parts(
         shell_tools.kill_chat_jobs if shell_tools is not None else None,
         browser.reset,
         shell_tools.kill_all_jobs if shell_tools is not None else None,
+        memory.state.changed if memory is not None else None,
     )
 
 
