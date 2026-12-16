@@ -131,6 +131,7 @@ def _card_target(host: str = "shop.example", ref: str = "vault_card1") -> ToolTa
         kind="card",
         card_brand="visa",
         card_last4="4242",
+        amount="€49.00",
         entry_ref=ref,
     )
 
@@ -174,5 +175,30 @@ def test_a_denied_card_approval_blocks_further_card_fills(tmp_path: Path) -> Non
         broker.answer = "allowed"
         second = await gate.check(run_context, "fill_secret", _card_target("other.example"))
         assert not second.allowed and len(broker.requests) == 1
+
+    asyncio.run(run())
+
+
+def test_pay_press_reasks_when_host_or_amount_changed(tmp_path: Path) -> None:
+    """Task 311: after a card fill, a Pay press for a different amount
+    or on a different host asks again even in full_auto; the approved
+    amount on the approved host does not."""
+
+    async def run() -> None:
+        fixture = PolicyFixture(tmp_path, 3)
+        broker = _CapturingBroker()
+        gate = ApprovalGate(cast(ApprovalBroker, broker), fixture.tokens, fixture.policy)
+        run_context = fixture.run("full_auto")
+        assert (await gate.check(run_context, "fill_secret", _card_target())).allowed
+        run_context.activity.add_card_filled_host("shop.example")
+        same = ToolTarget("https://shop.example/checkout", "click", "button", "Pay €49.00")
+        assert (await gate.check(run_context, "browser_act", same)).allowed
+        assert len(broker.requests) == 1
+        changed = ToolTarget("https://shop.example/checkout", "click", "button", "Pay €59.00")
+        assert (await gate.check(run_context, "browser_act", changed)).allowed
+        assert len(broker.requests) == 2
+        other = ToolTarget("https://other.example/checkout", "click", "button", "Pay now")
+        assert (await gate.check(run_context, "browser_act", other)).allowed
+        assert len(broker.requests) == 3
 
     asyncio.run(run())

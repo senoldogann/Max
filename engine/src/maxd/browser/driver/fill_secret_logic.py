@@ -5,6 +5,7 @@ no secret. ``fill_secret`` is the adapter that runs them around the
 isolated-world evaluate.
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TypedDict, cast
@@ -139,7 +140,54 @@ __all__ = [
     "ElementFacts",
     "FillCheck",
     "FillSecretResult",
+    "amount_as_shown",
     "checked_facts",
     "origin_refusal",
+    "processor_frame_allowed",
     "result_from",
 ]
+
+
+#: The fixed payment processors whose cross-origin card iframes may host
+#: a card field (task 311, docs/vault.md (b)): Stripe, Adyen, Braintree.
+#: A subdomain of one of these registrable domains, over https on the
+#: default port, and nothing else — a lookalike suffix never matches.
+_PROCESSOR_DOMAINS = ("stripe.com", "adyen.com", "braintreegateway.com")
+
+
+def processor_frame_allowed(url: str) -> bool:
+    """Whether ``url`` is a fixed payment-processor frame (task 311)."""
+    try:
+        parsed = urlsplit(url)
+        port = parsed.port
+        host = browser_host(parsed.hostname or "")
+    except (UnicodeError, ValueError):
+        return False
+    if parsed.scheme != "https" or (port is not None and port != 443):
+        return False
+    return any(host == domain or host.endswith("." + domain) for domain in _PROCESSOR_DOMAINS)
+
+
+_AMOUNT = re.compile(
+    r"(?:€|\$|£|₺|EUR|USD|GBP|TRY)\s?\d[\d.,]*"
+    r"|\d[\d.,]*\s?(?:€|\$|£|₺|EUR|USD|GBP|TRY)",
+    re.IGNORECASE,
+)
+_TOTAL_LINE = re.compile(r"\b(?:total|amount due|balance due|payment due|pay)\b", re.IGNORECASE)
+
+
+def amount_as_shown(page_text: str) -> str | None:
+    """The amount the page shows for this payment, or ``None`` (task 311).
+
+    Only a line that names a total or the pay action counts, and only
+    when every such line names the same amount: a stray price, or two
+    different totals, is not an amount Max may put on the approval
+    card. The text is returned exactly as shown, never reformatted.
+    """
+    found = {
+        match.group(0).strip().rstrip(".,;:")
+        for line in page_text.splitlines()
+        if _TOTAL_LINE.search(line)
+        for match in _AMOUNT.finditer(line)
+    }
+    return found.pop() if len(found) == 1 else None

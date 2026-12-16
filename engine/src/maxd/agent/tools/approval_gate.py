@@ -17,6 +17,7 @@ import asyncio
 from collections.abc import Callable
 from functools import partial
 from time import perf_counter
+from urllib.parse import urlsplit
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.taint import asks_when_tainted, effective_taint
@@ -45,6 +46,7 @@ from maxd.agent.tools.gate_outcome import (
 from maxd.agent.tools.gate_refusals import LivePair, RunLiveness, live_check, step_refusal
 from maxd.approvals.broker import ApprovalAnswer, ApprovalBroker
 from maxd.approvals.types import ApprovalOpenRefusal
+from maxd.browser.driver.fill_secret_logic import amount_as_shown
 from maxd.diagnostics.lines import GateReason
 from maxd.step_refused import RefusalReason, StepRefusal
 from maxd.store.gate_state import GateState, read_gate_state
@@ -163,6 +165,12 @@ class ApprovalGate:
     ) -> GateOutcome:
         tainted = effective_taint(run, tool)
         categories, primary, forced = action_categories(tool, target, tainted)
+        if tool == "browser_act" and "payment" in categories:
+            # Re-ask at the Pay press when the host or amount changed
+            # since the card approval (task 311), Full Auto included.
+            host = urlsplit(target.url).hostname or ""
+            if run.activity.card_pay_reask(host, amount_as_shown(target.name or "")):
+                forced = True
         mode = run.approval_mode
         # The per-site Web rule this step could match or be offered.
         rule = (

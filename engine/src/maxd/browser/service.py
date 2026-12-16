@@ -18,7 +18,12 @@ from playwright.async_api import CDPSession, Page
 
 from maxd.browser.driver import BrowserConfig, ChromeSession
 from maxd.browser.driver.extensions import ExtensionLoader
-from maxd.browser.driver.fill_secret import FillSecretResult, field_autocomplete, fill_secret_field
+from maxd.browser.driver.fill_secret import (
+    FillSecretResult,
+    card_field_facts,
+    field_autocomplete,
+    fill_secret_field,
+)
 from maxd.browser.driver.types import ElementRef
 from maxd.browser.profile.errors import BrowserInUseError, BrowserLessonOpenError
 from maxd.browser.profile.holder import refuse_launch_over_held_profile
@@ -137,6 +142,7 @@ class BrowserService:
         expected_url: str,
         live: Callable[[], bool],
         field_tokens: frozenset[str] | None = None,
+        allow_processor_frame: bool = False,
     ) -> FillSecretResult:
         """Fill a saved password into the field ``ref`` points at (task 310).
 
@@ -178,6 +184,7 @@ class BrowserService:
                 expected_url,
                 check,
                 field_tokens,
+                allow_processor_frame,
             )
 
         return await session.on_page(run_id, _fill)
@@ -284,6 +291,19 @@ class BrowserService:
 
         async def _read(page: Page) -> str | None:
             return await field_autocomplete(
+                page, ref, {ref: expected}, self._config.action_timeout_ms
+            )
+
+        return await session.on_page(run_id, _read)
+
+    async def card_field_facts(
+        self, run_id: str, ref: str, expected: ElementRef
+    ) -> tuple[str | None, str | None]:
+        """A card field's frame host and amount as shown, before the gate (311)."""
+        session = await self.session()
+
+        async def _read(page: Page) -> tuple[str | None, str | None]:
+            return await card_field_facts(
                 page, ref, {ref: expected}, self._config.action_timeout_ms
             )
 

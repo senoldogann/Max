@@ -353,6 +353,19 @@ class RunActivity:
             self._card_denied = True
             self._card_approvals.clear()
 
+    def card_pay_reask(self, host: str, amount: str | None) -> bool:
+        """Whether a Pay press must ask again after a card fill (311):
+        the host is not one a card was filled on, or the amount the
+        press names is not one the owner approved on that host."""
+        with self._lock:
+            if not self._card_filled_hosts:
+                return False
+            normalized = _normalized_host(host)
+            if normalized not in self._card_filled_hosts:
+                return True
+            approved = {a for h, _ref, a in self._card_approvals if h == normalized}
+            return amount is not None and bool(approved) and amount not in approved
+
     def card_fills_denied(self) -> bool:
         """Whether a card deny/timeout already ended card fills (311)."""
         with self._lock:
