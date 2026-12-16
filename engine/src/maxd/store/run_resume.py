@@ -32,10 +32,11 @@ from maxd.providers.base import Error
 from maxd.providers.events import event_from_dict
 from maxd.store.db import connect, initialize_database
 from maxd.store.runs import Run, RunRow, run_from_row
+from maxd.store.scheduled_retry_claims import release_hold_expiry_retry
 
 _RUN_FIELDS = (
     "id, conversation_id, status, created_at, finished_at, approval_mode, provider, schedule_id,"
-    " steered_into"
+    " steered_into, kind"
 )
 #: The run is the newest in its conversation: the conversation has not
 #: moved on past the cut-off, so resuming it cannot duplicate later work.
@@ -76,10 +77,15 @@ class CutOffRun:
 
 @dataclass(frozen=True, slots=True)
 class PendingRetry:
-    """A claimed scheduled retry whose run has not been created yet."""
+    """A claimed scheduled retry whose run has not been created yet.
+
+    The schedule id rides along so the retry can keep the
+    one-run-per-schedule rule before its own run exists (task 723).
+    """
 
     original_run_id: str
     conversation_id: str
+    schedule_id: str
     due_at: datetime
 
 
@@ -107,8 +113,8 @@ def load_cut_off(path: Path, run_id: str) -> CutOffRun | None:
         )
         if row is None:
             return None
-        run = run_from_row(row[:9])
-        latest, literal, is_resume = bool(row[9]), bool(row[10]), bool(row[11])
+        run = run_from_row(row[:10])
+        latest, literal, is_resume = bool(row[10]), bool(row[11]), bool(row[12])
         events = [
             event_from_dict(cast(JsonObject, json.loads(data)))
             for (data,) in cast(
@@ -178,7 +184,7 @@ def _insert_resume_run(db: sqlite3.Connection, original: Run, stamp: str) -> str
     run_id = uuid4().hex
     db.execute(
         "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider,"
-        " schedule_id) VALUES (?, ?, 'queued', ?, ?, ?, ?)",
+        " schedule_id, kind) VALUES (?, ?, 'queued', ?, ?, ?, ?, ?)",
         (
             run_id,
             original.conversation_id,
@@ -186,6 +192,7 @@ def _insert_resume_run(db: sqlite3.Connection, original: Run, stamp: str) -> str
             original.approval_mode,
             original.provider,
             original.schedule_id,
+            original.kind,
         ),
     )
     return run_id
@@ -282,6 +289,8 @@ def create_retry_run(path: Path, original_run_id: str) -> tuple[RetryOutcome, st
         )
         if row is None or row[0] is not None or row[1] is not None:
             return "gone", None
+        if release_hold_expiry_retry(db, original_run_id):
+            return "gone", None
         original = _original(db, original_run_id)
         if original is None:
             return "gone", None
@@ -308,18 +317,19 @@ def pending_retries(path: Path) -> list[PendingRetry]:
     initialize_database(path)
     with closing(connect(path)) as db:
         rows = cast(
-            "list[tuple[str, str, str]]",
+            "list[tuple[str, str, str, str]]",
             db.execute(
-                "SELECT rr.original_run_id, r.conversation_id, rr.due_at FROM run_resumes rr"
+                "SELECT rr.original_run_id, r.conversation_id, r.schedule_id, rr.due_at"
+                " FROM run_resumes rr"
                 " JOIN runs r ON r.id = rr.original_run_id"
                 " WHERE rr.kind = 'scheduled_retry' AND rr.new_run_id IS NULL"
-                " AND rr.skipped IS NULL"
+                " AND rr.skipped IS NULL AND r.schedule_id IS NOT NULL"
                 " ORDER BY rr.due_at ASC"
             ).fetchall(),
         )
     return [
-        PendingRetry(run_id, conversation_id, datetime.fromisoformat(due_at))
-        for run_id, conversation_id, due_at in rows
+        PendingRetry(run_id, conversation_id, schedule_id, datetime.fromisoformat(due_at))
+        for run_id, conversation_id, schedule_id, due_at in rows
     ]
 
 
@@ -356,19 +366,24 @@ def resume_note_for(path: Path, run_id: str) -> str | None:
     return row[0] if row is not None else None
 
 
+def resume_origins_in(db: sqlite3.Connection, conversation_id: str) -> dict[str, str]:
+    """Each resume run in the conversation, mapped to the run it resumed."""
+    rows = cast(
+        "list[tuple[str, str]]",
+        db.execute(
+            "SELECT rr.new_run_id, rr.original_run_id FROM run_resumes rr"
+            " JOIN runs r ON r.id = rr.new_run_id"
+            " WHERE r.conversation_id = ? AND rr.new_run_id IS NOT NULL",
+            (conversation_id,),
+        ).fetchall(),
+    )
+    return dict(rows)
+
+
 def resume_origins(path: Path, conversation_id: str) -> dict[str, str]:
     """Each resume run in the conversation, mapped to the run it resumed."""
     with closing(connect(path)) as db:
-        rows = cast(
-            "list[tuple[str, str]]",
-            db.execute(
-                "SELECT rr.new_run_id, rr.original_run_id FROM run_resumes rr"
-                " JOIN runs r ON r.id = rr.new_run_id"
-                " WHERE r.conversation_id = ? AND rr.new_run_id IS NOT NULL",
-                (conversation_id,),
-            ).fetchall(),
-        )
-    return dict(rows)
+        return resume_origins_in(db, conversation_id)
 
 
 def resume_root(origins: Mapping[str, str], run_id: str) -> str:

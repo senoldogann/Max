@@ -17,8 +17,16 @@ from maxd.agent.local_time import system_zone
 from maxd.api.activity import register_activity
 from maxd.api.approvals import register_approvals
 from maxd.api.attachments import register_attachments
-from maxd.api.auth import API_VERSION, require_api_version, require_device_token
+from maxd.api.auth import (
+    API_VERSION,
+    require_api_version,
+    require_device_token,
+    require_local_device,
+)
+from maxd.api.browser_profile import BrowserProfileActions, register_browser_profile
+from maxd.api.browser_profiles import register_browser_profiles
 from maxd.api.browser_teach import TEACH_FEATURE, register_browser_teach
+from maxd.api.chrome_history import register_chrome_history
 from maxd.api.conversations import register_conversations
 from maxd.api.devices import register_proof_key, register_push_token
 from maxd.api.feed import register_feed
@@ -33,11 +41,14 @@ from maxd.api.message_attachments import (
     attachment_limits,
 )
 from maxd.api.message_routes import register_literal_message_route, register_message_route
+from maxd.api.needs_you import register_needs_you
 from maxd.api.pairing import register_devices, register_exchange, register_local_pairing
 from maxd.api.parts import EngineParts
-from maxd.api.permissions import register_permissions
+from maxd.api.permissions import register_permission_request, register_permissions
 from maxd.api.policy import register_policy
 from maxd.api.privacy import register_privacy
+from maxd.api.providers import register_provider_models
+from maxd.api.push_preferences import register_push_preferences
 from maxd.api.reports import register_reports
 from maxd.api.responses import (
     ActiveRunOut,
@@ -70,13 +81,20 @@ from maxd.store.skills import SkillStore
 #: ``live_remote_input``: the live socket takes the owner's
 #: pointer, wheel and key batches for a held run, and the finish-step
 #: take-over. An app sends them only when this name is listed.
+#: ``browser_profiles``: the profile routes for Max's own Chrome (task 556).
+#: ``chrome_sign_in_import``: importing the owner's Chrome sign-ins into
+#: Max's own profile, and the sign-in window (task 555).
 #: ``run_resume``: ``POST /v1/runs/{run_id}/resume`` resumes a cut-off
 #: run; the chat's Resume button shows only when this name is listed
 #: and the failure says ``can_resume`` (task 346).
 #: ``library``: ``GET /v1/library`` lists the files the owner sent and
 #: Max wrote; the apps' Library tab asks only when this name is listed
 #: (task 572).
+#: ``chrome_history``: the Privacy screen's own consent tick and manual
+#: Chrome history import (task 678).
 #: ``feed_generate``: feed prompt card and Generate button (task 659).
+#: ``needs_you``: ``GET /v1/needs-you`` lists what waits on the owner; the apps
+#: ask only when this name is listed (task 334).
 VERSION_FEATURES: tuple[str, ...] = (
     "message_edit",
     "attachments",
@@ -84,6 +102,8 @@ VERSION_FEATURES: tuple[str, ...] = (
     "schedule_home_chat",
     "claude_model_choice",
     "live_remote_input",
+    "browser_profiles",
+    "chrome_sign_in_import",
     "scheduler_hold",
     # ``card_media``: ``GET /v1/media/{media_id}`` serves a card's
     # fetched picture; the app asks only when this name is listed.
@@ -92,8 +112,14 @@ VERSION_FEATURES: tuple[str, ...] = (
     "run_resume",
     "activity_run_steps",
     "run_artifacts",
+    "permission_request",
     "library",
+    "chrome_history",
+    #: ``provider_models``: ``GET /v1/providers/{provider_id}/models`` lists the
+    #: models and efforts the selected provider accepts (task 629).
+    "provider_models",
     "feed_generate",
+    "needs_you",
 )
 
 
@@ -104,6 +130,8 @@ def _register_run_stop_routes(
 
     @protected.get("/v1/runs/active")
     def list_active_runs() -> list[ActiveRunOut]:
+        # A background memory pass has no row here, as in Activity;
+        # stop-all still ends it. Keyed on kind, never on NULL.
         return [
             ActiveRunOut(
                 id=run.id,
@@ -113,6 +141,10 @@ def _register_run_stop_routes(
                 created_at=run.created_at,
             )
             for run in run_store.list_in_flight()
+            # Kind decides; the conversation check only narrows the
+            # response type (a background pass has none to name).
+            if run.kind not in ("memory_reflection", "memory_review")
+            and run.conversation_id is not None
         ]
 
     @protected.post("/v1/runs/stop")
@@ -248,6 +280,18 @@ def _activity(w: RouteWiring) -> None:
     )
 
 
+def _browser_profile(w: RouteWiring) -> None:
+    """The Mac's own token only, as browser lessons: a paired phone never
+    copies the owner's Chrome sign-ins or opens a window on the Mac."""
+    register_browser_profile(
+        w.protected,
+        BrowserProfileActions(
+            w.parts.browser, w.settings.chrome_profile_dir, lesson_open=w.parts.teach.tab_open
+        ),
+        dependencies=[Depends(require_local_device)],
+    )
+
+
 def _include_routers(w: RouteWiring) -> None:
     """The shared routers on both surfaces; later groups add surface-only routes."""
     for surface in (w.app, w.tailnet):
@@ -297,18 +341,25 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     _activity,
     lambda w: register_feed(w.protected, w.parts.launcher),
     lambda w: register_library(w.protected, w.settings.database_path),
+    lambda w: register_needs_you(w.protected, w.settings.database_path),
     lambda w: register_ideas(
         w.protected, w.parts.ideas, w.parts.schedules, w.parts.schedules_changed
     ),
-    lambda w: register_memory(w.protected, w.parts.files, w.parts.memory_writer),
+    lambda w: register_memory(
+        w.protected, w.parts.files, w.parts.memory_writer, w.parts.memory_saved
+    ),
     lambda w: register_permissions(w.protected),
+    lambda w: register_provider_models(w.protected),
     lambda w: register_policy(
         w.protected, PolicyStore(w.settings.database_path), w.parts.approval_broker
     ),
     lambda w: register_push_token(w.protected, w.parts.token_store),
+    lambda w: register_push_preferences(w.protected, w.settings.database_path),
     lambda w: register_proof_key(w.protected, w.parts.token_store),
     lambda w: register_reports(w.protected, w.settings),
+    _browser_profile,
     lambda w: register_privacy(w.protected, w.settings, w.parts),
+    lambda w: register_chrome_history(w.protected, w.settings),
     lambda w: register_attachments(w.protected, w.parts.attachments),
     lambda w: register_media(
         w.protected, MediaStore(w.settings.database_path, w.settings.media_dir)
@@ -316,8 +367,10 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     lambda w: register_devices(w.protected, w.parts.sessions, w.parts.pairing),
     _include_routers,
     lambda w: register_local_pairing(w.app.router, w.parts.pairing, w.settings.public_url),
+    lambda w: register_permission_request(w.app.router),
     lambda w: register_settings(w.app.router, w.settings, w.parts.run_store, w.restart),
     _local_claude_schedule,
+    lambda w: register_browser_profiles(w.app.router, w.parts.browser),
     _exchange,
 )
 

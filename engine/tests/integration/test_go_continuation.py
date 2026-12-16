@@ -18,6 +18,7 @@ from maxd.api.go_run import GoToolAccess, GoTools, PublicGoPrompt
 from maxd.api.run_execute import RunPlan, execute_run, finish_existing_run, keep_event
 from maxd.api.run_stop import RunStopper
 from maxd.approvals.broker import ApprovalBroker
+from maxd.live.handoff import OwnerControl
 from maxd.net.fetch import FetchAuthorizer, Fetched, FetchLimits, WebFetcher
 from maxd.providers.base import Error
 from maxd.providers.opencode_go import OpenCodeGo
@@ -98,7 +99,7 @@ async def _start(
     access = _RecordedAccess()
     garden = _Garden()
     gate = ApprovalGate(broker, access, policy)
-    tools = GoTools(access, WebFetchTools(gate, garden, _no_pdf).registry())
+    tools = GoTools(access, WebFetchTools(gate, garden, _no_pdf).registry(), OwnerControl())
     wire = GardenWire()
     plan = RunPlan(
         PublicGoPrompt(GARDEN_QUERY, with_tools=True), tools, keep_event, settings.claude_choice

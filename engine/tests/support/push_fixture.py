@@ -31,6 +31,7 @@ from maxd.settings import PushEnvironment, Settings
 from maxd.store import DeviceTokenStore, Run, RunStore, connect
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
+from maxd.store.push_preferences import PushPreferenceStore
 from support.waits import HANG_GUARD_SECONDS
 
 NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
@@ -151,7 +152,14 @@ def build(
     schedules = ScheduleStore(settings.database_path)
     sender = RecordingSender(delivery)
     watchers = RunWatchers()
-    notifier = PushNotifier(sender, devices, schedules, APPROVAL_SECONDS, watchers)
+    notifier = PushNotifier(
+        sender,
+        devices,
+        schedules,
+        APPROVAL_SECONDS,
+        watchers,
+        PushPreferenceStore(settings.database_path),
+    )
     broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)
     broker.notify = notifier
     launcher = RunLauncher(
@@ -182,9 +190,27 @@ async def wait_sends(sender: RecordingSender, count: int) -> None:
             await asyncio.sleep(0.01)
 
 
+async def _let_callbacks_run() -> None:
+    """Yield one loop turn so already queued task done callbacks run."""
+    ready: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+    asyncio.get_running_loop().call_soon(ready.set_result, None)
+    await ready
+
+
 async def settle(fixture: PushFixture) -> None:
-    """Wait for the run tasks, which push after the run is stored, then their pushes."""
-    await drain(set(fixture.launcher.tasks))
+    """Wait for the run tasks and their launcher callbacks, then their pushes.
+
+    A finished task stays in ``launcher.tasks`` until its done callback runs;
+    that callback frees the schedule slot in ``ScheduledQueue``. Waiting only
+    for ``task.done()`` returned before the callback, so the next slot of the
+    same schedule was queued as if the old run were still in flight (task 700,
+    found under parallel load). Let queued callbacks run on each pass and keep
+    waiting until the launcher drops every task.
+    """
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        while tasks := set(fixture.launcher.tasks):
+            await drain(tasks)
+            await _let_callbacks_run()
     await fixture.notifier.wait_idle()
 
 
@@ -196,6 +222,12 @@ async def wait_finished(settings: Settings, run_id: str) -> Run:
             if run is not None and run.status in ("done", "error"):
                 return run
             await asyncio.sleep(0.01)
+
+
+def alerts(sent: list[Sent]) -> list[Sent]:
+    """The visible pushes among ``sent``; background wake-ups (task 407)
+    ride beside them and are asserted on their own."""
+    return [item for item in sent if item[3].get("kind") != "background"]
 
 
 def alert(payload: JsonObject) -> JsonObject:

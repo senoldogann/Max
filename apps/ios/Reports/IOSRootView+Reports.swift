@@ -26,7 +26,7 @@ extension IOSRootView {
             return
         }
         isDrawerPresented = false
-        if isSettingsPresented || profileSheetSegment != nil {
+        if isSettingsPresented || profileSheetSegment != nil || pendingProfileSegment != nil {
             // The report sheet presents from the root, so the sheet
             // that is up dismisses first and `sheetDismissed`
             // presents the report once it is gone.
@@ -38,12 +38,20 @@ extension IOSRootView {
         }
     }
 
-    /// A root sheet finished dismissing: present the report that
-    /// was waiting for it, if one was.
+    /// A root sheet finished dismissing: present what was waiting for
+    /// it, the report first (a shake is the later ask and drops a
+    /// queued profile segment), else the profile segment a push tap
+    /// queued behind Settings (task 433, M98).
     func sheetDismissed() {
-        guard let pendingReport else { return }
-        self.pendingReport = nil
-        reportCenter.presentation = pendingReport
+        if let pendingReport {
+            self.pendingReport = nil
+            pendingProfileSegment = nil
+            reportCenter.presentation = pendingReport
+            return
+        }
+        guard let pendingProfileSegment else { return }
+        self.pendingProfileSegment = nil
+        profileSheetSegment = pendingProfileSegment
     }
 
     /// The connection and screen as they stand now, in the report's

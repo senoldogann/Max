@@ -89,6 +89,8 @@ def _to_op(item: _Item, entries: dict[str, Entry]) -> Op | None:
     targets = tuple(item.keys or ()) if item.kind == "merge" else (item.key or "",)
     if any(key not in entries for key in targets):
         return None  # a key the model was not shown (or an ambiguous one)
+    if item.kind == "merge" and item.key in entries:
+        return None  # merge key must be brand-new, not a shown/merged key
     bases = tuple((key, line_hash(entries[key].text)) for key in targets)
     source = None
     if item.kind == "update":
