@@ -38,7 +38,7 @@ from maxd.providers.base import (
     ToolCall,
 )
 from maxd.settings import Settings
-from maxd.store import DeviceTokenStore, RunStore
+from maxd.store import ConversationStore, DeviceTokenStore, Run, RunStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.memory_history import MemoryHistoryStore
 from maxd.store.policy import PolicyStore
@@ -50,6 +50,20 @@ _RUN = RunContext("owner-chat", "full_auto", None, "fixture-chat", ConversationT
 
 def _never_refuses() -> None:
     """The tidy refusal of a launcher that is not closing."""
+
+
+def _tidy_run(database_path: Path) -> Run:
+    """The one in-flight tidy run, picked by kind.
+
+    Other runs can be in flight beside it: entering the app lifespan
+    starts the scheduler, whose first tick launches the daily ideas
+    text_job (landq flake, task 849), so the in-flight list as a
+    whole is never the tidy alone. It is not a memory_review run:
+    the review replaces the tidy only when a writer is wired, and
+    these fixtures wire none, so no review pass starts here.
+    """
+    [tidy_run] = [run for run in RunStore(database_path).list_in_flight() if run.kind == "tidy"]
+    return tidy_run
 
 
 class WaitingProvider:
@@ -148,7 +162,7 @@ async def _scenario(tmp_path: Path) -> None:
         assert connection is not None
         await setup.append("one more fact")
         assert len(app.state.run_tasks) == 1
-        [tidy_run] = RunStore(settings.database_path).list_in_flight()
+        tidy_run = _tidy_run(settings.database_path)
         edit = await setup.restricted.call(
             RunContext(
                 tidy_run.id,
@@ -231,7 +245,7 @@ async def _exercise_mcp_boundary(setup: _Setup, provider: WaitingProvider) -> No
         ).status_code == 404
         assert (await client.post(MCP_PATH, json=listing, headers=limited)).status_code == 401
         assert (await client.post(MCP_PATH, json=listing, headers=broad)).status_code == 200
-        [tidy_run] = RunStore(setup.app.state.settings.database_path).list_in_flight()
+        tidy_run = _tidy_run(setup.app.state.settings.database_path)
         write = await setup.restricted.call(
             RunContext(
                 tidy_run.id,
@@ -273,7 +287,33 @@ async def _restricted_scenario(tmp_path: Path) -> None:
 
 
 def test_tidy_run_can_only_write_memory_once(tmp_path: Path) -> None:
+    """Landq flake (task 849): the lifespan scheduler's daily ideas
+    text_job can be in flight beside the tidy, so the tidy is picked
+    by kind, never by unpacking every in-flight run."""
     asyncio.run(_restricted_scenario(tmp_path))
+
+
+def test_tidy_selection_ignores_a_second_in_flight_run(tmp_path: Path) -> None:
+    """Landq flake (task 849): entering the app lifespan starts the
+    scheduler, whose first tick launches the daily ideas text_job
+    beside the tidy when the local hour is at or past 09:00, so
+    list_in_flight() held two runs and unpacking it as the tidy alone
+    raised ValueError under load. Force that second run here so the
+    selection is exercised at any hour."""
+
+    async def scenario() -> None:
+        provider = WaitingProvider()
+        setup = _Setup(tmp_path, provider)
+        await setup.write("a" * 17000)
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            await provider.started.wait()
+        database_path = setup.app.state.settings.database_path
+        ideas = ConversationStore(database_path).engine_conversation("Generate ideas", "ideas")
+        RunStore(database_path).create_run(ideas.id, kind="text_job")
+        await _exercise_mcp_boundary(setup, provider)
+        assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "tidier\n"
+
+    asyncio.run(scenario())
 
 
 def test_growth_during_tidy_warns_without_undoing_owner_edit(
@@ -324,12 +364,18 @@ def test_the_tidy_run_needs_its_own_tokens(tmp_path: Path) -> None:
 
 
 def test_tidy_rechecks_after_cooldown_without_another_change(tmp_path: Path) -> None:
+    """Landq flake (task 849): with a 0.05s real-time cooldown, a
+    descheduled worker crossed it between the finish stamp and the
+    immediate change. The clock is the test's, so inside the cooldown
+    is exact however busy the machine is."""
+
     async def scenario() -> None:
         from datetime import UTC, datetime, timedelta
 
         files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
         files.ensure_seeded()
         (tmp_path / "MEMORY.md").write_text("a" * 17000, encoding="utf-8")
+        now = [datetime(2026, 12, 16, tzinfo=UTC)]
         consolidation = MemoryConsolidation(
             tmp_path,
             files,
@@ -338,6 +384,7 @@ def test_tidy_rechecks_after_cooldown_without_another_change(tmp_path: Path) -> 
             MemoryWriter.production(
                 files, MemoryHistoryStore(tmp_path / "maxd.sqlite3"), tmp_path / BACKUP_DIR_NAME
             ),
+            now=lambda: now[0],
         )
         launched: list[str] = []
 
@@ -346,9 +393,10 @@ def test_tidy_rechecks_after_cooldown_without_another_change(tmp_path: Path) -> 
             return asyncio.create_task(asyncio.sleep(0))
 
         # Last finish is now, so the change lands inside the cooldown.
-        consolidation.start_with(launch, datetime.now(UTC), _never_refuses)
+        consolidation.start_with(launch, now[0], _never_refuses)
         consolidation.changed(17000)
         assert launched == []
+        now[0] += timedelta(seconds=1)
         async with asyncio.timeout(HANG_GUARD_SECONDS):
             while not launched:
                 await asyncio.sleep(0.01)
@@ -360,12 +408,17 @@ def test_tidy_rechecks_after_cooldown_without_another_change(tmp_path: Path) -> 
 def test_tidy_launch_failure_records_finish_and_rechecks_after_cooldown(
     tmp_path: Path,
 ) -> None:
+    """Landq flake (task 849): as above, the immediate change after a
+    failed launch read as past the 0.05s real-time cooldown under
+    parallel load (attempts == 2). The clock is the test's."""
+
     async def scenario() -> None:
-        from datetime import timedelta
+        from datetime import UTC, datetime, timedelta
 
         files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
         files.ensure_seeded()
         (tmp_path / "MEMORY.md").write_text("a" * 17000, encoding="utf-8")
+        now = [datetime(2026, 12, 16, tzinfo=UTC)]
         consolidation = MemoryConsolidation(
             tmp_path,
             files,
@@ -374,6 +427,7 @@ def test_tidy_launch_failure_records_finish_and_rechecks_after_cooldown(
             MemoryWriter.production(
                 files, MemoryHistoryStore(tmp_path / "maxd.sqlite3"), tmp_path / BACKUP_DIR_NAME
             ),
+            now=lambda: now[0],
         )
         attempts = 0
 
@@ -392,6 +446,7 @@ def test_tidy_launch_failure_records_finish_and_rechecks_after_cooldown(
         # not retry inside the cooldown.
         consolidation.changed(17000)
         assert attempts == 1
+        now[0] += timedelta(seconds=1)
         async with asyncio.timeout(HANG_GUARD_SECONDS):
             while attempts < 2:
                 await asyncio.sleep(0.01)

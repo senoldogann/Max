@@ -384,7 +384,14 @@ def test_a_busy_chat_writer_does_not_hold_the_loop_or_lose_a_cancelled_send(
                 assert len(await stop) == 1 and not held.histories
             elif close:
                 await close
-                [run] = RunStore(db).list_in_flight()
+                # Landq flake (task 849): another run can be in flight
+                # beside the queued first send; force one here and pick
+                # that send's run by id, never by unpacking all runs.
+                RunStore(db).create_run(chat.id, kind="text_job")
+                [first_message] = [
+                    m for m in ConversationStore(db).list_messages(chat.id) if m.text == "first"
+                ]
+                [run] = [r for r in RunStore(db).list_in_flight() if r.id == first_message.run_id]
                 assert RunStore(db).stream_batch(run.id, 0) == ("queued", False, [])
                 assert not held.histories
                 return
