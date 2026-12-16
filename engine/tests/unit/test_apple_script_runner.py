@@ -70,15 +70,17 @@ def test_cancelling_the_runner_kills_the_script(tmp_path: Path) -> None:
     asyncio.run(cancel())
 
 
-def _alive(pid: int) -> bool:
+def _alive(pid: int, proc: Path) -> bool:
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    if not Path("/proc").is_dir():  # macOS: no /proc, the signal answer stands
+    if not proc.is_dir():  # macOS: no /proc, the signal answer stands
         return True
-    try:  # Linux: a zombie is dead, just unreaped
-        return Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[1].split()[0] != "Z"
+    try:
+        # Linux can still expose a PID as it moves from zombie (Z) to dead (X).
+        stat_line = (proc / str(pid) / "stat").read_text()
+        return stat_line.rsplit(") ", 1)[1].split()[0] not in {"Z", "X"}
     except (FileNotFoundError, ProcessLookupError):
         # Gone between the signal and the read: a vanished /proc entry
         # raises FileNotFoundError on open and ProcessLookupError (ESRCH)
@@ -86,25 +88,42 @@ def _alive(pid: int) -> bool:
         return False
 
 
+@pytest.mark.parametrize(("state", "alive"), [("R", True), ("S", True), ("Z", False), ("X", False)])
+def test_linux_grandchild_state(tmp_path: Path, state: str, alive: bool) -> None:
+    """Task 847 (landq flake on Linux CI): Linux can report X while reaping; X reads as dead."""
+    pid = os.getpid()  # A real, signalable PID; only the proc snapshot is synthetic.
+    entry = tmp_path / str(pid)
+    entry.mkdir()
+    (entry / "stat").write_text(f"{pid} (child) {state} 1 1", encoding="utf-8")
+    assert _alive(pid, tmp_path) is alive
+
+
 def test_a_backgrounded_grandchild_dies_with_a_clean_exit(tmp_path: Path) -> None:
-    # Review (task 324): do shell script "... &" leaves a grandchild in
-    # osascript's session after a clean exit; the group dies in finally.
+    """Tasks 324/847: a clean exit must kill background work, even while Linux reaps it."""
+    # Unlike a short sleep, cat cannot finish naturally before the hang guard.
+    # Hold its input open until the assertion, releasing it even if cleanup failed.
+    fifo = tmp_path / "input"
+    os.mkfifo(fifo)
     fake = _fake_osascript(
         tmp_path,
         "import subprocess\n"
-        "child = subprocess.Popen(['/bin/sleep', '30'],\n"
-        "    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\nprint(child.pid)\n",
+        f"with open({str(fifo)!r}, 'rb') as source:\n"
+        "    child = subprocess.Popen(['/bin/cat'], stdin=source,\n"
+        "        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+        "if child.poll() is not None: raise RuntimeError('grandchild exited during setup')\n"
+        "print(child.pid)\n",
     )
-    outcome = asyncio.run(run_osascript("AppleScript", "x", {}, 5, fake))
-    assert outcome.exit_code == 0
-    pid = int(outcome.stdout)
-    # The runner kills the group in finally; the reparented grandchild
-    # is reaped on the OS's schedule, so wait under the hang guard
-    # rather than a real-time bound.
-    deadline = time.monotonic() + HANG_GUARD_SECONDS
-    while _alive(pid) and time.monotonic() < deadline:
-        time.sleep(0.02)
-    assert not _alive(pid)
+    # Open a nonblocking reader first so the writer can open before the fake starts.
+    with os.fdopen(os.open(fifo, os.O_RDONLY | os.O_NONBLOCK), "rb"), fifo.open("wb"):
+        outcome = asyncio.run(run_osascript("AppleScript", "x", {}, 5, fake))
+        assert outcome.exit_code == 0
+        pid = int(outcome.stdout)
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
+        # The first observed exit is terminal: do not probe a potentially reused PID.
+        while _alive(pid, Path("/proc")):
+            if time.monotonic() >= deadline:
+                pytest.fail(f"background grandchild {pid} survived the clean exit")
+            time.sleep(0.02)
 
 
 def test_the_runner_drains_output_past_the_cap(tmp_path: Path) -> None:
