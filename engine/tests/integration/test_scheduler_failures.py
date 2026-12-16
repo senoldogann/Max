@@ -12,6 +12,7 @@ import pytest
 from maxd.agent.prompt_version import PROMPT_VERSION
 from maxd.api import app as app_factory
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.api.run_launch import RunLauncher
 from maxd.schedules import scheduler as scheduling
 from maxd.schedules.due import DueSlot
@@ -120,7 +121,7 @@ def test_mismatched_stored_schedule_is_skipped_without_consuming_its_slot(
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://test",
-                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"},
             ) as client,
         ):
             with caplog.at_level(logging.WARNING, logger="maxd.api.run_launch"):
@@ -244,7 +245,7 @@ def test_one_invalid_schedule_row_is_skipped_and_the_rest_fire(
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://test",
-                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"},
             ) as client,
         ):
             with caplog.at_level(logging.ERROR, logger="maxd.store.goals"):

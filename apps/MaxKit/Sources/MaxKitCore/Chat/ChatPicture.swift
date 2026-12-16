@@ -86,6 +86,52 @@ package func chatPictureSize(
     return (width, width / ratio)
 }
 
+/// How a photo the owner sent sits in their bubble (task 791): its own
+/// shape fitted inside a `box` by `box` square, never stretched past one
+/// point per pixel, so a tiny picture keeps its size. A photo with no
+/// usable size takes the whole square until its bytes say otherwise.
+/// Pure, so the sizing is tested without a view.
+package func sentPhotoSize(
+    pixelWidth: Int?, pixelHeight: Int?, box: Double
+) -> (width: Double, height: Double) {
+    guard let pixelWidth, let pixelHeight, pixelWidth > 0, pixelHeight > 0 else {
+        return (box, box)
+    }
+    let width = Double(pixelWidth)
+    let height = Double(pixelHeight)
+    let longest = max(width, height)
+    guard longest > box else { return (width, height) }
+    // Normalize first so the longer side is exactly the box edge.
+    return (box * (width / longest), box * (height / longest))
+}
+
+/// Rows share the tallest photo's height. Both measurement and placement
+/// use these frames so a wrap cannot shift the next message.
+package func sentPhotoFrames(sizes: [CGSize], limit: CGFloat, spacing: CGFloat) -> [CGRect] {
+    var frames: [CGRect] = []
+    var origin = CGPoint(x: 0, y: 0)
+    var rowHeight: CGFloat = 0
+    for size in sizes {
+        if origin.x > 0, origin.x + size.width > limit {
+            origin = CGPoint(x: 0, y: origin.y + rowHeight + spacing)
+            rowHeight = 0
+        }
+        frames.append(CGRect(origin: origin, size: size))
+        origin.x += size.width + spacing
+        rowHeight = max(rowHeight, size.height)
+    }
+    return frames
+}
+
+/// Round offered space inward and occupied space outward so a row
+/// stays inside its allocated width even after pixel snapping.
+package func sentPhotoPixelWidth(
+    _ width: CGFloat, scale: CGFloat, rule: FloatingPointRoundingRule
+) -> CGFloat {
+    let displayScale = scale.isFinite && scale >= 1 ? scale : 1
+    return (width * displayScale).rounded(rule) / displayScale
+}
+
 /// The longest side, in pixels, a bubble picture decodes to: the box
 /// it draws in at `scale` pixels per point. With a known shape that is
 /// the fitted box's longest side; without one the picture may turn out

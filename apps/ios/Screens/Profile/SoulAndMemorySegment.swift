@@ -12,10 +12,14 @@ import MaxKit
 struct SoulAndMemorySegment: View {
 
     @Environment(\.scenePhase) private var scenePhase
+    /// Owned by the profile sheet, not this segment: switching
+    /// segments or going offline removes this view, and the draft
+    /// being edited must survive both (task 728).
+    let documents: MemoryDocumentsSession
     /// The sheet's session, read here and in the header alike.
     let identity: MemoryDocumentSession
-    @State private var soul: MemoryDocumentSession
-    @State private var memory: MemoryDocumentSession
+    private var soul: MemoryDocumentSession { documents.soul }
+    private var memory: MemoryDocumentSession { documents.memory }
     @State private var viewing: MemoryDocumentSession?
     @State private var renaming = false
     @State private var renameDraft = ""
@@ -26,10 +30,12 @@ struct SoulAndMemorySegment: View {
     /// open it again over what the owner is reading.
     @State private var openedAnnouncedSOUL = false
 
-    init(client: MaxClient, identity: MemoryDocumentSession, opensSOULFile: Bool = false) {
+    init(
+        documents: MemoryDocumentsSession, identity: MemoryDocumentSession,
+        opensSOULFile: Bool = false
+    ) {
+        self.documents = documents
         self.identity = identity
-        _soul = State(initialValue: MemoryDocumentSession(file: .soul, client: client))
-        _memory = State(initialValue: MemoryDocumentSession(file: .memory, client: client))
         self.opensSOULFile = opensSOULFile
     }
 
@@ -188,7 +194,7 @@ struct SoulAndMemorySegment: View {
             .contentShape(Capsule())
         }
         .buttonStyle(MaxPressedOpacityStyle())
-        .disabled(identity.document == nil || identity.working)
+        .disabled(identity.document == nil || identity.working || (identity.conflict && !identity.editing))
         .opacity(identity.document == nil ? 0.4 : 1)
         .accessibilityLabel("Edit Identity")
     }
