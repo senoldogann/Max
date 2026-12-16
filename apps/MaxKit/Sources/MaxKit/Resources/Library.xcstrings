@@ -1,42 +1,12 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "Max made" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max yaptı"
-          }
-        }
-      }
-    },
-    "You sent" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sen gönderdin"
-          }
-        }
-      }
-    },
     "Couldn’t load the library" : {
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kütüphane yüklenemedi"
-          }
-        }
-      }
-    },
-    "Nothing here yet" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Henüz bir şey yok"
           }
         }
       }
@@ -51,22 +21,32 @@
         }
       }
     },
+    "Max made" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max yaptı"
+          }
+        }
+      }
+    },
+    "Nothing here yet" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz bir şey yok"
+          }
+        }
+      }
+    },
     "Nothing matches this filter" : {
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu filtreye uyan bir şey yok"
-          }
-        }
-      }
-    },
-    "Try another filter to see the rest of the library." : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kütüphanenin geri kalanını görmek için başka bir filtre dene."
           }
         }
       }
@@ -81,12 +61,32 @@
         }
       }
     },
+    "Try another filter to see the rest of the library." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kütüphanenin geri kalanını görmek için başka bir filtre dene."
+          }
+        }
+      }
+    },
     "Update Max on your Mac to see files and photos here." : {
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dosya ve fotoğrafları burada görmek için Mac’indeki Max’i güncelle."
+          }
+        }
+      }
+    },
+    "You sent" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sen gönderdin"
           }
         }
       }
