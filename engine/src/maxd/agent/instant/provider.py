@@ -27,7 +27,7 @@ import json
 from collections.abc import AsyncIterator
 from uuid import uuid4
 
-import httpx
+import httpx2
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import CallToolResult, TextContent
@@ -128,9 +128,9 @@ class InstantProvider:
                 look = await self._call(mcp, "desktop_look", {}, call_id)
                 pending = None
                 text = _result_text(look)
-                yield ToolResult(call_id, text, bool(look.isError))
+                yield ToolResult(call_id, text, bool(look.is_error))
                 app = _looked_app(text)
-                if look.isError or app is None:
+                if look.is_error or app is None:
                     reply = self._reply(_FAILED, reason=text or "the front app is unknown")
                 elif app.casefold() in INSTANT_REFUSED_BUNDLE_IDS or app in MAX_BUNDLE_IDS:
                     reply = self._reply(_REFUSED, app=_app_name(app))
@@ -144,8 +144,8 @@ class InstantProvider:
                 found = await self._call(mcp, "desktop_search", arguments, call_id)
                 pending = None
                 text = _result_text(found)
-                yield ToolResult(call_id, text, bool(found.isError))
-                if found.isError:
+                yield ToolResult(call_id, text, bool(found.is_error))
+                if found.is_error:
                     reply = self._reply(_FAILED, reason=text)
                 else:
                     candidates = parse_search(text)
@@ -161,8 +161,8 @@ class InstantProvider:
                 result = await self._call(mcp, "desktop_act", arguments, call_id)
                 pending = None
                 text = _result_text(result)
-                yield ToolResult(call_id, text, bool(result.isError))
-                if result.isError:
+                yield ToolResult(call_id, text, bool(result.is_error))
+                if result.is_error:
                     reply = self._reply(_FAILED, reason=text)
                 elif candidate is not None:
                     reply = self._reply(_ELEMENT_REPLIES[self._intent.kind],
@@ -197,12 +197,12 @@ class InstantProvider:
         """One MCP call in its own session: the stream yields between
         calls, and a session must not be held across those yields."""
         async with (
-            httpx.AsyncClient(
+            httpx2.AsyncClient(
                 headers={"Authorization": f"Bearer {mcp.token}"},
-                timeout=httpx.Timeout(30.0, read=300.0),
+                timeout=httpx2.Timeout(30.0, read=300.0),
                 trust_env=False,
             ) as http,
-            streamable_http_client(mcp.url, http_client=http) as (read, write, _),
+            streamable_http_client(mcp.url, http_client=http) as (read, write),
             ClientSession(read, write) as session,
         ):
             await session.initialize()

@@ -108,7 +108,7 @@ def _run(intent: InstantIntent, search_text: str) -> tuple[list[ProviderEvent], 
         text = {"desktop_look": "App: com.apple.mail", "desktop_search": search_text}.get(
             name, "done"
         )
-        return CallToolResult(content=[TextContent(type="text", text=text)], isError=False)
+        return CallToolResult(content=[TextContent(type="text", text=text)], is_error=False)
 
     model = _Model()
     provider = InstantProvider(intent, "en_US", model)
