@@ -167,6 +167,11 @@ def test_a_start_payload_names_the_attributes_type_and_ids_only() -> None:
             "content-state": {"phase": "starting", "stepCount": 0},
             "attributes-type": ATTRIBUTES_TYPE,
             "attributes": {"runID": "run-1", "conversationID": "conv-1"},
+            "input-push-token": 1,
+            "alert": {
+                "title-loc-key": "Max is working",
+                "body-loc-key": "Open Max to see it.",
+            },
             "stale-date": 1000 + STALE_AFTER_SECONDS,
         }
     }

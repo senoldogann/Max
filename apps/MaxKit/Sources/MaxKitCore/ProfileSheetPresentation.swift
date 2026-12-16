@@ -5,10 +5,17 @@ import Foundation
 public enum ProfileSheetPresentation<Segment: Equatable>: Equatable {
     /// No sheet is up: present the profile on the segment now.
     case present(Segment)
-    /// The profile is already up: switch it to the segment in place.
-    /// Rewriting the presented item alone never moved the sheet's own
-    /// segment state, so a push tap landed on the old segment.
+    /// The profile is already up on another segment: switch it to
+    /// the requested one in place. The root tracks the segment the
+    /// sheet actually shows, manual changes included, so this is
+    /// also the answer for a push naming the segment the sheet
+    /// opened on after the owner moved away from it by hand;
+    /// without the tracking that push rewrote the presented item
+    /// with the value it already held and landed nowhere
+    /// (task 433, slice 3).
     case switchSegment(Segment)
+    /// The profile is already up on the requested segment: leave it.
+    case alreadyShowing
     /// Settings is up: dismiss it and present the profile once it is
     /// gone. Dismissing one sheet and presenting another in the same
     /// update drops the presentation.
@@ -16,14 +23,16 @@ public enum ProfileSheetPresentation<Segment: Equatable>: Equatable {
 }
 
 /// The presentation decision for one profile request: a push tap, a
-/// deep link, the update notice or the avatar.
+/// deep link, the update notice or the avatar. `presentedSegment`
+/// is the segment the sheet actually shows, not the one it opened
+/// on: the root owns it and the sheet writes manual changes back.
 public func profileSheetPresentation<Segment: Equatable>(
     requested: Segment,
     presentedSegment: Segment?,
     isSettingsPresented: Bool
 ) -> ProfileSheetPresentation<Segment> {
-    if presentedSegment != nil {
-        return .switchSegment(requested)
+    if let presentedSegment {
+        return presentedSegment == requested ? .alreadyShowing : .switchSegment(requested)
     }
     if isSettingsPresented {
         return .presentAfterSettingsDismisses(requested)
