@@ -70,7 +70,12 @@ from maxd.api.run_events import register_run_events
 from maxd.api.run_launch import RunLauncher
 from maxd.api.run_resume import register_run_resume
 from maxd.api.secret_requests import register_secret_requests
-from maxd.api.settings import RestartSignal, register_instant_commands, register_settings
+from maxd.api.settings import (
+    RestartSignal,
+    register_claude_choice,
+    register_instant_commands,
+    register_settings,
+)
 from maxd.api.skills import register_skills
 from maxd.api.turn_location_routes import register_turn_location_route
 from maxd.build import ENGINE_BUILD_FILE, read_engine_build
@@ -118,6 +123,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "conversation_pinning",
     "schedule_home_chat",
     "claude_model_choice",
+    "claude_choice_phone",
     "live_remote_input",
     "browser_profiles",
     "chrome_sign_in_import",
@@ -408,6 +414,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     ),
     lambda w: register_devices(w.protected, w.parts.sessions, w.parts.pairing),
     lambda w: register_instant_commands(w.protected, w.settings, w.parts.run_store, w.restart),
+    lambda w: register_claude_choice(w.protected, w.settings, w.parts.run_store, w.restart),
     _include_routers,
     lambda w: register_local_pairing(w.app.router, w.parts.pairing, w.settings.public_url),
     lambda w: register_permission_request(w.app.router, w.parts.escape_stop),

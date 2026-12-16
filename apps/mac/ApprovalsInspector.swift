@@ -88,14 +88,7 @@ struct ApprovalsInspector: View {
     private var historySection: some View {
         VStack(alignment: .leading, spacing: 0) {
             sectionHeader("History", showsScope: visiblePending.isEmpty)
-            if session.history.isEmpty {
-                MaxCompactStateView(icon: .shieldCheck, title: "No approvals yet.")
-                    .accessibilityIdentifier("approvals-empty")
-            } else {
-                ForEach(session.history) { approval in
-                    historyRow(approval)
-                }
-            }
+            ApprovalHistoryList(history: session.history, emptyStyle: .compact).padding(.top, 8)
         }
     }
 
@@ -196,45 +189,4 @@ struct ApprovalsInspector: View {
         )
     }
 
-    private func historyRow(_ approval: Approval) -> some View {
-        let presentation = approvalRowPresentation(for: approval)
-        return HStack(alignment: .top, spacing: 10) {
-            ChatCardIcon(icon: presentation.icon)
-            VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.verbatim(
-                    approvalListTitle(for: approval, locale: .current), style: .body
-                )
-                    .fixedSize(horizontal: false, vertical: true)
-                if let target = approvalTargetText(for: approval) {
-                    MaxTheme.verbatim(target, style: .caption)
-                        .lineLimit(1)
-                }
-                MaxTheme.verbatim(
-                    approvalSourceText(for: approval, locale: .current), style: .caption
-                )
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(presentation.statusDot.color)
-                        .frame(width: 6, height: 6)
-                        .accessibilityHidden(true)
-                    MaxTheme.verbatim(presentation.statusText, style: .caption)
-                    MaxTheme.verbatim(metaLine(approval), style: .caption)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.vertical, 2)
-        .accessibilityElement(children: .combine)
-    }
-
-    /// Every category the approval covers and the relative time, as one
-    /// caption line.
-    private func metaLine(_ approval: Approval) -> String {
-        let categories = approvalCategoryLine(approval.categories, locale: .current)
-        guard let date = approvalDisplayDate(approval) else {
-            return categories
-        }
-        let time = relativeTimeText(date, now: .now, calendar: .current, locale: .current)
-        return "\(categories) · \(time)"
-    }
 }

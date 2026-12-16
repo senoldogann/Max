@@ -1963,6 +1963,22 @@
         }
       }
     },
+    "Undated" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undated"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarihsiz"
+          }
+        }
+      }
+    },
     "Update a goal" : {
       "localizations" : {
         "en" : {
@@ -2103,6 +2119,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ne zaman"
+          }
+        }
+      }
+    },
+    "When Max asks before a risky step, your answer is kept here." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When Max asks before a risky step, your answer is kept here."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max riskli bir adımdan önce sorduğunda verdiğin cevap burada saklanır."
           }
         }
       }
