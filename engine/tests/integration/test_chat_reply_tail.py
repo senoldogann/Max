@@ -104,11 +104,11 @@ def test_chat_commits_only_the_final_text_when_present(
     tmp_path: Path, tail: TextDelta, reply: str
 ) -> None:
     """A shoe search with two tool rounds stores the answer, not its narration."""
-    asyncio.run(_assert_committed_reply(tmp_path, _Reply(tail), reply))
+    asyncio.run(_assert_committed_reply(tmp_path, _Reply(tail), reply, tool_calls=2))
 
 
 async def _assert_committed_reply(
-    tmp_path: Path, provider: _Reply | _RetriedReply, reply: str, tool_calls: int = 2
+    tmp_path: Path, provider: _Reply | _RetriedReply, reply: str, tool_calls: int
 ) -> None:
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, provider)
