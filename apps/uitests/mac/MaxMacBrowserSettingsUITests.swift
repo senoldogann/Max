@@ -28,7 +28,7 @@ final class MaxMacBrowserSettingsUITests: XCTestCase {
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear; the chat is the landing screen"
         )
-        E2EHarness.openSettings(in: app)
+        try E2EHarness.openSettings(in: app)
         let section = app.descendants(matching: .any)["settings-section-browser"].firstMatch
         XCTAssertTrue(section.waitForExistence(timeout: 10), "Settings sidebar has no Browser section")
         E2EHarness.activate(section)
