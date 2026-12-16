@@ -1,15 +1,19 @@
 """Task 614: real helper terminal attachment on an isolated macOS CI runner."""
 
+import asyncio
 import os
 import select
 import subprocess
 import sys
 import time
+import tty
 from pathlib import Path
 
 import pytest
 
 from maxd.shell.pty_channel import PtyChannel
+from maxd.shell.pty_host import open_echo_host
+from maxd.shell.pty_session import PtySessionUnavailable
 from maxd.shell.runner import SHELL_HELPER_PATH_ENV
 from maxd.shell.sandbox import SANDBOX_EXEC, sandbox_profile
 from support.waits import HANG_GUARD_SECONDS
@@ -24,6 +28,7 @@ pytestmark = [
 ]
 
 _TERMINAL_PROBE = """
+import asyncio
 import os
 assert all(os.isatty(fd) for fd in (0, 1, 2))
 with open("/dev/tty", "rb", buffering=0) as tty:
@@ -91,3 +96,49 @@ def test_native_helper_refuses_pipe_in_pty_mode(tmp_path: Path) -> None:
     assert result.returncode == 71
     assert b"terminal" in result.stderr
     assert b"unexpected child" not in result.stdout
+
+
+def test_dormant_host_stops_and_reaps_the_real_helper(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    processes: list[asyncio.subprocess.Process] = []
+    spawn = asyncio.create_subprocess_exec
+
+    async def observed_spawn(*args: str, **kwargs: object) -> asyncio.subprocess.Process:
+        slave = kwargs["stdin"]
+        assert isinstance(slave, int)
+        tty.setraw(slave)
+        child = await spawn(*args, **kwargs)  # type: ignore[arg-type]
+        processes.append(child)
+        return child
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", observed_spawn)
+
+    async def scenario() -> None:
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            session = await open_echo_host(
+                _HELPER,
+                tmp_path,
+                tmp_path / "max",
+                owner_run="r",
+                live=lambda: True,
+                approved=lambda: True,
+            )
+            try:
+                assert session.write("r", b"hello\n") == 6
+                output = bytearray()
+                while b"hello\n" not in output:
+                    chunk = session.read("r", 512)
+                    if chunk is None:
+                        await asyncio.sleep(0.01)
+                        continue
+                    assert chunk and len(output) < 4096, bytes(output)
+                    output.extend(chunk)
+            finally:
+                await session.close()
+            # 143 means the helper waited for its SIGTERM'd child.
+            assert len(processes) == 1 and processes[0].returncode == 143
+            with pytest.raises(PtySessionUnavailable):
+                session.write("r", b"no")
+
+    asyncio.run(scenario())

@@ -126,6 +126,7 @@ class Step(BaseModel):
     action: Literal[
         "click",
         "type",
+        "paste",
         "press",
         "scroll",
         "focus",
@@ -159,6 +160,7 @@ class Step(BaseModel):
         required = {
             "click": {"ref"},
             "type": {"ref", "text"},
+            "paste": {"ref", "text"},
             "press": {"ref", "key"},
             "scroll": {"ref", "delta"},
             "focus": {"app"},

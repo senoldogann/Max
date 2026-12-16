@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict
 
 from maxd.api.auth import require_local_device
-from maxd.browser.profile.import_cookies import ChromeRunningError
+from maxd.browser.profile.errors import ChromeRunningError
 from maxd.browser.profile.import_history import (
     HISTORY_FILE_NAME,
     HistoryConsentError,
