@@ -127,7 +127,11 @@ TOOL_GROUPS: tuple[ToolGroup, ...] = (
     lambda s: s.memory_tools.registry(),
     lambda s: RecallTools(s.settings.database_path, s.held_gate).registry(),
     lambda s: HistorySearchTools(s.settings.database_path, s.held_gate).registry(),
-    lambda s: CalendarTools.on_this_mac(s.held_gate).registry(),
+    # A calendar write asks in every mode once the conversation has read
+    # untrusted text (review-429), like a shell command.
+    lambda s: CalendarTools.on_this_mac(
+        s.held_gate, tainted=lambda run: run.taint.is_set()
+    ).registry(),
     lambda s: ContactTools.on_this_mac(s.held_gate).registry(),
     lambda s: MessagesTools.on_this_mac(s.held_gate, BrowserPageHost(s.browser)).registry(),
     lambda s: MailTools.on_this_mac(

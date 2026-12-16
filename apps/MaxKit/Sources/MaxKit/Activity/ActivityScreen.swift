@@ -46,7 +46,9 @@ public struct ActivityScreen: View {
 
     /// The screen inside the Mac page frame: no title or toolbar of
     /// its own (the frame's ellipsis holds Refresh), the page column,
-    /// and one-line row results, as the timeline page draws them.
+    /// two-line row titles over one-line results, as the timeline
+    /// page draws them (task 662); the inspector glance keeps
+    /// one-line titles.
     public init(
         framedSession session: ActivitySession,
         onOpenApproval: @escaping (String) -> Void,
@@ -192,6 +194,7 @@ public struct ActivityScreen: View {
                 ActivityRow(
                     item: item,
                     detailLineLimit: title == .framed ? 1 : 2,
+                    isPage: title == .framed,
                     onOpenApproval: onOpenApproval,
                     onOpenRun: { selectedRun = item }
                 )
@@ -217,6 +220,10 @@ private struct ActivityRow: View {
     /// timeline page, the activity-row pattern of step 6 (title,
     /// one-line result, time). VoiceOver still reads the whole line.
     let detailLineLimit: Int
+    /// The Mac timeline page, not the inspector glance or the
+    /// phone: the title may take two lines there (one elsewhere,
+    /// where the column is narrow).
+    let isPage: Bool
     let onOpenApproval: (String) -> Void
     let onOpenRun: () -> Void
 
@@ -228,6 +235,7 @@ private struct ActivityRow: View {
                 rowContent
             }
             .buttonStyle(.plain)
+            .contextMenu { openMenuItem }
             .accessibilityHint(Text(localized("Opens the approval", table: "ActivityActions")))
             .accessibilityIdentifier("activity-row-approval")
         } else {
@@ -237,8 +245,24 @@ private struct ActivityRow: View {
                 rowContent
             }
             .buttonStyle(.plain)
+            .contextMenu { openMenuItem }
             .accessibilityHint(Text(localized("Opens the run", table: "ActivityActions")))
             .accessibilityIdentifier("activity-row")
+        }
+    }
+
+    /// The right-click menu every Mac page row offers: the row's own
+    /// destination, named as the click's hint names it.
+    @ViewBuilder
+    private var openMenuItem: some View {
+        if let approvalID = item.approvalID {
+            Button { onOpenApproval(approvalID) } label: {
+                Text(localized("Opens the approval", table: "ActivityActions"))
+            }
+            .accessibilityIdentifier("activity-row-open")
+        } else {
+            Button(action: onOpenRun) { Text(localized("Opens the run", table: "ActivityActions")) }
+                .accessibilityIdentifier("activity-row-open")
         }
     }
 
@@ -254,7 +278,7 @@ private struct ActivityRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     MaxTheme.verbatim(rowTitleText, style: .rowTitle)
-                        .lineLimit(1)
+                        .lineLimit(isPage ? 2 : 1)
                     Spacer(minLength: 0)
                     MaxTheme.verbatim(timeText, style: .caption)
                 }

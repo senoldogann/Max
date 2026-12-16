@@ -82,6 +82,50 @@ final class ApprovalPresentationTests: ApprovalTestCase {
         )
     }
 
+    func testCalendarTitlesNameTheItemInEnglishAndTurkish() {
+        let english = Locale(identifier: "en_US")
+        let turkish = Locale(identifier: "tr")
+        let event = ApprovalTitleArgs(control: "Dentist")
+        let reminder = ApprovalTitleArgs(control: "Buy milk")
+        XCTAssertEqual(
+            approvalTitleText(
+                key: .calendarCreateEvent, args: event, category: .systemSettings, locale: english
+            ),
+            "Allow Max to add “Dentist” to your calendar?"
+        )
+        XCTAssertEqual(
+            approvalTitleText(
+                key: .calendarCreateEvent, args: event, category: .systemSettings, locale: turkish
+            ),
+            "Max, takvimine “Dentist” etkinliğini eklesin mi?"
+        )
+        XCTAssertEqual(
+            approvalTitleText(
+                key: .calendarCreateReminder, args: reminder, category: .systemSettings,
+                locale: english
+            ),
+            "Allow Max to add “Buy milk” to your reminders?"
+        )
+        XCTAssertEqual(
+            approvalTitleText(
+                key: .calendarCreateReminder, args: ApprovalTitleArgs(), category: .systemSettings,
+                locale: turkish
+            ),
+            "Max bir anımsatıcı eklesin mi?"
+        )
+        XCTAssertEqual(approvalIconGlyph(.calendar), .calendar)
+        let rows = approvalDetailRows(
+            [
+                ApprovalDetail(label: "When", value: "2026-12-17 15:00-16:00"),
+                // Found by review-429: the card now shows where the event is.
+                ApprovalDetail(label: "Location", value: "Clinic"),
+            ],
+            locale: turkish
+        )
+        XCTAssertEqual(rows[0].label, "Ne zaman")
+        XCTAssertEqual(rows[1], ApprovalDetailRow(label: "Konum", value: "Clinic"))
+    }
+
     func testBundleIDsReadAsAppNames() {
         XCTAssertEqual(displayName(forBundleID: "com.apple.Safari"), "Safari")
         XCTAssertEqual(displayName(forBundleID: "com.apple.mail"), "Mail")

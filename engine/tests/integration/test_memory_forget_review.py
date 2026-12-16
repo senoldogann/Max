@@ -141,6 +141,7 @@ def _writer_setup(
 ) -> tuple[MemoryFiles, MemoryHistoryStore, MemoryWriter, list[datetime]]:
     templates = tmp_path / "defaults"
     templates.mkdir(exist_ok=True)
+    (templates / "IDENTITY.md").write_text("- **Name:** Max\n", encoding="utf-8")
     (templates / "SOUL.md").write_text("soul\n", encoding="utf-8")
     (templates / "MEMORY.md").write_text(MEMORY, encoding="utf-8")
     files = MemoryFiles(tmp_path / "data", templates)

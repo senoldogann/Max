@@ -27,9 +27,10 @@ Part of [Max design language](../design.md).
   tall as a one-line reply. The first row never touches the top chrome: on the Mac a clear top bar the
   floating pills' height reserves the inset and lets the soft edge fade draw under them; the iPhone's
   chrome bar does the same. A tool call clears provisional reply text, not the live view or a card asking
-  the owner. The reply shows the final answer; when the model ends without one, the app reloads the
-  engine's stored fallback. A
-  failure under a message is a 14 pt `textPrimary` `circle-alert` with the sentence in `caption` `textSecondary`, on
+  the owner. A retry replaces only the current provisional answer and its unfinished speech, leaving the
+  surrounding messages, cards and speech already queued in place. The reply shows the final answer;
+  when the model ends without one, the app reloads the engine's stored fallback.
+  A failure under a message is a 14 pt `textPrimary` `circle-alert` with the sentence in `caption` `textSecondary`, on
   the side of the message it belongs to. A step refused before any approval card (a policy block, an unreadable
   policy, the owner holding control, a hard deny, or a step that cannot be shown safely on a card) is one row where
   it was refused, drawn like a resolved approval card: the `surface` card, the category's bare icon (the shield when
@@ -58,7 +59,9 @@ Part of [Max design language](../design.md).
   column, title, caption and a
   full-width capsule button. If Max is busy, an owner message still appears immediately with a quiet
   "Waiting in line" caption. The caption disappears when work starts; the current reply stays above
-  the waiting turn. Mac and iPhone use the same timeline and send behavior. Swiping a message right on the phone replies to it: the chip above the composer names who it
+  the waiting turn. Mac and iPhone use the same timeline and send behavior. On the iPhone, a vertical
+  drag on a message scrolls immediately; carousels keep their horizontal swipe. Elsewhere, a clearly rightward
+  swipe outside the back edge replies on release, never on cancellation: the chip above the composer names who it
   answers with the quoted snippet, and the sent bubble draws the quote inset above its text, a tap on
   which scrolls to the original ("Original message was deleted" when it is gone). A long press on the
   phone and a right click on the Mac open the message menu: "Reply" first, then "Edit" and "Ask again"

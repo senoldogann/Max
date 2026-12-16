@@ -158,7 +158,7 @@ def test_a_stop_whose_advance_fails_still_reports_stopped(
             second = launcher.interactive(chat.id, "second", None, ())
             assert first is not None and second is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
-            assert await launcher.stop(first) == "stopped"
+            assert await launcher.stop(first, reason="owner") == "stopped"
             await asyncio.wait_for(provider.completed("second").wait(), HANG_GUARD_SECONDS)
             await asyncio.gather(*launcher.tasks, return_exceptions=True)
             assert len(claims.calls) >= 4
