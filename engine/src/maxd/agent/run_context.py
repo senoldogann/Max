@@ -459,6 +459,33 @@ class FrontAppNote:
     name: str | None = None
 
 
+@dataclass(slots=True)
+class MemoryView:
+    """What MEMORY.md held when this run read it, per key (task 729).
+
+    ``bases`` maps each key the run's prompt carried to the hash of its
+    line then (None for a duplicated key); it stays None until a prompt
+    with a memory snapshot is recorded, and a run with no recorded view
+    keeps the older current-file bases. The run's own landed writes and
+    a full-text handshake advance it, so only a change the run has not
+    seen — the owner's mid-run edit — reads as stale.
+    """
+
+    bases: dict[str, str | None] | None = None
+
+    def record(self, bases: tuple[tuple[str, str | None], ...]) -> None:
+        self.bases = dict(bases)
+
+    def advance(self, key: str, base: str | None) -> None:
+        """One key's seen base after the run's own write; None forgets it."""
+        if self.bases is None:
+            return
+        if base is None:
+            _ = self.bases.pop(key, None)
+        else:
+            self.bases[key] = base
+
+
 @dataclass(frozen=True, slots=True)
 class RunContext:
     run_id: str
@@ -482,6 +509,9 @@ class RunContext:
     instant: bool = field(default=False, repr=False, compare=False)
     #: What an instant chord reports back about the app it pressed keys in.
     instant_front: FrontAppNote = field(default_factory=FrontAppNote, repr=False, compare=False)
+    #: The MEMORY.md snapshot this run's prompt carried (task 729). State,
+    #: not identity, like the taint and the activity ledger.
+    memory_view: MemoryView = field(default_factory=MemoryView, repr=False, compare=False)
 
 
 def _normalized_host(host: str) -> str:

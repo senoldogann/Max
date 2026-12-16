@@ -1,0 +1,55 @@
+{
+  "name": "office_file",
+  "description": "Create or edit a Word (.docx), Excel (.xlsx) or PowerPoint (.pptx) file. action create (never replaces) or append takes word {title, blocks: [{kind: heading|paragraph|bullet, text, level}]}, excel {sheets: [{name, rows: [[cell, ...]]}]} or powerpoint {title, slides: [{title, bullets}]} matching the suffix; append fits .docx and .pptx. replace_text (.docx, .pptx) takes old, new and replace_all like file_edit. set_cells (.xlsx) takes cells [{sheet, cell: \"B3\", value}]; append_rows (.xlsx) takes sheet {name, rows}. Paths may start with ~; a relative path is in the Max workspace, ~/Max, where Max works freely. Outside the workspace it asks, showing the content; file_undo puts an edit back for 24 h.",
+  "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "path",
+      "action"
+    ],
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "action": {
+        "type": "string",
+        "enum": [
+          "create",
+          "append",
+          "replace_text",
+          "set_cells",
+          "append_rows"
+        ]
+      },
+      "word": {
+        "type": "object"
+      },
+      "excel": {
+        "type": "object"
+      },
+      "powerpoint": {
+        "type": "object"
+      },
+      "cells": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "sheet": {
+        "type": "object"
+      },
+      "old": {
+        "type": "string"
+      },
+      "new": {
+        "type": "string"
+      },
+      "replace_all": {
+        "type": "boolean",
+        "default": false
+      }
+    }
+  }
+}

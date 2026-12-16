@@ -4,13 +4,16 @@ import PackageDescription
 // MaxKitCore holds the wire models, decoding and pure state logic: Foundation
 // only, so it builds and tests on Linux. MaxKit keeps the SwiftUI, AppKit,
 // UIKit and Apple-only framework code and re-exports MaxKitCore. Off Apple
-// platforms only MaxKitCore and its tests exist (task 651).
+// platforms only Foundation-only targets and their tests exist (task 651).
 var targets: [Target] = [
     .target(name: "MaxKitCore"),
     .testTarget(
         name: "MaxKitCoreTests",
         dependencies: ["MaxKitCore"]
-    )
+    ),
+    // Task 312: a parser with no product or app dependency until native review.
+    .target(name: "VaultCSVShape"),
+    .testTarget(name: "VaultCSVShapeTests", dependencies: ["VaultCSVShape"])
 ]
 var products: [Product] = []
 

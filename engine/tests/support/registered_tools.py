@@ -70,6 +70,7 @@ REGISTERED_TOOLS: tuple[str, ...] = (
     "memory_write",
     "messages_read",
     "messages_send",
+    "office_file",
     "one_time_code",
     "present_items",
     "present_page",
