@@ -175,3 +175,34 @@ def test_mail_tools_leave_a_fixed_line_and_no_mail_text() -> None:
         "- mail_draft -> saved a draft in Mail\n"
         "- mail_read -> error"
     )
+
+
+def test_file_tool_digest_keeps_only_the_path_and_lengths() -> None:
+    """Task 322 security review: raw file_write content, file_edit old/new
+    and file_read results entered the stored tool record later turns read,
+    and the cut could drop the closing file_content fence."""
+    digest = digest_tool_uses(
+        [
+            ToolUse(
+                "file_write",
+                '{"path": "/Users/o/a.md", "content": "secret-content"}',
+                "Created /Users/o/a.md (14 bytes).",
+            ),
+            ToolUse(
+                "file_edit",
+                '{"path": "/Users/o/a.md", "old": "old-secret", "new": "new-secret"}',
+                "Edited /Users/o/a.md: replaced 1 occurrence(s).",
+            ),
+            ToolUse(
+                "file_read",
+                '{"path": "/Users/o/a.md", "offset": 1}',
+                '/Users/o/a.md\n<file_content nonce="n">\nread-secret\n</file_content nonce="n">',
+            ),
+        ]
+    )
+    assert digest is not None
+    assert "/Users/o/a.md" in digest
+    assert "content_length=14" in digest and "old_length=10" in digest
+    assert "new_length=10" in digest
+    for secret in ("secret-content", "old-secret", "new-secret", "read-secret", "file_content"):
+        assert secret not in digest

@@ -28,6 +28,7 @@ from maxd.schedules.models import ApprovalMode
 from maxd.secret_requests.types import SecretKind, SecretResolution
 from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
 from maxd.tool_steps import ToolStepKind, ToolStepOutcome, ToolStepReason
+from maxd.turn_location import TurnLocation
 
 
 class ConversationOut(ResponseModel):
@@ -100,6 +101,27 @@ class MessageAttachmentOut(BaseModel):
     height: int | None
 
 
+class TurnLocationOut(ResponseModel):
+    """The approximate location a turn carried, as the apps read it (task 460).
+
+    A separate model from :class:`maxd.turn_location.TurnLocation`, which a
+    request body reads: a response model is never read from a request.
+    """
+
+    latitude: float
+    longitude: float
+    accuracy_m: float | None
+
+
+def location_out(location: TurnLocation | None) -> TurnLocationOut | None:
+    """The response form of a stored location, or ``None`` for none."""
+    if location is None:
+        return None
+    return TurnLocationOut(
+        latitude=location.latitude, longitude=location.longitude, accuracy_m=location.accuracy_m
+    )
+
+
 class MessageOut(ResponseModel):
     """One message, as returned by the message routes.
 
@@ -142,6 +164,10 @@ class MessageOut(ResponseModel):
     #: The message, card or option this owner message replies to, resolved
     #: (task 641); omitted unless the message is a reply.
     reply_to: ReplyToOut | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The phone's approximate location this turn carried (task 460),
+    #: omitted on every message sent without one, so an old app reads
+    #: the same bytes. Behind the `turn_location` version feature.
+    location: TurnLocationOut | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CreatedRun(BaseModel):

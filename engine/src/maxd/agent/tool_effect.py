@@ -60,6 +60,7 @@ OUTWARD_TOOLS: frozenset[str] = frozenset(
         "schedule_delete",
         "memory_write",
         "memory_append",
+        "apple_script",
         "run_commands",
     }
 )

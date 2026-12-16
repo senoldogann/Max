@@ -174,7 +174,12 @@ def test_the_notifier_wires_the_command_kind_to_the_open_category(tmp_path: Path
         await drain(notifier._tasks)  # type: ignore[attr-defined]
 
     asyncio.run(scenario())
-    categories = [payload["aps"]["category"] for payload in sent]  # type: ignore[index]
+    # Background wake-ups (task 407) ride beside the alerts and carry no category.
+    categories: list[str] = [
+        str(payload["aps"]["category"])  # type: ignore[index]
+        for payload in sent
+        if payload.get("kind") != "background"
+    ]
     assert categories == ["APPROVAL_OPEN", "APPROVAL"]
 
 

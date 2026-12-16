@@ -14,7 +14,9 @@ branding: avatar, illustrations and colors for identity are Max's own.
   and the prominent theme tint on primary actions. Use the shared MaxKit glass surfaces and group adjacent
   glass in `MaxGlassContainer`. Reduce Transparency and Increase Contrast select the opaque fallback.
   Bubbles, cards, list rows and sheet bodies stay non-glass.
-- Outline icons only, one stroke weight everywhere.
+- Bold monochrome outline icons only, one stroke weight everywhere. Icons are bare: no tile or circle
+  behind a row, card or state icon, and no colored glyphs. Status shows only as a small dot or badge;
+  one accent per screen, for the main action.
 - System font (SF Pro, Dynamic Type). Monospace (SF Mono) only for metadata: dates, codes, card subtitles.
 - No emoji in UI chrome.
 - One place per thing. A piece of information or a control shows in one place at a time. It moves elsewhere

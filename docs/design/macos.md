@@ -43,7 +43,8 @@ Live view, Soul and Memory) at the right.
   the status pill is not visible, the Approvals segment badges the ones whose chat card is
   not on screen, and opening it while approvals wait shows them. While the panel is open
   the status pill and the avatar's dot and badge stand down: the header is the one place.
-- **Rows and actions:** feed and idea rows use a 40 pt tile with an 18 pt glyph; an idea's actions sit under its
+- **Rows and actions:** feed and idea rows use a bare 18 pt glyph in the 40 pt column, with its status
+  dot; an idea's actions sit under its
   text. Row actions are 28 pt capsules: the primary one in the chat theme's accent with its on-accent label, the
   others `surfaceMuted` with `textPrimary`.
 - **Connection screens:** a spinner with "Starting Max…" until the first connect answers; then "Max is not
@@ -66,8 +67,8 @@ apps already prompted. "Done" turns on once Accessibility
 and Screen Recording are granted; "Not now" only closes the window. The power row says whether the Mac sleeps
 while it is plugged in, since a sleeping Mac cannot answer the iPhone, and offers System Settings while it does.
 
-A menu bar item shows status, the live view and the kill switch: a status line with a Lucide glyph in its tint
-and the words in `textPrimary` (idle, working with a task count, needs you with a waiting-approval count, or not
+A menu bar item shows status, the live view and the kill switch: a status line with a monochrome Lucide
+glyph badged with its status dot and the words in `textPrimary` (idle, working with a task count, needs you with a waiting-approval count, or not
 running), a warning row with "Fix" only while Max is not running in the background, "Open Max" and "Show live
 view" as Lucide menu rows, and a destructive "Stop everything" that asks before it stops every task. The question
 is inline in the panel, not a sheet: no dialog over a menu bar panel, so a mouse click always lands. The item's

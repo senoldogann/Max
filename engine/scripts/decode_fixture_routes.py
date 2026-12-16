@@ -397,9 +397,37 @@ def _capture_chat(client: Client, capture: Capture) -> None:
         )
     )
     _wait_state(client, throwaway, text(queued, "run_id"), ("done", "error"))
+    _capture_located_send(client, capture, throwaway)
     _events(client, capture, text(sent, "run_id"))
     _capture_run_steps(client, capture, text(sent, "run_id"))
     call(client, "conversation-delete", f"/v1/conversations/{throwaway}", None, {})
+
+
+def _capture_located_send(client: Client, capture: Capture, throwaway: str) -> None:
+    """A send carrying the phone's location (task 460), behind
+    `turn_location`; an older baseline has no such route, so its
+    fixture is copied from the queued send and marked synthesised."""
+    features = as_object(capture.bodies["version"]).get("features")
+    if not isinstance(features, list) or "turn_location" not in features:
+        capture.synthesise("message-send-located", "message-send-queued")
+        return
+    client.request("PUT", "/v1/turn-location", {"enabled": True}, {})
+    try:
+        located = as_object(
+            capture.call(
+                client,
+                "message-send-located",
+                f"/v1/conversations/{throwaway}/located-messages/{uuid.uuid4()}",
+                {
+                    "text": "Fixture located question.",
+                    "location": {"latitude": 65.01, "longitude": 25.47, "accuracy_m": 812},
+                },
+                {},
+            )
+        )
+        _wait_state(client, throwaway, text(located, "run_id"), ("done", "error"))
+    finally:
+        client.request("PUT", "/v1/turn-location", {"enabled": False}, {})
 
 
 def _capture_run_steps(client: Client, capture: Capture, run_id: str) -> None:
@@ -643,6 +671,10 @@ def capture_schedules(client: Client, capture: Capture) -> None:
     capture.synthesise_body(
         "scheduler-hold-set", {"paused": True, "updated_at": "2026-01-02T03:04:05Z"}
     )
+    # The location opt-in (task 460): the read is real where present; setting is
+    # synthesised so the capture leaves it as it found it.
+    _capture_json_get(client, capture, "turn-location", "/v1/turn-location")
+    capture.synthesise_body("turn-location-set", {"enabled": True})
 
 
 # One secret card as the routes answer it. The seeded engine has no
@@ -704,19 +736,17 @@ _NEEDS_YOU_BODY: JsonObject = {
 def _capture_needs_you(client: Client, capture: Capture) -> None:
     """The Needs you list, live where it carries rows.
 
-    A seeded engine may have nothing waiting yet, and a baseline engine
-    predates the route and answers 404. Both record the three-row body,
-    so the list fixture always decodes and covers every kind.
+    A seeded engine may have nothing waiting yet; it records the
+    three-row body, so the list fixture always decodes and covers every
+    kind. A baseline engine predates the route and is listed in
+    ``omitted_gets``. Any other answer, including a 404, is an error and
+    is not masked with a synthetic body.
     """
-    try:
-        status, answer = http_status_json(
-            "GET", client.base_url + "/v1/needs-you", None, client.headers(client.token)
-        )
-    except ApiError as error:
-        if error.status != 404:
-            raise
-        capture.synthesise_body("needs-you", _NEEDS_YOU_BODY)
+    if "needs-you" in capture.omitted_gets:
         return
+    status, answer = http_status_json(
+        "GET", client.base_url + "/v1/needs-you", None, client.headers(client.token)
+    )
     if status != 200:
         raise ApiError(f"GET /v1/needs-you answered {status}, expected 200", status=status)
     route = next(item for item in ROUTES if item.name == "needs-you")
