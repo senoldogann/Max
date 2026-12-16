@@ -110,6 +110,7 @@ final class NotificationReplyChatTests: DeletedChatTestCase {
             localOrigin: "origin-a", failedAt: Date())
         let orphan = QueuedNotificationReply(conversationID: "gone", text: "orphan", failedAt: Date())
         try queue.enqueue(mine); try queue.enqueue(orphan)
+        session.notificationReplyNotices = RecordedReplyNotices()
         var sent: [UUID] = []
         session.notificationReplySend = { sent.append($0.messageID) }
         session.notificationReplyOrigin = { "origin-b" }; session.showNotificationReplies()
