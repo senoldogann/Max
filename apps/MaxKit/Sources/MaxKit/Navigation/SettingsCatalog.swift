@@ -40,7 +40,7 @@ public enum SettingsCatalog {
             SettingsItem(id: "Approvals", title: String(localized: "Approvals", table: "Navigation", bundle: .module), icon: .shieldCheck),
             SettingsItem(id: "Appearance", title: String(localized: "Appearance", table: "Navigation", bundle: .module), icon: .brush),
             SettingsItem(
-                id: "Notifications", title: String(localized: "Notifications", table: "Navigation", bundle: .module),
+                id: "Notifications", title: String(localized: "Notifications", bundle: .module),
                 icon: .bell, feature: .pushPreferences
             ),
             SettingsItem(id: "Dictation", title: String(localized: "Dictation", table: "Navigation", bundle: .module), icon: .microphone),

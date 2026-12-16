@@ -26,7 +26,7 @@ struct NotificationsSettingsView: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
         .background { MaxTheme.ColorToken.groupedBackground.color.ignoresSafeArea() }
         .settingsHeader(
-            title: String(localized: "Notifications"),
+            title: String(localized: "Notifications", table: "PushMessages"),
             buttonIcon: .back,
             buttonLabel: String(localized: "Back"),
             buttonEdge: .leading

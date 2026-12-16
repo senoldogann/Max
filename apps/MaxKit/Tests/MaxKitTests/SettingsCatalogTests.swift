@@ -16,7 +16,7 @@ final class SettingsCatalogTests: XCTestCase {
                 String(localized: "Permissions", table: "Navigation", bundle: .module),
                 String(localized: "Approvals", table: "Navigation", bundle: .module),
                 String(localized: "Appearance", table: "Navigation", bundle: .module),
-                String(localized: "Notifications", table: "Navigation", bundle: .module),
+                String(localized: "Notifications", table: "Localizable", bundle: .module),
                 String(localized: "Dictation", table: "Navigation", bundle: .module),
                 String(localized: "About", table: "Navigation", bundle: .module),
                 String(localized: "Privacy", table: "Navigation", bundle: .module),
@@ -34,7 +34,7 @@ final class SettingsCatalogTests: XCTestCase {
         XCTAssertEqual(icons[String(localized: "Permissions", table: "Navigation", bundle: .module)], .hand)
         XCTAssertEqual(icons[String(localized: "Approvals", table: "Navigation", bundle: .module)], .shieldCheck)
         XCTAssertEqual(icons[String(localized: "Appearance", table: "Navigation", bundle: .module)], .brush)
-        XCTAssertEqual(icons[String(localized: "Notifications", table: "Navigation", bundle: .module)], .bell)
+        XCTAssertEqual(icons[String(localized: "Notifications", table: "Localizable", bundle: .module)], .bell)
         XCTAssertEqual(icons[String(localized: "Dictation", table: "Navigation", bundle: .module)], .microphone)
         XCTAssertEqual(icons[String(localized: "Privacy", table: "Navigation", bundle: .module)], .shieldCheck)
         XCTAssertEqual(icons[String(localized: "About", table: "Navigation", bundle: .module)], .info)
@@ -48,7 +48,7 @@ final class SettingsCatalogTests: XCTestCase {
         XCTAssertEqual(englishString("Permissions", table: "Navigation"), "Permissions")
         XCTAssertEqual(englishString("Approvals", table: "Navigation"), "Approvals")
         XCTAssertEqual(englishString("Appearance", table: "Navigation"), "Appearance")
-        XCTAssertEqual(englishString("Notifications", table: "Navigation"), "Notifications")
+        XCTAssertEqual(englishString("Notifications", table: "Localizable"), "Notifications")
         XCTAssertEqual(englishString("Dictation", table: "Navigation"), "Dictation")
         XCTAssertEqual(englishString("Privacy", table: "Navigation"), "Privacy")
     }

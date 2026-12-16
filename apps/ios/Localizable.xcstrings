@@ -560,7 +560,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu anahtarları değiştirmek için Mac'ine bağlan."
+            "value" : "Bu anahtarları değiştirmek için Mac’ine bağlan."
           }
         }
       }
@@ -1443,22 +1443,6 @@
         }
       }
     },
-    "Notifications" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notifications"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bildirimler"
-          }
-        }
-      }
-    },
     "Open" : {
       "localizations" : {
         "en" : {
@@ -2310,7 +2294,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac'teki Max bu anahtarlardan eski. Mac'te Max'i güncelle."
+            "value" : "Mac’teki Max bu anahtarlardan eski. Mac’te Max’i güncelle."
           }
         }
       }
