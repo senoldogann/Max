@@ -192,21 +192,6 @@ def desktop_risks(target: ToolTarget) -> tuple[CategoryId, ...]:
     return risks or (("send",) if target.action == "drag" else ())
 
 
-def step_risks(tool: str, target: ToolTarget) -> tuple[CategoryId, ...]:
-    """Every risk category one step carries.
-
-    A shell line's union can ask on a non-primary kind (r4): delete=Allow
-    with send=Ask still asks. A desktop gesture with a second control asks
-    on either control's risk (task 610).
-    """
-    if tool == "shell_run":
-        return shell_categories(target)
-    if tool == "desktop_act":
-        return desktop_risks(target)
-    risk = risk_category(tool, target)
-    return (risk,) if risk is not None else ()
-
-
 def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
     if is_file_tool(tool):
         # A file tool has no risk category: its path's words
@@ -231,6 +216,23 @@ def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
     return _RISK_CATEGORIES.get(classify(classifier_target(tool, target)).category)
 
 
+def risk_categories(tool: str, target: ToolTarget, tainted: bool) -> tuple[CategoryId, ...]:
+    """Every risk category a check on ``target`` can ask on.
+
+    A shell line's union can ask on a non-primary kind (r4): delete=Allow with send=Ask still
+    asks. A desktop gesture with a second control asks on either control's risk (task 610). A
+    ``web_fetch`` in a tainted conversation is a send (task 358).
+    """
+    if tool == "shell_run":
+        return shell_categories(target)
+    if tool == "desktop_act":
+        return desktop_risks(target)
+    if tool == "web_fetch" and tainted:
+        return ("send",)
+    risk = risk_category(tool, target)
+    return (risk,) if risk is not None else ()
+
+
 def applicable_categories(
     tool: str, target: ToolTarget, tainted: bool
 ) -> tuple[tuple[CategoryId, ...], CategoryId | None]:
@@ -238,11 +240,19 @@ def applicable_categories(
 
     The most specific is the resolved risk category when there is one,
     else the tool category; it drives the card's summary and the single
-    ``category`` older readers see.
+    ``category`` older readers see. A tainted ``web_fetch`` is a send
+    first, however many other categories it also carries.
     """
     own = tool_category(tool, tainted, target)
     risk = risk_category(tool, target)
     found = {category for category in (own, risk) if category is not None}
+    if tool == "web_fetch" and tainted:
+        # The called server reads the whole address, path and query, so a
+        # fetch chosen after outside text entered can carry data out: it is
+        # a send beside web browsing, never instead of it, so a Block on
+        # either refuses it, and it is the primary category (task 358).
+        found.add("send")
+        risk = "send"
     if tool in _SCHEDULE_CATEGORIES:
         # A tainted schedule write is Memory first, yet a Block on the
         # schedule category still refuses it.
