@@ -68,10 +68,20 @@ final class MaxMacIdeasUITests: XCTestCase {
         E2EHarness.startNewChat(in: app)
 
         E2EHarness.openRailDestination(ID.ideas, in: app)
-        // A fresh maxd offers only the built-in starter; hiding it, as the
-        // owner would, empties the list.
+        // A fresh maxd offers only the built-in starter, with its
+        // visible Hide capsule (task 662); hiding it, as the owner
+        // would, empties the list, and the empty state offers the
+        // generate action itself, not only words saying to click.
+        XCTAssertTrue(
+            app.buttons["idea-hide-visible"].firstMatch.waitForExistence(timeout: 15),
+            "no visible Hide capsule on the starter idea"
+        )
         hide(E2EHarness.onlyStarterIdea(in: app), in: app)
         E2EHarness.assertExists(ID.ideasEmpty, in: app)
+        XCTAssertTrue(
+            app.buttons["state-action"].firstMatch.waitForExistence(timeout: 15),
+            "the ideas empty state has no generate action"
+        )
 
         // Failure path first, while the list is still empty: the failed
         // refresh shows as one line under the title with Try again. Try

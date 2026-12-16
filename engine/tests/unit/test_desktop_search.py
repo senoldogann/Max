@@ -144,7 +144,7 @@ def test_search_finds_what_the_skeleton_left_out_and_the_ref_acts() -> None:
         driver = Driver()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             look = await tools.call(_RUN, "desktop_look", {"app": "test.editor"})
             assert not look.is_error
             assert "skeleton" in look.text
@@ -175,7 +175,7 @@ def test_search_shows_the_total_when_the_hits_are_cut() -> None:
     async def scenario() -> None:
         service = DesktopService(Driver(), monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             result = await tools.call(
                 _RUN, "desktop_search", {"app": "test.editor", "query": "subject message"}
             )
@@ -195,7 +195,7 @@ def test_a_blank_query_is_refused_at_the_tool_boundary() -> None:
         gate = DenyAll()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, gate).registry()
+            tools = DesktopTools(service, gate, None).registry()
             cases: tuple[JsonObject, ...] = (
                 {"app": "test.editor", "query": "   "},
                 {"app": "test.editor", "query": ""},
@@ -220,7 +220,7 @@ def test_search_cannot_guess_a_secure_value_word_by_word() -> None:
     async def scenario() -> None:
         service = DesktopService(Driver(), monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             for word in _PASSWORD.split():
                 result = await tools.call(
                     _RUN, "desktop_search", {"app": "test.editor", "query": word}
@@ -249,7 +249,7 @@ def test_search_is_gated_like_a_look() -> None:
         gate = DenyAll()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, gate).registry()
+            tools = DesktopTools(service, gate, None).registry()
             result = await tools.call(
                 _RUN, "desktop_search", {"app": "test.editor", "query": "zebra"}
             )
@@ -280,7 +280,7 @@ def test_a_search_leaves_nothing_expandable_and_escapes_the_fence() -> None:
         )
         service = DesktopService(Driver(root), monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             result = await tools.call(
                 _RUN, "desktop_search", {"app": "test.editor", "query": "zebra"}
             )

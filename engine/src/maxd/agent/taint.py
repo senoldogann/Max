@@ -98,6 +98,12 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # shared reminder), as their own descriptions say.
     "calendar_events": "untrusted",
     "reminders_list": "untrusted",
+    # A write reads back what the run itself asked EventKit to save and the
+    # name of the owner's own calendar or list; no one else's text returns.
+    # A write asking in a tainted chat is the gate's rule (``CALENDAR_WRITES``
+    # in ``gate_categories``), not a trust question.
+    "calendar_create_event": "trusted",
+    "reminders_create": "trusted",
     # Other people's messages, and a code someone sent (task 611):
     # both report through note_untrusted_read as well.
     "messages_read": "untrusted",

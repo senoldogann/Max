@@ -14,6 +14,7 @@ from typing import Protocol
 from maxd.desktop.ax import AX, attribute, set_timeout
 from maxd.desktop.input import chord, text_chunks
 from maxd.desktop.service import DesktopError
+from maxd.desktop.stop_tap import MAX_INPUT_TAG
 from maxd.desktop.view import AxNode
 
 
@@ -23,6 +24,9 @@ class Events(Protocol):
     kCGEventLeftMouseUp: int
     kCGScrollEventUnitPixel: int
     kCGHIDEventTap: int
+    kCGEventSourceUserData: int
+
+    def CGEventSetIntegerValueField(self, event: object, field: int, value: int) -> None: ...
 
     def CGEventCreateKeyboardEvent(
         self, source: None, keycode: int, down: bool
@@ -49,6 +53,10 @@ class Poster(Protocol):
     def post(self, pid: int, event: object) -> None: ...
 
 
+def tag_max_event(events: Events, event: object) -> None:
+    events.CGEventSetIntegerValueField(event, events.kCGEventSourceUserData, MAX_INPUT_TAG)
+
+
 class PidPoster:
     """Events addressed to the target process; the app may stay behind."""
 
@@ -56,6 +64,7 @@ class PidPoster:
         self._events = events
 
     def post(self, pid: int, event: object) -> None:
+        tag_max_event(self._events, event)
         self._events.CGEventPostToPid(pid, event)
 
 
@@ -66,11 +75,27 @@ class HidPoster:
     while the owner is away.
     """
 
-    def __init__(self, events: Events) -> None:
+    def __init__(self, events: Events, guard: Callable[[], None]) -> None:
         self._events = events
+        self._guard = guard
+
+    def _send(self, event: object) -> None:
+        tag_max_event(self._events, event)
+        self._events.CGEventPost(self._events.kCGHIDEventTap, event)
 
     def post(self, pid: int, event: object) -> None:
-        self._events.CGEventPost(self._events.kCGHIDEventTap, event)
+        self._guard()
+        self._send(event)
+
+    def pair(self, pid: int, down: object, up: object, clean: Callable[[], None]) -> None:
+        self.post(pid, down)
+        try:
+            self._guard()
+        except DesktopError:
+            clean()
+            self._send(up)
+            raise
+        self._send(up)
 
 
 def pointer_location(events: Events) -> tuple[float, float] | None:
@@ -117,6 +142,14 @@ def ready_event(event: object | None) -> object:
     return event
 
 
+def _pair(poster: Poster, pid: int, down: object, up: object, clean: Callable[[], None]) -> None:
+    if isinstance(poster, HidPoster):
+        poster.pair(pid, down, up, clean)
+    else:
+        poster.post(pid, down)
+        poster.post(pid, up)
+
+
 def _keys(
     events: Events,
     poster: Poster,
@@ -125,12 +158,19 @@ def _keys(
     flags: int,
     text: tuple[int, str] | None,
 ) -> None:
-    for down in (True, False):
-        event = ready_event(events.CGEventCreateKeyboardEvent(None, code, down))
+    down = ready_event(events.CGEventCreateKeyboardEvent(None, code, True))
+    up = ready_event(events.CGEventCreateKeyboardEvent(None, code, False))
+    for event in (down, up):
         events.CGEventSetFlags(event, flags)
         if text is not None:
             events.CGEventKeyboardSetUnicodeString(event, *text)
-        poster.post(pid, event)
+
+    def clean_release() -> None:
+        events.CGEventSetFlags(up, 0)
+        if text is not None:
+            events.CGEventKeyboardSetUnicodeString(up, 0, "")
+
+    _pair(poster, pid, down, up, clean_release)
 
 
 def chord_events(events: Events, poster: Poster, pid: int, key: str) -> None:
@@ -200,11 +240,18 @@ def attempt_ax_click(ax: AX, element: object, node: AxNode) -> bool:
 
 
 def click_events(events: Events, poster: Poster, pid: int, point: tuple[float, float]) -> None:
-    for kind in (events.kCGEventLeftMouseDown, events.kCGEventLeftMouseUp):
-        event = ready_event(
+    def mouse(kind: int) -> object:
+        return ready_event(
             events.CGEventCreateMouseEvent(None, kind, point, events.kCGMouseButtonLeft)
         )
-        poster.post(pid, event)
+
+    down, up = mouse(events.kCGEventLeftMouseDown), mouse(events.kCGEventLeftMouseUp)
+
+    def clean_release() -> None:
+        if (current := pointer_location(events)) is not None:
+            events.CGEventSetLocation(up, current)
+
+    _pair(poster, pid, down, up, clean_release)
 
 
 def scroll_event(
