@@ -34,6 +34,8 @@ ActivityActionKind = Literal[
 #: search reads "Searched the web" in a row, like browsing, so it needs no new kind.
 #: Sorted by tool name (a test keeps it so): a new tool adds its one line where it sorts.
 TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
+    # A script drives the Mac's own apps (task 324), like the shell.
+    "apple_script": "used_mac",
     # A question is part of the answer itself, like a card.
     "ask_owner": "replied",
     "browser_act": "browsed_web",
@@ -74,6 +76,8 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "goal_create": "updated_goals",
     "goal_list": "read_goals",
     "goal_update_progress": "updated_goals",
+    # Imported Chrome history reads as browsing (task 679).
+    "history_search": "browsed_web",
     "mail_draft": "used_mac",
     "mail_read": "used_mac",
     "mail_search": "used_mac",

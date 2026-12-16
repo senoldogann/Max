@@ -78,6 +78,10 @@ def tool_category(tool: str, tainted: bool) -> CategoryId | None:
     if tool == "fill_secret":
         # A fill can sign in, so it is web browsing on the top-level host.
         return "web_browsing"
+    if tool == "apple_script":
+        # Arbitrary code (task 324): run_commands primary; send and
+        # delete also apply (applicable_categories).
+        return "run_commands"
     if tool.startswith("desktop_"):
         return "desktop_control"
     if tool.startswith("memory_"):
@@ -182,6 +186,9 @@ def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
         return "system_settings"
     if tool == "shell_run":
         return shell_category(target)
+    if tool == "apple_script":
+        # Not classifier input; send/delete come from the union below.
+        return None
     if tool == "desktop_act":
         risks = desktop_risks(target)
         return risks[0] if risks else None
@@ -238,6 +245,13 @@ def applicable_categories(
     if tool == "desktop_act":
         # Both controls of a two-control gesture apply (task 610).
         found |= set(desktop_risks(target))
+    if tool == "apple_script":
+        # Lead decision (task 324): a script can send and delete, so
+        # Send and Delete govern it too (Block refuses, explicit Ask
+        # asks); run_commands stays primary, so taint asks via it and
+        # clean Full Auto is unchanged. No always-ask.
+        found |= {"send", "delete"}
+        return tuple(category for category in CATEGORIES if category in found), "run_commands"
     return tuple(category for category in CATEGORIES if category in found), risk or own
 
 
