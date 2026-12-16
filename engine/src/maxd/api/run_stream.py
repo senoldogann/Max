@@ -182,6 +182,7 @@ class RunOutcome:
     reply: str = ""
     items: tuple[MessageItem, ...] = ()
     digest: str | None = None
+    picture_id: str | None = None
 
 
 async def persist_event(store: RunStore, run_id: str, event: RunEvent) -> None:

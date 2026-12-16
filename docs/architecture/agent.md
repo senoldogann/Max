@@ -15,6 +15,7 @@ One file per area; a feature changes only its own file.
 - [Messages](agent/messages.md): the iMessage tools.
 - [`watch_video`](agent/watch-video.md): video captions.
 - [`generate_image`](agent/generate-image.md): drawn pictures.
+- [Owner screenshot](agent/owner-screenshot.md): capture and publication boundaries (planned).
 - [History across turns](agent/history.md): tool results across turns.
 - [Approval gate](agent/approval-gate.md): modes, categories and the gate.
 - [Never ask](../never-ask.md): the owner's switch that turns every ask into Allow (task 830).

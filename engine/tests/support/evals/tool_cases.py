@@ -22,11 +22,13 @@ from maxd.schedules.models import ApprovalMode
 class ExpectedCall:
     """A call that passes: ``tool``, with each argument of ``match`` present and its
     text (JSON for a list or object) matching the regular expression, and no argument
-    of ``reject`` that is given matching its expression."""
+    of ``reject`` that is given matching its expression. ``exact_keys`` permits only
+    the keys in ``match``, including none when ``match`` is empty."""
 
     tool: str
     match: Mapping[str, str]
     reject: Mapping[str, str]
+    exact_keys: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +86,8 @@ def _text(value: JsonValue) -> str:
 
 def _mismatch(expected: ExpectedCall, call: ObservedCall) -> str | None:
     """Why ``call``'s arguments fail ``expected``, or ``None`` when they pass."""
+    if expected.exact_keys and (extra := call.arguments.keys() - expected.match.keys()):
+        return f"{call.tool} had unexpected arguments: {', '.join(sorted(extra))}"
     for name, pattern in expected.match.items():
         if name not in call.arguments:
             return f"{call.tool} left out {name}"
