@@ -12,7 +12,7 @@ from maxd.secret_requests.types import SecretRequestInput
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore, db
 from maxd.store.chat_queue import accept_chat_message
 from maxd.store.conversation_delete import delete_conversation
-from maxd.store.feed import set_feed_picture
+from maxd.store.feed import list_feed, set_feed_picture
 from maxd.store.mail_drafts import MailDraftStore, ReplyNotice
 from maxd.store.media import MediaStore
 from maxd.store.run_wake import RunChangeWaiter
@@ -271,6 +271,8 @@ def _feed_picture_run(path: Path, chat_id: str, media_id: str) -> None:
     """A finished feed run whose item names ``media_id`` as its picture."""
     runs = RunStore(path)
     run = runs.create_run(chat_id, kind="scheduled")
+    with closing(db.connect(path)) as connection, connection:
+        connection.execute("UPDATE runs SET feed = 1 WHERE id = ?", (run.id,))
     finish_run(runs, run.id, Done())
     set_feed_picture(path, run.id, media_id)
 
@@ -313,13 +315,16 @@ def test_deleting_a_chat_frees_a_picture_only_its_feed_run_referenced(tmp_path: 
 
 def test_deleting_a_card_chat_keeps_a_picture_its_feed_run_references(tmp_path: Path) -> None:
     """Task 928: another chat's feed run protects the shared picture."""
-    path, media, card_chat, _feed_chat, shared, file = _shared_picture_chats(tmp_path)
+    path, media, card_chat, feed_chat, shared, file = _shared_picture_chats(tmp_path)
 
     assert delete_conversation(
         path, tmp_path / "attachments", card_chat, media_root=media.root
     ) == ("deleted")
     assert media.get(shared) is not None
     assert file.is_file()
+    assert [(item.conversation_id, item.picture_id) for item in list_feed(path, limit=10)] == [
+        (feed_chat, shared)
+    ]
 
 
 def test_deleting_a_feed_chat_keeps_a_card_shared_picture_and_frees_a_feed_only_one(
