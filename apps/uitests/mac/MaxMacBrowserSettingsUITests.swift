@@ -1,18 +1,13 @@
 import XCTest
 
-/// Settings → Browser asks before it imports the owner's Chrome sign-ins
-/// (PR #418 review, item 7): Import only opens the consent dialog, and
-/// Cancel closes it with no request sent, so neither a result nor an error
-/// appears. Runs in the chat phase against its maxd, which lists
-/// `chrome_sign_in_import`. The test never confirms: a confirmed import
-/// would read the runner's own Chrome profile.
+/// Task 855: the Import control offers local sign-in guidance, never importing
+/// from the runner's Chrome. The separate sign-in window remains owner-started.
 final class MaxMacBrowserSettingsUITests: XCTestCase {
 
     /// Identifiers of the controls this test reads (`MacBrowserSettingsPane`).
     private enum ID {
         static let importButton = "browser-import-chrome"
-        static let confirm = "browser-import-confirm"
-        static let cancel = "browser-import-cancel"
+        static let signIn = "browser-open-sign-in-window"
         static let result = "browser-profile-result"
         static let error = "browser-profile-error"
     }
@@ -22,7 +17,7 @@ final class MaxMacBrowserSettingsUITests: XCTestCase {
     }
 
     @MainActor
-    func testImportAsksForConsentAndCancelSendsNothing() throws {
+    func testImportShowsManualSignInGuidance() throws {
         let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
         XCTAssertTrue(
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
@@ -41,20 +36,9 @@ final class MaxMacBrowserSettingsUITests: XCTestCase {
         )
         E2EHarness.activate(importButton)
 
-        let confirm = app.sheets.firstMatch.buttons[ID.confirm]
-        XCTAssertTrue(
-            confirm.waitForExistence(timeout: 10),
-            "Import did not ask for consent first. Accessibility tree:\n" + app.debugDescription
-        )
-        let cancel = app.sheets.firstMatch.buttons[ID.cancel]
-        XCTAssertTrue(cancel.exists, "the consent dialog has no Cancel button")
-        E2EHarness.activate(cancel)
-
-        let gone = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == false"), object: confirm
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 10), .completed, "the dialog stayed open")
-        XCTAssertFalse(E2EHarness.element(ID.result, in: app).exists, "an import ran after Cancel")
-        XCTAssertFalse(E2EHarness.element(ID.error, in: app).exists, "a request was sent after Cancel")
+        let guidance = E2EHarness.element(ID.result, in: app)
+        XCTAssertTrue(guidance.waitForExistence(timeout: 10), "no sign-in guidance")
+        XCTAssertTrue(app.buttons[ID.signIn].firstMatch.exists, "no sign-in window control")
+        XCTAssertFalse(E2EHarness.element(ID.error, in: app).exists, "an error appeared instead of sign-in guidance")
     }
 }

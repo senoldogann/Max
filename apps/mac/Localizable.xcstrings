@@ -671,18 +671,18 @@
         }
       }
     },
-    "Copies only the cookies of your Chrome profile into Max's, so Max's browser is signed in as you on those sites. Quit Chrome first. If macOS asks for the Chrome Safe Storage key, click Allow, never Always Allow." : {
+    "Your Max browser profile stays unchanged." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Copies only the cookies of your Chrome profile into Max's, so Max's browser is signed in as you on those sites. Quit Chrome first. If macOS asks for the Chrome Safe Storage key, click Allow, never Always Allow."
+            "value" : "Your Max browser profile stays unchanged."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chrome profilindeki yalnızca çerezleri Max’inkine kopyalar; böylece Max’in tarayıcısı bu sitelerde senin adınla oturum açmış olur. Önce Chrome’u kapat. macOS Chrome Safe Storage anahtarını sorarsa İzin Ver’i (Allow) tıkla, asla Her Zaman İzin Ver’i (Always Allow) değil."
+            "value" : "Max tarayıcı profilin değişmez."
           }
         }
       }
@@ -1411,18 +1411,18 @@
         }
       }
     },
-    "Imported your Chrome sign-ins. Max can read %lld cookies." : {
+    "Chrome sign-ins can't be imported. Choose Open sign-in window to sign in directly in Max's browser." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Imported your Chrome sign-ins. Max can read %lld cookies."
+            "value" : "Chrome sign-ins can't be imported. Choose Open sign-in window to sign in directly in Max's browser."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chrome oturumların içe aktarıldı. Max %lld çerezi okuyabiliyor."
+            "value" : "Chrome oturumları içe aktarılamıyor. Doğrudan Max tarayıcısında oturum açmak için Oturum açma penceresini aç’ı seç."
           }
         }
       }
@@ -4271,18 +4271,18 @@
         }
       }
     },
-    "Update Max to import your Chrome sign-ins." : {
+    "Update Max to open a sign-in window." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Update Max to import your Chrome sign-ins."
+            "value" : "Update Max to open a sign-in window."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chrome oturumlarını içe aktarmak için Max’i güncelle."
+            "value" : "Oturum açma penceresini açmak için Max’i güncelle."
           }
         }
       }
