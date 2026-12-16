@@ -2077,6 +2077,16 @@
         }
       }
     },
+    "Max restarted %@ times in 10 minutes." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max 10 dakikada %@ kez yeniden başladı."
+          }
+        }
+      }
+    },
     "Max restarts to use the new settings, and the running task stops." : {
       "localizations" : {
         "en" : {

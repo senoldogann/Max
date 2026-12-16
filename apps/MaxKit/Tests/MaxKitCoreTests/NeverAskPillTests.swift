@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import MaxKitCore
 
-/// Tasks 830, 933, 937: the pill is absent only on a verified off;
+/// Tasks 830, 933, 937, 943: the pill is absent only on a verified off;
 /// unknown, failed and expired reads show checking, so a mode that
 /// may be on is never silent absence (dot's review of #1072).
 final class NeverAskPillTests: XCTestCase {
@@ -67,14 +67,18 @@ final class NeverAskPillTests: XCTestCase {
         XCTAssertEqual(shown(flagged), .checking)
     }
 
-    /// Known-unsupported hides; support changing drops the reading;
-    /// another pairing's state never shows for this one.
+    /// Known-unsupported hides; a newer support answer changing
+    /// drops the reading; another pairing's state never shows
+    /// for this one.
     func testUnsupportedAndOtherEndpoints() {
         let unsupported = NeverAskIndicatorState().binding(to: engine)
-            .recordingSupport(false, connection: engine)
+            .recordingSupport(false, connection: engine, at: t0)
         XCTAssertEqual(shown(unsupported), .hidden)
-        let downgraded = verified(true).recordingSupport(true, connection: engine)
-            .recordingSupport(false, connection: engine)
+        let downgraded = verified(true)
+            .recordingSupport(
+                true, connection: engine, at: t0.addingTimeInterval(1))
+            .recordingSupport(
+                false, connection: engine, at: t0.addingTimeInterval(2))
         XCTAssertEqual(shown(downgraded), .hidden)
         XCTAssertEqual(
             verified(true).indicator(for: replacement, now: t0),
@@ -89,7 +93,7 @@ final class NeverAskPillTests: XCTestCase {
     /// shows the active pill instead of hiding it.
     func testFreshPolicyBeatsStaleUnsupported() {
         let unsupported = NeverAskIndicatorState().binding(to: engine)
-            .recordingSupport(false, connection: engine)
+            .recordingSupport(false, connection: engine, at: t0)
         XCTAssertEqual(shown(unsupported), .hidden)
         let adopted = unsupported.recording(
             on: true, revision: 1, connection: engine, at: t0)
@@ -101,6 +105,33 @@ final class NeverAskPillTests: XCTestCase {
         XCTAssertEqual(shown(off), .hidden)
         XCTAssertEqual(
             shown(off.recordingFailure(connection: engine)), .checking)
+    }
+
+    /// Task 943 (dot's static review of #1112): fresh "on", then
+    /// a cached "unsupported" fetched before that policy evidence,
+    /// then a newly authenticated engine version. The cached
+    /// reading never hides the pill; only the fresh unsupported
+    /// reading from the new version turns it off.
+    func testCachedUnsupportedNeverOverridesFreshOn() {
+        let on = verified(true)
+        let cached = on.recordingSupport(
+            false, connection: engine, at: t0.addingTimeInterval(-10))
+        XCTAssertEqual(shown(cached), .on)
+        // The same instant is not newer evidence either.
+        XCTAssertEqual(
+            shown(on.recordingSupport(false, connection: engine, at: t0)),
+            .on)
+        let freshVersion = cached.recordingSupport(
+            false, connection: engine, at: t0.addingTimeInterval(5))
+        XCTAssertEqual(shown(freshVersion, after: 5), .hidden)
+        // A cached "supported" older than that fresh answer is
+        // stale too and resurrects nothing.
+        XCTAssertEqual(
+            shown(
+                freshVersion.recordingSupport(
+                    true, connection: engine, at: t0.addingTimeInterval(4)),
+                after: 5),
+            .hidden)
     }
 
     /// Task 937: a replacement pairing at the same address starts

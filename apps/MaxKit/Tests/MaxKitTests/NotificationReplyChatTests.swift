@@ -98,6 +98,33 @@ final class NotificationReplyChatTests: DeletedChatTestCase {
         XCTAssertFalse(session.transcript.messages.contains { $0.id == other.messageID })
     }
 
+    /// Task 936: origin A is not retried through client B, a double
+    /// tap claims once, and a failed reply for a gone chat (terminal
+    /// 404) stays reachable for copy/dismiss outside its conversation.
+    func testRetryKeepsOriginAndOrphanedFailedStaysReachable() async throws {
+        let (session, _) = try makeSession()
+        try await open(session, "A")
+        await loseConnection(session)
+        let queue = try replyQueue(of: session)
+        let mine = QueuedNotificationReply(conversationID: "A", text: "mine",
+            localOrigin: "origin-a", failedAt: Date())
+        let orphan = QueuedNotificationReply(conversationID: "gone", text: "orphan", failedAt: Date())
+        try queue.enqueue(mine); try queue.enqueue(orphan)
+        session.notificationReplyNotices = RecordedReplyNotices()
+        var sent: [UUID] = []
+        session.notificationReplySend = { sent.append($0.messageID) }
+        session.notificationReplyOrigin = { "origin-b" }; session.showNotificationReplies()
+        XCTAssertEqual(session.orphanedFailedReplies.map(\.messageID), [orphan.messageID])
+        await session.retryNotificationReply(mine.messageID)
+        XCTAssertEqual(sent, []); XCTAssertEqual(queue.failed().count, 2)
+        session.notificationReplyOrigin = { "origin-a" }
+        async let first: Void = session.retryNotificationReply(mine.messageID)
+        async let second: Void = session.retryNotificationReply(mine.messageID)
+        _ = await (first, second); XCTAssertEqual(sent, [mine.messageID])
+        session.dismissNotificationReply(orphan.messageID)
+        XCTAssertEqual(session.orphanedFailedReplies, []); XCTAssertEqual(queue.failed(), [])
+    }
+
     /// A chat opened later, as after a cold launch, shows what still waits.
     func testOpeningTheChatShowsItsQueuedReply() async throws {
         let (session, _) = try makeSession()

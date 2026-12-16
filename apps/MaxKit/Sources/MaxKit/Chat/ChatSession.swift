@@ -248,7 +248,14 @@ public final class ChatSession {
     @ObservationIgnored var notificationReplyNotices: any NotificationReplyNoticePosting =
         SystemNotificationReplyNotices()
     /// One retry post of a failed reply; nil uses this session's client.
-    @ObservationIgnored var notificationReplySend: ((QueuedNotificationReply) async throws -> Void)?
+    /// The Mac sets the bound-origin send and verified origin (task 936):
+    /// a retry sends only an entry whose origin matches, never through
+    /// another device. Nil origin closure is the iPhone (no origins).
+    @ObservationIgnored public var notificationReplySend: (@MainActor (QueuedNotificationReply) async throws -> Void)?
+    @ObservationIgnored public var notificationReplyOrigin: (@MainActor () -> String?)?
+    /// Failed replies whose chat is not open (task 936): copy/dismiss
+    /// stay reachable when that chat is gone, never a send elsewhere.
+    var orphanedFailedReplies: [QueuedNotificationReply] = []
     var retryPost: PendingChatSend?
     var spokenRuns: [String: String] = [:]
     var engineHasQueue: Bool?
@@ -285,13 +292,19 @@ public final class ChatSession {
     var engineInfo: VersionOut? {
         // One source for the attachments capability, whoever records
         // the answer (task 623's tests set it directly); only the
-        // update-needed path overrides it, to false.
+        // update-needed path overrides it, to false. Recording an
+        // answer also stamps when it was fetched, so a later replay
+        // of the cached copy keeps its age (task 943).
         didSet {
             engineHasAttachments = engineInfo?.features.map {
                 $0.contains(EngineFeature.attachments.rawValue)
             }
+            engineInfoFetchedAt = engineInfo == nil ? nil : .now
         }
     }
+    /// When `engineInfo` was fetched from the authenticated
+    /// version route; nil before the first answer.
+    var engineInfoFetchedAt: Date?
     /// The message whose cut-off run a resume call is in flight for, so
     /// a second tap sends no second one and its button spins.
     public internal(set) var resumingMessageID: UUID?
