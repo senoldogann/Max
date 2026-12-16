@@ -2,8 +2,8 @@
 
 A scroll-and-look loop at the end of a page stops the run with
 ``no_progress`` now that an unchanged screen compares identical despite
-its fresh nonce. Looks judged while the owner holds the live view are
-parked and never escalate. The verdict table itself is in
+its fresh nonce. A look waits for the owner to hand back the live
+view before it runs or counts. The verdict table itself is in
 ``tests/unit/test_progress.py``; the task 339 cases stay in
 ``test_progress_watchdog.py``.
 """
@@ -13,11 +13,13 @@ import socket
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import cast
+from unittest.mock import ANY, patch
 
 from mcp import ClientSession, types
 from mcp.client.streamable_http import streamable_http_client
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.progress import ObservedCall, ObservedResult
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.progress_watch import observed_result
@@ -37,7 +39,9 @@ from support.progress_fixture import (
     make_settings,
     serve_mcp,
     terminal_events,
+    until,
 )
+from support.waits import HANG_GUARD_SECONDS
 
 
 class _EndOfPageTools:
@@ -127,9 +131,9 @@ def test_an_end_of_page_scroll_and_look_loop_stops_the_run(tmp_path: Path) -> No
     assert "alternate between browser_act and browser_look" in cast(str, terminal["message"])
 
 
-def test_looks_under_the_owners_control_never_escalate(tmp_path: Path) -> None:
-    """Task 381: while the owner holds the live view, polling an unchanged
-    screen is waiting; the MCP endpoint parks those calls."""
+def test_a_look_waits_for_hand_back_before_it_runs_or_counts(tmp_path: Path) -> None:
+    """Task 381, merging #636: the MCP look now waits inside dispatch.
+    A hold must not run the tool or count a look against the watchdog."""
     settings = make_settings(tmp_path)
     tool = _EndOfPageTools()
     tokens = RunTokens()
@@ -139,33 +143,44 @@ def test_looks_under_the_owners_control_never_escalate(tmp_path: Path) -> None:
         HANDOFF_KEEP_SECONDS,
     )
     mcp = LocalMcp(browser, tool.registry(), tokens)
-    run = RunContext("run-1", "full_auto", None, "fixture-chat")
+    run = RunContext("run-1", "full_auto", None, "fixture-chat", ConversationTaint(False))
     token = tokens.mint(run)
-    browser.owner_control.take_over("run-1", "owner-1")
+    control = browser.owner_control
+    control.take_over(run.run_id, "owner-1")
 
-    async def scenario() -> list[str]:
+    async def scenario() -> types.CallToolResult:
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             async with (
+                asyncio.timeout(HANG_GUARD_SECONDS),
                 serve_mcp(listener, settings, mcp) as endpoint,
                 mcp_http_client(token) as http,
-                streamable_http_client(endpoint, http_client=http) as (read, write, _),
+                streamable_http_client(endpoint, http_client=http) as (read, write),
                 ClientSession(read, write) as session,
             ):
                 await session.initialize()
-                texts: list[str] = []
-                for _ in range(8):
-                    result = await session.call_tool("browser_look", {})
-                    assert not result.isError
-                    texts.append(
-                        "\n".join(
-                            item.text
-                            for item in result.content
-                            if isinstance(item, types.TextContent)
-                        )
-                    )
-                return texts
+                async with asyncio.TaskGroup() as group:
+                    look = group.create_task(session.call_tool("browser_look", {}))
+                    try:
+                        await until(lambda: wait.called or look.done())
+                        assert wait.called and not look.done()
+                        assert tool.executions == 0
+                        judge.assert_not_called()
+                    finally:
+                        control.hand_back(run.run_id, "owner-1")
+                return look.result()
 
-    texts = asyncio.run(scenario())
-    assert tool.executions == 8
-    assert all("Progress check" not in text for text in texts)
+    with (
+        patch.object(control, "wait_change", wraps=control.wait_change) as wait,
+        patch.object(run.activity, "observe", wraps=run.activity.observe) as judge,
+    ):
+        result = asyncio.run(scenario())
+    assert tool.executions == 1
+    assert not result.is_error
+    [view] = result.content
+    assert isinstance(view, types.TextContent)
+    assert view.text == fenced_view("End of page", 101)
+    judge.assert_called_once_with(
+        ObservedCall("browser_look", {}), ObservedResult(view.text, False, ANY, False)
+    )
+    assert run.activity.stop_reason() is None
