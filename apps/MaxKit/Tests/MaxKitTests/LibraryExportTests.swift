@@ -73,7 +73,8 @@ final class LibraryExportTests: XCTestCase {
         defer { HeldEngine.release(host: host) }
         let load = Task { await loader.bytes(id: Self.item.id) }
         let key = "GET /v1/attachments/\(Self.item.id)"
-        let held = try XCTUnwrap(await requests.next(key))
+        let heldRequest = await requests.next(key)
+        let held = try XCTUnwrap(heldRequest)
         loader.revoke(id: Self.item.id)
         held.answer(status: 200, body: "late")
         let dropped = await load.value
@@ -125,8 +126,8 @@ final class LibraryExportTests: XCTestCase {
         defer { HeldEngine.release(host: host) }
         let preparer = LibraryExportPreparer(item: Self.item, loader: loader)
         let prepare = Task { await preparer.prepare() }
-        let held = try XCTUnwrap(
-            await requests.next("GET /v1/attachments/\(Self.item.id)"))
+        let heldRequest = await requests.next("GET /v1/attachments/\(Self.item.id)")
+        let held = try XCTUnwrap(heldRequest)
         XCTAssertEqual(held.cachePolicy, .reloadIgnoringLocalCacheData)
         held.answer(status: 200, body: "fresh")
         guard case .staged = await prepare.value else {
