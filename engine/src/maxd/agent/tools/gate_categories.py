@@ -13,6 +13,7 @@ from maxd.agent.gate.classifier import RiskCategory, classify
 from maxd.agent.taint import asks_until_taint, asks_when_tainted
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.targets import classifier_target
+from maxd.files.categories import file_category, is_file_tool
 from maxd.schedules.models import ApprovalMode
 from maxd.store.gate_state import GateState
 from maxd.store.policy import CATEGORIES, CategoryId, effective_result
@@ -53,7 +54,7 @@ def line_category(tool: str, target: ToolTarget, tainted: bool) -> CategoryId | 
     return categories[0] if categories else None
 
 
-def tool_category(tool: str, tainted: bool) -> CategoryId | None:
+def tool_category(tool: str, tainted: bool, target: ToolTarget | None = None) -> CategoryId | None:
     """The tool's own category; goal and schedule tools have none of
     their own (risk only), except a tainted write, which is Memory, and a
     schedule write, which is System settings (task 326; in a tainted chat
@@ -65,8 +66,11 @@ def tool_category(tool: str, tainted: bool) -> CategoryId | None:
     ``web_search`` reads a result page the same way (task 351), and
     ``present_items`` fetches each card's page and picture (task 626).
     ``flight_search`` calls Kiwi.com's public MCP (task 616), so it is web
-    browsing too.
+    browsing too. A file tool's category comes from the action its path's
+    class set (``maxd.files.categories``, task 322), so it needs the target.
     """
+    if is_file_tool(tool):
+        return file_category(target.action) if target is not None else None
     if tool.startswith(("browser_", "safari_")) or tool in {
         "web_fetch",
         "watch_video",
@@ -78,6 +82,10 @@ def tool_category(tool: str, tainted: bool) -> CategoryId | None:
     if tool == "fill_secret":
         # A fill can sign in, so it is web browsing on the top-level host.
         return "web_browsing"
+    if tool == "apple_script":
+        # Arbitrary code (task 324): run_commands primary; send and
+        # delete also apply (applicable_categories).
+        return "run_commands"
     if tool.startswith("desktop_"):
         return "desktop_control"
     if tool.startswith("memory_"):
@@ -191,12 +199,20 @@ def step_risks(tool: str, target: ToolTarget) -> tuple[CategoryId, ...]:
 
 
 def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
+    if is_file_tool(tool):
+        # A file tool has no risk category: its path's words
+        # ("delete-me.txt") say nothing about the act, and its category
+        # is its own (task 322).
+        return None
     if tool == "memory_write" and target.name == "soul":
         # A SOUL.md write changes standing behavior: system settings on top
         # of memory, so a Block on either refuses it.
         return "system_settings"
     if tool == "shell_run":
         return shell_category(target)
+    if tool == "apple_script":
+        # Not classifier input; send/delete come from the union below.
+        return None
     if tool == "desktop_act":
         risks = desktop_risks(target)
         return risks[0] if risks else None
@@ -215,7 +231,7 @@ def applicable_categories(
     else the tool category; it drives the card's summary and the single
     ``category`` older readers see.
     """
-    own = tool_category(tool, tainted)
+    own = tool_category(tool, tainted, target)
     risk = risk_category(tool, target)
     found = {category for category in (own, risk) if category is not None}
     if tool in _SCHEDULE_CATEGORIES:
@@ -228,6 +244,18 @@ def applicable_categories(
     if tool == "desktop_act":
         # Both controls of a two-control gesture apply (task 610).
         found |= set(desktop_risks(target))
+    if tool == "desktop_clipboard_write" and tainted:
+        # A tainted chat's clipboard replacement can send what an untrusted
+        # page wrote: it carries Send on top of Mac control (task 631).
+        risk = "send"
+        found.add("send")
+    if tool == "apple_script":
+        # Lead decision (task 324): a script can send and delete, so
+        # Send and Delete govern it too (Block refuses, explicit Ask
+        # asks); run_commands stays primary, so taint asks via it and
+        # clean Full Auto is unchanged. No always-ask.
+        found |= {"send", "delete"}
+        return tuple(category for category in CATEGORIES if category in found), "run_commands"
     return tuple(category for category in CATEGORIES if category in found), risk or own
 
 
@@ -281,6 +309,10 @@ def always_asks(tool: str, target: ToolTarget) -> bool:
     if tool == "browser_create_login":
         # A made login writes the owner's vault and types a password into a
         # page: it asks in every mode, Full Auto included (task 634).
+        return True
+    if tool == "desktop_clipboard_read":
+        # The clipboard may hold anything the owner copied, a password
+        # included: every read asks, Full Auto included (task 631).
         return True
     if asks_until_taint(tool):
         return True

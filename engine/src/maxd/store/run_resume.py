@@ -77,10 +77,15 @@ class CutOffRun:
 
 @dataclass(frozen=True, slots=True)
 class PendingRetry:
-    """A claimed scheduled retry whose run has not been created yet."""
+    """A claimed scheduled retry whose run has not been created yet.
+
+    The schedule id rides along so the retry can keep the
+    one-run-per-schedule rule before its own run exists (task 723).
+    """
 
     original_run_id: str
     conversation_id: str
+    schedule_id: str
     due_at: datetime
 
 
@@ -312,18 +317,19 @@ def pending_retries(path: Path) -> list[PendingRetry]:
     initialize_database(path)
     with closing(connect(path)) as db:
         rows = cast(
-            "list[tuple[str, str, str]]",
+            "list[tuple[str, str, str, str]]",
             db.execute(
-                "SELECT rr.original_run_id, r.conversation_id, rr.due_at FROM run_resumes rr"
+                "SELECT rr.original_run_id, r.conversation_id, r.schedule_id, rr.due_at"
+                " FROM run_resumes rr"
                 " JOIN runs r ON r.id = rr.original_run_id"
                 " WHERE rr.kind = 'scheduled_retry' AND rr.new_run_id IS NULL"
-                " AND rr.skipped IS NULL"
+                " AND rr.skipped IS NULL AND r.schedule_id IS NOT NULL"
                 " ORDER BY rr.due_at ASC"
             ).fetchall(),
         )
     return [
-        PendingRetry(run_id, conversation_id, datetime.fromisoformat(due_at))
-        for run_id, conversation_id, due_at in rows
+        PendingRetry(run_id, conversation_id, schedule_id, datetime.fromisoformat(due_at))
+        for run_id, conversation_id, schedule_id, due_at in rows
     ]
 
 
@@ -360,19 +366,24 @@ def resume_note_for(path: Path, run_id: str) -> str | None:
     return row[0] if row is not None else None
 
 
+def resume_origins_in(db: sqlite3.Connection, conversation_id: str) -> dict[str, str]:
+    """Each resume run in the conversation, mapped to the run it resumed."""
+    rows = cast(
+        "list[tuple[str, str]]",
+        db.execute(
+            "SELECT rr.new_run_id, rr.original_run_id FROM run_resumes rr"
+            " JOIN runs r ON r.id = rr.new_run_id"
+            " WHERE r.conversation_id = ? AND rr.new_run_id IS NOT NULL",
+            (conversation_id,),
+        ).fetchall(),
+    )
+    return dict(rows)
+
+
 def resume_origins(path: Path, conversation_id: str) -> dict[str, str]:
     """Each resume run in the conversation, mapped to the run it resumed."""
     with closing(connect(path)) as db:
-        rows = cast(
-            "list[tuple[str, str]]",
-            db.execute(
-                "SELECT rr.new_run_id, rr.original_run_id FROM run_resumes rr"
-                " JOIN runs r ON r.id = rr.new_run_id"
-                " WHERE r.conversation_id = ? AND rr.new_run_id IS NOT NULL",
-                (conversation_id,),
-            ).fetchall(),
-        )
-    return dict(rows)
+        return resume_origins_in(db, conversation_id)
 
 
 def resume_root(origins: Mapping[str, str], run_id: str) -> str:

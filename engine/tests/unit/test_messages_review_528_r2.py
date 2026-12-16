@@ -380,8 +380,8 @@ def test_the_push_body_is_worded_from_the_title_kind() -> None:
     assert isinstance(aps, dict)
     assert aps["alert"] == {
         "title-loc-key": "Max is waiting for you",
-        "body-loc-key": "Max wants to read a code from Messages for %@.",
-        "body-loc-args": ["sites.google.com"],
+        "loc-key": "Max wants to read a code from Messages for %@.",
+        "loc-args": ["sites.google.com"],
     }
     read = approval_payload(
         "a2",
@@ -396,5 +396,5 @@ def test_the_push_body_is_worded_from_the_title_kind() -> None:
     assert isinstance(aps, dict)
     assert aps["alert"] == {
         "title-loc-key": "Max is waiting for you",
-        "body-loc-key": "Max wants to read your Messages.",
+        "loc-key": "Max wants to read your Messages.",
     }
