@@ -61,7 +61,10 @@ bottom:
   superseding task 795). In chat the mascot is in the chat itself, so the rail
   keeps the avatar's empty space (the destinations do not move) and ⌘I; the chat column's toggle
   pill and the panel's close `x` are the visible way to the inspector. Where the avatar shows,
-  clicking it opens the inspector on its header segment (below). One place per thing (the
+  clicking it opens the avatar menu: Soul and Memory (the inspector on its Memory segment) and
+  the avatar background picker (task 854, the menu the inspector header's avatar carried before
+  the mascot moved into the chat). The inspector itself toggles from the floating pill and ⌘I,
+  which sits on a hidden button in the rail so it works from every destination. One place per thing (the
   owner's decision, task 262): on those pages, where the status pill is not visible (Feed,
   Ideas, Goals, Activity, Schedules), a status dot on its lower-right edge carries connection
   state: `statusGreen` connected, `statusAmber` reconnecting, `destructive` not running. In
@@ -75,7 +78,7 @@ bottom:
   the others secondary ink. Hover and press change ink rather than adding a disc. Every icon has a
   tooltip and an accessibility label with the destination name, and a keyboard shortcut
   (`⌘1`…`⌘6` for the pages in rail order, `⌘K` search, `⌘N` new chat).
-- **Badges.** Approvals waiting shows a count badge on the avatar (the inspector entry point)
+- **Badges.** Approvals waiting shows a count badge on the avatar
   on the same pages as the status dot, because approvals have no rail icon of their own; the
   badge clears when the queue empties. In chat the status pill reads "Approval needed"
   instead. No other badges.
@@ -92,8 +95,8 @@ Narrow windows: below 934 pt the inspector overlays instead of pushing (below), 
 
 The chat is the home screen and the one the reference leads with.
 
-- **Floating pills.** Top-left, a Liquid Glass pill: `menu` icon +
-  "Chats". It opens the chat list panel. Top-right, the status pill: connection state and,
+- **Floating pills.** No top-left pill: the chat list is reached through Search (owner,
+  2026-12-16, task 856). Top-right, the status pill: connection state and,
   while a run works, the status line in words ("youtube.com'da geziniyor", "Onay gerekiyor" in
   the approval accent). When idle and connected it reads "Connected" with a green dot; clicking
   it opens the inspector. On "Approval needed" a card waiting in the open chat scrolls into
@@ -164,7 +167,9 @@ The chat is the home screen and the one the reference leads with.
 
 ## Chat list panel
 
-The "Chats" pill opens a floating panel (~340 pt wide, radius 24, `surface`, soft shadow)
+Superseded by Search (task 856): there is no "Chats" pill; `⌘K` or the rail's search icon opens
+the command palette with recents and chat search. The panel below is being removed in slices.
+It was a floating panel (~340 pt wide, radius 24, `surface`, soft shadow)
 anchored under the pill, over the chat. It holds what the sidebar's Chats section holds today:
 a search field at the top (the same engine `query` filtering, 250 ms debounce), then the side
 chats newest first — title in `body`, one-line `textSecondary` preview, relative time on the
@@ -181,16 +186,17 @@ with the resize cursor; double click resets to 420 pt, VoiceOver adjusts it in s
 is remembered per window, clamped between 280 pt and 45% of the window while it pushes the content
 column — never squeezing the chat under 420 pt — and wider only as an overlay that keeps the rail
 and a scrim strip in sight. The segments reflow to the width (rows stretch, the Live picture keeps
-its aspect); the surface itself does not change. It is toggled from the rail avatar where it shows,
-the status pill, the menu bar item, `⌘I`, or the floating `panel-right` toggle at the trailing
+its aspect); the surface itself does not change. It is toggled from the status pill, the menu bar item, `⌘I`
+(a hidden button in the rail, since the rail avatar opens its menu), or the floating
+`panel-right` toggle at the trailing
 edge of the chat column, which sits beside the panel in both its states. On wide windows it pushes
 the content column; below 934 pt it overlays with a scrim. A close `x` sits top-right; `Esc`
 closes it.
 
 Header: the name in bold with its rename pencil (opening the Memory segment), and a status line
 only when not connected, in its token color — never "Connected" (task 854). The mascot stays in
-the chat header at the chosen size; the rail avatar toggles the panel where it shows, ⌘I
-everywhere. The header's close `x` is a plain icon, like the panel toggle. Under the header, a glass segmented control with icon
+the chat header at the chosen size; the rail avatar opens the avatar menu where it shows
+(Soul and Memory, background picker), and ⌘I toggles the panel everywhere. The header's close `x` is a plain icon, like the panel toggle. Under the header, a glass segmented control with icon
 tabs (the waiting count badged on Approvals), in this order:
 
 1. **Activity** (`list`): the schedules summary first — "N scheduled tasks", collapsible with a
@@ -274,8 +280,9 @@ macOS standard density, as a floor under today's taller rows.
 
 ## Search
 
-Today `⌘K` (or the rail's search icon) opens the chat list panel on its search field, which
-searches chats through the engine's `query`. There is no command palette yet. The target
+Today `⌘K` (or the rail's search icon) opens the command palette on its search field, which
+searches chats through the engine's `query` and lists recents before typing; it is the chat
+list's one route since task 856 removed the "Chats" pill. The target
 (step 8) is a floating command palette centered over the window: a search field, then
 "Recents" rows (icon, title, gray snippet, time), searching chats through the same `query` and
 matching goals, schedules, settings sections and destinations locally. `↑`/`↓` move, `Return`

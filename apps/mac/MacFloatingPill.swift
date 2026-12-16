@@ -1,40 +1,14 @@
 import MaxKit
 import SwiftUI
 
-/// The "Chats" pill at the chat column's top-left: opens the chat list
-/// panel over the chat.
-struct MacChatsPill: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                MaxIcon.menu.view(size: 16)
-                    .accessibilityHidden(true)
-                MaxTheme.text("Chats", style: .namePill)
-            }
-            .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-            .padding(.horizontal, 14)
-            .frame(height: 36)
-            .maxGlassSurface(Capsule())
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .maxPointerCursor()
-        .help(Text("Chats"))
-        .accessibilityLabel(Text("Chats"))
-        .accessibilityIdentifier("mac-chats-pill")
-    }
-}
-
 /// The inspector's one toggle, floating at the chat column's trailing
 /// edge beside the panel it opens, in both of the panel's states
 /// (task 534): next to the status pill while the panel is closed, alone
-/// while it is open and the status pill stands down. The rail avatar
-/// still toggles the panel too, as `docs/mac-design.md` has it, but this
-/// pill is the toggle that stays at the trailing edge, so it carries the
-/// `inspector-show` / `inspector-hide` identifiers. ⌘I sits on the rail
-/// avatar instead, so it works from every destination.
+/// while it is open and the status pill stands down. This pill is the
+/// toggle that stays at the trailing edge, so it carries the
+/// `inspector-show` / `inspector-hide` identifiers. The rail avatar
+/// opens its menu instead (task 854); ⌘I sits on a hidden button in
+/// the rail, so it works from every destination.
 /// No approvals badge: in chat the status pill reads "Approval needed",
 /// and the panel's own Approvals segment shows the queue while it is
 /// open (decision 3317).

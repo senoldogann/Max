@@ -1,6 +1,7 @@
 """Engine test hooks."""
 
 from collections.abc import Generator
+from pathlib import Path
 
 import pytest
 
@@ -39,3 +40,14 @@ def restore_logging() -> Generator[None]:
     saved = snapshot_logging()
     yield
     restore_logging_state(saved)
+
+
+@pytest.fixture(autouse=True)
+def test_log_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the engine's logs, including diagnostics, out of the owner's home (task 837).
+
+    ``maxd`` resolves ``MAX_LOG_DIR`` at startup; without this fixture a test
+    that starts it inherits the production default, ``~/Library/Logs/Max``,
+    and its diagnostics lines pollute the owner's file.
+    """
+    monkeypatch.setenv("MAX_LOG_DIR", str(tmp_path))

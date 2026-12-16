@@ -83,15 +83,13 @@ enum ReplyTimingFlow {
         let ownHistory = partQuery(app).matching(labelContains(sample.historyKey + "-ROW-12")).firstMatch
         if ownHistory.waitForExistence(timeout: 2) { return }
         #if os(macOS)
-        let pill = app.buttons["mac-chats-pill"].firstMatch
-        XCTAssertTrue(pill.waitForExistence(timeout: 15), "Chats panel button missing")
-        E2EHarness.activate(pill)
-        let search = app.textFields["chats-panel-search"].firstMatch
+        app.typeKey("k", modifierFlags: .command)
+        let search = app.textFields["command-palette-search"].firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10), "Chats search missing")
         E2EHarness.activate(search)
         app.typeKey("a", modifierFlags: .command)
         search.typeText(sample.title)
-        let row = app.buttons["chats-panel-row-\(sample.chatID)"].firstMatch
+        let row = app.buttons["command-palette-row-\(sample.chatID)"].firstMatch
         #else
         E2EHarness.openDrawer(in: app)
         // The iPhone drawer does not expose a chat row ID. This is a fixed

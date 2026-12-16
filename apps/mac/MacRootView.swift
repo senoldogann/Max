@@ -66,7 +66,6 @@ struct MacRootView: View {
     @State var chatSearchText = ""
     /// Internal for `MacRootView+CommandPalette.swift`, as are the two
     /// palette states below it.
-    @State var isChatsPanelShown = false
     /// The command palette (`⌘K`, the rail's search icon) and its own
     /// chat list, made fresh each time it opens so its query never
     /// narrows the chat list panel's rows. Nil while maxd is not
@@ -267,30 +266,6 @@ struct MacRootView: View {
         runNotifier.visibleConversationID = visibleChatID
         let session = connection.session
         runNotifier.onRefreshOpenChat = { session?.refreshOpenChat() }
-    }
-
-    /// The "Chats" pill and the panel it opens, anchored under it.
-    var chatsPill: some View {
-        MacChatsPill { isChatsPanelShown.toggle() }
-            .popover(isPresented: $isChatsPanelShown, arrowEdge: .bottom) {
-                if let sideChatList {
-                    MacChatListPanel(
-                        list: sideChatList,
-                        searchText: $chatSearchText,
-                        selectedChatID: selectedChatID,
-                        onOpen: { id in
-                            isChatsPanelShown = false
-                            openSideChat(id)
-                        },
-                        onRename: renameSideChat,
-                        onDelete: deleteSideChat,
-                        onNewChat: {
-                            isChatsPanelShown = false
-                            startNewChat()
-                        }
-                    )
-                }
-            }
     }
 
     /// The connection state the rail dot and the status pill carry.
