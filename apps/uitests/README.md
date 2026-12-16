@@ -289,11 +289,11 @@ Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
   rail (task 534). The Settings flows below open the window from that
   rail icon (`E2EHarness.openSettings`).
 - `MaxMacMascotUITests` — the large mascot (`mascot-chat-empty`) centres
-  an empty chat while the inspector is closed, stands down for the
-  inspector header's (`mascot-inspector`) while it is open, returns on
-  close, and leaves once a message lands; the rail mascot
-  (`rail-avatar`) stays throughout, in light and dark, with screenshots
-  attached (task 537).
+  an empty chat and stays there while the inspector opens and closes,
+  then moves to the chat header (`mascot-chat-header`) at the chosen
+  size once a message lands; the rail mascot (`rail-avatar`) stays
+  absent and the inspector shows no `inspector-status` while connected,
+  in light and dark, with screenshots attached (tasks 537 and 854).
 - `testActivityReloadsOnReappear` — opens Etkinlik, returns to Sohbet,
   opens Etkinlik again, and asserts it loads both times (refresh toolbar
   button plus the empty state or a row; a failed load shows an error line

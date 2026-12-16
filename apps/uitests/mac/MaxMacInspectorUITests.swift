@@ -37,7 +37,11 @@
 
             app.typeKey("i", modifierFlags: .command)
             assertExists("inspector-header", in: app)
-            assertExists("inspector-status", in: app)
+            assertExists("inspector-rename", in: app)
+            XCTAssertFalse(
+                E2EHarness.element("inspector-status", in: app).exists,
+                "inspector header shows a connection status while connected"
+            )
             XCTAssertTrue(
                 app.buttons["mac-status-pill"].waitForNonExistence(timeout: 10),
                 "status pill stayed over the chat with the inspector open"
