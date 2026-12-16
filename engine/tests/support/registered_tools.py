@@ -14,6 +14,7 @@ from pathlib import Path
 #: silently finds nothing (a renamed helper, a moved module) fails instead
 #: of passing empty.
 REGISTERED_TOOLS: tuple[str, ...] = (
+    "apple_script",
     "ask_owner",
     "browser_act",
     "browser_action_run",

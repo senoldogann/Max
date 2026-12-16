@@ -62,6 +62,7 @@ OUTWARD_TOOLS: frozenset[str] = frozenset(
         "memory_append",
         "calendar_create_event",
         "reminders_create",
+        "apple_script",
         "run_commands",
     }
 )
