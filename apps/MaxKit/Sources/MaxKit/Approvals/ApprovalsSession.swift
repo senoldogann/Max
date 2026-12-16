@@ -4,9 +4,12 @@ import Observation
 /// Sends one approval decision by bearer alone (task 717): no proof field,
 /// no signing and no biometric prompt.
 public func decideApprovalByBearer(
-    client: MaxClient, id: String, allow: Bool, timeout: TimeInterval? = nil
+    client: MaxClient, id: String, allow: Bool, scope: ApprovalScope? = nil,
+    timeout: TimeInterval? = nil
 ) async throws -> Approval {
-    try await client.decideApproval(id: id, allow: allow, proof: nil, timeout: timeout)
+    try await client.decideApproval(
+        id: id, allow: allow, scope: scope, proof: nil, timeout: timeout
+    )
 }
 
 /// The approvals list: what is waiting for the owner, and the decided history.
@@ -55,14 +58,21 @@ public final class ApprovalsSession {
     /// the row moves into the history. A failure reloads too, because maxd
     /// may have settled the approval another way, and keeps the app's own
     /// words for it on screen.
-    public func decide(id: String, allow: Bool) async {
-        guard pending.contains(where: { $0.id == id }), !decidingIDs.contains(id) else {
+    public func decide(id: String, allow: Bool, scope: ApprovalScope? = nil) async {
+        guard let approval = pending.first(where: { $0.id == id }),
+            !decidingIDs.contains(id)
+        else {
             return
         }
         decidingIDs.insert(id)
         var failure: String?
         do {
-            _ = try await decideApprovalByBearer(client: client, id: id, allow: allow)
+            _ = try await decideApprovalByBearer(
+                client: client, id: id, allow: allow,
+                scope: approvalDecisionScope(
+                    offered: approval.scopeOffered, allow: allow, requested: scope
+                )
+            )
             removeApprovalDecisionFailureNotice(approvalID: id)
             removeQueuedApprovalDecision(approvalID: id)
         } catch {
