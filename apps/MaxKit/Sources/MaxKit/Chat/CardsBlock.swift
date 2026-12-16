@@ -5,9 +5,9 @@ import SwiftUI
 /// One card keeps the full-width row: its picture when it has one, the title,
 /// the site, the price and a chevron, with no letter tile otherwise
 /// (task 683). Two or more cards draw side by side in one horizontal row,
-/// so a product list is scanned in place instead of stacking to the end of the screen; the next card peeks at the edge. The iPhone
-/// snaps to a card; the Mac shows arrows on hover and scrolls with the
-/// trackpad. A card is one button that opens the product detail (task 642)
+/// so a product list is scanned in place instead of stacking to the end of the screen; the next card peeks at the edge, dissolving
+/// into a soft fade instead of a hard cut (task 851). Both platforms
+/// settle on whole cards; the Mac also shows arrows on hover. A card is one button that opens the product detail (task 642)
 /// when the chat provides `maxCardActions`, and its link otherwise.
 public struct CardsBlock: View {
     private let list: CardList
@@ -26,16 +26,19 @@ public struct CardsBlock: View {
     @State private var rowWidth: CGFloat = 0
     /// The card the sideways row has scrolled to, for the Mac arrows.
     @State private var position: String?
+    /// Whether the row sits at either end: a side fades only while more
+    /// cards lie past it, and on the Mac an arrow never promises a scroll
+    /// the content has no room for.
+    @State private var atStart = true
+    @State private var atEnd = false
+    @State private var leadingStrength: CGFloat = 0
+    @State private var trailingStrength: CGFloat = 1
+    /// How far the row scrolls; infinite until it has been measured.
+    @State private var maxOffset: CGFloat = .infinity
     #if os(macOS)
         @State private var hovering = false
         @FocusState private var rowFocused: Bool
         @FocusState private var focusedCard: String?
-        /// Whether the row sits at either end, so an arrow never promises a
-        /// scroll the content has no room for.
-        @State private var atStart = true
-        @State private var atEnd = false
-        /// How far the row scrolls; infinite until it has been measured.
-        @State private var maxOffset: CGFloat = .infinity
     #endif
 
     public init(_ list: CardList, images: CardImageLoader? = nil) {
@@ -144,6 +147,22 @@ public struct CardsBlock: View {
 
     // MARK: - Two or more: the sideways row
 
+    /// The row's soft edges: both ends on the Mac, where the side
+    /// margins absorb the fade; on the iPhone only the trailing edge
+    /// over the peeking card, so the settled card is never dimmed
+    /// (task 851).
+    private var fade: CardRowFade {
+        #if os(macOS)
+            CardRowFade(
+                atStart: atStart, atEnd: atEnd,
+                leadingStrength: leadingStrength, trailingStrength: trailingStrength)
+        #else
+            CardRowFade(
+                atStart: atStart, atEnd: atEnd, leadingAllowed: false,
+                trailingStrength: trailingStrength)
+        #endif
+    }
+
     private var slider: some View {
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: CardRowMetrics.spacing) {
@@ -169,29 +188,45 @@ public struct CardsBlock: View {
                 }
             }
             .scrollTargetLayout()
-            #if os(macOS)
-                // The arrows sit in these margins, never over card text
-                // (task 683): one arrow target plus a breath each side.
-                .padding(.horizontal, MaxTheme.Spacing.chromeButtonSize + 8)
-            #endif
         }
+        #if os(macOS)
+            // The arrows sit in these margins (task 683): one arrow
+            // target plus a breath each side. Content margins, not
+            // padding, so an arrow step's anchor, the whole-card snap
+            // and the margins all rest at the same offsets (task 851).
+            .contentMargins(
+                .horizontal, MaxTheme.Spacing.chromeButtonSize + 8, for: .scrollContent)
+        #endif
         .scrollIndicators(.hidden)
         .scrollPosition(id: $position, anchor: .leading)
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width in
             rowWidth = width
         }
+        .onScrollGeometryChange(for: CardRowScroll.self, of: CardRowScroll.init) { _, edge in
+            atStart = edge.atStart
+            atEnd = edge.atEnd
+            maxOffset = edge.maxOffset
+            leadingStrength = edge.leadingStrength
+            trailingStrength = edge.trailingStrength
+        }
+        // The soft edges (task 851): the peeking card dissolves over
+        // 24 pt instead of ending in a hard line at the bounds. The
+        // Mac's arrows overlay this masked row, solid over the fade.
+        .mask {
+            CardRowFadeMask(fade: fade, rowWidth: rowWidth)
+        }
         #if os(iOS)
             // The phone settles on one card, with the next peeking past its
             // edge; a hard flick never leaves a card cut in half.
             .scrollTargetBehavior(.viewAligned)
+        #else
+            // The Mac rests on whole cards too (task 851), keeping the
+            // arrows' side margins: see `CardRowSnapBehavior`.
+            .scrollTargetBehavior(
+                CardRowSnapBehavior(pitch: cardWidth + CardRowMetrics.spacing))
         #endif
         #if os(macOS)
             .onHover { hovering = $0 }
-            .onScrollGeometryChange(for: CardRowScroll.self, of: CardRowScroll.init) { _, edge in
-                atStart = edge.atStart
-                atEnd = edge.atEnd
-                maxOffset = edge.maxOffset
-            }
             .overlay(alignment: .leading) {
                 arrow(.back, label: previousLabel, enabled: canStepBack, step: -1)
                     .padding(.leading, 4)
