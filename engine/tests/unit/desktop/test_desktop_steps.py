@@ -195,7 +195,7 @@ def _run(steps: list[JsonValue], look: bool) -> tuple[_Driver, _Recording, str, 
     async def scenario() -> tuple[str, bool]:
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, gate).registry()
+            tools = DesktopTools(service, gate, None).registry()
             if look:
                 await tools.call(_RUN, "desktop_look", {})
             result = await tools.call(_RUN, "desktop_act", {"steps": steps})

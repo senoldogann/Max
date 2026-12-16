@@ -4,7 +4,7 @@ The erase is the owner's own action: the Mac confirms it with the word it
 types, a paired device adds a signed device proof on top (``docs/privacy.md``),
 spent by :func:`consume_erase_proof` before anything stops or goes. It
 removes the store's rows, the files a run wrote, the browser profile and the
-backups, reseeds SOUL.md and MEMORY.md from the shipped templates, and
+backups, reseeds IDENTITY.md, SOUL.md and MEMORY.md from the shipped templates, and
 revokes every paired device in one transaction. The app's own settings and
 this Mac's local credential stay, so Max keeps running and the Mac app stays
 connected.
@@ -49,7 +49,8 @@ logger = logging.getLogger(__name__)
 #: INSERT OR IGNORE (1, NULL, NULL) on read/reserve rather than assume the
 #: row the migration seeded survives an erase. A fetched card picture's row
 #: (``media``, task 626) points at nothing and holds the address's hash, so it
-#: goes too.
+#: goes too. The workspace paths a tainted chat wrote (``tainted_files``, task
+#: 322) point at nothing and name the owner's files, so they go too.
 ERASE_TABLES: tuple[str, ...] = (
     "idea_pushes",
     "chrome_history",
@@ -72,6 +73,7 @@ ERASE_TABLES: tuple[str, ...] = (
     "problem_report_admissions",
     "problem_reports",
     "run_events",
+    "live_activities",
     "run_artifacts",
     "attachments",
     "mail_draft_replies",
@@ -83,14 +85,17 @@ ERASE_TABLES: tuple[str, ...] = (
     "conversations",
     "schedules",
     "goals",
+    "turn_location_state",
     "feed_state",
+    "tainted_files",
 )
 #: Every table the erase keeps, with the reason. A migration that adds a
 #: table fails the classification test until the table is named here or in
 #: ERASE_TABLES (review-386 finding 11).
 KEPT_TABLES: dict[str, str] = {
+    "idea_push_settings": "keep the chosen opt-out; clear the unanswered/response timestamps",
     "devices": "this Mac's own row keeps the app connected; paired rows are revoked and "
-    "lose their name, tailnet login, proof key and push token",
+    "lose their name, tailnet login, proof key and push tokens",
     "permission_policy": "reset to Inherit in place, so its revision only grows",
     "scheduler_state": "the scheduler-wide hold, configuration and no owner text",
     "attachment_admissions": "upload rate-limit counters, no owner text",
@@ -198,7 +203,9 @@ def _revoke_paired_devices(connection: sqlite3.Connection, now: datetime) -> tup
     _ = connection.execute(
         "UPDATE devices SET revoked_at = COALESCE(revoked_at, ?), name = '',"
         " name_set_by_owner = 0, tailscale_login = NULL, proof_public_key = NULL,"
-        " push_token = NULL, push_environment = NULL WHERE kind = 'paired'",
+        " push_token = NULL, push_environment = NULL,"
+        " live_activity_start_token = NULL, live_activity_environment = NULL"
+        " WHERE kind = 'paired'",
         (now.isoformat(),),
     )
     return active
@@ -226,6 +233,9 @@ def _erase_rows(database_path: Path) -> _ErasedRows:
             chats = _ids(connection, "SELECT id FROM conversations ORDER BY id")
             schedules = _ids(connection, "SELECT id FROM schedules ORDER BY id")
             rows = _delete_rows(connection)
+            connection.execute(
+                "UPDATE idea_push_settings SET responded_at=NULL, unanswered_at=NULL WHERE id=1"
+            )
             connection.execute(_POLICY_RESET)
             connection.commit()
         except BaseException:
@@ -273,12 +283,15 @@ def _erase_and_reseed(data_dir: Path, files: MemoryFiles) -> tuple[int, tuple[st
         logger.exception("erase_files_failed")
         removed, failed = 0, (data_dir.name,)
     try:
-        # The templates go back in, so the next run still starts from a soul and a memory.
+        # The templates go back in, so the next run still starts from an identity,
+        # a soul and a memory (review-423: IDENTITY.md holds the owner's words too).
         files.ensure_seeded()
     except Exception:
         logger.exception("erase_reseed_failed")
         failed += tuple(
-            name for name in ("SOUL.md", "MEMORY.md") if not (data_dir / name).is_file()
+            name
+            for name in ("IDENTITY.md", "SOUL.md", "MEMORY.md")
+            if not (data_dir / name).is_file()
         )
     return removed, failed
 

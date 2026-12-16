@@ -25,7 +25,7 @@ def assert_act_refused(before: AxNode, after: AxNode, refs: tuple[str, ...]) -> 
         run = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
         driver = _ReplayDriver(before)
         service = DesktopService(driver, monotonic)
-        tools = DesktopTools(service, FullAutoGate()).registry()
+        tools = DesktopTools(service, FullAutoGate(), None).registry()
         try:
             full = await tools.call(run, "desktop_look", {})
             driver.root = after

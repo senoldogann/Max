@@ -26,10 +26,10 @@ from maxd.providers.base import (
     StreamEvent,
     TextDelta,
 )
-from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
 from maxd.store.approvals import ApprovalStore
+from support.run_lifecycle import due_clock
 from support.turns import owner_text
 from support.waits import HANG_GUARD_SECONDS
 
@@ -248,7 +248,7 @@ def stop_launcher(
         None,
         broker,
         limits,
-        SystemClock().now,
+        due_clock(),
         None,
         disabled_keep_awake(),
     )

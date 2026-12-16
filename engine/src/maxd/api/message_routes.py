@@ -1,4 +1,4 @@
-"""The chat message routes: send, put, edit, regenerate and the literal send.
+"""The chat message routes: send, put, edit, regenerate, the literal send and the located send.
 
 Split from :mod:`maxd.api.routes` (task 648), which lists this module's
 registration as one line of its route groups. The bodies they take live in
@@ -16,7 +16,13 @@ from maxd.api.message_attachments import (
     refuse_unsendable,
     too_large_for_one_message,
 )
-from maxd.api.message_bodies import CreateMessageBody, MessageText, PutMessageBody, reply_target
+from maxd.api.message_bodies import (
+    CreateMessageBody,
+    LocatedMessageBody,
+    MessageText,
+    PutMessageBody,
+    reply_target,
+)
 from maxd.api.not_started import not_started
 from maxd.api.responses import (
     ChatRunState,
@@ -33,6 +39,7 @@ from maxd.store.attachments import AttachmentStore, AttachmentUnavailable
 from maxd.store.chat_queue import MessageIDConflict, existing_message_run, message_id_taken
 from maxd.store.message_revise import ChatBusy, MessageNotFound, NotRevisable
 from maxd.store.reply_targets import ReplyTargetInvalid
+from maxd.turn_location import TurnLocation, read_turn_location_setting
 
 #: Why a chat refuses a revision: a reply it has in flight owns the chat.
 CHAT_BUSY = "This chat has a reply in flight. Stop it first, then change a message."
@@ -47,6 +54,7 @@ class MessageInput:
     message_id: UUID4 | None
     attachment_ids: tuple[str, ...]
     reply_to: ReplyTarget | None = None
+    location: TurnLocation | None = None
 
 
 def _admitted_line(
@@ -86,6 +94,16 @@ def _admit_message(
 ) -> CreatedRun:
     message_hex = message.message_id.hex if message.message_id else None
     database_path = launcher.settings.database_path
+    # The engine holds the opt-in, so it also enforces it: a location
+    # that arrives while it is off is dropped, never stored. A retry of
+    # a stored message keeps its location, so the replay still matches.
+    location = message.location
+    if (
+        location is not None
+        and not read_turn_location_setting(database_path).enabled
+        and not message_id_taken(database_path, message_hex)
+    ):
+        location = None
     # A retry of a stored message finds its files already claimed by it: the
     # claim transaction decides replay or conflict, so the pre-check is skipped.
     if not message_id_taken(database_path, message_hex):
@@ -109,6 +127,7 @@ def _admit_message(
             message.attachment_ids,
             literal=literal,
             reply_to=message.reply_to,
+            location=location,
         )
     except EngineClosing as error:
         raise not_started(error) from None
@@ -216,4 +235,30 @@ def register_literal_message_route(
             MessageInput(conversation_id, body.text, message_id, ()),
             request_id_of(request.headers.get("x-max-request-id")),
             literal=True,
+        )
+
+
+def register_located_message_route(
+    protected: APIRouter, launcher: RunLauncher, attachments: AttachmentStore
+) -> None:
+    @protected.put(
+        "/v1/conversations/{conversation_id}/located-messages/{message_id}", status_code=201
+    )
+    async def put_located_message(
+        conversation_id: str, message_id: UUID4, body: LocatedMessageBody, request: Request
+    ) -> CreatedRun:
+        # Distinct route: an engine without the location field refuses
+        # instead of answering as if no location was attached.
+        return _admit_message(
+            launcher,
+            attachments,
+            MessageInput(
+                conversation_id,
+                body.text,
+                message_id,
+                (),
+                reply_target(body.reply_to),
+                body.location,
+            ),
+            request_id_of(request.headers.get("x-max-request-id")),
         )

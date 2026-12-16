@@ -10,7 +10,7 @@ import logging
 from collections.abc import Callable, Coroutine, ValuesView
 from datetime import datetime
 from functools import partial
-from typing import Any
+from typing import Any, Literal
 
 from maxd.api.chat_advance import ChatAdvances
 from maxd.api.go_run import GoTools
@@ -151,12 +151,13 @@ class RunLauncher(LauncherEntries):
     def _stop_everything(self) -> StopAll:
         return StopAll(
             self.settings.database_path,
-            lambda run_id: self.stop(run_id),
+            partial(self.stop, reason="owner"),
             self._chats.hold,
             self._chats.forget_held,
             self.advances.cancel,
             self._chats.resume_except,
             self._scheduled.take_waiting,
+            self._retry,
         )
 
     def _scheduled_runs(self) -> ScheduledRuns:
@@ -166,6 +167,7 @@ class RunLauncher(LauncherEntries):
             self._desktop_ready,
             self._broker,
             self._scheduled,
+            self._retry,
             self.advances,
             self._scheduler_held,
             self._plans,
@@ -242,16 +244,19 @@ class RunLauncher(LauncherEntries):
                 self._scheduled.ended(run.id)
                 if not task.cancelled() and run.conversation_id is not None:
                     self.advances.advance(run.conversation_id)
-                # A scheduled run cut off with no outward call claims its
-                # one retry here, whatever ended it (provider error,
-                # watchdog, crash); a shutdown cancel claims too, and the
-                # pending claim fires after the restart.
+                # This catches a provider error even if its shielded commit
+                # raced a cancel. A winning timeout is not durable yet;
+                # watchdog_ended_schedule checks it after the write.
                 self._retry.run_ended(run.id, run.schedule_id)
             finally:
                 self._keep_awake.run_ended()
 
-    async def stop(self, run_id: str) -> StopOutcome:
+    async def stop(self, run_id: str, *, reason: Literal["owner", "esc_stop"]) -> StopOutcome:
         """Stop one in-flight run at the owner's request."""
+        if reason == "esc_stop":
+            if run_id not in self._run_tasks:
+                return "finished"
+            logger.info("run_stopped", extra={"reason": "esc_stop", "run_id": run_id})
         return await self._end(run_id, Error(code="interrupted", message=STOPPED_MESSAGE))
 
     async def _end(self, run_id: str, event: Error) -> StopOutcome:
