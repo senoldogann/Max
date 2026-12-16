@@ -132,6 +132,38 @@ final class MaxMacMascotUITests: XCTestCase {
         attach(app, named: "mascot-empty-chat-dark-panel-open")
     }
 
+    /// The composer rim mini-mascot (task 898): absent with an empty
+    /// composer, present and fully inside the window while typing,
+    /// gone again once the text is cleared.
+    @MainActor
+    func testComposerMascotShowsOnlyWhileTyping() throws {
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        E2EHarness.startNewChat(in: app)
+        let composer = E2EHarness.composer(in: app)
+        XCTAssertTrue(composer.waitForExistence(timeout: 20), "composer did not appear")
+        let mascot = E2EHarness.element(E2EHarness.ID.composerMascot, in: app)
+        XCTAssertFalse(mascot.exists, "composer mascot shows with an empty composer")
+
+        E2EHarness.activate(composer)
+        composer.typeText("Merhaba Max")
+        XCTAssertTrue(
+            mascot.waitForExistence(timeout: 10),
+            "composer mascot did not appear while typing. Accessibility tree:\n\(app.debugDescription)"
+        )
+        XCTAssertTrue(
+            app.windows.firstMatch.frame.contains(mascot.frame),
+            "composer mascot frame \(mascot.frame) is clipped by the window \(app.windows.firstMatch.frame)"
+        )
+        attach(app, named: "composer-mascot-typing")
+
+        composer.typeKey("a", modifierFlags: .command)
+        composer.typeKey(.delete, modifierFlags: [])
+        XCTAssertTrue(
+            mascot.waitForNonExistence(timeout: 10),
+            "composer mascot stayed after the text was cleared"
+        )
+    }
+
     /// Off the chat the rail avatar shows, and clicking it opens the
     /// avatar menu (Soul and Memory, background picker) rather than
     /// toggling the inspector; Soul and Memory opens the panel on its

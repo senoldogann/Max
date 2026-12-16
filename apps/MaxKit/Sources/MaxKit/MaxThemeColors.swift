@@ -13,6 +13,33 @@ extension Color {
     /// Each pair resolves to one shared color, so the same token compares
     /// equal on every read: a view that takes a color as input stays equal
     /// to its last value, and SwiftUI can skip its body.
+    /// One sRGB hex color, the same in both appearances: a custom
+    /// bubble color the owner picked (task 906).
+    public init(hex: String) {
+        let rgb = MaxHex.components(hex)
+        self.init(.sRGB, red: rgb.red, green: rgb.green, blue: rgb.blue)
+    }
+
+    /// This color as canonical `#RRGGBB` in sRGB, for storing a pick
+    /// from the system color picker. Alpha is dropped: a bubble is
+    /// opaque, and the picker is shown without an opacity slider.
+    public var srgbHex: String {
+        #if os(macOS)
+        let color = NSColor(self).usingColorSpace(.sRGB) ?? NSColor(self)
+        return MaxHex.string(
+            red: Double(color.redComponent),
+            green: Double(color.greenComponent),
+            blue: Double(color.blueComponent)
+        )
+        #else
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        UIColor(self).getRed(&red, green: &green, blue: &blue, alpha: nil)
+        return MaxHex.string(red: Double(red), green: Double(green), blue: Double(blue))
+        #endif
+    }
+
     public init(pair: MaxTheme.ColorPair) {
         self = themeColorCache.withLock { colors in
             if let color = colors[pair] { return color }

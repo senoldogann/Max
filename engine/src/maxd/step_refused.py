@@ -25,21 +25,27 @@ from dataclasses import dataclass, field, replace
 from typing import Literal, cast
 
 from maxd.approvals.types import (
+    APPROVAL_CATEGORIES,
     ApprovalCategory,
+    ApprovalCategoryValue,
     ApprovalTitleArgs,
     ApprovalTitleKey,
     category_of,
     title_key_of,
 )
 from maxd.json_types import JsonObject
+from maxd.tool_step_codes import future_code
 
-type RefusalReason = Literal[
+RefusalReason = Literal[
     "blocked_by_policy",
     "policy_unreadable",
     "owner_control",
     "hard_denied",
     "unshowable",
 ]
+
+type DisplayRefusalReason = Literal[RefusalReason, "unknown"]
+type DisplayRefusalCategory = Literal[ApprovalCategoryValue, "unknown"]
 
 REFUSAL_REASONS: tuple[RefusalReason, ...] = (
     "blocked_by_policy",
@@ -96,8 +102,42 @@ class StepRefused:
     refusal: StepRefusal
 
 
-def step_refused_to_dict(event: StepRefused) -> JsonObject:
-    """Serialise one refused step to its persisted JSON object form."""
+@dataclass(frozen=True, slots=True)
+class ArchivedRefusal:
+    """Display only: a past refusal with a code this build does not know."""
+
+    reason: DisplayRefusalReason
+    categories: tuple[DisplayRefusalCategory, ...]
+    title_key: ApprovalTitleKey
+    title_args: ApprovalTitleArgs
+    raw_reason: str | None = field(repr=False)
+    raw_categories: tuple[str, ...] | None = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class ArchivedStepRefused:
+    """Never a live gate decision or a deduplication key."""
+
+    tool: str
+    refusal: ArchivedRefusal
+
+
+type RefusalView = StepRefusal | ArchivedRefusal
+
+
+def step_refused_to_dict(event: StepRefused | ArchivedStepRefused) -> JsonObject:
+    """Serialise one refusal, retaining the original stored codes."""
+    data = refused_display_fields(event)
+    if isinstance(event, ArchivedStepRefused):
+        if event.refusal.raw_reason is not None:
+            data["reason"] = event.refusal.raw_reason
+        if event.refusal.raw_categories is not None:
+            data["categories"] = list(event.refusal.raw_categories)
+    return data
+
+
+def refused_display_fields(event: StepRefused | ArchivedStepRefused) -> JsonObject:
+    """Only recognized codes or neutral display tokens reach the device."""
     refusal = event.refusal
     args = refusal.title_args
     return {
@@ -153,11 +193,7 @@ def _title_args_of(raw: object) -> ApprovalTitleArgs:
 
 
 def refusal_from_dict(data: JsonObject) -> StepRefusal:
-    """Parse a persisted refusal; an unknown reason or category fails.
-
-    The store only ever holds events this engine wrote, so a value
-    outside the closed sets is corruption, not a newer engine.
-    """
+    """Parse a refusal strictly; archive replay uses the separate display model."""
     return StepRefusal(
         reason=_reason_of(data.get("reason")),
         categories=_categories_of(data.get("categories")),
@@ -172,3 +208,49 @@ def step_refused_from_dict(data: JsonObject) -> StepRefused:
     if not isinstance(tool, str) or not tool:
         raise ValueError("step refused field 'tool' must be a non-empty string")
     return StepRefused(tool=tool, refusal=refusal_from_dict(data))
+
+
+def replay_refusal(data: JsonObject) -> RefusalView:
+    """Adapt newer diagnostic tokens, not approvals or permission decisions."""
+    raw_reason = future_code(data.get("reason"), REFUSAL_REASONS)
+    reason: DisplayRefusalReason = "unknown" if raw_reason else _reason_of(data.get("reason"))
+    raw = data.get("categories")
+    if raw is not None and not isinstance(raw, list):
+        raise ValueError("step refusal field 'categories' must be a list")
+    categories: list[DisplayRefusalCategory] = []
+    originals: list[str] = []
+    found_unknown = False
+    for value in raw or ():
+        unknown = future_code(value, APPROVAL_CATEGORIES)
+        if unknown is None:
+            category = category_of(value)
+            originals.append(category)
+            categories.append(category)
+        else:
+            found_unknown = True
+            originals.append(unknown)
+            categories.append("unknown")
+    if raw_reason is None and not found_unknown:
+        return refusal_from_dict(data)
+    # Apply the same title-argument redaction as for a known refusal.
+    title_key = title_key_of(data.get("title_key"))
+    args = _title_args_of(data.get("title_args"))
+    return ArchivedRefusal(
+        reason,
+        tuple(categories),
+        title_key,
+        replace(args, control="", goal=""),
+        raw_reason,
+        tuple(originals) if found_unknown else None,
+    )
+
+
+def replay_step_refused(data: JsonObject) -> StepRefused | ArchivedStepRefused:
+    """Read a stored refusal without handing archival tokens to a live gate."""
+    tool = data.get("tool")
+    if not isinstance(tool, str) or not tool:
+        raise ValueError("step refused field 'tool' must be a non-empty string")
+    refusal = replay_refusal(data)
+    if isinstance(refusal, ArchivedRefusal):
+        return ArchivedStepRefused(tool, refusal)
+    return StepRefused(tool, refusal)
