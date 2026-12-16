@@ -297,7 +297,7 @@ def _capture_conversation_change(client: Client, capture: Capture, conversation_
 # A 1x1 transparent PNG: the picture the attachment capture stores
 # and reads back, so the fixture is a real image's bytes.
 _FIXTURE_PNG = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII="
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNgAAIAAAUAAen63NgAAAAASUVORK5CYII="
 )
 
 
