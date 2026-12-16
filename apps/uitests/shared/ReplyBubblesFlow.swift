@@ -57,5 +57,30 @@ enum ReplyBubblesFlow {
             try check(owner.wait(for: \.isHittable, toEqual: true, timeout: 5), "swipe did not reveal the prompt")
             try check(!E2EHarness.element(E2EHarness.ID.replyChip, in: app).exists, "scroll triggered Reply")
         #endif
+        try checkPlainPreview(in: app)
+    }
+
+    /// Task 899: Activity used to expose bold markers. Find the stored
+    /// fixture payload by id and number, not by translated interface copy.
+    @MainActor
+    private static func checkPlainPreview(in app: XCUIApplication) throws {
+        #if os(iOS)
+            let opener = app.buttons[E2EHarness.ID.openProfile].firstMatch
+            E2EHarness.requireConnected(opener, what: "the profile opener", in: app)
+            E2EHarness.activate(opener)
+            let profile = app.buttons[E2EHarness.ID.openProfileMenuItem].firstMatch
+            if profile.waitForExistence(timeout: 3) { E2EHarness.activate(profile) }
+            let activity = app.buttons["profile-segment-activity"].firstMatch
+            try check(activity.waitForExistence(timeout: 10), "no Activity segment")
+            E2EHarness.activate(activity)
+        #else
+            E2EHarness.openRailDestination("activity", in: app)
+        #endif
+        let fixture = NSPredicate(
+            format: "identifier == %@ AND label CONTAINS %@", E2EHarness.ID.activityRow, "899"
+        )
+        let row = app.buttons.matching(fixture).firstMatch
+        try check(row.waitForExistence(timeout: 20), "activity row did not retain the reply")
+        try check(!row.label.contains("**"), "activity preview leaked Markdown")
     }
 }

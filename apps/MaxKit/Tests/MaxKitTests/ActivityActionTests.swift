@@ -107,6 +107,19 @@ final class ActivityActionTests: XCTestCase {
         )
     }
 
+    /// Task 899: do not flatten the run sheet's Markdown when these match.
+    func testOnlyTheRowGetsThePlainOutcome() {
+        var item = Self.item(actions: [.replied])
+        item.outcome = "Kısa cevap: **olur**."
+        item.narrative = item.outcome
+        let locale = Locale(identifier: "tr")
+        XCTAssertEqual(activitySecondaryText(for: item, locale: locale), "Kısa cevap: olur.")
+        XCTAssertEqual(activityNarrativeText(for: item, locale: locale), item.narrative)
+        item.outcome = nil
+        item.detail = "An _older_ reply."
+        XCTAssertEqual(activityDetailText(for: item, locale: locale), "An older reply.")
+    }
+
     // MARK: - Helpers
 
     private static func item(actions: [ActivityActionKind]) -> ActivityItem {

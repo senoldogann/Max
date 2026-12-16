@@ -210,7 +210,7 @@ public func activityTitleText(for item: ActivityItem, locale: Locale) -> String 
     case .memoryTidy:
         return String(localized: LocalizedStringResource("Tidy up memory", table: "Shared", locale: locale, bundle: .module))
     case .unknown:
-        return item.title
+        return markdownPreview(item.title)
     }
 }
 
@@ -220,7 +220,7 @@ public func activityTitleText(for item: ActivityItem, locale: Locale) -> String 
 public func activityPromptTitle(_ prompt: String) -> String {
     let firstLine = prompt.split(separator: "\n", omittingEmptySubsequences: false)
         .first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
-    let flat = firstLine.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    let flat = markdownPreview(String(firstLine))
     guard flat.count > 60 else { return flat }
     return String(flat.prefix(59)).trimmingCharacters(in: .whitespaces) + "…"
 }
@@ -296,8 +296,8 @@ public func activityNarrativeText(for item: ActivityItem, locale: Locale) -> Str
 public func activitySecondaryText(for item: ActivityItem, locale: Locale) -> String? {
     // The stored outcome line is the row's second line (task 539);
     // the action kinds are the fallback for older runs.
-    if let outcome = activityOutcomeText(for: item, locale: locale),
-        !outcome.isEmpty, item.state == .finished
+    if item.state == .finished, let outcome = activityOutcomeText(for: item, locale: locale).map(markdownPreview),
+        !outcome.isEmpty
     {
         return outcome
     }
@@ -358,7 +358,7 @@ public func activityDetailText(for item: ActivityItem, locale: Locale) -> String
         {
             return title
         }
-        return item.detail
+        return markdownPreview(item.detail)
     }
     if item.state == .failed || item.state == .interrupted {
         let code = item.errorCode ?? (item.state == .interrupted ? .interrupted : .unavailable)
@@ -367,7 +367,7 @@ public func activityDetailText(for item: ActivityItem, locale: Locale) -> String
             locale: locale
         )
     }
-    return item.detail
+    return markdownPreview(item.detail)
 }
 
 /// The refused step's line on the row, in the given locale: the same
