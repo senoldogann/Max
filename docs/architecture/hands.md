@@ -7,7 +7,9 @@ the `run_commands` category (task 320), `apple_script` (task 324) and a tainted 
 
 Every "asks in every mode", "always asks" or "even in full_auto" on this page has one exception: while
 [Never ask](../never-ask.md) is on (task 830, the owner's decision), the ask runs as Allow with no card; a
-Block still refuses and an earlier owner Deny in the run still sticks.
+Block still refuses, and the same action the owner denied earlier in the
+run, under an unchanged policy, still refuses when checked again after
+Never ask is turned on.
 
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
