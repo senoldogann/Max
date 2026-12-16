@@ -280,7 +280,7 @@ def _golden(
                             True,
                             finish_existing_run,
                         )
-                        stored.append(_stored(fixture, record.id, record.conversation_id))
+                        stored.append(_stored(fixture, record.id, conversation.id))
                     if intent is None:
                         assert stored[0] == stored[1]
                         types = [e["type"] for e in stored[0]["events"]]  # type: ignore[index]
