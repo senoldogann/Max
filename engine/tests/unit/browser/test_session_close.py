@@ -6,6 +6,7 @@ from typing import cast
 
 import pytest
 from playwright.async_api import BrowserContext, CDPSession, Page, Playwright
+from playwright.async_api import Error as PlaywrightError
 
 from maxd.browser.driver import shutdown as shutdown_module
 from maxd.browser.driver.session import ChromeSession
@@ -178,3 +179,49 @@ def test_cancelled_close_still_closes_context_and_stops_driver(tmp_path: Path) -
         assert playwright.stopped
 
     asyncio.run(run())
+
+
+class _FailingContext(_FakeContext):
+    async def close(self) -> None:
+        raise PlaywrightError("context close failed")
+
+
+def test_close_reports_incomplete_when_a_handle_never_closes(tmp_path: Path) -> None:
+    """dot's audit (task 724, finding 1): both close steps timed out, yet
+    the reset above this reported completion, so the owner erase named
+    nothing in ``failed_paths`` while Chrome still held the profile.
+    Fails before the fix: ``close`` returns ``None``, not ``False``,
+    and the remaining driver stop must still be attempted."""
+
+    async def run() -> bool:
+        context, playwright = _FakeContext(hang=True), _FakePlaywright(hang=True)
+        session = _session(tmp_path, context, playwright)
+        return await session.close()
+
+    assert run_on_virtual_clock(run()) is False
+
+
+def test_close_reports_incomplete_when_a_handle_close_fails(tmp_path: Path) -> None:
+    """dot's audit (task 724, finding 1): a close step that raised was
+    swallowed as if the handle had closed. The driver stop still runs,
+    but the close as a whole is not proven complete."""
+
+    async def run() -> bool:
+        context, playwright = _FailingContext(), _FakePlaywright()
+        session = _session(tmp_path, context, playwright)
+        closed = await session.close()
+        assert playwright.stopped
+        return closed
+
+    assert asyncio.run(run()) is False
+
+
+def test_close_reports_complete_when_both_handles_close(tmp_path: Path) -> None:
+    """dot's audit (task 724, finding 1): the truthful status is
+    ``True`` only when every handle actually closed."""
+
+    async def run() -> bool:
+        session = _session(tmp_path, _FakeContext(), _FakePlaywright())
+        return await session.close()
+
+    assert asyncio.run(run()) is True

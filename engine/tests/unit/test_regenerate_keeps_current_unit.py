@@ -70,7 +70,7 @@ def test_regenerating_after_a_steer_keeps_the_question_file_and_text(
     if has_watermark:
         # Legacy summaries could cover part of the current group (task 784).
         store_history_summary(path, "chat", "- user: Here is the full report…", "question")
-    run_id = revise_message(path, root, "chat", "reply", None, "claude-subscription")
+    run_id = revise_message(path, root, "chat", "reply", None, "claude-subscription", None)
     assert run_id is not None
     with connect(path) as db:
         # The queue claims the run before it builds the history.
