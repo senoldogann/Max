@@ -71,7 +71,7 @@ public struct ApprovalHistoryScreen: View {
     }
 }
 
-/// One past decision: the connector or app tile, the localized question,
+/// One past decision: the connector or app bare icon, the localized question,
 /// the site or app it touched when the engine named one, and the status
 /// with when it was decided after its dot.
 private struct ApprovalHistoryRow: View {
