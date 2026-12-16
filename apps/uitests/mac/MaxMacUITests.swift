@@ -137,18 +137,23 @@ final class MaxMacUITests: XCTestCase {
             "composer did not return with ⌘1"
         )
 
-        // The "Chats" pill opens the panel; Esc closes it.
-        let chatsPill = app.buttons["mac-chats-pill"].firstMatch
-        XCTAssertTrue(chatsPill.waitForExistence(timeout: 10), "Chats pill did not appear")
-        E2EHarness.activate(chatsPill)
+        // No "Chats" pill (task 856): the chat list is reached through
+        // Search, and Esc closes the palette.
+        XCTAssertFalse(
+            app.buttons["mac-chats-pill"].firstMatch.exists,
+            "Chats pill is still in the chat column"
+        )
+        app.typeKey("k", modifierFlags: .command)
         XCTAssertTrue(
-            app.buttons["chats-panel-new-chat"].waitForExistence(timeout: 10),
-            "chat list panel did not open"
+            app.textFields["command-palette-search"].firstMatch
+                .waitForExistence(timeout: 10),
+            "command palette did not open on Cmd-K"
         )
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(
-            app.buttons["chats-panel-new-chat"].waitForNonExistence(timeout: 10),
-            "chat list panel did not close on Esc"
+            app.textFields["command-palette-search"].firstMatch
+                .waitForNonExistence(timeout: 10),
+            "command palette did not close on Esc"
         )
     }
 
