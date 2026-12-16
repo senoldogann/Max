@@ -104,7 +104,7 @@ struct MacDevicesSection: View {
         if let errorText = session.errorText {
             HStack(spacing: 10) {
                 MaxIcon.alert.view(size: 16)
-                    .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                     .accessibilityHidden(true)
                 MaxTheme.verbatim(errorText, style: .caption)
                     .fixedSize(horizontal: false, vertical: true)
