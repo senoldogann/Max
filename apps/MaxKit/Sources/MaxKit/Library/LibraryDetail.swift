@@ -9,10 +9,12 @@ import SwiftUI
     import AppKit
 #endif
 
-/// One library item's detail (task 863): preview, name, caption
-/// facts, and the actions — Go to chat, Share, and Save to Photos
-/// (iPhone media) or Show in Finder (Mac). The preview opens the
-/// viewer. Every export rechecks with the engine first
+/// One library item's detail (task 863): preview, name, and
+/// caption facts, with the actions — Go to chat, Share, and Save
+/// to Photos (iPhone media) or Show in Finder (Mac) — pinned in
+/// a bottom bar, visible and hittable the moment the detail
+/// opens, with no second tap or scroll (task 904). The preview
+/// opens the viewer. Every export rechecks with the engine first
 /// (task 893); refusal revokes preview, closes detail, and
 /// the library shows the inline error.
 struct LibraryDetail: View {
@@ -65,17 +67,13 @@ struct LibraryDetail: View {
                     .padding(.top, 16)
                 MaxTheme.verbatim(item.captionText, style: .caption, color: .textSecondary)
                     .padding(.top, 3)
-                if let caption {
-                    MaxTheme.verbatim(caption, style: .caption, color: .textSecondary)
-                        .padding(.top, 8)
-                }
-                actions
             }
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
             .padding(.bottom, MaxTheme.Spacing.screenMargin)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(MaxTheme.ColorToken.background.color)
+        .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
         .accessibilityIdentifier("library-detail")
         #if os(macOS)
             .frame(minWidth: 420, minHeight: 520)
@@ -97,7 +95,8 @@ struct LibraryDetail: View {
             if !viewing { refuseAfterViewerClosed() }
         }
         .onChange(of: viewingVideo) { _, viewing in
-            if !viewing { Task { await loadPreview() } }
+            if !viewing, !viewerExportRefused { Task { await loadPreview() } }
+            if !viewing { refuseAfterViewerClosed() }
         }
         .onChange(of: viewerExportRefused) { _, refused in
             // Also when refused after the viewer closed by hand.
@@ -108,7 +107,7 @@ struct LibraryDetail: View {
                 MediaViewer(attachment: item.chatAttachment, loader: loader, libraryExport: viewerExport)
             }
             .fullScreenCover(isPresented: $viewingVideo) {
-                VideoViewer(attachment: item.chatAttachment, loader: loader, startTime: 0, forceRefresh: false)
+                VideoViewer(attachment: item.chatAttachment, loader: loader, startTime: 0, forceRefresh: false, libraryExport: viewerExport)
             }
             .sheet(isPresented: $isSharing) {
                 if let stagedURL = exporter.stagedURL { LibraryShareSheet(url: stagedURL) }
@@ -118,7 +117,7 @@ struct LibraryDetail: View {
                 MediaViewer(attachment: item.chatAttachment, loader: loader, libraryExport: viewerExport)
             }
             .sheet(isPresented: $viewingVideo) {
-                VideoViewer(attachment: item.chatAttachment, loader: loader, startTime: 0, forceRefresh: false)
+                VideoViewer(attachment: item.chatAttachment, loader: loader, startTime: 0, forceRefresh: false, libraryExport: viewerExport)
             }
         #endif
     }
@@ -199,6 +198,32 @@ struct LibraryDetail: View {
         .contentShape(Rectangle())
     }
 
+    /// The pinned bottom bar (task 904): the export outcome, said
+    /// where the action was tapped, over the actions themselves.
+    /// It never scrolls away, so one tap on a library photo shows
+    /// Save and Share at once on both platforms.
+    private var actionBar: some View {
+        VStack(spacing: 8) {
+            if let caption {
+                MaxTheme.verbatim(caption, style: .caption, color: .textSecondary)
+                    .multilineTextAlignment(.center)
+            }
+            actions
+        }
+        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+        .padding(.top, 12)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity)
+        .background(MaxTheme.ColorToken.background.color)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(MaxTheme.ColorToken.separator.color)
+                .frame(height: 1)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("library-detail-actions")
+    }
+
     private var actions: some View {
         VStack(spacing: 10) {
             if let conversationID = item.conversationID {
@@ -222,7 +247,6 @@ struct LibraryDetail: View {
                 #endif
             }
         }
-        .padding(.top, 20)
     }
 
     private func actionLabel(icon: MaxIcon, title: LocalizedStringResource, isRunning: Bool = false) -> some View {

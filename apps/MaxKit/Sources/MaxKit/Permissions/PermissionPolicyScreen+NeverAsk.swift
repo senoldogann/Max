@@ -131,20 +131,20 @@ extension PermissionPolicyScreen {
             }
             notice = nil
         } catch let error as MaxClientError {
-            NeverAskIndicatorStore.shared.recordFailure(endpoint: client.endpoint)
+            NeverAskIndicatorStore.shared.recordFailure(client: client)
             await handleChangeFailure(error)
         } catch let failure as DeviceProofFailure {
-            NeverAskIndicatorStore.shared.recordFailure(endpoint: client.endpoint)
+            NeverAskIndicatorStore.shared.recordFailure(client: client)
             refreshAvailability()
             notice = looseningFailureText(for: failure, locale: locale)
         } catch let missing as EngineCapabilityMissing {
-            NeverAskIndicatorStore.shared.recordFailure(endpoint: client.endpoint)
+            NeverAskIndicatorStore.shared.recordFailure(client: client)
             // The switch only shows for an engine with the route, so
             // this is an engine that lost it between load and tap.
             notice = failureText(for: missing)
         } catch {
             if !Task.isCancelled {
-                NeverAskIndicatorStore.shared.recordFailure(endpoint: client.endpoint)
+                NeverAskIndicatorStore.shared.recordFailure(client: client)
                 notice = failureText(for: error)
             }
         }

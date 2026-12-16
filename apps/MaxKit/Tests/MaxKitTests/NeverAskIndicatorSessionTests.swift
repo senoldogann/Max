@@ -30,7 +30,7 @@ final class NeverAskIndicatorSessionTests: XCTestCase {
         // revision, the pill moves without a refetch.
         session.neverAskStore.record(
             PermissionPolicy(revision: 7, categories: [], neverAsk: true),
-            endpoint: session.client.endpoint
+            client: session.client
         )
         XCTAssertEqual(session.neverAskIndicator, .on)
 
@@ -40,6 +40,29 @@ final class NeverAskIndicatorSessionTests: XCTestCase {
         await session.refreshNeverAsk(force: true)
         XCTAssertEqual(session.neverAskIndicator, .hidden)
         XCTAssertEqual(PolicyEngine.policyFetches, fetches)
+    }
+
+    /// Task 943 (dot's static review of #1112): a fresh "on",
+    /// then the foreground refresh replaying cached engine info
+    /// that says unsupported, then a newly authenticated version
+    /// saying the same. The pill stays on through the cached
+    /// reading and only the fresh one turns it off.
+    func testCachedUnsupportedKeepsFreshOnUntilFreshVersion() async {
+        let session = makeSession()
+        PolicyEngine.answer(status: 200, revision: 5, neverAsk: true)
+        await session.refreshNeverAsk(force: true)
+        XCTAssertEqual(session.neverAskIndicator, .on)
+
+        // Cached unsupported: fetched before the policy evidence.
+        session.engineInfo = version(features: [])
+        session.engineInfoFetchedAt = Date(timeIntervalSinceNow: -60)
+        await session.refreshNeverAsk(force: true)
+        XCTAssertEqual(session.neverAskIndicator, .on)
+
+        // A newly authenticated engine version, still unsupported.
+        session.engineInfo = version(features: [])
+        await session.refreshNeverAsk(force: true)
+        XCTAssertEqual(session.neverAskIndicator, .hidden)
     }
 
     private func version(features: [String]) -> VersionOut {

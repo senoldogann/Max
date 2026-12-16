@@ -49,10 +49,12 @@ public final class ChatSession {
     /// The shared Never ask indicator state (task 933), which the
     /// Permissions screen also writes; tests replace it with their
     /// own store. See `ChatSessionNeverAsk.swift`.
-    var neverAskStore: NeverAskIndicatorStore
+    var neverAskStore: NeverAskIndicatorStore {
+        didSet { neverAskStore.bind(to: client) }
+    }
     /// What the composer's pill shows for this session's engine.
     public var neverAskIndicator: NeverAskIndicator {
-        neverAskStore.indicator(forEndpoint: client.endpoint)
+        neverAskStore.indicator(for: client)
     }
     /// When the policy was last fetched for the pill, so the
     /// watch poll refetches only when it is due.
@@ -283,13 +285,19 @@ public final class ChatSession {
     var engineInfo: VersionOut? {
         // One source for the attachments capability, whoever records
         // the answer (task 623's tests set it directly); only the
-        // update-needed path overrides it, to false.
+        // update-needed path overrides it, to false. Recording an
+        // answer also stamps when it was fetched, so a later replay
+        // of the cached copy keeps its age (task 943).
         didSet {
             engineHasAttachments = engineInfo?.features.map {
                 $0.contains(EngineFeature.attachments.rawValue)
             }
+            engineInfoFetchedAt = engineInfo == nil ? nil : .now
         }
     }
+    /// When `engineInfo` was fetched from the authenticated
+    /// version route; nil before the first answer.
+    var engineInfoFetchedAt: Date?
     /// The message whose cut-off run a resume call is in flight for, so
     /// a second tap sends no second one and its button spins.
     public internal(set) var resumingMessageID: UUID?
@@ -378,7 +386,12 @@ public final class ChatSession {
         lastReached: LastReachedStore?
     ) {
         self.client = client
-        self.neverAskStore = .shared
+        let neverAskStore = NeverAskIndicatorStore.shared
+        self.neverAskStore = neverAskStore
+        // A session on a replaced client (re-pair, new local
+        // token) starts the pill unverified; the same client
+        // again keeps its reading (task 937).
+        neverAskStore.bind(to: client)
         self.cardImages = CardImageLoader(client: client)
         self.attachmentLoader = AttachmentLoader(client: client)
         self.dictation = dictation

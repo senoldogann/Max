@@ -6,6 +6,7 @@ and refuses new runs while it is up; the browser service refuses to launch
 Chrome, so no browser action or lesson reopens the profile about to go.
 """
 
+import asyncio
 import logging
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
@@ -20,6 +21,9 @@ class EraseGate:
 
     def __init__(self) -> None:
         self._depth = 0
+        self._draft_sends = 0
+        self._draft_sends_drained = asyncio.Event()
+        self._draft_sends_drained.set()
         self._lowered: list[Callable[[], None]] = []
 
     @property
@@ -34,6 +38,23 @@ class EraseGate:
     def on_lowered(self, callback: Callable[[], None]) -> None:
         """Call ``callback`` each time the last erase lowers the gate."""
         self._lowered.append(callback)
+
+    @contextmanager
+    def draft_send(self) -> Generator[None]:
+        """Register a draft Send from before claim through settlement."""
+        self.refuse()
+        self._draft_sends += 1
+        self._draft_sends_drained.clear()
+        try:
+            yield
+        finally:
+            self._draft_sends -= 1
+            if self._draft_sends == 0:
+                self._draft_sends_drained.set()
+
+    async def drain_draft_sends(self) -> None:
+        """Wait for registered Sends after raising the erase gate."""
+        await self._draft_sends_drained.wait()
 
     @contextmanager
     def held(self) -> Generator[None]:

@@ -93,7 +93,14 @@ the engine, in this order:
    resend of an unsent message, a revise, a resume, a hook call, an ideas refresh, a memory tidy each
    answer 503 with `{"code": "erase_in_progress"}`), no scheduled slot fires, no scheduled retry or queued
    message starts, and neither a browser action nor a teach lesson launches Chrome; the queues resume
-   once the gate is down,
+   once the gate is down. If the gate refuses a draft Send before dispatch, it answers 409
+   `erase_in_progress`; a claim already refused for another reason keeps its own error. An already
+   started delivery and its store update settle before drafts are erased. This can include the normal
+   `osascript` response timeout (about 60 seconds); process startup, cleanup and store work are
+   separate, so that is not a total erase deadline. Erasing Max does not undo delivery.
+   Edit and Discard only update existing drafts and never create or deliver them. They can succeed
+   before the erase deletes the row; afterward the erased draft no longer exists and these actions
+   on its old identifier answer 404,
 1. stops every run in flight (`POST /v1/runs/stop` semantics), ends a browser teach lesson in progress,
    and closes the managed Chrome with every tab, held ones included; the next browser action launches it
    again on the new, empty profile. When Chrome does not close in time, `chrome-profile` is named in

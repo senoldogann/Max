@@ -5,7 +5,7 @@ import logging
 import os
 import stat
 from dataclasses import dataclass, fields
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import get_args, get_type_hints
 
@@ -23,6 +23,7 @@ from maxd.diagnostics.lines import (
     RunFinalized,
     ToolStep,
 )
+from maxd.diagnostics.request_rollup import REQUEST_ROLLUP_FILE_NAME, RequestRollup
 from maxd.diagnostics.run_lines import provider_call, run_finalized
 from maxd.diagnostics.sink import SINK_FILE_NAME, DiagnosticsSink, line_kind
 from maxd.providers.base import Error, ErrorCode
@@ -83,6 +84,71 @@ def test_provider_call_keeps_prompt_sizes_and_version() -> None:
         prompt_version=42,
     )
     assert (line.prompt_chars, line.history_chars, line.prompt_version) == (1234, 567, 42)
+
+
+def test_provider_call_keeps_usage_fields_separate() -> None:
+    """Task 837: cache reads, cache writes, fresh input and turns stay apart."""
+    line = provider_call(
+        "claude-subscription",
+        "run-1",
+        12.5,
+        None,
+        700,
+        tokens_in=2,
+        tokens_out=8,
+        cache_read=10,
+        cache_creation=930,
+        num_turns=3,
+    )
+    assert (
+        line.tokens_in,
+        line.tokens_out,
+        line.cache_read,
+        line.cache_creation,
+        line.num_turns,
+    ) == (2, 8, 10, 930, 3)
+
+
+def test_tool_step_and_provider_call_carry_model_gap_and_ttft() -> None:
+    """Task 837: both lines keep the model gap and first-token clocks."""
+    step = ToolStep("run-1", "web_fetch", "ok", 30.0, None, model_gap_ms=900, ttft_ms=700)
+    call = provider_call("claude-subscription", "run-1", 12.5, None, 700, model_gap_ms=900)
+    assert (step.model_gap_ms, step.ttft_ms) == (900, 700)
+    assert (call.model_gap_ms, call.ttft_ms) == (900, 700)
+
+
+def test_request_answered_rolls_up_per_minute_and_keeps_30_days(tmp_path: Path) -> None:
+    """Task 837: request lines roll up per minute and old buckets expire after 30 days."""
+    now = [datetime(2026, 12, 12, 14, 30, tzinfo=UTC)]
+    sink = DiagnosticsSink(tmp_path, lambda: now[0])
+    request = RequestAnswered(
+        "4e1c1d1c-0000-4000-8000-000000000002", "GET", "/v1/health", 200, 10.0, None
+    )
+    sink.write(request)
+    sink.write(
+        RequestAnswered(
+            "4e1c1d1c-0000-4000-8000-000000000002", "GET", "/v1/health", 200, 20.0, None
+        )
+    )
+    sink.write(
+        RequestAnswered(
+            "4e1c1d1c-0000-4000-8000-000000000002", "GET", "/v1/health", 500, 30.0, None
+        )
+    )
+    buckets = sink.request_rollup.buckets()
+    assert [
+        (b.minute, b.status, b.count, b.duration_ms_sum, b.duration_ms_max) for b in buckets
+    ] == [
+        ("2026-12-12T14:30", 200, 2, 30.0, 20.0),
+        ("2026-12-12T14:30", 500, 1, 30.0, 30.0),
+    ]
+    assert stat.S_IMODE(os.stat(tmp_path / REQUEST_ROLLUP_FILE_NAME).st_mode) == 0o600
+    now[0] += timedelta(minutes=1)
+    sink.write(request)
+    assert len(RequestRollup(tmp_path).buckets()) == 3
+    now[0] += timedelta(days=31)
+    sink.write(request)
+    assert [b.minute for b in sink.request_rollup.buckets()] == ["2027-01-12T14:31"]
 
 
 def test_every_line_kind_is_written_and_reads_back(tmp_path: Path) -> None:

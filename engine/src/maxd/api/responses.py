@@ -357,6 +357,10 @@ class UsageEvent(BaseModel):
     output_tokens: int | None
     agent: int | None = Field(default=None, exclude_if=lambda value: value is None)
     depth: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    fresh_input_tokens: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    cache_read_tokens: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    cache_creation_tokens: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    num_turns: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class DoneEvent(BaseModel):
