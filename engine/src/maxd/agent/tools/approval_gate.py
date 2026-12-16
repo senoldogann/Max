@@ -72,6 +72,30 @@ class ApprovalGate:
         """``live_check`` bound to this gate's snapshot for the step's site rule."""
         return partial(live_check, self.tokens, lambda run: self._snapshot(run, rule))
 
+    def _mode_live(
+        self,
+        run: RunContext,
+        tool: str,
+        categories: tuple[CategoryId, ...],
+        primary: CategoryId,
+        target: ToolTarget,
+        rule: SiteRule | None,
+        tainted: bool,
+        basis: bool,
+    ) -> LivePair:
+        """``live`` carrying the Never ask basis (task 830), no clipboard
+        taint wrapper: a taint change is an ask the mode overrides."""
+        return self._live_for(rule)(
+            run,
+            tool,
+            categories,
+            primary,
+            target,
+            None,
+            tainted_at_check=tainted,
+            never_ask_basis=basis,
+        )
+
     def _snapshot(self, run: RunContext, rule: SiteRule | None = None) -> GateState:
         """The policy and the run state, fresh, in one read.
 
@@ -102,9 +126,10 @@ class ApprovalGate:
         if not risks:
             return False
         categories, _ = applicable_categories(tool, target, tainted)
-        try:
-            policy = self.policy.read()
-        except PolicyCorruptError:
+        # Same snapshot helper as the decision (task 830).
+        policy = self._snapshot(run).policy
+        if policy is None or policy.never_ask:
+            # Unreadable is not an ask; under the mode nothing asks.
             return False
         mode = run.approval_mode
         results = {c: gate_result(c, policy.choice_for(c), mode, tainted) for c in categories}
@@ -137,6 +162,7 @@ class ApprovalGate:
                     resolution=answer.resolution if answer is not None else None,
                     request_id=answer.request_id if answer is not None else None,
                     reason="ended",
+                    never_ask=answer.never_ask if answer is not None else False,
                 ),
             )
             raise
@@ -198,8 +224,11 @@ class ApprovalGate:
                 "policy_unreadable",
                 "policy_unreadable",
             )
+        never_ask = state.policy.never_ask
         results: dict[CategoryId, EffectiveResult] = {
-            category: gate_result(category, state.policy.choice_for(category), mode, tainted)
+            category: gate_result(
+                category, state.policy.choice_for(category), mode, tainted, never_ask
+            )
             for category in categories
         }
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
@@ -211,6 +240,31 @@ class ApprovalGate:
         )
         if card_outcome is not None:
             return card_outcome
+        if never_ask:
+            # Block refused above; the mode allows the rest, forced
+            # included, creating no site rule or grant (task 830).
+            # Basis: would this have asked without the mode?
+            raw_ask = any(
+                gate_result(category, state.policy.choice_for(category), mode, tainted) == "ask"
+                for category in categories
+            )
+            # No basis if it would have run anyway (rule/grant/no-card).
+            granted = (
+                not forced
+                and categories == ("desktop_control",)
+                and self.broker.has_run_grant(run.run_id, state.policy.revision)
+            )
+            basis = (forced or raw_ask) and not (
+                never_asks(tool) or granted or (not forced and state.site_allowed)
+            )
+            if not self.tokens.is_live(run) or not state.running:
+                return GateOutcome(GateDecision(False, _ENDED), reason="ended")
+            live, live_refusal = self._mode_live(
+                run, tool, categories, primary, target, rule, tainted, basis
+            )
+            return GateOutcome(
+                GateDecision(True, live=live, live_refusal=live_refusal), never_ask=basis
+            )
         if "ask" in results.values() and refuses_instead_of_asking(tool):
             # No card, no step refusal: a card picture fetch goes without and
             # the tool call still succeeds (task 626 review); no reason is set.
@@ -247,7 +301,9 @@ class ApprovalGate:
         card = build_card(
             run, tool, shown, categories, primary, rule, offered, state.policy.revision
         )
-        return await self._ask(run, tool, shown, categories, primary, card, live, live_refusal)
+        return await self._ask(
+            run, tool, shown, categories, primary, card, live, live_refusal, rule, tainted
+        )
 
     async def _ask(
         self,
@@ -259,6 +315,8 @@ class ApprovalGate:
         card: ApprovalCard,
         live: Callable[[], bool],
         live_refusal: Callable[[], StepRefusal | None],
+        rule: SiteRule | None,
+        tainted: bool,
     ) -> GateOutcome:
         started = perf_counter()
         started_at = utc_now_iso()
@@ -280,7 +338,18 @@ class ApprovalGate:
                 run, tool, target, categories, primary, card.summary, refusal
             )
         return await self._answered(
-            run, tool, target, categories, card, answer, started_at, started, live, live_refusal
+            run,
+            tool,
+            target,
+            categories,
+            card,
+            answer,
+            started_at,
+            started,
+            live,
+            live_refusal,
+            rule,
+            tainted,
         )
 
     async def _answered(
@@ -295,6 +364,8 @@ class ApprovalGate:
         started: float,
         live: Callable[[], bool],
         live_refusal: Callable[[], StepRefusal | None],
+        rule: SiteRule | None,
+        tainted: bool,
     ) -> GateOutcome:
         """The decision once the owner answered the card."""
         status = answer.resolution
@@ -302,7 +373,9 @@ class ApprovalGate:
         presentation = card.presentation
 
         def outcome(decision: GateDecision, reason: GateReason | None) -> GateOutcome:
-            return GateOutcome(decision, True, status, answer.request_id, reason)
+            return GateOutcome(
+                decision, True, status, answer.request_id, reason, never_ask=answer.never_ask
+            )
 
         try:
             record_approval_step(run, tool, target, status, started_at, started)
@@ -342,6 +415,21 @@ class ApprovalGate:
             return outcome(GateDecision(False, _ENDED), "ended")
         if binding is not None:
             run.activity.approve_card(*binding)
+        if answer.never_ask:
+            # Mode-resolved card: toggle-off before dispatch refuses;
+            # live carries the basis for later steps (task 830).
+            if state.policy is None or not state.policy.never_ask:
+                return outcome(
+                    GateDecision(
+                        False,
+                        "Never ask was turned off before this ran, so it was not taken. "
+                        "Do not retry this or an equivalent action.",
+                    ),
+                    None,
+                )
+            live, live_refusal = self._mode_live(
+                run, tool, categories, categories[0], target, rule, tainted, True
+            )
         # Bound to the offered revision; a change grants nothing (task 392).
         if (
             answer.scope == "run"

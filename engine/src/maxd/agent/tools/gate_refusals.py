@@ -76,6 +76,7 @@ def live_check(
     grant_revision: int | None = None,
     *,
     tainted_at_check: bool,
+    never_ask_basis: bool = False,
 ) -> LivePair:
     """The ``live`` re-check and why it last refused (task 387).
 
@@ -92,11 +93,6 @@ def live_check(
         if not tokens.is_live(run):
             refused[0] = None
             return False
-        # A plan formed before outside content entered the chat cannot use
-        # its clean decision for input that now requires an approval card.
-        if not tainted_at_check and asks_when_tainted(tool, effective_taint(run, tool)):
-            refused[0] = None
-            return False
         state = snapshot(run)
         if not state.running:
             refused[0] = None
@@ -110,6 +106,25 @@ def live_check(
                 primary,
                 target,
             )
+            return False
+        mode_on = state.policy is not None and state.policy.never_ask
+        # A plan formed before outside content entered the chat cannot use
+        # its clean decision for input that now requires an approval card.
+        # While Never ask is on that ask is overridden with the rest
+        # (task 830); an unreadable policy suppresses nothing.
+        if (
+            not mode_on
+            and not tainted_at_check
+            and asks_when_tainted(tool, effective_taint(run, tool))
+        ):
+            refused[0] = None
+            return False
+        if never_ask_basis and not mode_on:
+            # Allowed only because Never ask was on at check time, and
+            # it has been turned off since: a queued batch must not
+            # finish under the old permission (task 830). No owner
+            # decision is recorded, like the taint refusal above.
+            refused[0] = None
             return False
         if grant_revision is not None and (
             state.policy is None or state.policy.revision != grant_revision

@@ -38,7 +38,7 @@ from maxd.store.approval_rows import (
 )
 from maxd.store.db import connect
 from maxd.store.device_proof import DeviceProof
-from maxd.store.policy import policy_blocks
+from maxd.store.policy import policy_blocks, policy_never_ask
 from maxd.store.run_wake import notify_run_changed
 from maxd.store.site_rules import SiteRule, add_site_rule, stored_offer
 
@@ -124,17 +124,24 @@ class ApprovalStore:
                 return None, "not_running"
             if policy_blocks(db, categories):
                 return None, "blocked"
+            # Mode on after the gate's read: resolve allowed in this
+            # transaction, no push/rule/grant (task 830).
+            mode_resolved = policy_never_ask(db)
             # One at a time; a denied or timed-out risky action sticks for
             # this run. The refusal names which, so the gate never reports
             # an owner decision on a card that was never shown.
-            earlier = cast(
-                "tuple[ApprovalStatus] | None",
-                db.execute(
-                    "SELECT status FROM approvals WHERE run_id=?"
-                    " AND status IN ('pending','denied','expired')"
-                    " ORDER BY created_at DESC, id DESC LIMIT 1",
-                    (request.run_id,),
-                ).fetchone(),
+            earlier = (
+                None
+                if mode_resolved
+                else cast(
+                    "tuple[ApprovalStatus] | None",
+                    db.execute(
+                        "SELECT status FROM approvals WHERE run_id=?"
+                        " AND status IN ('pending','denied','expired')"
+                        " ORDER BY created_at DESC, id DESC LIMIT 1",
+                        (request.run_id,),
+                    ).fetchone(),
+                )
             )
             if earlier is not None:
                 match earlier[0]:
@@ -147,8 +154,8 @@ class ApprovalStore:
             db.execute(
                 "INSERT INTO approvals "
                 "(id, run_id, tool, category, categories_json, summary, target_json,"
-                " status, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
+                " status, created_at, decided_at, decided_credential_kind)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     key,
                     request.run_id,
@@ -157,7 +164,10 @@ class ApprovalStore:
                     json.dumps(list(categories)),
                     request.summary,
                     json.dumps({**request.target, "scope_offered": request.scope_offered}),
+                    "allowed" if mode_resolved else "pending",
                     now,
+                    now if mode_resolved else None,
+                    "never_ask" if mode_resolved else None,
                 ),
             )
             _append(
@@ -180,6 +190,8 @@ class ApprovalStore:
                 ),
                 now,
             )
+            if mode_resolved:
+                _append(db, request.run_id, ApprovalResolved(key, "allowed"), now)
         # The card is a run event: wake the run's SSE readers now, not
         # on their fallback poll.
         notify_run_changed(self.database_path, request.run_id)
@@ -189,10 +201,11 @@ class ApprovalStore:
             request.tool,
             request.category,
             request.summary,
-            "pending",
+            "allowed" if mode_resolved else "pending",
             now,
+            now if mode_resolved else None,
             None,
-            None,
+            decided_credential_kind="never_ask" if mode_resolved else None,
             categories=categories,
             conversation_id=str(live[0]),
             title_key=request.title_key,
@@ -387,6 +400,54 @@ class ApprovalStore:
         for run_id in touched:
             notify_run_changed(self.database_path, run_id)
         return tuple(expired)
+
+    def decided_kind_of(self, approval_id: str) -> str | None:
+        """How one card was decided, or None while pending or gone."""
+        with closing(connect(self.database_path)) as db:
+            row = db.execute(
+                "SELECT decided_credential_kind FROM approvals WHERE id=?", (approval_id,)
+            ).fetchone()
+        return str(row[0]) if row is not None and row[0] is not None else None
+
+    def resolve_pending_never_ask(self) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        """Resolve pending cards as the mode allows (task 830).
+
+        Unreadable or Blocked cards expire instead. Returns
+        (allowed ids, expired ids); no rule or grant is created.
+        """
+        now = _now()
+        allowed: list[str] = []
+        expired: list[str] = []
+        touched: set[str] = set()
+        with closing(connect(self.database_path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if not policy_never_ask(db):
+                return (), ()
+            pending = cast(
+                list[tuple[str, str, str, ApprovalCategory]],
+                db.execute(
+                    "SELECT id, run_id, categories_json, category FROM approvals"
+                    " WHERE status='pending'"
+                ).fetchall(),
+            )
+            for approval_id, run_id, categories_json, primary in pending:
+                try:
+                    categories = stored_categories(primary, categories_json)
+                except ValueError:
+                    categories = ()
+                ok = bool(categories) and not policy_blocks(db, categories)
+                status = "allowed" if ok else "expired"
+                db.execute(
+                    "UPDATE approvals SET status=?, decided_at=?,"
+                    " decided_credential_kind=? WHERE id=? AND status='pending'",
+                    (status, now, "never_ask" if ok else None, approval_id),
+                )
+                _append(db, run_id, ApprovalResolved(approval_id, status), now)
+                (allowed if ok else expired).append(approval_id)
+                touched.add(run_id)
+        for run_id in touched:
+            notify_run_changed(self.database_path, run_id)
+        return tuple(allowed), tuple(expired)
 
     def is_running(self, run_id: str) -> bool:
         with closing(connect(self.database_path)) as db:
