@@ -23,5 +23,7 @@ The contract is the set of these files; this index only links them:
 - [Hands](architecture/hands.md): shell, files and app launch behind the gate (planned).
 - [Skills and MCP servers](architecture/skills.md): installing and running skills and MCP servers behind the gate (planned).
 - [Apps](architecture/apps.md): Mac packaging and permissions, the iOS and Mac apps.
+- [Calendar and reminders](architecture/calendar.md): the Mac's own Calendar and Reminders through
+  EventKit, read and add, and how a write is approved.
 - [Voice](architecture/voice.md): a spoken call on the iPhone and the Mac, live and on-device lanes (planned).
 - [Device connectors](architecture/device-connectors.md): Calendar, Contacts, Reminders, Health, Home, Bluetooth and Apple Music on the owner's devices (planned).

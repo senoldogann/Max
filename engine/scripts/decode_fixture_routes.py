@@ -800,6 +800,8 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
     capture.synthesise_body(
         "settings-instant-commands-save", {"restart_follows": True, "path": "settings.json"}
     )
+    _capture_json_get(client, capture, "daily-idea-setting", "/v1/settings/daily-ideas")
+    capture.synthesise_body("daily-idea-setting-save", {"status": 204}, status=204)
     capture.synthesise_body(
         "privacy",
         {
@@ -816,6 +818,12 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
     # so the history answers are synthesised, never called.
     capture.synthesise_body(
         "chrome-history", {"consent": False, "imported_count": 0, "imported_at": None}
+    )
+    # A delete is synthesised like the import: the baseline engine has
+    # no such route, and its answer is the empty, tick-off status.
+    capture.synthesise_body(
+        "chrome-history-delete",
+        {"consent": False, "imported_count": 0, "imported_at": None},
     )
     capture.synthesise_body(
         "chrome-history-consent",

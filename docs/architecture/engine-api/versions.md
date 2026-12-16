@@ -27,7 +27,9 @@ Part of [Max architecture: engine and API](../engine-api.md).
   mismatched baseline checks the update-needed behaviour instead.
   `GET /v1/version` answers `api_version`, `engine_version` (the marketing version), `engine_build` (the
   installed engine's build id from `src/maxd/build-id`; null in a development checkout, which has none),
-  `chat_queue` and `features`, the optional route families this engine has. An app reaches a route
+  `chat_queue`, `push_available`, `identity_file` (whether IDENTITY.md is served beside
+  SOUL.md and MEMORY.md; a newer app asks only when it is true) and `features`, the optional route
+  families this engine has. An app reaches a route
   behind a feature only when the engine lists that name, so a Mac whose Max has not updated yet simply
   does not offer the action, and adding such a route needs no API version bump; `message_edit` (the
   message revision routes), `attachments` (the upload routes, with the limits in

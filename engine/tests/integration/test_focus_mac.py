@@ -58,7 +58,7 @@ def test_background_desktop_task_keeps_the_owner_front_app(tmp_path: Path) -> No
         driver = MacDriver(tmp_path / "data")
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             ref = await editor_ref(tools, marker)
             await _owner_in_front(driver)
             before = driver.identify(None)
