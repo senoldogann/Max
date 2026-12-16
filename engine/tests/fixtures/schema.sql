@@ -1,4 +1,4 @@
--- user_version 57
+-- user_version 58
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -135,6 +135,9 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- (implicit);
 
 -- index sqlite_autoindex_idea_pushes_2 on idea_pushes
+-- (implicit);
+
+-- index sqlite_autoindex_live_activities_1 on live_activities
 -- (implicit);
 
 -- index sqlite_autoindex_mail_draft_replies_1 on mail_draft_replies
@@ -323,7 +326,7 @@ CREATE TABLE devices (
         revoked_at TEXT
     , kind TEXT NOT NULL DEFAULT 'local'
         CHECK (kind IN ('local', 'paired')), pending_until REAL, tailscale_login TEXT, push_token TEXT, push_environment TEXT, name_set_by_owner INTEGER NOT NULL DEFAULT 0
-        CHECK (name_set_by_owner IN (0, 1)), proof_public_key TEXT);
+        CHECK (name_set_by_owner IN (0, 1)), proof_public_key TEXT, live_activity_start_token TEXT, live_activity_environment TEXT);
 
 -- table feed_state on feed_state
 CREATE TABLE feed_state (
@@ -368,6 +371,16 @@ CREATE TABLE idea_pushes (
 
 -- table keyed_migrations on keyed_migrations
 CREATE TABLE keyed_migrations (id TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
+
+-- table live_activities on live_activities
+CREATE TABLE live_activities (
+    device_id INTEGER NOT NULL REFERENCES devices(id),
+    run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    update_token TEXT NOT NULL,
+    environment TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (device_id, run_id)
+);
 
 -- table mail_draft_replies on mail_draft_replies
 CREATE TABLE mail_draft_replies (

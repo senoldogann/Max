@@ -590,6 +590,8 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// The Privacy screen's Chrome history tick and manual import:
     /// the `…/privacy/chrome-history` routes (task 678).
     case chromeHistory = "chrome_history"
+    /// Live Activity token routes (task 617).
+    case liveActivity = "live_activity"
 }
 
 /// The engine health check.

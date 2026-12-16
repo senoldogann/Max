@@ -186,6 +186,27 @@ ROUTES: tuple[Route, ...] = (
     _route("device-revoke", "DELETE", "/v1/devices/{device_id}", "Void", "void"),
     _route("device-rename", "PATCH", "/v1/devices/{device_id}", "Void", "void"),
     _route("push-token", "PUT", "/v1/devices/me/push-token", "Void", "void"),
+    _route(
+        "live-activity-start-token",
+        "PUT",
+        "/v1/devices/me/live-activity-start-token",
+        "Void",
+        "void",
+    ),
+    _route(
+        "live-activity-start-token-clear",
+        "DELETE",
+        "/v1/devices/me/live-activity-start-token",
+        "Void",
+        "void",
+    ),
+    _route(
+        "live-activity-run-token",
+        "PUT",
+        "/v1/runs/{run_id}/live-activity-token",
+        "Void",
+        "void",
+    ),
     _route("report", "PUT", "/v1/reports/{id}", "Void", "void"),
     _route("secret-requests", "GET", "/v1/secret-requests", "[SecretRequest]", "json"),
     _route(
