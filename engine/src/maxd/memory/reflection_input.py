@@ -3,9 +3,12 @@
 Owner messages after the conversation's watermark, at most 40 messages or
 24 KiB of kept text, pasted-looking paragraphs dropped, never assistant
 replies and never a scheduled run's prompt turn (``role='user'`` with
-``kind='scheduled_event'`` is not the owner). The selection's
-``examined_through`` is the watermark the caller stores after the pass:
-deferred messages stay after it and are read by the next pass.
+``kind='scheduled_event'`` is not the owner). The watermark is the
+``(created_at, id)`` pair (the stored contract from slice 1): every
+comparison and the sort use the pair, so a deferred message sharing the
+watermark's timestamp is read by the next pass, never skipped. The
+selection's ``examined_through`` / ``examined_through_id`` pair is the
+watermark the caller stores after the pass.
 
 No pasted-paragraph heuristic existed in the memory or tidy code, so
 :func:`is_pasted_paragraph` proposes one: structural paste shapes (fences,
@@ -42,6 +45,7 @@ _COPY_KEY = re.compile(r"- .* _([a-z0-9]+(?:-[a-z0-9]+){0,5})_$")
 class MessageIn:
     """One stored message row, as the reflection adapter reads it."""
 
+    id: str
     role: str
     kind: str | None  # "scheduled_event" on a scheduled run's prompt turn
     text: str
@@ -62,14 +66,16 @@ class SelectedMessage:
 class Selection:
     """The pass's input and where the watermark may move to.
 
-    ``examined_through`` covers every examined owner message, including
-    ones dropped whole as paste, so the watermark can pass them instead
-    of re-selecting them forever. ``deferred`` owner messages were left
-    after it by the caps.
+    The ``(examined_through, examined_through_id)`` pair covers every
+    examined owner message, including ones dropped whole as paste, so
+    the watermark can pass them instead of re-selecting them forever;
+    both are None when nothing was examined. ``deferred`` owner
+    messages were left after the pair by the caps.
     """
 
     messages: tuple[SelectedMessage, ...]
     examined_through: datetime | None
+    examined_through_id: str | None
     deferred: int
     dropped_paragraphs: int
 
@@ -188,6 +194,7 @@ def _truncate(text: str, max_bytes: int) -> str:
 def select_input(
     messages: tuple[MessageIn, ...],
     watermark: datetime,
+    watermark_id: str = "",
     *,
     max_messages: int = MAX_MESSAGES,
     max_bytes: int = MAX_BYTES,
@@ -199,25 +206,27 @@ def select_input(
     first message that alone exceeds the cap, truncated instead of
     deferred so it cannot wedge the conversation behind it.
 
-    Conscious decision (flagged for the lead): the watermark is a bare
-    timestamp, so an owner message sharing the watermark's exact
-    timestamp is never selected, even one deferred by the caps in the
-    pass that set the watermark. Carrying a message id in the
-    watermark would need a format decision for the stored TEXT column
-    (slice 1) and its comparisons; until then same-timestamp deferred
-    messages are lost to reflection (chat already saw them live). A
-    unit test pins this.
+    The watermark is the ``(created_at, id)`` pair; ``watermark_id``
+    defaults to ``""`` (the stored NULL id, coalesced), which selects
+    every message at the watermark timestamp. Advance is a prefix of
+    the pair order: the examined pair is the last examined message, so
+    a same-timestamp message deferred by the caps stays after it and
+    the next pass selects it.
     """
+    floor = (watermark, watermark_id)
     owner = sorted(
         (
             message
             for message in messages
-            if message.role == "user" and message.kind is None and message.created_at > watermark
+            if message.role == "user"
+            and message.kind is None
+            and (message.created_at, message.id) > floor
         ),
-        key=lambda message: message.created_at,
+        key=lambda message: (message.created_at, message.id),
     )
     selected: list[SelectedMessage] = []
     examined_through: datetime | None = None
+    examined_through_id: str | None = None
     dropped_total = 0
     used = 0
     examined = 0
@@ -233,16 +242,19 @@ def select_input(
                 examined += 1
                 dropped_total += dropped
                 examined_through = message.created_at
+                examined_through_id = message.id
             break
         examined += 1
         dropped_total += dropped
         examined_through = message.created_at
+        examined_through_id = message.id
         if kept:
             used += size
             selected.append(SelectedMessage(kept, message.created_at, dropped))
     return Selection(
         messages=tuple(selected),
         examined_through=examined_through,
+        examined_through_id=examined_through_id,
         deferred=len(owner) - examined,
         dropped_paragraphs=dropped_total,
     )
