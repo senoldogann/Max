@@ -75,6 +75,8 @@
   In the iPhone viewer, Trackpad is on by default: one finger moves the pointer, a tap clicks
   where it points, and two fingers scroll. Turn Trackpad off to tap the page directly.
   The Mac continues to use its mouse or trackpad as usual.
+  A reconnect clears the app's local control state and pending input. The owner takes
+  control again on the new connection; seeing the picture return does not restore a hold.
   **Owner help (task 249):** at a login, CAPTCHA or payment step it may not pass, the agent calls
   `request_owner_help` with that typed kind. The run pauses under the owner-holder state (input tools
   refused) and waits; a `help_requested` run event (the kind only, never page text) and a Time Sensitive

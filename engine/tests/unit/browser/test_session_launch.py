@@ -105,6 +105,7 @@ def test_launch_kwargs_are_exactly_the_production_ones(
             "--use-mock-keychain",
             "--password-store=basic",
         ],
+        "args": ["--hide-crash-restore-bubble"],
     }
     assert context.closed
     assert playwright.stopped
