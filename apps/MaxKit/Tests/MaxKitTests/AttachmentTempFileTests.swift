@@ -40,25 +40,30 @@ final class AttachmentTempFileTests: XCTestCase {
     /// Task 646: the picker copy streams under its cap and stops
     /// there, instead of copying a whole oversized source first.
     func testPickedVideoCopyStopsAtTheCap() throws {
+        // The picker copies sit flat in the shared temporary directory,
+        // and landq runs up to three Mac checks side by side, so the
+        // listing only counts copies carrying this test's own unique
+        // name (#842 was rejected when another check's copy appeared).
+        let name = "\(UUID().uuidString)-clip.mp4"
         let source = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString + "-clip.mp4")
+            .appendingPathComponent("source-" + name)
         try Data(repeating: 7, count: 100).write(to: source)
         defer { try? FileManager.default.removeItem(at: source) }
         func pickedCopies() throws -> Set<String> {
             Set(try FileManager.default.contentsOfDirectory(
                 atPath: FileManager.default.temporaryDirectory.path
-            ).filter { $0.hasPrefix("max-picked-video-") && $0.hasSuffix("-clip.mp4") })
+            ).filter { $0.hasPrefix("max-picked-video-") && $0.hasSuffix("-" + name) })
         }
         let before = try pickedCopies()
 
         let copy = try XCTUnwrap(
-            copyPickedVideoToOwnedTempFile(source, name: "clip.mp4", limitBytes: 100)
+            copyPickedVideoToOwnedTempFile(source, name: name, limitBytes: 100)
         )
         defer { try? FileManager.default.removeItem(at: copy) }
         XCTAssertEqual(try Data(contentsOf: copy).count, 100)
 
         XCTAssertNil(
-            copyPickedVideoToOwnedTempFile(source, name: "clip.mp4", limitBytes: 99)
+            copyPickedVideoToOwnedTempFile(source, name: name, limitBytes: 99)
         )
         // The partial copy is removed, not left in the temp directory.
         XCTAssertEqual(try pickedCopies().subtracting(before), [copy.lastPathComponent])
