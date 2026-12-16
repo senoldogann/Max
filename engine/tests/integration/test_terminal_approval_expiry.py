@@ -91,12 +91,15 @@ class _HeldVault(FakeVault):
         super().__init__()
         self.entered = asyncio.Event()
         self.release = asyncio.Event()
+        self.stored = asyncio.Event()
 
     async def save(self, request: SecretSaveRequest) -> str:
         if not self.entered.is_set():
             self.entered.set()
             await self.release.wait()
-        return await super().save(request)
+        entry = await super().save(request)
+        self.stored.set()
+        return entry
 
 
 @pytest.mark.parametrize("stop", [False, True])
@@ -169,7 +172,8 @@ def test_busy_terminal_expires_card_before_end_without_blocking(
                     is None
                 )
                 vault.release.set()
-                assert await saving is None
+                await vault.stored.wait()
+                assert not saving.done()  # The owner's receipt waits for the ref-free expiry.
                 assert fixture.store.status_of(card.id) == "pending"
                 assert [row.id for row in secret_store.list(["pending"], 10)] == [secret_card.id]
                 fixture.set_policy("web_browsing", "block")
@@ -180,7 +184,9 @@ def test_busy_terminal_expires_card_before_end_without_blocking(
             else:
                 await task
             vault.release.set()
-            assert await saving is None and len(vault.saves) == 1
+            saved = await saving
+            assert saved is not None and saved.status == "saved" and saved.entry_ref is None
+            assert len(vault.saves) == 1
             with pytest.raises(asyncio.CancelledError):
                 await check
             with pytest.raises(asyncio.CancelledError):
@@ -192,7 +198,7 @@ def test_busy_terminal_expires_card_before_end_without_blocking(
                 + terminal
             ).split()
             assert fixture.store.status_of(card.id) == "expired"
-            assert events[3].data["status"] == "expired"
+            assert events[3].data["status"] == "expired" and events[3].data["entry_ref"] is None
             step = events[4].data
             assert (step["kind"], step["outcome"], step["reason"]) == (
                 "approval_ask",

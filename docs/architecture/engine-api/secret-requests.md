@@ -15,3 +15,9 @@ Part of [Max architecture: engine and API](../engine-api.md).
   or returned, and the model learns only the saved entry ref or the cancellation. Until tasks 309/310
   wire the signed vault helper behind the seam, a save answers 503 `vault_unavailable` and the card
   stays pending.
+- **A Save admitted before Stop (task 850):** if its vault write succeeds after the run begins ending,
+  the owner gets a saved receipt once that card expires and the ledger records the entry. The late
+  response contains no entry ref and the stopped run keeps its expired event, never the saved ref.
+  A deleted card is not recreated, and a receipt write failure is not counted as a success.
+  New saves after the run begins ending are refused. A delayed expiry event cannot replace an owner's
+  saved receipt in the open chat.

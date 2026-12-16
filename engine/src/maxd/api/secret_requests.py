@@ -44,8 +44,8 @@ class SecretRequestOut(ResponseModel):
     site: str
     kind: SecretKind
     status: SecretRequestStatus
-    #: The vault entry ref once saved; null while pending and after a
-    #: cancel or expiry. The value itself is never in an answer.
+    #: The vault entry ref when available. A late saved receipt omits it;
+    #: the value itself is never in an answer.
     entry_ref: str | None
     created_at: str
     decided_at: str | None

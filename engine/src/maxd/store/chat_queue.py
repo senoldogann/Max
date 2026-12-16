@@ -266,12 +266,17 @@ def claim_next_chat_message(
     scheduled run queued in its home chat keeps the schedule's own
     mode, whatever the chat's mode is (task 566).
 
-    ``include_scheduled`` is false while the scheduler-wide hold is on:
-    a scheduled row then stays queued for the next advance after the
-    hold lifts, instead of starting under it (task 448). Owner messages
+    An unheld pre-read can go stale before this transaction: check the
+    durable hold again in the claim (task 841). Keep excluding scheduled
+    rows when the pre-read said held or failed (task 448). Owner messages
     are claimed either way: the hold pauses schedules, not chats.
     """
-    scheduled_filter = "" if include_scheduled else " AND schedule_id IS NULL"
+    scheduled_filter = (
+        " AND (schedule_id IS NULL OR NOT EXISTS (SELECT 1 FROM scheduler_state"
+        " WHERE id = 1 AND paused = 1))"
+        if include_scheduled
+        else " AND schedule_id IS NULL"
+    )
     with closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         row = cast(
