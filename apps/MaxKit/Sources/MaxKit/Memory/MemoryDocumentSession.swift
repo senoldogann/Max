@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 
 /// One Identity, Soul or Memory document: loading it, editing a draft, and saving
 /// the draft back through `MaxClient`.
@@ -8,6 +9,19 @@ import Observation
 /// the same way: a conflict (409) keeps the draft and offers a reload,
 /// an oversized file (413) and an empty IDENTITY.md or SOUL.md (422) name their cause,
 /// and any other failure keeps the draft with a plain message.
+private let memoryLoadLogger = Logger(subsystem: "dev.senoldogan.max", category: "MemoryLoad")
+
+/// Logs how long a card tap took to put the viewer on screen, so the
+/// open time is measured on the owner's Mac and phone, not guessed
+/// (task 853). A nil tap (a push opened the viewer) logs nothing.
+@MainActor
+public func logMemoryViewerOpen(file: MemoryDocumentFile, tappedAt: Date?) {
+    guard let tappedAt else { return }
+    memoryLoadLogger.info(
+        "viewer \(file.rawValue, privacy: .public) open in \(Int(Date().timeIntervalSince(tappedAt) * 1000), privacy: .public) ms"
+    )
+}
+
 @MainActor
 @Observable
 public final class MemoryDocumentSession: Identifiable {
@@ -81,6 +95,7 @@ public final class MemoryDocumentSession: Identifiable {
     /// draft is kept (task 434).
     public func load(discardingDraft: Bool = false) async {
         guard !working, discardingDraft || !editing else { return }
+        let loadStarted = Date()
         working = true
         defer { working = false }
         let editingAtStart = editing
@@ -103,6 +118,9 @@ public final class MemoryDocumentSession: Identifiable {
             guard !Task.isCancelled, editing == editingAtStart, draft == draftAtStart
             else { return }
             document = loaded
+            memoryLoadLogger.info(
+                "loaded \(self.file.rawValue, privacy: .public) in \(Int(Date().timeIntervalSince(loadStarted) * 1000), privacy: .public) ms, \(loaded.content.count, privacy: .public) chars"
+            )
             draft = ""
             editing = false
             conflict = false
