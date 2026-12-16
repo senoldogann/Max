@@ -23,11 +23,11 @@ public enum LoginItemStatus: String, Equatable, Sendable {
     public var label: String {
         switch self {
         case .enabled:
-            return String(localized: "Opens at login", bundle: .module)
+            return String(localized: "Opens at login", table: "Agent", bundle: .module)
         case .requiresApproval:
-            return String(localized: "Waiting for your approval", bundle: .module)
+            return String(localized: "Waiting for your approval", table: "Agent", bundle: .module)
         case .notRegistered, .notFound:
-            return String(localized: "Off", bundle: .module)
+            return String(localized: "Off", table: "Agent", bundle: .module)
         }
     }
 
@@ -37,16 +37,16 @@ public enum LoginItemStatus: String, Equatable, Sendable {
         case .enabled:
             return String(
                 localized:
-                    "Max comes back by itself after a restart, with its menu bar item, approvals and pairing.",
+                    "Max comes back by itself after a restart, with its menu bar item, approvals and pairing.", table: "Agent",
                 bundle: .module
             )
         case .requiresApproval:
             return String(
-                localized: "Allow Max in System Settings → General → Login Items.",
+                localized: "Allow Max in System Settings → General → Login Items.", table: "Agent",
                 bundle: .module
             )
         case .notRegistered, .notFound:
-            return String(localized: "Max opens only when you open it.", bundle: .module)
+            return String(localized: "Max opens only when you open it.", table: "Agent", bundle: .module)
         }
     }
 

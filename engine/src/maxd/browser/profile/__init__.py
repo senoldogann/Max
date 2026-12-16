@@ -1,20 +1,30 @@
-"""The Max Chrome profile: sign-in import, keychain marker, sign-in window."""
+"""The Max Chrome profile: sign-in and history import, keychain marker, sign-in window."""
 
 from maxd.browser.profile.errors import (
     ChromeRunningError,
     CookieImportError,
     CookiesNotFoundError,
+    CookiesTooLargeError,
     ImportStagingLeftError,
     InvalidSourceProfileError,
     MaxProfileHeldError,
 )
 from maxd.browser.profile.holder import profile_holder_pid
 from maxd.browser.profile.import_cookies import (
+    MAX_COOKIE_FILE_BYTES,
     CopiedFile,
     ImportReport,
     ensure_max_profile,
     import_cookies,
     validate_source_profile,
+)
+from maxd.browser.profile.import_history import (
+    HISTORY_CONSENT_WARNING,
+    HistoryConsentError,
+    HistoryImportError,
+    HistoryImportReport,
+    HistoryNotFoundError,
+    import_history,
 )
 from maxd.browser.profile.keychain import (
     KeychainMarkerError,
@@ -49,11 +59,18 @@ from maxd.browser.profile.preferences import keep_session_cookies, with_crashed_
 from maxd.browser.profile.readable import count_context_cookies, readable_cookie_count
 
 __all__ = [
+    "HISTORY_CONSENT_WARNING",
+    "MAX_COOKIE_FILE_BYTES",
     "ChromeNotInstalledError",
     "ChromeRunningError",
     "CookieImportError",
     "CookiesNotFoundError",
+    "CookiesTooLargeError",
     "CopiedFile",
+    "HistoryConsentError",
+    "HistoryImportError",
+    "HistoryImportReport",
+    "HistoryNotFoundError",
     "ImportReport",
     "ImportStagingLeftError",
     "InvalidSignInURLError",
@@ -68,6 +85,7 @@ __all__ = [
     "count_context_cookies",
     "ensure_max_profile",
     "import_cookies",
+    "import_history",
     "keep_session_cookies",
     "keychain_switches",
     "list_source_profiles",

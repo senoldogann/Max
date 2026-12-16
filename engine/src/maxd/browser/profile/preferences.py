@@ -58,6 +58,29 @@ def with_crashed_exit(preferences: Mapping[str, object]) -> Mapping[str, object]
     }
 
 
+#: Chrome's own password, card and address saving and filling, turned off in
+#: Max's profile (docs/vault.md (c)): a password the owner types in the sign-in
+#: window must not be saved there and filled later into pages a run drives,
+#: with no engine fill, no trail and no card approval.
+SAVING_OFF: Mapping[str, Mapping[str, bool] | bool] = {
+    "credentials_enable_service": False,
+    "credentials_enable_autosignin": False,
+    "autofill": {"profile_enabled": False, "credit_card_enabled": False},
+}
+
+
+def with_saving_off(preferences: Mapping[str, object]) -> Mapping[str, object]:
+    """``preferences`` with Chrome's own saving off; other keys kept. Pure."""
+    changed: dict[str, object] = dict(preferences)
+    for key, value in SAVING_OFF.items():
+        current = preferences.get(key)
+        if isinstance(value, Mapping) and isinstance(current, dict):
+            changed[key] = {**cast(dict[str, object], current), **value}
+        else:
+            changed[key] = dict(value) if isinstance(value, Mapping) else value
+    return preferences if changed == preferences else changed
+
+
 def _read(path: Path) -> dict[str, object]:
     try:
         text = path.read_text(encoding="utf-8")
@@ -86,7 +109,21 @@ def keep_session_cookies(user_data_dir: Path, *, create: bool) -> None:
     kept = _read(path)
     if not kept and not create:
         return
-    changed = with_crashed_exit(kept)
+    _write(path, kept, with_crashed_exit(kept))
+
+
+def turn_off_chrome_saving(user_data_dir: Path) -> None:
+    """Turn Chrome's own saving off before any Chrome starts on the profile.
+
+    Blocking, and only while no Chrome holds the profile. Written even
+    on a fresh profile, so the first window never offers to save.
+    """
+    path = preferences_path(user_data_dir)
+    kept = _read(path)
+    _write(path, kept, with_saving_off(kept))
+
+
+def _write(path: Path, kept: Mapping[str, object], changed: Mapping[str, object]) -> None:
     if changed is kept:
         return
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

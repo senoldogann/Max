@@ -59,7 +59,7 @@ def profile_holder_pid(user_data_dir: Path) -> int | None:
 
 
 def refuse_while_chrome_runs(source_user_data_dir: Path) -> None:
-    """Refuse the import while the owner's Chrome holds its profile."""
+    """Refuse while the owner's Chrome holds the profile; shared by every import (task 678)."""
     try:
         pid = profile_holder_pid(source_user_data_dir)
     except CookieImportError as error:

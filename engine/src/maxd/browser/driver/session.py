@@ -25,7 +25,7 @@ from maxd.browser.driver.files import RunFiles
 from maxd.browser.driver.identity import plan_identity
 from maxd.browser.driver.launch import launch_context
 from maxd.browser.driver.link_reach import with_link_reach
-from maxd.browser.driver.page_events import PageEvents
+from maxd.browser.driver.page_events import Notice, PageEvents
 from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.read import ApprovedRead, guard_read, read_snapshot
 from maxd.browser.driver.run_tabs import RunTabs
@@ -127,7 +127,7 @@ class ChromeSession(RunTabs):
         """The runs' downloads, file choosers and screenshot files."""
         return self._files
 
-    def notices(self, run_id: str) -> tuple[str, ...]:
+    def notices(self, run_id: str) -> tuple[Notice, ...]:
         """What the run's tabs did on their own since its last view (dialogs, new tabs)."""
         return self._events.take(run_id)
 
@@ -419,15 +419,15 @@ class ChromeSession(RunTabs):
         """The kept call a number names, or ``None`` when it is no longer kept."""
         return self._records.call(run_id, number)
 
-    async def answer(self, run_id: str, number: int) -> str:
-        """What a kept call's server answered, or the line that says why it is gone."""
+    async def answer(self, run_id: str, number: int, redact: Callable[[str], str]) -> str:
+        """A kept call's answer, redacted before its cut, or the line saying it is gone."""
         call = self._records.call(run_id, number)
         if call is None:
             raise BrowserDriverError(
                 f"no call #{number} is kept: read browser_network again for the numbers"
             )
         try:
-            return await answer_text(call)
+            return await answer_text(call, redact)
         except CallGoneError as error:
             raise BrowserDriverError(str(error)) from error
 

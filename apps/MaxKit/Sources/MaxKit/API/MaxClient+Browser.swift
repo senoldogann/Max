@@ -27,28 +27,30 @@ public struct CopiedBrowserFile: Codable, Equatable, Sendable {
 ///
 /// `readableCookies` is how many cookies Max's Chrome could read back
 /// from the profile after the copy — the check that ends the import.
-/// Cookie values are never part of it.
+/// Cookie values are never part of it. Only cookies are copied, never
+/// local storage (docs/vault.md (c)).
 public struct ChromeImportResult: Codable, Equatable, Sendable {
     public var sourceProfile: String
     public var readableCookies: Int
-    public var localStorageBytes: Int
     public var copied: [CopiedBrowserFile]
-    /// A staging folder the import could not remove, holding a plain
-    /// copy of the local storage for the owner to delete; nil normally.
+    /// A staging folder the import could not remove, holding what Max's
+    /// profile had before, for the owner to delete; nil normally.
     public var stagingLeft: String?
 
     enum CodingKeys: String, CodingKey {
         case sourceProfile = "source_profile"
         case readableCookies = "readable_cookies"
-        case localStorageBytes = "local_storage_bytes"
         case copied
         case stagingLeft = "staging_left"
     }
 }
 
-/// The ordinary Chrome sign-in window was opened on Max's profile.
+/// Whether the sign-in window's Chrome took Max's profile. `opened` is
+/// false, with the named `reason` (`window_hold_timeout`), when the
+/// engine's bounded wait for that Chrome to hold the profile ran out.
 public struct SignInWindowResult: Codable, Equatable, Sendable {
     public var opened: Bool
+    public var reason: String?
 }
 
 /// The owner-started browser profile routes of the engine contract:

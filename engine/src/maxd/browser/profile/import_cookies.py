@@ -1,17 +1,18 @@
 """Adapter that seeds the Max Chrome profile with the owner's sign-ins.
 
 The owner's Chrome profile cannot be driven itself (Chrome locks a profile
-while it runs), so the two things a signed-in site needs — the cookies and
-the local storage — are copied as files into Max's profile while the
-owner's Chrome is quit, and Max's profile is marked as written with the
-system keychain (see ``profile/keychain.py``): the copies stay encrypted
-with the real macOS Keychain key they were written with, and nothing is
-decrypted or read. Cookie contents are never logged; the report carries
+while it runs), so its cookie files are copied into Max's profile while the
+owner's Chrome is quit. Seeding stays cookies-only (docs/vault.md (c)):
+local storage, passwords and card data stay behind. Max's profile is
+marked as written with the system keychain (see ``profile/keychain.py``):
+the copies stay encrypted with the real macOS Keychain key they were
+written with, and nothing is decrypted or read. Cookie contents are never logged; the report carries
 file names and byte sizes only.
 
-Ported from Dot's ``browser/chrome_import.py`` (c72dfdb3e): the copy is
-staged beside the profile and swapped in all or nothing, and the staging
-folder never stays behind unreported.
+Ported from Dot's ``browser/chrome_import.py`` (c72dfdb3e) without its
+local storage copy (PR #418 review, item 7): the copy is staged beside the
+profile and swapped in all or nothing, and the staging folder never stays
+behind unreported.
 """
 
 import contextlib
@@ -24,6 +25,7 @@ from pathlib import Path
 from maxd.browser.profile.errors import (
     CookieImportError,
     CookiesNotFoundError,
+    CookiesTooLargeError,
     ImportStagingLeftError,
     InvalidSourceProfileError,
 )
@@ -35,7 +37,6 @@ from maxd.browser.profile.keychain import marker_path, write_keychain_mode
 from maxd.browser.profile.layout import (
     COOKIE_FILE_NAMES,
     COOKIES_NAME,
-    LOCAL_STORAGE_NAME,
     MaxProfileLayout,
     cookie_files_to_copy,
     layout_for_user_data_dir,
@@ -44,6 +45,13 @@ from maxd.browser.profile.layout import (
 from maxd.browser.profile.preferences import keep_session_cookies
 
 _STAGING_NAME, _ASIDE_NAME, _REPLACED_NAME = ".max-import-staging", "previous", "replaced"
+
+#: The most one copied cookie file may weigh. A real Chrome cookie store
+#: and its SQLite sidecars are a few megabytes, so 64 MiB leaves generous
+#: headroom for a heavy profile while refusing a corrupt or planted file
+#: before it can fill Max's profile and the disk (PR #418 review).
+MAX_COOKIE_FILE_BYTES = 64 * 1024 * 1024
+_COPY_CHUNK_BYTES = 64 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,14 +67,13 @@ class ImportReport:
     """What a sign-in import copied, and where it landed.
 
     ``staging_left`` names a staging folder that could not be removed
-    after a made import: a plain local-storage copy to delete by hand.
+    after a made import: what the profile held before, to delete by hand.
     """
 
     source_profile: str
     destination_profile_dir: Path
     copied: tuple[CopiedFile, ...]
     local_state_written: bool
-    local_storage_bytes: int = 0
     staging_left: str | None = None
 
 
@@ -98,15 +105,45 @@ def ensure_max_profile(max_user_data_dir: Path) -> tuple[MaxProfileLayout, bool]
     return layout, True
 
 
+def _refuse_oversized(source_profile_dir: Path, names: tuple[str, ...]) -> None:
+    """Refuse before copying when a cookie file is over the size cap.
+
+    Checked for every file up front, so an oversized sidecar refuses
+    the import before the good files are staged either.
+    """
+    for name in names:
+        byte_size = (source_profile_dir / name).stat().st_size
+        if byte_size > MAX_COOKIE_FILE_BYTES:
+            raise CookiesTooLargeError(
+                f"Chrome's {name} file is {byte_size} bytes, over the "
+                f"{MAX_COOKIE_FILE_BYTES} byte limit for importing sign-ins; "
+                "it was not copied"
+            )
+
+
 def _copy_atomically(source: Path, destination: Path) -> int:
-    """Copy one file via a temp file in the destination dir plus rename."""
+    """Copy one file via a temp file in the destination dir plus rename.
+
+    The copy counts as it goes and stops at the size cap: a file that
+    grows after the up-front check, or a link to a device that never
+    ends, must not fill the disk either.
+    """
     handle, temp_name = tempfile.mkstemp(
         dir=destination.parent, prefix=f".{destination.name}.", suffix=".tmp"
     )
     temp_path = Path(temp_name)
     try:
         with os.fdopen(handle, "wb") as temp_file, source.open("rb") as source_file:
-            shutil.copyfileobj(source_file, temp_file)
+            copied = 0
+            while chunk := source_file.read(_COPY_CHUNK_BYTES):
+                copied += len(chunk)
+                if copied > MAX_COOKIE_FILE_BYTES:
+                    raise CookiesTooLargeError(
+                        f"Chrome's {source.name} file grew past the "
+                        f"{MAX_COOKIE_FILE_BYTES} byte limit for importing "
+                        "sign-ins while it was copied; it was not copied"
+                    )
+                temp_file.write(chunk)
             temp_file.flush()
             os.fsync(temp_file.fileno())
         temp_path.chmod(0o600)
@@ -117,27 +154,6 @@ def _copy_atomically(source: Path, destination: Path) -> int:
             temp_path.unlink()
         raise
     return byte_size
-
-
-def _tree_bytes(directory: Path) -> int:
-    return sum(
-        entry.stat().st_size
-        for entry in directory.rglob("*")
-        if entry.is_file() and not entry.is_symlink()
-    )
-
-
-def _stage_local_storage(source: Path, staged: Path) -> int:
-    """Copy the local storage tree into staging; 0 when there is none."""
-    if not source.is_dir():
-        return 0
-    shutil.copytree(source, staged)
-    for entry in [staged, *staged.rglob("*")]:
-        if entry.is_dir() and not entry.is_symlink():
-            entry.chmod(0o700)
-        elif entry.is_file() and not entry.is_symlink():
-            entry.chmod(0o600)
-    return _tree_bytes(staged)
 
 
 def _discard(path: Path) -> None:
@@ -184,10 +200,7 @@ def _swap_in(staging: Path, layout: MaxProfileLayout) -> Path | None:
     """
     aside = staging / _ASIDE_NAME
     aside.mkdir(parents=True, exist_ok=True)
-    steps = [
-        *((staging / name, layout.profile_dir / name) for name in COOKIE_FILE_NAMES),
-        (staging / LOCAL_STORAGE_NAME, layout.profile_dir / LOCAL_STORAGE_NAME),
-    ]
+    steps = [(staging / name, layout.profile_dir / name) for name in COOKIE_FILE_NAMES]
     marker = marker_path(layout.user_data_dir)
     held: list[tuple[Path, Path]] = []
     put_in: list[Path] = []
@@ -255,11 +268,12 @@ def import_cookies(
 ) -> ImportReport:
     """Copy ``source_profile``'s sign-ins into the Max profile.
 
-    Copies the cookie files (with SQLite sidecars) and the ``Local
-    Storage`` tree, and marks Max's profile ``system``. Refuses while
-    Chrome holds the source profile or a Chrome holds Max's, and when
-    there is no ``Cookies`` file. A re-import replaces the previous
-    sign-ins, dropping stale sidecars and local storage.
+    Copies the cookie files (with SQLite sidecars) and nothing else —
+    never ``Local Storage`` (docs/vault.md (c)) — and marks Max's profile
+    ``system``. Refuses while Chrome holds the source profile or a Chrome
+    holds Max's, when there is no ``Cookies`` file, and before copying
+    anything when a cookie file is over ``MAX_COOKIE_FILE_BYTES``. A
+    re-import replaces the previous cookies, dropping stale sidecars.
     """
     validate_source_profile(source_profile)
     if source_user_data_dir.resolve() == max_user_data_dir.resolve():
@@ -275,6 +289,7 @@ def import_cookies(
     names = cookie_files_to_copy(available)
     if COOKIES_NAME not in names:
         raise CookiesNotFoundError(f"no Cookies file in source profile {source_profile!r}")
+    _refuse_oversized(source_profile_dir, names)
     layout, local_state_written = ensure_max_profile(max_user_data_dir)
     staging = _prepare_staging(max_user_data_dir)
     try:
@@ -285,9 +300,6 @@ def import_cookies(
             )
             for name in names
         )
-        local_storage_bytes = _stage_local_storage(
-            source_profile_dir / LOCAL_STORAGE_NAME, staging / LOCAL_STORAGE_NAME
-        )
     except BaseException:
         _remove_staging(staging)
         raise
@@ -297,6 +309,5 @@ def import_cookies(
         destination_profile_dir=layout.profile_dir,
         copied=copied,
         local_state_written=local_state_written,
-        local_storage_bytes=local_storage_bytes,
         staging_left=None if left is None else str(left),
     )

@@ -14,11 +14,11 @@ struct MarkdownSpokenWords {
     /// The words in the app's language.
     static func localizedWords() -> MarkdownSpokenWords {
         MarkdownSpokenWords(
-            table: String(localized: "Table", bundle: .module),
-            checked: String(localized: "Checked", bundle: .module),
-            unchecked: String(localized: "Not checked", bundle: .module),
-            row: { String(localized: "Row \($0)", bundle: .module) },
-            column: { String(localized: "Column \($0)", bundle: .module) }
+            table: String(localized: "Table", table: "Chat", bundle: .module),
+            checked: String(localized: "Checked", table: "Chat", bundle: .module),
+            unchecked: String(localized: "Not checked", table: "Chat", bundle: .module),
+            row: { String(localized: "Row \($0)", table: "Chat", bundle: .module) },
+            column: { String(localized: "Column \($0)", table: "Chat", bundle: .module) }
         )
     }
 }

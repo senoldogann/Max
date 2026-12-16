@@ -17,14 +17,15 @@ from playwright.async_api import CDPSession, Page
 
 from maxd.browser.driver import BrowserConfig, ChromeSession
 from maxd.browser.driver.extensions import ExtensionLoader
-from maxd.browser.driver.fill_secret import FillSecretResult, fill_secret_field
+from maxd.browser.driver.fill_secret import FillSecretResult, field_autocomplete, fill_secret_field
 from maxd.browser.driver.types import ElementRef
-from maxd.browser.profile.errors import BrowserInUseError
+from maxd.browser.profile.errors import BrowserInUseError, BrowserLessonOpenError
 from maxd.browser.profile.holder import refuse_launch_over_held_profile
 from maxd.browser.profiles import INCOGNITO_PROFILE, ProfileStore, ProfileView
 from maxd.browser.view import BrowserView
 from maxd.erase_gate import EraseGate
 from maxd.live.handoff import OwnerControl
+from maxd.safari.desk import SafariDesk
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,8 @@ class BrowserServiceClosed(RuntimeError):
 
 class BrowserErasing(BrowserServiceClosed):
     """The owner's erase runs: Chrome is not launched on the profile about to go."""
+
+    code = "browser_erasing"
 
 
 class BrowserService:
@@ -78,6 +81,9 @@ class BrowserService:
         #: live route and the run's tools share this service, and a run's end
         #: reaches it through ``close_run``.
         self.owner_control = OwnerControl()
+        #: Each run's tab in the owner's Safari (task 634). It lives here for
+        #: the same reason: a run's end forgets its tab through ``close_run``.
+        self.safari = SafariDesk()
         #: Shared with the run launcher; up while the owner's erase runs.
         self.erase_gate = EraseGate()
 
@@ -127,6 +133,7 @@ class BrowserService:
         secret: str,
         expected_url: str,
         live: Callable[[], bool],
+        field_tokens: frozenset[str] | None = None,
     ) -> FillSecretResult:
         """Fill a saved password into the field ``ref`` points at (task 310).
 
@@ -146,7 +153,10 @@ class BrowserService:
         session = await self.session()
 
         def check() -> str | None:
-            if self.owner_control.get(run_id).owners:
+            state = self.owner_control.get(run_id)
+            if state.ended:
+                return "run_ended"
+            if state.owners:
                 return "owner_control"
             if not live():
                 return "run_ended"
@@ -164,6 +174,7 @@ class BrowserService:
                 secret,
                 expected_url,
                 check,
+                field_tokens,
             )
 
         return await session.on_page(run_id, _fill)
@@ -180,7 +191,7 @@ class BrowserService:
         )
 
     @contextlib.asynccontextmanager
-    async def profile_work(self) -> AsyncGenerator[None]:
+    async def profile_work(self, lesson_open: Callable[[], bool]) -> AsyncGenerator[None]:
         """Close the idle runs' session for work on the profile itself.
 
         Importing the owner's sign-ins and opening a sign-in window
@@ -191,12 +202,25 @@ class BrowserService:
         tabs are dropped, and ``session()`` waits on the lifecycle
         lock until the work is done; the next browser action
         relaunches Chrome on the profile as the work left it.
+        While ``lesson_open`` says a browser lesson's tab is open it
+        refuses with :class:`BrowserLessonOpenError` the same way.
+        ``lesson_open`` is required, with no default: a caller that
+        forgets it must fail loudly, not silently skip the lesson check
+        (task 555, PR #418 follow-up).
         """
         async with self._lifecycle:
             if self._closed:
                 raise BrowserServiceClosed("Max browser service is closed")
+            if self.erase_gate.up:
+                # No import or sign-in window writes or opens the profile
+                # the erase is removing (PR #418 review).
+                raise BrowserErasing("Max is erasing its data; try again when it is done")
             if self._run_in_browser():
                 raise BrowserInUseError(_BROWSER_IN_USE)
+            if lesson_open():
+                raise BrowserLessonOpenError(
+                    "a browser lesson is open; finish or discard it, then try again"
+                )
             self._forget_tabs()
             await self._session.close()
             yield
@@ -251,11 +275,23 @@ class BrowserService:
             self._session = ChromeSession(self._config)
             return views
 
-    def view(self, run_id: str) -> BrowserView:
-        """The calling run's own view; never another run's."""
+    async def field_autocomplete(self, run_id: str, ref: str, expected: ElementRef) -> str | None:
+        """The field's autocomplete attribute, read before any secret (task 376)."""
+        session = await self.session()
+
+        async def _read(page: Page) -> str | None:
+            return await field_autocomplete(
+                page, ref, {ref: expected}, self._config.action_timeout_ms
+            )
+
+        return await session.on_page(run_id, _read)
+
+    def view(self, run_id: str, redact: Callable[[str], str]) -> BrowserView:
+        """The calling run's own view; never another run's. ``redact`` is the
+        run's secret redaction, applied before the view clips page text."""
         view = self._views.get(run_id)
         if view is None:
-            view = BrowserView(self._session, run_id)
+            view = BrowserView(self._session, run_id, redact)
             self._views[run_id] = view
         return view
 
@@ -293,6 +329,7 @@ class BrowserService:
         time runs out, so the owner can finish what the run handed over.
         """
         self.owner_control.forget(run_id)
+        self.safari.forget(run_id)
         # A held tab stays open for the owner with no sign that Max drove it.
         await self._session.hide_cursor(run_id)
         if run_id in self._held and not self._closed:
@@ -354,6 +391,9 @@ class BrowserService:
         return True
 
     async def close(self) -> None:
+        # Wake tool calls waiting out an owner hold (task 597) first:
+        # shutdown must not leave them parked on a hold nobody hands back.
+        self.owner_control.close()
         try:
             async with asyncio.timeout(CLOSE_TIMEOUT_SECONDS), self._lifecycle:
                 self._closed = True
