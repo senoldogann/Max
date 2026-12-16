@@ -13,8 +13,9 @@ tainted run is refused before any card whose text would be cut
 
 from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.card_fit import EXCERPT_LIMIT, joined_lines
+from maxd.approvals.card_rows import rows as _rows
 from maxd.approvals.summary import clean_label
-from maxd.approvals.types import ApprovalDetail
+from maxd.approvals.types import ApprovalDetail, ApprovalPresentation, ApprovalTitleArgs
 from maxd.files.review import FileReview
 from maxd.memory.diff import LineChange, change_counts
 
@@ -104,4 +105,14 @@ def file_rows(target: ToolTarget) -> tuple[ApprovalDetail | None, ...]:
         _row("File", elided_path(target.name or "", EXCERPT_LIMIT)),
         _row("Action", clean_label(target.action, 32)),
         *review_rows(target.file_review),
+    )
+
+
+def file_presentation(category_row: ApprovalDetail, target: ToolTarget) -> ApprovalPresentation:
+    """A file tool's card: the path, elided so its name shows, and what a change writes."""
+    return ApprovalPresentation(
+        "generic",
+        ApprovalTitleArgs(control=file_title(target)),
+        "generic",
+        _rows(*file_rows(target), category_row),
     )
