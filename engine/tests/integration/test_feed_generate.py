@@ -1,6 +1,7 @@
 """Task 659: feed prompt and Generate, found missing in task 267.
 Pins the round trip and each refusal: no prompt, running, stop-all, shutdown."""
 
+import asyncio
 import threading
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -12,11 +13,21 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from maxd.agent.run_tokens import RunTokens
+from maxd.agent.tools.mcp_server import LocalMcp
+from maxd.agent.tools.registry import ToolRegistry
 from maxd.api import create_app
+from maxd.api.app import create_app_with_approvals
 from maxd.api.settings import RestartSignal
+from maxd.approvals.broker import ApprovalBroker
+from maxd.browser.driver import BrowserConfig
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.net.fetch import FetchAuthorizer
 from maxd.providers.base import Done, TextDelta
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore
+from maxd.store.approvals import ApprovalStore
+from maxd.store.policy import PolicyStore
 from support.run_resume import TurnProvider, headers, wait_for
 from support.run_stop import TryEndGate
 from support.waits import HANG_GUARD_SECONDS
@@ -30,6 +41,23 @@ def _client(
 ) -> Generator[tuple[Settings, httpx.Client, FastAPI]]:
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, provider)
+    token = DeviceTokenStore(settings.database_path).create_device_token("test")
+    with cast(httpx.Client, TestClient(app, headers=headers(token))) as client:
+        yield settings, client, app
+
+
+@contextmanager
+def _client_with_tools(
+    tmp_path: Path, provider: TurnProvider
+) -> Generator[tuple[Settings, httpx.Client, FastAPI]]:
+    """An app whose runs hold tool access: a feed picture is fetched only under a gate."""
+    settings = Settings(data_dir=tmp_path)
+    broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)
+    browser = BrowserService(
+        BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
+    )
+    mcp = LocalMcp(browser, ToolRegistry(()), RunTokens())
+    app = create_app_with_approvals(settings, provider, mcp, broker)
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
     with cast(httpx.Client, TestClient(app, headers=headers(token))) as client:
         yield settings, client, app
@@ -75,6 +103,97 @@ def test_generate_runs_the_prompt_and_the_post_lands_in_the_feed(tmp_path: Path)
         assert item["title"] == PROMPT
         assert item["summary"] == "Today in short."
         assert item["status"] == "done"
+
+
+def test_generate_stores_picture_from_cited_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = TurnProvider([[TextDelta("Today: https://example.com/a"), Done()]])
+    seen: list[str] = []
+
+    class _Pictures:
+        @classmethod
+        def on_this_mac(cls, _settings: Settings) -> "_Pictures":
+            return cls()
+
+        async def for_reply(self, reply: str, _authorize: FetchAuthorizer) -> str | None:
+            seen.append(reply)
+            return "media-1"
+
+    monkeypatch.setattr("maxd.api.run_feed_picture.FeedPictures", _Pictures)
+    with _client_with_tools(tmp_path, provider) as (settings, client, _app):
+        _set_prompt(client)
+        run_id = client.post("/v1/feed/generate").json()["run_id"]
+        runs = RunStore(settings.database_path)
+        wait_for(lambda: (r := runs.get_run(run_id)) is not None and r.status == "done", "finish")
+        [item] = client.get("/v1/feed?limit=10").json()
+        assert item["picture_id"] == "media-1"
+        assert seen == ["Today: https://example.com/a"]
+
+
+def test_web_browsing_block_fetches_no_feed_picture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fetched: list[str] = []
+
+    class _Pictures:
+        @classmethod
+        def on_this_mac(cls, _settings: Settings) -> "_Pictures":
+            return cls()
+
+        async def for_reply(self, reply: str, authorize: FetchAuthorizer) -> str | None:
+            if not await authorize("https://example.com/a"):
+                return None
+            fetched.append(reply)
+            return "media-1"
+
+    monkeypatch.setattr("maxd.api.run_feed_picture.FeedPictures", _Pictures)
+    provider = TurnProvider([[TextDelta("Today: https://example.com/a"), Done()]])
+    with _client_with_tools(tmp_path, provider) as (settings, client, _app):
+        store = PolicyStore(settings.database_path)
+        store.patch("web_browsing", "block", store.read().revision)
+        _set_prompt(client)
+        run_id = client.post("/v1/feed/generate").json()["run_id"]
+        runs = RunStore(settings.database_path)
+        wait_for(lambda: (r := runs.get_run(run_id)) is not None and r.status == "done", "finish")
+        [item] = client.get("/v1/feed?limit=10").json()
+        assert fetched == []
+        assert item.get("picture_id") is None
+
+
+def test_stop_cancels_a_pending_feed_picture_and_finalizes_without_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started, cancelled = threading.Event(), threading.Event()
+
+    class _Pictures:
+        @classmethod
+        def on_this_mac(cls, _settings: Settings) -> "_Pictures":
+            return cls()
+
+        async def for_reply(self, _reply: str, _authorize: FetchAuthorizer) -> str | None:
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+            return "media-1"
+
+    monkeypatch.setattr("maxd.api.run_feed_picture.FeedPictures", _Pictures)
+    provider = TurnProvider([[TextDelta("Today: https://example.com/a"), Done()]])
+    with _client_with_tools(tmp_path, provider) as (settings, client, _app):
+        _set_prompt(client)
+        run_id = client.post("/v1/feed/generate").json()["run_id"]
+        assert started.wait(timeout=HANG_GUARD_SECONDS)
+        assert client.post(f"/v1/runs/{run_id}/stop").status_code == 204
+        assert cancelled.wait(timeout=HANG_GUARD_SECONDS)
+        runs = RunStore(settings.database_path)
+        wait_for(
+            lambda: (r := runs.get_run(run_id)) is not None and r.status != "running", "finish"
+        )
+        [item] = client.get("/v1/feed?limit=10").json()
+        assert item["status"] == "interrupted"
+        assert item.get("picture_id") is None
 
 
 def test_second_generate_is_refused_while_one_is_running(tmp_path: Path) -> None:

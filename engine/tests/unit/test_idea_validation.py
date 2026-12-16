@@ -51,3 +51,42 @@ def test_rejects_prose_markdown_and_too_few_ideas() -> None:
     for invalid in [f"Here are your ideas: {raw}", f"```json\n{raw}\n```", "[]"]:
         with pytest.raises(ValidationError):
             parse_ideas(invalid)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("🫖", "🫖"),
+        ("🇹🇷", "🇹🇷"),
+        ("👍🏽", "👍🏽"),
+        ("👨‍👩‍👧‍👦", "👨‍👩‍👧‍👦"),
+        ("1️⃣", "1️⃣"),
+        ("❤️", "❤️"),
+        (
+            "🏴󠁧󠁢󠁥󠁮󠁧󠁿",  # England
+            "🏴󠁧󠁢󠁥󠁮󠁧󠁿",
+        ),
+        ("", None),
+        ("a", None),
+        ("7", None),
+        ("❤", None),
+        ("🏽", None),
+        ("🇹", None),
+        ("🇦🇦", None),
+        ("🫖👍", None),
+        ("🫖‍👍", None),
+        ("🫖‍", None),
+        (" 🫖 ", None),
+        ("🫖" * 100, None),
+        (42, None),
+        (["🫖"], None),
+        ({"emoji": "🫖"}, None),
+        (None, None),
+    ],
+)
+def test_optional_emoji_keeps_only_one_fully_qualified_glyph(
+    value: object, expected: str | None
+) -> None:
+    """Task 908: invalid decoration must not discard an otherwise valid ideas batch."""
+    ideas = parse_ideas(json.dumps([IDEAS[0] | {"emoji": value}, *IDEAS[1:]]))
+    assert [idea.emoji for idea in ideas] == [expected, None, None]

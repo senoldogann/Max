@@ -17,6 +17,8 @@ from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import RUN_LIMITS, RunLauncher
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.desktop.keep_awake import disabled_keep_awake
+from maxd.ideas import store as idea_store
+from maxd.ideas.models import ChatIdea
 from maxd.ideas.routine import MORNING_SUMMARY_CRON, has_morning_summary, morning_summary_idea
 from maxd.ideas.store import IdeaStore
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -84,6 +86,24 @@ def test_a_new_install_gets_the_starter_once_in_its_language(tmp_path: Path) -> 
     assert ideas[0].spec.kind == "schedule" and ideas[0].spec.cron == MORNING_SUMMARY_CRON
     assert ideas[0].spec.title == "Sabah özeti"
     assert morning_summary_idea("en_US").title == "Morning summary"
+
+
+def test_the_daily_starter_does_not_load_emoji_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 908: existing decoration is unrelated to the startup daily check."""
+    generation = _generation(Settings(data_dir=tmp_path), "en-US")
+    spec = ChatIdea(kind="chat", title="Tea", why="Good time.", prompt="Plan tea", emoji="🫖")
+    assert generation.store.add([spec], _NOW, _ZONE)
+
+    def unexpected(_path: Path) -> dict[str, str]:
+        raise AssertionError("Only a decorated ideas path should read the emoji cache.")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(idea_store, "_read_emoji_map", unexpected)
+        asyncio.run(generation.daily(_NOW))
+
+    assert [idea.spec.emoji for idea in generation.store.list_open()] == [None, "🫖"]
 
 
 def test_a_dismissed_starter_stays_away_in_any_language(tmp_path: Path) -> None:
