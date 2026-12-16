@@ -188,7 +188,6 @@ class MacDriver:
     def _bring_forward(self, apps: Apps, frontmost: Front, owner: AppInfo, target: AppInfo) -> None:
         """Bring the target forward; the owner's app comes back after the batch."""
         bundle = bundle_of(target)
-        # Keep the owner's first front app across the batch's steps.
         if self._restore_to is None:
             self._restore_to = (owner, bundle)
         if not activate(
@@ -281,6 +280,9 @@ class MacDriver:
             raise DesktopError(DESKTOP_TARGET_CHANGED)
         return running
 
+    def _leave_owner_focus(self) -> None:
+        self._restore_to = None
+
     def prepare_drag(
         self, snapshot: Snapshot, key: int, destination: int, step: Step, live: Callable[[], bool]
     ) -> PreparedControl:
@@ -358,7 +360,7 @@ class MacDriver:
                 native = (ax, events, frontmost)
                 note = self.paths.dispatch(step_input(
                     step, snapshot, bundle, approved, element, root, native, owner,
-                    bring_forward, live))  # fmt: skip
+                    bring_forward, live, self._leave_owner_focus))  # fmt: skip
             settle(ax, snapshot.pid)
             return note
 
@@ -406,7 +408,7 @@ class MacDriver:
                 native = (ax, events, frontmost)
                 note = self.paths.dispatch(step_input(
                     step, snapshot, bundle, None, None, root, native, owner,
-                    bring_forward, live))  # fmt: skip
+                    bring_forward, live, self._leave_owner_focus))  # fmt: skip
             else:
                 raise DesktopError("This desktop step needs a reference.")
             settle(ax, snapshot.pid)
