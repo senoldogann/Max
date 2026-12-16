@@ -48,6 +48,10 @@ struct IOSRootView: View {
     /// connection logic replaces that value whole, never one session
     /// at a time.
     var chatSession: ChatSession? { sessions.chat }
+    /// Ask and conversation links that arrived before the chat session
+    /// (a cold-start Siri request); handled when the session arrives
+    /// (task 751, `IOSRootView+DeepLinks.swift`).
+    @State var pendingSessionLinks = PendingSessionLinks()
     var sideChatList: SideChatList? { sessions.sideChats }
     var goalsSession: GoalsSession? { sessions.goals }
     var feedSession: FeedSession? { sessions.feed }
@@ -168,6 +172,9 @@ struct IOSRootView: View {
         .onChange(of: visibleChatID) { _, _ in updatePushVisibleChat() }
         .modifier(IOSDiagnosticsHooks(selection: selection))
         .maxDeepLinkHandler(handleDeepLink)
+        .onChange(of: chatSession.map { ObjectIdentifier($0) }) { _, _ in
+            flushPendingSessionLinks()
+        }
         .modifier(IOSRootSheets(
             connection: connection,
             chatSession: chatSession,

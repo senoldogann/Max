@@ -363,7 +363,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     lambda w: register_turn_location_route(w.protected, w.settings.database_path),
     lambda w: register_located_message_route(w.protected, w.parts.launcher, w.parts.attachments),
     _skills,
-    lambda w: register_run_events(w.protected, w.parts.run_store, w.settings, w.parts.run_watchers),
+    lambda w: register_run_events(w.protected, w.parts.launcher, w.parts.run_watchers),
     lambda w: register_run_artifacts(w.protected, w.settings),
     lambda w: _register_run_stop_routes(w.protected, w.parts.launcher, w.parts.run_store),
     lambda w: register_run_resume(w.protected, w.parts.launcher),

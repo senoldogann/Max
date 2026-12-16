@@ -64,7 +64,14 @@ class TabBookkeeping:
         return page.is_closed() or any(page is item for item in self._crashed)
 
     def _mark_crashed(self, page: Page) -> None:
-        self._crashed.append(page)
+        # A crash report for a tab already forgotten is a late
+        # callback: it must not leave a reference behind (task 724).
+        if page is not self._startup_page and all(
+            page is not item for item in self._pages.all_pages()
+        ):
+            return
+        if all(page is not item for item in self._crashed):
+            self._crashed.append(page)
 
     def _on_popup(self, run_id: str, opener: Page, popup: Page) -> None:
         """A run's tab opened another: adopt it when the run's action did it.
@@ -97,13 +104,26 @@ class TabBookkeeping:
         async with self._lock:
             await self._close_page(run_id)
 
+    async def _forget_page(self, run_id: str, page: Page) -> None:
+        """Clear every page-scoped record of one tab (task 724, finding 3).
+
+        The caller has already dropped the page from ``RunPages``, so
+        late callbacks see a tab the run no longer owns and are
+        rejected; this removes what they would have recreated."""
+        self._crashed = [item for item in self._crashed if item is not page]
+        await self._events.forget_page(run_id, page)
+        self._records.forget_page(run_id, page)
+        await self._files.forget_page(run_id, page)
+        await self._cursor.forget(page)
+
     async def _close_page(self, run_id: str) -> None:
         pages = self._pages.close(run_id)
         self._issued_refs.pop(run_id, None)
-        self._events.forget(run_id, pages)
+        await self._events.forget(run_id, pages)
         self._records.forget(run_id)
-        self._files.forget(run_id)
+        await self._files.forget(run_id)
         for page in pages:
+            self._crashed = [item for item in self._crashed if item is not page]
             await self._cursor.forget(page)
         await close_pages(pages)
         await self._ledger.sync(self._context, self._pages.all_pages(), self._startup_page)

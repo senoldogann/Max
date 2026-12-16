@@ -260,15 +260,7 @@ class RunLauncher(LauncherEntries):
         return await self._end(run_id, Error(code="interrupted", message=STOPPED_MESSAGE))
 
     async def _end(self, run_id: str, event: Error) -> StopOutcome:
-        """End one in-flight run with ``event``, joining any stop in flight.
-
-        The finalization is owned by the stopper, not by this caller, so
-        cancelling the Stop request cannot abandon the run half-stopped;
-        see ``run_stop`` for the joined-caller outcome. A scheduled run
-        stopped while queued in its home chat has no task whose done
-        callback frees its scheduled-concurrency slot, so free it here;
-        a running one's slot frees in ``_task_done`` as before.
-        """
+        """Join any finalization; the stopper owns it even if this caller goes away."""
         outcome = await self._stopper.end(run_id, event)
         if outcome == "stopped" and run_id not in self._run_tasks:
             run = RunStore(self.settings.database_path).get_run(run_id)
@@ -378,19 +370,16 @@ class RunLauncher(LauncherEntries):
         self._retry.poke()
 
     def begin_closing(self) -> None:
-        """Refuse new work from now on (no message, tidy, text job,
-        reflection pass, slot or advance retry); running work is
-        untouched. A settings restart calls it before stopping the
-        server, so nothing slips in before shutdown."""
+        """Refuse new work immediately; close drains pending admissions."""
         self._closing = True
         self.advances.close()
 
     async def close(self) -> None:
         """Refuse new work, then wind every run down (see ``run_shutdown``)."""
         self.begin_closing()
-        # Free tool calls waiting out an owner hold (task 597): they are
-        # HTTP request tasks, not run tasks, so cancelling runs alone
-        # would leave them parked until their slice expires.
+        async with self.stops.admissions:
+            pass  # The last admission has settled; new ones are refused.
+        # Free held tool calls separately: they run in HTTP tasks, not run tasks.
         if self._owner_control is not None:
             self._owner_control.close()
         self._retry.close()

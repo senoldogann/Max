@@ -10,8 +10,6 @@ import SwiftUI
 /// decides that, this view only renders it. No animated transitions, so
 /// Reduce Motion stays still.
 public struct LiveDesktopCard: View {
-    /// The monitor tile in the header, the browser card's 48 pt.
-    private static let headerTileSize: CGFloat = 48
     let model: DesktopLiveViewModel
     /// The current step in words, for example "Using your Mac".
     let stepText: String
@@ -45,14 +43,7 @@ public struct LiveDesktopCard: View {
     /// the capsule below stays its own button.
     private var header: some View {
         HStack(spacing: 12) {
-            MaxIcon.monitor.image
-                .resizable()
-                .scaledToFit()
-                .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
-                .foregroundStyle(MaxTheme.ColorToken.link.color)
-                .frame(width: Self.headerTileSize, height: Self.headerTileSize)
-                .background(MaxTheme.ColorToken.link.color.opacity(0.15), in: Circle())
-                .accessibilityHidden(true)
+            MaxRowIcon(icon: .monitor)
             VStack(alignment: .leading, spacing: 2) {
                 MaxTheme.text(localized("Desktop", table: "Shared"), style: .rowTitle)
                 MaxTheme.verbatim(stepText, style: .rowSubtitle)
