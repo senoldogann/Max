@@ -79,7 +79,11 @@ extension DictationError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .microphoneDenied:
+            #if os(iOS)
+            return String(localized: "Max needs the microphone. Turn it on in Settings → Max → Microphone.", table: "Dictation", bundle: .module)
+            #else
             return String(localized: "Max needs the microphone. Turn it on in System Settings → Privacy & Security → Microphone.", table: "Dictation", bundle: .module)
+            #endif
         case .microphoneUnavailable:
             return String(localized: "Max could not find a microphone on this device.", table: "Dictation", bundle: .module)
         case .modelDownloadFailed(let cause):
