@@ -187,9 +187,9 @@ def approval_payload(
     if body_loc is not None:
         # A body the phone words from its catalog (en + tr); the summary
         # still rides along for clients that read it.
-        alert = {"title-loc-key": APPROVAL_TITLE_KEY, "body-loc-key": body_loc[0]}
+        alert = {"title-loc-key": APPROVAL_TITLE_KEY, "loc-key": body_loc[0]}
         if body_loc[1]:
-            alert["body-loc-args"] = list(body_loc[1])
+            alert["loc-args"] = list(body_loc[1])
     payload: JsonObject = {
         "aps": _aps(
             alert,
@@ -237,7 +237,7 @@ def help_payload(request_id: str, kind: str, run_id: str, conversation_id: str) 
     opens Max, and the client opens the live view for this kind). The
     typed kind and ids ride along; no page text ever does.
     """
-    alert: JsonObject = {"title-loc-key": APPROVAL_TITLE_KEY, "body-loc-key": HELP_BODY_KEY}
+    alert: JsonObject = {"title-loc-key": APPROVAL_TITLE_KEY, "loc-key": HELP_BODY_KEY}
     return {
         "aps": _aps(alert, APPROVAL_OPEN_CATEGORY, conversation_id, level="time-sensitive"),
         "kind": KIND_OWNER_HELP,
@@ -263,7 +263,7 @@ def finished_payload(
     else:
         alert = {"title": cut_on_word(title, TITLE_LIMIT)}
     if summary is None:
-        alert["body-loc-key"] = FINISHED_BODY_KEY
+        alert["loc-key"] = FINISHED_BODY_KEY
     else:
         alert["body"] = _body(summary)
     return {
@@ -284,7 +284,7 @@ def chat_finished_payload(run_id: str, conversation_id: str, summary: str | None
     without sending stored English to a Turkish screen. An empty reply
     falls back to the phone's localized "Finished.".
     """
-    alert: JsonObject = {"body-loc-key": FINISHED_BODY_KEY}
+    alert: JsonObject = {"loc-key": FINISHED_BODY_KEY}
     if summary is not None:
         alert = {"body": _body(summary)}
     return {
@@ -307,7 +307,7 @@ def chat_failed_payload(
     """
     alert: JsonObject = {"body": _body(message)}
     if body_key is not None:
-        alert = {"body-loc-key": body_key}
+        alert = {"loc-key": body_key}
     return {
         "aps": _aps(alert, FINISHED_CATEGORY, conversation_id),
         "kind": KIND_RUN_FINISHED,
@@ -357,7 +357,7 @@ def _failed_payload(
         alert: JsonObject = {"title-loc-key": SCHEDULED_TITLE_KEY}
     else:
         alert = {"title": cut_on_word(title, TITLE_LIMIT)}
-    alert["body-loc-key"] = body_key
+    alert["loc-key"] = body_key
     payload: JsonObject = {
         "aps": _aps(alert, None, conversation_id),
         "kind": kind,

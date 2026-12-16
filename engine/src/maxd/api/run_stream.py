@@ -381,6 +381,10 @@ async def stream_run(
                     continue
                 kept = await _keep_event(store, run, plan, ledger, event)
                 if isinstance(kept, TextDelta):
+                    if kept.starts_turn:
+                        # A turn break with no tool call before it is a retry that took
+                        # back the text before it; after a tool call it is the same index.
+                        tail_start = len(text)
                     text.append(kept)
                 elif isinstance(kept, ToolCall):
                     question_start = tail_start if kept.name == "ask_owner" else None

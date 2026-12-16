@@ -1,7 +1,9 @@
 """Shared helpers for the run lifecycle tests (task 142)."""
 
 import asyncio
-from datetime import UTC, datetime
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from typing import cast
 
 from maxd.api.run_limits import RunLimits
@@ -11,6 +13,18 @@ from support.waits import HANG_GUARD_SECONDS
 
 NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
 DUE = datetime(2026, 12, 10, 9, 5, tzinfo=UTC)
+
+
+def due_clock() -> Callable[[], datetime]:
+    """A launcher clock pinned to DUE, advancing with real elapsed time.
+
+    The scheduled fixtures create one-off slots at DUE; reading the wall
+    clock instead makes them more than 7 days late once real time passes
+    DUE + 7 days, and production then correctly skips them (task 776).
+    Advancing from DUE keeps retry timers honest without that expiry.
+    """
+    started = time.monotonic()
+    return lambda: DUE + timedelta(seconds=time.monotonic() - started)
 
 
 def terminal_events(settings: Settings, run_id: str) -> list[dict[str, object]]:
