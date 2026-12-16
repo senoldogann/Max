@@ -30,7 +30,11 @@ from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.read import ApprovedRead, guard_read, read_snapshot
 from maxd.browser.driver.run_tabs import RunTabs
 from maxd.browser.driver.settle import SETTLE_MAX_MS, SETTLE_QUIET_MS, wait_dom_quiet, wait_opened
-from maxd.browser.driver.shutdown import close_context_and_driver
+from maxd.browser.driver.shutdown import (
+    DRIVER_STOP_TIMEOUT_SECONDS,
+    bounded_step,
+    close_context_and_driver,
+)
 from maxd.browser.driver.tab_ledger import TabLedger
 from maxd.browser.driver.types import (
     ActResult,
@@ -50,7 +54,7 @@ from maxd.browser.watch.extract import extract_records, field_spec
 from maxd.browser.watch.network import CallGoneError, Fetched, answer_text
 from maxd.json_types import JsonValue
 from maxd.local_network import is_engine_url
-from maxd.teardown import finish_teardown
+from maxd.teardown import finish_teardown, start_or_cleanup
 
 _LOG = logging.getLogger(__name__)
 
@@ -155,18 +159,26 @@ class ChromeSession(RunTabs):
         # the profile in use (task 556).
         await asyncio.to_thread(self._prepare_profile)
         playwright, context = await launch_context(self._config)
-        await self._ledger.close_left(context)
-        startup = next((page for page in context.pages if not page.is_closed()), None)
+        # Provisional ownership first, before any await (task 724,
+        # finding 2): from here a cancellation or a startup failure
+        # closes both handles instead of losing them, so a later
+        # close() is never the only thing that could have.
         self._playwright = playwright
         self._context = context
+        startup = next((page for page in context.pages if not page.is_closed()), None)
         self._startup_page = startup
         if startup is not None:
             startup.on("crash", self._mark_crashed)
-        # Approved extensions load again at each start; a failure is logged (task 560).
         try:
-            await self._extensions.reload_at_start()
-        except BrowserDriverError as error:
-            _LOG.warning("browser_extensions_start_failed", extra={"error": str(error)})
+            await self._ledger.close_left(context)
+            # Approved extensions load again at each start; a failure is logged (task 560).
+            try:
+                await self._extensions.reload_at_start()
+            except BrowserDriverError as error:
+                _LOG.warning("browser_extensions_start_failed", extra={"error": str(error)})
+        except BaseException:
+            await self._close()
+            raise
 
     async def close(self) -> bool:
         """Close Chrome; whether both handles are proven closed."""
@@ -228,7 +240,12 @@ class ChromeSession(RunTabs):
         browser = self._context.browser if self._context is not None else None
         if browser is None:
             raise BrowserDriverError("the browser is closed or has not started")
-        self._browser_cdp = await browser.new_browser_cdp_session()
+        self._browser_cdp = await start_or_cleanup(
+            browser.new_browser_cdp_session(),
+            lambda cdp: bounded_step(
+                "browser_cdp_detach", cdp.detach(), DRIVER_STOP_TIMEOUT_SECONDS
+            ),
+        )
         return self._browser_cdp
 
     async def _page_for(self, run_id: str) -> Page:

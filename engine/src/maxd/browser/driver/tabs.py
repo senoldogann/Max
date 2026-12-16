@@ -22,6 +22,7 @@ from maxd.browser.driver.read import close_pages, open_background_page
 from maxd.browser.driver.tab_ledger import TabLedger
 from maxd.browser.driver.types import BrowserConfig, BrowserDriverError, ElementRef
 from maxd.browser.watch import TabWatch
+from maxd.teardown import start_or_cleanup
 
 #: The most tabs one run keeps open at once, its first tab and popups included.
 MAX_RUN_TABS = 8
@@ -161,7 +162,7 @@ class TabBookkeeping:
             context = self._context
             if context is None or not self._browser_up():
                 raise BrowserDriverError("the lesson browser is no longer available")
-            page = await context.new_page()
+            page = await start_or_cleanup(context.new_page(), lambda opened: close_pages((opened,)))
             try:
                 return page, await context.new_cdp_session(page)
             except BaseException:
