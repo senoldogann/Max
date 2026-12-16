@@ -18,6 +18,8 @@ Part of [Max architecture: apps](../apps.md).
   through a read-only SQLite connection; an engine that knows fewer migrations than the database is refused
   (`Install refused: engine schema N is older than database schema M` in `engine-install.log`), the running
   engine is left alone, and later launches of the same app re-check that receipt without preparing again.
+  Every `engine-install.log` line starts with a UTC ISO 8601 timestamp, including installer command output,
+  and each install attempt ends with one `Install summary: from=<build|none> to=<build|none> ms=<elapsed> outcome=<ready|refused|rolled_back|awaiting_approval|failed>` line.
   Just before the switch it writes `.engine-install-verifying` in the data directory (the build and the
   database version with the old engine stopped, and the backup's name) and removes it once the health verdict
   is in. After a failed verdict, the installer stops MaxAgent and takes the data lease before recording
