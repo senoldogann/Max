@@ -113,6 +113,9 @@ class OwnerPresence:
             self._own_spans = [span for span in self._own_spans if span[1] > self._known]
         return is_away(self._known, now, self._away_after_s)
 
+    def note_owner_return(self) -> None:
+        self._known = self._clock()
+
     def note_own_input(self, began: float, ended: float) -> None:
         """Remember a span of our own HID input, so it is not the owner's.
 
