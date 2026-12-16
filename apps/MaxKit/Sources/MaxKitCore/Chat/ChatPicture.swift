@@ -109,7 +109,7 @@ package func sentPhotoSize(
 /// use these frames so a wrap cannot shift the next message.
 package func sentPhotoFrames(sizes: [CGSize], limit: CGFloat, spacing: CGFloat) -> [CGRect] {
     var frames: [CGRect] = []
-    var origin = CGPoint.zero
+    var origin = CGPoint(x: 0, y: 0)
     var rowHeight: CGFloat = 0
     for size in sizes {
         if origin.x > 0, origin.x + size.width > limit {
