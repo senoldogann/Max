@@ -285,4 +285,38 @@ final class ConnectionStateTests: XCTestCase {
         XCTAssertFalse(machine.isConnecting)
         XCTAssertNil(machine.currentRequest)
     }
+
+    /// The iPhone adapter seam (task 433, M95): the attempt's last
+    /// await is where the root can become unavailable or start leaving
+    /// the pairing, so the ending is decided from state read after it
+    /// and handed to `finish` with no await in between. Deciding
+    /// before that await ran the queued trigger into a session the app
+    /// had just given up on. This drives the machine the way
+    /// `IOSRootView.runReconnects` does, flipping the root during the
+    /// simulated last await.
+    func testQueuedTriggerDropsWhenRootTurnsUnavailableDuringLastAwait() {
+        for flip in ["unavailable", "leavingPairing", "neither"] {
+            var machine = ReconnectMachine<ReconnectTrigger>()
+            var isUnavailable = false
+            var isLeavingPairing = false
+            XCTAssertEqual(machine.apply(.request(.engineBack)), .run(.engineBack))
+            // A second trigger queues behind the running attempt.
+            XCTAssertEqual(machine.apply(.request(.tokenRejected("rejected"))), .none)
+            // The attempt's last await (the drawer reload): the root
+            // changes underneath it.
+            if flip == "unavailable" { isUnavailable = true }
+            if flip == "leavingPairing" { isLeavingPairing = true }
+            let endedUnavailable = reconnectEndedUnavailable(
+                isUnavailable: isUnavailable, isLeavingPairing: isLeavingPairing
+            )
+            let effect = machine.apply(.finish(dropPending: endedUnavailable))
+            if flip == "neither" {
+                XCTAssertEqual(effect, .run(.tokenRejected("rejected")), flip)
+                XCTAssertTrue(machine.isConnecting, flip)
+            } else {
+                XCTAssertEqual(effect, .none, flip)
+                XCTAssertFalse(machine.isConnecting, flip)
+            }
+        }
+    }
 }
