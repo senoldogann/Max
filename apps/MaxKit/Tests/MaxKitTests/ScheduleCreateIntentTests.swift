@@ -14,7 +14,7 @@ final class ScheduleCreateIntentTests: XCTestCase {
     )
 
     func testAnExactRetryReusesThePendingIntent() {
-        let first = scheduleCreateIntent(for: spec, pending: nil)
+        let first = scheduleCreateIntent(for: spec, pending: nil, newID: UUID.init)
         let retry = scheduleCreateIntent(for: spec, pending: first) {
             XCTFail("an exact retry must not draw a new id")
             return UUID()
@@ -23,15 +23,15 @@ final class ScheduleCreateIntentTests: XCTestCase {
     }
 
     func testAChangedSpecGetsANewIntent() {
-        let first = scheduleCreateIntent(for: spec, pending: nil)
+        let first = scheduleCreateIntent(for: spec, pending: nil, newID: UUID.init)
         var other = spec
         other.prompt = "Feed the cat"
-        XCTAssertNotEqual(scheduleCreateIntent(for: other, pending: first).id, first.id)
+        XCTAssertNotEqual(scheduleCreateIntent(for: other, pending: first, newID: UUID.init).id, first.id)
     }
 
     func testWithoutAPendingIntentTheSameSpecIsANewCreate() {
-        let first = scheduleCreateIntent(for: spec, pending: nil)
-        let again = scheduleCreateIntent(for: spec, pending: nil)
+        let first = scheduleCreateIntent(for: spec, pending: nil, newID: UUID.init)
+        let again = scheduleCreateIntent(for: spec, pending: nil, newID: UUID.init)
         XCTAssertNotEqual(again.id, first.id)
     }
 }

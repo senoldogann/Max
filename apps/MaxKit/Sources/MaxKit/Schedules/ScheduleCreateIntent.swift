@@ -20,7 +20,7 @@ public struct ScheduleCreateIntent: Equatable, Sendable {
 /// no pending intent, so creating the same schedule again on purpose
 /// still makes a second one.
 public func scheduleCreateIntent(
-    for spec: ScheduleSpec, pending: ScheduleCreateIntent?, newID: () -> UUID = UUID.init
+    for spec: ScheduleSpec, pending: ScheduleCreateIntent?, newID: () -> UUID
 ) -> ScheduleCreateIntent {
     if let pending, pending.spec == spec {
         return pending

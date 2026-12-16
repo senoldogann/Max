@@ -161,7 +161,7 @@ public final class SchedulesSession {
     /// mode switch; Ask Risky sends no proof.
     public func create(_ spec: ScheduleSpec) async -> Bool {
         sheetFailure = nil
-        let intent = scheduleCreateIntent(for: spec, pending: pendingCreate)
+        let intent = scheduleCreateIntent(for: spec, pending: pendingCreate, newID: UUID.init)
         pendingCreate = intent
         // An engine that predates the intent id refuses the field (task 761).
         let intentID = engineInfo?.scheduleCreateID == true ? intent.id : nil

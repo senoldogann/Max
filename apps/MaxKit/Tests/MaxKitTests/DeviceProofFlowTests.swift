@@ -282,7 +282,6 @@ final class DeviceProofFlowTests: XCTestCase {
         let proof = try XCTUnwrap(body["proof"] as? [String: Any])
         XCTAssertEqual(proof["challenge_id"] as? String, "challenge-1")
         XCTAssertEqual(proof["signature"] as? String, "c2ln")
-        XCTAssertEqual(body["id"] as? String, intent.uuidString.lowercased())
 
         ProofEngine.reset()
         _ = try await makeClient().setApprovalMode(
@@ -344,6 +343,7 @@ final class DeviceProofFlowTests: XCTestCase {
         XCTAssertEqual(body["approval_mode"] as? String, "full_auto")
         let proof = try XCTUnwrap(body["proof"] as? [String: Any])
         XCTAssertEqual(proof["signature"] as? String, "c2ln")
+        XCTAssertEqual(body["id"] as? String, intent.uuidString.lowercased())
 
         ProofEngine.reset()
         _ = try await makeClient().createSchedule(spec, proof: nil, intent: nil)
