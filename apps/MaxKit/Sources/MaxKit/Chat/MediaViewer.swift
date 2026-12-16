@@ -61,11 +61,12 @@ struct MediaViewer: View {
         .onAppear { libraryExport?.viewerAppeared() }
         .onDisappear {
             #if os(iOS)
+                libraryExport?.viewerDisappeared(shareSheetUp: shareItem != nil)
                 guard shareItem == nil else { return }
             #else
+                libraryExport?.viewerDisappeared(shareSheetUp: isExporting)
                 guard !isExporting else { return }
             #endif
-            libraryExport?.viewerDisappeared()
             if let tempFileURL {
                 removeAttachmentTempFile(tempFileURL)
             }
@@ -73,7 +74,10 @@ struct MediaViewer: View {
         }
         #if os(iOS)
             .onChange(of: libraryExport?.shareItem?.id) { _, _ in shareItem = libraryExport?.shareItem }
-            .sheet(item: $shareItem) { LibraryShareSheet(url: $0.url) }
+            .sheet(item: $shareItem) {
+                LibraryShareSheet(url: $0.url)
+                    .onDisappear { libraryExport?.shareSheetDismissed() }
+            }
         #else
             .fileExporter(
                 isPresented: $isExporting,
@@ -83,6 +87,7 @@ struct MediaViewer: View {
                     name: attachment.name, kind: attachment.kind
                 )
             ) { result in
+                libraryExport?.shareSheetDismissed()
                 exportData = nil
                 switch result {
                 case .success:
@@ -243,7 +248,13 @@ struct MediaViewer: View {
         if let libraryExport {
             LibraryViewerShareButton(export: libraryExport, identifier: "chat-media-share",
                                      isDisabled: isSaving) {
-                Task { await libraryExport.share(clear: clearForLibraryRefusal, dismiss: { dismiss() }) }
+                // Capture at the tap, before the task starts.
+                let presentation = libraryExport.presentation
+                Task {
+                    await libraryExport.share(
+                        presentation: presentation,
+                        clear: clearForLibraryRefusal, dismiss: { dismiss() })
+                }
             }
         } else if let tempFileURL {
             ShareLink(item: tempFileURL) {
@@ -315,11 +326,13 @@ struct MediaViewer: View {
     }
 
     private func save() {
+        // Capture at the tap, before the task starts (954).
+        let presentation = libraryExport?.presentation
         #if os(iOS)
-            Task { await saveToPhotos() }
+            Task { await saveToPhotos(presentation: presentation) }
         #else
             if let libraryExport {
-                Task { await saveFromLibrary(libraryExport) }
+                Task { await saveFromLibrary(libraryExport, presentation: presentation) }
             } else { isExporting = true }
         #endif
     }
@@ -336,8 +349,10 @@ struct MediaViewer: View {
     #if os(iOS)
         /// Add-only photo library access: Max saves the picture the
         /// owner chose and never reads the library.
-        private func saveToPhotos() async {
-            if let libraryExport { return await saveLibraryToPhotos(libraryExport) }
+        private func saveToPhotos(presentation: UUID?) async {
+            if let libraryExport {
+                return await saveLibraryToPhotos(libraryExport, presentation: presentation)
+            }
             guard let data, let photo = UIImage(data: data), !isSaving else {
                 showCaption(
                     String(localized: "Could not save the photo. Try again.", table: "Chat", bundle: .module)
@@ -368,10 +383,10 @@ struct MediaViewer: View {
 
     #if os(iOS)
         /// Library save (task 923): authorize, recheck, save staged.
-        private func saveLibraryToPhotos(_ libraryExport: LibraryViewerExport) async {
-            // This presentation's identity: a prompt or fetch that
-            // lands after a close/reopen saves and says nothing.
-            let presentation = libraryExport.presentation
+        private func saveLibraryToPhotos(_ libraryExport: LibraryViewerExport,
+                                         presentation: UUID?) async {
+            // The tap's identity: a prompt or fetch that lands
+            // after a close/reopen saves and says nothing.
             guard !isSaving, libraryExport.isCurrent(presentation) else { return }
             libraryExport.clearCaption()
             isSaving = true
@@ -409,8 +424,8 @@ struct MediaViewer: View {
 
     #if os(macOS)
         /// Library save (task 923): panel opens only on fresh bytes.
-        private func saveFromLibrary(_ libraryExport: LibraryViewerExport) async {
-            let presentation = libraryExport.presentation
+        private func saveFromLibrary(_ libraryExport: LibraryViewerExport,
+                                     presentation: UUID?) async {
             guard let url = await libraryExport.prepareForSave(
                 presentation: presentation,
                 clear: clearForLibraryRefusal, dismiss: { dismiss() }),

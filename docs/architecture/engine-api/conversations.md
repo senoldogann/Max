@@ -39,7 +39,11 @@ Part of [Max architecture: engine and API](../engine-api.md).
   chat has a queued or running run (the client stops it first). That check and the deletes share one write
   transaction, so a send accepted meanwhile either refuses the delete or finds no chat. Activity and Feed rows
   are read from runs, so a deleted scheduled chat leaves them too; stream readers of its runs are woken and
-  end. No files belong to a conversation under the data dir, so the rows are all of it.
+  end. After the commit the chat's attachment files are unlinked, and so are the card and Feed media
+  files only this chat referenced. That is the file boundary: run artifact files under
+  `runs/<run_id>/downloads` and `runs/<run_id>/outputs` keep their own lifecycle (only the publication
+  record goes with the run; see [run artifacts](run-artifacts.md)), and copies a device already
+  exported — share staging, a Photos save, a Finder copy — stay where they were put.
   **Revising a turn:** `POST /v1/conversations/{conversation_id}/messages/{message_id}/edit` takes a new `text`
   for one of the owner's messages, and `POST .../messages/{message_id}/regenerate` (no body) asks the same turn
   again, named by the owner's message or by its reply. Either cuts the chat back to that turn: every later
