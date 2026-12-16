@@ -25,10 +25,10 @@ Note column.
 | Two sessions, one per mode, made on first use | `pool.py` | absent | `browser/service.py` | One browser service, one session. |
 | Several profiles, one in use, an Incognito one, per-profile zoom | `profiles.py` | present | `browser/profiles.py` | Task 556; the choice and zoom persist in `browser-profiles.json`. |
 | Profile lock so two holders never share the user data directory | `profile_lock.py` | present | `browser/driver/launch.py`, `shutdown.py` | One profile lock; stated in `browser.md`. |
-| Copy a personal Chrome's cookies and local storage into Max's profile | `chrome_import.py` | partly | `browser/profile/import_cookies.py` | Max copies cookies only, never local storage (`docs/vault.md` (c)). |
+| Import sign-ins from a personal Chrome profile | `chrome_import.py` | unavailable | `api/browser_profile.py` | The legacy route refuses without touching either profile. Sign in directly in Max's browser. |
 | Keychain marker: mock or system key, so a profile is read with the key it was written with | `keychain.py` | partly | `browser/driver/launch.py` | Max always uses the system key; there is no marker file. |
-| Cookie count check that ends an import (`dotx browser import-chrome`) | `readable.py` | absent | searched `readable`, `import-chrome` | No command line for an import. |
-| Open an ordinary, non-automated Chrome window for the owner to sign in | `login.py` | absent | searched `login`, `not automated` | Sign-in happens in the run's automated tab. |
+| Cookie count check that ends an import (`dotx browser import-chrome`) | `readable.py` | unavailable | `api/browser_profile.py` | Max no longer counts cookies or opens a profile for sign-in import. |
+| Open an ordinary, non-automated Chrome window for the owner to sign in | `login.py` | present | `browser/profile/login.py` | The owner opens it explicitly from Mac Settings. |
 | Tab ledger, so a crashed process's tabs are closed by the next one | `ledger.py` | absent | `browser/driver/pages.py` | Tabs are tracked per run in memory only. |
 | One tab per run, created in the background, adoption of a tab the run opens, close on run end | `session.py`, `pages.py` | present | `browser/driver/pages.py`, `launch.py` | Stated in `browser.md`. |
 | Channel choice (Chrome, beta, canary) | `channels.py` | absent | searched `beta`, `canary` | One bundled binary. |
@@ -116,10 +116,8 @@ Each line is one board task. Acceptance criterion in one sentence.
 - **Switch a running session's mode without a restart** (`modes.py`,
   `pool.py`): the setting survives a restart and the idle session is made on
   first use.
-- **Chrome profile import, wired and checked** (`chrome_import.py`,
-  `readable.py`): one command imports cookies (never local storage,
-  `docs/vault.md` (c)) with Chrome quit, and ends by counting the cookies it
-  can read.
+- **Chrome sign-in import** (`chrome_import.py`): unavailable in Max. Use the
+  existing sign-in window to sign in to sites in Max's own profile.
 - **Ordinary window for signing in** (`login.py`): the owner signs in to a
   site in a window that does not report being automated, and the run's
   session uses that sign-in.

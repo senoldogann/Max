@@ -3,35 +3,29 @@
 - **Browser:** Max launches branded Chrome with its own profile over `--remote-debugging-pipe`, so there is no
   "Allow" dialog and schedules run unattended. The owner signs in to sites inside Max's Chrome window. Max's
   Chrome uses the real macOS Keychain key (`Chrome Safe Storage`): the launch drops Playwright's default
-  `--use-mock-keychain` and `--password-store=basic` switches, so the profile's cookies are not encrypted
-  with the public mock key and copied owner cookies decrypt under the shared key. The profile records which keychain
+  `--use-mock-keychain` and `--password-store=basic` switches. The profile records which keychain
   it was written with in a marker (`browser/profile/keychain.py`); a profile without one infers it from the channel
   (branded Chrome is the system key, the bundled Chromium the mock one), and every launch reads the marker, so a
-  profile is always read with the key it was written with. The owner can import their Chrome sign-ins from Mac
-  Settings › Browser (behind the `chrome_sign_in_import` version feature): the route, which needs the Mac's own token, closes the runs'
-  idle session, copies only the cookie files (with their SQLite sidecars) from the owner's Chrome profile while that
-  Chrome is quit — never `Local Storage`, passwords or card data: seeding stays cookies-only (`docs/vault.md` (c)) —
-  (refusing while either Chrome holds its profile, and before copying anything when a cookie file is over the
-  64 MiB per-file cap in `browser/profile/import_cookies.py`), marks Max's profile `system`, and ends by counting the cookies
-  Max's Chrome can read back, which is the count Settings shows; cookie values are never read or logged. The import
-  starts only after the owner confirms a dialog that says to click "Allow", never "Always Allow", on the Keychain
-  prompt and warns that Max's browser will then be signed in as the owner on those sites. While a run is using the
-  browser or a browser lesson's tab is open, the import and the sign-in window answer 409 and close nothing — a run
-  or lesson never loses its page under it — and Settings shows that reason. The sign-in route keeps the browser's
+  profile is always read with the key it was written with. In Mac Settings › Browser, choose Open sign-in window
+  to sign in directly in Max's browser. Older apps may still offer Import. The legacy Mac-only import route returns
+  409 (`chrome_sign_in_import_unavailable`) before reading either profile, writing data, or closing the idle
+  session. The `chrome_sign_in_import` version feature still enables the sign-in window and does not indicate
+  import is available. Chrome history stays separate and unchanged. While a run is using the browser or a lesson
+  tab is open, the sign-in window answers 409 and closes nothing. It keeps the
   lifecycle lock until the window's Chrome holds the profile (bounded), so no browser action launches the runs'
   Chrome on it in between; if the bound runs out it answers `opened=false` with reason `window_hold_timeout`
-  rather than claiming a window that may never have started, and a cancelled import or window request keeps the
-  lock until its thread work has finished, so nothing races a half-done import. The same pane opens an ordinary sign-in window — plain Chrome on Max's
+  rather than claiming a window that may never have started, and a cancelled window request keeps the
+  lock until its work has finished. The pane opens an ordinary sign-in window — plain Chrome on Max's
   profile with no automation switches and the marker's keychain switches — so the owner can sign in where automated
   browsers are refused, and the runs' session then uses that sign-in once the window is quit. Before every start on
   the profile its preferences say the last run crashed (`browser/profile/preferences.py`, with `--hide-crash-
-  restore-bubble`), so session cookies — imported or signed in — survive the start instead of being deleted by it.
+  restore-bubble`), so session cookies survive the start instead of being deleted by it.
   This is a trade-off: session-only cookies, such as a bank's sign-in, never end on Max's profile and stay valid
   until the site expires them or the owner signs out or erases, so Max's browser stays signed in longer than the
   owner's own Chrome would.
   The same preferences turn Chrome's own password, card and address saving and filling off before every start
   (`docs/vault.md` (c)), so nothing the owner types in the sign-in window is saved there and filled into a run's
-  page. Neither the import nor the sign-in window starts while the owner's erase runs, and an erase that finds a
+  page. The sign-in window does not start while the owner's erase runs, and an erase that finds a
   Chrome still holding the profile names it in `failed_paths`.
   Max does not attach to the owner's running Chrome: runs stay in Max's own profile, each run in its own tabs
   under the one profile lock. Several profiles, one in use (task 556, ported from Dot's `profiles.py` at
@@ -42,7 +36,7 @@
   is using the browser the switch is refused (409) and closes nothing, so no run loses its page under it. The choice and
   each profile's zoom (written into the profile's preferences before Chrome starts on it) live in
   `browser-profiles.json` and survive a restart; the Mac app reaches them through the `browser_profiles` feature
-  routes, never the phone listener. The sign-in import and the sign-in window work on the Default profile.
+  routes, never the phone listener. The sign-in window works on the Default profile.
   Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper
   strip → overlays first → diff → 9,000 character budget, all pure functions. `browser_find` searches the whole page,
   past the viewport and the budget, for matching lines and links (absolute URLs) in the same fence and budget,

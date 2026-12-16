@@ -153,11 +153,7 @@ cannot hold a stable ACL either. Therefore:
 
 Two different things are both called "import"; keep them apart:
 
-1. **Profile seeding**: copy encrypted files into Max's profile and let Chrome decrypt. Today
-   this does not even work as assumed (mock keychain, above), and seeding `Login Data`/`Web Data`
-   would let Chrome autofill with no engine involvement, no trail and no card approval, breaking
-   rules 1–2. Seeding stays cookies-only, and only after build task 0 makes Max's profile use
-   the real key. Chrome's own saving is turned off in Max's profile through its user
+1. **Profile seeding** is unavailable and leaves both profiles untouched. Chrome's own saving is turned off in Max's profile through its user
    preferences — `credentials_enable_service` and `credentials_enable_autosignin` off, and
    `autofill.profile_enabled` / `autofill.credit_card_enabled` off, in the profile's
    `Preferences` file (the user-preference form of `PasswordManagerEnabled=false`,
