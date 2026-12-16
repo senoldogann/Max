@@ -124,10 +124,13 @@ final class ChatOfflineRetryPolicyTests: XCTestCase {
         for result in [OfflineChatRetry.recovered(version), .startReplacement, .keepOffline] {
             XCTAssertEqual(land(result, leaving: true), .endAttempt(unavailable: true), "\(result)")
         }
-        var gate = ReconnectGate()
-        XCTAssertTrue(gate.request(.engineBack))
-        XCTAssertFalse(gate.request(.engineBack))
-        XCTAssertNil(gate.finish(endedUnavailable: true), "a queued retry ran after leaving pairing")
+        var machine = ReconnectMachine<ReconnectTrigger>()
+        XCTAssertEqual(machine.apply(.request(.engineBack)), .run(.engineBack))
+        XCTAssertEqual(machine.apply(.request(.engineBack)), .none)
+        XCTAssertEqual(
+            machine.apply(.finish(dropPending: true)), .none,
+            "a queued retry ran after leaving pairing"
+        )
 
         XCTAssertEqual(land(.recovered(version), leaving: false), .retain)
         XCTAssertEqual(land(.startReplacement, leaving: false), .replace)

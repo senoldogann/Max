@@ -17,13 +17,29 @@ final class IdeaIconTests: XCTestCase {
     func testAnUnknownKindKeepsTheNeutralGlyph() {
         let future: IdeaKind = .unknown("a_value_from_the_future")
         XCTAssertEqual(ideaIcon(future), .more)
-        XCTAssertEqual(ideaTint(future), .textSecondary)
+        let row = ideaRowModel(
+            Idea(
+                id: "idea-0", title: "t", why: "w", kind: future, prompt: "p", cron: nil,
+                createdAt: .now
+            )
+        )
+        XCTAssertEqual(row.ink, .textSecondary)
+        XCTAssertNil(row.statusDot)
     }
 
-    func testOnlyTheScheduleKindCarriesTheStatusBlue() {
-        XCTAssertEqual(ideaTint(.schedule), .statusBlue)
+    func testOnlyTheScheduleKindCarriesTheStatusBlueDot() {
+        func row(_ kind: IdeaKind) -> IdeaRowModel {
+            ideaRowModel(
+                Idea(
+                    id: "idea-x", title: "t", why: "w", kind: kind, prompt: "p", cron: nil,
+                    createdAt: .now
+                )
+            )
+        }
+        XCTAssertEqual(row(.schedule).statusDot, .statusBlue)
         for kind: IdeaKind in [.chat, .unknown("future")] {
-            XCTAssertEqual(ideaTint(kind), .textSecondary, "\(kind)")
+            XCTAssertNil(row(kind).statusDot, "\(kind)")
+            XCTAssertEqual(row(kind).ink, .textSecondary, "\(kind)")
         }
     }
 
@@ -51,7 +67,8 @@ final class IdeaIconTests: XCTestCase {
             )
         )
         XCTAssertEqual(row.icon, .more)
-        XCTAssertEqual(row.tint, .textSecondary)
+        XCTAssertEqual(row.ink, .textSecondary)
+        XCTAssertNil(row.statusDot)
         XCTAssertEqual(row.title, "A weekend in Rome")
     }
 }

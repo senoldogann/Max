@@ -28,7 +28,7 @@ from maxd.providers.base import Done
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore, migrations
 from maxd.store.conversation_delete import delete_conversation
-from maxd.store.db import connect_existing, initialize_database
+from maxd.store.db import connect, connect_existing, initialize_database
 from maxd.store.run_artifacts import ArtifactStore, OpenArtifact
 from support.waits import HANG_GUARD_SECONDS
 
@@ -171,7 +171,9 @@ def test_only_active_owner_devices_can_fetch_and_deleted_run_ids_expire(
     assert run is not None
     assert runs.finish_existing_run(run, Done(), "")
     assert (
-        delete_conversation(settings.database_path, settings.attachments_dir, run.conversation_id)
+        delete_conversation(
+            settings.database_path, settings.attachments_dir, run.require_conversation_id()
+        )
         == "deleted"
     )
     assert path.is_file()
@@ -315,11 +317,22 @@ def test_artifact_migration_keeps_preexisting_runs_publishable(
     with monkeypatch.context() as prior:
         prior.setattr(migrations, "MIGRATIONS", current[:artifact_migration])
         chat = ConversationStore(settings.database_path).create_conversation("Existing chat")
-        run = RunStore(settings.database_path).create_run(chat.id)
+        # The prior schema has no runs.kind (task 544), so the row is written
+        # the way that build wrote it, not through the current RunStore.
+        run_id = "0123456789abcdef0123456789abcdef"
+        with closing(connect(settings.database_path)) as db, db:
+            db.execute(
+                "INSERT INTO runs (id, conversation_id, status, created_at)"
+                " VALUES (?, ?, 'running', '2026-01-01T00:00:00+00:00')",
+                (run_id, chat.id),
+            )
     initialize_database(settings.database_path)
     with closing(connect_existing(settings.database_path)) as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == migrations.known_count()
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
-    assert RunStore(settings.database_path).get_run(run.id) == run
-    file = _write(settings, run.id, "downloads", "report.txt")
-    assert ArtifactStore(settings).publish_download(run.id, file.name) is not None
+    run = RunStore(settings.database_path).get_run(run_id)
+    assert run is not None
+    assert run.conversation_id == chat.id
+    assert run.kind == "chat"
+    file = _write(settings, run_id, "downloads", "report.txt")
+    assert ArtifactStore(settings).publish_download(run_id, file.name) is not None
