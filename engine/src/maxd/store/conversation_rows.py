@@ -58,6 +58,7 @@ class ConversationSummary(Conversation):
     #: Untrusted text (a web page, a search, a desktop view) has entered
     #: this conversation; it never clears (docs/architecture/hands.md).
     tainted: bool
+    pinned: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,7 +166,7 @@ SELECT c.id, c.title, c.created_at, c.approval_mode, c.kind, c.title_kind,
            WHERE m.conversation_id = c.id
            ORDER BY m.created_at DESC, m.id DESC LIMIT 1),
        (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id),
-       c.tainted
+       c.tainted, c.pinned
 FROM conversations c
 WHERE (:id IS NOT NULL OR c.kind != 'engine')
     AND (:id IS NULL OR c.id = :id)
@@ -175,7 +176,7 @@ WHERE (:id IS NOT NULL OR c.kind != 'engine')
          OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id
              AND (instr(m.search_text, :query) > 0
                   OR instr(m.search_text_tr, :turkish_query) > 0)))
-ORDER BY coalesce(last_at, c.created_at) DESC, c.id DESC
+ORDER BY c.pinned DESC, coalesce(last_at, c.created_at) DESC, c.id DESC
 """
 
 
@@ -192,6 +193,7 @@ _SummaryRow = tuple[
     str | None,
     str | None,
     int | None,
+    int,
     int,
 ]
 
@@ -233,7 +235,21 @@ def has_messages(row: _SummaryRow) -> bool:
 
 
 def summary_from_row(row: _SummaryRow) -> ConversationSummary:
-    key, title, created, mode, kind, title_kind, first, last_at, last, role, count, tainted = row
+    (
+        key,
+        title,
+        created,
+        mode,
+        kind,
+        title_kind,
+        first,
+        last_at,
+        last,
+        role,
+        count,
+        tainted,
+        pinned,
+    ) = row
     stored = _stored_title(title, kind)
     return ConversationSummary(
         id=key,
@@ -247,6 +263,7 @@ def summary_from_row(row: _SummaryRow) -> ConversationSummary:
         preview=message_preview(last),
         preview_kind=engine_message_kind(title_kind, count or 0, role, last),
         tainted=bool(tainted),
+        pinned=bool(pinned),
     )
 
 

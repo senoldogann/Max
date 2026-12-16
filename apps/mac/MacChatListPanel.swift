@@ -227,6 +227,7 @@ struct MacChatListPanel: View {
                     // the same slot the iPhone drawer keeps, so a schedule's
                     // row looks the same in both lists.
                     ScheduleChatIcon(isScheduled: chat.isScheduleHome)
+                    if chat.pinned == true { MaxIcon.pin.view(size: 12).accessibilityHidden(true) }
                 }
                 if let preview = chat.preview {
                     MaxTheme.verbatim(preview, style: .caption, color: .textSecondary)
@@ -242,6 +243,9 @@ struct MacChatListPanel: View {
         }
         .buttonStyle(.maxPlain)
         .contextMenu {
+            if list.canPin {
+                Button(pinToggleTitle(chat)) { Task { await list.togglePin(chat) } }
+            }
             Button("Rename…") { beginRename(chat) }
                 .accessibilityIdentifier("chats-panel-rename")
             Button("Delete chat…", role: .destructive) { deletingChat = chat }
@@ -253,6 +257,11 @@ struct MacChatListPanel: View {
         .accessibilityIdentifier("chats-panel-row-\(chat.id)")
         .accessibilityHint("Opens the chat")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityActions {
+            if list.canPin {
+                Button(pinToggleTitle(chat)) { Task { await list.togglePin(chat) } }
+            }
+        }
         .accessibilityAction(named: "Rename") {
             beginRename(chat)
         }

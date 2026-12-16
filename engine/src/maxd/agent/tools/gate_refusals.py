@@ -10,7 +10,7 @@ from collections.abc import Callable
 from typing import Protocol
 
 from maxd.agent.run_context import RunContext
-from maxd.agent.taint import asks_when_tainted
+from maxd.agent.taint import asks_when_tainted, effective_taint
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.gate_categories import blocking_category
 from maxd.approvals.fill_card import redacted_presentation
@@ -94,7 +94,7 @@ def live_check(
             return False
         # A plan formed before outside content entered the chat cannot use
         # its clean decision for input that now requires an approval card.
-        if not tainted_at_check and asks_when_tainted(tool, run.taint.is_set()):
+        if not tainted_at_check and asks_when_tainted(tool, effective_taint(run, tool)):
             refused[0] = None
             return False
         state = snapshot(run)

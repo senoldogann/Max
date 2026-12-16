@@ -64,6 +64,7 @@ def build_card(
         title_args=presentation.title_args,
         icon=presentation.icon,
         details=presentation.details,
+        full_text=presentation.full_text,
         scope_offered=scope_offered,
     )
     return ApprovalCard(request, summary, presentation, revision)
