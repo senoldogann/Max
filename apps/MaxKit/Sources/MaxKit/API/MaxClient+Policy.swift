@@ -1,5 +1,12 @@
 import Foundation
 
+private struct NeverAskRequest: Encodable {
+    var enabled: Bool
+    /// Nil sends no field at all: turning the mode off tightens and
+    /// needs no proof, and repeating the current state is a no-op.
+    var proof: DeviceProof?
+}
+
 private struct PolicyChoiceRequest: Encodable {
     var choice: String
     /// Nil sends no field at all: tightening needs no proof, and an
@@ -73,6 +80,29 @@ extension MaxClient {
             return try await perform(
                 .delete,
                 path: "v1/policy/site-rules/\(rule.scheme)/\(rule.host)",
+                headers: ["If-Match": "\"\(revision)\""]
+            )
+        } catch let error as MaxClientError {
+            throw Self.policyFailure(from: error)
+        }
+    }
+
+    /// Turns the Never ask mode on or off and answers the whole policy
+    /// with its new revision (task 830). Turning it on is the largest
+    /// loosening the policy has, so it carries the device `proof` over
+    /// `policy:never_ask`, `off` to `on`, at this `revision`; turning
+    /// it off tightens, passes nil and sends no proof field. Guarded
+    /// by the `never_ask` feature, so an engine without the route
+    /// never receives the call. A stale revision or a missing or
+    /// invalid proof throws `MaxClientError.policy`.
+    public func setNeverAsk(
+        _ enabled: Bool, revision: Int, proof: DeviceProof?, engine: VersionOut
+    ) async throws -> PermissionPolicy {
+        try engine.require(.neverAsk)
+        do {
+            return try await perform(
+                .patch, path: "v1/policy/never-ask",
+                body: NeverAskRequest(enabled: enabled, proof: proof),
                 headers: ["If-Match": "\"\(revision)\""]
             )
         } catch let error as MaxClientError {
