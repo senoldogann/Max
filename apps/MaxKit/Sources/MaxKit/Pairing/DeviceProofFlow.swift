@@ -12,6 +12,15 @@ public func secretSaveReason() -> String {
 /// allow prompts on a later reconnect, away from the notification the
 /// owner tapped, so its reason names what it approves when the
 /// notification's summary is known.
+/// The biometric prompt's reason for always allowing one site (task
+/// 246): it names the exact `scheme://host` the rule would cover, the
+/// same words the card's third option carries.
+public func alwaysAllowSiteReason(site: String) -> String {
+    String(
+        localized: LocalizedStringResource("Always allow \(site)", table: "Pairing", bundle: .module)
+    )
+}
+
 public func approvalDecisionReason(summary: String? = nil) -> String {
     guard let summary, !summary.isEmpty else {
         return String(
@@ -154,9 +163,19 @@ public struct DeviceProofFlow: Sendable {
     /// has no key while another of the owner's devices has one, so it
     /// cannot allow at all: that throws `DeviceProofFailure.needsDeviceKey`
     /// without a prompt (task 279).
+    ///
+    /// `alwaysAllowSite` is the exact `scheme://host` the card offered
+    /// when the owner chose always-allow (task 246): creating the rule
+    /// is a loosening, so the signed content binds it
+    /// (`allowed+site_rule:{scheme}://{host}`) and a plain-Allow
+    /// signature never verifies for it. The first send still carries
+    /// no proof; maxd refuses it with `needs_device_proof` (a keyless
+    /// device included, which then cannot sign and surfaces the
+    /// failure) and decides nothing, so the signed resend is safe.
     public func deciding<T>(
         approvalID: String,
         allow: Bool,
+        alwaysAllowSite: String? = nil,
         reason: String,
         send: @Sendable (DeviceProof?) async throws -> T
     ) async throws -> T {
@@ -168,7 +187,7 @@ public struct DeviceProofFlow: Sendable {
             target: .approval(id: approvalID),
             purpose: .approvalDecision,
             old: "pending",
-            new: "allowed",
+            new: alwaysAllowSite.map { "allowed+site_rule:\($0)" } ?? "allowed",
             revision: nil,
             reason: reason,
             send: { proof in try await send(proof) }

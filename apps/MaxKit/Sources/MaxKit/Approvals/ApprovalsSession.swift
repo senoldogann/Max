@@ -50,19 +50,31 @@ public final class ApprovalsSession {
     /// the row moves into the history. A failure reloads too, because maxd
     /// may have settled the approval another way, and keeps the app's own
     /// words for it on screen.
-    public func decide(id: String, allow: Bool) async {
-        guard pending.contains(where: { $0.id == id }), !decidingIDs.contains(id) else {
+    public func decide(id: String, allow: Bool, alwaysAllowSite: Bool = false) async {
+        guard let approval = pending.first(where: { $0.id == id }),
+            !decidingIDs.contains(id)
+        else {
             return
         }
+        // As on the chat card: the rule is stored only for the offer
+        // this row carries, and only behind the engine's feature
+        // (task 246); without it the choice is a plain allow.
+        let offered = alwaysAllowSite && allow ? approval.alwaysAllowSite : nil
         decidingIDs.insert(id)
         var failure: String?
         do {
+            let engine = offered == nil ? nil : try await client.serverInfo()
+            let site = engine?.supports(.alwaysAllowSite) == true ? offered : nil
             _ = try await proofFlow.deciding(
                 approvalID: id,
                 allow: allow,
-                reason: approvalDecisionReason(),
+                alwaysAllowSite: site,
+                reason: site.map(alwaysAllowSiteReason) ?? approvalDecisionReason(),
                 send: { [client] proof in
-                    try await client.decideApproval(id: id, allow: allow, proof: proof)
+                    try await client.decideApproval(
+                        id: id, allow: allow, proof: proof,
+                        alwaysAllowSite: site != nil, engine: engine
+                    )
                 }
             )
             removeApprovalDecisionFailureNotice(approvalID: id)

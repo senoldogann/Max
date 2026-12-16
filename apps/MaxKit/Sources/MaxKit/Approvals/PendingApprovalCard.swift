@@ -22,11 +22,11 @@ public struct PendingApprovalCard: View {
     private let isDeciding: Bool
     private let density: Density
     private let isHighlighted: Bool
-    private let onDecide: (Bool) -> Void
+    private let onDecide: (ApprovalCardDecision) -> Void
 
     public init(
         approval: Approval, isDeciding: Bool, density: Density = .phone,
-        isHighlighted: Bool = false, onDecide: @escaping (Bool) -> Void
+        isHighlighted: Bool = false, onDecide: @escaping (ApprovalCardDecision) -> Void
     ) {
         self.approval = approval
         self.isDeciding = isDeciding
@@ -59,17 +59,36 @@ public struct PendingApprovalCard: View {
                 ChatCardButton(
                     title: localized("Deny", table: "Chat"), fill: .surfaceMuted,
                     ink: .textPrimary, height: density.buttonHeight
-                ) { onDecide(false) }
+                ) { onDecide(.deny) }
                 .accessibilityIdentifier("approval-row-deny")
                 ChatCardButton(
                     title: localized("Allow", table: "Shared"), fill: .userBubble,
                     ink: .background, height: density.buttonHeight
-                ) { onDecide(true) }
+                ) { onDecide(.allow) }
                 .disabled(!offersAllow)
                 .opacity(offersAllow ? 1 : 0.4)
                 .accessibilityIdentifier("approval-row-allow")
             }
             .disabled(isDeciding)
+            // The per-site Web offer (task 246), naming the exact
+            // scheme://host it would store, as on the chat card.
+            if offersAllow, let site = approval.alwaysAllowSite {
+                ChatCardButton(
+                    title: localized("Always allow \(site)", table: "Chat"),
+                    fill: .surfaceMuted, ink: .textPrimary, height: density.buttonHeight
+                ) { onDecide(.alwaysAllowSite) }
+                .disabled(isDeciding)
+                .accessibilityIdentifier("approval-row-always-allow-site")
+                MaxTheme.text(
+                    localized(
+                        "Only this exact address. Subdomains and the other scheme still ask, and you can remove it in Permissions.",
+                        table: "Chat"
+                    ),
+                    style: .caption, color: .textSecondary
+                )
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("approval-row-always-allow-site-note")
+            }
         }
         .padding(density.padding)
         .frame(maxWidth: .infinity, alignment: .leading)
