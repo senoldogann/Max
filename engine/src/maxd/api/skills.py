@@ -10,7 +10,7 @@ from maxd.api.not_started import erasing_refusal
 from maxd.api.responses import ChatRunState, CreatedRun
 from maxd.api.run_launch import EngineClosing, RunLauncher
 from maxd.engine_closing import EngineErasing
-from maxd.store.chat_queue import MessageIDConflict, SkillInvocation
+from maxd.store.chat_queue import MessageIDConflict, SkillInvocation, admit_chat_message
 from maxd.store.runs import RunStore
 from maxd.store.skills import Proposal, Skill, SkillError, SkillStore
 
@@ -124,11 +124,17 @@ def register_skills(router: APIRouter, launcher: RunLauncher) -> None:
     )
     async def invoke(conversation_id: str, message_id: UUID4, body: InvokeSkill) -> CreatedRun:
         try:
-            run_id = launcher.interactive(
+            run_id = await launcher.submit_message(
                 conversation_id,
-                body.text,
-                message_id.hex,
-                skill=SkillInvocation(body.skill_id.hex, body.revision),
+                lambda: admit_chat_message(
+                    path,
+                    conversation_id,
+                    body.text,
+                    launcher.settings.provider,
+                    message_id.hex,
+                    skill=SkillInvocation(body.skill_id.hex, body.revision),
+                ),
+                release_replay=False,
             )
         except EngineErasing:
             raise erasing_refusal() from None
