@@ -51,7 +51,7 @@ from maxd.health_report import print_health_report
 from maxd.json_logging import configure_logging
 from maxd.live.help import HelpBroker
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
+from maxd.memory.backups import BACKUP_DIR_NAME
 from maxd.notify.service import build_notifier
 from maxd.private_data import ensure_private_data_dir, tighten_private_files
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
@@ -176,12 +176,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
         memory_tools = MemoryTools(
             memory_files, held_gate, settings.data_dir / BACKUP_DIR_NAME, settings.database_path
         )
-        consolidation = MemoryConsolidation(
-            settings.data_dir, memory_files, policy, COOLDOWN, memory_tools.writer
-        )
-        # Task 546: no tidy trigger and no tidy endpoint. The
-        # consolidation object remains only until the final removal
-        # slice; the app wires keyed memory review on both writers.
+        # Task 546: the app wires keyed memory review on both writers.
         trail = ReplayTrail()
         registry = tool_registry(
             settings,
@@ -217,7 +212,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             claude_provider,
             mcp,
             broker,
-            MemoryMaintenance(consolidation, memory_tools.writer),
+            MemoryMaintenance(memory_tools.writer),
             secret_broker,
             shell_tools,
         )
