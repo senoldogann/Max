@@ -63,6 +63,13 @@ public struct LiveBrowserStreamState: Sendable, Equatable {
             endedError = nil
         case .browserIdle(let idle):
             isIdle = idle
+            if idle {
+                // The picture on screen is the page that went blank:
+                // invalidate it, so idle ending before the new page's
+                // first frame waits instead of showing the stale prior
+                // image as live (task 780).
+                hasFrame = false
+            }
             isReconnecting = false
             isEnded = false
             endedError = nil
@@ -131,6 +138,16 @@ struct LiveFrameDecodeGate: Sendable, Equatable {
         decoding = pending
         pending = nil
         return decoding
+    }
+
+    /// The decode of `frame` finished. Returns the waiting newest
+    /// frame to decode next, or nil when nothing waited. A frame the
+    /// gate no longer holds was invalidated by a reset (the page went
+    /// blank, task 780): its late decode must not release or replace
+    /// a newer frame's decode, so it finishes nothing.
+    mutating func finish(_ frame: LiveFrame) -> LiveFrame? {
+        guard decoding == frame else { return nil }
+        return finish()
     }
 
     /// A fresh stream starts from no frame: neither the old stream's

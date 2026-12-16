@@ -66,7 +66,7 @@ type DecidedCredentialKind = Literal["bearer", "device_proof"]
 #: kind to their own icon; an unknown kind from a newer engine reads as
 #: generic there, so adding a kind here never breaks an older app.
 type ApprovalIcon = Literal[
-    "browser", "desktop", "mail", "github", "memory", "goal", "settings", "generic"
+    "browser", "desktop", "mail", "github", "memory", "goal", "settings", "calendar", "generic"
 ]
 #: The closed set of card-title kinds. The engine sends the kind plus typed
 #: arguments and the apps word the question through their catalog (en + tr),
@@ -84,6 +84,8 @@ type ApprovalTitleKey = Literal[
     "memory_edit",
     "goal_read",
     "goal_update",
+    "calendar_create_event",
+    "calendar_create_reminder",
     "generic",
 ]
 
@@ -146,6 +148,10 @@ class ApprovalRequested:
     title_args: ApprovalTitleArgs = ApprovalTitleArgs()
     icon: ApprovalIcon = "generic"
     details: tuple[ApprovalDetail, ...] = ()
+    #: The "Always allow this site" offer (task 246): the exact
+    #: ``scheme://host`` a rule would name, or None when the card
+    #: carries no offer. Additive and optional on the wire.
+    always_allow_site: str | None = None
     #: "Allow for this run" offered (task 392); False on older events.
     scope_offered: bool = False
 
@@ -191,6 +197,8 @@ class Approval:
     conversation_id: str | None = None
     conversation_title: str | None = None
     schedule_id: str | None = None
+    #: The "Always allow this site" offer, as on ApprovalRequested.
+    always_allow_site: str | None = None
     #: The card presentation the gate built for this approval. Rows stored
     #: before it existed derive one from their target when listed.
     title_key: ApprovalTitleKey = "generic"
@@ -258,6 +266,8 @@ def title_key_of(raw: object) -> ApprovalTitleKey:
             | "memory_edit"
             | "goal_read"
             | "goal_update"
+            | "calendar_create_event"
+            | "calendar_create_reminder"
         ):
             return cast(ApprovalTitleKey, raw)
         case _:
@@ -266,7 +276,9 @@ def title_key_of(raw: object) -> ApprovalTitleKey:
 
 def icon_of(raw: object) -> ApprovalIcon:
     match raw:
-        case "browser" | "desktop" | "mail" | "github" | "memory" | "goal" | "settings":
+        case (
+            "browser" | "desktop" | "mail" | "github" | "memory" | "goal" | "settings" | "calendar"
+        ):
             return cast(ApprovalIcon, raw)
         case _:
             return "generic"

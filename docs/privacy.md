@@ -4,7 +4,7 @@ Settings → Privacy is one screen on both apps (`PrivacyScreen` in MaxKit). It 
 plain words: what Max keeps on this Mac, what the archive includes and leaves out, and how to erase it. The
 screen renders the counts the engine returns; the sentences live in the apps' catalogs, in English and
 Turkish. The download and erase sentences name the archive's exclusions — attachments, saved skills, drawn
-pictures, ideas, browser actions, problem reports and Chrome history — and say that attachments and drawn
+pictures, ideas, browser actions and problem reports — and say that attachments and drawn
 pictures can still be saved from the chat before erasing. The row is listed only when `GET /v1/version`
 lists the `data_export` feature, so an app newer than the engine on this Mac offers no page whose first call
 would be refused.
@@ -16,11 +16,21 @@ The page counts the owner's data from the store and the memory files:
 - chats and messages,
 - goals and scheduled work,
 - paired devices,
-- the size of SOUL.md and MEMORY.md.
+- the size of IDENTITY.md, SOUL.md and MEMORY.md.
 
 Everything else Max knows (which provider, which model, the tailnet address) is configuration, not data. The
 page says so in one sentence: the work the owner asks for goes to the model they chose, and nothing else
 leaves the Mac.
+
+## Location on a turn (task 460)
+
+The same screen carries the location opt-in, off by default and stored in the engine
+(`GET`/`PUT /v1/turn-location`, behind the `turn_location` feature), so either app controls it.
+While it is on, a message sent from the iPhone carries its approximate location: reduced
+accuracy, rounded to two decimals on the phone and again in the engine before storage, shown
+as a chip on that turn, and passed to the run as a data line, never an instruction. Messages
+sent from the Mac carry none. Erasing Max deletes the stored locations with their messages
+and turns the opt-in off.
 
 ## `GET /v1/privacy`
 
@@ -41,10 +51,12 @@ Device-authenticated, both listeners. Answers one `application/zip` with
 | `manifest.json` | `format` (`max-export-1`), `exported_at`, `engine_version` |
 | `README.txt` | what the archive is and what it leaves out, in plain words |
 | `chats.json` | every chat that has a message, newest first, each with its messages |
+| `memory/IDENTITY.md` | the owner's IDENTITY.md, byte for byte |
 | `memory/SOUL.md` | the owner's SOUL.md, byte for byte |
 | `memory/MEMORY.md` | the owner's MEMORY.md, byte for byte |
 | `schedules.json` | `{"goals": [...], "schedules": [...]}`, because a schedule may name a goal |
 | `settings.json` | the running settings, unmasked: this is the owner's own copy, so a paired phone that exports gets the APNs key and team ids too (identifiers, not secrets) |
+| `chrome-history.json` | the imported Chrome history rows, newest first; empty when none was imported |
 
 The archive holds no keys, no tokens, no password and no copy of the database: the store's rows that matter
 to the owner are already chats, goals and schedules, and a database copy would add nothing but risk. The
@@ -107,14 +119,14 @@ the engine, in this order:
    `failed_paths`, because text may remain until the next checkpoint,
 6. deletes `ideas.json`, `memory-backups/`, `reports/`, `health/`, `backups/`, `chrome-profile/`, `attachments/`,
    `artifacts/` (the card pictures' files), `runs/`, `workspace/`, `browser-actions/`, `browser-tabs.json`, every `database-replaced-*/` (the
-   installer's copy of the old store), `SOUL.md` and `MEMORY.md`, the temp copies a crashed write of
-   those or of `ideas.json` left (`.SOUL.md.*.tmp`, `.MEMORY.md.*.tmp`, `.ideas-*.tmp`), plus any stale
+   installer's copy of the old store), `IDENTITY.md`, `SOUL.md` and `MEMORY.md`, the temp copies a crashed write of
+   those or of `ideas.json` left (`.IDENTITY.md.*.tmp`, `.SOUL.md.*.tmp`, `.MEMORY.md.*.tmp`, `.ideas-*.tmp`), plus any stale
    `.system-prompt-*.txt` a crashed run left. The Mac app is not sandboxed and shares the data dir, so
    its files go too: `PendingChat/` (unsent messages), `ReportOutbox/` (undelivered problem reports and
    their screenshots) and every `.max-db-backup-*/` and `.max-db-restore-*/` (store copies a crashed
    update or restore left). A symlink is unlinked, never followed, so nothing outside the data dir is
    touched,
-7. seeds SOUL.md and MEMORY.md again from the shipped templates, so Max still starts,
+7. seeds IDENTITY.md, SOUL.md and MEMORY.md again from the shipped templates, so Max still starts,
 8. closes the revoked devices' live sockets and streams, wakes the scheduler, deletes the erased
    schedules' hook secrets from the Keychain and kills the erased chats' background shell jobs.
 

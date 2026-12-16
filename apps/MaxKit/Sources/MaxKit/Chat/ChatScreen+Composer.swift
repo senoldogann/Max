@@ -31,7 +31,8 @@ extension ChatScreen {
                     session.currentAttachmentLimits.maxPerMessage
                         - session.pendingAttachments.count
                 ),
-                onPicked: { session.addAttachments($0) }
+                selectionGeneration: session.selectionGeneration,
+                onPicked: { session.addAttachments($0, selectionGeneration: $1) }
             ) { onAttach in
                 Composer(
                     text: draftBinding,
@@ -207,7 +208,7 @@ extension ChatScreen {
                 .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         } else if let error = session.dictationError {
             ChatNotice(
-                icon: .alert, iconColor: .destructive, text: ownerFacingErrorText(for: error),
+                icon: .alert, text: ownerFacingErrorText(for: error),
                 alignment: .leading
             )
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)

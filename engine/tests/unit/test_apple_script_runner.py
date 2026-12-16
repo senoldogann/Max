@@ -6,7 +6,9 @@ Automation grants are the mac-marked integration tests.
 """
 
 import asyncio
+import os
 import stat
+import time
 from pathlib import Path
 
 import pytest
@@ -17,6 +19,7 @@ from maxd.agent.tools.apple_script import (
     error_text,
     run_osascript,
 )
+from support.waits import HANG_GUARD_SECONDS
 
 
 def _fake_osascript(tmp_path: Path, body: str) -> str:
@@ -65,6 +68,43 @@ def test_cancelling_the_runner_kills_the_script(tmp_path: Path) -> None:
             await task
 
     asyncio.run(cancel())
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    if not Path("/proc").is_dir():  # macOS: no /proc, the signal answer stands
+        return True
+    try:  # Linux: a zombie is dead, just unreaped
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[1].split()[0] != "Z"
+    except (FileNotFoundError, ProcessLookupError):
+        # Gone between the signal and the read: a vanished /proc entry
+        # raises FileNotFoundError on open and ProcessLookupError (ESRCH)
+        # on read, which is what failed in landq at 06:56 and 09:22.
+        return False
+
+
+def test_a_backgrounded_grandchild_dies_with_a_clean_exit(tmp_path: Path) -> None:
+    # Review (task 324): do shell script "... &" leaves a grandchild in
+    # osascript's session after a clean exit; the group dies in finally.
+    fake = _fake_osascript(
+        tmp_path,
+        "import subprocess\n"
+        "child = subprocess.Popen(['/bin/sleep', '30'],\n"
+        "    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\nprint(child.pid)\n",
+    )
+    outcome = asyncio.run(run_osascript("AppleScript", "x", {}, 5, fake))
+    assert outcome.exit_code == 0
+    pid = int(outcome.stdout)
+    # The runner kills the group in finally; the reparented grandchild
+    # is reaped on the OS's schedule, so wait under the hang guard
+    # rather than a real-time bound.
+    deadline = time.monotonic() + HANG_GUARD_SECONDS
+    while _alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert not _alive(pid)
 
 
 def test_the_runner_drains_output_past_the_cap(tmp_path: Path) -> None:

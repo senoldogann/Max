@@ -36,10 +36,21 @@ final class PrivacyTests: XCTestCase {
             ("ideas", "fikirler"),
             ("browser actions", "tarayıcı eylemleri"),
             ("problem reports", "sorun bildirimleri"),
-            ("Chrome history", "Chrome geçmişi"),
         ]
         for locale in [Locale(identifier: "en_US"), Locale(identifier: "tr")] {
             let isTurkish = locale.identifier.hasPrefix("tr")
+            // The archive holds the imported Chrome history (chrome-history.json), so
+            // the download sentence must not list it as left out; the erase still
+            // deletes it, so the erase sentence names it.
+            let chrome = isTurkish ? "Chrome geçmişi" : "Chrome history"
+            XCTAssertFalse(
+                privacyDownloadSentence(locale: locale).contains(chrome),
+                "download \(locale.identifier) lists \(chrome) as left out"
+            )
+            XCTAssertTrue(
+                privacyEraseSentence(locale: locale).contains(chrome),
+                "erase \(locale.identifier) omits \(chrome)"
+            )
             for (english, turkish) in exclusions {
                 let term = isTurkish ? turkish : english
                 XCTAssertTrue(

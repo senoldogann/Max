@@ -26,6 +26,7 @@ from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.api.app import create_app_with_approvals
+from maxd.api.auth import API_VERSION
 from maxd.approvals.broker import ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
@@ -125,7 +126,7 @@ def device_client(app: FastAPI, token: str) -> httpx.AsyncClient:
     return httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
         base_url="http://test",
-        headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+        headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"},
     )
 
 

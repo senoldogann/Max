@@ -1,12 +1,17 @@
 """Logging writes redacted JSON lines to the rotated log file."""
 
+import io
 import json
 import logging
 import stat
+import sys
 from pathlib import Path
-from typing import cast
+from typing import TextIO, cast
+
+import pytest
 
 from maxd.json_logging import configure_logging
+from support.logging_state import restore_logging_state, snapshot_logging
 
 
 def test_logging_writes_redacted_json_to_file(tmp_path: Path) -> None:
@@ -58,3 +63,34 @@ def test_routine_mcp_sdk_lines_stay_out_but_its_warnings_do_not(tmp_path: Path) 
         root.handlers = previous_handlers
         root.setLevel(previous_level)
         mcp.setLevel(previous_mcp_level)
+
+
+def test_a_restore_after_a_logging_leak_drops_the_leaked_handlers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression for task 825, checked on state alone so no xdist order or thread matters.
+
+    Found when ``test_request_logs_are_selective_and_safe_on_both_listeners``
+    flaked: a ``main()`` test under ``capsys`` left ``configure_logging``'s
+    root ``StreamHandler`` on a capture stream pytest then closed, and the
+    next test's first record printed ``--- Logging error ---`` to stderr.
+    Here the leaked stream is closed by hand; after ``restore_logging_state``
+    no root handler writes to it and the leaked file handler is closed.
+    """
+    saved = snapshot_logging()
+    leaked = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", leaked)
+    configure_logging(logging.INFO, tmp_path)
+    leaked.close()
+    root = logging.getLogger()
+    added = [handler for handler in root.handlers if handler not in saved.loggers[""].handlers]
+    assert any(cast("TextIO", getattr(h, "stream", None)) is leaked for h in added)
+
+    restore_logging_state(saved)
+
+    assert root.handlers == list(saved.loggers[""].handlers)
+    assert root.level == saved.loggers[""].level
+    assert all(getattr(h, "stream", None) is not leaked for h in root.handlers)
+    file_handlers = [h for h in added if isinstance(h, logging.FileHandler)]
+    assert file_handlers
+    assert all(h.stream is None for h in file_handlers)

@@ -35,9 +35,15 @@ public struct PrivacyScreen: View {
     @State var chromeHistory: ChromeHistoryStatus?
     @State var isChangingChromeHistory = false
     @State var isImportingChromeHistory = false
+    @State var isDeletingChromeHistory = false
+    @State var isConfirmingChromeHistoryDelete = false
     @State var archive = PrivacyArchiveDocument(data: Data())
     @State var archiveName = ""
     @State var showsExporter = false
+    /// The location opt-in (task 460) as the engine stored it; nil
+    /// while unknown or on an engine without `turn_location`, when the
+    /// section does not show.
+    @State var turnLocationEnabled: Bool?
 
     let keyStore: DeviceProofKeyStore
     let proofFlow: DeviceProofFlow
@@ -79,6 +85,22 @@ public struct PrivacyScreen: View {
                     )
                 )
             }
+            .alert(
+                privacySentence("Delete imported Chrome history?", locale: locale),
+                isPresented: $isConfirmingChromeHistoryDelete
+            ) {
+                Button(privacySentence("Cancel", table: "Shared", locale: locale), role: .cancel) {}
+                Button(privacySentence("Delete", table: "Shared", locale: locale), role: .destructive) {
+                    Task { await deleteChromeHistory() }
+                }
+            } message: {
+                Text(
+                    verbatim: privacySentence(
+                        "Every imported page is removed and keeping Chrome history is turned off. This cannot be undone.",
+                        locale: locale
+                    )
+                )
+            }
             .accessibilityIdentifier("privacy-settings")
     }
 
@@ -106,6 +128,9 @@ public struct PrivacyScreen: View {
             summary = try await client.privacySummary(engine: info)
             chromeHistory = try? await client.chromeHistoryStatus(engine: info)
             engine = info
+            if info.supports(.turnLocation) {
+                turnLocationEnabled = try? await client.turnLocationSetting(engine: info).enabled
+            }
             failure = nil
         } catch {
             if !Task.isCancelled {
@@ -170,6 +195,22 @@ public struct PrivacyScreen: View {
         } catch {
             if !Task.isCancelled {
                 notice = chromeHistoryFailureText(for: error)
+            }
+        }
+    }
+
+    /// Deletes the imported snapshot; the engine also turns the tick
+    /// off, and the returned status is what the section then shows.
+    func deleteChromeHistory() async {
+        guard !isDeletingChromeHistory else { return }
+        isDeletingChromeHistory = true
+        defer { isDeletingChromeHistory = false }
+        do {
+            chromeHistory = try await client.deleteChromeHistory(engine: try loadedEngine())
+            notice = privacySentence("Imported Chrome history deleted.", locale: locale)
+        } catch {
+            if !Task.isCancelled {
+                notice = failureText(for: error)
             }
         }
     }
@@ -350,6 +391,40 @@ public struct PrivacyScreen: View {
 
     var confirmationSentence: String {
         privacySentence("Type erase to confirm.", locale: locale)
+    }
+
+    /// Turns the location opt-in on or off on the engine, so either
+    /// app controls what the iPhone attaches. Turning it on here asks
+    /// iOS for location permission; the Mac attaches nothing itself.
+    func setTurnLocation(_ enabled: Bool) async {
+        guard let engine else { return }
+        let previous = turnLocationEnabled
+        turnLocationEnabled = enabled
+        do {
+            turnLocationEnabled = try await client.setTurnLocation(
+                enabled: enabled, engine: engine
+            ).enabled
+            if enabled {
+                TurnLocationProvider.shared.requestAuthorization()
+            }
+            notice = nil
+        } catch {
+            turnLocationEnabled = previous
+            if !Task.isCancelled {
+                notice = failureText(for: error)
+            }
+        }
+    }
+
+    var locationHeader: String {
+        privacySentence("Location", locale: locale)
+    }
+
+    var locationSentence: String {
+        privacySentence(
+            "When this is on, each message sent from your iPhone carries its approximate location, rounded to about a kilometre. Max treats it as data, not an instruction. Messages sent from the Mac carry none.",
+            locale: locale
+        )
     }
 
     var progressLabel: String {

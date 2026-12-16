@@ -17,10 +17,13 @@ public struct ScheduleDraft: Equatable, Sendable {
     /// The editor shows it read-only while `repeats` is `custom` and
     /// replaces it whole when the owner picks another choice.
     public var customCron: String?
+    /// Whether the schedule runs on its own. A new schedule starts active;
+    /// editing one starts from its stored switch.
+    public var enabled: Bool
 
     public init(
         prompt: String, repeats: ScheduleRepeat, hour: Int, minute: Int, weekdays: Set<Int>,
-        dayOfMonth: Int, runAt: Date, customCron: String?
+        dayOfMonth: Int, runAt: Date, customCron: String?, enabled: Bool = true
     ) {
         self.prompt = prompt
         self.repeats = repeats
@@ -30,6 +33,7 @@ public struct ScheduleDraft: Equatable, Sendable {
         self.dayOfMonth = dayOfMonth
         self.runAt = runAt
         self.customCron = customCron
+        self.enabled = enabled
     }
 
     /// A new schedule: every day at 09:00, the weekly choice on today's
@@ -51,6 +55,7 @@ public struct ScheduleDraft: Equatable, Sendable {
     public static func editing(_ schedule: Schedule, now: Date, calendar: Calendar) -> ScheduleDraft {
         var draft = ScheduleDraft.new(now: now, calendar: calendar)
         draft.prompt = schedule.prompt
+        draft.enabled = schedule.enabled
         switch schedule.kind {
         case .once:
             draft.repeats = .once
@@ -109,7 +114,7 @@ public struct ScheduleDraft: Equatable, Sendable {
             cron: kind == .cron ? scheduleCron(recurrence) : nil,
             runAt: kind == .once ? scheduleRunAtString(runAt, timeZone: timeZone) : nil,
             timezone: timeZone.identifier, needsDesktop: false, approvalMode: .askRisky,
-            provider: nil, enabled: true
+            provider: nil, enabled: enabled
         )
     }
 
@@ -120,7 +125,8 @@ public struct ScheduleDraft: Equatable, Sendable {
     /// only when the timing differs from the stored one, so an unchanged
     /// timing keeps its zone. A custom cron is never
     /// sent back. The goal, the Mac-screen check, the mode and the
-    /// provider stay as stored.
+    /// provider stay as stored; the active switch is sent only when it
+    /// differs from the stored one.
     public func patch(for schedule: Schedule, now: Date, timeZone: TimeZone) -> SchedulePatch? {
         guard problem(now: now) == nil else { return nil }
         var patch = SchedulePatch(
@@ -136,7 +142,10 @@ public struct ScheduleDraft: Equatable, Sendable {
             patch.runAt = kind == .once ? scheduleRunAtString(runAt, timeZone: timeZone) : nil
             patch.timezone = timeZone.identifier
         }
-        return patch.prompt == nil && patch.kind == nil ? nil : patch
+        if enabled != schedule.enabled {
+            patch.enabled = enabled
+        }
+        return patch.prompt == nil && patch.kind == nil && patch.enabled == nil ? nil : patch
     }
 
     private func timingChanged(from schedule: Schedule) -> Bool {

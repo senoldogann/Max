@@ -21,16 +21,18 @@ ARCHIVE_FORMAT = "max-export-1"
 
 _README = """\
 This archive holds your chats, memory, goals, schedules and settings from
-Max on your Mac. Saved skills, ideas, attachments, drawn pictures, browser
-actions, problem reports and Chrome history are not in it; an erase removes
-those too.
+Max on your Mac, plus any imported Chrome history. Saved skills, ideas,
+attachments, drawn pictures, browser actions and problem reports are not in it;
+an erase removes those too.
 
 manifest.json      what this file is and when Max made it
 chats.json         every chat and its messages
+memory/IDENTITY.md who Max is: its name, character, vibe and emoji
 memory/SOUL.md     the character Max works from
 memory/MEMORY.md   what Max remembers about you
 schedules.json     your goals and scheduled work
 settings.json      the settings Max runs with
+chrome-history.json  the imported Chrome history rows, if any
 
 The archive holds your words and nothing else: no keys, no tokens, no
 password and no copy of the database. Keep it somewhere you trust.
@@ -46,9 +48,11 @@ class ExportData:
     chats: list[JsonValue]
     soul: str
     memory: str
+    identity: str
     goals: list[JsonValue]
     schedules: list[JsonValue]
     settings: JsonObject
+    chrome_history: list[JsonValue]
 
 
 def archive_file_name(exported_at: datetime) -> str:
@@ -79,10 +83,12 @@ def build_export_archive(data: ExportData) -> bytes:
         ("manifest.json", _json_bytes(manifest)),
         ("README.txt", _README.encode("utf-8")),
         ("chats.json", _json_bytes(data.chats)),
+        ("memory/IDENTITY.md", data.identity.encode("utf-8")),
         ("memory/SOUL.md", data.soul.encode("utf-8")),
         ("memory/MEMORY.md", data.memory.encode("utf-8")),
         ("schedules.json", _json_bytes({"goals": data.goals, "schedules": data.schedules})),
         ("settings.json", _json_bytes(data.settings)),
+        ("chrome-history.json", _json_bytes(data.chrome_history)),
     )
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:

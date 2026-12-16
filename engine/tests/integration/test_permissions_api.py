@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 
@@ -17,7 +18,7 @@ def _client(tmp_path: Path) -> tuple[httpx.Client, dict[str, str]]:
     app = create_app(settings, None)
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
     return cast(httpx.Client, TestClient(app)), {
-        "X-Max-API": "3",
+        "X-Max-API": str(API_VERSION),
         "Authorization": f"Bearer {token}",
     }
 
@@ -26,6 +27,7 @@ def test_permissions_route_requires_a_device_token(tmp_path: Path) -> None:
     client, _ = _client(tmp_path)
     with client:
         assert client.get("/v1/permissions").status_code == 401
+        assert "esc_stop" not in client.get("/v1/health").json()
 
 
 def test_permissions_returns_501_outside_macos(
@@ -63,6 +65,7 @@ def test_permissions_serializes_the_engine_grants(
             "reminders": "granted",
             "full_disk_access": "granted",
             "contacts": "denied",
+            "esc_stop": "unavailable",
         }
 
 

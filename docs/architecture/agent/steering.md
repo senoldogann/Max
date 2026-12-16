@@ -17,4 +17,6 @@ Part of [Max architecture: agent and approvals](../agent.md).
   reply that answers it. `steered_into` rides additively on the message and created-run responses
   (API 3). If the run ends or stops before any boundary, nothing is claimed and the queued run
   starts next, as it did before steering. A queued skill run (task 236) is never steered: the claim
-  takes only the queued messages before the first one, and the rest start as their own turns.
+  takes only the queued messages before the first one, and the rest start as their own turns. The
+  same holds for the first queued message carrying a file (task 723): the note carries text only,
+  so that message and every one behind it stay queued and the file reaches its own run.
