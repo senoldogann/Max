@@ -23,7 +23,7 @@ actor EngineInstallProcess {
         try? capture.fileHandleForWriting.close()
         let reader = capture.fileHandleForReading
         defer { try? reader.close() }
-        let descriptor = reader.fd
+        let descriptor = reader.fileDescriptor
         _ = fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL) | O_NONBLOCK)
         var stream = EngineInstallLogStream(log: log)
         defer { stream.flush() }
@@ -67,7 +67,7 @@ actor EngineInstallProcess {
 }
 
 /// Turns process chunks into lines; each completed line gets the shared ISO timestamp.
-private struct EngineInstallLogStream {
+private nonisolated struct EngineInstallLogStream {
     let log: FileHandle
     private var buffer = EngineInstallLogLineBuffer()
 
