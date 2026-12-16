@@ -30,8 +30,7 @@ public func normalizedShareImage(_ data: Data) throws -> ShareImage {
     else { throw CocoaError(.fileReadCorruptFile) }
     let width = properties[kCGImagePropertyPixelWidth] as? Int ?? 0
     let height = properties[kCGImagePropertyPixelHeight] as? Int ?? 0
-    let hasMetadata = properties[kCGImagePropertyGPSDictionary] != nil
-        || carriesExifMetadata(properties[kCGImagePropertyExifDictionary])
+    let hasMetadata = carriesPrivateMetadata(properties)
     if type == .jpeg || type == .png, max(width, height) <= 2048,
         data.count <= 5 * 1024 * 1024, !hasMetadata
     {
@@ -65,20 +64,18 @@ public func normalizedShareImage(_ data: Data) throws -> ShareImage {
     throw CocoaError(.fileReadTooLarge)
 }
 
-/// ImageIO synthesizes an `{Exif}` dictionary holding only what
-/// describes the pixels (dimensions, color space, version tags) for
-/// pictures that carry no EXIF at all, a freshly written PNG
-/// included. Those keys are not metadata to strip; any other key
-/// (dates, device, lens, settings) is.
-private func carriesExifMetadata(_ exif: Any?) -> Bool {
-    guard let exif = exif as? [CFString: Any] else { return false }
+/// Whether the image properties hold a location or camera details
+/// worth stripping. ImageIO itself writes an Exif block with only the
+/// colour space and pixel size into every PNG it encodes, so those
+/// structural keys alone do not count as metadata.
+func carriesPrivateMetadata(_ properties: [CFString: Any]) -> Bool {
+    if properties[kCGImagePropertyGPSDictionary] != nil { return true }
+    guard let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
+    else { return false }
     let structural: Set<CFString> = [
+        kCGImagePropertyExifColorSpace,
         kCGImagePropertyExifPixelXDimension,
         kCGImagePropertyExifPixelYDimension,
-        kCGImagePropertyExifColorSpace,
-        kCGImagePropertyExifVersion,
-        kCGImagePropertyExifComponentsConfiguration,
-        kCGImagePropertyExifFlashPixVersion,
     ]
     return !Set(exif.keys).subtracting(structural).isEmpty
 }

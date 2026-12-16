@@ -5085,6 +5085,7 @@
           "memory_edit",
           "goal_read",
           "goal_update",
+          "web_fetch_send",
           "calendar_create_event",
           "calendar_create_reminder",
           "generic"
