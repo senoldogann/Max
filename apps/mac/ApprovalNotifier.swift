@@ -269,6 +269,9 @@ final class ApprovalNotifier: NSObject {
             ? Self.openCategoryID
             : approvalOffersAllow(approval) ? Self.categoryID : Self.denyOnlyCategoryID
         var userInfo: [AnyHashable: Any] = [
+            // The kind the presentation rule reads (task 884), in the
+            // same shape a push carries.
+            "kind": "approval",
             Self.approvalIDKey: approval.id,
             Self.localOriginKey: origin,
             "summary": approvalListTitle(for: approval, locale: .current),

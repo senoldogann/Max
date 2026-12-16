@@ -7,7 +7,16 @@ final class DailyIdeaNotificationTests: XCTestCase {
         let kind = pushKind(userInfo: ["kind": "daily_ideas"])
         XCTAssertEqual(kind, .dailyIdeas)
         XCTAssertEqual(kind.map(pushDestination(for:)), .ideas)
-        XCTAssertEqual(pushPresentation(kind: kind, openConversationID: "c1"), .banner)
+        // Task 884: quiet while the owner is in the app, a banner
+        // in the background as before.
+        XCTAssertEqual(
+            pushPresentation(kind: kind, appInForeground: true, openConversationID: "c1"),
+            .quiet
+        )
+        XCTAssertEqual(
+            pushPresentation(kind: kind, appInForeground: false, openConversationID: "c1"),
+            .banner
+        )
         XCTAssertNil(pushKind(userInfo: ["kind": "future_announcement"]))
     }
 
