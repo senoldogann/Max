@@ -40,6 +40,7 @@ class RunStopper:
         close_tab: Callable[[str], None],
         advance: Callable[[str], None],
         watchdog_ended_schedule: Callable[[Run, Error], Awaitable[None]],
+        release_queued_schedule: Callable[[str], None],
     ) -> None:
         self._database_path = database_path
         self._run_task = run_task
@@ -47,6 +48,7 @@ class RunStopper:
         self._close_tab = close_tab
         self._advance = advance
         self._watchdog_ended_schedule = watchdog_ended_schedule
+        self._release_queued_schedule = release_queued_schedule
         self._finalizations: dict[str, asyncio.Task[StopOutcome]] = {}
 
     async def end(self, run_id: str, event: Error) -> StopOutcome:
@@ -107,17 +109,25 @@ class RunStopper:
         started = self._run_task(run_id) if task is None else None
         if started is not None:
             await self._cancel_and_wait(started)
-        if (ended or task is not None or started is not None) and (run.conversation_id is not None):
-            # A reflection run has no chat queue to advance.
-            self._advance(run.conversation_id)
-        if not ended:
-            return "finished"
-        if (
-            event.code in ("timed_out", "no_progress", "owner_hold_expired")
-            and run.schedule_id is not None
-        ):
-            await self._watchdog_ended_schedule(run, event)
-        return "stopped"
+        try:
+            if (
+                ended or task is not None or started is not None
+            ) and run.conversation_id is not None:
+                # A reflection run has no chat queue to advance.
+                self._advance(run.conversation_id)
+            if not ended:
+                return "finished"
+            if (
+                event.code in ("timed_out", "no_progress", "owner_hold_expired")
+                and run.schedule_id is not None
+            ):
+                await self._watchdog_ended_schedule(run, event)
+            return "stopped"
+        finally:
+            # A queued schedule has no task callback to release its place.
+            # Only the durable winner releases it, even if every Stop caller left.
+            if ended and run.schedule_id is not None and task is None and started is None:
+                self._release_queued_schedule(run.id)
 
     async def _cancel_and_wait(self, task: asyncio.Task[None]) -> None:
         """Cancel ``task`` unless shutdown already cancelled it.

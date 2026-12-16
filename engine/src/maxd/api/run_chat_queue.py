@@ -129,13 +129,12 @@ class ChatQueue:
         return run_id
 
     def dispatch(self, conversation_id: str) -> None:
-        """Advance a chat for an owner message that is already durable.
+        """Advance a chat for an owner send or resume that is already durable.
 
         A transient store error (ending a held waiting message, or
-        the claim itself) must not answer the owner's committed
-        message with a failure or strand it: the advance retry tries
-        again on the bounded schedule, and the held waiting messages
-        stay waiting until their end write lands.
+        the claim itself) must not report a failure or strand the committed
+        run: the advance retry tries again on the bounded schedule, and the
+        held waiting messages stay waiting until their end write lands.
         """
         self._advances.release(conversation_id)
         try:
@@ -372,9 +371,9 @@ class ChatQueue:
             return "not_resumable", None
         if cut_off.run.conversation_id is None:
             return "not_resumable", None
-        # The owner's resume un-holds the chat, as an owner message does.
-        self._advances.release(cut_off.run.conversation_id)
-        self.advance(cut_off.run.conversation_id)
+        # The claim has committed: dispatch un-holds the chat and retries a
+        # transient advance failure without spending another owner's resume.
+        self.dispatch(cut_off.run.conversation_id)
         return "created", new_run_id
 
     def resume_except(self, held: frozenset[str], attempt: int) -> None:

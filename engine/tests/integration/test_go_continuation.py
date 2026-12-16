@@ -168,6 +168,7 @@ def test_stop_expires_go_approval_without_dispatch_or_continuation(tmp_path: Pat
                 lambda _run: None,
                 lambda _chat: None,
                 noop,
+                lambda _run: None,
             )
             assert await stopper.end(run.record.id, Error("interrupted", "Stopped.")) == "stopped"
             # The cancelled approval wait and the stopped call each
