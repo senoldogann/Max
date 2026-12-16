@@ -17,7 +17,8 @@
   run once at their earlier occurrence. A new schedule whose body names no timezone gets the Mac's own
   zone, never UTC by default; if that zone cannot be read the request gets a 503 with the reason. A cron whose
   wall-clock slots come closer than 15 minutes is refused (`cron_too_frequent`), in the ideas flow's proposals
-  too, and at most 20 schedules may be on at once (`too_many_enabled_schedules`); both codes are what the apps
+  too, and at most 20 schedules may be on at once (`too_many_enabled_schedules`; a one-off that already fired
+  never fires again and holds no place, task 734); both codes are what the apps
   localize. A scheduled run's provider prompt carries a firing frame ("This is a scheduled run firing now; do
   the task, do not set up a schedule.") that is never stored in its conversation; it marks only the
   newest turn. A conversation's `kind` (`chat`, `schedule`, `engine`) is stored at creation, and
@@ -92,7 +93,7 @@
   stands in for that proof. The agent's prompt is at most 2000 characters (the owner's routes keep
   8192), so the card can show all of it; a longer one is refused with an error naming both lengths.
   The agent keeps at most 10 active schedules of its own (switched on and not a one-off that already
-  fired), half the owner's 20 enabled, so it can never fill them; one more is refused with an error
+  fired), half the owner's 20 enabled (counted the same way), so it can never fill them; one more is refused with an error
   naming the cap. The scheduler picks a new
   schedule up at its next check, within a minute. A scheduled run's create still asks, and waits on
   the card like any scheduled approval.
