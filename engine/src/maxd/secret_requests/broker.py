@@ -7,6 +7,8 @@ vault seam; it is never stored on the broker, the row or an event.
 """
 
 import asyncio
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -39,6 +41,7 @@ class SecretBroker:
         self._timeout = timeout
         self._vault = vault
         self._pending: dict[str, _Pending] = {}
+        self._ending: dict[str, int] = {}
 
     @property
     def timeout_seconds(self) -> float:
@@ -48,6 +51,8 @@ class SecretBroker:
     async def request(self, request: SecretRequestInput) -> SecretOutcome | None:
         """Ask and wait. None when the run may not ask now (not running,
         or another card already waits on the owner)."""
+        if request.run_id in self._ending:
+            return None
         row = self.store.open(request)
         if row is None:
             return None
@@ -86,7 +91,7 @@ class SecretBroker:
         a local here and inside the seam call, and nowhere else.
         """
         pending = self._pending.get(request_id)
-        if pending is None or pending.waiter.done():
+        if pending is None or pending.waiter.done() or pending.run_id in self._ending:
             return None
         if asyncio.get_running_loop().time() >= pending.deadline:
             self.store.expire(request_id)
@@ -99,6 +104,8 @@ class SecretBroker:
         entry_ref = await self._vault.save(
             SecretSaveRequest(row.id, row.label, row.site, row.kind, value)
         )
+        if pending.run_id in self._ending or pending.waiter.cancelled():
+            return None
         saved = self.store.complete_save(request_id, device_id, credential_kind, entry_ref)
         if saved is not None and not pending.waiter.done():
             pending.waiter.set_result(SecretOutcome("saved", entry_ref))
@@ -107,7 +114,7 @@ class SecretBroker:
     def cancel(self, request_id: str, device_id: int) -> SecretRequest | None:
         """Cancel one pending card and wake its run with the refusal."""
         pending = self._pending.get(request_id)
-        if pending is None or pending.waiter.done():
+        if pending is None or pending.waiter.done() or pending.run_id in self._ending:
             return None
         if asyncio.get_running_loop().time() >= pending.deadline:
             self.store.expire(request_id)
@@ -118,10 +125,26 @@ class SecretBroker:
             pending.waiter.set_result(SecretOutcome("cancelled"))
         return cancelled
 
+    @contextmanager
+    def ending_run(self, run_id: str) -> Generator[None]:
+        """Fence cards while the approval writer drains, without touching the vault."""
+        self._ending[run_id] = self._ending.get(run_id, 0) + 1
+        try:
+            yield
+        finally:
+            self._ending[run_id] -= 1
+            if self._ending[run_id] == 0:
+                # A failed approval write must not reopen any fenced card.
+                self._end_waiters(run_id)
+                del self._ending[run_id]
+
     def end_run(self, run_id: str) -> None:
         try:
             self.store.expire_run(run_id)
         finally:
-            for pending in tuple(self._pending.values()):
-                if pending.run_id == run_id:
-                    pending.waiter.cancel()
+            self._end_waiters(run_id)
+
+    def _end_waiters(self, run_id: str) -> None:
+        for pending in tuple(self._pending.values()):
+            if pending.run_id == run_id:
+                pending.waiter.cancel()

@@ -18,3 +18,4 @@ Part of [Max architecture: agent and approvals](../agent.md).
 - **Writing steps (task 752):** dispatch steps and refusal events write off the event loop in registration
   order. A finished refusal and its step register together. The run drains registered writes before the
   terminal event, including on Stop. Approval-wait steps and provider sub-agent starts keep their own paths.
+  Teardown fences decisions, drains dispatch, and expires approvals off-loop before terminal (task 846).

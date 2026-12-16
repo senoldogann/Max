@@ -18,10 +18,10 @@ from pytest import MonkeyPatch
 
 from maxd.api import run_execute
 from maxd.api.run_tabs import RunTabCloser
-from maxd.approvals.broker import ApprovalBroker
 from maxd.providers.base import Done, Error
 from maxd.run_error_detail import STOPPED_MESSAGE
 from maxd.store import ConversationStore, Run, RunStore
+from maxd.store.approvals import ApprovalStore
 from support.run_stop import (
     GetRunGate,
     HeldProvider,
@@ -134,10 +134,10 @@ def test_a_stop_joining_shutdown_keeps_its_ending_when_cleanup_crashes(
     (task 510)."""
     caplog.set_level(logging.INFO)
 
-    def broken_end_run(_broker: ApprovalBroker, _run_id: str) -> None:
+    def broken_expiry(_store: ApprovalStore, _run_id: str) -> None:
         raise RuntimeError("broker cleanup failed")
 
-    monkeypatch.setattr(ApprovalBroker, "end_run", broken_end_run)
+    monkeypatch.setattr(ApprovalStore, "expire_run", broken_expiry)
 
     async def scenario() -> None:
         settings = stop_settings(tmp_path)

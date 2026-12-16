@@ -4,7 +4,9 @@ import asyncio
 import logging
 import sqlite3
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -306,9 +308,15 @@ async def _run_outcome(
         )
         return RunOutcome(Error("transient", "provider failed"), ""), None
     finally:
-        broker.end_run(run.run_id)
-        if secret_broker is not None:
-            secret_broker.end_run(run.run_id)
+        # Fence both brokers before yielding; their cards outlive the tool lease.
+        secret_fence = (
+            nullcontext() if secret_broker is None else secret_broker.ending_run(run.run_id)
+        )
+        end_secrets = None if secret_broker is None else partial(secret_broker.end_run, run.run_id)
+        with secret_fence:
+            await broker.end_run(
+                run.run_id, drain=run.activity.step_writes.close, after_expiry=end_secrets
+            )
 
 
 async def execute_run(

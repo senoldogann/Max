@@ -309,20 +309,20 @@ def test_two_request_writes_drain_before_terminal(
         provider = _HeldProvider()
         held = _HeldStep(monkeypatch)
         broker = ApprovalBroker(ApprovalStore(settings.database_path), 60)
-        ended = asyncio.Event()
-        end = broker.end_run
-
-        def end_run(run_id: str) -> None:
-            end(run_id)
-            ended.set()
-
-        monkeypatch.setattr(broker, "end_run", end_run)
+        draining = asyncio.Event()
         launcher = make_launcher(settings, provider, provider.tokens, broker)
         try:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
             run_id = launcher.interactive(chat.id, "first", None)
             assert run_id is not None
             run = await provider.ready
+            close = run.activity.step_writes.close
+
+            async def close_writes() -> None:
+                draining.set()
+                await close()
+
+            monkeypatch.setattr(run.activity.step_writes, "close", close_writes)
             store = RunStore(settings.database_path)
             task = next(iter(launcher.tasks))
             first = asyncio.create_task(_call(run, store, 1, path))
@@ -334,7 +334,7 @@ def test_two_request_writes_drain_before_terminal(
             stopping = asyncio.create_task(launcher.stop(run_id, reason="owner")) if stop else None
             if not stop:
                 provider.finish.set()
-            await ended.wait()
+            await draining.wait()
             await entered()
             first.cancel()
             assert not task.done() and not second.done()

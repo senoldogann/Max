@@ -98,7 +98,7 @@ def test_grant_dies_with_revision_block_run_and_restart(tmp_path: Path) -> None:
         assert not decision.live()
         assert (await _decide(fixture, run, "desktop_look", _LOOK, scope="run")).scope_offered
         assert (await fixture.gate.check(run, "desktop_look", _LOOK)).allowed
-        fixture.broker.end_run(run.run_id)  # a second run inherits nothing
+        await fixture.broker.end_run(run.run_id)  # a second run inherits nothing
         message = MessageRun(run.conversation_id, "again", "claude-subscription", "full_auto", None)
         record = enqueue(fixture.settings.database_path, message)
         assert record is not None
