@@ -82,6 +82,26 @@ def test_an_old_engine_with_identity_is_compared_with_the_memory_files() -> None
     assert "memory files unchanged" in failed
 
 
+def test_the_rollback_leg_verifies_identity_against_the_seeding_engine() -> None:
+    """Found by the 2026-12-16 release smoke (OLD d7a237a5c, NEW e74c7bc1d):
+    after the planted failed update, OLD serves the restored data again and
+    has no IDENTITY.md, yet verify demanded NEW's template there, so the
+    smoke failed a rollback that lost nothing. The engine that seeded the
+    data now passes when the file is as it left it; a newer engine without
+    the file still fails."""
+    client_type = sys.modules["upgrade_client"].Client
+    old = {"engine_build": "old-build", "engine_version": "0.1.0"}
+    before = replace(_manifest({"soul": "a", "memory": "b"}), engine_version=old)
+    rolled_back = client_type(base_url="http://127.0.0.1:9", token="t", api_version=3, version=old)
+    assert upgrade_identity.verify_identity(rolled_back, before, before).ok
+    new = {"engine_build": "new-build", "engine_version": "0.1.0"}
+    newer = client_type(base_url="http://127.0.0.1:9", token="t", api_version=3, version=new)
+    missing = upgrade_identity.verify_identity(newer, before, before)
+    assert not missing.ok and "does not serve IDENTITY.md" in missing.detail
+    seeded = replace(before, memory_sha256={**before.memory_sha256, "identity": "c"})
+    assert not upgrade_identity.unchanged_identity_check(seeded, before).ok
+
+
 def test_the_template_the_check_reads_is_the_shipped_one() -> None:
     """Found by review-423: the expected IDENTITY.md is the engine's own
     template, not a copy kept in the script."""
