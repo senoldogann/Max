@@ -1311,6 +1311,16 @@
         }
       }
     },
+    "Max restarted %@ times in 10 minutes." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max 10 dakikada %@ kez yeniden başladı."
+          }
+        }
+      }
+    },
     "Max suggests ideas from your goals. Tap New ideas to get some now." : {
       "localizations" : {
         "en" : {
