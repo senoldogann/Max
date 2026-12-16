@@ -6,6 +6,7 @@ inside the untrusted fence like the rest of the page's words.
 """
 
 import re
+from urllib.parse import urlsplit
 
 #: The largest download Max keeps; a larger one is cancelled.
 MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024
@@ -107,3 +108,32 @@ def chooser_notice(multiple: bool) -> str:
         f"The page opened a file chooser for {count}. Answer it with browser_upload, or "
         "leave it; Max chose nothing yet."
     )
+
+
+def source_url(url: str) -> str | None:
+    """The URL a download came from, for its origin, or ``None`` (task 398).
+
+    An http(s) or ``file:`` download came from the site that served
+    it, not the page that linked to it: site B linking to site A's
+    statement leaves the tab on B, and the file is A's all the same;
+    a redirecting URL is the serving site's by the time it starts. A
+    ``blob:`` download carries its maker's origin inside its URL
+    (``blob:<origin>/<id>``), that frame's origin even inside a
+    cross-origin iframe. A ``data:`` download is always unknown:
+    its URL names no site, and the download event does not say which
+    frame or window made it, so the tab it lands in cannot be
+    credited with it -- not even when every frame in the tab is one
+    site's, because another window can navigate an adopted popup to
+    a ``data:`` download while the popup still shows that site, and
+    a snapshot of the tab races that navigation anyway. Crediting
+    the top page would let site A's file go back to site B unasked.
+    Any other scheme is unknown too.
+    """
+    scheme = urlsplit(url).scheme.lower()
+    if scheme in ("http", "https", "file"):
+        return url
+    if scheme == "blob":
+        inner = url[len("blob:") :]
+        if urlsplit(inner).scheme.lower() in ("http", "https", "file"):
+            return inner
+    return None
