@@ -10,6 +10,7 @@ from typing import cast
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED
+from maxd.agent.gate.vocabulary import INSTANT_REFUSED_BUNDLE_IDS
 from maxd.agent.run_context import RunContext
 from maxd.agent.taint import asks_when_tainted
 from maxd.agent.tools.desktop_approval_pointer import check_with_approval_pointer
@@ -30,6 +31,7 @@ from maxd.agent.tools.step_timing import (
 )
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
 from maxd.desktop.app_id import NOT_AN_APP
+from maxd.desktop.escape_stop import EscapeStop, bind_input
 from maxd.desktop.input import OBSERVE_STEPS, Step
 from maxd.desktop.pointer import command_for_step, thinking_command
 from maxd.desktop.service import (
@@ -38,7 +40,9 @@ from maxd.desktop.service import (
     DesktopRefusal,
     DesktopService,
     Target,
+    hard_denied,
 )
+from maxd.desktop.types import WHOLE_APP_STEPS
 
 _LOG = logging.getLogger(__name__)
 
@@ -72,7 +76,8 @@ def _spec(name: str, description: str, model: type[BaseModel]) -> ToolSpec:
 
 
 class DesktopTools:
-    def __init__(self, desktop: DesktopService, gate: Gate) -> None:
+    def __init__(self, desktop: DesktopService, gate: Gate, escape: EscapeStop | None) -> None:
+        self._escape = escape
         self._desktop = desktop
         self._gate = gate
 
@@ -276,10 +281,11 @@ class DesktopTools:
                         clock = start_step(index, gate_ms[index])
                         started = perf_counter()
                         try:
-                            await self._show_pointer(target, step)
-                            outcome = await self._desktop.apply_checked(
-                                target, step, decision.live, tainted=run.taint.is_set()
-                            )
+                            with bind_input(self._escape, run.run_id):
+                                await self._show_pointer(target, step)
+                                outcome = await self._desktop.apply_checked(
+                                    target, step, decision.live, tainted=run.taint.is_set()
+                                )
                             completed += 1
                         finally:
                             timings.append(finish_step(clock, started))
@@ -321,7 +327,8 @@ class DesktopTools:
                 raise
             finally:
                 publish_call_timings(timings)
-        await self._thinking_pointer()
+        with bind_input(self._escape, run.run_id):
+            await self._thinking_pointer()
         notes = [*path_notes, *([focus] if focus else [])]
         return ToolResult("\n".join([*notes, view]) if notes else view, False)
 
@@ -384,7 +391,22 @@ class DesktopTools:
                 raise DesktopError(RISKY_BATCH)
             if sum(step.seconds or 0 for step in steps) > 6:
                 raise DesktopError("A desktop batch can wait at most six seconds total.")
+            if run.instant and any(step.action in WHOLE_APP_STEPS for step in steps):
+                # No look of its own (task 691): the desktop layer holds the
+                # front app and names it from its metadata, not its content.
+                async with self._desktop.actions:
+                    run.instant_front.name = (await self._desktop.hold_front(run.run_id)).name
             targets = await self._targets(run, steps)
+            if run.instant:
+                # No instant step in a terminal, script or code editor
+                # (task 691), whatever name the step resolved from.
+                for target in targets:
+                    if target.app.casefold() in INSTANT_REFUSED_BUNDLE_IDS:
+                        raise DesktopRefusal(
+                            "Instant commands do not run in a terminal, script "
+                            "editor or code editor.",
+                            hard_denied(target.app),
+                        )
             approvals = [
                 self._tool_target(target, step) for target, step in zip(targets, steps, strict=True)
             ]

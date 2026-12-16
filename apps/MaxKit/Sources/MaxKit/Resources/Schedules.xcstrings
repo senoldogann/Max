@@ -17,6 +17,22 @@
         }
       }
     },
+    "Active" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etkin"
+          }
+        }
+      }
+    },
     "Allow this schedule to run risky actions without asking" : {
       "localizations" : {
         "en" : {
@@ -187,6 +203,22 @@
         }
       }
     },
+    "Didn’t finish" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Didn’t finish"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tamamlanmadı"
+          }
+        }
+      }
+    },
     "Edit schedule" : {
       "localizations" : {
         "en" : {
@@ -299,6 +331,22 @@
         }
       }
     },
+    "Finished" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finished"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bitti"
+          }
+        }
+      }
+    },
     "Fridays" : {
       "localizations" : {
         "en" : {
@@ -331,6 +379,22 @@
         }
       }
     },
+    "In progress" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In progress"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sürüyor"
+          }
+        }
+      }
+    },
     "It runs more often than once an hour, so it can use a lot of tokens." : {
       "localizations" : {
         "en" : {
@@ -347,6 +411,22 @@
         }
       }
     },
+    "It will start when its turn comes." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It will start when its turn comes."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sırası gelince başlayacak."
+          }
+        }
+      }
+    },
     "Last run didn’t finish" : {
       "localizations" : {
         "en" : {
@@ -359,6 +439,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Son çalışma tamamlanmadı"
+          }
+        }
+      }
+    },
+    "Loading run history" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading run history"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalışma geçmişi yükleniyor"
           }
         }
       }
@@ -519,6 +615,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sonraki: %@"
+          }
+        }
+      }
+    },
+    "No runs yet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No runs yet."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz çalışma yok."
           }
         }
       }
@@ -715,6 +827,38 @@
         }
       }
     },
+    "Run history" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run history"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalışma geçmişi"
+          }
+        }
+      }
+    },
+    "Run now" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run now"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Şimdi çalıştır"
+          }
+        }
+      }
+    },
     "Run without asking" : {
       "localizations" : {
         "en" : {
@@ -795,6 +939,22 @@
         }
       }
     },
+    "See run history" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See run history"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalışma geçmişini gör"
+          }
+        }
+      }
+    },
     "Set up elsewhere. Pick another repeat to replace it." : {
       "localizations" : {
         "en" : {
@@ -807,6 +967,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Başka bir yerden kuruldu. Değiştirmek için başka bir tekrar seç."
+          }
+        }
+      }
+    },
+    "Started." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Started."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başlatıldı."
           }
         }
       }
@@ -871,6 +1047,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Her salı"
+          }
+        }
+      }
+    },
+    "Waiting its turn" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting its turn"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sırasını bekliyor"
           }
         }
       }

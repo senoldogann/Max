@@ -22,6 +22,9 @@ struct IOSAppRoot: View {
     /// Problem reports while unpaired; the outbox behind it is the
     /// one the root view's center flushes after pairing.
     @State private var reportCenter = IOSReportCenter(defaults: .standard)
+    /// The app's one share drain (task 444), owned here so pairing
+    /// swaps never build a second one over the same inbox.
+    @State private var shareDrain = ShareDrainCoordinator()
 
     init(launch: IOSLaunch, push: PushRegistrar) {
         self.push = push
@@ -39,7 +42,8 @@ struct IOSAppRoot: View {
                     sessions: $sessions,
                     onUnpaired: { unpaired() },
                     onWaitingForPairing: { resumePairing($0) },
-                    push: push
+                    push: push,
+                    shareDrain: shareDrain
                 )
             }
         }
@@ -82,16 +86,21 @@ struct IOSAppRoot: View {
         connection = .connected(client, token)
     }
 
-    /// This iPhone unpaired itself: no more pushes through the revoked
+    /// This iPhone unpaired itself — directly, or through the owner
+    /// erase, which unpairs it: no more pushes through the revoked
     /// token, the old Mac's chat is deleted from this device, and the
     /// pairing screen comes back. The root view has already stopped its
-    /// chat, so no late write brings the files back.
+    /// chat, so no late write brings the files back. The share inbox
+    /// clears too (task 673), so the next pairing never sees or sends
+    /// this one's shares; a drain trigger after re-pairing waits for
+    /// the clear.
     private func unpaired() {
         pendingPairing = nil
         push.stop()
         forgetChatHistory()
         sessions = .none
         reportCenter.connectionLost()
+        Task { await shareDrain.clearInbox() }
         connection = .unpaired
     }
 
@@ -102,6 +111,7 @@ struct IOSAppRoot: View {
         pendingPairing = credentials
         sessions = .none
         reportCenter.connectionLost()
+        shareDrain.unbind()
         connection = .unpaired
     }
 

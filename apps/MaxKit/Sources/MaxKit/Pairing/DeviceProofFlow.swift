@@ -7,19 +7,12 @@ public func secretSaveReason() -> String {
     )
 }
 
-/// The biometric prompt's reason for approving (task 215). Only an
-/// allow ever prompts: denying tightens and needs no proof. A queued
-/// allow prompts on a later reconnect, away from the notification the
-/// owner tapped, so its reason names what it approves when the
-/// notification's summary is known.
-public func approvalDecisionReason(summary: String? = nil) -> String {
-    guard let summary, !summary.isEmpty else {
-        return String(
-            localized: LocalizedStringResource("Approve this action", table: "Pairing", bundle: .module)
-        )
-    }
-    return String(
-        localized: LocalizedStringResource("Approve: \(summary)", table: "Pairing", bundle: .module)
+/// The biometric prompt's reason for always allowing one site (task
+/// 246): it names the exact `scheme://host` the rule would cover, the
+/// same words the card's third option carries.
+public func alwaysAllowSiteReason(site: String) -> String {
+    String(
+        localized: LocalizedStringResource("Always allow \(site)", table: "Chat", bundle: .module)
     )
 }
 
@@ -142,36 +135,27 @@ public struct DeviceProofFlow: Sendable {
         }
     }
 
-    /// Decides one approval. On the Mac an existing key requires proof
-    /// before the first send, even after the local identity was renewed.
-    /// Other clients start without proof and sign only if maxd asks.
-    /// Denying tightens and never needs proof, so it sends once with
-    /// none and never prompts. An allow from a device with no enrolled
-    /// key also decides by bearer alone, so its first send carries no
-    /// proof and no prompt; a 403 `needs_device_proof` means this
-    /// device has a key, and the allow is signed and resent through
-    /// `loosening` (task 215). A 403 `needs_device_key` means this device
-    /// has no key while another of the owner's devices has one, so it
-    /// cannot allow at all: that throws `DeviceProofFailure.needsDeviceKey`
-    /// without a prompt (task 279).
-    public func deciding<T>(
+    /// Always allows one site from an approval card (task 246). Plain
+    /// approvals decide by bearer alone (task 717); creating a site rule
+    /// is the one approval decision that still loosens, so it signs
+    /// first: the signed content binds the exact `scheme://host`
+    /// (`allowed+site_rule:{scheme}://{host}`), and a plain-Allow
+    /// signature never verifies for it. A device with no key cannot
+    /// sign and throws the section 5 failure without sending anything.
+    public func alwaysAllowingSite<T>(
         approvalID: String,
-        allow: Bool,
+        site: String,
         reason: String,
-        send: @Sendable (DeviceProof?) async throws -> T
+        send: @Sendable (DeviceProof) async throws -> T
     ) async throws -> T {
-        guard allow else { return try await send(nil) }
-        if try await mayTryBearerFirst(), let result = try await sendBeforeProof(send) {
-            return result
-        }
-        return try await loosening(
+        try await loosening(
             target: .approval(id: approvalID),
             purpose: .approvalDecision,
             old: "pending",
-            new: "allowed",
+            new: "allowed+site_rule:\(site)",
             revision: nil,
             reason: reason,
-            send: { proof in try await send(proof) }
+            send: send
         )
     }
 
@@ -196,7 +180,7 @@ public struct DeviceProofFlow: Sendable {
         }
     }
 
-    /// Saves one secret card under the same proof rules as `deciding`. A
+    /// Saves one secret card, which still needs its proof (task 576). A
     /// 403 `needs_device_proof` signs target `secret_request:{id}`,
     /// old `pending`, new `saved`, purpose `secret_save` and resends,
     /// and a 403 `needs_device_key` throws without a prompt. The

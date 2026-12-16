@@ -11,10 +11,11 @@ from typing import cast
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import UUID4
 
+from maxd.agent.instant.admission import MessageSource
 from maxd.api.message_attachments import (
-    UNAVAILABLE,
     refuse_unsendable,
     too_large_for_one_message,
+    unavailable_error,
 )
 from maxd.api.message_bodies import (
     CreateMessageBody,
@@ -55,6 +56,7 @@ class MessageInput:
     attachment_ids: tuple[str, ...]
     reply_to: ReplyTarget | None = None
     location: TurnLocation | None = None
+    source: MessageSource | None = None
 
 
 def _admitted_line(
@@ -128,13 +130,14 @@ def _admit_message(
             literal=literal,
             reply_to=message.reply_to,
             location=location,
+            source=message.source,
         )
     except EngineClosing as error:
         raise not_started(error) from None
     except MessageIDConflict:
         raise HTTPException(status_code=409, detail="message id already used") from None
     except AttachmentUnavailable:
-        raise HTTPException(status_code=422, detail=UNAVAILABLE) from None
+        raise unavailable_error() from None
     except ReplyTargetInvalid as error:
         raise HTTPException(status_code=422, detail=str(error)) from None
     except (MessageTooLarge, MessageTooManyPages) as error:
@@ -185,6 +188,7 @@ def register_message_route(
                 body.message_id,
                 tuple(str(attachment_id) for attachment_id in body.attachment_ids),
                 reply_target(body.reply_to),
+                source=body.source,
             ),
             request_id_of(request.headers.get("x-max-request-id")),
         )
@@ -198,7 +202,14 @@ def register_message_route(
         return _admit_message(
             launcher,
             attachments,
-            MessageInput(conversation_id, body.text, message_id, (), reply_target(body.reply_to)),
+            MessageInput(
+                conversation_id,
+                body.text,
+                message_id,
+                (),
+                reply_target(body.reply_to),
+                source=body.source,
+            ),
             request_id_of(request.headers.get("x-max-request-id")),
         )
 

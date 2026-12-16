@@ -13,7 +13,9 @@ import SwiftUI
 /// (`IdeasSession`, `ideaRowModel`, `ideaComposerText`). Each row is one
 /// button: clicking it switches to Chat with the idea in the composer,
 /// focused and not sent, and tells maxd the idea was taken so it is not
-/// offered again. A right click offers "Hide".
+/// offered again. A right click offers "Hide", which also stands
+/// visible under the why; a placeholder row leads the list while a
+/// batch is made, and the empty state generates (task 662).
 struct MacIdeasScreen: View {
     @Bindable private var session: IdeasSession
     /// Switches to Chat with this text in the composer.
@@ -69,14 +71,22 @@ struct MacIdeasScreen: View {
             MaxStateView(
                 icon: .alert, title: "Couldn’t load ideas", failure: failure, action: retry
             )
+        } else if session.ideas.isEmpty && session.isRefreshing {
+            MacIdeasRefreshingRow()
         } else if session.ideas.isEmpty && session.hasLoaded {
             MaxStateView(
                 icon: .ideas, title: "No ideas yet",
                 message: "Max suggests ideas from your goals. Click New ideas to get some now.",
-                action: nil
+                action: MaxStateAction(title: "New ideas", isRunning: session.isRefreshing) {
+                    Task { await session.refresh() }
+                }
             )
             .accessibilityIdentifier("ideas-empty")
         } else {
+            if session.isRefreshing {
+                MacIdeasRefreshingRow()
+                Divider().overlay(MaxTheme.ColorToken.separator.color)
+            }
             days
         }
     }
@@ -102,7 +112,9 @@ struct MacIdeasScreen: View {
                     onOpen: { compose(idea) },
                     onHide: { Task { _ = await session.dismiss(idea) } }
                 )
-                Divider().overlay(MaxTheme.ColorToken.separator.color)
+                if idea.id != day.items.last?.id {
+                    Divider().overlay(MaxTheme.ColorToken.separator.color)
+                }
             }
         }
     }
@@ -124,9 +136,9 @@ struct MacIdeasScreen: View {
 
 /// One idea row in the activity-row pattern: the bare icon, the title
 /// with the time beside it and the one-line why under it, as one
-/// plain button over the whole row. A right click, or a VoiceOver
-/// action, hides the idea; the accessibility label keeps the whole
-/// why the single line truncates.
+/// plain button, with a visible "Hide" capsule under the why; a
+/// right click, or a VoiceOver action, hides the idea; the
+/// accessibility label keeps the whole why the single line truncates.
 private struct MacIdeaRow: View {
     let row: IdeaRowModel
     let time: String
@@ -135,35 +147,59 @@ private struct MacIdeaRow: View {
     let onHide: () -> Void
 
     var body: some View {
-        Button(action: onOpen) {
-            HStack(alignment: .top, spacing: 12) {
-                MacRowIcon(icon: row.icon, ink: row.ink, statusDot: row.statusDot)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        MaxTheme.verbatim(row.title, style: .rowTitle)
+        HStack(alignment: .top, spacing: 12) {
+            MacRowIcon(icon: row.icon, ink: row.ink, statusDot: row.statusDot)
+            VStack(alignment: .leading, spacing: 6) {
+                Button(action: onOpen) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            MaxTheme.verbatim(row.title, style: .rowTitle)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            MaxTheme.verbatim(time, style: .caption)
+                        }
+                        MaxTheme.verbatim(row.subtitle, style: .rowSubtitle)
                             .lineLimit(1)
-                        Spacer(minLength: 0)
-                        MaxTheme.verbatim(time, style: .caption)
                     }
-                    MaxTheme.verbatim(row.subtitle, style: .rowSubtitle)
-                        .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .buttonStyle(.maxPlain)
+                .accessibilityLabel(Text(verbatim: ideaAccessibilityLabel(row)))
+                .accessibilityHint(Text("Opens the chat with this idea"))
+                .accessibilityAction(named: Text("Hide"), onHide)
+                .accessibilityIdentifier("idea-row")
+                Button("Hide", action: onHide)
+                    .buttonStyle(MacSecondaryButtonStyle())
+                    .disabled(isBusy)
+                    .accessibilityIdentifier("idea-hide-visible")
             }
-            .padding(.vertical, MaxTheme.Spacing.listRowVertical)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .maxRowHover()
         }
-        .buttonStyle(.plain)
+        .padding(.vertical, MaxTheme.Spacing.listRowVertical)
+        .contentShape(Rectangle())
+        .maxRowHover()
         .contextMenu {
             Button("Hide", action: onHide)
                 .disabled(isBusy)
                 .accessibilityIdentifier("idea-hide")
         }
-        .accessibilityLabel(Text(verbatim: ideaAccessibilityLabel(row)))
-        .accessibilityHint(Text("Opens the chat with this idea"))
-        .accessibilityAction(named: Text("Hide"), onHide)
-        .accessibilityIdentifier("idea-row")
+    }
+}
+
+/// The placeholder at the top of the list while Max comes up with
+/// new ideas: a bare spinner in the row icon's place, as on the iPhone.
+private struct MacIdeasRefreshingRow: View {
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            ProgressView()
+                .controlSize(.small)
+                .frame(width: 40, height: 40)
+            MaxTheme.text("Coming up with new ideas…", style: .rowSubtitle)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, MaxTheme.Spacing.listRowVertical)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("ideas-refreshing")
     }
 }

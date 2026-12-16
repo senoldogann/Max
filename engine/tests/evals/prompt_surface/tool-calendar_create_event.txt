@@ -1,0 +1,50 @@
+{
+  "name": "calendar_create_event",
+  "description": "Add one event to the owner's Mac calendar. title, and start as an ISO date or datetime (2026-12-17, 2026-12-17T15:00; a bare date is local midnight). Without end a timed event lasts one hour and an all_day one covers its day. calendar and location are optional; without a calendar the default one is used. The owner may be asked to approve it first. You cannot change or delete an event.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "title": {
+        "maxLength": 200,
+        "minLength": 1,
+        "title": "Title",
+        "type": "string"
+      },
+      "start": {
+        "maxLength": 64,
+        "minLength": 1,
+        "title": "Start",
+        "type": "string"
+      },
+      "end": {
+        "default": "",
+        "maxLength": 64,
+        "title": "End",
+        "type": "string"
+      },
+      "all_day": {
+        "default": false,
+        "title": "All Day",
+        "type": "boolean"
+      },
+      "location": {
+        "default": "",
+        "maxLength": 200,
+        "title": "Location",
+        "type": "string"
+      },
+      "calendar": {
+        "default": "",
+        "maxLength": 200,
+        "title": "Calendar",
+        "type": "string"
+      }
+    },
+    "required": [
+      "title",
+      "start"
+    ],
+    "title": "_NewEvent",
+    "type": "object"
+  }
+}

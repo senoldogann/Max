@@ -1,30 +1,52 @@
 import SwiftUI
 import MaxKit
 
-/// The profile sheet's Soul and Memory segment: the assistant's name, an
-/// Edit capsule for SOUL.md, and the two compact cards. Each card is the
-/// shared MaxKit `MemoryCardView`, the same one the Mac inspector shows.
-/// Edit opens SOUL.md's editor page straight away; tapping a card opens the
-/// shared MaxKit viewer. Both run on the segment's session, so a save
-/// updates the card behind them.
+/// The profile sheet's Soul and Memory segment: the assistant's name
+/// from IDENTITY.md with its rename pencil, an Edit capsule that opens
+/// IDENTITY.md in the shared viewer, and the two compact cards. Each
+/// card is the shared MaxKit `MemoryCardView`, the same one the Mac
+/// inspector shows. Tapping a card opens the shared MaxKit viewer. All
+/// run on the segment's sessions, so a save updates what is behind them,
+/// and the name and the file stay one source. IDENTITY.md's session is the
+/// profile sheet's, so a rename here renames the header too (review-423).
 struct SoulAndMemorySegment: View {
 
     @Environment(\.scenePhase) private var scenePhase
-    @State private var soul: MemoryDocumentSession
-    @State private var memory: MemoryDocumentSession
+    /// Owned by the profile sheet, not this segment: switching
+    /// segments or going offline removes this view, and the draft
+    /// being edited must survive both (task 728).
+    let documents: MemoryDocumentsSession
+    /// The sheet's session, read here and in the header alike.
+    let identity: MemoryDocumentSession
+    private var soul: MemoryDocumentSession { documents.soul }
+    private var memory: MemoryDocumentSession { documents.memory }
     @State private var viewing: MemoryDocumentSession?
-    @State private var editing: MemoryDocumentSession?
+    @State private var renaming = false
+    @State private var renameDraft = ""
     /// A tapped soul_changed push asked for SOUL.md itself, so the shared
     /// viewer opens once the reload lands (task 276).
     private let opensSOULFile: Bool
+    /// The connected client, nil while offline: the recent changes list is
+    /// read-only and server-backed, so it shows only with a connection.
+    private let client: MaxClient?
     /// One tap opens one viewer: a reload later, or a scene change, does not
     /// open it again over what the owner is reading.
     @State private var openedAnnouncedSOUL = false
 
-    init(client: MaxClient, opensSOULFile: Bool = false) {
-        _soul = State(initialValue: MemoryDocumentSession(file: .soul, client: client))
-        _memory = State(initialValue: MemoryDocumentSession(file: .memory, client: client))
+    init(
+        documents: MemoryDocumentsSession, identity: MemoryDocumentSession,
+        opensSOULFile: Bool = false, client: MaxClient?
+    ) {
+        self.documents = documents
+        self.identity = identity
         self.opensSOULFile = opensSOULFile
+        self.client = client
+    }
+
+    /// The name IDENTITY.md carries, or the seeded name while it loads
+    /// or when its Name line is blank: the file is the one source.
+    private var assistantName: String {
+        identity.document.flatMap { identityName(content: $0.content) } ?? "Max"
     }
 
     var body: some View {
@@ -32,7 +54,12 @@ struct SoulAndMemorySegment: View {
             VStack(alignment: .leading, spacing: 16) {
                 // 22 semibold in the reference, which is profileName;
                 // the rowTitle token is 17 semibold.
-                MaxTheme.text("Max", style: .profileName)
+                HStack(spacing: 8) {
+                    MaxTheme.verbatim(assistantName, style: .profileName)
+                    renameButton
+                    Spacer(minLength: 0)
+                }
+                IdentityNameNotice(session: identity)
                 editButton
                 VStack(spacing: 12) {
                     card(session: soul)
@@ -45,6 +72,11 @@ struct SoulAndMemorySegment: View {
                         failure: failureText, action: retry
                     )
                 }
+                if let client {
+                    // Keyed by the client so a reconnect loads on the new one.
+                    RecentMemoryChangesView(client: client)
+                        .id(ObjectIdentifier(client))
+                }
             }
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
             .padding(.bottom, MaxTheme.Spacing.screenMargin)
@@ -52,27 +84,29 @@ struct SoulAndMemorySegment: View {
         .scrollIndicators(.hidden)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .task {
-            await loadBoth()
+            await loadAll()
             openAnnouncedSOUL()
+        }
+        .alert(String(localized: "Rename"), isPresented: $renaming) {
+            TextField(String(localized: "Name"), text: $renameDraft)
+            Button(String(localized: "Cancel"), role: .cancel) {}
+            Button(String(localized: "Save")) { saveRename() }
         }
         .onChange(of: scenePhase) { _, phase in
             // A run may have changed SOUL.md while Max was away, which
-            // is what the soul_changed push announced: reload it when
-            // the app becomes active, unless a draft is being edited,
-            // whose text a load would replace.
-            if phase == .active, !soul.editing {
-                Task { await soul.load() }
+            // is what the soul_changed push announced, or IDENTITY.md
+            // through an approved change: reload each when the app
+            // becomes active, unless a draft is being edited, whose text
+            // a load would replace (review-423).
+            guard phase == .active else { return }
+            for session in [identity, soul] where !session.editing {
+                Task { await session.load() }
             }
         }
         .sheet(item: $viewing) { session in
             MemoryDocumentEditor(session: session) { viewing = nil }
                 .background(MaxTheme.ColorToken.background.color)
                 .accessibilityIdentifier("memory-viewer-\(session.file.rawValue)")
-        }
-        .sheet(item: $editing) { session in
-            MemoryDocumentEditPage(session: session) { editing = nil }
-                .background(MaxTheme.ColorToken.background.color)
-                .interactiveDismissDisabled(session.editing || session.working)
         }
     }
 
@@ -87,33 +121,72 @@ struct SoulAndMemorySegment: View {
         viewing = soul
     }
 
-    private func loadBoth() async {
+    private func loadAll() async {
+        async let identityLoad: Void = identity.load()
         async let soulLoad: Void = soul.load()
         async let memoryLoad: Void = memory.load()
-        _ = await (soulLoad, memoryLoad)
+        _ = await (identityLoad, soulLoad, memoryLoad)
+    }
+
+    /// The pencil beside the name: rename writes the Name line of
+    /// IDENTITY.md through the same session the viewer edits.
+    private var renameButton: some View {
+        Button {
+            renameDraft = assistantName
+            renaming = true
+        } label: {
+            MaxIcon.pencil.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 18, height: 18)
+                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                .frame(
+                    width: MaxTheme.Spacing.minTouchTarget,
+                    height: MaxTheme.Spacing.minTouchTarget
+                )
+                .contentShape(Circle())
+        }
+        .buttonStyle(MaxPressedOpacityStyle())
+        // Off while a conflict is unresolved, as on the Mac: a save would
+        // be refused until the file is reloaded (review-423).
+        .disabled(!identity.renameEnabled)
+        .accessibilityLabel("Rename")
+        .accessibilityIdentifier("profile-identity-rename")
+    }
+
+    /// A rename that does not land says why under the name; a conflict is
+    /// retried once on the reloaded file (`MemoryDocumentSession.rename`).
+    private func saveRename() {
+        let name = renameDraft
+        Task { await identity.rename(to: name) }
+    }
+
+    /// The first real load failure's reason, in the owner's words; an engine too old to serve
+    /// IDENTITY.md is not one, so its notice never hides another file's error (review-423).
+    private var failure: String? {
+        memoryLoadFailure([identity, soul, memory].map { $0.loadState })
     }
 
     /// True when a file has nothing to show and its last load failed.
-    private var loadFailed: Bool {
-        [soul, memory].contains { $0.document == nil && $0.issue != nil && !$0.working }
-    }
+    private var loadFailed: Bool { failure != nil }
 
-    /// The first failed file's reason, in the owner's words.
-    private var failureText: String {
-        [soul, memory].compactMap { $0.document == nil ? $0.issue : nil }.first ?? ""
-    }
+    private var failureText: String { failure ?? "" }
 
     private var retry: MaxStateAction {
-        MaxStateAction(title: localized("Try again", table: "Shared"), isRunning: soul.working || memory.working) {
-            Task { await loadBoth() }
+        MaxStateAction(
+            title: localized("Try again", table: "Shared"),
+            isRunning: identity.working || soul.working || memory.working
+        ) {
+            Task { await loadAll() }
         }
     }
 
-    /// Opens SOUL.md's editor in one tap: the label says what it does.
+    /// Opens IDENTITY.md in the shared viewer in one tap: the About
+    /// note, the Edit capsule and the more menu live there.
     private var editButton: some View {
         Button {
-            soul.beginEdit()
-            editing = soul
+            viewing = identity
         } label: {
             HStack(spacing: 8) {
                 MaxIcon.pencil.image
@@ -130,9 +203,9 @@ struct SoulAndMemorySegment: View {
             .contentShape(Capsule())
         }
         .buttonStyle(MaxPressedOpacityStyle())
-        .disabled(soul.document == nil || soul.working)
-        .opacity(soul.document == nil ? 0.4 : 1)
-        .accessibilityLabel("Edit Soul")
+        .disabled(identity.document == nil || identity.working || (identity.conflict && !identity.editing))
+        .opacity(identity.document == nil ? 0.4 : 1)
+        .accessibilityLabel("Edit Identity")
     }
 
     private func card(session: MemoryDocumentSession) -> some View {

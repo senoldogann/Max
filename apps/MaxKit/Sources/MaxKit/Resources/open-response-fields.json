@@ -226,5 +226,21 @@
   {
     "field": "GET /v1/runs/{run_id}/steps response 200.groups[].steps[].reason",
     "type": "ToolStepReason"
+  },
+  {
+    "field": "GET /v1/memory-changes response 200.changes[].actor",
+    "type": "MemoryChangeActor"
+  },
+  {
+    "field": "GET /v1/memory-changes response 200.changes[].op",
+    "type": "MemoryChangeOp"
+  },
+  {
+    "field": "POST /v1/schedules/{schedule_id}/run response 202.state",
+    "type": "String"
+  },
+  {
+    "field": "GET /v1/schedules/{schedule_id}/runs response 200[].status",
+    "type": "String"
   }
 ]

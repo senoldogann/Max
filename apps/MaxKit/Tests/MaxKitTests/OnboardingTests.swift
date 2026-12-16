@@ -13,7 +13,7 @@ final class OnboardingTests: XCTestCase {
         Permissions(
             accessibility: accessibility,
             screenRecording: screenRecording,
-            automation: automation
+            automation: automation, escStop: nil
         )
     }
 
@@ -52,12 +52,28 @@ final class OnboardingTests: XCTestCase {
         let steps = onboardingSteps(
             permissions: Permissions(
                 accessibility: .granted, screenRecording: .granted, automation: [],
-                fullDiskAccess: .denied
+                fullDiskAccess: .denied, escStop: nil
             ),
             appNames: [:]
         )
         XCTAssertEqual(steps.map(\.pane), [.accessibility, .screenRecording, .fullDiskAccess])
         XCTAssertEqual(steps.map(\.requirement), [.required, .required, .optional])
+        XCTAssertTrue(onboardingIsComplete(steps))
+    }
+
+    /// Esc to stop is optional in onboarding: Done never waits for the
+    /// Input Monitoring grant, and an unavailable row offers no button.
+    func testEscStopIsAnOptionalStep() {
+        let steps = onboardingSteps(
+            permissions: Permissions(
+                accessibility: .granted, screenRecording: .granted, automation: [],
+                escStop: .unavailable
+            ),
+            appNames: [:]
+        )
+        XCTAssertEqual(steps.map(\.pane), [.accessibility, .screenRecording, .inputMonitoring])
+        XCTAssertEqual(steps.map(\.requirement), [.required, .required, .optional])
+        XCTAssertFalse(steps[2].showsSettingsButton)
         XCTAssertTrue(onboardingIsComplete(steps))
     }
 
@@ -67,7 +83,7 @@ final class OnboardingTests: XCTestCase {
         let steps = onboardingSteps(
             permissions: Permissions(
                 accessibility: .granted, screenRecording: .granted, automation: [],
-                calendar: .notAsked, reminders: .denied
+                calendar: .notAsked, reminders: .denied, escStop: nil
             ),
             appNames: [:]
         )

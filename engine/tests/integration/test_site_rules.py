@@ -32,12 +32,6 @@ _NAVIGATE = ToolTarget("https://example.com/", "navigate")
 _RULE = SiteRule("https", "example.com")
 
 
-@pytest.fixture(autouse=True)
-def _enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Creation ships gated off until the UI slice; tests opt in."""
-    monkeypatch.setattr(site_rules, "ALWAYS_ALLOW_SITE_ENABLED", True)
-
-
 def test_site_rule_is_exact_scheme_and_host() -> None:
     cases = {
         "https://example.com/a?b=1": _RULE,
@@ -91,9 +85,11 @@ def test_stored_offer_revalidates_host_and_local_network() -> None:
     assert stored_offer("web_fetch", _WEB, {**target, "local_network": True}) is None
 
 
-def test_creation_is_gated_off_until_the_ui_slice(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(site_rules, "ALWAYS_ALLOW_SITE_ENABLED", False)
-    assert site_rule_for("browser_navigate", _WEB, "https://example.com/") is None
+def test_creation_is_live_without_a_flag_flip() -> None:
+    # No monkeypatch: the shipped flag is on, so the offer is made and
+    # the end-to-end creation below runs against the live gate.
+    assert site_rules.ALWAYS_ALLOW_SITE_ENABLED is True
+    assert site_rule_for("browser_navigate", _WEB, "https://example.com/") == _RULE
 
 
 async def _card(
@@ -225,7 +221,8 @@ def test_always_allow_this_site_answers_later_web_asks_only(tmp_path: Path) -> N
         with connect(fixture.settings.database_path) as connection:
             connection.execute("UPDATE permission_policy SET web_browsing = 'ask' WHERE id = 1")
             connection.commit()
-        assert fixture.policy.remove_site_rule(_RULE)
+        removed = fixture.policy.remove_site_rule(_RULE, fixture.policy.read().revision)
+        assert removed is not None and removed.site_rules == ()
         _, allowed = await _ask(fixture, "browser_navigate", _NAVIGATE, True, proof=private)
         assert allowed and fixture.policy.site_rules() == ()
 

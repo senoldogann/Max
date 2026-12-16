@@ -247,10 +247,12 @@ def capture_scripted(client: Client, capture: Capture, data_dir: Path) -> None:
         {"content": text(memory, "content"), "base_sha256": text(memory, "sha256")},
         {},
     )
+    call(client, "memory-changes", "/v1/memory-changes?limit=200", None, {})
     _capture_runs(client, capture, conversation_id)
     _capture_revisions(client, capture)
     _capture_run_resume(capture)
     _capture_secret_settings(client, capture)
+    _capture_push_preferences(client, capture)
     _capture_browser_profile(capture)
     _capture_needs_you(client, capture)
     capture_browser_teach(client, capture)
@@ -298,7 +300,7 @@ def _capture_conversation_change(client: Client, capture: Capture, conversation_
 # A 1x1 transparent PNG: the picture the attachment capture stores
 # and reads back, so the fixture is a real image's bytes.
 _FIXTURE_PNG = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII="
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNgAAIAAAUAAen63NgAAAAASUVORK5CYII="
 )
 
 
@@ -534,6 +536,9 @@ def _capture_policy_devices(client: Client, capture: Capture) -> None:
         {"If-Match": f'"{integer(policy, "revision")}"'},
     )
     call(client, "policy-challenge", "/v1/policy/challenges", {}, {})
+    # No rule can be seeded while creation is gated off, and a
+    # baseline predates the route; the answer is the same policy.
+    capture.synthesise_body("policy-site-rule", policy)
     _capture_devices(client, capture)
     call(
         client,
@@ -697,6 +702,53 @@ def capture_schedules(client: Client, capture: Capture) -> None:
     # synthesised so the capture leaves it as it found it.
     _capture_json_get(client, capture, "turn-location", "/v1/turn-location")
     capture.synthesise_body("turn-location-set", {"enabled": True})
+    # The created schedule is disabled, so a live Run now would refuse
+    # with 409; both answers are built here and the enum variants for
+    # `state` and `status` follow from ENUM_SLOTS in the capture.
+    capture.synthesise_body(
+        "schedule-run",
+        {
+            "run_id": "fixture-run",
+            "conversation_id": "fixture-chat",
+            "schedule_id": schedule_id,
+            "state": "started",
+        },
+        status=202,
+    )
+    capture.synthesise_body(
+        "schedule-runs",
+        [
+            {
+                "id": "fixture-run",
+                "status": "done",
+                "created_at": "2026-01-01T00:00:00+00:00",
+                "finished_at": "2026-01-01T00:01:00+00:00",
+            }
+        ],
+    )
+
+
+# The four switches as the route answers them with nothing waiting.
+_PUSH_PREFERENCES: JsonObject = {
+    "kinds": [
+        {"kind": kind, "enabled": True, "locked": None}
+        for kind in ("approval", "finished", "blocked", "question")
+    ]
+}
+
+
+def _capture_push_preferences(client: Client, capture: Capture) -> None:
+    """Push switches: live where advertised, synthesised on a baseline."""
+    features = as_object(capture.bodies["version"]).get("features")
+    live = isinstance(features, list) and "push_preferences" in features
+    if live:
+        capture.call(client, "push-preferences", "/v1/push-preferences", None, {})
+        capture.call(
+            client, "push-preference-set", "/v1/push-preferences/blocked", {"enabled": True}, {}
+        )
+    else:
+        capture.synthesise_body("push-preferences", _PUSH_PREFERENCES)
+        capture.synthesise_body("push-preference-set", _PUSH_PREFERENCES)
 
 
 # One secret card as the routes answer it. The seeded engine has no
@@ -794,6 +846,14 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
     _capture_json_get(client, capture, "settings", "/v1/settings")
     capture.synthesise_body("settings-save", {"restart_follows": True, "path": "settings.json"})
     capture.synthesise_body("settings-claude", {"status": 200})
+    # The switch read is the running value; saving it stops the engine
+    # for its restart, so both fixtures are synthesised (task 698).
+    capture.synthesise_body("settings-instant-commands", {"instant_commands": 1})
+    capture.synthesise_body(
+        "settings-instant-commands-save", {"restart_follows": True, "path": "settings.json"}
+    )
+    _capture_json_get(client, capture, "daily-idea-setting", "/v1/settings/daily-ideas")
+    capture.synthesise_body("daily-idea-setting-save", {"status": 204}, status=204)
     capture.synthesise_body(
         "privacy",
         {
@@ -810,6 +870,12 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
     # so the history answers are synthesised, never called.
     capture.synthesise_body(
         "chrome-history", {"consent": False, "imported_count": 0, "imported_at": None}
+    )
+    # A delete is synthesised like the import: the baseline engine has
+    # no such route, and its answer is the empty, tick-off status.
+    capture.synthesise_body(
+        "chrome-history-delete",
+        {"consent": False, "imported_count": 0, "imported_at": None},
     )
     capture.synthesise_body(
         "chrome-history-consent",

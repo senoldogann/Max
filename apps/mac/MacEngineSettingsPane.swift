@@ -73,8 +73,19 @@ struct MacEngineSettingsPane: View {
                 Text("Claude subscription").tag(EngineProvider.claudeSubscription)
                 Text("OpenCode Go").tag(EngineProvider.opencodeGo)
             }
+            .maxPointerCursor()
             .accessibilityIdentifier("engine-provider")
             overrideNote(snapshot, key: .provider)
+            Toggle(isOn: $session.draft.instantCommands) {
+                VStack(alignment: .leading, spacing: 2) {
+                    MaxTheme.verbatim(InstantCommandsCopy.title, style: .body)
+                    MaxTheme.verbatim(InstantCommandsCopy.caption, style: .caption)
+                        .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                }
+            }
+            .toggleStyle(.maxSwitch)
+            .accessibilityIdentifier("settings-instant-commands-toggle")
+            overrideNote(snapshot, key: .instantCommands)
             if session.draft.provider == .opencodeGo {
                 TextField(
                     "Model", text: $session.draft.opencodeModel,
@@ -156,11 +167,13 @@ struct MacEngineSettingsPane: View {
                 }
                 Spacer()
                 Button("Revert") { session.discardChanges() }
+                    .maxPointerCursor()
                     .disabled(!session.hasChanges || session.phase != .ready)
                     .accessibilityIdentifier("engine-revert")
                 Button("Save and restart") {
                     Task { await session.save() }
                 }
+                .maxPointerCursor()
                 .keyboardShortcut(.defaultAction)
                 .disabled(!session.hasChanges || session.phase != .ready)
                 .accessibilityIdentifier("engine-save")
@@ -206,6 +219,7 @@ struct MacEngineSettingsPane: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 12)
             Button("Try again", action: retry)
+                .maxPointerCursor()
                 .controlSize(.small)
         }
     }

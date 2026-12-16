@@ -19,8 +19,8 @@ Today (`apps/mac/`) the window is the reference's frame: an 84 pt icon rail (ava
 Search, Feed, Ideas, Goals, Activity, Schedules, New chat, then Settings and a menu at the
 foot), no toolbar and no title text, the selected destination in a centered column beside the
 rail, floating Chats and status pills over the chat, the chat list as a popover panel, and a
-420 pt inspector (Activity, Approvals, Live view, Soul and Memory) that pushes the column on
-wide windows and overlays it below ~900 pt. The chat column is at most 720 pt wide. The content
+inspector (Activity, Approvals, Live view, Soul and Memory; 420 pt until its edge is dragged)
+that pushes the column on wide windows and overlays it below 934 pt. The chat column is at most 720 pt wide. The content
 pages carry their own `screenTitle` in the same readable column until the page frame (step 5)
 lands. Settings is still a separate `Settings` scene window with its own sidebar (below); the
 modal settings card (step 7), the command palette (step 8) and the onboarding card (step 9) do
@@ -57,18 +57,22 @@ The rail is 84 pt wide, separated from the content by a hairline (`separator`). 
 bottom:
 
 - **Avatar.** Max's round avatar (the appearance setting's size is capped at 56 pt in the rail),
-  centered. Clicking it opens the inspector on its header segment (below). One place per thing
-  (the owner's decision, task 262): on the pages where the status pill is not visible (Feed,
-  Ideas, Goals, Activity, Schedules) a status dot on its lower-right edge carries connection
+  centered, shown only where no large mascot does — a page with the inspector closed (owner,
+  2026-12-16, task 795). In chat the mascot is in the chat or the inspector header, so the rail
+  keeps the avatar's empty space (the destinations do not move) and ⌘I; the chat column's toggle
+  pill and the panel's close `x` are the visible way to the inspector. Where the avatar shows,
+  clicking it opens the inspector on its header segment (below). One place per thing (the
+  owner's decision, task 262): on those pages, where the status pill is not visible (Feed,
+  Ideas, Goals, Activity, Schedules), a status dot on its lower-right edge carries connection
   state: `statusGreen` connected, `statusAmber` reconnecting, `destructive` not running. In
   chat the status pill carries the state instead, and the inspector header while the inspector
-  is open, so the dot stands down there.
+  is open.
 - **Destinations, vertically centered**, 24 pt Lucide outline icons, no text labels:
   Chat (`message-circle`), Search (`search`), Feed (`newspaper`), Ideas (`lightbulb`),
   Goals (`square-check`), Activity (`list`), Schedules (`clock-3`), then a thin divider and
   New chat (`square-plus`). Search opens the command palette (below) rather than a page.
-  Every icon sits on its own Liquid Glass circle (44 pt) in one container, from the shared MaxKit
-  dress (`docs/design.md`); the selected one's glass is tinted `surfaceMuted`. Every icon has a
+  Every glyph has a 44 pt hit area. The selected destination uses the chat accent,
+  the others secondary ink. Hover and press change ink rather than adding a disc. Every icon has a
   tooltip and an accessibility label with the destination name, and a keyboard shortcut
   (`⌘1`…`⌘6` for the pages in rail order, `⌘K` search, `⌘N` new chat).
 - **Badges.** Approvals waiting shows a count badge on the avatar (the inspector entry point)
@@ -80,7 +84,7 @@ bottom:
   There is no Check for updates row and no update dot: the updater has no screen yet, so
   nothing dead is shown.
 
-Narrow windows: below ~900 pt the inspector overlays instead of pushing (below), and below
+Narrow windows: below 934 pt the inspector overlays instead of pushing (below), and below
 ~640 pt the chat column takes the full width beside the rail. The rail never collapses; at
 84 pt it is already the collapsed form.
 
@@ -97,11 +101,12 @@ The chat is the home screen and the one the reference leads with.
   segment. While the inspector is open the pill is hidden: its header shows the status. This
   is the status line's home. The Reconnect action lives in this pill's menu when disconnected.
 - **Header.** None on the Mac (the owner's one-place decision, task 262, superseding decision
-  6 below): no large avatar and name pill at the top of the chat. The rail avatar stays in
-  every state (capped at 56 pt); the large mascot shows in the inspector header while the
-  panel is open and in the middle of an empty chat, above its prompt, while it is closed —
-  bobbing gently, still under Reduce Motion, and gone once a message lands (owner,
-  2026-12-14, task 537).
+  6 below): no name pill at the top of the chat. The mascot has one place at a time (owner,
+  2026-12-16, task 795): the inspector header while the panel is open; while it is closed, the
+  chat itself, as on the iPhone — centred above the quiet prompt of an empty chat, bobbing
+  gently and still under Reduce Motion (task 537), and at the top centre of the column once the
+  chat has messages, capped at the rail's 56 pt over the clear top bar the pills stand on, the
+  rows scrolling under it. The rail avatar stands down in both states (see Avatar above).
 - **Column.** The transcript is centered, maximum 720 pt wide. Date separators are centered
   `caption` timestamps between groups, as today.
 - **Bubbles.** Assistant messages are plain left-aligned text on the background at the column
@@ -113,16 +118,18 @@ The chat is the home screen and the one the reference leads with.
   and the "Waiting in line" caption keep their current content and take the column width.
 - **Result cards.** A reply's result cards draw as the shared sideways row
   (`docs/design/result-cards.md`): three cards in the 720 pt column with the next peeking, a
-  196 pt card growing with Dynamic Type, and a chrome circle arrow at each side of
-  the row while the pointer is over it, in the row's side margins and never over card text. The arrows are buttons in the key loop and
+  196 pt card growing with Dynamic Type, and a plain arrow at each side on hover or
+  keyboard focus. A short underline marks the focused card instead of a ring around the row.
+  The arrows are buttons in the key loop and
   the focused row answers the left and right arrow keys; the trackpad scrolls the
   row with no snapping, since a Mac window shows several cards at once. One card
   keeps the shared full-width row.
 - **Product detail** (task 642). A click on a result card opens a sheet over the chat, about
-  560 × 720 pt, `background` fill: a close circle top-right, two chrome arrow circles top-left
-  (dimmed at either end), the large picture, the brand or store, the title, the price with the
-  original price struck through, "Buy with Max" as the primary capsule, "Open page", a Reply
-  circle and a `…` menu (Copy link, Share), then the page dots. The left and right arrow keys page
+  560 × 720 pt, `background` fill: a close icon top-right, the large picture, the brand or
+  store, the title, the price with the original price struck through, "Buy with Max" as the
+  primary capsule, a Reply icon and a `…` menu (Open page, Copy link, Share), and at the
+  bottom the previous/next plain arrows exactly centred with the page dots between them
+  (dimmed at either end, task 796). The left and right arrow keys page
   through the reply's cards; Escape closes. A sheet rather than the inspector: the inspector's
   segments stay about the run, and the detail belongs to one reply.
 - **Reply chip.** "Reply" sits in a message's right-click menu and hover actions, ⌘R replies to the
@@ -137,10 +144,12 @@ The chat is the home screen and the one the reference leads with.
 - **Suggested replies** render as dashed-outline rounded boxes under the assistant reply
   (1 pt dashed `controlStroke`, radius 12), stacked full-width, when the engine offers them.
   Until the engine sends suggestions, nothing shows.
-- **Hover actions.** Hovering a message shows small icon buttons at its trailing edge (beside
-  the owner bubble): reply, copy, and `ellipsis` for the rest. They appear on hover only, never shift the
-  layout, and every action
-  is also in the right-click menu.
+- **Hover actions** (task 796). Hovering a reply shows small plain icon buttons in a row
+  under it, left-aligned with its text: reply, copy, and `ellipsis` for the rest, no
+  background plate. The row is always in the layout, only faded, so revealing it never
+  shifts the text. The owner's bubble reserves no row: hovering it shows the same icons
+  overlaid beside the bubble, over the column's empty side. Tabbing to a button reveals
+  them too, and every action is also in the right-click menu.
 - **Composer.** A floating Liquid Glass pill at the bottom of the column, 64 pt tall: `plus` on the
   left (hidden until attachments work, per the unbuilt-parts rule), placeholder "Message", `mic` on
   the right; with text present, a prominent-glass round send button tinted with the theme accent
@@ -161,18 +170,24 @@ a column: the chat behind it does not resize.
 
 ## Inspector
 
-The inspector is a 420 pt panel on the right, toggled from the rail avatar, the status pill,
-the menu bar item, `⌘I`, or the floating `panel-right` toggle at the trailing edge of the chat
-column, which sits beside the panel in both its states. On wide windows it pushes the content
-column; below ~900 pt it overlays with a scrim. A close `x` sits top-right; `Esc` closes it.
+The inspector is a panel on the right, 420 pt until the owner drags its leading edge (a slim grip
+with the resize cursor; double click resets to 420 pt, VoiceOver adjusts it in steps). The width
+is remembered per window, clamped between 280 pt and 45% of the window while it pushes the content
+column — never squeezing the chat under 420 pt — and wider only as an overlay that keeps the rail
+and a scrim strip in sight. The segments reflow to the width (rows stretch, the Live picture keeps
+its aspect); the surface itself does not change. It is toggled from the rail avatar where it shows,
+the status pill, the menu bar item, `⌘I`, or the floating `panel-right` toggle at the trailing
+edge of the chat column, which sits beside the panel in both its states. On wide windows it pushes
+the content column; below 934 pt it overlays with a scrim. A close `x` sits top-right; `Esc`
+closes it.
 
 Header: the avatar large (120 pt on the Mac; the reference draws ~150) with an edit pencil
 badge (hidden until avatar editing exists), the name in bold under it, and a green "Connected"
 status line — or the actual state, in its token color, when not connected. The header's close `x`
-is a glass circle. Clicking the header
+is a plain icon, like the panel toggle. Clicking the header
 avatar opens the same menu as the iPhone's: "Soul and Memory" (the inspector's Memory segment)
 and "Background color" (the Appearance avatar background choices, checked on the current one);
-the rail avatar keeps toggling the panel. Under the header, a glass segmented control with icon
+the rail avatar toggles the panel where it shows, ⌘I everywhere. Under the header, a glass segmented control with icon
 tabs (the waiting count badged on Approvals), in this order:
 
 1. **Activity** (`list`): the schedules summary first — "N scheduled tasks", collapsible with a
@@ -187,7 +202,11 @@ tabs (the waiting count badged on Approvals), in this order:
    panel was opened on it by name. A waiting-notification click opens the chat with this
    segment showing and the row highlighted.
 3. **Live view** (`monitor`): the browser / desktop segmented choice. Opening the segment
-   or picking a source does not start capture; use **Open browser** or **Show desktop**.
+   or picking a source does not start capture. Before the owner asks for a picture, the panel
+   under the switch is the calm centred empty state of the other segments — the `monitor` icon
+   in its muted circle, one line naming what is not live yet, and the action as a glass capsule
+   (owner, 2026-12-16, task 795); the switch stays, as it picks what the action opens:
+   **Open browser** or **Show desktop**.
    A browsing run in this chat can lend its existing frame without another subscription. Leaving
    Live view stops any stream the inspector opened, not the one the open chat still owns. Under
    the picture, its status line ("Live · HD · \<site\>", "You have control" while the owner
@@ -220,6 +239,8 @@ the page's actions (refresh, filters, create where the page has one); content be
 soft top scroll edge. Rows are bare icons in the 40 pt column (no tiles) or avatars where the screen already has
 them, `rowTitle` over `rowSubtitle`, hairline dividers, hover highlight (`surfaceMuted`) and
 right-click menus for row actions that today hide behind swipe or buttons.
+A row is at least 28 pt tall (`Spacing.macRowMinHeight`, task 670): the 28 pt Mac control size,
+macOS standard density, as a floor under today's taller rows.
 
 - **Activity** is the full timeline the inspector segment summarizes: Today / Yesterday (then
   dates), status icon, title, detail, time, and the same row destinations. The page exists
@@ -240,7 +261,7 @@ right-click menus for row actions that today hide behind swipe or buttons.
   Interests, Productivity, Something else), each with a chevron. The shared `GoalsScreen`
   keeps its session; the Mac frame supplies the column and title.
 - **Schedules** lists recurring (`clock-3`) and one-off (calendar with the yellow badge) rows
-  with title, detail and next run, create in the title row as a plus circle, the same control as the iPhone, and the existing
+  with title, detail and next run, create in the title row as a plain plus, the same control as the iPhone, and the existing
   create sheet restyled as a centered card. It stays a rail page, not only an inspector
   segment, because creating and editing need the width — the same reason it is a sidebar
   destination today.
@@ -323,10 +344,12 @@ action), the dictation model row, and one filled pill to continue; the welcome w
 launcher keep their behavior, only the dress changes.
 
 The connection screens are a spinner with "Starting Max…" until the first connect answers,
-then "Max is not running" or "Max needs an update" as a `MaxStateView` with "Try again",
-centered in the detail column. The offline chat keeps the cached transcript and composer,
-with the status pill showing the disconnected state and its Reconnect action; no toolbar
-appears.
+then "Max is not running" or "Max needs an update" as a `MaxStateView` with a filled "Try again"
+pill, centered in the detail column. The sleeping-mascot avatar sits above the title on the not-running screen only
+(task 665); needs-update keeps the shared state's icon. The offline chat keeps the cached
+transcript and composer, with the status pill showing the disconnected state and its Reconnect
+action; no toolbar appears. The screen tour photographs starting, not-running, needs-update
+and the pairing sheet/prompt (the connection screens pinned by the test-mode fixture).
 
 ## Menu bar
 
@@ -363,11 +386,12 @@ Dark mode follows the appearance setting with the existing dark pairs. The Mac t
 |---|---|---|
 | `Spacing.railWidth` | 84 | icon rail |
 | `Spacing.railIconSize` | 24 | rail glyphs (existing `rowIconSize`) |
-| `Spacing.railSelectionSize` | 44 | selected icon's soft circle |
+| `Spacing.railSelectionSize` | 44 | rail icon hit area |
 | `Spacing.chatColumnWidth` | 720 | transcript and composer column |
 | `Spacing.pageColumnWidth` | 900 | content pages |
-| `Spacing.inspectorWidth` | 420 | inspector panel |
+| `MacInspectorWidth.defaultWidth` | 420 | inspector panel, until the owner drags it |
 | `Spacing.composerHeight` | 64 | composer pill |
+| `Spacing.macRowMinHeight` | 28 | Mac content-page list rows, minimum height |
 | `Radius.bubbleMac` | 18 | Mac owner bubble (iOS keeps 22) |
 | `Radius.panel` | 24 | chat list panel, grouped cards (existing `card`) |
 | `Radius.modal` | 28 | settings and onboarding cards |

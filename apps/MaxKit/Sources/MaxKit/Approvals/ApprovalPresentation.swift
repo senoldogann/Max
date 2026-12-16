@@ -195,6 +195,7 @@ public func approvalIconGlyph(_ icon: ApprovalIcon) -> MaxIcon {
     case .memory: return .fileText
     case .goal: return .goals
     case .settings: return .settings
+    case .calendar: return .calendar
     case .generic: return .shieldCheck
     case .unknown: return .shieldCheck
     }
@@ -215,17 +216,6 @@ public struct ApprovalDetailRow: Equatable, Sendable {
     }
 }
 
-public func approvalDetailRows(
-    _ details: [ApprovalDetail], locale: Locale
-) -> [ApprovalDetailRow] {
-    details.map { detail in
-        ApprovalDetailRow(
-            label: approvalDetailLabel(detail.label, locale: locale),
-            value: approvalDetailValue(detail, locale: locale)
-        )
-    }
-}
-
 /// Whether a notification for this title kind may offer Allow, or must
 /// offer Open and Deny only (task 319 round 2). The notification body
 /// is only the summary, so an approval whose card promises the whole
@@ -241,7 +231,8 @@ public func approvalNotificationOffersAllow(_ titleKey: ApprovalTitleKey?) -> Bo
     case .browserOpenSite, .browserReadSite, .browserUseControl, .browserSubmitForm,
         .desktopReadApp, .desktopControlApp, .settingsChange, .goalRead:
         return true
-    case .memoryAppend, .memoryEdit, .goalUpdate, .generic, .unknown, nil:
+    case .memoryAppend, .memoryEdit, .goalUpdate, .calendarCreateEvent, .calendarCreateReminder,
+        .generic, .unknown, nil:
         return false
     }
 }
@@ -269,9 +260,16 @@ public func approvalNotificationAllowPermitted(titleKeyRawValue: String?) -> Boo
 /// value, words for an action id, and any other value verbatim. The App
 /// row keeps the exact bundle id: a name guessed from it can be wrong, so
 /// only the title uses the guess and this row stays the real identity.
-private func approvalDetailValue(_ detail: ApprovalDetail, locale: Locale) -> String {
+func approvalDetailValue(_ detail: ApprovalDetail, locale: Locale) -> String {
     if detail.sensitive {
         return "••••••••"
+    }
+    if detail.kind != "detail" && detail.kind != "command" && detail.kind != nil
+        && detail.value.count > 280
+    {
+        // An unknown kind's long value previews cut (task 361) and its
+        // Allow never opens: the app cannot show it whole.
+        return approvalFullTextPreview(detail.value)
     }
     switch detail.label {
     case "Action": return approvalActionLabel(detail.value, locale: locale)
@@ -291,7 +289,7 @@ private func approvalModeLabel(_ value: String, locale: Locale) -> String {
     return String(localized: LocalizedStringResource(key, table: "Schedules", locale: locale, bundle: .module))
 }
 
-private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
+public func approvalDetailLabelText(_ label: String, locale: Locale) -> String {
     let key: String.LocalizationValue?
     switch label {
     case "Site": key = "Site"
@@ -308,6 +306,7 @@ private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
     case "Prompt": key = "Prompt"
     case "Progress note": key = "Progress note"
     case "When": key = "When"
+    case "List": key = "List"
     case "Timezone": key = "Timezone"
     case "Goal category": key = "Goal category"
     case "Status": key = "Status"
@@ -316,6 +315,12 @@ private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
         return String(localized: LocalizedStringResource("Risky actions", table: "Schedules", locale: locale, bundle: .module))
     case "Category":
         return String(localized: LocalizedStringResource("Category", table: "Shared", locale: locale, bundle: .module))
+    case "Calendar":
+        // The Permissions table already owns this word (one key, one table per bundle).
+        return String(localized: LocalizedStringResource("Calendar", table: "Permissions", locale: locale, bundle: .module))
+    case "Location":
+        // The Privacy table already owns this word (one key, one table per bundle).
+        return String(localized: LocalizedStringResource("Location", table: "Privacy", locale: locale, bundle: .module))
     default: key = nil
     }
     guard let key else { return label }
@@ -342,6 +347,7 @@ public func approvalCategoryLine(
 public func approvalCardRows(
     categories: [ApprovalCategory],
     details: [ApprovalDetail],
+    fullText: [ApprovalFullTextRow] = [],
     locale: Locale
 ) -> [ApprovalDetailRow] {
     let categoryRows = categories.map { category in
@@ -354,6 +360,7 @@ public func approvalCardRows(
     }
     var rows: [ApprovalDetailRow] = []
     var placedCategories = false
+    var unmatched = fullText
     for detail in details {
         if detail.label == "Category" {
             if !placedCategories {
@@ -361,13 +368,71 @@ public func approvalCardRows(
                 placedCategories = true
             }
         } else {
-            rows.append(contentsOf: approvalDetailRows([detail], locale: locale))
+            let match = unmatched.firstIndex(where: { $0.label == detail.label })
+                .map { [unmatched.remove(at: $0)] } ?? []
+            rows.append(
+                contentsOf: approvalDetailRows([detail], fullText: match, locale: locale)
+            )
         }
     }
+    rows.append(contentsOf: approvalDetailRows([], fullText: unmatched, locale: locale))
     if !placedCategories {
         rows.insert(contentsOf: categoryRows, at: 0)
     }
     return rows
+}
+
+/// The lines a compact chat approval card shows under its title (task
+/// 718): the command or target itself, and the folder only when it is
+/// not the owner's home folder. No category line: the title already
+/// says what Max wants to do. A chunked shell command reads as one
+/// command again; a sensitive target stays masked. The full detail
+/// rows remain one tap away on the card, so nothing the owner allows
+/// is hidden, only folded.
+public func approvalCompactLines(
+    details: [ApprovalDetail], locale: Locale
+) -> [String] {
+    var lines: [String] = []
+    let commands = details.filter { $0.kind == "command" }
+    if !commands.isEmpty {
+        lines.append(commands.map(\.value).joined())
+    } else if let target = details.first(where: {
+        $0.label != "Category" && $0.label != "Folder"
+    }) {
+        lines.append(approvalDetailRows([target], locale: locale)[0].value)
+    }
+    if let folder = details.first(where: { $0.label == "Folder" }),
+        !isHomeFolderPath(folder.value)
+    {
+        lines.append(folder.value)
+    }
+    return lines
+}
+
+/// Whether a folder path is the owner's home folder: "~", or one
+/// component under /Users (the Mac) or /home. The engine sends the
+/// Mac path, so the phone cannot compare against its own container.
+public func isHomeFolderPath(_ path: String) -> Bool {
+    let trimmed = path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
+    if trimmed == "~" { return true }
+    let parts = trimmed.split(separator: "/")
+    return parts.count == 2 && (parts[0] == "Users" || parts[0] == "home")
+}
+
+/// The detail rows the compact card shows when expanded: every row
+/// except the category and a home folder, which the folded card also
+/// leaves out (task 718).
+public func approvalExpandedRows(
+    details: [ApprovalDetail], fullText: [ApprovalFullTextRow] = [], locale: Locale
+) -> [ApprovalDetailRow] {
+    approvalDetailRows(
+        details.filter {
+            $0.label != "Category"
+                && !($0.label == "Folder" && isHomeFolderPath($0.value))
+        },
+        fullText: fullText,
+        locale: locale
+    )
 }
 
 /// Which waiting approvals an inspector segment lists, in order: every

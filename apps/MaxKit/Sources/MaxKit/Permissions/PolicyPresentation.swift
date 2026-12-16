@@ -166,12 +166,75 @@ public func policyShowsAccessibilityWarning(
 
 /// The macOS grant rows one surface shows. The phone never shows the
 /// Automation row, which is always empty there; the Mac shows them all.
+/// The phone's Esc-stop row is read-only and says granting happens on
+/// the Mac, in place of the Mac row's own detail.
 public func policyGrantRows(
     _ permissions: Permissions, surface: PermissionPolicySurface, appNames: [String: String]
 ) -> [PermissionRow] {
     let rows = permissionRows(permissions, appNames: appNames)
     switch surface {
     case .mac: return rows
-    case .phone: return rows.filter { $0.pane != .automation }
+    case .phone:
+        return rows.filter { $0.pane != .automation }.map { row in
+            guard row.pane == .inputMonitoring else { return row }
+            return row.withDetail(
+                String(
+                    localized: "Press Esc twice to stop Max. Granting happens on your Mac.",
+                    table: "Permissions", bundle: .module
+                )
+            )
+        }
     }
+}
+
+/// Whether the stored per-site Web rules section shows: only once a
+/// rule exists, since the card is where the first one is made and an
+/// empty section would promise a way to add one here.
+public func policyShowsSiteRules(_ policy: PermissionPolicy) -> Bool {
+    !policy.siteRules.isEmpty
+}
+
+/// Whether a refused change means the screen's policy is out of date
+/// and reloads instead of only reporting: a stale revision, or a rule
+/// another device already removed.
+public func policyRefusalReloads(_ reason: PolicyFailure.Reason) -> Bool {
+    reason == .staleRevision || reason == .unknownSiteRule
+}
+
+/// The header over the stored per-site Web rules.
+public func policySiteRulesHeader(locale: Locale) -> String {
+    policySentence("Always allowed sites", locale: locale)
+}
+
+/// The line under the rules: the allowance is the exact site only, so
+/// a subdomain or the other scheme still asks.
+public func policySiteRulesFooter(locale: Locale) -> String {
+    policySentence(
+        "Max opens these exact sites without asking. Subdomains still ask, and http and https are separate.",
+        locale: locale
+    )
+}
+
+/// The button that removes one stored rule.
+public func policySiteRuleRemoveLabel(locale: Locale) -> String {
+    policySentence("Remove", locale: locale)
+}
+
+/// The Remove button's accessibility label, naming the exact site it
+/// removes so two rows never read the same.
+public func policySiteRuleRemoveAccessibilityLabel(
+    _ rule: SiteRule, locale: Locale
+) -> String {
+    String(
+        format: policySentence("Remove %@", locale: locale), rule.site
+    )
+}
+
+/// The notice when the engine's version answer lists no
+/// `always_allow_site`, so no removal request was sent at all.
+public func policySiteRuleRemoveUnavailableMessage(locale: Locale) -> String {
+    policySentence(
+        "Max can't remove this site right now. Update Max, then try again.",
+        locale: locale
+    )
 }

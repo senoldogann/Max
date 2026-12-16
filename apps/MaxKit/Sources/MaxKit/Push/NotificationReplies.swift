@@ -54,14 +54,17 @@ public struct QueuedNotificationReply: Codable, Equatable, Sendable {
     public let messageID: UUID
     /// When the owner typed it, for expiry.
     public let queuedAt: Date
+    public let localOrigin: String?
 
     public init(
-        conversationID: String, text: String, messageID: UUID = UUID(), queuedAt: Date = Date()
+        conversationID: String, text: String, messageID: UUID = UUID(), queuedAt: Date = Date(),
+        localOrigin: String? = nil
     ) {
         self.conversationID = conversationID
         self.text = text
         self.messageID = messageID
         self.queuedAt = queuedAt
+        self.localOrigin = localOrigin
     }
 }
 
@@ -87,6 +90,13 @@ public enum NotificationReplySendOutcome: Equatable, Sendable {
 /// open) and a 5xx (maxd restarting, 503 while it stops) keep it, unlike
 /// an approval answer, which must not be retried against a decided
 /// approval. A 426 arrives as `.updateNeeded`, never as `.http(426)`.
+///
+/// An answer that does not decode (`.decodingFailed`) or does not prove
+/// itself (`.invalidResponse`) also keeps it (task 754): the PUT is
+/// checked before its body is decoded, so either can arrive after maxd
+/// accepted the message, and dropping the entry would drop the id with
+/// it — the owner writing the words again would make a second message.
+/// Replaying the same id is safe whether or not the first PUT landed.
 public func notificationReplySendOutcome(for error: Error) -> NotificationReplySendOutcome {
     guard let clientError = error as? MaxClientError else { return .retryLater }
     if isConnectionError(clientError) { return .retryLater }
@@ -95,19 +105,26 @@ public func notificationReplySendOutcome(for error: Error) -> NotificationReplyS
         return .retryLater
     case .http(let statusCode, _):
         return statusCode >= 500 ? .retryLater : .refused
-    case .tailnetUnreachable:
+    case .tailnetUnreachable, .invalidResponse, .decodingFailed:
         return .retryLater
-    case .policy, .invalidResponse, .invalidURL, .decodingFailed, .streamEndedEarly, .deviceTokenRejected:
+    case .policy, .invalidURL, .streamEndedEarly, .deviceTokenRejected:
         return .refused
     }
 }
 
 /// Posts one reply through the idempotent message PUT: the entry's own id
-/// is the message id, so a retry never makes a second message.
+/// is the message id, so a retry never makes a second message. The reply
+/// is typed, so its source is `composer`, sent only when the version
+/// answer reports `message_source` (task 698). The version is read
+/// first and a failed read throws, keeping the entry for a retry: a
+/// retry that omitted a source the first attempt sent would conflict
+/// with the stored message instead of answering with its run.
 public func sendNotificationReply(
     _ reply: QueuedNotificationReply, with client: MaxClient
 ) async throws {
+    let engine = try await client.serverInfo()
     _ = try await client.sendQueuedMessage(
-        conversationID: reply.conversationID, text: reply.text, messageID: reply.messageID
+        conversationID: reply.conversationID, text: reply.text, messageID: reply.messageID,
+        source: engine.messageSource == true ? .composer : nil
     )
 }

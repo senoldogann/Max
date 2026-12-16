@@ -41,9 +41,20 @@ def _data() -> ExportData:
         ],
         soul="Soul text\n",
         memory="Memory text\n",
+        identity="Identity text\n",
         goals=[],
         schedules=[],
         settings={"provider": "claude-subscription", "tailnet_port": 8771},
+        chrome_history=[
+            {
+                "url": "https://example.com/a",
+                "title": "Example",
+                "last_visited_at": "2026-12-12T09:00:00+00:00",
+                "visit_count": 2,
+                "imported_at": "2026-12-13T09:00:00+00:00",
+                "source_profile": "Default",
+            }
+        ],
     )
 
 
@@ -58,10 +69,12 @@ def test_archive_holds_every_exported_part() -> None:
         "manifest.json",
         "README.txt",
         "chats.json",
+        "memory/IDENTITY.md",
         "memory/SOUL.md",
         "memory/MEMORY.md",
         "schedules.json",
         "settings.json",
+        "chrome-history.json",
     ]
     manifest = cast(JsonObject, json.loads(entries["manifest.json"]))
     assert manifest == {
@@ -73,16 +86,25 @@ def test_archive_holds_every_exported_part() -> None:
     assert chats[0]["title"] == "Çay molası"
     messages = cast(list[JsonObject], chats[0]["messages"])
     assert messages[0]["text"] == "Bugün ne var?"
+    assert entries["memory/IDENTITY.md"] == "Identity text\n"
     assert entries["memory/SOUL.md"] == "Soul text\n"
     assert entries["memory/MEMORY.md"] == "Memory text\n"
     schedules = cast(JsonObject, json.loads(entries["schedules.json"]))
     assert schedules == {"goals": [], "schedules": []}
     settings = cast(JsonObject, json.loads(entries["settings.json"]))
     assert settings["provider"] == "claude-subscription"
+    history = cast(list[JsonObject], json.loads(entries["chrome-history.json"]))
+    assert history[0]["url"] == "https://example.com/a"
+    assert history[0]["visit_count"] == 2
     # review-386 finding 12: it claimed "everything Max keeps", which the
     # archive is not; it now names what it leaves out.
     assert "everything Max keeps" not in entries["README.txt"]
-    assert "not in it" in entries["README.txt"]
+    readme = " ".join(entries["README.txt"].split())
+    assert (
+        "Saved skills, ideas, attachments, drawn pictures, browser actions"
+        " and problem reports are not in it"
+    ) in readme
+    assert "plus any imported Chrome history" in readme
 
 
 def test_archive_is_byte_identical_for_the_same_values() -> None:

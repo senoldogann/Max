@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 
@@ -22,7 +23,7 @@ def _client(tmp_path: Path) -> tuple[httpx.Client, Settings, dict[str, str]]:
     return (
         cast(httpx.Client, TestClient(app)),
         settings,
-        {"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+        {"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"},
     )
 
 
@@ -198,7 +199,7 @@ def test_run_pending_and_revoked_credentials_never_reach_the_routes(
     with client:
         assert client.get("/v1/policy").status_code == 401
         for token, expected in cases:
-            auth = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+            auth = {"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
             assert client.get("/v1/policy", headers=auth).status_code == expected
             patched = client.patch(
                 "/v1/policy/categories/send",
@@ -241,3 +242,74 @@ def test_a_corrupt_policy_is_reported_as_invalid_and_blocked(tmp_path: Path) -> 
         )
         assert repaired.status_code == 200
         assert repaired.headers["etag"] == '"2"'
+
+
+def _seed_site_rule(settings: Settings, host: str = "example.com") -> None:
+    """One stored rule, as a card decision would have written it."""
+    with sqlite3.connect(settings.database_path) as connection, connection:
+        connection.execute(
+            "INSERT INTO permission_site_rules VALUES ('web_browsing', 'https',"
+            " ?, '2026-12-15T00:00:00+00:00')",
+            (host,),
+        )
+        connection.execute("UPDATE permission_policy SET revision = 2 WHERE id = 1")
+
+
+def test_policy_lists_site_rules_and_delete_removes_one(tmp_path: Path) -> None:
+    """Task 246: the Permissions surface reads and removes site rules."""
+    client, settings, headers = _client(tmp_path)
+    with client:
+        assert client.get("/v1/policy", headers=headers).json()["site_rules"] == []
+        _seed_site_rule(settings)
+        listed = client.get("/v1/policy", headers=headers)
+        assert listed.headers["etag"] == '"2"'
+        assert listed.json()["site_rules"] == [{"scheme": "https", "host": "example.com"}]
+        path = "/v1/policy/site-rules/https/example.com"
+        removed = client.delete(path, headers={**headers, "If-Match": '"2"'})
+        assert removed.status_code == 200
+        assert removed.headers["etag"] == '"3"'
+        assert removed.json()["revision"] == 3
+        assert removed.json()["site_rules"] == []
+        assert client.get("/v1/policy", headers=headers).json()["site_rules"] == []
+
+
+def test_delete_site_rule_requires_current_revision_and_a_stored_rule(
+    tmp_path: Path,
+) -> None:
+    client, settings, headers = _client(tmp_path)
+    path = "/v1/policy/site-rules/https/example.com"
+    with client:
+        client.get("/v1/policy", headers=headers)
+        _seed_site_rule(settings)
+        missing = client.delete(path, headers=headers)
+        assert missing.status_code == 428
+        assert missing.json()["detail"]["code"] == "precondition_required"
+        stale = client.delete(path, headers={**headers, "If-Match": '"1"'})
+        assert stale.status_code == 412
+        assert stale.json()["detail"]["code"] == "stale_revision"
+        weak = client.delete(path, headers={**headers, "If-Match": 'W/"2"'})
+        assert weak.status_code == 412
+        for unknown in ("/v1/policy/site-rules/https/other.example", path + ".evil.example"):
+            refused = client.delete(unknown, headers={**headers, "If-Match": '"2"'})
+            assert refused.status_code == 404, unknown
+            assert refused.json()["detail"]["code"] == "unknown_site_rule"
+        ftp = "/v1/policy/site-rules/ftp/example.com"
+        invalid = client.delete(ftp, headers={**headers, "If-Match": '"2"'})
+        assert invalid.status_code == 404
+        # Nothing was removed by the refused attempts.
+        body = client.get("/v1/policy", headers=headers).json()
+        assert body["revision"] == 2
+        assert body["site_rules"] == [{"scheme": "https", "host": "example.com"}]
+
+
+def test_delete_removes_a_rule_stored_in_another_case(tmp_path: Path) -> None:
+    """Review: the list normalises a stored row, so removal matches it."""
+    client, settings, headers = _client(tmp_path)
+    with client:
+        client.get("/v1/policy", headers=headers)
+        _seed_site_rule(settings, host="EXAMPLE.com")
+        listed = client.get("/v1/policy", headers=headers)
+        assert listed.json()["site_rules"] == [{"scheme": "https", "host": "example.com"}]
+        path = "/v1/policy/site-rules/https/example.com"
+        removed = client.delete(path, headers={**headers, "If-Match": '"2"'})
+        assert removed.status_code == 200 and removed.json()["site_rules"] == []

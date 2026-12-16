@@ -98,7 +98,8 @@ def _additional(
 #: Optional request fields an app sends only when the version answer
 #: advertises the named boolean capability, true by default. Task 244: the
 #: goal writes send parent_id only under goal_hierarchy. Task 641: a message
-#: carries reply_to only under reply_to. This is deliberately a closed list,
+#: carries reply_to only under reply_to. Task 761: a schedule create carries
+#: its intent id only under schedule_create_id. This is deliberately a closed list,
 #: not a generic exception for optional request fields; each client-side
 #: guard has its own MaxKit test.
 _GATED_REQUEST_FIELDS: dict[str, str] = {
@@ -106,14 +107,34 @@ _GATED_REQUEST_FIELDS: dict[str, str] = {
     "PATCH /v1/goals/{goal_id} request.parent_id": "goal_hierarchy",
     "POST /v1/conversations/{conversation_id}/messages request.reply_to": "reply_to",
     "PUT /v1/conversations/{conversation_id}/messages/{message_id} request.reply_to": "reply_to",
+    # Task 691: a message carries source only under message_source.
+    "POST /v1/conversations/{conversation_id}/messages request.source": "message_source",
+    "PUT /v1/conversations/{conversation_id}/messages/{message_id} request.source": (
+        "message_source"
+    ),
+    # Task 698: the Mac settings save carries instant_commands only
+    # when the engine's settings answer reports the switch.
+    "PUT /v1/settings request.instant_commands": "message_source",
     "POST /v1/approvals/{approval_id}/decision request.always_allow_site": "always_allow_site",
+    "POST /v1/schedules request.id": "schedule_create_id",
 }
 
 
-def _gated_goal_parent(context: Context, where: str, required: bool) -> bool:
+#: Optional request additions guarded by a newly advertised features-list name.
+_FEATURE_REQUEST_FIELDS = {
+    "PATCH /v1/conversations/{conversation_id} request.pinned": "conversation_pinning",
+}
+
+
+def _gated_request_field(context: Context, where: str, required: bool) -> bool:
     """Whether ``where`` is a listed request field its capability advertises."""
+    if required:
+        return False
+    feature = _FEATURE_REQUEST_FIELDS.get(where)
+    if feature is not None:
+        return feature in context.added_features
     name = _GATED_REQUEST_FIELDS.get(where)
-    if required or name is None:
+    if name is None:
         return False
     version = _s.obj(context.head_components.get("VersionOut"))
     capability = _s.obj(_s.obj(version.get("properties")).get(name))
@@ -141,7 +162,7 @@ def _object(
             differences += _r.field_removed(field_where, direction, field in base_required)
         elif field not in base_props:
             required = field in head_required
-            if direction == "request" and _gated_goal_parent(context, field_where, required):
+            if direction == "request" and _gated_request_field(context, field_where, required):
                 differences += _r.both(
                     "compatible", "compatible", f"{field_where}: capability-gated field added"
                 )

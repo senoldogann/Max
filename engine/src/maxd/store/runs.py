@@ -173,6 +173,12 @@ class RunStore:
             )
         return run
 
+    def mark_instant(self, run_id: str) -> None:
+        """Mark a claimed run instant (task 691), so it is never resumable."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection, connection:
+            connection.execute("UPDATE runs SET instant = 1 WHERE id = ?", (run_id,))
+
     def get_run(self, run_id: str) -> Run | None:
         """Return one run, or ``None`` when it does not exist."""
         self.initialize()
@@ -199,6 +205,22 @@ class RunStore:
                     " , approval_mode, provider, schedule_id, steered_into, kind"
                     " FROM runs WHERE conversation_id = ? ORDER BY created_at ASC, id ASC",
                     (conversation_id,),
+                ).fetchall(),
+            )
+        return [run_from_row(row) for row in rows]
+
+    def list_for_schedule(self, schedule_id: str, limit: int) -> list[Run]:
+        """List one schedule's runs, newest first, at most ``limit`` rows."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            rows = cast(
+                "list[RunRow]",
+                connection.execute(
+                    "SELECT id, conversation_id, status, created_at, finished_at"
+                    " , approval_mode, provider, schedule_id, steered_into, kind"
+                    " FROM runs WHERE schedule_id = ?"
+                    " ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                    (schedule_id, limit),
                 ).fetchall(),
             )
         return [run_from_row(row) for row in rows]
@@ -269,6 +291,18 @@ class RunStore:
                 ).fetchall(),
             )
         return [_row_to_event(row) for row in rows]
+
+    def event_types(self, run_id: str) -> list[str]:
+        """The run's event types in id order; type only, never event text."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            rows = cast(
+                "list[tuple[str]]",
+                connection.execute(
+                    "SELECT type FROM run_events WHERE run_id = ? ORDER BY id ASC", (run_id,)
+                ).fetchall(),
+            )
+        return [row[0] for row in rows]
 
     def stream_batch(self, run_id: str, after_id: int) -> tuple[str | None, bool, list[RunEvent]]:
         """Read the claim and events from one snapshot of an initialized store."""

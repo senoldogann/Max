@@ -35,14 +35,17 @@ private struct DrawerViewPreview: View {
             ],
             sideChatsFailure: nil,
             chatsAvailability: .available,
+            needsYouCount: 2,
             searchText: $searchText,
             onSelect: { _ in },
             onSearch: { _ in },
             onOpenSideChat: { _ in },
             onRenameSideChat: { _, _ in },
+            onPinSideChat: nil,
             onDeleteSideChat: { _ in },
             onSettings: {},
-            onNewChat: {}
+            onNewChat: {},
+            onNeedsYou: {}
         )
     }
 }
@@ -51,7 +54,7 @@ private struct DrawerViewPreview: View {
     ProfileSheet(
         connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
         chatSession: nil,
-        initialSegment: .activity,
+        segment: .constant(.activity),
         onOpenConversation: { _ in },
         unavailableButton: nil,
         onVisibleSegment: { _ in }
@@ -62,7 +65,7 @@ private struct DrawerViewPreview: View {
     ProfileSheet(
         connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
         chatSession: nil,
-        initialSegment: .activity,
+        segment: .constant(.activity),
         onOpenConversation: { _ in },
         unavailableButton: nil,
         onVisibleSegment: { _ in }

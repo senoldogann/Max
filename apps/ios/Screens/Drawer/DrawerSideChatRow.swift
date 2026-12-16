@@ -7,27 +7,22 @@ import MaxKit
 /// view, not a list, so the swipe reveals the action behind the row by
 /// taking width from the row's trailing end instead of `swipeActions`.
 ///
-/// The drag runs alongside the scroll view's own pan. Its axis is locked on
-/// the first movement (`DrawerSwipe.axis`): a mostly vertical drag stays
-/// the scroll and never moves the row, and a swipe never turns into a
-/// scroll halfway. The drawer has no drag of its own to close (the scrim
-/// tap closes it), so there is no second horizontal gesture to fight.
+/// The swipe is a UIKit pan (`HorizontalPan`) beside the scroll view's own
+/// pan. The closed row accepts only a clearly leftward pull; either
+/// horizontal direction works when open. A vertical drag stays a scroll
+/// (task 790). The drawer closes by scrim tap, not a pan.
 /// VoiceOver reaches Delete through the row's "Delete chat" action.
 struct DrawerSideChatRow: View {
     let chat: DrawerSideChat
     let onOpen: () -> Void
     let onRename: () -> Void
+    let onPin: ((DrawerSideChat) -> Void)?
     let onDelete: () -> Void
 
     /// Whether Delete rests revealed beside the row.
     @State private var isDeleteRevealed = false
-    /// The drag in flight: its locked axis, width, and predicted end width.
-    @State private var swipeAxis = DrawerSwipeAxis.undecided
+    /// The width of the swipe in flight.
     @State private var dragWidth: CGFloat = 0
-    @State private var predictedWidth: CGFloat = 0
-    /// True while a drag is in flight; its reset also covers a drag the
-    /// scroll view cancelled, which never reports an end.
-    @GestureState private var isDragging = false
     /// Until when the row's tap is ignored: far in the future while a swipe
     /// is in flight, then `DrawerSwipe.tapSuppressionAfterSwipe` past its
     /// end, so the swipe's own touch-up never opens the chat.
@@ -46,9 +41,10 @@ struct DrawerSideChatRow: View {
                 deleteButton(width: revealed)
             }
         }
-        .simultaneousGesture(swipeGesture)
-        .onChange(of: isDragging) { _, dragging in
-            if !dragging { settleSwipe() }
+        .gesture(swipeGesture)
+        .onDisappear {
+            dragWidth = 0
+            tapSuppressedUntil = .distantPast
         }
     }
 
@@ -77,38 +73,24 @@ struct DrawerSideChatRow: View {
         .accessibilityHidden(!isDeleteRevealed)
     }
 
-    private var swipeGesture: some Gesture {
-        DragGesture(minimumDistance: 12)
-            .updating($isDragging) { _, dragging, _ in dragging = true }
-            .onChanged { value in
-                swipeAxis = DrawerSwipe.axis(
-                    locked: swipeAxis,
-                    translationWidth: value.translation.width,
-                    translationHeight: value.translation.height
-                )
-                guard swipeAxis == .horizontal else { return }
+    private var swipeGesture: HorizontalPan {
+        HorizontalPan(
+            begins: { DrawerSwipe.beginsSwipe(isRevealed: isDeleteRevealed, translation: $0.translation) },
+            onChange: { pan in
                 tapSuppressedUntil = .distantFuture
-                dragWidth = value.translation.width
-                predictedWidth = value.predictedEndTranslation.width
-            }
+                dragWidth = pan.translation.width
+            },
+            onEnd: settleSwipe
+        )
     }
 
-    /// Runs when the finger lifts or the drag is cancelled: a horizontal
-    /// drag settles revealed or hidden, anything else leaves the row alone.
-    private func settleSwipe() {
-        let wasSwipe = swipeAxis == .horizontal
-        let reveals = DrawerSwipe.revealsDelete(
-            isRevealed: isDeleteRevealed, predictedWidth: predictedWidth
-        )
-        swipeAxis = .undecided
-        if wasSwipe {
-            tapSuppressedUntil = Date().addingTimeInterval(DrawerSwipe.tapSuppressionAfterSwipe)
-        }
+    private func settleSwipe(_ end: HorizontalPanUpdate?) {
+        let reveals = DrawerSwipe.revealsDelete(isRevealed: isDeleteRevealed, end: end)
+        tapSuppressedUntil = Date().addingTimeInterval(DrawerSwipe.tapSuppressionAfterSwipe)
         withAnimation(.snappy(duration: 0.2)) {
             dragWidth = 0
-            if wasSwipe { isDeleteRevealed = reveals }
+            isDeleteRevealed = reveals
         }
-        predictedWidth = 0
     }
 
     private func requestDelete() {
@@ -130,9 +112,13 @@ struct DrawerSideChatRow: View {
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint("Opens the chat")
+        .accessibilityActions {
+            if let onPin { Button(pinToggleTitle(chat)) { onPin(chat) } }
+        }
         .accessibilityAction(named: "Rename") { onRename() }
         .accessibilityAction(named: "Delete chat") { requestDelete() }
         .contextMenu {
+            if let onPin { Button(pinToggleTitle(chat)) { onPin(chat) } }
             Button("Rename…") { onRename() }
             Button("Delete chat", role: .destructive) { requestDelete() }
         }
@@ -166,6 +152,7 @@ struct DrawerSideChatRow: View {
                     // chip's words are gone, so every title is cut at the
                     // same place and the rows line up.
                     ScheduleChatIcon(isScheduled: chat.isScheduleHome)
+                    if chat.pinned == true { MaxIcon.pin.view(size: 12).accessibilityHidden(true) }
                 }
                 if let preview = chat.preview {
                     MaxTheme.verbatim(preview, style: .rowSubtitle, color: .textSecondary)

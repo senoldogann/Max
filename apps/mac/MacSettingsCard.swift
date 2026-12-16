@@ -12,6 +12,8 @@ struct MacSettingsDependencies {
     let reportCenter: MacReportCenter
     let quickAsk: QuickAskController
     let ownerErase: OwnerEraseSignal
+    /// The app's one share drain; the erase clears its inbox (task 673).
+    let shareDrain: ShareDrainCoordinator
 }
 
 /// Settings as a centered modal card over the dimmed window: ~940×700 pt,
@@ -32,13 +34,14 @@ struct MacSettingsCard: View {
             Color.black.opacity(MaxTheme.Shadow.modalScrimOpacity)
                 .ignoresSafeArea()
                 .onTapGesture(perform: onClose)
+                .maxPointerCursor()
                 .accessibilityLabel(Text("Close settings"))
                 .accessibilityIdentifier("settings-scrim")
             MacSettingsView(
                 onboarding: dependencies.onboarding, agent: dependencies.agent,
                 loginItem: dependencies.loginItem, engineInstall: dependencies.engineInstall,
                 reportCenter: dependencies.reportCenter, quickAsk: dependencies.quickAsk,
-                ownerErase: dependencies.ownerErase
+                ownerErase: dependencies.ownerErase, shareDrain: dependencies.shareDrain
             )
             .frame(maxWidth: 940, maxHeight: 700)
             .background(
@@ -70,13 +73,10 @@ struct MacSettingsCard: View {
     private var closeButton: some View {
         Button(action: onClose) {
             MaxIcon.close.view(size: 16)
-                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .frame(width: 28, height: 28)
-                .background(MaxTheme.ColorToken.surfaceMuted.color, in: Circle())
-                .contentShape(Circle())
                 .accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MaxIconButtonStyle.quiet)
         .padding(12)
         .help(Text("Close settings"))
         .accessibilityLabel(Text("Close settings"))
@@ -146,6 +146,7 @@ extension MacSettingsView {
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
+        .maxPointerCursor()
         .accessibilityLabel(pane.title)
         .accessibilityAddTraits(pane == selection ? .isSelected : [])
         .accessibilityIdentifier("settings-section-\(pane.rawValue)")

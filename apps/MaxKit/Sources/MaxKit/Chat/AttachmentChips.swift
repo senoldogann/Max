@@ -217,17 +217,16 @@ private struct AttachmentChip: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .maxPointerCursor()
         .accessibilityIdentifier("chat-attachment-retry")
     }
 
     private var removeButton: some View {
         Button(action: onRemove) {
             MaxIcon.close.view(size: 16)
-                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .frame(width: controlHeight, height: controlHeight)
-                .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MaxIconButtonStyle.quiet)
         .accessibilityLabel(Text(localized("Remove attachment", table: "Chat")))
         .accessibilityIdentifier("chat-attachment-remove")
     }

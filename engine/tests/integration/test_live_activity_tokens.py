@@ -1,5 +1,6 @@
 """Live Activity token uploads: start token per device, update token per run."""
 
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 from typing import cast
@@ -132,3 +133,78 @@ def test_erase_deletes_activities_and_paired_start_tokens(tmp_path: Path) -> Non
         ).fetchall()
     assert activities == (0,)
     assert paired and all(row == (None,) for row in paired)
+
+
+def test_activity_rows_list_active_rows_and_delete_takes_exactly_the_pair(
+    tmp_path: Path,
+) -> None:
+    _, store, _, _ = _app(tmp_path)
+    with closing(connect(store.database_path)) as connection, connection:
+        connection.execute(
+            "INSERT INTO runs (id, conversation_id, status, created_at)"
+            " VALUES ('run-2', 'conv-1', 'running', 'now')"
+        )
+    assert store.set_activity_token(1, "run-2", "aa" * 32, "sandbox")
+    assert store.set_activity_token(2, "run-1", "bb" * 32, "production")
+    assert store.set_activity_token(1, "run-1", "cd" * 32, "sandbox")
+    rows = store.activity_rows()
+    assert [(r.device_id, r.run_id, r.token, r.environment) for r in rows] == [
+        (1, "run-1", "cd" * 32, "sandbox"),
+        (1, "run-2", "aa" * 32, "sandbox"),
+        (2, "run-1", "bb" * 32, "production"),
+    ]
+    store.delete_activity(1, "run-1")
+    assert [(r.device_id, r.run_id) for r in store.activity_rows()] == [(1, "run-2"), (2, "run-1")]
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        "UPDATE devices SET revoked_at = 'now' WHERE id = 2",
+        "UPDATE devices SET pending_until = 9999999999 WHERE id = 2",
+    ],
+)
+def test_prune_removes_only_inactive_device_rows(tmp_path: Path, update: str) -> None:
+    _, store, _, _ = _app(tmp_path)
+    assert store.set_activity_token(1, "run-1", "cd" * 32, "sandbox")
+    assert store.set_activity_token(2, "run-1", "ef" * 32, "sandbox")
+    with closing(connect(store.database_path)) as connection, connection:
+        connection.execute(update)
+    assert [r.device_id for r in store.activity_rows()] == [1]  # inactive is invisible
+    assert store.prune_inactive_activities() == 1
+    assert [r.device_id for r in store.activity_rows()] == [1]
+    assert store.prune_inactive_activities() == 0
+
+
+def _clear(store: LiveActivityTokenStore) -> object:
+    return store.clear_start_token(1)
+
+
+def _forget_start(store: LiveActivityTokenStore) -> object:
+    return store.forget_start_token("ab" * 32)
+
+
+def _forget_activity(store: LiveActivityTokenStore) -> object:
+    return store.forget_activity_token("cd" * 32)
+
+
+def _delete(store: LiveActivityTokenStore) -> object:
+    return store.delete_activity(1, "run-1")
+
+
+def _rows(store: LiveActivityTokenStore) -> object:
+    return store.activity_rows()
+
+
+def _prune(store: LiveActivityTokenStore) -> object:
+    return store.prune_inactive_activities()
+
+
+@pytest.mark.parametrize("call", [_clear, _forget_start, _forget_activity, _delete, _rows, _prune])
+def test_every_store_method_initializes_a_fresh_database(
+    tmp_path: Path, call: Callable[[LiveActivityTokenStore], object]
+) -> None:
+    # A fresh path per method: the initialize cache is per file, so
+    # reusing one path would mask a missing initialize.
+    store = LiveActivityTokenStore(tmp_path / "fresh.db")
+    assert call(store) in (False, None, [], 0)

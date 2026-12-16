@@ -22,11 +22,11 @@ public struct PendingApprovalCard: View {
     private let isDeciding: Bool
     private let density: Density
     private let isHighlighted: Bool
-    private let onDecide: (Bool) -> Void
+    private let onDecide: (ApprovalCardDecision) -> Void
 
     public init(
         approval: Approval, isDeciding: Bool, density: Density = .phone,
-        isHighlighted: Bool = false, onDecide: @escaping (Bool) -> Void
+        isHighlighted: Bool = false, onDecide: @escaping (ApprovalCardDecision) -> Void
     ) {
         self.approval = approval
         self.isDeciding = isDeciding
@@ -46,7 +46,11 @@ public struct PendingApprovalCard: View {
             .accessibilityIdentifier("approval-row-summary")
             // Full detail rows, never truncated (review-424).
             if let details = approval.details, !details.isEmpty {
-                ApprovalDetailsView(categories: approval.categories, details: details)
+                ApprovalDetailsView(
+                    approvalID: approval.id, categories: approval.categories, details: details,
+                    fullText: approval.fullText ?? [],
+                    onDecide: { allow in onDecide(allow ? .allow : .deny) }
+                )
             }
             if !offersAllow {
                 MaxTheme.text(
@@ -59,17 +63,58 @@ public struct PendingApprovalCard: View {
                 ChatCardButton(
                     title: localized("Deny", table: "Chat"), fill: .surfaceMuted,
                     ink: .textPrimary, height: density.buttonHeight
-                ) { onDecide(false) }
+                ) { onDecide(.deny) }
                 .accessibilityIdentifier("approval-row-deny")
                 ChatCardButton(
                     title: localized("Allow", table: "Shared"), fill: .userBubble,
                     ink: .background, height: density.buttonHeight
-                ) { onDecide(true) }
-                .disabled(!offersAllow)
-                .opacity(offersAllow ? 1 : 0.4)
+                ) { onDecide(.allow) }
+                .disabled(!offersAllow || !fullTextGateOpen)
+                .opacity(offersAllow && fullTextGateOpen ? 1 : 0.4)
+                .accessibilityHint(
+                    fullTextGateOpen
+                        ? Text(verbatim: "") : Text(localized("Read the full text to allow.", table: "Approvals"))
+                )
                 .accessibilityIdentifier("approval-row-allow")
             }
             .disabled(isDeciding)
+            // The run grant (task 392): only where the engine offered it,
+            // quieter than Allow, with its limits named under it.
+            if approval.scopeOffered {
+                ChatCardButton(
+                    title: localized("Allow for this run", table: "Chat"), fill: .surfaceMuted,
+                    ink: .textPrimary, height: density.buttonHeight
+                ) { onDecide(.allowForRun) }
+                .disabled(isDeciding || !offersAllow || !fullTextGateOpen)
+                .opacity(offersAllow && fullTextGateOpen ? 1 : 0.4)
+                .accessibilityIdentifier("approval-row-allow-run")
+                MaxTheme.text(
+                    localized(
+                        "Mac control only, until this run ends. Sending, deleting and payments still ask.",
+                        table: "Chat"),
+                    style: .caption, color: .textSecondary
+                )
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            // The per-site Web offer (task 246), naming the exact
+            // scheme://host it would store, as on the chat card.
+            if offersAllow, let site = approval.alwaysAllowSite {
+                ChatCardButton(
+                    title: localized("Always allow \(site)", table: "Chat"),
+                    fill: .surfaceMuted, ink: .textPrimary, height: density.buttonHeight
+                ) { onDecide(.alwaysAllowSite) }
+                .disabled(isDeciding || !fullTextGateOpen)
+                .accessibilityIdentifier("approval-row-always-allow-site")
+                MaxTheme.text(
+                    localized(
+                        "Only this exact address. Subdomains and the other scheme still ask, and you can remove it in Permissions.",
+                        table: "Chat"
+                    ),
+                    style: .caption, color: .textSecondary
+                )
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("approval-row-always-allow-site-note")
+            }
         }
         .padding(density.padding)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -85,6 +130,13 @@ public struct PendingApprovalCard: View {
             }
         }
         .accessibilityIdentifier("approval-row-card")
+    }
+
+    /// Whether every cut full-text row was read whole (task 361).
+    private var fullTextGateOpen: Bool {
+        approvalFullTextGateOpen(
+            approvalID: approval.id, details: approval.details ?? [], fullText: approval.fullText ?? []
+        )
     }
 
     /// The categories and the relative time, as one caption line.

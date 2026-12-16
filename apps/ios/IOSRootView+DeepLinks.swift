@@ -4,7 +4,9 @@ import MaxKit
 ///
 /// An ask goes to the chat. A show opens the tab it names; Activity and
 /// Schedules are not tabs here, so they open the profile sheet on their
-/// segment, which is where those screens live on the phone.
+/// segment, which is where those screens live on the phone. A
+/// conversation opens that chat, as a tapped Live Activity asks
+/// (task 617), the same landing as a finished run's push.
 extension IOSRootView {
     func handleDeepLink(_ link: MaxDeepLink) {
         switch link {
@@ -12,6 +14,12 @@ extension IOSRootView {
             askInChat(question)
         case .show(let screen):
             show(screen)
+        case .conversation(let id, let runID):
+            closeDrawer()
+            isSettingsPresented = false
+            profileSheetSegment = nil
+            selection = .chat
+            Task { await chatSession?.open(conversationID: id, scrollToRunID: runID) }
         }
     }
 
@@ -38,7 +46,8 @@ extension IOSRootView {
 
     /// Asks for the profile sheet on `segment`, wherever the sheets
     /// stand now: presented at once, switched in place when the
-    /// profile is already up, or queued behind Settings dismissing
+    /// profile is already up, left alone when it already shows the
+    /// segment, or queued behind Settings dismissing
     /// (task 433, M98; the decision is `profileSheetPresentation` in
     /// MaxKit). Every profile opening goes through here.
     func presentProfile(segment: ProfileSegmentedBar.Segment) {
@@ -49,6 +58,8 @@ extension IOSRootView {
         ) {
         case .present(let segment), .switchSegment(let segment):
             profileSheetSegment = segment
+        case .alreadyShowing:
+            break
         case .presentAfterSettingsDismisses(let segment):
             pendingProfileSegment = segment
             isSettingsPresented = false

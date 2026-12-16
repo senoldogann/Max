@@ -26,10 +26,23 @@ public final class SchedulesSession {
     /// The editor sheet's own error, kept apart from the list's `failure`
     /// so a refused create or edit does not stay on the list after Cancel.
     public private(set) var sheetFailure: String?
+    /// The last create that did not answer, which an exact retry reuses
+    /// so maxd makes one schedule however many times it is sent (task 761).
+    private var pendingCreate: ScheduleCreateIntent?
     /// Whether the engine lists `schedule_home_chat` (task 567), from
     /// the last load's version check; false until one answers, so the
     /// editor offers no home chat against an older engine.
     public private(set) var engineHasScheduleHomeChat = false
+    /// Whether the engine lists `schedule_run_now` (task 541), from the
+    /// last load's version check; false until one answers, so the editor
+    /// offers Run now and run history only on an engine that serves them.
+    public private(set) var engineHasScheduleRunNow = false
+    /// True while a Run now request is in flight.
+    public private(set) var isRunningNow = false
+    /// What the last Run now said: started, or queued for its turn.
+    public private(set) var runNowNotice: String?
+    /// Why the last Run now failed, kept apart from the list's `failure`.
+    public private(set) var runNowFailure: String?
     /// Whether the engine lists the scheduler-wide hold (task 448). False
     /// until the version check answers, so an engine without the route
     /// gets no request and the screen shows no pause-all switch; the app
@@ -82,6 +95,7 @@ public final class SchedulesSession {
             if let version {
                 engineHasScheduleHomeChat = version.supports(.scheduleHomeChat)
                 engineHasSchedulerHold = version.supports(.schedulerHold)
+                engineHasScheduleRunNow = version.supports(.scheduleRunNow)
                 engineInfo = version
                 versionChecked = true
             }
@@ -158,6 +172,10 @@ public final class SchedulesSession {
     /// mode switch; Ask Risky sends no proof.
     public func create(_ spec: ScheduleSpec) async -> Bool {
         sheetFailure = nil
+        let intent = scheduleCreateIntent(for: spec, pending: pendingCreate, newID: UUID.init)
+        pendingCreate = intent
+        // An engine that predates the intent id refuses the field (task 761).
+        let intentID = engineInfo?.scheduleCreateID == true ? intent.id : nil
         do {
             let created: Schedule
             if spec.approvalMode == .fullAuto {
@@ -177,13 +195,15 @@ public final class SchedulesSession {
                         )
                     ),
                     send: { [client] proof in
-                        try await client.createSchedule(spec, proof: proof)
+                        try await client.createSchedule(spec, proof: proof, intent: intentID)
                     }
                 )
             } else {
-                created = try await client.createSchedule(spec, proof: nil)
+                created = try await client.createSchedule(spec, proof: nil, intent: intentID)
             }
+            pendingCreate = nil
             changeGeneration += 1
+            schedules.removeAll { $0.id == created.id }
             schedules.insert(created, at: 0)
             return true
         } catch {
@@ -198,6 +218,44 @@ public final class SchedulesSession {
     /// Clears the editor sheet's error when the sheet closes.
     public func clearSheetFailure() {
         sheetFailure = nil
+        runNowFailure = nil
+        runNowNotice = nil
+    }
+
+    /// Runs one stored schedule once now (task 541). The engine does the
+    /// gating: a hold, a paused or blocked schedule answers 409, which
+    /// lands in `runNowFailure`; a start or a queued request says so in
+    /// `runNowNotice`. Sends nothing on an engine without the feature.
+    public func runNow(_ schedule: Schedule) async {
+        guard !isRunningNow, engineHasScheduleRunNow, let engineInfo else { return }
+        isRunningNow = true
+        runNowFailure = nil
+        runNowNotice = nil
+        do {
+            let started = try await client.runScheduleNow(id: schedule.id, engine: engineInfo)
+            runNowNotice =
+                started.state == "queued"
+                ? String(
+                    localized: LocalizedStringResource(
+                        "It will start when its turn comes.", table: "Schedules", bundle: .module
+                    )
+                )
+                : String(
+                    localized: LocalizedStringResource(
+                        "Started.", table: "Schedules", bundle: .module
+                    )
+                )
+        } catch {
+            runNowFailure = scheduleErrorMessage(for: error)
+        }
+        isRunningNow = false
+    }
+
+    /// One schedule's runs, newest first, for the history sheet. Empty on
+    /// an engine without the feature, so the sheet never probes a 404.
+    func runs(_ schedule: Schedule) async throws -> [ScheduleRun] {
+        guard engineHasScheduleRunNow, let engineInfo else { return [] }
+        return try await client.scheduleRuns(id: schedule.id, engine: engineInfo)
     }
 
     /// Pauses or resumes a schedule through `updateSchedule`.

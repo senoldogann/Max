@@ -6,13 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from maxd.agent.prompt import build_system_prompt, cap_memory_text
+from maxd.agent.prompt import build_system_prompt
+from maxd.agent.prompt_caps import cap_identity_text, cap_memory_text
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.recall import MAX_RESULT_CHARS, RecallTools
 from maxd.agent.tools.taint import WITHHELD
-from maxd.memory import MEMORY_BUDGET_BYTES, MemoryContents, MemoryFiles
+from maxd.memory import IDENTITY_MAX_BYTES, MEMORY_BUDGET_BYTES, MemoryContents, MemoryFiles
 from maxd.store import ConversationStore, initialize_database
 from maxd.store.conversation_delete import delete_conversation
 from maxd.store.conversation_taint import ConversationTaintStore
@@ -188,10 +189,32 @@ def test_prompt_cap_keeps_head_tail_and_marker() -> None:
 
 
 def test_under_budget_prompt_is_unchanged() -> None:
-    contents = MemoryContents("soul", "Likes tea.\n", "00000000000000aa", "00000000000000bb")
+    contents = MemoryContents(
+        "", "soul", "Likes tea.\n", "00000000000000cc", "00000000000000aa", "00000000000000bb"
+    )
     prompt = build_system_prompt("Base.\n", contents, "<context>\nNow\n</context>")
     assert '<memory revision="00000000000000bb">\nLikes tea.\n</memory' in prompt
     assert cap_memory_text("Likes tea.\n") == "Likes tea."
+
+
+def test_identity_prompt_copy_is_capped_at_the_write_limit() -> None:
+    """Review of PR #423 (finding 6): the 8 KB IDENTITY.md limit was only
+    checked on writes, so a hand edit on disk past it rode whole in every
+    prompt. The prompt copy is now capped like MEMORY.md's."""
+    lines = [f"Vibe {index}: {'z' * 40}" for index in range(400)]
+    text = "Name: Max\n" + "\n".join(lines)
+    contents = MemoryContents(text, "soul", "memory", "cc", "00000000000000aa", "00000000000000bb")
+    prompt = build_system_prompt("Base.\n", contents, "<context>\nNow\n</context>")
+    body = prompt.split('<identity revision="cc">\n', 1)[1].split("\n</identity", 1)[0]
+    assert len(body.encode("utf-8")) <= IDENTITY_MAX_BYTES
+    assert body.startswith("Name: Max\n")
+    assert body.endswith(lines[-1])
+    assert "bytes of IDENTITY.md omitted: over the 8 KiB prompt budget" in body
+
+
+def test_identity_within_the_limit_goes_in_whole() -> None:
+    text = "Name: Max\n" + "v" * (IDENTITY_MAX_BYTES - 20) + "\n"
+    assert cap_identity_text(text) == text.strip()
 
 
 def test_truncated_prompt_edit_gets_full_text_then_proceeds(tmp_path: Path) -> None:
@@ -199,6 +222,7 @@ def test_truncated_prompt_edit_gets_full_text_then_proceeds(tmp_path: Path) -> N
     naming a key outside the cut prompt copy."""
     templates = tmp_path / "defaults"
     templates.mkdir()
+    (templates / "IDENTITY.md").write_text("template identity\n", encoding="utf-8")
     (templates / "SOUL.md").write_text("soul\n", encoding="utf-8")
     (templates / "MEMORY.md").write_text("memory\n", encoding="utf-8")
     files = MemoryFiles(tmp_path / "data", templates)

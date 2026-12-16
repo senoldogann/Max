@@ -376,6 +376,25 @@ TERMINAL_BUNDLE_IDS = frozenset(
 SCRIPT_APP_BUNDLE_IDS = frozenset(
     {"com.apple.scripteditor2", "com.apple.shortcuts", "com.apple.automator"}
 )
+# Code editors, where an instant chord could run or edit code unseen
+# (task 691): no instant step lands in one, a terminal or a script app.
+CODE_EDITOR_BUNDLE_IDS = frozenset(
+    {
+        "com.microsoft.vscode",
+        "com.microsoft.vscodeinsiders",
+        "com.todesktop.230313mzl4w4u92",
+        "dev.zed.zed",
+        "com.apple.dt.xcode",
+        "com.sublimetext.4",
+        "com.macromates.textmate",
+        "com.panic.nova",
+    }
+)
+#: Every bundle an instant command refuses, case-folded for comparison.
+INSTANT_REFUSED_BUNDLE_IDS = frozenset(
+    bundle.casefold()
+    for bundle in TERMINAL_BUNDLE_IDS | SCRIPT_APP_BUNDLE_IDS | CODE_EDITOR_BUNDLE_IDS
+)
 RUN_PHRASES = ("run", "run script", "run shortcut", "çalıştır", "ausführen")
 # Run words count only on these roles: a Terminal tab titled "npm run
 # dev" runs nothing.

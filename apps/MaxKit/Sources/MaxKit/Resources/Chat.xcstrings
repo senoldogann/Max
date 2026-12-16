@@ -169,6 +169,22 @@
         }
       }
     },
+    "Allow for this run" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow for this run"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu çalışma için izin ver"
+          }
+        }
+      }
+    },
     "Allow this chat to run risky actions without asking" : {
       "localizations" : {
         "en" : {
@@ -181,6 +197,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu sohbetin riskli işlemleri sormadan çalıştırmasına izin ver"
+          }
+        }
+      }
+    },
+    "Always allow %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Always allow %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ adresine her zaman izin ver"
           }
         }
       }
@@ -935,6 +967,22 @@
         }
       }
     },
+    "Mac control only, until this run ends. Sending, deleting and payments still ask." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac control only, until this run ends. Sending, deleting and payments still ask."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca Mac kontrolü, bu çalışma bitene kadar. Gönderim, silme ve ödemeler yine sorulur."
+          }
+        }
+      }
+    },
     "Max asks about an action this app does not know yet; update this app to allow it." : {
       "localizations" : {
         "en" : {
@@ -1093,22 +1141,6 @@
         }
       }
     },
-    "More" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "More"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diğer"
-          }
-        }
-      }
-    },
     "Never mind" : {
       "localizations" : {
         "en" : {
@@ -1217,6 +1249,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Çevrimdışı. Max dönünce gönderilir."
+          }
+        }
+      }
+    },
+    "Only this exact address. Subdomains and the other scheme still ask, and you can remove it in Permissions." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only this exact address. Subdomains and the other scheme still ask, and you can remove it in Permissions."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca tam bu adres. Alt alan adları ve adresin başındaki bölüm değişirse yine sorar; İzinler bölümünden kaldırabilirsin."
           }
         }
       }
@@ -1451,6 +1499,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Resim yüklenemedi"
+          }
+        }
+      }
+    },
+    "Pin chat" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbeti sabitle"
           }
         }
       }
@@ -2233,6 +2291,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Başka bir yol deneniyor"
+          }
+        }
+      }
+    },
+    "Unpin chat" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sabitlemeyi kaldır"
           }
         }
       }

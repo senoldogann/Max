@@ -62,6 +62,12 @@ final class MaxMacFeedIdeasActivityUITests: XCTestCase {
             "Feed showed neither its empty state nor a post row. "
                 + "Accessibility tree:\n" + app.debugDescription
         )
+        // A post row carries its Discuss capsule and ellipsis menu
+        // (task 662); the empty state has neither to show.
+        if app.buttons["feed-row"].firstMatch.exists {
+            E2EHarness.assertExists("feed-discuss", in: app)
+            E2EHarness.assertExists("feed-row-menu", in: app)
+        }
         capture("feed-page", dark: dark)
     }
 
@@ -92,6 +98,18 @@ final class MaxMacFeedIdeasActivityUITests: XCTestCase {
             "no activity row for the sent message. Accessibility tree:\n"
                 + app.debugDescription
         )
+        // Task 670: a Mac content-page row is at least 28 pt tall.
+        XCTAssertGreaterThanOrEqual(
+            row.frame.height, 28,
+            "activity row is shorter than the 28 pt Mac row minimum"
+        )
+        // Right click offers the row's destination (task 662).
+        row.rightClick()
+        XCTAssertTrue(
+            app.menuItems["activity-row-open"].firstMatch.waitForExistence(timeout: 10),
+            "no open item in the activity row's context menu"
+        )
+        app.typeKey(.escape, modifierFlags: [])
         capture("activity-page", dark: dark)
     }
 
@@ -128,7 +146,7 @@ final class MaxMacFeedIdeasActivityUITests: XCTestCase {
     @MainActor
     private func assertPageFrame(_ page: String, refresh: String, in app: XCUIApplication) {
         E2EHarness.assertExists("\(page)-title", in: app)
-        let menu = app.buttons["\(page)-menu"].firstMatch
+        let menu = E2EHarness.element("\(page)-menu", in: app)
         XCTAssertTrue(menu.waitForExistence(timeout: 10), "no ellipsis button for \(page)")
         XCTAssertFalse(menu.label.isEmpty, "the ellipsis button has no VoiceOver label")
         E2EHarness.activate(menu)
@@ -139,7 +157,7 @@ final class MaxMacFeedIdeasActivityUITests: XCTestCase {
 
     @MainActor
     private func clickMenuItem(_ item: String, menu: String, in app: XCUIApplication) {
-        let button = app.buttons[menu].firstMatch
+        let button = E2EHarness.element(menu, in: app)
         XCTAssertTrue(button.waitForExistence(timeout: 10), "no ellipsis button '\(menu)'")
         E2EHarness.activate(button)
         let menuItem = app.menuItems[item].firstMatch

@@ -8,7 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from maxd.agent.local_time import LocalTimeUnavailable
+from maxd.agent.instant.provider import InstantProvider
+from maxd.agent.local_time import LocalTimeUnavailable, system_locale
 from maxd.agent.progress import SILENCE_LIMIT_SECONDS as SILENCE_LIMIT_SECONDS
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.schedule_actions import ScheduleAttempt, ScheduledActions
@@ -123,6 +124,7 @@ async def _start_context(
     record: Run,
     failure: StartFailure | None,
     schedule_goal: str | None,
+    instant: bool = False,
 ) -> tuple[RunContext, StartFailure | None]:
     """The run's context, its taint read from the conversation (task 319).
     An unreadable flag fails closed as a start failure, so the run still
@@ -139,6 +141,7 @@ async def _start_context(
             conversation_id,
             ConversationTaint(tainted),
             schedule_goal=schedule_goal,
+            instant=instant,
         )
         return run, failure
     except (sqlite3.Error, OSError, ConversationMissingError) as error:
@@ -153,6 +156,7 @@ async def _start_context(
             conversation_id,
             ConversationTaint(True),
             schedule_goal=schedule_goal,
+            instant=instant,
         )
         return run, StartFailure("maxd could not start this run", False)
 
@@ -269,6 +273,19 @@ async def _run_outcome(
     if not valid_go_plan(settings, provider, record, plan):
         return RunOutcome(Error("unavailable", "This run cannot use OpenCode Go.")), None
     try:
+        if plan.instant is not None:
+            # No model turn (task 691): the instant provider makes the
+            # same tool call the CLI would. An element command (task
+            # 697) may miss before any instant step and fall back to
+            # the model, so only it gets the built prompt and provider;
+            # every other kind builds no prompt, so SOUL.md and
+            # MEMORY.md standing rules never reach it.
+            element = plan.instant.kind in ("click", "fill", "scroll_down", "scroll_up")
+            prompt = plan.prompt() if element else ProviderPrompt([], "")
+            instant = InstantProvider(
+                plan.instant, system_locale(), run.instant_front, provider if element else None
+            )
+            return await _stream_with_lease(settings, instant, broker, run, plan, prompt, scheduled)
         prompt = plan.prompt()
         return await _stream_with_lease(settings, provider, broker, run, plan, prompt, scheduled)
     except TextJobInvalid as error:
@@ -312,6 +329,7 @@ async def execute_run(
         record,
         failure,
         plan.due.schedule.prompt if plan.due is not None else None,
+        instant=plan.instant is not None,
     )
     run.activity.step_sink = run.activity.refusal_sink = step_sink(
         settings.database_path, record.id

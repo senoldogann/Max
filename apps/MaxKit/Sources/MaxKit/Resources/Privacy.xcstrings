@@ -145,6 +145,38 @@
         }
       }
     },
+    "Delete imported Chrome history?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete imported Chrome history?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçe aktarılan Chrome geçmişi silinsin mi?"
+          }
+        }
+      }
+    },
+    "Delete imported history" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete imported history"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçe aktarılan geçmişi sil"
+          }
+        }
+      }
+    },
     "Download" : {
       "localizations" : {
         "en" : {
@@ -161,18 +193,18 @@
         }
       }
     },
-    "Download everything Max knows as one zip file: your chats, SOUL.md and MEMORY.md, your goals and schedules, and the settings Max runs with." : {
+    "Download a zip file with your chats, SOUL.md and MEMORY.md, your goals and schedules, and the settings Max runs with. Attachments, saved skills, drawn pictures, ideas, browser actions and problem reports are not in it. You can still save attachments and drawn pictures from the chat before erasing." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Download everything Max knows as one zip file: your chats, SOUL.md and MEMORY.md, your goals and schedules, and the settings Max runs with."
+            "value" : "Download a zip file with your chats, SOUL.md and MEMORY.md, your goals and schedules, and the settings Max runs with. Attachments, saved skills, drawn pictures, ideas, browser actions and problem reports are not in it. You can still save attachments and drawn pictures from the chat before erasing."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max’in bildiği her şeyi tek bir zip dosyası olarak indir: sohbetlerin, SOUL.md ve MEMORY.md, hedeflerin ve zamanlanmış işlerin, Max’in çalıştığı ayarlar."
+            "value" : "Tek bir zip dosyası indir: sohbetlerin, SOUL.md ve MEMORY.md, hedeflerin ve zamanlanmış işlerin, Max’in çalıştığı ayarlar. Ekler, kayıtlı beceriler, çizilmiş resimler, fikirler, tarayıcı eylemleri ve sorun bildirimleri arşivde yok. Silmeden önce sohbetteki ekleri ve çizilmiş resimleri kaydedebilirsin."
           }
         }
       }
@@ -209,18 +241,34 @@
         }
       }
     },
-    "Erase deletes your chats, memory, goals, schedules, problem reports and backups, and unpairs the iPhone. Your settings and this Mac’s own connection stay, so Max can keep running." : {
+    "Erase deletes your chats, memory, goals, schedules, attachments, saved skills, drawn pictures, ideas, browser actions, problem reports, Chrome history and backups, and unpairs the iPhone. The archive does not include attachments, saved skills, drawn pictures, ideas, browser actions or problem reports, so save any attachments or drawn pictures you want to keep from the chat first. Your settings and this Mac’s own connection stay, so Max can keep running." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Erase deletes your chats, memory, goals, schedules, problem reports and backups, and unpairs the iPhone. Your settings and this Mac’s own connection stay, so Max can keep running."
+            "value" : "Erase deletes your chats, memory, goals, schedules, attachments, saved skills, drawn pictures, ideas, browser actions, problem reports, Chrome history and backups, and unpairs the iPhone. The archive does not include attachments, saved skills, drawn pictures, ideas, browser actions or problem reports, so save any attachments or drawn pictures you want to keep from the chat first. Your settings and this Mac’s own connection stay, so Max can keep running."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Silme işlemi sohbetlerini, hafızanı, hedeflerini, zamanlanmış işlerini, sorun bildirimlerini ve yedeklerini siler, iPhone’u eşlemeden çıkarır. Ayarların ve bu Mac’in kendi bağlantısı kalır, böylece Max çalışmaya devam eder."
+            "value" : "Silme işlemi sohbetlerini, hafızanı, hedeflerini, zamanlanmış işlerini, ekleri, kayıtlı becerileri, çizilmiş resimleri, fikirleri, tarayıcı eylemleri, sorun bildirimlerini, Chrome geçmişini ve yedeklerini siler, iPhone’u eşlemeden çıkarır. Arşivde ekler, kayıtlı beceriler, çizilmiş resimler, fikirler, tarayıcı eylemleri ve sorun bildirimleri yok; bu yüzden silmeden önce sohbetteki ekleri ve çizilmiş resimleri kaydet. Ayarların ve bu Mac’in kendi bağlantısı kalır, böylece Max çalışmaya devam eder."
+          }
+        }
+      }
+    },
+    "Every imported page is removed and keeping Chrome history is turned off. This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every imported page is removed and keeping Chrome history is turned off. This cannot be undone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçe aktarılan her sayfa kaldırılır ve Chrome geçmişini saklama kapatılır. Bu geri alınamaz."
           }
         }
       }
@@ -253,6 +301,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Şimdi içe aktar"
+          }
+        }
+      }
+    },
+    "Imported Chrome history deleted." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imported Chrome history deleted."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçe aktarılan Chrome geçmişi silindi."
           }
         }
       }

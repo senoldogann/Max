@@ -109,10 +109,10 @@ final class PolicyPresentationTests: XCTestCase {
             category(.desktopControl, .inherit, askRisky: .allow, fullAuto: .allow),
         ])
         let missing = Permissions(
-            accessibility: .denied, screenRecording: .granted, automation: []
+            accessibility: .denied, screenRecording: .granted, automation: [], escStop: nil
         )
         let granted = Permissions(
-            accessibility: .granted, screenRecording: .granted, automation: []
+            accessibility: .granted, screenRecording: .granted, automation: [], escStop: nil
         )
         XCTAssertTrue(
             policyShowsAccessibilityWarning(policy: policy, permissions: missing)
@@ -139,7 +139,8 @@ final class PolicyPresentationTests: XCTestCase {
     func testGrantRowsHideAutomationOnThePhone() {
         let permissions = Permissions(
             accessibility: .granted, screenRecording: .denied,
-            automation: [Permissions.Automation(bundleID: "com.example.App", status: .denied)]
+            automation: [Permissions.Automation(bundleID: "com.example.App", status: .denied)],
+            escStop: nil
         )
         XCTAssertEqual(
             policyGrantRows(permissions, surface: .phone, appNames: [:]).map(\.id),
@@ -151,12 +152,38 @@ final class PolicyPresentationTests: XCTestCase {
         )
     }
 
+    /// Task 695: both surfaces show the Esc-stop row; the phone's detail
+    /// says granting happens on the Mac.
+    func testEscStopRowShowsOnThePhoneAndTheMac() throws {
+        let permissions = Permissions(
+            accessibility: .granted, screenRecording: .granted, automation: [],
+            escStop: .needsInputMonitoring
+        )
+        let phone = try XCTUnwrap(
+            policyGrantRows(permissions, surface: .phone, appNames: [:])
+                .first { $0.id == "esc-stop" }
+        )
+        XCTAssertEqual(
+            phone.detail,
+            String(
+                localized: "Press Esc twice to stop Max. Granting happens on your Mac.",
+                table: "Permissions", bundle: .module
+            )
+        )
+        let mac = try XCTUnwrap(
+            policyGrantRows(permissions, surface: .mac, appNames: [:])
+                .first { $0.id == "esc-stop" }
+        )
+        XCTAssertTrue(mac.showsSettingsButton)
+        XCTAssertNotEqual(mac.detail, phone.detail)
+    }
+
     /// Task 611: both surfaces show whether Max can read Messages.
     func testFullDiskAccessShowsOnThePhoneAndTheMac() {
         let permissions = Permissions(
             accessibility: .granted, screenRecording: .granted,
             automation: [Permissions.Automation(bundleID: "com.apple.MobileSMS", status: .granted)],
-            fullDiskAccess: .granted
+            fullDiskAccess: .granted, escStop: nil
         )
         XCTAssertEqual(
             policyGrantRows(permissions, surface: .phone, appNames: [:]).map(\.id),
@@ -166,5 +193,46 @@ final class PolicyPresentationTests: XCTestCase {
             policyGrantRows(permissions, surface: .mac, appNames: [:]).map(\.id),
             ["accessibility", "screen-recording", "full-disk-access", "automation:com.apple.MobileSMS"]
         )
+    }
+
+    /// Task 246: the stored per-site rules section shows only once a
+    /// rule exists, and its words name the exact-site allowance in
+    /// both languages.
+    func testSiteRulesSectionShowsOnlyWithARule() {
+        let none = PermissionPolicy(revision: 1, categories: [])
+        XCTAssertFalse(policyShowsSiteRules(none))
+        let rule = SiteRule(scheme: "https", host: "example.com")
+        let stored = PermissionPolicy(revision: 2, categories: [], siteRules: [rule])
+        XCTAssertTrue(policyShowsSiteRules(stored))
+        XCTAssertEqual(policySiteRulesHeader(locale: english), "Always allowed sites")
+        XCTAssertEqual(policySiteRulesHeader(locale: turkish), "Her zaman izin verilen siteler")
+        XCTAssertTrue(policySiteRulesFooter(locale: english).contains("Subdomains still ask"))
+        XCTAssertTrue(policySiteRulesFooter(locale: turkish).contains("Alt alan adları yine sorar"))
+        XCTAssertEqual(policySiteRuleRemoveLabel(locale: english), "Remove")
+        XCTAssertEqual(policySiteRuleRemoveLabel(locale: turkish), "Kaldır")
+        XCTAssertEqual(
+            policySiteRuleRemoveAccessibilityLabel(rule, locale: english),
+            "Remove https://example.com"
+        )
+        XCTAssertEqual(
+            policySiteRuleRemoveAccessibilityLabel(rule, locale: turkish),
+            "https://example.com için izni kaldır"
+        )
+        XCTAssertTrue(
+            policySiteRuleRemoveUnavailableMessage(locale: english).contains("Update Max")
+        )
+        XCTAssertTrue(
+            policySiteRuleRemoveUnavailableMessage(locale: turkish).contains("Max’ı güncelle, sonra tekrar dene")
+        )
+    }
+
+    /// A stale revision or an already-removed rule reloads the
+    /// screen; every other refusal only reports.
+    func testSiteRuleRefusalsThatReload() {
+        XCTAssertTrue(policyRefusalReloads(.staleRevision))
+        XCTAssertTrue(policyRefusalReloads(.unknownSiteRule))
+        XCTAssertFalse(policyRefusalReloads(.needsDeviceProof))
+        XCTAssertFalse(policyRefusalReloads(.unknownCategory))
+        XCTAssertFalse(policyRefusalReloads(.unexpected))
     }
 }

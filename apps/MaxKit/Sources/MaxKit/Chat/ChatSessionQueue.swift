@@ -30,7 +30,9 @@ extension ChatSession {
     }
 
     /// Accept another message while a reply is active; a new chat's first send creates it.
-    public func send(spoken: Bool, language: String) async {
+    public func send(
+        spoken: Bool, language: String, source: MessageSource? = nil
+    ) async {
         let parsed = SkillSlashDraft(draft)
         if editingMessageID != nil {
             // An edit carries no new files; chips hold it back.
@@ -52,11 +54,15 @@ extension ChatSession {
             else { transcript.failure = attachmentsWithSkillText() }
             return
         }
-        await queueDraft(spoken: spoken, language: language, slash: nil, replaceReviewed: false)
+        await queueDraft(
+            spoken: spoken, language: language, slash: nil, replaceReviewed: false,
+            source: source
+        )
     }
 
     func queueDraft(
-        spoken: Bool, language: String, slash: PendingSlashSend?, replaceReviewed: Bool = true
+        spoken: Bool, language: String, slash: PendingSlashSend?, replaceReviewed: Bool = true,
+        source: MessageSource? = nil
     ) async {
         let captured = draft
         let text = slash == nil ? captured.trimmingCharacters(in: .whitespacesAndNewlines) : captured
@@ -115,8 +121,58 @@ extension ChatSession {
         journalAndPublishDraft(
             conversationID: conversationID, text: text, slash: slash, chips: chips,
             replaceReviewed: replaceReviewed, spoken: spoken, language: language,
-            location: location
+            location: location, source: source
         )
+    }
+
+    /// A one-shot card action's own send (task 720): a question choice or
+    /// "Buy with Max" journals its own message, bound to `target`, and
+    /// touches nothing the owner is composing. The draft, an edit in
+    /// progress, a post under review, the reply chip and the attachment
+    /// chips all stay exactly as they were, so a card can never revise
+    /// the message being edited or claim an unrelated ready chip.
+    func sendCardAction(text: String, target: ChatReplyTarget?) async {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, canCompose, !isReadOnly, !isDiscarded else { return }
+        let conversationID: String
+        do {
+            guard let ensured = try await ensureConversationID(), !isDiscarded else { return }
+            conversationID = ensured
+        } catch {
+            if isConnectionError(error) {
+                await applyConnectionSignal(.unreachable, error: error, saveCache: false)
+                return
+            }
+            transcript.failure = ownerFacingErrorText(for: error)
+            return
+        }
+        // The action belongs to the chat its card is in; another chat
+        // opened while this waited never receives it.
+        guard self.conversationID == conversationID,
+              target == nil || target?.conversationID == conversationID
+        else { return }
+        await loadPendingPosts()
+        guard !isDiscarded, self.conversationID == conversationID, canCompose else { return }
+        guard loadedPendingPosts else {
+            transcript.failure = pendingSaveError()
+            return
+        }
+        let post = PendingChatSend(
+            id: UUID(), conversationID: conversationID, text: text,
+            date: orderedJournalDate(now: .now, after: posts.map(\.date).max()),
+            spokenLanguage: nil, dictated: false, slash: nil, replyTarget: target
+        )
+        do {
+            try pendingStore?.save(post)
+        } catch {
+            transcript.failure = pendingSaveError()
+            return
+        }
+        transcript = queuingOwnerMessage(
+            id: post.id, text: text, at: post.date, in: transcript, quote: target?.quote
+        )
+        posts.append(post)
+        flushPendingPosts()
     }
 
     /// Journals the draft and chips, shows the bubble, flushes.
@@ -124,7 +180,7 @@ extension ChatSession {
     private func journalAndPublishDraft(
         conversationID: String, text: String, slash: PendingSlashSend?,
         chips: [PendingAttachment], replaceReviewed: Bool,
-        spoken: Bool, language: String, location: TurnLocation?
+        spoken: Bool, language: String, location: TurnLocation?, source: MessageSource?
     ) {
         let journalAttachments = chips.isEmpty ? nil : chips.map(PendingChatAttachment.init)
         let retry = retryPost.flatMap {
@@ -136,7 +192,7 @@ extension ChatSession {
         var post = pendingPost(
             conversationID: conversationID, text: text, slash: slash, target: target,
             attachments: journalAttachments, retry: retry, spokenLanguage: spoken ? language : nil,
-            location: location
+            location: location, source: source
         )
         post.attachments = journalAttachments
         do {
@@ -184,18 +240,22 @@ extension ChatSession {
     private func pendingPost(
         conversationID: String, text: String, slash: PendingSlashSend?, target: ChatReplyTarget?,
         attachments: [PendingChatAttachment]?, retry: PendingChatSend?, spokenLanguage: String?,
-        location: TurnLocation?
+        location: TurnLocation?, source: MessageSource?
     ) -> PendingChatSend {
+        // The composer is the default source: dictated text the owner
+        // then sends is `dictation`, typed text is `composer`. A caller
+        // that knows better (an intent ask) names its own.
+        let declared = source ?? (draftIsDictated ? .dictation : .composer)
         let repeats = retry?.repeats(
             conversationID: conversationID, text: text, slash: slash, replyTo: target?.reply,
-            attachments: attachments
+            attachments: attachments, source: declared
         ) == true
         var post = PendingChatSend(
             id: repeats ? (retry?.id ?? UUID()) : UUID(),
             conversationID: conversationID, text: text,
             date: retry?.date ?? orderedJournalDate(now: .now, after: posts.map(\.date).max()),
             spokenLanguage: spokenLanguage, dictated: draftIsDictated, slash: slash,
-            replyTarget: target, location: location
+            replyTarget: target, source: declared, location: location
         )
         post.attachments = attachments
         return post
@@ -244,9 +304,18 @@ extension ChatSession {
         else { return }
         // Newer chips present: it stays in review, files and all.
         guard !post.hasAttachments || pendingAttachments.isEmpty else { return }
+        restoreReviewedPost(post)
+    }
+
+    /// Puts a post that waits for review back into the composer exactly
+    /// as it was sent: text, reply target, attachment chips and skill
+    /// issue. The target is the post's own, cleared when it had none, so
+    /// a resend repeats the original request and keeps its id instead of
+    /// minting a fresh one that could duplicate a run maxd already
+    /// committed behind an answer the client could not read.
+    func restoreReviewedPost(_ post: PendingChatSend) {
         restoreDraft(post.text, dictated: post.dictated)
-        // The same target goes back on the chip, so a resend keeps its id.
-        if let target = post.replyTarget { replyTarget = target }
+        replyTarget = post.replyTarget
         retryPost = post
         restoreAttachmentChips(from: post)
         if let issue = post.skillIssue { skillIssue = issue }
@@ -367,50 +436,6 @@ extension ChatSession {
         }
         followQueuedReplies()
         writeCache()
-    }
-
-    private func dispatch(_ post: PendingChatSend, route: PendingChatRoute) async throws -> CreatedRun {
-        switch route {
-        case .skill(let invocation):
-            return try await client.invokeSkill(
-                conversationID: post.conversationID, messageID: post.id, skillID: invocation.skillID,
-                revision: invocation.revision, text: invocation.arguments
-            )
-        case .literal:
-            return try await client.sendLiteralSkillText(
-                conversationID: post.conversationID, messageID: post.id, text: post.text
-            )
-        case .queued:
-            return try await dispatchQueued(post)
-        case .legacy:
-            return try await client.sendMessage(
-                conversationID: post.conversationID, text: post.text,
-                replyTo: replyToField(target: post.replyTarget, conversationID: post.conversationID)
-            )
-        case .attachments:
-            return try await client.sendMessage(
-                conversationID: post.conversationID, text: post.text,
-                attachmentIDs: (post.attachments ?? []).map(\.id), messageID: post.id
-            )
-        }
-    }
-
-    private func dispatchQueued(_ post: PendingChatSend) async throws -> CreatedRun {
-        let replyTo = replyToField(target: post.replyTarget, conversationID: post.conversationID)
-        // A located send takes its own guarded route (task 460).
-        // An engine that no longer lists the feature gets the plain
-        // send: the message is never stranded for its location.
-        if let location = post.location, let engine = engineInfo,
-           engine.supports(.turnLocation) {
-            return try await client.sendLocatedMessage(
-                conversationID: post.conversationID, text: post.text, messageID: post.id,
-                location: location, replyTo: replyTo, engine: engine
-            )
-        }
-        return try await client.sendQueuedMessage(
-            conversationID: post.conversationID, text: post.text, messageID: post.id,
-            replyTo: replyTo
-        )
     }
 
     func acknowledgePending(_ id: UUID) {

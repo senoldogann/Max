@@ -75,7 +75,16 @@ enum E2EHarness {
         /// Approval card in the chat (MaxKit `ApprovalCard`).
         static let approvalCardTitle = "approval-card-title"
         static let approvalCardAllow = "approval-card-allow"
+        /// The card's run grant (task 392), only where the engine offered it.
+        static let approvalCardAllowRun = "approval-card-allow-run"
         static let approvalCardDeny = "approval-card-deny"
+        /// The full-text sheet and its controls (MaxKit `ApprovalFullTextSheet`).
+        static let approvalFullTextOpen = "approval-full-text-open"
+        static let approvalFullTextSheet = "approval-full-text-sheet"
+        static let approvalFullTextScroll = "approval-full-text-scroll"
+        static let approvalFullTextAllow = "approval-full-text-allow"
+        static let approvalFullTextClose = "approval-full-text-close"
+        static let approvalRowDeny = "approval-row-deny"
         /// The menu bar panel's status line, by the state token it carries
         /// (Mac `MaxMenuBar`).
         static func menuBarStatus(_ state: String) -> String { "menu-bar-status-\(state)" }
@@ -106,6 +115,7 @@ enum E2EHarness {
         /// Mac Approvals inspector: a pending row and its Allow (`ApprovalsInspector`).
         static let approvalRowSummary = "approval-row-summary"
         static let approvalRowAllow = "approval-row-allow"
+        static let approvalRowAllowRun = "approval-row-allow-run"
         /// iOS chrome: the drawer button and the profile opener (`ScreenChrome`).
         static let openMenu = "chrome-open-menu"
         static let openProfile = "chrome-context"
@@ -122,11 +132,14 @@ enum E2EHarness {
         static let ideaRow = "idea-row"
         /// The ask-first switch, on the Mac inspector and the iOS profile.
         static let askFirstSwitch = "ask-first-switch"
-        /// Mac large-mascot places (`ChatMascotPlacement`): the inspector
-        /// header while it is open, the empty chat's middle while closed.
-        /// The rail's smaller mascot stays in both states.
+        /// Mac mascot places (`ChatMascotPlacement`): the inspector
+        /// header while it is open; while closed, the empty chat's
+        /// middle or the top centre of a chat with messages. The
+        /// rail's smaller mascot shows only on a page with the panel
+        /// closed, so it is absent throughout these chat tests.
         static let mascotInspector = "mascot-inspector"
         static let mascotChatEmpty = "mascot-chat-empty"
+        static let mascotChatHeader = "mascot-chat-header"
         static let railAvatar = "rail-avatar"
     }
 

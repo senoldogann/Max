@@ -3,7 +3,7 @@ import XCTest
 
 /// The message-picture flow (task 623), shared by the Mac and iOS
 /// suites: a chat whose message carries a picture shows the picture
-/// in its bubble, a tap opens it large, and the close circle puts it
+/// in its bubble, a tap opens it large, and the close button puts it
 /// away. Asserted by accessibility identifier and state, never by
 /// words.
 ///
@@ -43,7 +43,8 @@ enum MessagePictureFlow {
         try check(viewer.waitForExistence(timeout: 10), "the large picture did not open")
 
         let close = E2EHarness.element(E2EHarness.ID.pictureClose, in: app)
-        try check(close.waitForExistence(timeout: 5), "the viewer's close circle is missing")
+        try check(close.waitForExistence(timeout: 5), "the viewer's close button is missing")
+        try check(close.frame.width >= 44 && close.frame.height >= 44, "the viewer close target shrank")
         E2EHarness.activate(close)
 
         let gone = XCTNSPredicateExpectation(
@@ -70,7 +71,7 @@ private struct PictureSeed {
     /// stored size, so the tap target is the bubble's, not a pixel's.
     private static let png = Data(
         base64Encoded:
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII="
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNgAAIAAAUAAen63NgAAAAASUVORK5CYII="
     )!
 
     private let token: String

@@ -150,7 +150,7 @@ public struct SkillsSettingsView: View {
             #endif
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityIdentifier("skills-row-\(skill.slug)")
     }
 
@@ -210,7 +210,7 @@ private struct SkillCapsuleLabel: View {
             .tint(ink)
             .lineLimit(1)
             .background(fill, in: Capsule())
-            .contentShape(Capsule())
+            .contentShape(Capsule()).maxPointerCursor()
             .opacity(isEnabled ? (isPressed ? 0.7 : 1) : 0.5)
     }
 }
@@ -240,7 +240,7 @@ private struct SkillDetailSheet: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button { dismiss() } label: { Text(localized("Close", table: "Shared")) }
-                            .disabled(deleting)
+                            .maxPointerCursor().disabled(deleting)
                     }
                 }
         }

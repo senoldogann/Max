@@ -105,8 +105,27 @@ extension PrivacyScreen {
                     }
                 }
             }
+            .maxPointerCursor()
             .disabled(isPhoneSurface || !status.consent || isImportingChromeHistory)
             .accessibilityIdentifier("privacy-chrome-history-import")
+            if status.importedCount > 0 {
+                Button(role: .destructive) {
+                    isConfirmingChromeHistoryDelete = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(
+                            verbatim: privacySentence(
+                                "Delete imported history", locale: locale
+                            )
+                        )
+                        if isDeletingChromeHistory {
+                            ProgressView().controlSize(.small)
+                        }
+                    }
+                }
+                .disabled(isDeletingChromeHistory)
+                .accessibilityIdentifier("privacy-chrome-history-delete")
+            }
             if isPhoneSurface {
                 MaxTheme.verbatim(
                     privacySentence("Changing this needs your Mac.", locale: locale),
@@ -166,6 +185,7 @@ extension PrivacyScreen {
                         }
                     }
                 }
+                .maxPointerCursor()
                 .disabled(isExporting)
                 .accessibilityIdentifier("privacy-download")
             } header: {
@@ -210,6 +230,7 @@ extension PrivacyScreen {
                         }
                     }
                 }
+                .maxPointerCursor()
                 .disabled(!confirmationMatches || isErasing)
                 .accessibilityIdentifier("privacy-erase")
             } header: {

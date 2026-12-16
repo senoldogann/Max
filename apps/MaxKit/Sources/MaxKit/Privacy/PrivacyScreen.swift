@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Settings → Privacy, the same screen on iPhone and Mac: the counts of
-/// what Max keeps, a download of everything as one zip, and the erase.
+/// what Max keeps, a zip download that names what it leaves out, and the erase.
 ///
 /// The erase takes two steps everywhere: the owner types the word `erase`,
 /// then confirms. The Mac's confirmation is its own alert; the phone adds a
@@ -30,11 +30,17 @@ public struct PrivacyScreen: View {
     @State var isErasing = false
     @State var isExporting = false
     @State var isConfirmingErase = false
+    /// The partial-erase warning waiting for the owner's acknowledgement;
+    /// `onErased` runs only once it is acknowledged, so the warning is
+    /// never dismissed unseen with the screen that shows it.
+    @State var partialEraseWarning: String?
     /// The Chrome history tick and snapshot; nil on an engine without
     /// `chrome_history`, which hides the section (task 678).
     @State var chromeHistory: ChromeHistoryStatus?
     @State var isChangingChromeHistory = false
     @State var isImportingChromeHistory = false
+    @State var isDeletingChromeHistory = false
+    @State var isConfirmingChromeHistoryDelete = false
     @State var archive = PrivacyArchiveDocument(data: Data())
     @State var archiveName = ""
     @State var showsExporter = false
@@ -79,6 +85,34 @@ public struct PrivacyScreen: View {
                 Text(
                     verbatim: privacySentence(
                         "Your data is deleted and the iPhone is unpaired. This cannot be undone.",
+                        locale: locale
+                    )
+                )
+            }
+            .alert(
+                partialEraseWarning ?? "",
+                isPresented: Binding(
+                    get: { partialEraseWarning != nil },
+                    set: { if !$0 { partialEraseWarning = nil } }
+                )
+            ) {
+                Button(privacySentence("OK", table: "Chat", locale: locale)) {
+                    acknowledgePartialErase()
+                }
+                .accessibilityIdentifier("privacy-partial-erase-ok")
+            }
+            .alert(
+                privacySentence("Delete imported Chrome history?", locale: locale),
+                isPresented: $isConfirmingChromeHistoryDelete
+            ) {
+                Button(privacySentence("Cancel", table: "Shared", locale: locale), role: .cancel) {}
+                Button(privacySentence("Delete", table: "Shared", locale: locale), role: .destructive) {
+                    Task { await deleteChromeHistory() }
+                }
+            } message: {
+                Text(
+                    verbatim: privacySentence(
+                        "Every imported page is removed and keeping Chrome history is turned off. This cannot be undone.",
                         locale: locale
                     )
                 )
@@ -181,6 +215,22 @@ public struct PrivacyScreen: View {
         }
     }
 
+    /// Deletes the imported snapshot; the engine also turns the tick
+    /// off, and the returned status is what the section then shows.
+    func deleteChromeHistory() async {
+        guard !isDeletingChromeHistory else { return }
+        isDeletingChromeHistory = true
+        defer { isDeletingChromeHistory = false }
+        do {
+            chromeHistory = try await client.deleteChromeHistory(engine: try loadedEngine())
+            notice = privacySentence("Imported Chrome history deleted.", locale: locale)
+        } catch {
+            if !Task.isCancelled {
+                notice = failureText(for: error)
+            }
+        }
+    }
+
     /// The import refusals in the owner's words; anything else keeps
     /// the screen's usual failure text.
     private func chromeHistoryFailureText(for error: Error) -> String {
@@ -242,7 +292,15 @@ public struct PrivacyScreen: View {
             if let engine, let refreshed = try? await client.privacySummary(engine: engine) {
                 summary = refreshed
             }
-            onErased()
+            switch privacyEraseFollowUp(failedPaths: report.failedPaths) {
+            case .finish:
+                onErased()
+            case .warnThenFinish:
+                // The warning stays until acknowledged; finishing now
+                // would unpair the phone and dismiss this screen before
+                // the owner could read which paths survived.
+                partialEraseWarning = eraseOutcome(report)
+            }
         } catch let refusal as DeviceProofFailure {
             notice = looseningFailureText(for: refusal, locale: locale)
         } catch {
@@ -250,6 +308,14 @@ public struct PrivacyScreen: View {
                 notice = failureText(for: error)
             }
         }
+    }
+
+    /// The owner has seen the partial-erase warning; only now does the
+    /// erase finish (the phone unpairs, the Mac clears its chat cache).
+    func acknowledgePartialErase() {
+        guard partialEraseWarning != nil else { return }
+        partialEraseWarning = nil
+        onErased()
     }
 
     /// The erase, signed on a paired device and plain on the Mac. The Mac
@@ -348,17 +414,11 @@ public struct PrivacyScreen: View {
     }
 
     var downloadSentence: String {
-        privacySentence(
-            "Download everything Max knows as one zip file: your chats, SOUL.md and MEMORY.md, your goals and schedules, and the settings Max runs with.",
-            locale: locale
-        )
+        privacyDownloadSentence(locale: locale)
     }
 
     var eraseSentence: String {
-        privacySentence(
-            "Erase deletes your chats, memory, goals, schedules, problem reports and backups, and unpairs the iPhone. Your settings and this Mac’s own connection stay, so Max can keep running.",
-            locale: locale
-        )
+        privacyEraseSentence(locale: locale)
     }
 
     var confirmationSentence: String {

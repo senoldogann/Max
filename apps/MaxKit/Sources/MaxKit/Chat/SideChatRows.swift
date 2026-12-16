@@ -14,6 +14,7 @@ public struct DrawerSideChat: Identifiable, Equatable, Sendable {
     /// on an older one every scheduled run kept its own chat, and those
     /// rows read as they do today.
     public var isScheduleHome: Bool
+    public var pinned: Bool?
 
     public init(
         id: String, title: String, preview: String?, activityAt: Date?,
@@ -32,7 +33,7 @@ public enum SideChatSearch {
     public static let debounceMilliseconds = 250
 }
 
-/// The rows for the drawer's list, newest activity first, without the open conversation
+/// Rows for the drawer, pinned first then newest activity, without the open conversation
 /// and without the idea-generation runs.
 ///
 /// The search happens in the engine, which matches the title and the message text. Its
@@ -54,7 +55,10 @@ public func sideChatRows(
         .map {
             drawerSideChat(from: $0, locale: locale, scheduleHomeChat: scheduleHomeChat)
         }
-        .sorted(by: newestActivityFirst)
+        .sorted { lhs, rhs in
+            if (lhs.pinned == true) != (rhs.pinned == true) { return lhs.pinned == true }
+            return newestActivityFirst(lhs, rhs)
+        }
 }
 
 /// The row for one conversation: the display title, else the stored title, else the
@@ -72,13 +76,21 @@ public func drawerSideChat(
     // reads instead of an empty line.
     let kindText = (kind?.text(locale: locale)).flatMap { $0.isEmpty ? nil : $0 }
     let preview = (kindText ?? conversation.preview).flatMap(oneLineText)
-    return DrawerSideChat(
+    var row = DrawerSideChat(
         id: conversation.id,
         title: title,
         preview: kind?.repeatsTitle == true ? nil : preview,
         activityAt: conversationDate(conversation.lastMessageAt ?? conversation.createdAt),
         isScheduleHome: scheduleHomeChat && conversation.origin == .scheduled
     )
+    row.pinned = conversation.pinned
+    return row
+}
+
+public func pinToggleTitle(_ chat: DrawerSideChat) -> String {
+    chat.pinned == true
+        ? String(localized: "Unpin chat", table: "Chat", bundle: .module)
+        : String(localized: "Pin chat", table: "Chat", bundle: .module)
 }
 
 /// The title for a conversation with neither a display title nor a stored

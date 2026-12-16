@@ -1,8 +1,11 @@
 """Settings routes: read the running values, save the file, restart the engine.
 
-Only the Mac listener mounts these routes; the phone listener answers 404.
-Only maxd writes ``<data_dir>/settings.json``, so the app never has to
-validate or serialize anything itself.
+Only the Mac listener mounts the settings routes; the phone listener
+answers 404. The one exception is the instant-commands switch (task
+698), a device route both listeners serve, guarded by the version
+answer's ``message_source``. Only maxd writes
+``<data_dir>/settings.json``, so the app never has to validate or
+serialize anything itself.
 """
 
 import logging
@@ -98,7 +101,23 @@ class SettingsBody(BaseModel):
     apns_key_id: str | None = None
     apns_team_id: str | None = None
     apns_topic: str | None = None
+    #: 1 or 0 (task 698); absent keeps the file's value.
+    instant_commands: int | None = None
     restart_now: bool = False
+
+
+class InstantCommandsBody(BaseModel):
+    """The instant-commands switch: 1 on, 0 off (task 698)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    instant_commands: int
+
+
+class InstantCommandsOut(BaseModel):
+    """The switch as the running engine resolved it: 1 on, 0 off."""
+
+    instant_commands: int
 
 
 class ClaudeSettingsBody(BaseModel):
@@ -114,7 +133,8 @@ def _values(settings: Settings) -> dict[str, str | int | None]:
     """The running values; a masked setting never leaves the Mac in full."""
     values: dict[str, str | int | None] = {}
     for spec in SETTINGS:
-        value = cast("str | int | None", getattr(settings, spec.key))
+        raw = getattr(settings, spec.key)
+        value = cast("str | int | None", int(raw) if isinstance(raw, bool) else raw)
         values[spec.key] = masked(value) if spec.masked and isinstance(value, str) else value
     return values
 
@@ -142,7 +162,8 @@ def _sent(body: SettingsBody | ClaudeSettingsBody) -> dict[str, object]:
         if key == "version" or key == "restart_now":
             continue
         raw: object = getattr(body, key)
-        sent[key] = _cleared(key) if raw is None and key != "tailnet_port" else raw
+        cleared = raw is None and key not in ("tailnet_port", "instant_commands")
+        sent[key] = _cleared(key) if cleared else raw
     return sent
 
 
@@ -189,39 +210,74 @@ def register_settings(
                     ]
                 },
             )
-        return save(_checked(_sent(body)), body.restart_now)
+        return _save(settings, runs, restart, _checked(_sent(body)), body.restart_now)
 
     @router.put("/v1/settings/claude")
     async def put_claude_settings(body: ClaudeSettingsBody, _local: _LOCAL) -> SettingsPutOut:
         """Save the Claude choice without restarting over an active run."""
-        return save(_checked(_sent(body)), False)
+        return _save(settings, runs, restart, _checked(_sent(body)), False)
 
-    def save(values: dict[str, str | int], restart_now: bool) -> SettingsPutOut:
-        path = settings.settings_path
-        current = read_settings_file(path)
-        for problem in current.problems:
-            logger.warning(
-                "settings_file_problem",
-                extra={
-                    "path": str(problem.path),
-                    "setting": problem.setting,
-                    "reason": problem.reason,
-                },
-            )
-        # No await between this check, the write and restart.request():
-        # chat admission runs on this loop thread, so the three are one
-        # step. A suspension point here would let a message in after the
-        # check and have the restart cancel its run.
-        if not restart_now and runs.list_in_flight():
-            raise HTTPException(
-                status_code=409,
-                detail="A run is active. Send restart_now to restart the engine now.",
-            )
-        try:
-            write_settings_file(path, {**current.values, **values})
-        except OSError as error:
-            raise HTTPException(
-                status_code=500, detail=f"The settings file could not be written: {error}"
-            ) from None
-        restart.request()
-        return SettingsPutOut(restart_follows=True, path=str(path))
+
+def _save(
+    settings: Settings,
+    runs: RunStore,
+    restart: RestartSignal,
+    values: dict[str, str | int],
+    restart_now: bool,
+) -> SettingsPutOut:
+    """Write values into the settings file, then stop for the restart."""
+    path = settings.settings_path
+    current = read_settings_file(path)
+    for problem in current.problems:
+        logger.warning(
+            "settings_file_problem",
+            extra={
+                "path": str(problem.path),
+                "setting": problem.setting,
+                "reason": problem.reason,
+            },
+        )
+    # No await between this check, the write and restart.request():
+    # chat admission runs on this loop thread, so the three are one
+    # step. A suspension point here would let a message in after the
+    # check and have the restart cancel its run.
+    if not restart_now and runs.list_in_flight():
+        raise HTTPException(
+            status_code=409,
+            detail="A run is active. Send restart_now to restart the engine now.",
+        )
+    try:
+        write_settings_file(path, {**current.values, **values})
+    except OSError as error:
+        raise HTTPException(
+            status_code=500, detail=f"The settings file could not be written: {error}"
+        ) from None
+    restart.request()
+    return SettingsPutOut(restart_follows=True, path=str(path))
+
+
+def register_instant_commands(
+    router: APIRouter, settings: Settings, runs: RunStore, restart: RestartSignal
+) -> None:
+    """Mount the instant-commands switch on the device router (task 698).
+
+    Both apps show the switch, so unlike the settings routes this one
+    answers a paired phone too. The app reaches it only when the
+    version answer reports ``message_source``; an older engine has no
+    such route and is never asked. A save writes the file and stops
+    the engine, as every settings save does.
+    """
+
+    @router.get("/v1/settings/instant-commands")
+    async def get_instant_commands() -> InstantCommandsOut:
+        return InstantCommandsOut(instant_commands=int(settings.instant_commands))
+
+    @router.put("/v1/settings/instant-commands")
+    async def put_instant_commands(body: InstantCommandsBody) -> SettingsPutOut:
+        return _save(
+            settings,
+            runs,
+            restart,
+            _checked({"instant_commands": body.instant_commands}),
+            False,
+        )

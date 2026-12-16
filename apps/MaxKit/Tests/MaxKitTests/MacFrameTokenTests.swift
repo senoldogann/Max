@@ -5,6 +5,19 @@ import XCTest
 /// later step cannot drift from the note by accident.
 final class MacFrameTokenTests: XCTestCase {
 
+    /// Task 794: the owner's rail showed white plates and lost its selection without them.
+    @MainActor
+    func testPlainRailUsesTheChatAccentOnlyOnTheSelectedGlyph() {
+        for swatch in MaxTheme.ChatSwatch.allCases {
+            let accent = swatch.accent
+            XCTAssertEqual(MaxIconButtonStyle.selected.ink(accent: accent, highlighted: false), accent)
+            XCTAssertEqual(MaxIconButtonStyle.selected.ink(accent: accent, highlighted: true), accent)
+            XCTAssertNotEqual(MaxIconButtonStyle.quiet.ink(accent: accent, highlighted: false), accent)
+            XCTAssertEqual(MaxIconButtonStyle.quiet.ink(accent: accent, highlighted: true), MaxTheme.ColorToken.textPrimary.pair)
+            XCTAssertEqual(MaxIconButtonStyle.picture.ink(accent: accent, highlighted: true), MaxTheme.ColorToken.cardText.pair)
+        }
+    }
+
     func testRailAndColumnMeasures() {
         XCTAssertEqual(MaxTheme.Spacing.railWidth, 84)
         XCTAssertEqual(MaxTheme.Spacing.railIconSize, MaxTheme.Spacing.rowIconSize)
@@ -12,7 +25,6 @@ final class MacFrameTokenTests: XCTestCase {
         XCTAssertEqual(MaxTheme.Spacing.railAvatarSize, 56)
         XCTAssertEqual(MaxTheme.Spacing.chatColumnWidth, 720)
         XCTAssertEqual(MaxTheme.Spacing.pageColumnWidth, 900)
-        XCTAssertEqual(MaxTheme.Spacing.inspectorWidth, 420)
         XCTAssertEqual(MaxTheme.Spacing.composerHeight, 64)
         XCTAssertEqual(MaxTheme.Spacing.chatListPanelWidth, 340)
         XCTAssertEqual(MaxTheme.Spacing.chatListPanelMinHeight, 200)
@@ -21,6 +33,9 @@ final class MacFrameTokenTests: XCTestCase {
         XCTAssertEqual(MaxTheme.Spacing.macStatusPillMaxWidth, 320)
         XCTAssertEqual(MaxTheme.Spacing.phoneStatusPillMaxWidth, 240)
         XCTAssertEqual(MaxTheme.Spacing.macTranscriptTopInset, 60)
+        // Task 670: Mac content-page rows are at least the 28 pt Mac
+        // control size, macOS standard density.
+        XCTAssertEqual(MaxTheme.Spacing.macRowMinHeight, 28)
         // The reading column the chat already centers in is the chat column.
         XCTAssertEqual(MaxReadableColumn.width, MaxTheme.Spacing.chatColumnWidth)
     }

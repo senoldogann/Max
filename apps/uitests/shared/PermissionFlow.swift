@@ -11,8 +11,10 @@ import XCTest
 /// Every lookup is an accessibility identifier, never a label, so the same
 /// steps run in Turkish and in English. The identifiers come from
 /// `PermissionPolicyScreen` (`policy-row-…`, `policy-choice-menu-…`,
-/// `policy-choice-…`, `policy-loosening-footnote`) and from the iOS
-/// Settings list (`settings-row-permissions`).
+/// `policy-choice-…`, `policy-loosening-footnote`,
+/// `policy-site-rule-…`, `policy-site-rule-remove-…`,
+/// `policy-site-rules-footer`) and from the iOS Settings list
+/// (`settings-row-permissions`).
 @MainActor
 enum PermissionFlow {
 
@@ -52,6 +54,17 @@ enum PermissionFlow {
             }
             previous = element
         }
+    }
+
+    /// The Esc-to-stop grant row is on the screen (task 695). Its grant
+    /// button exists only while the Mac still needs Input Monitoring, so
+    /// the flow asserts the row, never the button's presence.
+    static func assertEscStopRow(in app: XCUIApplication) throws {
+        let row = app.descendants(matching: .any)["permission-row-esc-stop"].firstMatch
+        try check(
+            row.waitForExistence(timeout: 10),
+            "no Esc-to-stop row. Accessibility tree:\n\(app.debugDescription)"
+        )
     }
 
     /// Opens one row's choice menu. The menu's identifier carries the
@@ -114,6 +127,42 @@ enum PermissionFlow {
         )
         try checkEqual(snapshot.choices[category], choice, "the engine's choice for '\(category)'")
         try checkEqual(snapshot.revision, revision, "the engine's policy revision")
+    }
+
+    /// No stored per-site rule, so no rules section: a fresh engine
+    /// has none, and the section only shows once one exists (task 246).
+    static func assertNoSiteRules(in app: XCUIApplication) throws {
+        let footer = app.descendants(matching: .any)["policy-site-rules-footer"].firstMatch
+        try check(!footer.exists, "the site rules section shows with no rule stored")
+    }
+
+    /// One stored rule's row exists, with its Remove button.
+    static func assertSiteRule(_ scheme: String, _ host: String, in app: XCUIApplication) throws {
+        let row = app.descendants(matching: .any)["policy-site-rule-\(scheme)-\(host)"].firstMatch
+        try check(
+            row.waitForExistence(timeout: 10),
+            "no site rule row '\(scheme)://\(host)'. Accessibility tree:\n\(app.debugDescription)"
+        )
+    }
+
+    /// Taps one rule's Remove and waits for its row to leave.
+    static func removeSiteRule(_ scheme: String, _ host: String, in app: XCUIApplication) throws {
+        let button = app.descendants(matching: .any)[
+            "policy-site-rule-remove-\(scheme)-\(host)"
+        ].firstMatch
+        try check(
+            button.waitForExistence(timeout: 10),
+            "no Remove for '\(scheme)://\(host)'. Accessibility tree:\n\(app.debugDescription)"
+        )
+        activate(button)
+        let row = app.descendants(matching: .any)["policy-site-rule-\(scheme)-\(host)"].firstMatch
+        let gone = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: row
+        )
+        try check(
+            XCTWaiter().wait(for: [gone], timeout: 15) == .completed,
+            "site rule '\(scheme)://\(host)' stayed after Remove"
+        )
     }
 
     /// The row element, by its identifier.

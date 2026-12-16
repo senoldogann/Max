@@ -10,7 +10,7 @@ import logging
 from collections.abc import Callable, Coroutine, ValuesView
 from datetime import datetime
 from functools import partial
-from typing import Any
+from typing import Any, Literal
 
 from maxd.api.chat_advance import ChatAdvances
 from maxd.api.go_run import GoTools
@@ -151,12 +151,13 @@ class RunLauncher(LauncherEntries):
     def _stop_everything(self) -> StopAll:
         return StopAll(
             self.settings.database_path,
-            lambda run_id: self.stop(run_id),
+            partial(self.stop, reason="owner"),
             self._chats.hold,
             self._chats.forget_held,
             self.advances.cancel,
             self._chats.resume_except,
             self._scheduled.take_waiting,
+            self._retry,
         )
 
     def _scheduled_runs(self) -> ScheduledRuns:
@@ -250,8 +251,12 @@ class RunLauncher(LauncherEntries):
             finally:
                 self._keep_awake.run_ended()
 
-    async def stop(self, run_id: str) -> StopOutcome:
+    async def stop(self, run_id: str, *, reason: Literal["owner", "esc_stop"]) -> StopOutcome:
         """Stop one in-flight run at the owner's request."""
+        if reason == "esc_stop":
+            if run_id not in self._run_tasks:
+                return "finished"
+            logger.info("run_stopped", extra={"reason": "esc_stop", "run_id": run_id})
         return await self._end(run_id, Error(code="interrupted", message=STOPPED_MESSAGE))
 
     async def _end(self, run_id: str, event: Error) -> StopOutcome:
@@ -284,7 +289,7 @@ class RunLauncher(LauncherEntries):
         finalize: FinalizeRun,
         kind: RunKind,
     ) -> asyncio.Task[None]:
-        return self._spawn_task(
+        task = self._spawn_task(
             run,
             execute_run(
                 self.settings,
@@ -301,6 +306,10 @@ class RunLauncher(LauncherEntries):
             ),
             kind,
         )
+        # Reflection runs reach ``_spawn_task`` directly: owner-invisible, never eligible.
+        if (notify := self._broker.notify) is not None:
+            notify.live_activity_spawned(run, kind, owner_visible)
+        return task
 
     def _spawn_task(
         self, run: Run, work: Coroutine[Any, Any, None], kind: RunKind

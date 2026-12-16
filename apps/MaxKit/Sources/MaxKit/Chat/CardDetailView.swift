@@ -35,8 +35,7 @@ public struct CardDetailView: View {
             header
             pager
             if list.cards.count > 1 {
-                CardPageDots(count: list.cards.count, index: index)
-                    .padding(.vertical, 12)
+                pagerBar
             }
         }
         .background(MaxTheme.ColorToken.background.color)
@@ -56,21 +55,31 @@ public struct CardDetailView: View {
 
     private var header: some View {
         HStack {
-            #if os(macOS)
-                CardDetailRoundButton(icon: .arrowLeft, label: localized("Previous card", table: "Chat")) { _ = step(-1) }
-                    .disabled(index == 0)
-                    .opacity(index == 0 ? 0.4 : 1)
-                    .accessibilityIdentifier("card-detail-previous")
-                CardDetailRoundButton(icon: .arrowRight, label: localized("Next card", table: "Chat")) { _ = step(1) }
-                    .disabled(index >= list.cards.count - 1)
-                    .opacity(index >= list.cards.count - 1 ? 0.4 : 1)
-                    .accessibilityIdentifier("card-detail-next")
-            #endif
             Spacer()
             CardDetailRoundButton(icon: .close, label: localized("Close", table: "Shared"), action: onClose)
                 .accessibilityIdentifier("card-detail-close")
         }
         .padding(MaxTheme.Spacing.screenMargin)
+    }
+
+    /// The previous/next arrows at the bottom, exactly centred with
+    /// the page dots between them (task 796): the two arrows are the
+    /// same width, so the group centring keeps them equidistant from
+    /// the centre. The iPhone also pages with a swipe, the Mac with
+    /// the arrow keys; the arrows stop at either end on both.
+    private var pagerBar: some View {
+        HStack(spacing: 16) {
+            CardDetailRoundButton(icon: .arrowLeft, label: localized("Previous card", table: "Chat")) { _ = step(-1) }
+                .disabled(index == 0)
+                .accessibilityIdentifier("card-detail-previous")
+            CardPageDots(count: list.cards.count, index: index)
+            CardDetailRoundButton(icon: .arrowRight, label: localized("Next card", table: "Chat")) { _ = step(1) }
+                .disabled(index >= list.cards.count - 1)
+                .accessibilityIdentifier("card-detail-next")
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+        .padding(.vertical, 8)
     }
 
     @ViewBuilder

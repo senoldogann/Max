@@ -71,6 +71,9 @@ struct SettingsSheet: View {
                     ForEach(settingGroups.indices, id: \.self) { index in
                         card(rows: settingGroups[index])
                     }
+                    if case .connected(let client, _) = connection {
+                        InstantCommandsCard(client: client)
+                    }
                     ReportSettingsCard(
                         center: reportCenter, onReportProblem: onReportProblem
                     )
@@ -122,6 +125,8 @@ struct SettingsSheet: View {
                         onErased: onUnpaired,
                         unavailableButton: unavailableButton
                     )
+                case "Notifications":
+                    NotificationsSettingsView(connection: connection)
                 case "Skills":
                     skillsDestination
                 default:

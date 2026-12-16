@@ -40,6 +40,17 @@ struct PendingChatSend: Codable, Equatable, Sendable {
     /// The card this message replies to, sent as `reply_to`; a journal
     /// written before replies decodes as nil.
     var replyTarget: ChatReplyTarget? = nil
+    /// Where the message came from, sent as `source` (task 698); a
+    /// journal written before sources decodes as nil and the send
+    /// derives it from `dictated`.
+    var source: MessageSource? = nil
+
+    /// The source this entry declares: its own, or the one its
+    /// dictated flag implies for a journal that predates the field.
+    var declaredSource: MessageSource {
+        source ?? (dictated ? .dictation : .composer)
+    }
+
     /// The approximate location captured when the owner sent this
     /// (task 460), so a queued send attaches where it was written, not
     /// where the queue drains. A journal written before it decodes nil.
@@ -47,11 +58,13 @@ struct PendingChatSend: Codable, Equatable, Sendable {
 
     func repeats(
         conversationID: String, text: String, slash: PendingSlashSend?, replyTo: ReplyToIn? = nil,
-        attachments: [PendingChatAttachment]? = nil
+        attachments: [PendingChatAttachment]? = nil, source: MessageSource? = nil
     ) -> Bool {
-        // The engine answers 409 for the same message id with another target.
+        // The engine answers 409 for the same message id with another
+        // target or another source.
         guard self.conversationID == conversationID, self.slash == slash,
-              replyTarget?.reply == replyTo, self.attachments == attachments else { return false }
+              replyTarget?.reply == replyTo, self.attachments == attachments,
+              source == nil || declaredSource == source else { return false }
         // The engine compares the pinned ID, revision and transmitted words;
         // editor whitespace around those words is not part of the request.
         if case .skill? = slash { return true }

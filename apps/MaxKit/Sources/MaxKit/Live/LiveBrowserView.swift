@@ -77,6 +77,7 @@ public struct LiveBrowserView: View {
                             .onTapGesture(count: liveExpandTapCount(callerExpands: onExpand != nil)) {
                                 if !model.canSendInput { expand() }
                             }
+                            .maxPointerCursor(when: !model.canSendInput)
                         if !isViewerOpen {
                             LiveExpandButton { expand() }
                                 .padding(8)

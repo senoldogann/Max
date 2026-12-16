@@ -1,5 +1,24 @@
 import Foundation
 
+/// The owner's answer on an approval card. `alwaysAllowSite` allows
+/// this once and stores the per-site Web rule the card offered (task
+/// 246); it is only offered when the card carries the exact
+/// `scheme://host`, and the engine revalidates that offer at decide
+/// time, so choosing it on a card without one stores nothing.
+/// `allowForRun` is the run grant (task 392): it sends the `run` scope,
+/// and every other answer leaves the scope to `approvalDecisionScope`
+/// (this step only where the card offered one, nothing otherwise).
+public enum ApprovalCardDecision: Equatable, Sendable {
+    case allow
+    case allowForRun
+    case alwaysAllowSite
+    case deny
+
+    public var allow: Bool { self != .deny }
+    public var alwaysAllowSite: Bool { self == .alwaysAllowSite }
+    public var scope: ApprovalScope? { self == .allowForRun ? .run : nil }
+}
+
 /// Whether an approval covering these categories may be allowed from this
 /// build: false when the primary category or any covered category is one
 /// this build does not know. Such an approval offers Deny only, on every
@@ -14,6 +33,25 @@ public func approvalCategoriesOfferAllow(
     category: ApprovalCategory, categories: [ApprovalCategory]
 ) -> Bool {
     !category.isUnknown && !categories.contains(where: \.isUnknown)
+}
+
+/// How far an allow reaches (task 392), mirroring the engine's
+/// `ApprovalScope`: this step only, or Mac control for the whole run.
+public enum ApprovalScope: String, Codable, Equatable, Sendable {
+    case once
+    case run
+}
+
+/// The scope a decision sends, or nil to leave the field out (task 392).
+/// Scope rides only an allow on a card the engine offered it on: an
+/// older engine never offers it, so the body stays byte-identical to
+/// before the field existed, and a deny never carries one. An offered
+/// allow with no scope named is this step only.
+public func approvalDecisionScope(
+    offered: Bool, allow: Bool, requested: ApprovalScope?
+) -> ApprovalScope? {
+    guard offered, allow else { return nil }
+    return requested ?? .once
 }
 
 /// Whether one approval from the approval routes may be allowed from this

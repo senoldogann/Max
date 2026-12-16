@@ -85,8 +85,9 @@
   our own steps, or within 50 ms after it, may have been the owner's, so it counts as the owner being present
   from that step's end), with the target brought forward, the pointer put back, and the owner's app restored
   after the batch; otherwise pid-targeted events, so the app may stay behind the owner's front app. Presence
-  is checked before each step, so an owner who returns mid-batch gets their pointer back at the next step
-  boundary, and a batch takes the real pointer for at most one step before presence must be earned again. Max never installs
+  is checked before each step, and an armed listen-only monitor is required for borrowing. Owner input during
+  that step stops further input, releases only Max's pending key or button, and leaves the owner's pointer and
+  focus alone. It never retries a partially sent step. Without the monitor, events stay pid-targeted. Max never installs
   cua-driver; when it is missing or the wrong version the result names the one install command
   (`curl -fsSL https://cua.ai/driver/install.sh | CUA_DRIVER_RS_VERSION=0.28.2 bash -s -- --no-connect --no-test`),
   and a driver that refuses a step before sending anything falls back by presence, saying so. A separate focus step
@@ -137,6 +138,19 @@
   arrow to the element's frame and circles it (`point`) or boxes it (`highlight`) under a label of at
   most 60 characters for eight seconds, posting no input; it gates as a look does, a stale or withdrawn
   ref is refused as an act's is, and the next `desktop_act`, a rest or the fade clears it.
+
+- **A run without a model (task 691):** an admitted instant command (owner-typed or dictated,
+  nothing else attached) runs one fixed step through the same `desktop_look`/`desktop_act` MCP
+  calls the CLI would make, so the gate, taint, tool steps and refusals are identical. A chord
+  takes no look of its own: the desktop layer holds the live front app as this run's target and
+  acts only on that app, never on another run's snapshot; Max itself, terminals, script editors
+  and code editors are refused, and the reply names the app from its metadata, never from screen
+  content. A click, fill or scroll by element name (task 697) searches the full
+  window in the same run and acts only on the one element named uniquely — whole folded
+  tokens on title, label or description, never value, and a shared folded name (a hidden or
+  aria-label decoy) refuses; that miss, before any instant step, goes to the model instead.
+  SOUL.md and MEMORY.md standing rules reach only the model, so they do not
+  reach this path; the `instant_commands` setting (default on) turns it off.
 
 ## Fast desktop (planned, task 699)
 

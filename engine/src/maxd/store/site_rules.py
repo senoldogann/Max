@@ -19,12 +19,11 @@ import idna
 from maxd.local_network import is_local_url
 
 SITE_RULE_CATEGORY = "web_browsing"
-#: The ``GET /v1/version`` feature naming this offer (task 246). The
-#: engine lists it and sends the optional offer field, but creation
-#: stays gated off until the apps ship the card option together with
-#: the Permissions list/remove surface: no unseen rule can be created
-#: before the owner can see and remove it. Flip with that UI slice.
-ALWAYS_ALLOW_SITE_ENABLED = False
+#: The ``GET /v1/version`` feature naming this offer (task 246).
+#: Creation is live: the card option ships together with the
+#: Permissions list/remove surface, so no rule the owner cannot see
+#: or remove can be created.
+ALWAYS_ALLOW_SITE_ENABLED = True
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 #: Allowlist, never a denylist: a new tool is not offered a rule until
@@ -156,9 +155,23 @@ def add_site_rule(connection: sqlite3.Connection, rule: SiteRule, now: str) -> b
 
 
 def remove_site_rule(connection: sqlite3.Connection, rule: SiteRule) -> bool:
-    """Delete ``rule``; True when one went."""
-    sql = "DELETE FROM permission_site_rules WHERE category = ? AND scheme = ? AND host = ?"
-    return _change(connection, sql, (SITE_RULE_CATEGORY, rule.scheme, rule.host))
+    """Delete ``rule``; True when one went. Rows match by their
+    normalised form, the form the policy read lists, so a row stored
+    in another case or encoding is removable as listed."""
+    rows = connection.execute(
+        "SELECT scheme, host FROM permission_site_rules WHERE category = ?",
+        (SITE_RULE_CATEGORY,),
+    ).fetchall()
+    stored = [(scheme, host) for scheme, host in rows if normalize_site(scheme, host) == rule]
+    if not stored:
+        return False
+    for scheme, host in stored:
+        connection.execute(
+            "DELETE FROM permission_site_rules WHERE category = ? AND scheme = ? AND host = ?",
+            (SITE_RULE_CATEGORY, scheme, host),
+        )
+    connection.execute("UPDATE permission_policy SET revision = revision + 1 WHERE id = 1")
+    return True
 
 
 def list_site_rules(connection: sqlite3.Connection) -> tuple[SiteRule, ...]:
@@ -167,4 +180,4 @@ def list_site_rules(connection: sqlite3.Connection) -> tuple[SiteRule, ...]:
         (SITE_RULE_CATEGORY,),
     ).fetchall()
     rules = (normalize_site(scheme, host) for scheme, host in rows)
-    return tuple(rule for rule in rules if rule is not None)
+    return tuple(dict.fromkeys(rule for rule in rules if rule is not None))

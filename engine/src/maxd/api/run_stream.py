@@ -12,6 +12,7 @@ from typing import Literal
 
 from maxd.agent.firing_frames import HOOK_FIRING_FRAME, SCHEDULED_FIRING_FRAME, with_firing_frame
 from maxd.agent.history import ToolUse, digest_tool_uses
+from maxd.agent.instant.grammar import InstantIntent
 from maxd.agent.local_time import system_locale
 from maxd.agent.progress import SILENCE_LIMIT_SECONDS, SILENCE_MESSAGE
 from maxd.agent.prompt import (
@@ -120,6 +121,10 @@ class RunPlan:
     #: jobs) never do: their tool results can hold memory text or private
     #: input that must not be recorded.
     keep_tool_digest: bool = False
+    #: The instant command admission let this owner turn run without a
+    #: model turn (task 691); decided only in the chat queue's owner-chat
+    #: branch. ``None`` is the normal provider path.
+    instant: InstantIntent | None = None
 
 
 def owner_prompt(
@@ -130,7 +135,7 @@ def owner_prompt(
     history: list[ChatMessage],
     frame: Literal["chat", "scheduled", "hook"] = "chat",
 ) -> ProviderPrompt:
-    """Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs.
+    """Read per run: the owner may edit IDENTITY.md, SOUL.md or MEMORY.md while maxd runs.
 
     ``base`` is the provider's base prompt, or ``TOOL_FREE_BASE_PROMPT``
     for a run without tool access. ``zone`` names the IANA zone the run
@@ -307,7 +312,7 @@ async def stream_run(
     question_start: int | None = None
     ledger = ToolLedger(plan.keep_tool_digest)
     prompt = prompt if prompt is not None else plan.prompt()
-    if plan.prompt_version is not None:
+    if plan.prompt_version is not None and plan.instant is None:
         await asyncio.to_thread(store.record_prompt_version, run.run_id, plan.prompt_version)
     started = perf_counter()
     system = prompt.system
@@ -362,10 +367,19 @@ async def stream_run(
                         event = Error(event.code, "The provider could not complete this job.")
                     code = event.code
                     return RunOutcome(event, "")
-                if isinstance(event, ToolCall) and taints_conversation(event.name):
+                if (
+                    isinstance(event, ToolCall)
+                    and event.name != "web_fetch"
+                    and taints_conversation(event.name)
+                ):
                     # Max's tools mark before they run; this second mark covers
                     # a tainting call the stream reports (web_search included)
                     # before its result reaches the model's next step.
+                    # ``web_fetch`` always runs through Max's registry, whose
+                    # wrapper snapshots the latch and then marks (task 358):
+                    # marking here first would make a clean conversation's
+                    # first fetch ask as a send, though its address was chosen
+                    # before any outside text entered.
                     await mark_tainted(ConversationTaintStore(settings.database_path), run)
                 if isinstance(event, ToolResult):
                     ledger.note_result(event)

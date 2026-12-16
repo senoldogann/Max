@@ -60,6 +60,22 @@
     "capability": "library"
   },
   {
+    "route": "POST /v1/schedules/{schedule_id}/run",
+    "capability": "schedule_run_now"
+  },
+  {
+    "route": "GET /v1/schedules/{schedule_id}/runs",
+    "capability": "schedule_run_now"
+  },
+  {
+    "route": "GET /v1/settings/daily-ideas",
+    "capability": "daily_idea_notifications"
+  },
+  {
+    "route": "PUT /v1/settings/daily-ideas",
+    "capability": "daily_idea_notifications"
+  },
+  {
     "route": "GET /v1/turn-location",
     "capability": "turn_location"
   },
@@ -88,12 +104,28 @@
     "capability": "chrome_history"
   },
   {
+    "route": "DELETE /v1/privacy/chrome-history",
+    "capability": "chrome_history"
+  },
+  {
     "route": "PUT /v1/privacy/chrome-history/consent",
     "capability": "chrome_history"
   },
   {
     "route": "POST /v1/privacy/chrome-history/import",
     "capability": "chrome_history"
+  },
+  {
+    "route": "GET /v1/push-preferences",
+    "capability": "push_preferences"
+  },
+  {
+    "route": "PUT /v1/push-preferences/{kind}",
+    "capability": "push_preferences"
+  },
+  {
+    "route": "DELETE /v1/policy/site-rules/{scheme}/{host}",
+    "capability": "always_allow_site"
   },
   {
     "route": "PUT /v1/devices/me/live-activity-start-token",
@@ -106,5 +138,17 @@
   {
     "route": "PUT /v1/runs/{run_id}/live-activity-token",
     "capability": "live_activity"
+  },
+  {
+    "route": "GET /v1/memory-changes",
+    "capability": "memory_changes"
+  },
+  {
+    "route": "GET /v1/settings/instant-commands",
+    "capability": "message_source"
+  },
+  {
+    "route": "PUT /v1/settings/instant-commands",
+    "capability": "message_source"
   }
 ]
