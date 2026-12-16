@@ -203,6 +203,12 @@ both. There is no path-passing design: the model gets the bytes.
 The provider is engine-wide, with a per-schedule pin; it is not per chat. There is no silent fallback: a
 provider that cannot take a file fails the run with a clear error that names it.
 
+A refused upload or send carries a stable machine code in its detail beside the sentence
+(`{"code": …, "error": …}`, task 672): `unsupported_type` on the upload, `provider_refused` and
+`unavailable` on the send, and the `attachment_*` codes the `413`s already carry. Clients read the
+code, never the sentence; the field is additive, so the API stays 3 and an older engine's
+sentence-only detail still reads as no code.
+
 ### Earlier turns
 
 The CLI keeps no session, so the history is rebuilt on every run. A run sends the content of its own
