@@ -13,25 +13,70 @@ actor EngineInstallProcess {
         process.arguments = arguments
         process.currentDirectoryURL = directory
         process.environment = environment
-        // Only short replies are captured (`maxd --schema-version`); they fit the pipe buffer.
-        process.standardOutput = output ?? log
-        process.standardError = log
+        // Only short replies are captured by `output` (`maxd --schema-version`); other
+        // output is drained 50 ms at a time and written with a timestamp on every line.
+        let capture = Pipe()
+        process.standardOutput = output ?? capture
+        process.standardError = capture
         process.standardInput = FileHandle.nullDevice
         try process.run()
+        try? capture.fileHandleForWriting.close()
+        let reader = capture.fileHandleForReading
+        defer { try? reader.close() }
+        let descriptor = reader.fd
+        _ = fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL) | O_NONBLOCK)
+        var stream = EngineInstallLogStream(log: log)
+        defer { stream.flush() }
         let deadline = ContinuousClock.now.advanced(by: timeout)
         do {
             while process.isRunning, ContinuousClock.now < deadline {
+                drainInstallOutput(descriptor, into: &stream)
                 try await Task.sleep(for: .milliseconds(50))
             }
         } catch {
+            drainInstallOutput(descriptor, into: &stream)
             if process.isRunning { process.terminate() }
             throw error
         }
         guard !process.isRunning else {
+            drainInstallOutput(descriptor, into: &stream)
             process.terminate()
             throw EngineInstallFailure.timedOut
         }
+        drainInstallOutput(descriptor, into: &stream)
         return process.terminationStatus
+    }
+
+    private nonisolated func drainInstallOutput(
+        _ descriptor: Int32, into stream: inout EngineInstallLogStream
+    ) {
+        var bytes = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let count = read(descriptor, &bytes, bytes.count)
+            if count > 0 {
+                stream.consume(Data(bytes[0..<count]))
+            } else if count == 0 {
+                return
+            } else if errno == EINTR {
+                continue
+            } else {
+                return
+            }
+        }
+    }
+}
+
+/// Turns process chunks into lines; each completed line gets the shared ISO timestamp.
+private struct EngineInstallLogStream {
+    let log: FileHandle
+    private var buffer = EngineInstallLogLineBuffer()
+
+    mutating func consume(_ chunk: Data) {
+        for line in buffer.consume(chunk) { writeEngineInstallLog(line, to: log) }
+    }
+
+    mutating func flush() {
+        for line in buffer.flush() { writeEngineInstallLog(line, to: log) }
     }
 }
 
