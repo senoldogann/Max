@@ -25,7 +25,7 @@
         private enum Page {
             static let onboarding = "onboarding"
             static let chat = "chat-history"
-            static let chatsPanel = "chats-panel"
+            static let commandPalette = "command-palette"
             static let approvalCard = "approval-card"
             static let activityInspector = "activity-inspector"
             static let approvalsInspector = "approvals-inspector"
@@ -132,7 +132,7 @@
 
             app.typeKey("k", modifierFlags: .command)
             E2EHarness.assertExists("command-palette-search", in: app)
-            capture(Page.chatsPanel)
+            capture(Page.commandPalette)
             app.typeKey(.escape, modifierFlags: [])
             XCTAssertTrue(
                 app.textFields["command-palette-search"].waitForNonExistence(timeout: 10)

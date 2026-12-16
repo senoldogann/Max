@@ -26,9 +26,6 @@ final class MacFrameTokenTests: XCTestCase {
         XCTAssertEqual(MaxTheme.Spacing.chatColumnWidth, 720)
         XCTAssertEqual(MaxTheme.Spacing.pageColumnWidth, 900)
         XCTAssertEqual(MaxTheme.Spacing.composerHeight, 64)
-        XCTAssertEqual(MaxTheme.Spacing.chatListPanelWidth, 340)
-        XCTAssertEqual(MaxTheme.Spacing.chatListPanelMinHeight, 200)
-        XCTAssertEqual(MaxTheme.Spacing.chatListPanelMaxHeight, 440)
         XCTAssertEqual(MaxTheme.Spacing.railAvatarMinSize, 44)
         XCTAssertEqual(MaxTheme.Spacing.macStatusPillMaxWidth, 320)
         XCTAssertEqual(MaxTheme.Spacing.phoneStatusPillMaxWidth, 240)
@@ -78,13 +75,5 @@ final class MacFrameTokenTests: XCTestCase {
         XCTAssertEqual(MaxTheme.TextStyle.macChatBody.lineSpacing, 3.4, accuracy: 0.001)
         XCTAssertEqual(19.8 + MaxTheme.TextStyle.macChatBody.lineSpacing, 16 * 1.45, accuracy: 0.001)
         XCTAssertEqual(MaxTheme.TextStyle.body.lineSpacing, 1)
-    }
-
-    /// Task 669: the chat list panel fits its content between the
-    /// height tokens instead of always standing at the maximum.
-    func testChatListPanelHeightClampsToTokens() {
-        XCTAssertEqual(chatListPanelHeight(contentHeight: 120), 200)
-        XCTAssertEqual(chatListPanelHeight(contentHeight: 300), 300)
-        XCTAssertEqual(chatListPanelHeight(contentHeight: 900), 440)
     }
 }
