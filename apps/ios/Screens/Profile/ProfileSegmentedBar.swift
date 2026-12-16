@@ -2,8 +2,8 @@ import SwiftUI
 import MaxKit
 
 /// The six icon segments of the profile sheet, in a glass capsule: the
-/// bar is the floating control, the selected segment keeps its muted
-/// capsule inside the glass.
+/// bar is the floating control, the selected segment floats on the
+/// soft glass selection pill inside it (task 873).
 struct ProfileSegmentedBar: View {
 
     /// One segment of the profile sheet.
@@ -52,12 +52,19 @@ struct ProfileSegmentedBar: View {
     }
 
     @Binding var selection: Segment
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 4) {
             ForEach(Segment.allCases) { segment in
                 Button {
-                    selection = segment
+                    if reduceMotion {
+                        selection = segment
+                    } else {
+                        withAnimation(MaxStateGlass.selectionAnimation) {
+                            selection = segment
+                        }
+                    }
                 } label: {
                     segment.icon.image
                         .renderingMode(.template)
@@ -65,18 +72,14 @@ struct ProfileSegmentedBar: View {
                         .scaledToFit()
                         .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
                         // Every glyph in full ink, as in the reference: the
-                        // muted capsule alone marks the selected segment.
+                        // selection pill alone marks the selected segment.
                         .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                         // A 44 pt tall touch target; the selection capsule
                         // is drawn 4 pt inside it, 36 pt tall.
                         .frame(maxWidth: .infinity, minHeight: MaxTheme.Spacing.minTouchTarget)
-                        .background {
-                            if selection == segment {
-                                Capsule()
-                                    .fill(MaxTheme.ColorToken.surfaceMuted.color)
-                                    .padding(.vertical, 4)
-                            }
-                        }
+                        .maxSegmentSelection(
+                            selected: selection == segment, verticalInset: 4
+                        )
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

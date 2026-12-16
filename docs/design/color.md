@@ -68,6 +68,10 @@ alike, never a hand-rolled fill in a screen:
   the wash and rim carry the state. Vault and Proactive have no screens yet; their badges take
   `MaxStatusBadge` when they land.
 
-Segmented pills and tab bars take the same language — a frosted glass container with a floating glass
-selection pill — in the slices that follow; surfaces stay the crisp `background`/`surface`/`surfaceMuted`
-values above, with no foggy washes over whole screens.
+Segmented pills and tab bars take the same language: a frosted glass container (the Library capsule,
+the profile bar, the Mac inspector segments, the Appearance segmented controls) with a floating glass
+selection pill behind the chosen segment — a neutral `textPrimary` wash at 14% with a 22% specular rim,
+moving on a short spring (skipped under Reduce Motion), the chosen words in `textPrimary` and the rest
+in `textSecondary`; flat over `surface` while Reduce Transparency or Increase Contrast is on. Surfaces
+stay the crisp `background`/`surface`/`surfaceMuted` values above, with no foggy washes over whole
+screens.

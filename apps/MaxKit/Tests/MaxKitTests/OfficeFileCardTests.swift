@@ -122,4 +122,15 @@ final class OfficeFileCardTests: XCTestCase {
             XCTAssertNil(card.fileURL, unusable)
         }
     }
+
+    /// Task 915: the row truncates the stem, keeping the extension.
+    func testTheRowNameSplitsOffItsExtension() {
+        for (name, stem, ext) in [
+            ("Report.docx", "Report", ".docx"), ("Q4.2026 budget.xlsx", "Q4.2026 budget", ".xlsx"),
+            ("Notes", "Notes", ""), (".hidden", ".hidden", ""),
+        ] {
+            XCTAssertEqual(officeFileNameParts(name).stem, stem, name)
+            XCTAssertEqual(officeFileNameParts(name).extension, ext, name)
+        }
+    }
 }
