@@ -1,6 +1,7 @@
 """Round-3 review findings on the shell tools (task 321, msg 3928)."""
 
 import asyncio
+import tempfile
 import time
 from pathlib import Path
 from typing import cast
@@ -11,6 +12,7 @@ from maxd.shell import runner as runner_module
 from maxd.shell.classify import ShellKind, classify_shell
 from maxd.shell.output import OutputWindow
 from maxd.shell.runner import ShellRunner
+from maxd.store.push_preferences import PushPreferenceStore
 from support.waits import HANG_GUARD_SECONDS
 
 
@@ -163,6 +165,7 @@ def test_the_notifier_wires_the_command_kind_to_the_open_category(tmp_path: Path
             cast("ScheduleStore", object()),
             60,
             RunWatchers(),
+            PushPreferenceStore(Path(tempfile.gettempdir()) / "max-review424-r3" / "maxd.sqlite3"),
         )
         await notifier.approval_needed(
             approval((ApprovalDetail("Command", "rm x", kind="command"),))
@@ -171,7 +174,12 @@ def test_the_notifier_wires_the_command_kind_to_the_open_category(tmp_path: Path
         await drain(notifier._tasks)  # type: ignore[attr-defined]
 
     asyncio.run(scenario())
-    categories = [payload["aps"]["category"] for payload in sent]  # type: ignore[index]
+    # Background wake-ups (task 407) ride beside the alerts and carry no category.
+    categories: list[str] = [
+        str(payload["aps"]["category"])  # type: ignore[index]
+        for payload in sent
+        if payload.get("kind") != "background"
+    ]
     assert categories == ["APPROVAL_OPEN", "APPROVAL"]
 
 

@@ -41,6 +41,9 @@ _LOG = logging.getLogger(__name__)
 #: a SOUL.md write is a ``soul_write``, not a memory write. Sorted by tool
 #: name (a test keeps it so): a new tool adds its one line where it sorts.
 TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
+    # A script is a command_run step with no target (task 324): the
+    # script text is the owner's content, never a step's target.
+    "apple_script": "command_run",
     # A question is part of the answer itself, like a card: no step.
     "ask_owner": None,
     "browser_act": "page_act",
@@ -93,6 +96,9 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "goal_create": "goal_write",
     "goal_list": "goal_read",
     "goal_update_progress": "goal_write",
+    # Searching imported history (task 679); the query and the rows it
+    # finds are content, so the step names no target.
+    "history_search": "page_search",
     # Mail is an app Max reads and drafts in (task 612); the step names
     # the app, never a query, an address or a subject.
     "mail_draft": "app_act",

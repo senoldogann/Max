@@ -13,7 +13,9 @@ from maxd.notify.payloads import (
     MESSAGES_CODE_BODY_KEY,
     MESSAGES_READ_BODY_KEY,
     NO_PROGRESS_BODY_KEY,
+    BackgroundEvent,
     approval_payload,
+    background_payload,
     blocked_payload,
     chat_failed_payload,
     chat_finished_payload,
@@ -34,6 +36,7 @@ from maxd.schedules.rules import MAX_CONSECUTIVE_SCHEDULE_FAILURES
 from maxd.secret_requests.types import SecretRequest
 from maxd.store import DeviceTokenStore, Run
 from maxd.store.goals import ScheduleStore
+from maxd.store.push_preferences import PushKind, PushPreferenceStore
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +51,9 @@ FINISHED_SUMMARY_LIMIT = 160
 PLAIN = PushOptions(None, None)
 #: How many recent runs remember that they already pushed a SOUL.md change.
 SOUL_RUNS_REMEMBERED = 64
+#: A wake-up that arrives later than this refreshes nothing the next
+#: open would not, so it expires instead of spending the silent budget.
+BACKGROUND_EXPIRY_SECONDS = 3600
 
 
 async def drain(tasks: set[asyncio.Task[None]]) -> None:
@@ -82,12 +88,15 @@ class PushNotifier:
         schedules: ScheduleStore,
         approval_seconds: float,
         watchers: RunWatchers,
+        preferences: PushPreferenceStore,
     ) -> None:
         self._sender = sender
         self._devices = devices
         self._schedules = schedules
         self._approval_seconds = approval_seconds
         self._watchers = watchers
+        #: The owner's switches, read at send time (task 334).
+        self._preferences = preferences
         self._blocked: str | None = None
         self._desktop_blocked: str | None = None
         self._tasks: set[asyncio.Task[None]] = set()
@@ -108,6 +117,14 @@ class PushNotifier:
                 body_loc=_messages_body_loc(approval),
             ),
             PushOptions(expires, approval.id),
+            "approval",
+        )
+        self._background(
+            "approval",
+            approval.conversation_id or approval.id,
+            conversation_id=approval.conversation_id,
+            approval_id=approval.id,
+            run_id=approval.run_id,
         )
 
     async def secret_needed(self, request: SecretRequest) -> None:
@@ -120,6 +137,12 @@ class PushNotifier:
         self._start(
             lambda: secret_payload(request.id, request.site, request.conversation_id),
             PushOptions(expires, request.id),
+        )
+        self._background(
+            "secret_request",
+            request.conversation_id or request.id,
+            conversation_id=request.conversation_id,
+            request_id=request.id,
         )
 
     async def help_needed(
@@ -141,9 +164,36 @@ class PushNotifier:
         """
         conversation_id = record.conversation_id
         if owner_visible and conversation_id is not None and self._claim_desktop_window(message):
-            self._start(lambda: blocked_payload(record.id, conversation_id, message, None), PLAIN)
+            self._start(
+                lambda: blocked_payload(record.id, conversation_id, message, None),
+                PLAIN,
+                "blocked",
+            )
 
     async def run_ended(
+        self,
+        record: Run,
+        event: Done | Error,
+        reply: str,
+        owner_visible: bool,
+        schedule_failures: int | None = None,
+    ) -> None:
+        """Alert per the rules below, and always wake the phone (task 407).
+
+        The wake-up is not gated on a device watching: the Mac watching
+        a run is exactly when a closed phone would otherwise open stale.
+        A chat reply names itself; every other ending is a run ending.
+        """
+        self._run_ended_alert(record, event, reply, owner_visible, schedule_failures)
+        conversation_id = record.conversation_id
+        if not owner_visible or conversation_id is None:
+            return  # A memory reflection run wakes no phone.
+        wake: BackgroundEvent = (
+            "reply" if isinstance(event, Done) and record.schedule_id is None else "run_ended"
+        )
+        self._background(wake, conversation_id, conversation_id=conversation_id, run_id=record.id)
+
+    def _run_ended_alert(
         self,
         record: Run,
         event: Done | Error,
@@ -180,6 +230,7 @@ class PushNotifier:
                             record.id, conversation_id, message, event.resets_at
                         ),
                         PLAIN,
+                        "blocked",
                     )
             elif record.schedule_id is None:
                 if event.code not in SILENT_CHAT_CODES:
@@ -189,6 +240,7 @@ class PushNotifier:
                 self._start(
                     lambda: failed_payload(record.id, conversation_id, record.schedule_id, title),
                     PLAIN,
+                    "finished",
                 )
             elif (
                 schedule_failures is not None
@@ -198,6 +250,7 @@ class PushNotifier:
                 self._start(
                     lambda: disabled_payload(record.id, conversation_id, record.schedule_id, title),
                     PLAIN,
+                    "finished",
                 )
             return
         # A run that finished means the provider answers again: the usage
@@ -212,7 +265,11 @@ class PushNotifier:
             return
         title = self._title(record)
         summary = cut_on_word(reply, FINISHED_SUMMARY_LIMIT) or None
-        self._start(lambda: finished_payload(record.id, conversation_id, title, summary), PLAIN)
+        self._start(
+            lambda: finished_payload(record.id, conversation_id, title, summary),
+            PLAIN,
+            "finished",
+        )
 
     def soul_changed(self, run_id: str, conversation_id: str) -> None:
         """Tell the owner once per run that it changed SOUL.md; later writes in
@@ -245,6 +302,7 @@ class PushNotifier:
             self._start(
                 lambda: chat_failed_payload(record.id, conversation_id, message, body_key),
                 PLAIN,
+                "finished",
             )
 
     def _push_chat_finish(self, record: Run, reply: str) -> None:
@@ -252,7 +310,11 @@ class PushNotifier:
         conversation_id = record.conversation_id
         if conversation_id is not None and self._watchers.claim_unwatched(record.id):
             summary = cut_on_word(reply, FINISHED_SUMMARY_LIMIT) or None
-            self._start(lambda: chat_finished_payload(record.id, conversation_id, summary), PLAIN)
+            self._start(
+                lambda: chat_finished_payload(record.id, conversation_id, summary),
+                PLAIN,
+                "finished",
+            )
 
     def _claim_window(self, message: str) -> bool:
         """One blocked push per usage window.
@@ -283,8 +345,42 @@ class PushNotifier:
         prompt = prompt_excerpt(schedule.prompt) if schedule is not None else ""
         return prompt or None
 
-    def _start(self, build: Callable[[], JsonObject], options: PushOptions) -> None:
-        task = asyncio.create_task(self._deliver(build, options))
+    def _background(
+        self,
+        event: BackgroundEvent,
+        collapse_id: str,
+        *,
+        conversation_id: str | None = None,
+        approval_id: str | None = None,
+        request_id: str | None = None,
+        run_id: str | None = None,
+    ) -> None:
+        """One silent wake-up beside the alert; ids only, short expiry.
+
+        The needs-you badge (task 334) is set by ``_deliver`` like on every
+        other push. No ``kind``: a wake-up is not an alert, so no switch
+        decides it.
+        """
+        expires = int(time.time() + BACKGROUND_EXPIRY_SECONDS)
+        self._start(
+            lambda: background_payload(
+                event,
+                conversation_id=conversation_id,
+                approval_id=approval_id,
+                request_id=request_id,
+                run_id=run_id,
+            ),
+            PushOptions(expires, collapse_id, push_type="background", priority=5),
+        )
+
+    def _start(
+        self,
+        build: Callable[[], JsonObject],
+        options: PushOptions,
+        kind: PushKind | None = None,
+    ) -> None:
+        """Queue one push; ``kind`` is the switch that decides it, or None for no switch."""
+        task = asyncio.create_task(self._deliver(build, options, kind))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
@@ -298,10 +394,18 @@ class PushNotifier:
 
         return needs_you_count(self._devices.database_path)
 
-    async def _deliver(self, build: Callable[[], JsonObject], options: PushOptions) -> None:
+    async def _deliver(
+        self,
+        build: Callable[[], JsonObject],
+        options: PushOptions,
+        kind: PushKind | None = None,
+    ) -> None:
         # Building and reading the store happens here, so a store error stays
         # inside this task and never becomes an unretrieved task exception.
         try:
+            if kind is not None and not self._preferences.enabled(kind):
+                logger.info("push_suppressed", extra={"kind": kind})
+                return
             payload = with_badge(build(), self._badge())
             targets = self._devices.push_targets()
         except Exception as error:

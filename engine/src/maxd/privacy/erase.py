@@ -51,6 +51,8 @@ logger = logging.getLogger(__name__)
 #: (``media``, task 626) points at nothing and holds the address's hash, so it
 #: goes too.
 ERASE_TABLES: tuple[str, ...] = (
+    "chrome_history",
+    "chrome_history_consent",
     "secret_requests",
     "run_resumes",
     "skill_proposals",

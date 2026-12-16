@@ -140,7 +140,7 @@ struct IdeaRow: View {
     }
 }
 
-/// "New ideas" beside the screen title: a 36 pt muted capsule inside a
+/// "New ideas" beside the screen title: a 36 pt glass capsule inside a
 /// 44 pt touch target, with a spinner in place of its glyph while Max works.
 struct NewIdeasButton: View {
 
@@ -167,7 +167,7 @@ struct NewIdeasButton: View {
             .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
             .padding(.horizontal, 14)
             .frame(minHeight: 36)
-            .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
+            .maxGlassSurface(Capsule(), fill: .surfaceMuted)
             .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
             .contentShape(Rectangle())
         }
