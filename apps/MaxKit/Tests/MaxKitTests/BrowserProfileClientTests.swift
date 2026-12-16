@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 @testable import MaxKit
 
@@ -27,6 +28,62 @@ final class BrowserProfileClientTests: XCTestCase {
         let version = try JSONDecoder().decode(VersionOut.self, from: Data(json.utf8))
         XCTAssertTrue(version.supports(.chromeSignInImport))
         XCTAssertFalse(version.supports(.messageEdit))
+    }
+
+    /// Task 715, found reviewing the Chrome import timeouts: the
+    /// engine counts the readable cookies for up to 120 seconds, a
+    /// Keychain prompt waiting on the owner included, but the import
+    /// POST carried the URL loading default of 60 seconds, so the
+    /// app gave up on an import the engine was still finishing. The
+    /// request must wait past the engine's bound.
+    func testImportWaitsPastTheEnginesReadableCountBound() async throws {
+        let (client, requests, host) = HeldEngine.makeEngine()
+        defer { HeldEngine.release(host: host) }
+
+        let importing = Task {
+            try await client.importChromeSignIns(engine: Self.importingEngine)
+        }
+        let arrived = await requests.next("POST /v1/browser/import-chrome")
+        let held = try XCTUnwrap(arrived, "the import never reached maxd")
+        XCTAssertEqual(held.timeoutInterval, 150)
+        XCTAssertGreaterThan(held.timeoutInterval, 120)
+
+        held.answer(
+            """
+            {"source_profile":"Default","readable_cookies":42,\
+            "copied":[],"staging_left":null}
+            """
+        )
+        let result = try await importing.value
+        XCTAssertEqual(result.readableCookies, 42)
+    }
+
+    /// Task 715, same review: the sign-in window POST carried the
+    /// same 60 second default while starting that Chrome can wait
+    /// on the owner, so it gets the import's timeout too.
+    func testSignInWindowWaitsAsLongAsTheImport() async throws {
+        let (client, requests, host) = HeldEngine.makeEngine()
+        defer { HeldEngine.release(host: host) }
+
+        let opening = Task {
+            try await client.openSignInWindow(engine: Self.importingEngine)
+        }
+        let arrived = await requests.next("POST /v1/browser/sign-in-window")
+        let held = try XCTUnwrap(arrived, "the sign-in window never reached maxd")
+        XCTAssertEqual(held.timeoutInterval, 150)
+
+        held.answer(#"{"opened":true,"reason":null}"#)
+        let result = try await opening.value
+        XCTAssertTrue(result.opened)
+        XCTAssertNil(result.reason)
+    }
+
+    /// An engine that lists the Chrome sign-in import feature, as
+    /// both calls require before they send anything.
+    private static var importingEngine: VersionOut {
+        var engine = VersionOut(apiVersion: 3, engineVersion: "0.1.0")
+        engine.features = ["chrome_sign_in_import"]
+        return engine
     }
 
     func testRefusalShowsTheEnginesOwnReason() {
