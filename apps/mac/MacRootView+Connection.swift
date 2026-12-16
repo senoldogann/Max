@@ -86,6 +86,13 @@ extension MacRootView {
             ideasSession = IdeasSession(client: client)
             schedulesSession = SchedulesSession(client: client)
             approvalsSession = ApprovalsSession(client: client)
+            // The same sessions on the new client, so a draft typed
+            // before the offline spell saves against its base hash.
+            if let memoryDocuments {
+                memoryDocuments.adopt(client: client)
+            } else {
+                memoryDocuments = MemoryDocumentsSession(client: client)
+            }
             sideChatList = SideChatList(client: client)
         case .offline(let kept) where kept === previous:
             guard connection.session === kept else { return }

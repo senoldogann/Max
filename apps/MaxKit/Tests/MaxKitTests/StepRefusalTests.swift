@@ -214,6 +214,31 @@ final class StepRefusalTests: XCTestCase {
         XCTAssertEqual(stepRefusalTitleText(app, locale: english), "Controlling Safari")
     }
 
+    /// A refused calendar or reminder write names the step without the
+    /// item's title, which is owner text. Found merging main's step
+    /// refusals (task 387) into the calendar writes (task 441): the
+    /// title switch had no calendar case, so MaxKit did not compile.
+    func testCalendarWritesNameTheStepWithoutTheItem() {
+        let event = StepRefusal(
+            reason: .blockedByPolicy,
+            titleKey: .calendarCreateEvent,
+            titleArgs: ApprovalTitleArgs(control: "Dentist")
+        )
+        XCTAssertEqual(
+            stepRefusalTitleText(event, locale: english), "Adding an event to your calendar"
+        )
+        XCTAssertEqual(
+            stepRefusalTitleText(event, locale: turkish), "Takvimine etkinlik ekleme"
+        )
+        let reminder = StepRefusal(
+            reason: .blockedByPolicy,
+            titleKey: .calendarCreateReminder,
+            titleArgs: ApprovalTitleArgs(control: "Buy milk")
+        )
+        XCTAssertEqual(stepRefusalTitleText(reminder, locale: english), "Adding a reminder")
+        XCTAssertEqual(stepRefusalTitleText(reminder, locale: turkish), "Anımsatıcı ekleme")
+    }
+
     // MARK: - The chat row
 
     private func refusedEvent(

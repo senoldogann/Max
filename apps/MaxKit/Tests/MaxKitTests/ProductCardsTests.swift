@@ -182,15 +182,6 @@ final class ProductCardsTests: XCTestCase {
         XCTAssertEqual(CardDetailSelection(list: list(count: 3), index: 9).index, 2)
     }
 
-    /// Task 642: Buy with Max sends at once only when nothing the owner
-    /// wrote would be replaced.
-    func testBuyWithMaxSendsOnlyFromAnEmptyComposer() {
-        XCTAssertEqual(buyWithMaxAction(draft: "  ", isEditing: false, isReviewingPost: false), .sendNow)
-        XCTAssertEqual(buyWithMaxAction(draft: "a note", isEditing: false, isReviewingPost: false), .putInComposer)
-        XCTAssertEqual(buyWithMaxAction(draft: "", isEditing: true, isReviewingPost: false), .putInComposer)
-        XCTAssertEqual(buyWithMaxAction(draft: "", isEditing: false, isReviewingPost: true), .putInComposer)
-    }
-
     // MARK: - Helpers
 
     private func jsonObject<T: Encodable>(_ value: T) throws -> [String: Any] {

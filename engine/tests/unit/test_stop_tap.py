@@ -6,6 +6,7 @@ import pytest
 
 from maxd.desktop.stop_tap import (
     MAX_INPUT_TAG,
+    BorrowedTap,
     EscapeTap,
     TapCallback,
     advance_escape,
@@ -20,12 +21,12 @@ class EventFields:
 
     def __init__(self, *, code: int = 53, repeat: int = 0, flags: int = 0, tag: int = 0):
         self.reads: list[int | str] = []
-        self._values = {9: code, 8: repeat, 42: tag}
+        self.values = {9: code, 8: repeat, 42: tag}
         self._flags = flags
 
     def CGEventGetIntegerValueField(self, event: object, field: int) -> int:
         self.reads.append(field)
-        return self._values[field]
+        return self.values[field]
 
     def CGEventGetFlags(self, event: object) -> int:
         self.reads.append("flags")
@@ -73,6 +74,9 @@ class FakeTap(EventFields):
     kCGTailAppendEventTap = 1
     kCGEventTapOptionListenOnly = 1
     kCGEventKeyDown = 10
+    kCGEventFlagsChanged, kCGEventMouseMoved, kCGEventScrollWheel = 12, 5, 22
+    kCGEventLeftMouseDown, kCGEventRightMouseDown, kCGEventOtherMouseDown = 1, 3, 25
+    kCGEventLeftMouseDragged, kCGEventRightMouseDragged, kCGEventOtherMouseDragged = 6, 7, 27
     kCGEventTapDisabledByTimeout = 0xFFFFFFFE
     kCGEventTapDisabledByUserInput = 0xFFFFFFFF
 
@@ -174,3 +178,23 @@ def test_disabled_tap_retries_once(
     assert native.reads == stops == []
     assert native.set_calls.count(True) == 2
     assert [r.message for r in caplog.records] == ["esc_stop_unavailable"]
+
+
+def test_borrowed_tap_observes_only_active_untagged_input() -> None:
+    """Task 696: borrowed input never examines ordinary keys or pointer content."""
+    native = FakeTap()
+    stops: list[bool] = []
+    active = True
+    tap = BorrowedTap(native)
+    native.send(native.kCGEventMouseMoved)
+    assert native.reads == stops == []
+    assert tap.arm(stops.append, lambda: active)
+    native.values[42] = MAX_INPUT_TAG
+    native.send(native.kCGEventKeyDown)
+    assert native.reads == [42] and stops == []
+    native.values[42] = 0
+    native.send(native.kCGEventMouseMoved)
+    assert native.reads == [42, 42] and stops == [True]
+    active = False
+    native.send(native.kCGEventKeyDown)
+    assert native.reads == [42, 42]

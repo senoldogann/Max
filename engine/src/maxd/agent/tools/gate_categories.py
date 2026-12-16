@@ -54,6 +54,13 @@ def line_category(tool: str, target: ToolTarget, tainted: bool) -> CategoryId | 
     return categories[0] if categories else None
 
 
+#: The tools that add to the owner's Mac calendar or reminders. They change
+#: the owner's own data through an OS framework, outside a web page or an
+#: app window, so they are System settings (docs/architecture/calendar.md);
+#: reading the calendar stays uncategorised.
+CALENDAR_WRITES = frozenset({"calendar_create_event", "reminders_create"})
+
+
 def tool_category(tool: str, tainted: bool, target: ToolTarget | None = None) -> CategoryId | None:
     """The tool's own category; goal and schedule tools have none of
     their own (risk only), except a tainted write, which is Memory, and a
@@ -69,6 +76,8 @@ def tool_category(tool: str, tainted: bool, target: ToolTarget | None = None) ->
     browsing too. A file tool's category comes from the action its path's
     class set (``maxd.files.categories``, task 322), so it needs the target.
     """
+    if tool in CALENDAR_WRITES:
+        return "system_settings"
     if is_file_tool(tool):
         return file_category(target.action) if target is not None else None
     if tool.startswith(("browser_", "safari_")) or tool in {
@@ -333,6 +342,11 @@ def always_asks(tool: str, target: ToolTarget) -> bool:
     # Task 326: no taint yet (task 319), so every chat counts as tainted.
     if tool in ("schedule_create", "schedule_delete"):
         return True
+    if tool in CALENDAR_WRITES:
+        # A calendar write after the chat read untrusted text asks in every
+        # mode, Full Auto included (lead decision on review-429): the words
+        # asking for it may be someone else's. A Block still refuses it.
+        return target.tainted
     if tool == "shell_run":
         # osascript always asks; taint goes through the Run commands policy.
         return "always_ask" in target.shell_kinds

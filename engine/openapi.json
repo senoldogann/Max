@@ -2370,6 +2370,53 @@
         "x-max-requires-capability": "needs_you"
       }
     },
+    "/v1/settings/daily-ideas": {
+      "get": {
+        "summary": "Daily Idea Notification Settings",
+        "operationId": "daily_idea_notification_settings_v1_settings_daily_ideas_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyIdeaNotificationSettingsOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Set Daily Idea Notification Settings",
+        "operationId": "set_daily_idea_notification_settings_v1_settings_daily_ideas_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DailyIdeaNotificationSettingsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/ideas": {
       "get": {
         "summary": "List Ideas",
@@ -3210,6 +3257,22 @@
       "get": {
         "summary": "Chrome History Status",
         "operationId": "chrome_history_status_v1_privacy_chrome_history_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChromeHistoryStatusOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Chrome History",
+        "operationId": "delete_chrome_history_v1_privacy_chrome_history_delete",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -4542,6 +4605,7 @@
           "memory",
           "goal",
           "settings",
+          "calendar",
           "generic"
         ]
       },
@@ -4973,6 +5037,8 @@
           "goal_read",
           "goal_update",
           "web_fetch_send",
+          "calendar_create_event",
+          "calendar_create_reminder",
           "generic"
         ]
       },
@@ -5766,6 +5832,16 @@
                 "type": "null"
               }
             ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessageSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -5817,6 +5893,33 @@
         ],
         "title": "CreatedRun",
         "description": "The run started by posting a message."
+      },
+      "DailyIdeaNotificationSettingsBody": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "DailyIdeaNotificationSettingsBody"
+      },
+      "DailyIdeaNotificationSettingsOut": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "DailyIdeaNotificationSettingsOut"
       },
       "DecidedCredentialKind": {
         "type": "string",
@@ -7436,6 +7539,16 @@
         "title": "MessageOut",
         "description": "One message, as returned by the message routes.\n\n``failure`` is set on a user message whose run ended in error before an\nassistant message was stored, so the chat can say why no reply came."
       },
+      "MessageSource": {
+        "type": "string",
+        "enum": [
+          "composer",
+          "dictation",
+          "voice",
+          "intent",
+          "share"
+        ]
+      },
       "MessageText": {
         "properties": {
           "text": {
@@ -8032,6 +8145,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ReplyToBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessageSource"
               },
               {
                 "type": "null"
@@ -10523,6 +10646,11 @@
             "title": "Reply To",
             "default": true
           },
+          "message_source": {
+            "type": "boolean",
+            "title": "Message Source",
+            "default": true
+          },
           "always_allow_site": {
             "type": "boolean",
             "title": "Always Allow Site",
@@ -10545,6 +10673,7 @@
           "attachment_limits",
           "goal_hierarchy",
           "reply_to",
+          "message_source",
           "always_allow_site",
           "schedule_create_id"
         ],
