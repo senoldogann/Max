@@ -13,6 +13,9 @@ import SwiftUI
 /// dead Open button.
 public struct OfficeFileCardBlock: View {
     private let card: OfficeFileCard
+    /// A failed Open, shown inline under the buttons; never silent
+    /// (task 889).
+    @State private var openFailed = false
 
     public init(_ card: OfficeFileCard) {
         self.card = card
@@ -36,6 +39,22 @@ public struct OfficeFileCardBlock: View {
                     .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
                     .accessibilityIdentifier("office-file-card-action")
             }
+            #if os(macOS)
+                if openFailed {
+                    MaxInlineError(
+                        message: String(
+                            localized: "Could not open the file. Try again.",
+                            table: "Chat", bundle: .module
+                        ),
+                        action: MaxStateAction(
+                            title: localized("Try again", table: "Shared"), isRunning: false
+                        ) {
+                            openFile()
+                        }
+                    )
+                    .accessibilityIdentifier("office-file-card-open-error")
+                }
+            #endif
             if let line = detailLine {
                 Text(line)
                     .font(MaxTheme.TextStyle.caption.font)
@@ -56,9 +75,7 @@ public struct OfficeFileCardBlock: View {
         #if os(macOS)
             HStack(spacing: 8) {
                 ChatCardButton(title: localized("Open", table: "Chat"), fill: .link, ink: nil) {
-                    if let url = card.fileURL {
-                        NSWorkspace.shared.open(url)
-                    }
+                    openFile()
                 }
                 .disabled(card.fileURL == nil)
                 .accessibilityIdentifier("office-file-card-open")
@@ -78,12 +95,21 @@ public struct OfficeFileCardBlock: View {
                 title: localized("Copy path", table: "Chat"),
                 fill: .surfaceMuted, ink: .textPrimary
             ) {
-                copyToClipboard(card.path)
+                if let verifiedPath = card.verifiedPath {
+                    copyToClipboard(verifiedPath)
+                }
             }
-            .disabled(card.path.isEmpty)
+            .disabled(card.verifiedPath == nil)
             .accessibilityIdentifier("office-file-card-copy-path")
         #endif
     }
+
+    #if os(macOS)
+        private func openFile() {
+            guard let url = card.fileURL else { return }
+            openFailed = !NSWorkspace.shared.open(url)
+        }
+    #endif
 
     private var actionText: String {
         switch card.action {
