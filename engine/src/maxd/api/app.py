@@ -10,7 +10,8 @@ from maxd import __version__
 from maxd.agent.local_time import system_locale, system_zone
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.shell import ShellTools
-from maxd.api.go_run import public_go_tools
+from maxd.api.app_wiring import MemoryMaintenance, start_memory_maintenance
+from maxd.api.app_wiring import build_launcher as _build_launcher
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.lifespan import engine_lifespan
 from maxd.api.listeners import McpTransportRoute
@@ -18,22 +19,19 @@ from maxd.api.mail_loop import background_loops
 from maxd.api.message_bodies import MAX_MESSAGE_TEXT_LENGTH as MAX_MESSAGE_TEXT_LENGTH
 from maxd.api.parts import EngineParts
 from maxd.api.routes import register_routes
-from maxd.api.run_launch import RUN_LIMITS, RunLauncher, RunToolAccess
+from maxd.api.run_launch import RunLauncher
 from maxd.api.settings import RestartSignal
-from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
+from maxd.approvals.broker import ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.replay_store import RecipeStore
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.browser.teach_service import LESSON_SECONDS, TeachService
-from maxd.desktop.keep_awake import system_keep_awake
-from maxd.desktop.screen import require_desktop_ready
 from maxd.ideas.store import IdeaStore
 from maxd.live import BrowserLiveHub
 from maxd.live.desktop import desktop_hub
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.backups import BACKUP_DIR_NAME
 from maxd.memory.reflection_wiring import MemoryReflection
-from maxd.memory.review_trigger import MemoryReview, memory_policy, wire_memory_review
 from maxd.memory.writer import MemoryWriter
 from maxd.notify.presence import ClientPresence
 from maxd.pairing.sessions import DeviceSessions
@@ -44,25 +42,16 @@ from maxd.private_data import (
     tighten_private_files,
 )
 from maxd.providers.base import Provider
-from maxd.providers.opencode_go import OpenCodeGo
 from maxd.recovery import recover_interrupted_runs
 from maxd.run_watchers import RunWatchers
 from maxd.schedules.hook_secrets import HookSecretStore, KeychainHookSecrets
 from maxd.schedules.scheduler import SystemClock
 from maxd.secret_requests.broker import SecretBroker
-from maxd.secret_requests.vault_seam import UnavailableSecretVault
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore, initialize_database
-from maxd.store.approvals import ApprovalStore
 from maxd.store.attachments import AttachmentStore
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.memory_history import MemoryHistoryStore
-from maxd.store.memory_proposed import MemoryProposedStore
-from maxd.store.memory_reflection import MemoryReflectionStore
-from maxd.store.memory_review_state import MemoryReviewStateStore
-from maxd.store.policy import PolicyStore
-from maxd.store.run_queue import latest_tidy_finish
-from maxd.store.secret_requests import SecretRequestStore
 from maxd.store.skills import SkillStore
 from maxd.vault.helper import VaultHelper
 from maxd.vault.protocol import VAULT_HELPER_TIMEOUT_SECONDS
@@ -123,18 +112,6 @@ def create_app_with_approvals(
     )
 
 
-@dataclass(frozen=True, slots=True)
-class MemoryMaintenance:
-    """Memory maintenance wiring (task 546).
-
-    ``writer`` is the chat tools' memory writer: committed writes on
-    that writer and on the app's owner-save writer trigger keyed
-    memory review passes. The old tidy is gone.
-    """
-
-    writer: MemoryWriter
-
-
 def create_app_with_maintenance(
     settings: Settings,
     provider: Provider,
@@ -165,54 +142,6 @@ def create_app_with_maintenance(
     )
 
 
-def _start_memory_maintenance(
-    settings: Settings,
-    launcher: RunLauncher,
-    memory: MemoryMaintenance,
-    files: MemoryFiles,
-    writer: MemoryWriter,
-    provider: Provider | None,
-) -> MemoryReflection | None:
-    """Start memory maintenance: the keyed review and reflection.
-
-    Both writers' committed writes (chat, reflection, owner saves)
-    evaluate, dispatch goes through the launcher's ``memory_review``
-    entry so Stop, stop-all, the watchdog and shutdown reach the
-    pass, and an over-budget or loose-line file at startup rechecks
-    without waiting for a write. Without a provider there is nothing
-    to run a pass with.
-    """
-    if provider is not None:
-        review = MemoryReview(
-            data_dir=settings.data_dir,
-            files=files,
-            writer=writer,
-            provider=provider,
-            state=MemoryReviewStateStore(settings.database_path),
-            policy=memory_policy(PolicyStore(settings.database_path)),
-            dispatch=lambda work: launcher.memory_review(lambda run: work()),
-            refuse=launcher.refuse_when_closing,
-            choice=lambda: settings.claude_choice,
-            tidy_last_finished=lambda: latest_tidy_finish(settings.database_path),
-        )
-        try:
-            loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
-        except RuntimeError:
-            loop = None
-        wire_memory_review(writer, review, loop)
-        wire_memory_review(memory.writer, review, loop)
-        if loop is not None:
-            review.changed()
-        db = settings.database_path
-        return MemoryReflection(
-            files, writer, provider, MemoryReflectionStore(db), MemoryProposedStore(db),
-            MemoryHistoryStore(db), policy=memory_policy(PolicyStore(db)),
-            dispatch=lambda work: launcher.memory_reflection(lambda run: work()),
-            refuse=launcher.refuse_when_closing, mode=settings.memory_reflection_mode,
-            choice=lambda: settings.claude_choice)  # fmt: skip
-    return None
-
-
 def _prepare_stores(
     settings: Settings,
 ) -> tuple[MemoryFiles, DeviceTokenStore, ConversationStore, RunStore]:
@@ -240,56 +169,81 @@ def _prepare_stores(
     return files, token_store, conversation_store, run_store
 
 
-def _build_launcher(
+@dataclass(frozen=True, slots=True)
+class _StoreParts:
+    files: MemoryFiles
+    memory_writer: MemoryWriter
+    token_store: DeviceTokenStore
+    conversation_store: ConversationStore
+    run_store: RunStore
+    clock: SystemClock
+    pairing: Pairing
+    sessions: DeviceSessions
+
+
+def _build_stores_and_sessions(settings: Settings) -> _StoreParts:
+    files, token_store, conversation_store, run_store = _prepare_stores(settings)
+    memory_writer = MemoryWriter.production(
+        files,
+        MemoryHistoryStore(settings.database_path),
+        settings.data_dir / BACKUP_DIR_NAME,
+    )
+    # Settle any memory write a crash left pending, against the files.
+    memory_writer.reconcile()
+    clock = SystemClock()
+    pairing = Pairing(
+        token_store,
+        clock.now,
+        code_seconds=settings.pairing_code_seconds,
+        confirm_seconds=settings.pairing_confirm_seconds,
+    )
+    sessions = DeviceSessions(token_store, clock.now)
+    return _StoreParts(
+        files,
+        memory_writer,
+        token_store,
+        conversation_store,
+        run_store,
+        clock,
+        pairing,
+        sessions,
+    )
+
+
+def _build_ideas_and_reflection(
     settings: Settings,
     provider: Provider | None,
-    mcp: LocalMcp | None,
-    broker: ApprovalBroker | None,
-    browser: BrowserService,
-    clock: SystemClock,
-    secret_broker: SecretBroker | None = None,
-) -> tuple[ApprovalBroker, SecretBroker, RunLauncher]:
-    access = (
-        RunToolAccess(
-            f"http://127.0.0.1:{settings.port}{MCP_PATH}",
-            mcp.tokens,
-            scheduled_actions=mcp.scheduled_actions,
-            sub_agents=True,
+    memory: MemoryMaintenance | None,
+    stores: _StoreParts,
+    launcher: RunLauncher,
+) -> tuple[GoalStore, IdeaGeneration, MemoryReflection | None]:
+    goals = GoalStore(settings.database_path)
+    ideas = IdeaGeneration(
+        IdeaStore(settings.data_dir / "ideas.json"),
+        stores.files,
+        goals,
+        launcher,
+        stores.clock,
+        system_zone,
+        system_locale,
+    )
+    reflection = (
+        start_memory_maintenance(
+            settings, launcher, memory, stores.files, stores.memory_writer, provider
         )
-        if mcp
+        if memory is not None
         else None
     )
-    approval_broker = broker or ApprovalBroker(
-        ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS
+    return goals, ideas, reflection
+
+
+def _build_teach_service(settings: Settings, browser: BrowserService) -> TeachService:
+    return TeachService(
+        browser.open_teach_tab,
+        RecipeStore(settings.data_dir / "browser-actions"),
+        engine_ports=browser.engine_ports,
+        seconds=LESSON_SECONDS,
     )
-    go_tools = (
-        public_go_tools(approval_broker, PolicyStore(settings.database_path), browser.owner_control)
-        if mcp is None and settings.provider == "opencode-go" and isinstance(provider, OpenCodeGo)
-        else None
-    )
-    # The vault seam stays unavailable until tasks 309/310 wire the
-    # signed helper; the card, the wait and the signed save are live.
-    secrets = secret_broker or SecretBroker(
-        SecretRequestStore(settings.database_path),
-        APPROVAL_TIMEOUT_SECONDS,
-        UnavailableSecretVault(),
-    )
-    launcher = RunLauncher(
-        settings,
-        provider,
-        require_desktop_ready,
-        access,
-        approval_broker,
-        RUN_LIMITS,
-        clock.now,
-        browser,
-        system_keep_awake(),
-        secrets,
-        go_tools=go_tools,
-        erase_gate=browser.erase_gate,
-        owner_control=browser.owner_control,
-    )
-    return approval_broker, secrets, launcher
 
 
 def _build_parts(
@@ -306,73 +260,39 @@ def _build_parts(
 ) -> EngineParts:
     live_hub = BrowserLiveHub(browser.session)
     desktop = desktop_hub()
-    files, token_store, conversation_store, run_store = _prepare_stores(settings)
-    memory_writer = MemoryWriter.production(
-        files,
-        MemoryHistoryStore(settings.database_path),
-        settings.data_dir / BACKUP_DIR_NAME,
-    )
-    # Settle any memory write a crash left pending, against the files.
-    memory_writer.reconcile()
+    stores = _build_stores_and_sessions(settings)
     schedules = ScheduleStore(settings.database_path)
-    schedules_changed = asyncio.Event()
-    clock = SystemClock()
-    pairing = Pairing(
-        token_store,
-        clock.now,
-        code_seconds=settings.pairing_code_seconds,
-        confirm_seconds=settings.pairing_confirm_seconds,
-    )
-    sessions = DeviceSessions(token_store, clock.now)
     approval_broker, secrets, launcher = _build_launcher(
-        settings, provider, mcp, broker, browser, clock, secret_broker
+        settings, provider, mcp, broker, browser, stores.clock, secret_broker
     )
-    goals = GoalStore(settings.database_path)
-    ideas = IdeaGeneration(
-        IdeaStore(settings.data_dir / "ideas.json"),
-        files,
-        goals,
-        launcher,
-        clock,
-        system_zone,
-        system_locale,
+    goals, ideas, reflection = _build_ideas_and_reflection(
+        settings, provider, memory, stores, launcher
     )
-    reflection = (
-        _start_memory_maintenance(settings, launcher, memory, files, memory_writer, provider)
-        if memory is not None
-        else None
-    )
-    mcps = (mcp,) if mcp is not None else ()
     return EngineParts(
         live_hub,
         desktop,
-        files,
-        memory_writer,
-        token_store,
-        conversation_store,
-        run_store,
+        stores.files,
+        stores.memory_writer,
+        stores.token_store,
+        stores.conversation_store,
+        stores.run_store,
         schedules,
         hook_secrets or KeychainHookSecrets.system(),
-        schedules_changed,
-        clock,
-        pairing,
-        sessions,
+        asyncio.Event(),
+        stores.clock,
+        stores.pairing,
+        stores.sessions,
         approval_broker,
         secrets,
         launcher,
         goals,
         ideas,
-        mcps,
+        (mcp,) if mcp is not None else (),
         AttachmentStore(settings.database_path, settings.attachments_dir),
         browser,
         browser.owner_control,
         RunWatchers(),
-        TeachService(
-            browser.open_teach_tab,
-            RecipeStore(settings.data_dir / "browser-actions"),
-            engine_ports=browser.engine_ports,
-            seconds=LESSON_SECONDS,
-        ),
+        _build_teach_service(settings, browser),
         mcp is not None and settings.provider == "claude-subscription",
         browser.escape_stop,
         shell_tools.kill_chat_jobs if shell_tools is not None else None,
