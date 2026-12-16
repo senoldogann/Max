@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Protocol
 
 from maxd.desktop.ax import AX, attribute
-from maxd.desktop.native_input import Events, pointer_target, ready_event
+from maxd.desktop.native_input import Events, pointer_target, ready_event, tag_max_event
 from maxd.desktop.service import DesktopError
 from maxd.desktop.view import AxNode
 
@@ -33,6 +33,7 @@ def _event(
     events: PointerEvents, kind: int, point: Point, button: int, flags: int, count: int
 ) -> object:
     event = ready_event(events.CGEventCreateMouseEvent(None, kind, point, button))
+    tag_max_event(events, event)
     events.CGEventSetFlags(event, flags)
     if count:
         events.CGEventSetIntegerValueField(event, events.kCGMouseEventClickState, count)

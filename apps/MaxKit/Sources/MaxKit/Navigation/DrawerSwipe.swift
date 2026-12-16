@@ -38,6 +38,22 @@ public enum DrawerSwipe {
             ? .horizontal : .vertical
     }
 
+    /// A closed row takes only a leftward swipe. An open one can also close.
+    public static func beginsSwipe(isRevealed: Bool, translation: CGSize) -> Bool {
+        (isRevealed || translation.width < 0) && axis(
+            locked: .undecided, translationWidth: translation.width, translationHeight: translation.height
+        ) == .horizontal
+    }
+
+    /// Project the release with normal deceleration (0.998 per ms), so
+    /// a flick counts. An interrupted swipe leaves the row as it was.
+    public static func revealsDelete(isRevealed: Bool, end: HorizontalPanUpdate?) -> Bool {
+        guard let end else { return isRevealed }
+        let rate: CGFloat = 0.998
+        let travel = end.velocity.width / 1000 * rate / (1 - rate)
+        return revealsDelete(isRevealed: isRevealed, predictedWidth: end.translation.width + travel)
+    }
+
     /// How much of the Delete action is revealed while dragging: from its
     /// resting place (revealed or not), never less than zero and never past
     /// the action's width.

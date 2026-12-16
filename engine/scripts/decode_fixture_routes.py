@@ -811,6 +811,12 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
     capture.synthesise_body(
         "chrome-history", {"consent": False, "imported_count": 0, "imported_at": None}
     )
+    # A delete is synthesised like the import: the baseline engine has
+    # no such route, and its answer is the empty, tick-off status.
+    capture.synthesise_body(
+        "chrome-history-delete",
+        {"consent": False, "imported_count": 0, "imported_at": None},
+    )
     capture.synthesise_body(
         "chrome-history-consent",
         {"consent": True, "imported_count": 2, "imported_at": "2026-01-02T03:04:05Z"},

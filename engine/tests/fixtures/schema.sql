@@ -1,4 +1,4 @@
--- user_version 59
+-- user_version 60
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -595,14 +595,14 @@ CREATE TABLE run_events (
     );
 
 -- table run_resumes on run_resumes
-CREATE TABLE run_resumes (
+CREATE TABLE "run_resumes" (
         original_run_id TEXT PRIMARY KEY REFERENCES runs(id),
         new_run_id TEXT UNIQUE REFERENCES runs(id),
         kind TEXT NOT NULL CHECK (kind IN ('manual', 'scheduled_retry')),
         note TEXT NOT NULL,
         due_at TEXT,
         created_at TEXT NOT NULL,
-        skipped TEXT CHECK (skipped IN ('chat_moved_on'))
+        skipped TEXT CHECK (skipped IN ('chat_moved_on', 'owner_stopped'))
     );
 
 -- table runs on runs

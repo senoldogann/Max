@@ -68,6 +68,10 @@
     "type": "Permissions.contacts"
   },
   {
+    "field": "GET /v1/permissions response 200.esc_stop",
+    "type": "Permissions.escStop"
+  },
+  {
     "field": "GET /v1/schedules response 200[].hook_enabled",
     "type": "Schedule (not read)"
   },
@@ -128,6 +132,10 @@
     "type": "VersionOut (not read)"
   },
   {
+    "field": "GET /v1/version response 200.schedule_create_id",
+    "type": "VersionOut.scheduleCreateID"
+  },
+  {
     "field": "GET /v1/schedules response 200[].created_by",
     "type": "Schedule.createdBy"
   },
@@ -170,5 +178,9 @@
   {
     "field": "GET /v1/runs/{run_id}/events response 200<approval_requested>.scope_offered",
     "type": "ApprovalRequestedEvent (not read)"
+  },
+  {
+    "field": "GET /v1/version response 200.identity_file",
+    "type": "VersionOut.identityFile"
   }
 ]

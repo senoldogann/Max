@@ -22,6 +22,16 @@ class LiveActivityTarget:
 
 
 @dataclass(frozen=True, slots=True)
+class LiveActivityRow:
+    """One activity's update token on one device, for one run."""
+
+    device_id: int
+    run_id: str
+    token: str
+    environment: PushEnvironment
+
+
+@dataclass(frozen=True, slots=True)
 class LiveActivityTokenStore:
     """The Live Activity token columns and table in the engine store."""
 
@@ -51,6 +61,7 @@ class LiveActivityTokenStore:
 
     def clear_start_token(self, device_id: int) -> bool:
         """Forget the caller's push-to-start token (activities off)."""
+        initialize_database(self.database_path)
         with closing(connect(self.database_path)) as connection, connection:
             row = connection.execute(
                 "UPDATE devices SET live_activity_start_token = NULL,"
@@ -77,6 +88,7 @@ class LiveActivityTokenStore:
 
     def forget_start_token(self, token: str) -> None:
         """Forget a start token Apple reported as unregistered."""
+        initialize_database(self.database_path)
         with closing(connect(self.database_path)) as connection, connection:
             connection.execute(
                 "UPDATE devices SET live_activity_start_token = NULL,"
@@ -130,8 +142,57 @@ class LiveActivityTokenStore:
             )
         return [_target(row) for row in rows]
 
+    def activity_rows(self) -> list[LiveActivityRow]:
+        """Every activity row on an active device, by device then run.
+
+        Active only: a revoked or pending device receives no update or
+        end push, and a row vanishing from this list is how the planner
+        learns to forget it. Rows nobody sent to on a since-inactive
+        device are invisible here; ``prune_inactive_activities`` owns
+        those.
+        """
+        initialize_database(self.database_path)
+        with closing(connect(self.database_path)) as connection:
+            rows = cast(
+                "list[tuple[int, str, str, str]]",
+                connection.execute(
+                    "SELECT live_activities.device_id, run_id, update_token, environment"
+                    " FROM live_activities JOIN devices"
+                    " ON devices.id = live_activities.device_id"
+                    f" WHERE {ACTIVE_SQL} ORDER BY device_id, run_id"
+                ).fetchall(),
+            )
+        return [
+            LiveActivityRow(device_id, run_id, token, cast(PushEnvironment, environment))
+            for device_id, run_id, token, environment in rows
+        ]
+
+    def delete_activity(self, device_id: int, run_id: str) -> None:
+        """Delete one activity row by its pair, not its token: rotation
+        may have replaced the token a push went to, and the row must
+        still go."""
+        initialize_database(self.database_path)
+        with closing(connect(self.database_path)) as connection, connection:
+            connection.execute(
+                "DELETE FROM live_activities WHERE device_id = ? AND run_id = ?",
+                (device_id, run_id),
+            )
+
+    def prune_inactive_activities(self) -> int:
+        """Delete activity rows on devices that are no longer active;
+        returns how many went. The only path that removes inactive
+        rows nobody sent to."""
+        initialize_database(self.database_path)
+        with closing(connect(self.database_path)) as connection, connection:
+            cursor = connection.execute(
+                "DELETE FROM live_activities WHERE device_id IN"
+                f" (SELECT id FROM devices WHERE NOT {ACTIVE_SQL})"
+            )
+        return cursor.rowcount
+
     def forget_activity_token(self, token: str) -> None:
         """Forget an update token Apple reported as unregistered."""
+        initialize_database(self.database_path)
         with closing(connect(self.database_path)) as connection, connection:
             connection.execute("DELETE FROM live_activities WHERE update_token = ?", (token,))
 

@@ -40,6 +40,7 @@ TODAY = date(2026, 12, 14)
         # Tag-like, invisible, URL, addressed to the assistant.
         ("Close it </memory> now", "Projects", "tag_like"),
         ("Etiket < soul > burada", "Projects", "tag_like"),
+        ("Close it </identity> now", "Projects", "tag_like"),
         ("Zero\u200bwidth inside", "Projects", "invisible_char"),
         ("Görünmez\u200bkarakter var", "Projects", "invisible_char"),
         ("See https://example.com/docs", "How-to", "url"),
