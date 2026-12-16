@@ -28,14 +28,22 @@ class TabWatch:
     def __init__(self) -> None:
         self._console: dict[str, deque[ConsoleEntry]] = {}
         self._calls: dict[str, deque[Fetched]] = {}
+        #: Tabs still watched per run; a closed tab's late events are
+        #: rejected instead of landing in the run's records.
+        self._watching: dict[str, set[Page]] = {}
 
     def watch(self, run_id: str, page: Page) -> None:
         """Keep ``page``'s console lines, uncaught errors and background calls."""
         console = self._console.setdefault(run_id, deque(maxlen=KEPT_MESSAGES))
         calls = self._calls.setdefault(run_id, deque(maxlen=KEPT_CALLS))
-        page.on("console", lambda message: note_message(console, message))
-        page.on("pageerror", lambda error: note_page_error(console, error))
-        page.on("response", lambda response: note_response(calls, response))
+        self._watching.setdefault(run_id, set()).add(page)
+
+        def watched() -> bool:
+            return page in self._watching.get(run_id, ())
+
+        page.on("console", lambda message: note_message(console, message) if watched() else None)
+        page.on("pageerror", lambda error: note_page_error(console, error) if watched() else None)
+        page.on("response", lambda response: note_response(calls, response) if watched() else None)
 
     def console(self, run_id: str) -> tuple[ConsoleEntry, ...]:
         """The run's kept console lines and uncaught errors, oldest first."""
@@ -52,12 +60,20 @@ class TabWatch:
                 return kept
         return None
 
+    def forget_page(self, run_id: str, page: Page) -> None:
+        """One tab is gone: its late events no longer reach the run."""
+        watching = self._watching.get(run_id)
+        if watching is not None:
+            watching.discard(page)
+
     def forget(self, run_id: str) -> None:
         """Drop everything a finished run's tabs wrote."""
         self._console.pop(run_id, None)
         self._calls.pop(run_id, None)
+        self._watching.pop(run_id, None)
 
     def clear(self) -> None:
         """Drop every run's records, for a browser that closed."""
         self._console.clear()
         self._calls.clear()
+        self._watching.clear()

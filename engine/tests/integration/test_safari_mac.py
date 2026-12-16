@@ -18,6 +18,10 @@ pytestmark = pytest.mark.mac
 
 PAGE = "https://example.com/"
 
+#: Missing Mac prerequisites the test skips on: no osascript, macOS Automation
+#: permission, or Safari's "Allow JavaScript from Apple Events" setting.
+_PREREQUISITE_CODES = frozenset({"unavailable", "not_allowed", "javascript_off"})
+
 
 def _desk() -> SafariDesk:
     if shutil.which("osascript") is None:
@@ -34,7 +38,9 @@ def test_safari_opens_reads_and_clicks_a_link() -> None:
         try:
             pin = await desk.open("test-run", PAGE, lambda url: None)
         except SafariError as error:
-            pytest.skip(f"Safari could not be driven here: {error}")
+            if error.code not in _PREREQUISITE_CODES:
+                raise
+            pytest.skip(f"Safari is missing a Mac prerequisite: {error}")
         assert pin.opened
         page = await desk.read("test-run", 250, 6000, lambda url: None)
         assert page.url.startswith(PAGE.rstrip("/"))

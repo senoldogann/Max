@@ -66,13 +66,21 @@ extension MaxClient {
     /// own reason while it runs, and 404 when the profile has no
     /// cookies to import. Throws `EngineCapabilityMissing` without a
     /// request when `engine` does not list `chrome_sign_in_import`.
+    ///
+    /// The timeout outlasts the engine's own bound: after the copy it
+    /// counts the readable cookies for up to 120 seconds, a Keychain
+    /// prompt waiting on the owner included
+    /// (`COUNT_TIMEOUT_SECONDS` in `api/browser_profile.py`), so the
+    /// URL loading default of 60 seconds would give up on an import
+    /// the engine is still finishing — and the owner would be told it
+    /// failed while the sign-ins in fact landed (task 715).
     public func importChromeSignIns(sourceProfile: String? = nil, engine: VersionOut)
         async throws -> ChromeImportResult
     {
         try engine.require(.chromeSignInImport)
         return try await perform(
             .post, path: "v1/browser/import-chrome",
-            body: ImportChromeRequest(sourceProfile: sourceProfile)
+            body: ImportChromeRequest(sourceProfile: sourceProfile), timeout: 150
         )
     }
 
@@ -81,12 +89,19 @@ extension MaxClient {
     /// that sign-in once the window is quit. `url` must be http(s).
     /// Throws `EngineCapabilityMissing` without a request when `engine`
     /// does not list `chrome_sign_in_import`.
+    ///
+    /// The same timeout as the import: starting that Chrome can wait
+    /// on the owner at a Keychain prompt, and the route then waits
+    /// for the window to hold the profile, so the URL loading
+    /// default of 60 seconds is not the bound the engine works to
+    /// (task 715).
     public func openSignInWindow(url: String? = nil, engine: VersionOut) async throws
         -> SignInWindowResult
     {
         try engine.require(.chromeSignInImport)
         return try await perform(
-            .post, path: "v1/browser/sign-in-window", body: SignInWindowRequest(url: url)
+            .post, path: "v1/browser/sign-in-window", body: SignInWindowRequest(url: url),
+            timeout: 150
         )
     }
 }

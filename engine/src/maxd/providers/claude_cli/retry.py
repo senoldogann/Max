@@ -6,7 +6,7 @@ that departs from it (neither is a prefix of the other) is no repeat: it is a ne
 with its whole text, never spliced onto the old wording at their common prefix.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,3 +88,154 @@ def align_leading_whitespace(emitted_text: str, raw: str) -> str:
     if not (emitted_body.startswith(raw_body) or raw_body.startswith(emitted_body)):
         return raw
     return emitted_text[: len(emitted_text) - len(emitted_body)] + raw_body
+
+
+@dataclass(slots=True)
+class _RawText:
+    """One source's cumulative text; the cursor locates it in the emitted parts."""
+
+    parts: list[str] = field(default_factory=list)
+    length: int = 0
+    consumed: int = 0
+    cursor_part: int = 0
+    cursor_offset: int = 0
+    stale: bool = False
+
+    def append(self, chunk: str) -> None:
+        self.parts.append(chunk)
+        self.length += len(chunk)
+
+
+class ReplyText:
+    """The turn group's emitted text, accumulated chunk by chunk (task 725).
+
+    Planning every delta against the whole text already out was quadratic.
+    A source that is not stale is always a prefix of the emitted parts: a
+    chunk past their end compares nothing, a chunk inside them compares
+    once against the segment it overlaps. ``compared_chars`` counts that.
+    """
+
+    def __init__(self) -> None:
+        self.compared_chars = 0
+        self._emitted_parts: list[str] = []
+        self._emitted_len = 0
+        self._delta = _RawText()
+        self._assistant = _RawText()
+
+    def reset_message(self, *, keep_emitted: bool) -> None:
+        self._delta = _RawText()
+        self._assistant = _RawText()
+        if not keep_emitted:
+            self._emitted_parts = []
+            self._emitted_len = 0
+
+    def reset_assistant(self) -> None:
+        self._assistant = _RawText()
+
+    # Each add_* returns the text to send and whether it starts a new turn.
+    def add_delta(self, chunk: str) -> tuple[str, bool]:
+        return self._add(self._delta, self._assistant, chunk, self._delta.consumed)
+
+    def add_assistant(self, chunk: str) -> tuple[str, bool]:
+        return self._add(self._assistant, self._delta, chunk, 0)
+
+    def add_final(self, result: str) -> tuple[str, bool]:
+        emitted_text = "".join(self._emitted_parts)
+        plan = plan_final_emission(emitted_text, result)
+        if plan.emitted_text != emitted_text:
+            self._replace_emitted(plan.emitted_text)
+            self._delta.stale = True
+            self._assistant.stale = True
+        return plan.text, plan.starts_turn
+
+    def _add(
+        self, raw: _RawText, other: _RawText, chunk: str, full_consumed: int
+    ) -> tuple[str, bool]:
+        if not chunk:
+            return "", False
+        if raw.stale:
+            return self._add_stale(raw, other, chunk, full_consumed)
+        remaining = self._emitted_len - raw.length
+        if remaining == 0:
+            raw.append(chunk)
+            self._emitted_parts.append(chunk)
+            self._emitted_len += len(chunk)
+            raw.consumed = raw.length
+            self._cursor_end(raw)
+            return chunk, False
+        compare = min(len(chunk), remaining)
+        segment = self._segment(raw, compare)
+        if chunk[:compare] != segment:
+            self.compared_chars += common_prefix_len(chunk[:compare], segment) + 1
+            return self._diverge(raw, other, chunk)
+        self.compared_chars += compare
+        self._advance(raw, compare)
+        raw.append(chunk)
+        if len(chunk) <= remaining:
+            return "", False
+        extension = chunk[remaining:]
+        self._emitted_parts.append(extension)
+        self._emitted_len += len(extension)
+        raw.consumed = raw.length
+        self._cursor_end(raw)
+        return extension, False
+
+    def _add_stale(
+        self, raw: _RawText, other: _RawText, chunk: str, full_consumed: int
+    ) -> tuple[str, bool]:
+        raw.append(chunk)
+        raw_text = "".join(raw.parts)
+        emitted_text = "".join(self._emitted_parts)
+        self.compared_chars += min(len(emitted_text), len(raw_text))
+        plan = plan_emission(emitted_text, raw_text, full_consumed)
+        raw.consumed = plan.consumed
+        if plan.emitted_text != emitted_text:
+            self._replace_emitted(plan.emitted_text)
+            other.stale = True
+        # Incremental again only once this source prefixes what went out.
+        raw.stale = not plan.emitted_text.startswith(raw_text)
+        if not raw.stale:
+            raw.cursor_part = 0
+            raw.cursor_offset = 0
+            self._advance(raw, raw.length)
+        return plan.text, plan.starts_turn
+
+    def _diverge(self, raw: _RawText, other: _RawText, chunk: str) -> tuple[str, bool]:
+        raw.append(chunk)
+        whole = "".join(raw.parts)
+        self._emitted_parts = list(raw.parts)
+        self._emitted_len = raw.length
+        other.stale = True
+        raw.consumed = raw.length
+        self._cursor_end(raw)
+        return whole, True
+
+    def _replace_emitted(self, text: str) -> None:
+        self._emitted_parts = [text] if text else []
+        self._emitted_len = len(text)
+
+    def _cursor_end(self, raw: _RawText) -> None:
+        raw.cursor_part = len(self._emitted_parts)
+        raw.cursor_offset = 0
+
+    def _segment(self, raw: _RawText, count: int) -> str:
+        pieces: list[str] = []
+        part, offset = raw.cursor_part, raw.cursor_offset
+        while count:
+            text = self._emitted_parts[part]
+            take = min(count, len(text) - offset)
+            pieces.append(text[offset : offset + take])
+            count -= take
+            part += 1
+            offset = 0
+        return "".join(pieces)
+
+    def _advance(self, raw: _RawText, count: int) -> None:
+        while count:
+            available = len(self._emitted_parts[raw.cursor_part]) - raw.cursor_offset
+            if count < available:
+                raw.cursor_offset += count
+                return
+            count -= available
+            raw.cursor_part += 1
+            raw.cursor_offset = 0
