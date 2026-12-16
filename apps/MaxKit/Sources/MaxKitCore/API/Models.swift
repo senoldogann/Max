@@ -512,6 +512,10 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     case scheduleHomeChat = "schedule_home_chat"
     /// Optional Claude model and effort writes on the local Mac.
     case claudeModelChoice = "claude_model_choice"
+    /// Importing the owner's Chrome sign-ins and opening an ordinary
+    /// sign-in window: the `v1/browser/import-chrome` and
+    /// `v1/browser/sign-in-window` routes.
+    case chromeSignInImport = "chrome_sign_in_import"
     /// The owner clicks and types into a held run's page from the live
     /// view: the take-control, finish-step and input messages on the
     /// live socket.
