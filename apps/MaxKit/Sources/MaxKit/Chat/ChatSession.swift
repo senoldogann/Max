@@ -380,11 +380,12 @@ public final class ChatSession {
         lastReached: LastReachedStore?
     ) {
         self.client = client
-        self.neverAskStore = .shared
+        let neverAskStore = NeverAskIndicatorStore.shared
+        self.neverAskStore = neverAskStore
         // A session on a replaced client (re-pair, new local
         // token) starts the pill unverified; the same client
         // again keeps its reading (task 937).
-        self.neverAskStore.bind(to: client)
+        neverAskStore.bind(to: client)
         self.cardImages = CardImageLoader(client: client)
         self.attachmentLoader = AttachmentLoader(client: client)
         self.dictation = dictation
