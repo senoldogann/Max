@@ -1,5 +1,6 @@
 import Foundation
 import MaxKitShare
+import Synchronization
 
 /// The engine calls the drain makes; tests pass fakes (task 444).
 public struct ShareDrainCalls: Sendable {
@@ -17,12 +18,14 @@ public struct ShareDrainCalls: Sendable {
                 switch kept {
                 case .data(let data):
                     try await client.uploadAttachment(
-                        id: id, conversationID: conversationID, filename: file.name,
-                        data: data, contentType: file.contentType, progress: { _ in })
+                        id: id, conversationID: conversationID,
+                        filename: file.name, data: data,
+                        contentType: file.contentType, progress: { _ in })
                 case .file(let url):
                     try await client.uploadAttachment(
-                        id: id, conversationID: conversationID, filename: file.name,
-                        fileURL: url, contentType: file.contentType, progress: { _ in })
+                        id: id, conversationID: conversationID,
+                        filename: file.name, fileURL: url,
+                        contentType: file.contentType, progress: { _ in })
                 }
             },
             send: { conversationID, text, messageID, attachmentIDs in
@@ -57,6 +60,17 @@ public actor ShareDrain {
     private var flight: Task<ShareDrainReport, Never>?
     /// Created chats not yet in saved state, by payload id.
     private var createdChats: [UUID: String] = [:]
+    /// Set when unpairing or the owner erase clears the inbox:
+    /// this drain then stops before its next upload or send, so
+    /// a share never lands in the next pairing or the erased
+    /// engine. Nonisolated, so the clear sets it at once.
+    private let cancelled = Mutex(false)
+
+    nonisolated func cancel() {
+        cancelled.withLock { $0 = true }
+    }
+
+    private var isCancelled: Bool { cancelled.withLock { $0 } }
 
     public init(inbox: ShareInbox, calls: ShareDrainCalls,
                 currentConversationID: @escaping @Sendable () async -> String?) {
@@ -80,6 +94,10 @@ public actor ShareDrain {
         defer { flight = nil }  // waiters never see a finished flight
         var report = ShareDrainReport()
         for payload in inbox.pending() {
+            if isCancelled {
+                report.deferred = true
+                return report
+            }
             switch await send(payload) {
             case .sent: report.sent.append(payload.id)
             case .refused: report.refused.append(payload.id)
@@ -139,6 +157,7 @@ public actor ShareDrain {
             // Undecodable or unwritable state: sending could duplicate.
             return .blocked
         }
+        guard !isCancelled else { return .deferred }
         for (file, id) in zip(payload.files, state.attachmentIDs) {
             guard let url = try? inbox.fileURL(for: file, in: payload)
             else { return .blocked }
@@ -169,6 +188,7 @@ public actor ShareDrain {
                 return refuse(error, phase: .upload, state: state, payload: payload)
             }
         }
+        guard !isCancelled else { return .deferred }
         do {
             try await calls.send(state.conversationID, payload.messageText,
                                  state.messageID, state.attachmentIDs)
@@ -189,19 +209,41 @@ public actor ShareDrain {
         guard case .http(let status, let body) = error as? MaxClientError
         else { return .deferred }
         let refusal: ShareRefusal
-        switch (phase, status) {
-        case (_, 413):
-            refusal = ShareRefusal(code: .tooLarge, retryable: false)
-        case (.upload, 422):
-            refusal = ShareRefusal(code: .unsupportedType, retryable: false)
-        case (.send, 422) where body.contains("cannot read a"):
-            // The one retryable 422; the uploads just landed in
-            // this chat, so unavailable is not the alternative.
+        // The engine's machine code decides (task 672); the
+        // English sentence beside it is never matched. The 413
+        // codes predate the 422 ones and keep their names.
+        switch EngineRefusalEnvelope.code(in: body) {
+        case "provider_refused":
             refusal = ShareRefusal(code: .providerRefused, retryable: true)
-        case (.send, 422), (_, 404), (_, 409):
+        case "unsupported_type":
+            refusal = ShareRefusal(code: .unsupportedType, retryable: false)
+        case "unavailable":
             refusal = ShareRefusal(code: .unavailable, retryable: false)
+        case "too_large", "attachment_too_large", "attachment_too_many_pages",
+            "attachment_image_too_large", "attachment_message_too_large",
+            "attachment_message_too_many_pages":
+            refusal = ShareRefusal(code: .tooLarge, retryable: false)
         default:
-            return .deferred
+            // No code: an engine older than task 672, or a refusal
+            // the status already names (404, 409, 413). The status
+            // decides. A codeless send 422 reads as the retryable
+            // provider refusal: the uploads just landed in this
+            // chat, so unavailable is the unlikely reading, and a
+            // permanent refusal would take Try again away from a
+            // share a provider switch can still send; retrying an
+            // unavailable one only refuses again, Dismiss stays.
+            switch (phase, status) {
+            case (_, 413):
+                refusal = ShareRefusal(code: .tooLarge, retryable: false)
+            case (.upload, 422):
+                refusal = ShareRefusal(code: .unsupportedType, retryable: false)
+            case (.send, 422):
+                refusal = ShareRefusal(code: .providerRefused, retryable: true)
+            case (_, 404), (_, 409):
+                refusal = ShareRefusal(code: .unavailable, retryable: false)
+            default:
+                return .deferred
+            }
         }
         return record(refusal, state: state, payload: payload)
     }
@@ -215,5 +257,22 @@ public actor ShareDrain {
         // A failed write just refuses again next drain.
         try? inbox.saveDrainState(refused, for: payload)
         return .refused
+    }
+}
+
+/// The coded refusal an upload or send error carries in its
+/// detail (task 672): `{"detail": {"code": …, "error": …}}`.
+/// The code is optional in the decode, so an older engine's
+/// sentence-only detail reads as no code and the status decides;
+/// listed in optional-response-fields.json.
+struct EngineRefusalEnvelope: Decodable {
+    struct Detail: Decodable {
+        let code: String?
+    }
+
+    let detail: Detail?
+
+    static func code(in body: String) -> String? {
+        try? JSONDecoder().decode(Self.self, from: Data(body.utf8)).detail?.code
     }
 }

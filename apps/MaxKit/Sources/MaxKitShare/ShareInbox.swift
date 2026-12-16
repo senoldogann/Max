@@ -182,6 +182,14 @@ public struct ShareInbox: Sendable {
         try? FileManager.default.removeItem(at: folder(for: payload.id))
     }
 
+    /// Drops every kept share, payload folders and drain state
+    /// alike, unfinished writes included: unpairing and the owner
+    /// erase clear the inbox, so one pairing's shares never show
+    /// to, or send to, the next. The next keep recreates it.
+    public func clear() {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
     /// Internal: the drain state beside the payload lives here too
     /// (ShareDrainState.swift).
     func folder(for id: UUID) -> URL {

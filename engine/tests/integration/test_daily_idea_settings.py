@@ -29,7 +29,7 @@ def test_daily_idea_setting_is_device_authenticated_and_live(tmp_path: Path) -> 
             "daily_idea_notifications"
             in client.get("/v1/version", headers=headers).json()["features"]
         )
-        assert client.get(route, headers=headers).json() == {"enabled": False}
+        assert client.get(route, headers=headers).json() == {"enabled": True}
         assert client.put(route, json={"enabled": "yes"}, headers=headers).status_code == 422
         assert client.put(route, json={"enabled": True}, headers=headers).status_code == 204
         assert client.get(route, headers=headers).json() == {"enabled": True}

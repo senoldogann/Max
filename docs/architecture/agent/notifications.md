@@ -33,3 +33,11 @@ Part of [Max architecture: agent and approvals](../agent.md).
   Allow or Deny on an approval push is sent before
   the phone tells iOS it is done; one that does not reach maxd posts a local "couldn't allow/deny, open Max" notice.
   The phone registers its token again on every connection that reaches maxd.
+
+- **Daily Ideas:** Settings → Notifications has one live switch shared across Mac and iPhone, on by default.
+  It only affects automatic suggestions, not manual refresh, approvals, or scheduled work. When APNs is
+  configured the alert shows only a fixed Ideas title; tap it on iPhone to open Ideas. Max sends in the
+  Mac's local time from 09:00 to 22:00 (not including 22:00), at most once per calendar day. It holds
+  new suggestions overnight and skips batches no longer available. After 14 calendar days without an
+  accept or dismiss, alerts pause; respond to an idea or switch alerts off and on to resume. A missing
+  provider acknowledgment is never retried.

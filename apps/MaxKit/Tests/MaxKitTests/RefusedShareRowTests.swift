@@ -34,6 +34,13 @@ final class RefusedShareRowTests: XCTestCase {
         )
     }
 
+    func testBlockedShareHasItsOwnReason() {
+        XCTAssertEqual(
+            shareBlockedReason().key,
+            "Max could not read this share's saved state."
+        )
+    }
+
     func testRowListsThreeAndCountsTheRest() {
         XCTAssertEqual(refusedSharesHidden(count: 0), 0)
         XCTAssertEqual(refusedSharesHidden(count: 3), 0)

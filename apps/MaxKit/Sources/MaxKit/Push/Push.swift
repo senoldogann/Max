@@ -140,6 +140,8 @@ public enum PushKind: Equatable, Sendable {
     case soulChanged
     /// A scheduled run's first failure after a success.
     case runFailed
+    /// A generic notice that the Ideas tab has new suggestions.
+    case dailyIdeas
     /// Ten failures in a row switched the schedule off.
     case scheduleDisabled
     /// The owner's notification answer could not be sent; tapping opens
@@ -175,6 +177,8 @@ public nonisolated func pushKind(userInfo: [String: Any]) -> PushKind? {
         return .soulChanged
     case "run_failed":
         return .runFailed
+    case "daily_ideas":
+        return .dailyIdeas
     case "schedule_disabled":
         return .scheduleDisabled
     case "approval":
@@ -257,6 +261,8 @@ public enum PushDestination: Equatable, Sendable {
     case conversation(String, runID: String?)
     /// The profile sheet on its Activity segment.
     case activity
+    /// The main Ideas tab.
+    case ideas
     /// The profile sheet on its Schedules segment.
     case schedules
     /// Approvals, through the version gate as `updateNoticeTapAction`
@@ -289,6 +295,8 @@ public func pushDestination(for kind: PushKind) -> PushDestination {
         return .conversation(conversationID, runID: nil)
     case .runBlocked, .runFailed:
         return .activity
+    case .dailyIdeas:
+        return .ideas
     case .scheduleDisabled:
         return .schedules
     case .approvalDecisionUpdateNeeded:

@@ -104,7 +104,11 @@ def test_every_unclaimable_id_answers_422_and_starts_no_run(tmp_path: Path) -> N
         ]
         for response in unavailable:
             assert response.status_code == 422
-            assert response.json() == {"detail": "This attachment is not available."}
+            # Task 672: the refusal carries its machine code beside
+            # the sentence, so clients never match the English.
+            assert response.json() == {
+                "detail": {"code": "unavailable", "error": "This attachment is not available."}
+            }
 
         malformed = [
             client.post(
@@ -144,7 +148,10 @@ def test_a_provider_that_cannot_read_the_file_refuses_it_by_name(tmp_path: Path)
             json={"text": "look", "attachment_ids": [photo]},
         )
         assert refused.status_code == 422
-        assert "opencode-go" in refused.json()["detail"]
+        # Task 672: coded provider_refused, sentence kept beside it.
+        detail = refused.json()["detail"]
+        assert detail["code"] == "provider_refused"
+        assert "opencode-go" in detail["error"]
         assert RunStore(settings.database_path).list_runs(conversation) == []
 
         notes = _upload(client, conversation, text_file("# Notes\nbuy milk"), "notes.md")
