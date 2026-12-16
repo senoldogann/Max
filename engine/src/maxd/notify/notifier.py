@@ -4,10 +4,10 @@ import asyncio
 import logging
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from maxd.activity import prompt_excerpt
 from maxd.approvals.types import Approval
@@ -15,6 +15,8 @@ from maxd.ideas.delivery import IdeaDelivery
 from maxd.ideas.push_settings import IdeaPushSettings
 from maxd.ideas.store import IdeaStore
 from maxd.json_types import JsonObject
+from maxd.notify.live_activity_plan import RunOrigin
+from maxd.notify.live_activity_wiring import LiveActivityWiring
 from maxd.notify.payloads import (
     MESSAGES_CODE_BODY_KEY,
     MESSAGES_READ_BODY_KEY,
@@ -99,6 +101,8 @@ class PushNotifier:
         approval_seconds: float,
         watchers: RunWatchers,
         preferences: PushPreferenceStore,
+        *,
+        live_activity: LiveActivityWiring | None = None,
     ) -> None:
         self._sender = sender
         self._devices = devices
@@ -107,6 +111,7 @@ class PushNotifier:
         self._watchers = watchers
         #: The owner's switches, read at send time (task 334).
         self._preferences = preferences
+        self._live_activity = live_activity
         self._blocked: str | None = None
         self._desktop_blocked: str | None = None
         self._tasks: set[asyncio.Task[None]] = set()
@@ -130,6 +135,7 @@ class PushNotifier:
 
     async def approval_needed(self, approval: Approval) -> None:
         """Tell every device that this approval waits, until the approval expires."""
+        self._poke_if_desired(approval.run_id)
         expires = int(time.time() + self._approval_seconds)
         self._start(
             lambda: approval_payload(
@@ -159,6 +165,7 @@ class PushNotifier:
         The push names the site that asked and nothing else; the value
         the owner types never rides a push.
         """
+        self._poke_if_desired(request.run_id)
         expires = int(time.time() + self._approval_seconds)
         self._start(
             lambda: secret_payload(request.id, request.site, request.conversation_id),
@@ -188,6 +195,7 @@ class PushNotifier:
         A desktop readiness failure is never a used-up usage window, so it
         carries no reset time.
         """
+        self._poke_if_desired(record.id)
         conversation_id = record.conversation_id
         if owner_visible and conversation_id is not None and self._claim_desktop_window(message):
             self._start(
@@ -210,6 +218,9 @@ class PushNotifier:
         a run is exactly when a closed phone would otherwise open stale.
         A chat reply names itself; every other ending is a run ending.
         """
+        # Before every early return: the activity ends even when no
+        # alert push is owed (silent, blocked and invisible endings).
+        self._poke_if_desired(record.id)
         self._run_ended_alert(record, event, reply, owner_visible, schedule_failures)
         conversation_id = record.conversation_id
         if not owner_visible or conversation_id is None:
@@ -307,14 +318,57 @@ class PushNotifier:
         self._standing_runs.append((run_id, file))
         self._start(lambda: standing_changed_payload(file, run_id, conversation_id), PLAIN)
 
+    def live_activity_spawned(self, run: Run, kind: RunOrigin, owner_visible: bool) -> None:
+        """Register a spawn with the wiring; synchronous, non-raising, and
+        ineligible spawns (tidy, text job, owner-invisible) change nothing."""
+        wiring = self._live_activity
+        if wiring is not None and wiring.spawned(run, kind, owner_visible):
+            self._poke_activity()
+
+    def start_live_activity_sweep(self) -> None:
+        """End activities a previous process left, in the background."""
+        if self._live_activity is not None:
+            self._track_activity(self._live_activity.startup_sweep())
+
     async def wait_idle(self) -> None:
         """Wait for the pushes still in flight; tests and close use this."""
         await drain(self._tasks)
 
     async def close(self) -> None:
-        """Finish the pushes in flight, then release the HTTP clients."""
+        """Stop the activity tick, finish pushes in flight, release clients."""
+        if self._live_activity is not None:
+            await self._live_activity.close()
         await self.wait_idle()
         await self._sender.aclose()
+
+    def _poke_if_desired(self, run_id: str) -> None:
+        """Refresh the activity now when this event is the desired run's."""
+        wiring = self._live_activity
+        if wiring is not None and wiring.is_desired(run_id):
+            self._poke_activity()
+
+    def _poke_activity(self) -> None:
+        """Start the guarantee tick and pump once; hooks are immediacy,
+        the tick re-derives within seconds whatever a hook missed."""
+        wiring = self._live_activity
+        if wiring is None:
+            return
+        try:
+            wiring.start_tick()
+        except RuntimeError as error:  # no running loop; next hook covers
+            logger.warning("live_activity_poke_failed", extra={"error": type(error).__name__})
+            return
+        self._track_activity(wiring.pump())
+
+    def _track_activity(self, work: Coroutine[Any, Any, None]) -> None:
+        try:
+            task = asyncio.create_task(work)
+        except RuntimeError as error:
+            work.close()
+            logger.warning("live_activity_poke_failed", extra={"error": type(error).__name__})
+            return
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
 
     def _push_chat_failure(self, record: Run, code: str, message: str) -> None:
         """Tell the owner why a chat reply failed, unless a device read it.

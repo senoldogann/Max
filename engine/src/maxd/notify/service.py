@@ -6,6 +6,8 @@ import time
 
 from maxd.approvals.broker import ApprovalBroker
 from maxd.live.help import HelpBroker
+from maxd.notify.live_activity_delivery import LiveActivityDelivery
+from maxd.notify.live_activity_wiring import LiveActivityWiring
 from maxd.notify.notifier import PushNotifier
 from maxd.notify.sender import ApnsConfig, ApnsSender, http2_available
 from maxd.notify.token import (
@@ -20,8 +22,9 @@ from maxd.providers.secrets import SecretReadError, Secrets
 from maxd.run_watchers import RunWatchers
 from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
-from maxd.store import DeviceTokenStore
+from maxd.store import DeviceTokenStore, RunStore
 from maxd.store.goals import ScheduleStore
+from maxd.store.live_activity_tokens import LiveActivityTokenStore
 from maxd.store.push_preferences import PushPreferenceStore
 
 logger = logging.getLogger(__name__)
@@ -79,18 +82,29 @@ async def build_notifier(
         topic=settings.apns_topic,
     )
     token = ProviderToken(config.key_id, config.team_id, key, time.time)
+    sender = ApnsSender(config, token, None, asyncio.sleep)
+    token_store = LiveActivityTokenStore(settings.database_path)
+    wiring = LiveActivityWiring(
+        LiveActivityDelivery(sender, token_store, lambda: int(time.time())),
+        token_store,
+        RunStore(settings.database_path),
+        lambda: int(time.time()),
+    )
     notifier = PushNotifier(
-        ApnsSender(config, token, None, asyncio.sleep),
+        sender,
         devices,
         schedules,
         broker.timeout_seconds,
         watchers,
         # The owner's switches (task 334): a push whose switch is off stays off.
         PushPreferenceStore(settings.database_path),
+        live_activity=wiring,
     )
     broker.notify = notifier
     if secret_broker is not None:
         secret_broker.notify = notifier
+    # Background, never awaited: a dead APNs must not delay serving.
+    notifier.start_live_activity_sweep()
     if help_broker is not None:
         help_broker.notify = notifier
     logger.info("push_enabled")
