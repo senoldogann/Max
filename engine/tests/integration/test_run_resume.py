@@ -265,6 +265,7 @@ def test_scheduled_retry_waits_the_full_delay_on_the_virtual_clock(tmp_path: Pat
             delay_seconds=15.0,
             scheduled_limit=2,
             advance=lambda conversation_id: fired_at.append(loop.time()),
+            track=lambda run_id, schedule_id: None,
             paused=lambda: False,
             now=lambda: NOW + timedelta(seconds=loop.time()),
         )
