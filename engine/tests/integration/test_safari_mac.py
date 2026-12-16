@@ -29,6 +29,7 @@ def _desk() -> SafariDesk:
     return SafariDesk()
 
 
+@pytest.mark.mac_tcc
 def test_safari_opens_reads_and_clicks_a_link() -> None:
     import asyncio
 

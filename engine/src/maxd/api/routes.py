@@ -137,6 +137,10 @@ VERSION_FEATURES: tuple[str, ...] = (
     "activity_run_steps",
     "run_artifacts",
     "permission_request",
+    # ``permission_request_all``: POST /v1/permissions/request accepts
+    # every grant kind, not only calendar and reminders (task 857);
+    # the Mac app asks for the other kinds only when this is listed.
+    "permission_request_all",
     "library",
     "push_preferences",
     # ``memory_changes``: ``GET /v1/memory-changes`` lists committed
