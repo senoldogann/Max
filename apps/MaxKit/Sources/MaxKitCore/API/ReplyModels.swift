@@ -63,30 +63,35 @@ public struct ReplyToOut: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// The card a reply quotes: its title, price and image, as the engine
-/// copied them when the reply was written.
+/// The card a reply quotes: its title, price, link and image, as the
+/// engine copied them when the reply was written. The link lets the
+/// quote tell a place card (a map link) from a plain link when it has
+/// no picture to draw (task 890).
 public struct ReplyItemOut: Codable, Equatable, Hashable, Sendable {
     public var id: String?
     public var title: String?
     public var subtitle: String?
     public var price: String?
     public var originalPrice: String?
+    public var url: String?
     public var image: CardImageOut?
 
     public init(
         id: String? = nil, title: String? = nil, subtitle: String? = nil,
-        price: String? = nil, originalPrice: String? = nil, image: CardImageOut? = nil
+        price: String? = nil, originalPrice: String? = nil, url: String? = nil,
+        image: CardImageOut? = nil
     ) {
         self.id = id
         self.title = title
         self.subtitle = subtitle
         self.price = price
         self.originalPrice = originalPrice
+        self.url = url
         self.image = image
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, subtitle, price, image
+        case id, title, subtitle, price, url, image
         case originalPrice = "original_price"
     }
 }
