@@ -66,7 +66,7 @@ public struct SecretRequestCard: View {
                     .disabled(request.isDeciding)
                     .accessibilityIdentifier("secret-card-field")
                 VStack(spacing: 4) {
-                    ChatCardButton(title: localized("Save to vault"), fill: .link, ink: nil) {
+                    ChatCardButton(title: localized("Save to vault", table: "Chat"), fill: .link, ink: nil) {
                         let typed = value
                         value = ""
                         onSave(typed)
@@ -77,7 +77,7 @@ public struct SecretRequestCard: View {
                         value = ""
                         onCancel()
                     } label: {
-                        MaxTheme.text(localized("Never mind"), style: .body, color: .textPrimary)
+                        MaxTheme.text(localized("Never mind", table: "Chat"), style: .body, color: .textPrimary)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -96,17 +96,17 @@ public struct SecretRequestCard: View {
                     .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                     .accessibilityHidden(true)
                 MaxTheme.text(
-                    localized("Saved to the vault on your Mac"),
+                    localized("Saved to the vault on your Mac", table: "Chat"),
                     style: .caption, color: .textSecondary
                 )
             }
             .accessibilityIdentifier("secret-card-saved")
         case .cancelled:
-            MaxTheme.text(localized("Cancelled"), style: .caption, color: .textSecondary)
+            MaxTheme.text(localized("Cancelled", table: "Chat"), style: .caption, color: .textSecondary)
         case .expired:
-            MaxTheme.text(localized("Expired"), style: .caption, color: .textSecondary)
+            MaxTheme.text(localized("Expired", table: "Shared"), style: .caption, color: .textSecondary)
         case .unknown:
-            MaxTheme.text(localized("Unknown"), style: .caption, color: .textSecondary)
+            MaxTheme.text(localized("Unknown", table: "Shared"), style: .caption, color: .textSecondary)
         }
     }
 
@@ -117,7 +117,7 @@ public struct SecretRequestCard: View {
             case .code: "Code"
             case .password, .unknown: "Password"
             }
-        return String(localized: LocalizedStringResource(key, locale: locale, bundle: .module))
+        return String(localized: LocalizedStringResource(key, table: "Chat", locale: locale, bundle: .module))
     }
 
     #if os(iOS)
@@ -141,5 +141,5 @@ public func secretTitleText(kind: SecretKind, site: String, locale: Locale) -> S
         case .code: "Max is asking for your \(site) code"
         case .password, .unknown: "Max is asking for your \(site) password"
         }
-    return String(localized: LocalizedStringResource(key, locale: locale, bundle: .module))
+    return String(localized: LocalizedStringResource(key, table: "Chat", locale: locale, bundle: .module))
 }

@@ -8,8 +8,9 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from maxd.store import MIGRATIONS, DeviceTokenStore, connect
+from maxd.store import DeviceTokenStore, connect
 from maxd.store.device_proof import encode_base64url
+from maxd.store.migrations import known_count
 from maxd.store.tokens import hash_token
 
 
@@ -39,7 +40,7 @@ def test_migrations_are_idempotent(tmp_path: Path) -> None:
 
     with closing(connect(store.database_path)) as connection:
         version = connection.execute("PRAGMA user_version").fetchone()[0]
-    assert version == len(MIGRATIONS)
+    assert version == known_count()
 
 
 def _device_key(store: DeviceTokenStore, device_id: int) -> tuple[str | None, str | None]:

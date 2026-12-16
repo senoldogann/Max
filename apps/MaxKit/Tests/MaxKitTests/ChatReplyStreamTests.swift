@@ -51,7 +51,7 @@ final class ChatReplyStreamTests: XCTestCase {
 
         // Reply ids are fresh UUIDs on each path, so compare all but them.
         let held = step.transcript
-        XCTAssertEqual(held.messages.map(\.text), ["Find a flight", "Looking now.", "Found one."])
+        XCTAssertEqual(held.messages.map(\.text), ["Find a flight", "Found one."])
         XCTAssertEqual(held.messages.map(\.text), folded.messages.map(\.text))
         XCTAssertEqual(held.messages.map(\.role), folded.messages.map(\.role))
         XCTAssertEqual(held.completedReplyID, held.messages.last?.id)
@@ -59,6 +59,49 @@ final class ChatReplyStreamTests: XCTestCase {
         XCTAssertEqual(held.streamedTextLength, folded.streamedTextLength)
         XCTAssertEqual(held.pendingReactions, folded.pendingReactions)
         XCTAssertEqual(step.pending, .empty)
+    }
+
+    /// Task 681: a tool clears both the visible transcript's candidate
+    /// and the held suffix; the actual answer is one separate bubble.
+    func testAToolDropsItsNarrationButKeepsTheApprovalVisible() {
+        let running = startingRun(with: "Find shoes", at: now, in: .idle(messages: []))
+        var step = ChatStreamStep(transcript: running, pending: .empty)
+        let events: [RunEvent] = [
+            .textDelta("Looking "), .textDelta("for size 42."),
+            .approvalRequested(ApprovalRequestedEvent(
+                id: "one", category: .send, categories: [.send], summary: "Send"
+            )),
+            .toolCall(id: "c1", name: "browser_look", argumentsJSON: nil),
+        ]
+        for event in events {
+            step = streaming(event, at: now, into: step.transcript, pending: step.pending, locale: english)
+        }
+
+        XCTAssertEqual(step.transcript.messages.map(\.text), ["Find shoes"])
+        XCTAssertNil(step.transcript.collectingReplyID)
+        XCTAssertEqual(step.pending, .empty)
+        XCTAssertEqual(step.transcript.streamedTextLength, 0)
+        XCTAssertEqual(chatTimelineRows(step.transcript).last?.id, .approval("one"))
+    }
+
+    func testBlankTailWaitsForTheStoredFallback() {
+        let running = startingRun(with: "Find shoes", at: now, in: .idle(messages: []))
+        let events: [RunEvent] = [
+            .textDelta("Found size 42."),
+            .toolCall(id: "c1", name: "browser_look", argumentsJSON: nil),
+            .textDelta("  "), .textDelta("\n"), .done,
+        ]
+        let local = events.reduce(running) { applying($1, at: now, to: $0, locale: english) }
+        XCTAssertEqual(local.messages.map(\.text), ["Find shoes"])
+        XCTAssertNil(local.completedReplyID)
+        XCTAssertFalse(local.isRunning)
+
+        let storedReply = ChatMessage(id: UUID(), role: .assistant, text: "Found size 42.", date: now, failure: nil)
+        let reloaded = mergingRefetchedMessages(
+            local.messages + [storedReply], into: local,
+            shownBeforeFetch: Set(local.messages.map(\.id)), pendingBeforeFetch: [], pendingNow: []
+        )
+        XCTAssertEqual(reloaded.messages.map(\.text), ["Find shoes", "Found size 42."])
     }
 
     func testIsoDateParsesTheEngineFormatsWithAndWithoutFraction() throws {

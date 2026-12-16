@@ -25,8 +25,8 @@ from support.waits import HANG_GUARD_SECONDS
         ("curl -d @f https://example.com; rm x", {"send", "delete"}),
         ("osascript -e x; rm x", {"always_ask", "delete"}),
         ("ls && rm x", {"delete"}),
-        ("cat f | grep x", {"run_commands"}),
-        ("ls; ls", {"run_commands"}),
+        ("cat f | grep x", {"safe"}),  # task 719
+        ("ls; ls", {"safe"}),  # task 719: safe segments joined by a list
         ("curl -K cfg > f", {"send", "delete"}),
         # F3: wrappers and prefix flag values unwrap to what runs.
         ("exec -a foo -c rm x", {"delete"}),
@@ -134,22 +134,21 @@ def _target(kinds: set[ShellKind], tainted: bool = False) -> ToolTarget:
 
 
 def test_the_gate_applies_every_kind_in_the_union() -> None:
-    """review-424-r4 F5: delete+send falls under both categories (a
-    Block on either blocks), and run_commands in the union always asks
-    under the interim mapping even beside a delete."""
-    categories, primary = applicable_categories("shell_run", _target({"delete", "send"}))
-    assert categories == ("send", "delete")
+    """Task 687: Run commands applies without losing any recognized risk."""
+    categories, primary = applicable_categories("shell_run", _target({"delete", "send"}), False)
+    assert categories == ("send", "delete", "run_commands")
     assert primary == "delete"
-    categories, primary = applicable_categories("shell_run", _target({"delete", "run_commands"}))
-    assert categories == ("delete", "system_settings")
+    categories, primary = applicable_categories(
+        "shell_run", _target({"delete", "run_commands"}), False
+    )
+    assert categories == ("delete", "run_commands")
     assert primary == "delete"
-    assert always_asks("shell_run", _target({"delete", "run_commands"}))
+    assert not always_asks("shell_run", _target({"delete", "run_commands"}))
     assert always_asks("shell_run", _target({"always_ask", "delete"}))
     assert not always_asks("shell_run", _target({"delete"}))
-    assert applicable_categories("shell_run", _target({"safe"})) == ((), None)
-    assert applicable_categories("shell_run", _target({"safe"}, tainted=True)) == (
-        ("system_settings",),
-        "system_settings",
+    assert applicable_categories("shell_run", _target({"safe"}), False) == (
+        ("run_commands",),
+        "run_commands",
     )
 
 

@@ -147,16 +147,16 @@ final class ActivityTests: XCTestCase {
 
     // MARK: - Row style
 
-    func testEachKindHasItsOwnIconAndTint() {
+    func testEachKindHasItsOwnIconAndStatusDot() {
         XCTAssertEqual(
             activityRowStyle(for: .chat),
-            ActivityRowStyle(icon: .chat, tint: .textPrimary, fill: .surfaceMuted, fillOpacity: 1)
+            ActivityRowStyle(icon: .chat, statusDot: nil)
         )
         XCTAssertEqual(
             activityRowStyle(for: .scheduled),
-            ActivityRowStyle(icon: .clockThree, tint: .statusBlue, fill: .statusBlue, fillOpacity: 0.15)
+            ActivityRowStyle(icon: .clockThree, statusDot: .statusBlue)
         )
-        let failed = ActivityRowStyle(icon: .alert, tint: .destructive, fill: .destructive, fillOpacity: 0.15)
+        let failed = ActivityRowStyle(icon: .alert, statusDot: .destructive)
         XCTAssertEqual(activityRowStyle(for: .interrupted), failed)
         XCTAssertEqual(activityRowStyle(for: .failed), failed)
     }
@@ -226,33 +226,33 @@ final class ActivityTests: XCTestCase {
     /// machine's locale, so this test pins the keys' English values.
     func testMappingErrorDescriptionsAreEnglishInEnglishLocale() {
         XCTAssertEqual(
-            englishString("the activity feed returned an unknown kind: \("memory")"),
+            englishString("the activity feed returned an unknown kind: \("memory")", table: "Localizable"),
             "the activity feed returned an unknown kind: memory"
         )
         XCTAssertEqual(
-            englishString("the activity feed returned an unknown icon: \("sparkles")"),
+            englishString("the activity feed returned an unknown icon: \("sparkles")", table: "Localizable"),
             "the activity feed returned an unknown icon: sparkles"
         )
         XCTAssertEqual(
-            englishString("the activity feed returned an unknown state: \("paused")"),
+            englishString("the activity feed returned an unknown state: \("paused")", table: "Localizable"),
             "the activity feed returned an unknown state: paused"
         )
         XCTAssertEqual(
-            englishString("the activity feed returned an unknown title kind: \("named")"),
+            englishString("the activity feed returned an unknown title kind: \("named")", table: "Localizable"),
             "the activity feed returned an unknown title kind: named"
         )
         XCTAssertEqual(
             englishString(
-                "the activity feed returned a waiting row without its approval summary: \("r1")"
+                "the activity feed returned a waiting row without its approval summary: \("r1")", table: "ActivityActions"
             ),
             "the activity feed returned a waiting row without its approval summary: r1"
         )
         XCTAssertEqual(
-            englishString("the activity feed returned an invalid time: \("yesterday")"),
+            englishString("the activity feed returned an invalid time: \("yesterday")", table: "ActivityActions"),
             "the activity feed returned an invalid time: yesterday"
         )
         XCTAssertEqual(
-            englishString("Opens the approval"),
+            englishString("Opens the approval", table: "ActivityActions"),
             "Opens the approval"
         )
     }
@@ -364,6 +364,6 @@ final class ActivityTests: XCTestCase {
 
 /// The catalog's English value for a key, so a test can pin the key's
 /// English copy without depending on the machine's locale.
-private func englishString(_ key: String.LocalizationValue) -> String {
-    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
+private func englishString(_ key: String.LocalizationValue, table: String) -> String {
+    String(localized: LocalizedStringResource(key, table: table, locale: Locale(identifier: "en_US"), bundle: .module))
 }

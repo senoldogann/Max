@@ -32,7 +32,7 @@ final class UnknownEnumsRoundTripTests: XCTestCase {
         XCTAssertEqual(try encode(EngineMessageKind.unknown("digest")), "\"digest\"")
         XCTAssertEqual(try encode(DeviceKind.unknown("kiosk")), "\"kiosk\"")
         XCTAssertEqual(
-            try encode(PermissionState.unknown("limited")), "\"limited\""
+            try encode(PermissionState.unknown("future_grant")), "\"future_grant\""
         )
         XCTAssertEqual(try encode(ActivityKind.unknown("memory")), "\"memory\"")
         XCTAssertEqual(try encode(ActivityState.unknown("running")), "\"running\"")
@@ -70,7 +70,7 @@ final class UnknownEnumsRoundTripTests: XCTestCase {
     // MARK: - Neutral fallbacks
 
     func testUnknownValuesReadNeutrally() throws {
-        let unknown = String(localized: "Unknown", bundle: .module)
+        let unknown = String(localized: "Unknown", table: "Shared", bundle: .module)
         let approval = Approval(
             id: "a1", runID: "r1", tool: "browser_navigate",
             category: .webBrowsing, categories: [.webBrowsing], summary: "Open",
@@ -79,20 +79,21 @@ final class UnknownEnumsRoundTripTests: XCTestCase {
         )
         let presentation = approvalRowPresentation(for: approval)
         XCTAssertEqual(presentation.statusText, unknown)
-        XCTAssertEqual(presentation.statusColor, .textSecondary)
+        XCTAssertEqual(presentation.statusDot, .textSecondary)
 
-        XCTAssertEqual(feedStatusTint(.unknown("skipped")), .textSecondary)
+        XCTAssertNil(feedStatusDot(.unknown("skipped")))
         XCTAssertEqual(
             activityRowStyle(for: .unknown("memory")),
-            ActivityRowStyle(icon: .chat, tint: .textPrimary, fill: .surfaceMuted, fillOpacity: 1)
+            ActivityRowStyle(icon: .chat, statusDot: nil)
         )
         let idea = Idea(
             id: "idea-1", title: "Sort", why: "Growing.", kind: .unknown("goal"),
             prompt: "Sort them", cron: nil, createdAt: Date(timeIntervalSince1970: 0)
         )
         XCTAssertEqual(ideaRowModel(idea).icon, .more)
-        XCTAssertEqual(ideaRowModel(idea).tint, .textSecondary)
-        let status = permissionStatusPresentation(for: .unknown("limited"))
+        XCTAssertEqual(ideaRowModel(idea).ink, .textSecondary)
+        XCTAssertNil(ideaRowModel(idea).statusDot)
+        let status = permissionStatusPresentation(for: .unknown("future_grant"))
         XCTAssertEqual(status.text, unknown)
         XCTAssertNil(status.dot)
         XCTAssertEqual(scheduleProviderName("other"), "other")
@@ -100,7 +101,7 @@ final class UnknownEnumsRoundTripTests: XCTestCase {
         XCTAssertNil(liveActionText(for: .unknown("teleport"), host: nil, locale: Locale(identifier: "en_US")))
         XCTAssertEqual(
             activityActionText(for: .unknown("teleport"), locale: Locale(identifier: "en_US")),
-            String(localized: LocalizedStringResource("Unknown", locale: Locale(identifier: "en_US"), bundle: .module))
+            String(localized: LocalizedStringResource("Unknown", table: "Shared", locale: Locale(identifier: "en_US"), bundle: .module))
         )
         XCTAssertNil(conversationApprovalMode(conversation(mode: "sometimes")))
     }

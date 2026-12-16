@@ -4,17 +4,21 @@ import asyncio
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from maxd.agent.prompt import build_system_prompt, cap_memory_text
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.recall import MAX_RESULT_CHARS, RecallTools
+from maxd.agent.tools.taint import WITHHELD
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryContents, MemoryFiles
 from maxd.store import ConversationStore, initialize_database
 from maxd.store.conversation_delete import delete_conversation
+from maxd.store.conversation_taint import ConversationTaintStore
 from support.gates import FullAutoGate
 
-_RUN = RunContext("current-run", "full_auto", None, "fixture-chat")
+_RUN = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 class _DenyGate:
@@ -75,6 +79,44 @@ def test_recall_and_then_or_fallback(tmp_path: Path) -> None:
     text = _recall(db, "elma kiraz")
     assert "Both" in text and "One" in text
     assert _recall(db, "kiraz") == "No past conversation matched."
+
+
+def test_recall_snippets_keep_a_later_correction(tmp_path: Path) -> None:
+    """Task 775 (dot audit of d7a237a5): a 'summer Helsinki' recall
+    returned the first three tentative summer snippets and omitted the
+    only later correction containing Helsinki, because snippets were
+    the first three matching messages. Snippet choice must cover
+    distinct terms before repeating one."""
+    db = tmp_path / "test.sqlite"
+    initialize_database(db)
+    _chat(
+        db,
+        "Trip",
+        [
+            "Maybe summer in Oulu, first idea.",
+            "Summer in Oulu still sounds fine.",
+            "Summer plans: Oulu again, probably.",
+            "Correction: Helsinki, not Oulu.",
+        ],
+    )
+    text = _recall(db, "summer Helsinki")
+    assert "Correction: Helsinki, not Oulu." in text
+    assert sum(1 for line in text.splitlines() if line.startswith("- ")) == 3
+
+
+def test_recall_fallback_ranks_by_term_coverage(tmp_path: Path) -> None:
+    """Task 775: with no chat matching every term, the fallback ranked
+    by recency alone, so newer one-term chats pushed the only two-term
+    chat past the five-chat cap. Coverage ranks first, then recency."""
+    db = tmp_path / "test.sqlite"
+    initialize_database(db)
+    _chat(db, "Two terms", ["Elma ve armut aldık."])
+    for index in range(5):
+        _chat(db, f"One term {index}", ["Sadece elma."])
+    text = _recall(db, "elma armut kiraz")
+    assert "Two terms" in text
+    assert text.index("Two terms") < text.index("One term 4")
+    assert "One term 0" not in text
 
 
 def test_recall_excludes_engine_and_scheduled_chats(tmp_path: Path) -> None:
@@ -192,3 +234,52 @@ def test_truncated_prompt_edit_gets_full_text_then_proceeds(tmp_path: Path) -> N
         assert "Fact 300 changed." in files.read().memory
 
     asyncio.run(scenario())
+
+
+def test_recall_from_a_tainted_chat_taints_this_one(tmp_path: Path) -> None:
+    # Review of task 319: an excerpt of a tainted conversation carries
+    # its untrusted text here, so this conversation is marked before
+    # the result returns; an untainted hit does not mark it.
+    db = tmp_path / "test.sqlite"
+    initialize_database(db)
+    past = _chat(db, "Browsed", ["hedef sayfa"])
+    current = _chat(db, "Current", ["şimdi"], run_id="current-run")
+    tools = RecallTools(db, FullAutoGate()).registry()
+    clean = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
+    result = asyncio.run(tools.call(clean, "memory_recall", {"query": "hedef"}))
+    assert not result.is_error, result.text
+    assert not clean.taint.is_set()
+    assert not ConversationTaintStore(db).is_tainted(current)
+
+    ConversationTaintStore(db).mark_run(f"run-{past}")
+    assert ConversationTaintStore(db).is_tainted(past)
+    run = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
+    result = asyncio.run(tools.call(run, "memory_recall", {"query": "hedef"}))
+    assert not result.is_error, result.text
+    assert "hedef sayfa" in result.text
+    assert run.taint.is_set()
+    assert ConversationTaintStore(db).is_tainted(current)
+
+
+def test_recall_withholds_the_result_when_the_mark_cannot_be_stored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Task 319: an excerpt from a tainted chat marks this conversation
+    # before it returns; when the mark cannot be stored the excerpt is
+    # withheld, never handed over unmarked.
+    db = tmp_path / "test.sqlite"
+    initialize_database(db)
+    past = _chat(db, "Browsed", ["hedef sayfa"])
+    _chat(db, "Current", ["şimdi"], run_id="current-run")
+    ConversationTaintStore(db).mark_run(f"run-{past}")
+
+    def fail(store: ConversationTaintStore, run_id: str) -> None:
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(ConversationTaintStore, "mark_run", fail)
+    tools = RecallTools(db, FullAutoGate()).registry()
+    run = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
+    result = asyncio.run(tools.call(run, "memory_recall", {"query": "hedef"}))
+    assert result.is_error
+    assert result.text == WITHHELD
+    assert "hedef sayfa" not in result.text

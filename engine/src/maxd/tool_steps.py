@@ -27,6 +27,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import uuid4
 
+from maxd.agent.tools.step_timing import StepTiming, timing_from_dict
 from maxd.json_types import JsonObject, JsonValue
 
 type ToolStepKind = Literal[
@@ -102,6 +103,7 @@ type ToolStepReason = Literal[
     "policy_blocked",
     "policy_unreadable",
     "hard_denied",
+    "unshowable",
     "owner_control",
     "run_ended",
     "cancelled",
@@ -115,6 +117,7 @@ TOOL_STEP_REASONS: tuple[ToolStepReason, ...] = (
     "policy_blocked",
     "policy_unreadable",
     "hard_denied",
+    "unshowable",
     "owner_control",
     "run_ended",
     "cancelled",
@@ -167,6 +170,8 @@ class ToolStepEvent:
     agent: int = 0
     depth: int = 0
     counts: ToolStepCounts = field(default_factory=ToolStepCounts)
+    #: Per desktop step clocks (task 690); empty for every other step.
+    timings: tuple[StepTiming, ...] = ()
 
 
 #: The gate's refusal for the call this task is running, if it made one.
@@ -278,7 +283,7 @@ def stream_step(
 
 def tool_step_to_dict(event: ToolStepEvent) -> JsonObject:
     """Serialise one step to its persisted JSON object form."""
-    return {
+    data: JsonObject = {
         "type": "tool_step",
         "call_id": event.call_id,
         "agent": event.agent,
@@ -292,6 +297,9 @@ def tool_step_to_dict(event: ToolStepEvent) -> JsonObject:
         "started_at": event.started_at,
         "duration_ms": event.duration_ms,
     }
+    if event.timings:
+        data["timings"] = [timing.to_dict() for timing in event.timings]
+    return data
 
 
 def _require_string(data: JsonObject, key: str) -> str:
@@ -352,6 +360,12 @@ def tool_step_from_dict(data: JsonObject) -> ToolStepEvent:
         not isinstance(duration, int) or isinstance(duration, bool) or duration < 0
     ):
         raise ValueError("tool step field 'duration_ms' must be a non-negative integer or null")
+    raw_timings = data.get("timings")
+    timings: tuple[StepTiming, ...] = ()
+    if raw_timings is not None:
+        if not isinstance(raw_timings, list):
+            raise ValueError("tool step field 'timings' must be a list")
+        timings = tuple(timing_from_dict(item) for item in raw_timings)
     return ToolStepEvent(
         call_id=_require_string(data, "call_id"),
         kind=kind,
@@ -364,6 +378,7 @@ def tool_step_from_dict(data: JsonObject) -> ToolStepEvent:
         agent=_require_int(data, "agent"),
         depth=_require_int(data, "depth"),
         counts=_counts_from_dict(data.get("counts")),
+        timings=timings,
     )
 
 
