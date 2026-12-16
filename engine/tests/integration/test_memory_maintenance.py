@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
-from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
+from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.api.app import MemoryMaintenance, create_app_with_maintenance
@@ -94,9 +94,12 @@ class _Setup:
         self.restricted: ToolRegistry = consolidation_registry(
             consolidation, ApprovalGate(broker, tidy_tokens, policy)
         )
-        self.tidy = LocalMcp(browser, self.restricted, tidy_tokens)
         self.app: FastAPI = create_app_with_maintenance(
-            settings, provider, self.mcp, broker, MemoryMaintenance(consolidation, self.tidy)
+            settings,
+            provider,
+            self.mcp,
+            broker,
+            MemoryMaintenance(consolidation, tokens=tidy_tokens),
         )
 
     async def write(self, content: str) -> None:
@@ -142,7 +145,7 @@ async def _scenario(tmp_path: Path) -> None:
         assert 'memory_write(file="memory")' in provider.prompts[0]
         assert "every distinct fact" in provider.prompts[0]
         connection = provider.connections[0]
-        assert connection is not None and connection.url.endswith(MEMORY_MCP_PATH)
+        assert connection is not None
         await setup.append("one more fact")
         assert len(app.state.run_tasks) == 1
         [tidy_run] = RunStore(settings.database_path).list_in_flight()
@@ -199,16 +202,13 @@ def test_crossing_memory_budget_starts_one_visible_run(tmp_path: Path) -> None:
     asyncio.run(_scenario(tmp_path))
 
 
-def _call(content: str) -> JsonObject:
-    return {
-        "jsonrpc": "2.0",
-        "id": 2,
-        "method": "tools/call",
-        "params": {"name": "memory_write", "arguments": {"file": "memory", "content": content}},
-    }
-
-
 async def _exercise_mcp_boundary(setup: _Setup, provider: WaitingProvider) -> None:
+    """The tidy token opens nothing on /mcp; the rewrite is registry-only.
+
+    The tidy MCP endpoint is removed (task 546): the legacy tidy run's
+    restricted registry is exercised in-process until the final
+    removal slice deletes it with these tests.
+    """
     app = setup.app
     async with (
         app.router.lifespan_context(app),
@@ -226,25 +226,30 @@ async def _exercise_mcp_boundary(setup: _Setup, provider: WaitingProvider) -> No
             RunContext("chat-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
         )
         broad = {"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {chat_token}"}
-        assert (await client.post(MEMORY_MCP_PATH, json=listing)).status_code == 401
-        assert (await client.post(MEMORY_MCP_PATH, json=listing, headers=broad)).status_code == 401
+        assert (
+            await client.post("/mcp/memory-tidy", json=listing, headers=limited)
+        ).status_code == 404
         assert (await client.post(MCP_PATH, json=listing, headers=limited)).status_code == 401
         assert (await client.post(MCP_PATH, json=listing, headers=broad)).status_code == 200
-        response = await client.post(MEMORY_MCP_PATH, json=listing, headers=limited)
-        assert response.status_code == 200
-        assert [tool["name"] for tool in response.json()["result"]["tools"]] == ["memory_write"]
-        response = await client.post(MEMORY_MCP_PATH, headers=limited, json=_call("tidier"))
-        assert response.status_code == 200
-        assert response.json()["result"]["isError"] is False
+        [tidy_run] = RunStore(setup.app.state.settings.database_path).list_in_flight()
+        write = await setup.restricted.call(
+            RunContext(
+                tidy_run.id,
+                "full_auto",
+                None,
+                tidy_run.require_conversation_id(),
+                ConversationTaint(False),
+            ),
+            "memory_write",
+            {"file": "memory", "content": "tidier"},
+        )
+        assert not write.is_error
         twice = await setup.restricted.call(
             _RUN, "memory_write", {"file": "memory", "content": "twice"}
         )
         assert twice.is_error
         provider.finish.set()
         await asyncio.gather(*app.state.run_tasks)
-        # The tidy token died with its run.
-        after = await client.post(MEMORY_MCP_PATH, json=listing, headers=limited)
-        assert after.status_code == 401
 
 
 async def _restricted_scenario(tmp_path: Path) -> None:
@@ -295,7 +300,7 @@ def test_growth_during_tidy_warns_without_undoing_owner_edit(
         asyncio.run(scenario())
 
 
-def test_the_tidy_endpoint_needs_its_own_tokens(tmp_path: Path) -> None:
+def test_the_tidy_run_needs_its_own_tokens(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
     files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
     browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
@@ -307,11 +312,14 @@ def test_the_tidy_endpoint_needs_its_own_tokens(tmp_path: Path) -> None:
         tmp_path, files, PolicyStore(tmp_path / "maxd.sqlite3"), COOLDOWN, memory.writer
     )
     mcp = LocalMcp(browser, memory.registry(), tokens)
-    shared = LocalMcp(browser, consolidation_registry(consolidation, FullAutoGate()), tokens)
     broker = ApprovalBroker(ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS)
     with pytest.raises(ValueError, match="own run tokens"):
         _ = create_app_with_maintenance(
-            settings, WaitingProvider(), mcp, broker, MemoryMaintenance(consolidation, shared)
+            settings,
+            WaitingProvider(),
+            mcp,
+            broker,
+            MemoryMaintenance(consolidation, tokens=tokens),
         )
 
 

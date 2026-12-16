@@ -15,13 +15,13 @@ from typing import cast
 
 import httpx
 import uvicorn
-from mcp import ClientSession, types
-from mcp.client.streamable_http import streamable_http_client
 
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
+from maxd.agent.tools.registry import ToolRegistry, ToolResult
 from maxd.api.app import MemoryMaintenance, create_app_with_maintenance
 from maxd.api.auth import API_VERSION
 from maxd.approvals.broker import ApprovalBroker
@@ -33,19 +33,25 @@ from maxd.memory.consolidation import COOLDOWN, MemoryConsolidation
 from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
-from maxd.store import DeviceTokenStore
+from maxd.store import DeviceTokenStore, RunStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.policy import PolicyStore
 from support.gates import FullAutoGate
-from support.mcp_client import mcp_http_client
 from support.waits import HANG_GUARD_SECONDS
 
 
 class _TidyProvider:
-    """Calls the tidy rewrite tool over its real MCP endpoint."""
+    """Calls the tidy rewrite tool on the restricted registry in-process.
 
-    def __init__(self) -> None:
-        self.results: list[types.CallToolResult] = []
+    The tidy MCP endpoint is removed (task 546); the legacy tidy run
+    is exercised directly until the final removal slice deletes it
+    with these tests.
+    """
+
+    def __init__(self, registry: ToolRegistry, database_path: Path) -> None:
+        self.registry = registry
+        self.database_path = database_path
+        self.results: list[ToolResult] = []
 
     async def stream(
         self,
@@ -55,17 +61,20 @@ class _TidyProvider:
         choice: ModelChoice,
     ) -> AsyncGenerator[StreamEvent]:
         assert mcp is not None
-        async with (
-            mcp_http_client(mcp.token) as authorized,
-            streamable_http_client(mcp.url, http_client=authorized) as (read, write),
-            ClientSession(read, write) as session,
-        ):
-            await session.initialize()
-            self.results.append(
-                await session.call_tool(
-                    "memory_write", {"file": "memory", "content": "tidy fact\n"}
-                )
+        [run] = RunStore(self.database_path).list_in_flight()
+        self.results.append(
+            await self.registry.call(
+                RunContext(
+                    run.id,
+                    "full_auto",
+                    None,
+                    run.require_conversation_id(),
+                    ConversationTaint(False),
+                ),
+                "memory_write",
+                {"file": "memory", "content": "tidy fact\n"},
             )
+        )
         yield TextDelta("done")
         yield Done()
 
@@ -92,14 +101,14 @@ class _Setup:
         self.memory.on_memory_change(self.consolidation.changed)
         tidy_tokens = RunTokens()
         tidy_gate = ApprovalGate(self.broker, tidy_tokens, self.policy)
-        tidy = LocalMcp(browser, consolidation_registry(self.consolidation, tidy_gate), tidy_tokens)
-        self.provider = _TidyProvider()
+        registry = consolidation_registry(self.consolidation, tidy_gate)
+        self.provider = _TidyProvider(registry, self.settings.database_path)
         self.app = create_app_with_maintenance(
             self.settings,
             self.provider,
             LocalMcp(browser, self.memory.registry(), RunTokens()),
             self.broker,
-            MemoryMaintenance(self.consolidation, tidy),
+            MemoryMaintenance(self.consolidation, tokens=tidy_tokens),
         )
         devices = DeviceTokenStore(self.settings.database_path)
         self.headers = {
