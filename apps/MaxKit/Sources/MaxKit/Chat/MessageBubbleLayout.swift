@@ -69,11 +69,13 @@ struct MessageCardsBlock: View {
     let message: ChatMessage
     let cardImages: CardImageLoader?
     let numberedQuestionID: String?
+    let canActOnDrafts: Bool
     let onChooseQuestion: (AskQuestion, QuestionOption) -> Void
+    let onMessageDraftAction: (MessageDraftCard, MessageDraftAction) async throws -> MessageDraftOut
 
     var hasContent: Bool {
         !message.cardLists.isEmpty || !message.mailCards.isEmpty || !message.questions.isEmpty
-            || !message.officeFileCards.isEmpty
+            || !message.officeFileCards.isEmpty || !message.messageDraftCards.isEmpty
     }
 
     var body: some View {
@@ -81,6 +83,11 @@ struct MessageCardsBlock: View {
             ForEach(message.cardLists) { CardsBlock($0, images: cardImages) }
             ForEach(message.mailCards) { MailCardBlock($0) }
             ForEach(message.officeFileCards) { OfficeFileCardBlock($0) }
+            ForEach(message.messageDraftCards) { card in
+                MessageDraftCardBlock(card, canAct: canActOnDrafts) { action in
+                    try await onMessageDraftAction(card, action)
+                }
+            }
             ForEach(message.questions) { question in
                 QuestionBlock(question, showsNumberHints: question.id == numberedQuestionID) {
                     onChooseQuestion(question, $0)
