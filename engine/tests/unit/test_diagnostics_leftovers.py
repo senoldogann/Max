@@ -93,7 +93,7 @@ def test_a_check_cancelled_through_end_run_writes_expired(tmp_path: Path) -> Non
         async def scenario() -> None:
             task = asyncio.create_task(fixture.gate.check(run, "browser_open", _TARGET))
             await _pending_card(fixture)
-            fixture.broker.end_run(run.run_id)
+            await fixture.broker.end_run(run.run_id)
             with pytest.raises(asyncio.CancelledError):
                 await task
 

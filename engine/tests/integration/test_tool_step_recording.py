@@ -8,16 +8,20 @@ the second call the owner refused. Web search is Max's own tool (task
 
 import asyncio
 import json
+import threading
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Literal
 
 import httpx
+import pytest
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.dispatch import dispatch_tool
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
+from maxd.agent.tools.refusal_recording import recording_refusals
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.untrusted import ignore_untrusted_content
 from maxd.agent.tools.web_search import WebSearchTools
@@ -43,13 +47,17 @@ from maxd.providers.base import (
     ToolCall,
 )
 from maxd.settings import Settings
+from maxd.step_refused import StepRefusal, StepRefused
 from maxd.store import ConversationStore, RunStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.run_queue import MessageRun, enqueue
-from maxd.tool_steps import ToolStepEvent
+from maxd.store.runs import EventPayload
+from maxd.tool_steps import ToolStepEvent, note_step_refusal
 from maxd.web.search import SearchHit
 from support.gates import FullAutoGate
 from support.policy_fixture import PolicyFixture
+from support.progress_fixture import make_launcher, make_settings
+from support.run_stop import entered
 from support.waits import HANG_GUARD_SECONDS
 
 
@@ -211,3 +219,151 @@ def test_a_web_search_records_one_step_from_the_tool_not_the_stream(tmp_path: Pa
     assert (step["kind"], step["tool"], step["outcome"]) == ("web_search", "web_search", "ok")
     assert step["target"] is None
     assert "secret" not in str(step)
+
+
+class _HeldProvider:
+    def __init__(self) -> None:
+        self.tokens = RunTokens()
+        self.ready = asyncio.Future[RunContext]()
+        self.finish = asyncio.Event()
+
+    async def stream(
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
+    ) -> AsyncIterator[StreamEvent]:
+        assert mcp is not None
+        run = self.tokens.resolve(mcp.token)
+        assert run is not None
+        yield TextDelta("reply")
+        self.ready.set_result(run)
+        await self.finish.wait()
+        yield Done()
+
+
+class _HeldStep:
+    """Hold only the first tool write. A synchronous writer must fail, not deadlock."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.entered = asyncio.Event()
+        self.release = threading.Event()
+        self.writers: list[int] = []
+        loop = asyncio.get_running_loop()
+        main = threading.get_ident()
+        original = RunStore.append_event
+
+        def write(store: RunStore, run_id: str, event: EventPayload) -> int:
+            if isinstance(event, (ToolStepEvent, StepRefused)):
+                self.writers.append(threading.get_ident())
+                if len(self.writers) == 1:
+                    loop.call_soon_threadsafe(self.entered.set)
+                    if threading.get_ident() != main:
+                        assert self.release.wait(HANG_GUARD_SECONDS)
+            return original(store, run_id, event)
+
+        monkeypatch.setattr(RunStore, "append_event", write)
+
+
+type RefusalPath = Literal["none", "dispatch", "registry"]
+
+
+async def _call(run: RunContext, store: RunStore, agent: int, path: RefusalPath) -> ToolResult:
+    async def goals(_run: RunContext, _arguments: JsonObject) -> ToolResult:
+        assert path != "dispatch"
+        if path == "registry":
+            note_step_refusal("hard_denied")
+            return ToolResult("blocked", True, refusal=StepRefusal("hard_denied"))
+        return ToolResult("none", False)
+
+    def record(run_id: str, event: StepRefused) -> None:
+        store.append_event(run_id, event)
+
+    run.activity.note_call_agent(
+        str(agent), agent, 1, "other" if path == "dispatch" else "max-worker"
+    )
+    registry = ToolRegistry([(ToolSpec("goal_list", "", {"type": "object"}), goals)])
+    return await dispatch_tool(
+        run,
+        recording_refusals(registry, record),
+        "goal_list",
+        {},
+        OwnerControl(),
+        str(agent),
+    )
+
+
+@pytest.mark.parametrize("stop", [False, True])
+@pytest.mark.parametrize("path", ["none", "dispatch", "registry"])
+def test_two_request_writes_drain_before_terminal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stop: bool, path: RefusalPath
+) -> None:
+    """Task 752 audit: dispatch blocked the loop on a busy SQLite writer.
+    MCP requests are not the run task. Killing one request cannot let the
+    second pass its write, or the run's Stop or Done pass either write.
+    """
+
+    async def scenario() -> None:
+        settings = make_settings(tmp_path)
+        provider = _HeldProvider()
+        held = _HeldStep(monkeypatch)
+        broker = ApprovalBroker(ApprovalStore(settings.database_path), 60)
+        draining = asyncio.Event()
+        launcher = make_launcher(settings, provider, provider.tokens, broker)
+        try:
+            chat = ConversationStore(settings.database_path).create_conversation("chat")
+            run_id = launcher.interactive(chat.id, "first", None)
+            assert run_id is not None
+            run = await provider.ready
+            close = run.activity.step_writes.close
+
+            async def close_writes() -> None:
+                draining.set()
+                await close()
+
+            monkeypatch.setattr(run.activity.step_writes, "close", close_writes)
+            store = RunStore(settings.database_path)
+            task = next(iter(launcher.tasks))
+            first = asyncio.create_task(_call(run, store, 1, path))
+            await held.entered.wait()
+            assert threading.get_ident() not in held.writers
+            second = asyncio.create_task(_call(run, store, 2, "none"))
+            await entered()
+            first.cancel()
+            stopping = asyncio.create_task(launcher.stop(run_id, reason="owner")) if stop else None
+            if not stop:
+                provider.finish.set()
+            await draining.wait()
+            await entered()
+            first.cancel()
+            assert not task.done() and not second.done()
+            assert len(held.writers) == 1
+            # A request already holding the context cannot register a new
+            # write once the run closes, even while the database is busy.
+            await _call(run, store, 3, "none")
+            held.release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+            assert not (await second).is_error
+            if stopping is not None:
+                assert await stopping == "stopped"
+            else:
+                await task
+            events = store.list_events(run_id, 0)
+            assert [e.type for e in events] == [
+                "text_delta",
+                *(["step_refused"] if path != "none" else []),
+                "tool_step",
+                "tool_step",
+                "error" if stop else "done",
+            ]
+            steps = [e.data for e in events if e.type == "tool_step"]
+            assert [step["agent"] for step in steps] == [1, 2]
+            if path != "none":
+                assert (steps[0]["outcome"], steps[0]["reason"]) == ("denied", "hard_denied")
+        finally:
+            held.release.set()
+            await launcher.close()
+
+    asyncio.run(asyncio.wait_for(scenario(), HANG_GUARD_SECONDS))

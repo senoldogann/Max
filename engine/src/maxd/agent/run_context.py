@@ -16,6 +16,7 @@ from maxd.agent.progress import (
     history_entry,
     observe,
 )
+from maxd.agent.step_writes import StepWrites
 from maxd.net.addresses import browser_host
 from maxd.rich_items import MessageItem
 from maxd.schedules.models import ApprovalMode
@@ -101,6 +102,10 @@ class RunActivity:
     #: Hosts a fill landed on this run, normalized (lowercase, no
     #: trailing dot), for the screenshot refusal (task 359).
     _filled_hosts: set[str] = field(default_factory=set, repr=False)
+
+    step_writes: StepWrites = field(
+        default_factory=StepWrites, init=False, compare=False, repr=False
+    )
 
     def begin(self) -> bool:
         """Count one tool call and report whether another was already running."""

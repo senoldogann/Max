@@ -16,7 +16,6 @@ import pytest
 from maxd.api import run_launch
 from maxd.api.run_crash import FinalWriteFailed, crashed_run_event, end_crashed_run
 from maxd.api.run_limits import timed_out_message
-from maxd.approvals.broker import ApprovalBroker
 from maxd.diagnostics.current import set_sink, utc_now
 from maxd.diagnostics.sink import SINK_FILE_NAME, DiagnosticsSink
 from maxd.json_types import JsonObject
@@ -32,6 +31,7 @@ from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore, connect
+from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
 from support.run_lifecycle import DUE, NOW
 from support.run_stop import (
@@ -220,10 +220,10 @@ def test_a_task_crash_outside_the_final_write_ends_failed_not_cancelled(
     """A crash that is not the final write still is nobody's cancellation."""
     settings = stop_settings(tmp_path)
 
-    def broken_end_run(_broker: ApprovalBroker, _run_id: str) -> None:
+    def broken_expiry(_store: ApprovalStore, _run_id: str) -> None:
         raise RuntimeError("broker cleanup failed")
 
-    monkeypatch.setattr(ApprovalBroker, "end_run", broken_end_run)
+    monkeypatch.setattr(ApprovalStore, "expire_run", broken_expiry)
     provider = HeldProvider(set(), False, False)
     launcher = stop_launcher(settings, provider, stop_limits(60, 60), None)
     log_dir = tmp_path / "logs"
@@ -271,10 +271,10 @@ def test_restart_recovery_writes_one_cancelled_line(tmp_path: Path) -> None:
 
 
 def _crash_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
-    def broken_end_run(_broker: ApprovalBroker, _run_id: str) -> None:
+    def broken_expiry(_store: ApprovalStore, _run_id: str) -> None:
         raise RuntimeError("broker cleanup failed")
 
-    monkeypatch.setattr(ApprovalBroker, "end_run", broken_end_run)
+    monkeypatch.setattr(ApprovalStore, "expire_run", broken_expiry)
 
 
 def test_a_stop_that_meets_a_crashing_cleanup_ends_stopped(
