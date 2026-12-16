@@ -121,12 +121,16 @@ def _open_own_textedit(document: Path) -> int:
     starts: the owner's own documents are never touched, and a second instance is not
     an option because the driver refuses to choose between two apps with one bundle ID.
     """
-    if running := _textedit_pids():
-        pytest.skip(f"TextEdit is open (pids {sorted(running)}); close it to run this test.")
+    before = _textedit_pids()
+    if before:
+        pytest.skip(f"TextEdit is open (pids {sorted(before)}); close it to run this test.")
     subprocess.run(["open", "-F", "-b", _BUNDLE, str(document)], check=True, timeout=5)
     end = monotonic() + 5
     while monotonic() < end:
-        if started := _textedit_pids():
+        started = _textedit_pids() - before
+        if len(started) > 1:
+            pytest.skip(f"TextEdit ownership is uncertain (new pids {sorted(started)}).")
+        if started:
             return started.pop()
         sleep(0.05)
     pytest.fail("TextEdit did not start for the test document within 5 seconds.")
@@ -187,8 +191,28 @@ async def _editor_ref_or_skip(tools: ToolRegistry, token: str) -> str:
     return ref
 
 
+def _capture_started_textedit(before: set[int], missing: str) -> int:
+    """The one TextEdit pid the test started since ``before``.
+
+    More than one new pid means the owner opened a window meanwhile, so
+    ownership is uncertain and the test skips without ending any instance.
+    """
+    started = _textedit_pids() - before
+    if not started:
+        pytest.fail(missing)
+    if len(started) > 1:
+        pytest.skip(f"TextEdit ownership is uncertain (new pids {sorted(started)}).")
+    return started.pop()
+
+
 def _end_textedit(pid: int) -> None:
-    os.kill(pid, signal.SIGTERM)
+    """End the test's own TextEdit instance, never another one."""
+    if pid not in _textedit_pids():
+        return
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
     end = monotonic() + 5
     while monotonic() < end and pid in _textedit_pids():
         sleep(0.05)
@@ -233,7 +257,7 @@ def test_textedit_look_type_and_read(tmp_path: Path) -> None:
     finally:
         # The typed text leaves the document dirty, so end the test's own instance
         # rather than leaving a window on the Mac's screen after every run.
-        os.kill(pid, signal.SIGTERM)
+        _end_textedit(pid)
 
 
 def test_textedit_type_into_a_protected_document_is_refused(tmp_path: Path) -> None:
@@ -282,10 +306,13 @@ def test_open_starts_textedit_and_a_named_look_sees_its_window(tmp_path: Path) -
     TextEdit must be closed when it starts, as above; the instance the open step started is
     ended afterwards.
     """
-    if running := _textedit_pids():
-        pytest.skip(f"TextEdit is open (pids {sorted(running)}); close it to run this test.")
+    before = _textedit_pids()
+    if before:
+        pytest.skip(f"TextEdit is open (pids {sorted(before)}); close it to run this test.")
+    owned: int | None = None
 
     async def scenario() -> None:
+        nonlocal owned
         service = DesktopService(MacDriver(tmp_path / "data"), monotonic)
         try:
             tools = DesktopTools(service, FullAutoGate(), None).registry()
@@ -297,7 +324,9 @@ def test_open_starts_textedit_and_a_named_look_sees_its_window(tmp_path: Path) -
             if "System Settings → Privacy & Security" in opened.text:
                 pytest.fail(opened.text)
             assert "Steps completed: 0" not in opened.text, opened.text
-            assert _textedit_pids(), "TextEdit is not running after the open step."
+            owned = _capture_started_textedit(
+                before, "TextEdit is not running after the open step."
+            )
             end = monotonic() + 8
             seen = ""
             failed = True
@@ -326,8 +355,8 @@ def test_open_starts_textedit_and_a_named_look_sees_its_window(tmp_path: Path) -
     try:
         asyncio.run(scenario())
     finally:
-        for pid in _textedit_pids():
-            _end_textedit(pid)
+        if owned is not None:
+            _end_textedit(owned)
 
 
 def test_open_with_a_wrong_case_bundle_id_starts_textedit(tmp_path: Path) -> None:
@@ -335,10 +364,13 @@ def test_open_with_a_wrong_case_bundle_id_starts_textedit(tmp_path: Path) -> Non
     wrong-case ID opens the app and reports success instead of "did not start".
     TextEdit must be closed when it starts, as above.
     """
-    if running := _textedit_pids():
-        pytest.skip(f"TextEdit is open (pids {sorted(running)}); close it to run this test.")
+    before = _textedit_pids()
+    if before:
+        pytest.skip(f"TextEdit is open (pids {sorted(before)}); close it to run this test.")
+    owned: int | None = None
 
     async def scenario() -> None:
+        nonlocal owned
         service = DesktopService(MacDriver(tmp_path / "data"), monotonic)
         try:
             tools = DesktopTools(service, FullAutoGate(), None).registry()
@@ -350,15 +382,17 @@ def test_open_with_a_wrong_case_bundle_id_starts_textedit(tmp_path: Path) -> Non
             if "System Settings → Privacy & Security" in opened.text:
                 pytest.fail(opened.text)
             assert "Steps completed: 0" not in opened.text, opened.text
-            assert _textedit_pids(), "TextEdit is not running after the open step."
+            owned = _capture_started_textedit(
+                before, "TextEdit is not running after the open step."
+            )
         finally:
             await service.close()
 
     try:
         asyncio.run(scenario())
     finally:
-        for pid in _textedit_pids():
-            _end_textedit(pid)
+        if owned is not None:
+            _end_textedit(owned)
 
 
 def test_open_by_a_refused_name_is_refused_and_launches_nothing(tmp_path: Path) -> None:
