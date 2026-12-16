@@ -55,7 +55,8 @@ extension PermissionPolicyScreen {
     }
 
     /// The one-time confirmation before turning the mode on: what stops
-    /// asking, that Block still blocks, and that turning it off later
+    /// asking, that Block still blocks, that actions already waiting
+    /// for approval may continue at once, and that turning it off later
     /// restores the rows without undoing anything already done.
     var neverAskConfirmationSheet: some View {
         VStack(alignment: .leading, spacing: 16) {
