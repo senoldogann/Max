@@ -296,6 +296,19 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 return row.maxPerMessage == 10 && row.videoMaxBytes == nil
                     && row.videoMediaTypes == nil
             }
+        case "PUT /v1/attachments/{attachment_id} response 422.detail.code",
+            "POST /v1/conversations/{conversation_id}/messages response 422.detail.code":
+            // Both refusals decode through EngineRefusalEnvelope,
+            // whose code is nil when an older engine sends only
+            // its sentence (task 672).
+            return {
+                let json = #"{"detail":{}}"#
+                let row = try JSONDecoder().decode(
+                    EngineRefusalEnvelope.self, from: Data(json.utf8))
+                return row.detail?.code == nil
+                    && EngineRefusalEnvelope.code(
+                        in: #"{"detail":"This attachment is not available."}"#) == nil
+            }
         case "GET /v1/policy response 200.site_rules",
             "PATCH /v1/policy/categories/{category_id} response 200.site_rules",
             "DELETE /v1/policy/site-rules/{scheme}/{host} response 200.site_rules":
