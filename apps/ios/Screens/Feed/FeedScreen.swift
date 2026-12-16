@@ -48,6 +48,7 @@ struct FeedScreen: View {
                 ForEach(session.items) { item in
                     FeedRow(
                         row: feedRowModel(item, now: .now, calendar: .current, locale: .current),
+                        session: session,
                         onOpen: { onOpenConversation(item.conversationID, item.id) }
                     )
                     if item.id != session.items.last?.id {
@@ -70,6 +71,7 @@ struct FeedScreen: View {
 struct FeedRow: View {
 
     let row: FeedRowModel
+    let session: FeedSession
     let onOpen: () -> Void
 
     var body: some View {
@@ -86,6 +88,11 @@ struct FeedRow: View {
                     MaxTheme.verbatim(row.meta, style: .caption)
                 }
                 Spacer(minLength: 0)
+                if case .picture(let pictureID) = feedRowThumbnail(for: row) {
+                    FeedPicture(imageID: pictureID, session: session)
+                        .frame(width: 56, height: 56)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
             }
             .padding(.vertical, MaxTheme.Spacing.listRowVertical)
             .contentShape(Rectangle())

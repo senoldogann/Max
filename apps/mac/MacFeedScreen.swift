@@ -94,7 +94,8 @@ struct MacFeedScreen: View {
                 let row = feedRowModel(item, now: .now, calendar: calendar, locale: locale)
                 MacFeedRow(
                     row: row,
-                    time: activityRowTimeText(item.finishedAt, calendar: calendar, locale: locale)
+                    time: activityRowTimeText(item.finishedAt, calendar: calendar, locale: locale),
+                    session: session
                 ) {
                     onOpenConversation(row.conversationID, row.runID)
                 }
@@ -133,6 +134,7 @@ struct MacRowIcon: View {
 private struct MacFeedRow: View {
     let row: FeedRowModel
     let time: String
+    let session: FeedSession
     let onOpen: () -> Void
 
     var body: some View {
@@ -164,6 +166,11 @@ private struct MacFeedRow: View {
                     .accessibilityIdentifier("feed-discuss")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if case .picture(let pictureID) = feedRowThumbnail(for: row) {
+                FeedPicture(imageID: pictureID, session: session)
+                    .frame(width: 56, height: 56)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
             menu
         }
         .padding(.vertical, MaxTheme.Spacing.listRowVertical)
