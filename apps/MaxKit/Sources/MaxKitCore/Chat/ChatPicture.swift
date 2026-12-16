@@ -122,9 +122,12 @@ package func sentPhotoFrames(sizes: [CGSize], limit: CGFloat, spacing: CGFloat) 
         origin.x += size.width + spacing
         rowHeight = max(rowHeight, size.height)
     }
-    let widest = frames.map(\.maxX).max() ?? 0
+    // Foundation off Apple platforms has no CGRect edge accessors, so
+    // the edges come from origin and size.
+    func right(_ frame: CGRect) -> CGFloat { frame.origin.x + frame.size.width }
+    let widest = frames.map(right).max() ?? 0
     return frames.map { frame in
-        let rowRight = frames.filter { $0.minY == frame.minY }.map(\.maxX).max() ?? widest
+        let rowRight = frames.filter { $0.origin.y == frame.origin.y }.map(right).max() ?? widest
         return frame.offsetBy(dx: widest - rowRight, dy: 0)
     }
 }
