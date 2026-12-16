@@ -26,6 +26,7 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.taint import TAINTED_CARD_REFUSAL
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.memory_card import (
+    full_text_refusal,
     scheduled_result,
     tainted_write_refusal,
     unshowable_result,
@@ -204,10 +205,13 @@ class MemoryTools:
         if forgotten:
             return refusal_result(Applied(text, (), (Dropped(forgotten[0], "forgotten"),)))
         change, forgotten_keys = await asyncio.to_thread(card_change, text, dry)
-        if run.taint.is_set() and (
-            refusal := await asyncio.to_thread(tainted_write_refusal, text, dry.text, change)
-        ):
-            # The owner approves the diff itself (task 319).
+        refusal = (
+            await asyncio.to_thread(tainted_write_refusal, text, dry.text, change)
+            if run.taint.is_set()
+            else full_text_refusal(change)
+        )
+        if refusal is not None:
+            # The owner approves the diff itself (tasks 319 and 361).
             return unshowable_result("memory_edit", "MEMORY.md", refusal)
         target = ToolTarget(
             "",

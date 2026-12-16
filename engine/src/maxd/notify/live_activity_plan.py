@@ -15,9 +15,12 @@ from typing import Literal
 
 from maxd.notify.live_activity import END_DISMISSAL_SECONDS, LiveActivityState
 
-#: Run origin, as ``api/run_limits.RunKind`` names it; hooks spawn as
-#: ``scheduled``. Private tidy/text jobs never reach the lock screen.
-type RunOrigin = Literal["chat", "scheduled", "tidy", "text_job"]
+#: Run origin, as ``store.runs.RunKind`` names it; hooks spawn as
+#: ``scheduled``. Private tidy/text jobs and memory passes never reach the
+#: lock screen: only chat and scheduled runs are ever eligible.
+type RunOrigin = Literal[
+    "chat", "scheduled", "tidy", "text_job", "memory_reflection", "memory_review"
+]
 #: What the wiring should do for one device.
 type ActivityAction = Literal["start", "update", "end", "forget"]
 
