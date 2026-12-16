@@ -109,7 +109,10 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
         assert RunStore(settings.database_path).prompt_version(key) is None
         first = _model_ideas(client)
         assert [idea["title"] for idea in first] == ["Plan tea", "Check the plan", "Çay 🫖"]
-        assert [idea["emoji"] for idea in first] == ["🫖", None, None]
+        # An idea without an emoji omits the key: a required nullable field would break
+        # the stable-tag contract gate (an old engine never sends it).
+        assert [idea.get("emoji") for idea in first] == ["🫖", None, None]
+        assert [("emoji" in idea) for idea in first] == [True, False, False]
         assert "emoji" in fake.calls[0][1]
         assert fake.calls[0][2] is None
         assert "Active for the test" in fake.calls[0][0][0].text
