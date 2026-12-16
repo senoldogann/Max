@@ -92,6 +92,7 @@ class UnknownStepCodes:
     error_code: str | None
     outcome: str | None
     reason: str | None
+    kind: str | None = None
 
     def restore(self, data: JsonObject) -> None:
         if self.error_code is not None:
@@ -100,21 +101,23 @@ class UnknownStepCodes:
             data["outcome"] = self.outcome
         if self.reason is not None:
             data["reason"] = self.reason
+        if self.kind is not None:
+            data["kind"] = self.kind
 
 
-def _future(value: JsonValue, known: tuple[str, ...]) -> str | None:
+def future_code(value: JsonValue, known: tuple[str, ...]) -> str | None:
     if value is None or value in known:
         return None  # Required fields still pass through the strict decoder.
     if not isinstance(value, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", value):
-        raise ValueError("invalid tool step code")
+        raise ValueError("invalid persisted enum token")
     return value
 
 
 def replay_codes(data: JsonObject) -> tuple[JsonObject, UnknownStepCodes | None]:
     """Adapt only descriptive fields. Never invent a kind or a successful outcome."""
-    error = _future(data.get("error_code"), TOOL_STEP_ERRORS)
-    outcome = _future(data.get("outcome"), TOOL_STEP_OUTCOMES)
-    reason = _future(data.get("reason"), TOOL_STEP_REASONS)
+    error = future_code(data.get("error_code"), TOOL_STEP_ERRORS)
+    outcome = future_code(data.get("outcome"), TOOL_STEP_OUTCOMES)
+    reason = future_code(data.get("reason"), TOOL_STEP_REASONS)
     if error is None and outcome is None and reason is None:
         return data, None
     adapted = data.copy()

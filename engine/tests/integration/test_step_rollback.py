@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from maxd.json_types import JsonObject
 from maxd.providers.base import Done, TextDelta, ToolCall
+from maxd.providers.events import event_from_dict, event_to_dict
 from maxd.recovery import INTERRUPTED_MESSAGE
 from maxd.settings import Settings
 from maxd.store import RunStore, connect
@@ -87,3 +89,63 @@ def test_resume_after_rollback(tmp_path: Path) -> None:
         assert "Cut off during: browser_look" in system
         assert "future_disconnect" not in system
         assert client.post(f"/v1/runs/{run_id}/resume").status_code == 409
+
+
+@pytest.mark.parametrize("archive", ["kind", "refusal"])
+def test_archived_unknown_diagnostic_keeps_the_row_and_does_not_grant_permission(
+    tmp_path: Path, archive: str
+) -> None:
+    """A new kind or refusal code must not break old-engine replay (task 885)."""
+    settings = Settings(data_dir=tmp_path)
+    run_id = _future_run(settings, outcome="denied", reason="tool_error")
+    store = RunStore(settings.database_path)
+    call, step, terminal = store.list_events(run_id, 0)
+    changed: JsonObject = (
+        {**step.data, "kind": "future_kind"}
+        if archive == "kind"
+        else {
+            "type": "step_refused",
+            "tool": "browser_look",
+            "reason": "future_rule",
+            "categories": ["web_browsing", "future_category"],
+            "title_key": "generic",
+            "title_args": {},
+        }
+    )
+    with closing(connect(settings.database_path)) as db, db:
+        db.execute(
+            "UPDATE run_events SET type = ?, data = ? WHERE id = ?",
+            (changed["type"], json.dumps(changed), step.id),
+        )
+    provider = TurnProvider([[TextDelta("Found it."), Done()]])
+    with client_for(settings, provider) as client:
+        if archive == "kind":
+            timeline = client.get(f"/v1/runs/{run_id}/steps")
+            [row] = timeline.json()["groups"][0]["steps"]
+            assert (row["kind"], row["outcome"]) == ("unknown", "denied")
+        else:
+            activity = client.get("/v1/activity", params={"limit": 10})
+            row = next(r for r in activity.json() if r["id"] == run_id)["refusal"]
+            assert row is not None and row["reason"] == "unknown"
+        response = client.get(f"/v1/runs/{run_id}/events")
+        frames = [json.loads(s[6:]) for s in response.text.splitlines() if s.startswith("data: ")]
+        ids = [int(s[4:]) for s in response.text.splitlines() if s.startswith("id: ")]
+        assert ids == [call.id, step.id, terminal.id]
+        assert [f["type"] for f in frames] == ["tool_call", changed["type"], "error"]
+        if archive == "kind":
+            assert frames[1]["kind"] == "unknown" and frames[1]["outcome"] == "denied"
+        else:
+            assert frames[1]["reason"] == "unknown"
+            assert frames[1]["categories"] == ["web_browsing", "unknown"]
+        assert "future_" not in response.text
+        assert client.get("/v1/approvals").json() == []
+        resumed = client.post(f"/v1/runs/{run_id}/resume")
+        assert resumed.status_code == 201
+        new_id = str(resumed.json()["run_id"])
+        wait_for(lambda: "done" in store.event_types(new_id), "resumed turn")
+        assert len(provider.calls) == 1
+        assert "future_" not in provider.calls[0][1]
+    assert store.list_events(run_id, 0)[1].data == changed
+    roundtrip = event_to_dict(event_from_dict(changed))
+    for field in ("kind", "reason", "categories"):
+        assert roundtrip.get(field) == changed.get(field)
