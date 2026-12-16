@@ -30,6 +30,7 @@ from maxd.api.run_limits import RunKind
 from maxd.api.run_plans import RunPlans
 from maxd.api.scheduled_launch import scheduled_claim
 from maxd.api.scheduled_queue import HookCall, QueueItem, ScheduledQueue
+from maxd.api.scheduled_retry import ScheduledRetry
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.service import DesktopError
 from maxd.providers.base import ChatMessage, Error
@@ -78,6 +79,7 @@ class ScheduledRuns:
         desktop_ready: Callable[[], None],
         broker: ApprovalBroker,
         queue: ScheduledQueue,
+        retry: ScheduledRetry,
         advances: ChatAdvances,
         scheduler_held: Callable[[], bool],
         plans: RunPlans,
@@ -90,6 +92,7 @@ class ScheduledRuns:
         self._desktop_ready = desktop_ready
         self._broker = broker
         self._queue = queue
+        self._retry = retry
         self._advances = advances
         self._scheduler_held = scheduler_held
         self._plans = plans
@@ -114,7 +117,7 @@ class ScheduledRuns:
         through record_schedule_outcome, which logs a store failure
         instead of raising: the store may be the thing that is
         failing, and that must not break the done callback's cleanup.
-        The push mirrors timed_out_schedule; notifier methods only
+        The push mirrors watchdog_ended_schedule; notifier methods only
         queue a delivery, so the queued task never waits on the
         network.
         """
@@ -143,16 +146,17 @@ class ScheduledRuns:
         except Exception as error:
             logger.warning("push_hook_failed", extra={"error": type(error).__name__}, exc_info=True)
 
-    async def timed_out_schedule(self, run: Run, event: Error) -> None:
-        """Feed a scheduled run's timeout to its failure streak and push.
+    async def watchdog_ended_schedule(self, run: Run, event: Error) -> None:
+        """Account for a watchdog ending and retry an eligible timeout.
 
-        The watchdog ends the run here, outside ``execute_run``, so
-        without this a timed-out scheduled run would neither count
-        toward the failure rule nor push. The cancelled run task
-        cannot finalize, so nothing counts twice. An owner stop
-        (``interrupted``) never reaches here.
-
-        The push goes out at most once, and only when the timeout won,
+        A timeout (``timed_out``) and a progress stop (``no_progress``,
+        task 370) both end the run here, outside ``execute_run``; without
+        this the run would neither count toward the failure rule nor push.
+        An owner hold past its ceiling (``owner_hold_expired``, task 597)
+        comes through here too: it never counts as a failure, but the owner
+        still gets the push. The cancelled task cannot finalize, so nothing
+        counts twice, and an owner stop (``interrupted``) never reaches
+        here. The push goes out at most once, and only when the watchdog won,
         because only that finalization reaches here. Notifier methods
         only queue a delivery; they never wait on the network, so
         awaiting the push here delays neither a joined stop nor
@@ -161,6 +165,10 @@ class ScheduledRuns:
         schedule_failures = await asyncio.to_thread(
             record_schedule_outcome, self._path, run, event, False
         )
+        if event.code == "timed_out":
+            # The cancelled task ran its done callback before the timeout
+            # committed. Only the winning finalization reaches this hook.
+            await self._retry.timeout_ended(run.id)
         notify = self._broker.notify
         if notify is None:
             return
@@ -204,7 +212,7 @@ class ScheduledRuns:
                     attachments=current_chat_attachments(
                         self._path,
                         self._settings.attachments_dir,
-                        run.conversation_id,
+                        run.require_conversation_id(),
                         run.id,
                     ),
                 ),
@@ -287,7 +295,9 @@ class ScheduledRuns:
                     extra={"schedule_id": schedule.id, "recorded": recorded},
                 )
             return None
-        message = MessageRun(None, schedule.prompt, schedule.provider, schedule.approval_mode, due)
+        message = MessageRun(
+            None, schedule.prompt, schedule.provider, schedule.approval_mode, due, kind="scheduled"
+        )
         # Store the queued row in the home chat, then advance that
         # chat: the run claims at once when the chat is idle and
         # waits behind an owner run otherwise. A store failure here
@@ -308,7 +318,7 @@ class ScheduledRuns:
         # before this returns, so registering the returned id in the
         # queue would leak that place until restart.
         self._queue.track(run.id, due)
-        self._advances.advance(run.conversation_id)
+        self._advances.advance(run.require_conversation_id())
         return run.id
 
     def _launch_hook(self, call: HookCall) -> str | None:
@@ -333,7 +343,9 @@ class ScheduledRuns:
             return None
         text = hook_run_text(schedule.prompt, call.payload)
         # Never the schedule's mode: see HOOK_APPROVAL_MODE.
-        message = MessageRun(None, text, schedule.provider, HOOK_APPROVAL_MODE, None, schedule)
+        message = MessageRun(
+            None, text, schedule.provider, HOOK_APPROVAL_MODE, None, schedule, kind="scheduled"
+        )
         failure = self._desktop_failure(schedule)
         plan = self._hook_plan(schedule, text)
         started = self._start(message, failure, plan, True, "scheduled")

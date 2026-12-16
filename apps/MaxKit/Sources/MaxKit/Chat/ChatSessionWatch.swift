@@ -46,7 +46,7 @@ extension ChatSession {
                 if self.isForegroundActive {
                     await self.pollOnce()
                 }
-                try? await Task.sleep(for: Self.watchPollInterval)
+                try? await Task.sleep(for: self.watchInterval)
             }
         }
     }
@@ -181,6 +181,7 @@ extension ChatSession {
             let recovery = previous == .lost ? authenticatedVersion : nil
             guard await returnLive(authenticatedVersion: recovery) else { return }
         case .lost:
+            revealInterruptedReply()
             authenticatedRecovery = nil
             reloadFailures = nil
             connection = .lost(readOnly: true)
@@ -264,6 +265,7 @@ extension ChatSession {
 
     /// The flags of a chat that reaches maxd again.
     private func becomeLive(after version: VersionOut? = nil) {
+        if transcript.interruptedReplyID != nil { transcript.interruptedReplyID = nil }
         authenticatedRecovery = version
         connection = .live
         cacheSavedAt = nil

@@ -45,7 +45,8 @@ final class MaxClientIntegrationTests: XCTestCase {
             case .error(let code, let message, _):
                 XCTFail("run failed with \(code): \(message)")
             case .started, .toolCall, .recoveryStep, .usage, .approvalRequested, .approvalResolved,
-                .toolStep, .stepRefused, .secretRequested, .secretResolved:
+                .toolStep, .stepRefused, .secretRequested, .secretResolved, .helpRequested,
+                .helpResolved:
                 break
             }
         }
