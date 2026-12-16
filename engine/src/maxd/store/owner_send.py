@@ -13,9 +13,16 @@ from uuid import uuid4
 
 from maxd.agent.instant.admission import MessageSource
 from maxd.reply_to import ReplyTarget
+from maxd.store.attachments import claimed_ids
 from maxd.store.conversation_text import search_keys
 from maxd.store.reply_targets import reply_columns, stored_reply_target
 from maxd.store.skills import invocation_pin
+from maxd.turn_location import TurnLocation
+
+
+def _location_json(location: TurnLocation | None) -> str | None:
+    """The stored location: rounded first, so a precise fix never lands."""
+    return location.rounded().model_dump_json() if location is not None else None
 
 
 class MessageIDConflict(Exception):
@@ -52,16 +59,6 @@ def _same_queue_request(
     return run_id
 
 
-def _claimed_attachment_ids(db: sqlite3.Connection, message_id: str) -> set[str]:
-    return {
-        item[0]
-        for item in cast(
-            "list[tuple[str]]",
-            db.execute("SELECT id FROM attachments WHERE message_id = ?", (message_id,)).fetchall(),
-        )
-    }
-
-
 @dataclass(frozen=True, slots=True)
 class OwnerSend:
     """One owner send as the admission transaction compares and stores it."""
@@ -72,30 +69,35 @@ class OwnerSend:
     attachment_ids: tuple[str, ...]
     skill: SkillInvocation | None
     reply_to: ReplyTarget | None
+    location: TurnLocation | None
     source: MessageSource | None = None
 
 
 def replayed_run(db: sqlite3.Connection, send: OwnerSend) -> str | None:
     """The run a stored message with this id made, or ``None`` for a new id.
 
-    The same id must carry the same text, files, reply target (task 641)
-    and source (task 691); anything else is a :class:`MessageIDConflict`.
+    The same id must carry the same text, files in the same order (task 760),
+    reply target (task 641), location (task 460) and source (task 691);
+    anything else is a :class:`MessageIDConflict`.
     """
     if send.message_id is None:
         return None
     row = cast(
-        "tuple[str, str, str, str | None, str | None] | None",
+        "tuple[str, str, str, str | None, str | None, str | None] | None",
         db.execute(
-            "SELECT conversation_id, text, role, run_id, source FROM messages WHERE id = ?",
+            "SELECT conversation_id, text, role, run_id, location_json, source"
+            " FROM messages WHERE id = ?",
             (send.message_id,),
         ).fetchone(),
     )
     if row is None:
         return None
-    existing = _same_queue_request(db, row[:4], send.conversation_id, send.text, send.skill)
-    if _claimed_attachment_ids(db, send.message_id) != set(send.attachment_ids):
+    if row[4] != _location_json(send.location):
         raise MessageIDConflict
-    if stored_reply_target(db, send.message_id) != send.reply_to or row[4] != send.source:
+    existing = _same_queue_request(db, row[:4], send.conversation_id, send.text, send.skill)
+    if claimed_ids(db, send.message_id) != send.attachment_ids:
+        raise MessageIDConflict
+    if stored_reply_target(db, send.message_id) != send.reply_to or row[5] != send.source:
         raise MessageIDConflict
     return existing
 
@@ -108,7 +110,8 @@ def insert_owner_message(
     db.execute(
         "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
         " search_text, search_text_tr, reply_to_message_id, reply_to_item_id,"
-        " reply_to_option_id, source) VALUES (?, ?, 'user', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " reply_to_option_id, location_json, source)"
+        " VALUES (?, ?, 'user', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             stored_message_id,
             send.conversation_id,
@@ -118,6 +121,7 @@ def insert_owner_message(
             folded,
             turkish,
             *reply_columns(send.reply_to),
+            _location_json(send.location),
             send.source,
         ),
     )

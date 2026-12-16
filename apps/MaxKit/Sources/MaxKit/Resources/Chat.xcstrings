@@ -201,6 +201,38 @@
         }
       }
     },
+    "Attachment" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attachment"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ek"
+          }
+        }
+      }
+    },
+    "Attachments cannot be sent with a skill command." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attachments cannot be sent with a skill command."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekler beceri komutuyla gönderilemez."
+          }
+        }
+      }
+    },
     "Back" : {
       "localizations" : {
         "en" : {
@@ -245,6 +277,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max ile satın al"
+          }
+        }
+      }
+    },
+    "Camera access is off. Turn it on in Settings." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Camera access is off. Turn it on in Settings."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kamera erişimi kapalı. Ayarlar’dan aç."
           }
         }
       }
@@ -397,6 +445,38 @@
         }
       }
     },
+    "Choose a file" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a file"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosya seç"
+          }
+        }
+      }
+    },
+    "Choose a photo or video" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a photo or video"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotoğraf veya video seç"
+          }
+        }
+      }
+    },
     "Clear reply" : {
       "localizations" : {
         "en" : {
@@ -525,6 +605,86 @@
         }
       }
     },
+    "Could not attach the file. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not attach the file. Try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosya eklenemedi. Tekrar dene."
+          }
+        }
+      }
+    },
+    "Could not open the file. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not open the file. Try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosya açılamadı. Tekrar dene."
+          }
+        }
+      }
+    },
+    "Could not save the file. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not save the file. Try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosya kaydedilemedi. Tekrar dene."
+          }
+        }
+      }
+    },
+    "Could not save the photo. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not save the photo. Try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotoğraf kaydedilemedi. Tekrar dene."
+          }
+        }
+      }
+    },
+    "Could not share the photo. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not share the photo. Try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotoğraf paylaşılamadı. Tekrar dene."
+          }
+        }
+      }
+    },
     "Delete this chat?" : {
       "localizations" : {
         "en" : {
@@ -605,6 +765,16 @@
         }
       }
     },
+    "Finish this step in the live view, then tap Continue. Nothing you type there is saved or logged." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu adımı canlı görünümde bitir, sonra Devam et’e dokun. Orada yazdığın hiçbir şey kaydedilmez veya günlüğe yazılmaz."
+          }
+        }
+      }
+    },
     "Finishing dictation…" : {
       "localizations" : {
         "en" : {
@@ -649,6 +819,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kimden: %@"
+          }
+        }
+      }
+    },
+    "Go to original" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go to original"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Asıl mesaja git"
           }
         }
       }
@@ -861,6 +1047,36 @@
         }
       }
     },
+    "Max needs you to finish a payment" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in ödemeyi tamamlamana ihtiyacı var"
+          }
+        }
+      }
+    },
+    "Max needs you to pass a check" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in bir kontrolü geçmene ihtiyacı var"
+          }
+        }
+      }
+    },
+    "Max needs you to sign in" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in giriş yapmana ihtiyacı var"
+          }
+        }
+      }
+    },
     "Message actions" : {
       "localizations" : {
         "en" : {
@@ -1005,6 +1221,38 @@
         }
       }
     },
+    "Open Settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Settings"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayarları aç"
+          }
+        }
+      }
+    },
+    "Open file" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open file"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosyayı aç"
+          }
+        }
+      }
+    },
     "Open in Mail" : {
       "localizations" : {
         "en" : {
@@ -1033,6 +1281,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tarayıcıda aç"
+          }
+        }
+      }
+    },
+    "Open live view" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canlı görünümü aç"
           }
         }
       }
@@ -1117,6 +1375,38 @@
         }
       }
     },
+    "Pause video" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause video"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videoyu duraklat"
+          }
+        }
+      }
+    },
+    "Photo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photo"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotoğraf"
+          }
+        }
+      }
+    },
     "Picture" : {
       "localizations" : {
         "en" : {
@@ -1161,6 +1451,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Resim yüklenemedi"
+          }
+        }
+      }
+    },
+    "Play video" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play video"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videoyu oynat"
           }
         }
       }
@@ -1223,6 +1529,22 @@
         }
       }
     },
+    "Remove attachment" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove attachment"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eki kaldır"
+          }
+        }
+      }
+    },
     "Reply in Mail" : {
       "localizations" : {
         "en" : {
@@ -1267,6 +1589,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max’e yanıt veriyorsun"
+          }
+        }
+      }
+    },
+    "Replying to yourself" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replying to yourself"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kendine yanıt veriyorsun"
           }
         }
       }
@@ -1335,6 +1673,22 @@
         }
       }
     },
+    "Save to Photos" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save to Photos"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotoğraflara kaydet"
+          }
+        }
+      }
+    },
     "Save to vault" : {
       "localizations" : {
         "en" : {
@@ -1347,6 +1701,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kasaya kaydet"
+          }
+        }
+      }
+    },
+    "Saved to Photos" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved to Photos"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotoğraflara kaydedildi"
           }
         }
       }
@@ -1633,6 +2003,22 @@
         }
       }
     },
+    "Take a photo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take a photo"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotoğraf çek"
+          }
+        }
+      }
+    },
     "The vault on your Mac cannot take this yet." : {
       "localizations" : {
         "en" : {
@@ -1713,6 +2099,38 @@
         }
       }
     },
+    "This file is too large. The limit is %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file is too large. The limit is %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu dosya çok büyük. Sınır %@."
+          }
+        }
+      }
+    },
+    "This file type is not supported." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file type is not supported."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu dosya türü desteklenmiyor."
+          }
+        }
+      }
+    },
     "This iPhone hasn’t reached it yet. Check that the Mac is awake, running Max, and on Tailscale, then try again." : {
       "localizations" : {
         "en" : {
@@ -1745,6 +2163,22 @@
         }
       }
     },
+    "This photo could not be loaded. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This photo could not be loaded. Try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu fotoğraf yüklenemedi. Tekrar dene."
+          }
+        }
+      }
+    },
     "This request is no longer pending." : {
       "localizations" : {
         "en" : {
@@ -1757,6 +2191,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu istek artık beklemiyor."
+          }
+        }
+      }
+    },
+    "This video could not be loaded. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This video could not be loaded. Try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu video yüklenemedi. Tekrar dene."
           }
         }
       }
@@ -1783,6 +2233,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Başka bir yol deneniyor"
+          }
+        }
+      }
+    },
+    "Uploading" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uploading"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yükleniyor"
           }
         }
       }
@@ -1815,6 +2281,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tarayıcı kullanılıyor"
+          }
+        }
+      }
+    },
+    "Video" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video"
           }
         }
       }
@@ -1895,6 +2377,32 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sen"
+          }
+        }
+      }
+    },
+    "You can attach up to %lld files." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can attach up to %lld files."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En fazla %lld dosya ekleyebilirsin."
+          }
+        }
+      }
+    },
+    "You finished this step" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu adımı tamamladın"
           }
         }
       }

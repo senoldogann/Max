@@ -24,6 +24,7 @@ from maxd.store.attachments import AttachmentStore
 from maxd.store.history import read_history_summary, store_history_summary
 from maxd.store.reply_quotes import new_nonce, prompt_text
 from maxd.store.run_resume import resume_origins, resume_root
+from maxd.turn_location import decode_location
 
 log = logging.getLogger(__name__)
 
@@ -68,9 +69,18 @@ def stub_attachments(records: Sequence[AttachmentRecord]) -> tuple[PromptAttachm
 def load_attachments(
     root: Path, records: Sequence[AttachmentRecord]
 ) -> tuple[PromptAttachment, ...]:
-    """The answered message's files, with their content read from ``root``."""
+    """The answered message's files, with their content read from ``root``.
+
+    A video's bytes are never read: no provider receives them (task 574),
+    and reading up to 200 MiB into memory to throw it away would tax every
+    run that answers, resumes or replays the message. It travels as the
+    same stub an earlier message's file does, with ``data`` null.
+    """
     loaded: list[PromptAttachment] = []
     for record in records:
+        if record.kind == "video":
+            loaded.append(_prompt_attachment(record, None))
+            continue
         data: bytes | None = None
         try:
             data = (root / record.id).read_bytes()
@@ -93,8 +103,9 @@ def chat_history(
     Earlier turns carry their tool digest, and past the history budget the
     oldest fold into the conversation's stored summary (task 338); a fold
     is stored before the run starts, so the next run reuses it instead of
-    folding the same turns again. A folded turn's files go with it: their
-    stubs named them while the turn travelled verbatim.
+    folding the same turns again. A folded turn's files fold as their
+    stubs in the summary, so a video the owner sent is still named —
+    and still marked unwatched — after its turn leaves the verbatim tail.
     """
     messages = ConversationStore(database_path).list_messages(conversation_id)
     by_id = {message.id: message for message in messages}
@@ -116,6 +127,8 @@ def chat_history(
                 if current
                 else stub_attachments(by_message.get(turn.id, ()))
             ),
+            current,
+            decode_location(turn.location_json),
         )
         for turn in chat_turns(messages, run_id)
         for current in [

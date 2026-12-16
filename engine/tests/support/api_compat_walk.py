@@ -114,6 +114,7 @@ _GATED_REQUEST_FIELDS: dict[str, str] = {
     # Task 698: the Mac settings save carries instant_commands only
     # when the engine's settings answer reports the switch.
     "PUT /v1/settings request.instant_commands": "message_source",
+    "POST /v1/approvals/{approval_id}/decision request.always_allow_site": "always_allow_site",
 }
 
 
