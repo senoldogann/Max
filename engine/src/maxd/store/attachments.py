@@ -23,6 +23,7 @@ from maxd.attachments.limits import (
 )
 from maxd.attachments.message_limits import check_message_totals
 from maxd.attachments.records import AttachmentKind, AttachmentRecord, PreparedAttachment
+from maxd.attachments.thumbnails import clear_thumbnails
 from maxd.store.attachment_files import UploadGate, UploadSlot, publish_bytes, remove_orphans
 from maxd.store.db import connect_existing
 
@@ -353,6 +354,7 @@ class AttachmentStore:
             # from the raw request parameter (the #375 review).
             db.execute("DELETE FROM attachments WHERE id = ? AND message_id IS NULL", (found[0],))
             self.path(found[0]).unlink(missing_ok=True)
+            clear_thumbnails(self.root, found[0])
         return "deleted"
 
     def sweep(self, now: float) -> tuple[int, int, int]:
@@ -380,6 +382,8 @@ class AttachmentStore:
             ]
             for key in fileless:
                 db.execute("DELETE FROM attachments WHERE id = ? AND message_id IS NULL", (key,))
+            for key in stale | set(fileless):
+                clear_thumbnails(self.root, key)
             known = _keys(db.execute("SELECT id FROM attachments").fetchall())
             removed = remove_orphans(self.root, known, now)
         return (len(stale), len(fileless), removed)
