@@ -13,7 +13,9 @@ final class ShareLimitsTests: XCTestCase {
         XCTAssertEqual(ShareFileKind.of(name: "a.bin", contentType: "image/png"), .image)
         XCTAssertEqual(ShareFileKind.of(name: "a.pdf", contentType: "application/pdf"), .pdf)
         XCTAssertEqual(ShareFileKind.of(name: "a.md", contentType: "text/markdown"), .text)
-        XCTAssertNil(ShareFileKind.of(name: "a.mov", contentType: "video/quicktime"))
+        XCTAssertEqual(ShareFileKind.of(name: "a.mov", contentType: "video/quicktime"), .video)
+        XCTAssertEqual(ShareFileKind.of(name: "a.mp4", contentType: "video/mp4"), .video)
+        XCTAssertNil(ShareFileKind.of(name: "a.avi", contentType: "video/x-msvideo"))
         XCTAssertNil(ShareFileKind.of(name: "a.zip", contentType: "application/zip"))
     }
 
@@ -32,6 +34,19 @@ final class ShareLimitsTests: XCTestCase {
         XCTAssertNil(total.admit(kind: .pdf, bytes: 15 * 1024 * 1024))
         XCTAssertEqual(total.admit(kind: .pdf, bytes: 6 * 1024 * 1024), .tooLarge)
         XCTAssertEqual(total.fileCount, 1)
+    }
+
+    func testVideoCountsTowardTheFileAndByteTotals() {
+        var admission = ShareAdmission()
+        // A video at the sheet's whole total goes; nothing else does.
+        XCTAssertNil(admission.admit(kind: .video, bytes: 20 * 1024 * 1024))
+        XCTAssertEqual(admission.admit(kind: .text, bytes: 1), .tooLarge)
+        XCTAssertEqual(admission.fileCount, 1)
+        // Over the total is refused however large the engine's own
+        // video cap is.
+        var over = ShareAdmission()
+        XCTAssertEqual(over.admit(kind: .video, bytes: 21 * 1024 * 1024), .tooLarge)
+        XCTAssertEqual(over.fileCount, 0)
     }
 
     func testOversizedPictureConvertsToJPEGWithinTheEdge() throws {

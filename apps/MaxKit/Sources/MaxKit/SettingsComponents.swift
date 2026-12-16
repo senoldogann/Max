@@ -116,6 +116,7 @@ public struct MaxSwitchToggleStyle: ToggleStyle {
         Toggle(configuration)
             .toggleStyle(.switch)
             .tint(MaxTheme.ColorToken.statusGreen.color)
+            .maxPointerCursor()
     }
 }
 

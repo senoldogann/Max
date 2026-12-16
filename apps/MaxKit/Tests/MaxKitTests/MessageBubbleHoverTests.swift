@@ -2,7 +2,11 @@ import SwiftUI
 import XCTest
 @testable import MaxKit
 
-/// The Mac hover actions beside a bubble (task 263, chat dress).
+#if os(macOS)
+    import AppKit
+#endif
+
+/// The message actions (task 263, chat dress; task 796 row).
 @MainActor
 final class MessageBubbleHoverTests: XCTestCase {
 
@@ -38,4 +42,32 @@ final class MessageBubbleHoverTests: XCTestCase {
         let second = MessageBubble(message, hoverActions: MessageHoverActions(copy: { _ = 1 }))
         XCTAssertEqual(first, second)
     }
+
+    #if os(macOS)
+        /// Task 796 follow-up, found in review of PR #878: the reserved
+        /// action row added its height under every message, the owner's
+        /// included. Only a reply reserves the row under its text; the
+        /// owner's actions overlay beside the bubble, so giving the
+        /// owner bubble actions must not change its height at all,
+        /// while a reply's grows by the row.
+        func testOnlyAReplyReservesTheActionRow() {
+            let reply = ChatMessage(
+                id: UUID(), role: .assistant, text: "Booked for Friday",
+                date: Date(timeIntervalSince1970: 0), failure: nil
+            )
+            let actions = MessageHoverActions(copy: {})
+            XCTAssertEqual(
+                height(of: MessageBubble(message, hoverActions: actions)),
+                height(of: MessageBubble(message)), accuracy: 0.5,
+                "the owner bubble reserved an action row under it")
+            XCTAssertGreaterThanOrEqual(
+                height(of: MessageBubble(reply, hoverActions: actions))
+                    - height(of: MessageBubble(reply)),
+                28, "the reply did not reserve its action row")
+        }
+
+        private func height(of bubble: MessageBubble) -> CGFloat {
+            NSHostingController(rootView: bubble.frame(width: 400)).view.fittingSize.height
+        }
+    #endif
 }

@@ -10,6 +10,7 @@ import SwiftUI
 /// here instead of per screen. On iOS there is no pointer hover and
 /// row heights stay the touch sizes, so rows are unchanged.
 private struct MaxRowHover: ViewModifier {
+    let wholeRow: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
 
@@ -27,6 +28,7 @@ private struct MaxRowHover: ViewModifier {
                         .padding(.horizontal, -12)
                 }
                 .onHover { isHovered = $0 }
+                .maxPointerCursor(when: wholeRow)
                 .animation(
                     reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered
                 )
@@ -38,8 +40,9 @@ private struct MaxRowHover: ViewModifier {
 
 extension View {
     /// The Mac content-page row treatment: the 28 pt minimum height and
-    /// the hover highlight under the pointer. A no-op on iOS.
-    public func maxRowHover() -> some View {
-        modifier(MaxRowHover())
+    /// the hover highlight under the pointer, plus the pointing hand over
+    /// the whole row when `wholeRow` is set. A no-op on iOS.
+    public func maxRowHover(wholeRow: Bool = false) -> some View {
+        modifier(MaxRowHover(wholeRow: wholeRow))
     }
 }

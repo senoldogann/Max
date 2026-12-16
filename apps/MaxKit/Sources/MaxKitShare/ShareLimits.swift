@@ -2,12 +2,15 @@ import Foundation
 
 /// What kind of file a share carries, by the engine's intake rules
 /// (`docs/composer-attachments.md`): images convert to JPEG, a PDF
-/// goes as itself, text goes as fenced text. Anything else maxd
-/// refuses, so the sheet refuses it first (task 444).
+/// goes as itself, text goes as fenced text, and an MP4 or MOV video
+/// goes as itself, kept and uploaded from its file, never read into
+/// the extension's memory. Anything else maxd refuses, so the sheet
+/// refuses it first (task 444).
 public enum ShareFileKind: Equatable, Sendable {
     case image
     case pdf
     case text
+    case video
 
     /// The kind a file name and content type name, or nil when maxd
     /// cannot take the file. The name decides for text, as in the
@@ -21,6 +24,11 @@ public enum ShareFileKind: Equatable, Sendable {
             return .image
         }
         if ext == "pdf" || contentType == "application/pdf" { return .pdf }
+        if ["mp4", "mov"].contains(ext)
+            || ["video/mp4", "video/quicktime"].contains(contentType)
+        {
+            return .video
+        }
         if ["txt", "md", "markdown", "csv", "json"].contains(ext) { return .text }
         return nil
     }
@@ -31,6 +39,10 @@ public enum ShareFileKind: Equatable, Sendable {
         switch self {
         case .image, .text: 5 * 1024 * 1024
         case .pdf: 20 * 1024 * 1024
+        // The engine's video cap (task 574). A share still counts a
+        // video toward the sheet's 20 MiB total below, so the sheet
+        // refuses a larger video before it is kept.
+        case .video: 200 * 1024 * 1024
         }
     }
 }
@@ -67,8 +79,9 @@ public enum ShareAdmissionRefusal: Equatable, Sendable {
 }
 
 /// The sheet's running count against the engine's per-message
-/// limits (five files, 20 MiB stored in total), checked on the
-/// bytes that will actually be kept, after image conversion. The
+/// limits (five files, 20 MiB stored in total; a video counts
+/// toward both), checked on the bytes that will actually be kept,
+/// after image conversion. The
 /// extension has no token or network, so these mirror
 /// `engine/src/maxd/attachments/limits.py` by hand.
 public struct ShareAdmission: Equatable, Sendable {

@@ -68,16 +68,12 @@ struct MacSchedulesPage: View {
             isCreating = true
         } label: {
             MaxIcon.plus.view(size: 20)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                .frame(width: 32, height: 32)
-                .background(MaxTheme.ColorToken.surfaceMuted.color, in: Circle())
                 .frame(
                     width: MaxTheme.Spacing.minTouchTarget,
                     height: MaxTheme.Spacing.minTouchTarget
                 )
-                .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MaxIconButtonStyle.chrome)
         .accessibilityLabel(Text("Create a schedule"))
         .accessibilityIdentifier("schedules-create")
     }

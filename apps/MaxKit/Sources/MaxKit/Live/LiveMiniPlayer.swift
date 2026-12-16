@@ -247,7 +247,7 @@ public struct LiveMiniPlayer: View {
     }
 
     /// Folds the player to the pill. The 44 pt target sits in the corner;
-    /// the glyph's own circle is smaller, over the picture.
+    /// only the glyph is visible over the picture.
     private var foldButton: some View {
         Button {
             folded = true
@@ -258,17 +258,14 @@ public struct LiveMiniPlayer: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 18, height: 18)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .frame(width: 30, height: 30)
-                .background(MaxTheme.ColorToken.surface.color, in: Circle())
                 .frame(
                     width: MaxTheme.Spacing.minTouchTarget,
                     height: MaxTheme.Spacing.minTouchTarget,
                     alignment: .topTrailing
                 )
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MaxIconButtonStyle.picture)
         .accessibilityLabel(Text(localized("Hide the live picture", table: "Live")))
         .accessibilityHidden(
             DrawerCoveredControl.liveMiniFold.isCovered(drawerOpen: isBehindDrawer)
@@ -285,12 +282,9 @@ public struct LiveMiniPlayer: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 18, height: 18)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .frame(width: 36, height: 36)
-                .maxRaisedSurface(Circle(), fill: .surface, border: .separator)
-                .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MaxIconButtonStyle.picture)
         .accessibilityLabel(Text(localized("Open full screen", table: "Live")))
         .accessibilityHidden(
             DrawerCoveredControl.liveMiniMaximize.isCovered(drawerOpen: isBehindDrawer)

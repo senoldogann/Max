@@ -120,6 +120,7 @@ public struct ActivityScreen: View {
                             Image(systemName: "arrow.clockwise")
                         }
                     }
+                    .maxPointerCursor()
                     .disabled(session.isLoading)
                     .accessibilityIdentifier("activity-refresh")
                 }
@@ -298,7 +299,7 @@ private struct ActivityRow: View {
         }
         .padding(.vertical, ActivityRowMetrics.vertical)
         .contentShape(Rectangle())
-        .maxRowHover()
+        .maxRowHover(wholeRow: true)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText(timeText: timeText))
     }
