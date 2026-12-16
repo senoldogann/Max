@@ -305,18 +305,18 @@
         }
       }
     },
-    "Max will stop asking before every action, including payments, sending, deleting, running commands, reading your clipboard and uploading files — even when an instruction may have come from a web page. Block still blocks. Turning it off later restores these rows as shown; it does not undo anything Max already did. Max may still stop when it needs something only you have, like a password or a login step." : {
+    "Max will stop asking before every action, including payments, sending, deleting, running commands, reading your clipboard and uploading files — even when an instruction may have come from a web page. Block still blocks. Actions already waiting for approval may continue immediately. Turning it off later restores these rows as shown; it does not undo anything Max already did. Max may still stop when it needs something only you have, like a password or a login step." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max will stop asking before every action, including payments, sending, deleting, running commands, reading your clipboard and uploading files — even when an instruction may have come from a web page. Block still blocks. Turning it off later restores these rows as shown; it does not undo anything Max already did. Max may still stop when it needs something only you have, like a password or a login step."
+            "value" : "Max will stop asking before every action, including payments, sending, deleting, running commands, reading your clipboard and uploading files — even when an instruction may have come from a web page. Block still blocks. Actions already waiting for approval may continue immediately. Turning it off later restores these rows as shown; it does not undo anything Max already did. Max may still stop when it needs something only you have, like a password or a login step."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max, ödemeler, gönderme, silme, komut çalıştırma, pano okuma ve dosya yükleme dahil her eylemden önce sormayı bırakacak; talimat bir web sayfasından gelmiş olabilecekken bile. Engelle yine engeller. Daha sonra kapatmak bu satırları gösterildiği gibi geri getirir; Max’ın çoktan yaptıklarını geri almaz. Max, parola ya da giriş adımı gibi yalnızca sende olan bir şeye ihtiyaç duyduğunda yine durabilir."
+            "value" : "Max, ödemeler, gönderme, silme, komut çalıştırma, pano okuma ve dosya yükleme dahil her eylemden önce sormayı bırakacak; talimat bir web sayfasından gelmiş olabilecekken bile. Engelle yine engeller. Onay bekleyen eylemler hemen devam edebilir. Daha sonra kapatmak bu satırları gösterildiği gibi geri getirir; Max’ın çoktan yaptıklarını geri almaz. Max, parola ya da giriş adımı gibi yalnızca sende olan bir şeye ihtiyaç duyduğunda yine durabilir."
           }
         }
       }

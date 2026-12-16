@@ -60,6 +60,7 @@ class ApprovalRequestedEvent(ResponseModel):
     always_allow_site: str | None = None
     #: "Allow for this run" offered (task 392); apps send scope only then.
     scope_offered: bool = False
+    ask_reason: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ApprovalResolvedEvent(BaseModel):

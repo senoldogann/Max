@@ -71,6 +71,7 @@ def presentation_json(presentation: ApprovalPresentation) -> JsonObject:
             }
             for detail in presentation.details
         ],
+        **({"ask_reason": presentation.ask_reason} if presentation.ask_reason else {}),
         "full_text": [
             {"label": row.label, "value": row.value, "sensitive": row.sensitive}
             for row in presentation.full_text
@@ -174,6 +175,7 @@ def presentation_from_json(raw: JsonValue) -> ApprovalPresentation | None:
         icon_of(icon),
         tuple(rows),
         full_text,
+        "tainted" if raw.get("ask_reason") == "tainted" else None,
     )
 
 

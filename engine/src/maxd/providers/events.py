@@ -99,6 +99,7 @@ def _approval_requested_dict(event: ApprovalRequested) -> JsonObject:
         },
         "icon": event.icon,
         "scope_offered": event.scope_offered,
+        **({"ask_reason": event.ask_reason} if event.ask_reason else {}),
         "details": [
             {"label": d.label, "value": d.value, "sensitive": d.sensitive, "kind": d.kind}
             for d in event.details
@@ -317,6 +318,7 @@ def _approval_requested_from(data: JsonObject) -> ApprovalRequested:
         if isinstance(offer := data.get("always_allow_site"), str)
         else None,
         scope_offered=data.get("scope_offered") is True,
+        ask_reason="tainted" if data.get("ask_reason") == "tainted" else None,
     )
 
 

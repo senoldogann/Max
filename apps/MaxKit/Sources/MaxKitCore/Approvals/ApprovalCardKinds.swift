@@ -61,6 +61,7 @@ public enum ApprovalIcon: OpenEnum {
 /// instead of failing the whole approval, and reads as the generic title.
 public enum ApprovalTitleKey: OpenEnum {
     case browserOpenSite
+    case webFetchSend
     case browserReadSite
     case browserUseControl
     case browserSubmitForm
@@ -81,6 +82,7 @@ public enum ApprovalTitleKey: OpenEnum {
     public init(rawValue: String) {
         switch rawValue {
         case "browser_open_site": self = .browserOpenSite
+        case "web_fetch_send": self = .webFetchSend
         case "browser_read_site": self = .browserReadSite
         case "browser_use_control": self = .browserUseControl
         case "browser_submit_form": self = .browserSubmitForm
@@ -104,6 +106,7 @@ public enum ApprovalTitleKey: OpenEnum {
     public var rawValue: String {
         switch self {
         case .browserOpenSite: return "browser_open_site"
+        case .webFetchSend: return "web_fetch_send"
         case .browserReadSite: return "browser_read_site"
         case .browserUseControl: return "browser_use_control"
         case .browserSubmitForm: return "browser_submit_form"

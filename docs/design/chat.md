@@ -14,21 +14,23 @@ Part of [Max design language](../design.md).
   with message text in any style: a reply's cards render as their own block under the text, as wide as
   the column, never beside the text or inside the text bubble — on the iPhone a horizontally scrolling
   strip, on the Mac the card row with hover, pointer and arrow-key paging (`docs/design/result-cards.md`).
-  Mail cards and questions sit in the same block; pictures and attachments ride with the text. A longer
-  reply shows as two or three parts at the paragraph
-  gap, reading as one continuous text (separate messages sit 12 pt apart),
+  Mail cards and questions sit in the same block; a reply's pictures and the other attachments
+  ride with the text, and the owner's sent photos are tiles above the bubble (task 903). A longer
+  reply shows as two or three parts at the paragraph gap, reading as one continuous text (separate messages sit 12 pt apart),
   each part about one screen, arriving one after another behind the typing dots with the new part's
   top scrolled to the top of the visible area; history and Reduce Motion show every part at once, and
   the menu and VoiceOver act on the whole message. A scheduled run's turn in its home chat is neither: it is one quiet
   centered `caption` line with the `clock-3` glyph, the schedule's prompt first line and when the run fired
   ("Sabah özeti · 08:30", the day named before today), never the owner's bubble, and it offers no edit or
-  ask-again. The reply under it is the run's answer. Pictures sit under the message text (alone when
-  there is no text), with 14 pt corners and a hairline edge. A picture Max drew stays at most
-  280 pt wide on the iPhone and 360 pt in the Mac column. The owner's photos fit inside a
-  120 pt square on the iPhone or a 160 pt square on the Mac, without cropping or enlarging
-  small photos. Several wrap side by side. A placeholder keeps the photo's shape while the
-  bytes load (a square when the size is unknown), and a picture that
-  cannot load says so with a retry. Placeholder and picture take the same box, narrowed to the column on a
+  ask-again. The reply under it is the run's answer. A picture Max drew sits under the reply text,
+  with 14 pt corners and a hairline edge, at most 280 pt wide on the iPhone and 360 pt in the Mac
+  column. The owner's sent photos are small rounded tiles of their own above the text bubble, aligned
+  to the owner's side like Messages, never inside the coloured bubble; the bubble holds only the
+  text (and any quote, file, video or location chip), and a photo alone has no bubble at all.
+  A tile fits inside a 160 pt square on the iPhone and the Mac alike, without cropping or
+  enlarging small photos. Several wrap side by side in a compact row, each row aligned to the
+  owner's side. A placeholder keeps the photo's shape while the bytes load (a square when the
+  size is unknown), and a picture that cannot load says so with a retry. Placeholder and picture take the same box, narrowed to the column on a
   narrow iPhone, and only a thumbnail sized for that box is decoded. A tap opens it large on black with close
   and share icons (full screen on the iPhone; a window-sized sheet on the Mac that `Esc` closes); sharing
   is how it saves. A long press on the iPhone and a right-click on the Mac offer Open picture and Copy
