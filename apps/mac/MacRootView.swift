@@ -175,28 +175,18 @@ struct MacRootView: View {
                 openSideChat(request.conversationID, runID: request.runID)
             }
         }
-        // A share kept while away sends on activation; a
-        // current-chat share waits for a chat to open; a sent
-        // share refreshes the open chat and the chat list.
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                // The active window owns the drain: rebind to its
-                // client and chat before draining.
-                if case .ready(let session, _, _, _, let client) = connection {
-                    shareDrain.bind(client: client, currentChat: { [weak session] in
-                        session?.openConversationID
-                    })
+        .modifier(
+            MacShareDrainHooks(
+                drain: shareDrain,
+                scenePhase: scenePhase,
+                openChatID: connection.session?.openConversationID,
+                rebind: { rebindShareDrain() },
+                didSend: {
+                    connection.session?.refreshOpenChat()
+                    Task { await reloadSideChats() }
                 }
-                Task { await shareDrain.drain() }
-            }
-        }
-        .onChange(of: connection.session?.openConversationID) { _, id in
-            if id != nil { Task { await shareDrain.drain() } }
-        }
-        .onChange(of: shareDrain.sentRevision) { _, _ in
-            connection.session?.refreshOpenChat()
-            Task { await reloadSideChats() }
-        }
+            )
+        )
         .onAppear(perform: updateRunNotifierVisibleChat)
         .onChange(of: visibleChatID) { _, _ in updateRunNotifierVisibleChat() }
         .modifier(MacScreenDiagnostics(selection: selection))
