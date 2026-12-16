@@ -120,6 +120,8 @@ class DesktopTools:
                         "click accepts modifiers. set_value replaces a focused field. "
                         "wait takes seconds (max 2 "
                         "per step); expect_text verifies new exact text after an action. "
+                        "Paste inserts text only in a focused editable ref; it never touches "
+                        "the clipboard. "
                         "Click a dialog's button to answer it. "
                         "Send a risky step, open or focus on its own. Max itself, "
                         "password managers and system agents are refused.",

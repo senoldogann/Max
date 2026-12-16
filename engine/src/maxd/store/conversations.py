@@ -29,6 +29,7 @@ from maxd.store.conversation_rows import (
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect, initialize_database
 from maxd.store.device_proof import DeviceProof, DeviceProofError, verify_and_consume_proof
+from maxd.store.transcript_order import Link, interleave
 
 __all__ = [
     "LEGACY_SCHEDULED_TITLE",
@@ -271,8 +272,9 @@ class ConversationStore:
         The index serves the read in creation order; the linked-reply
         placement is a sort over this conversation's rows only, where
         the self-join it replaces scanned and sorted the whole table.
-        Unlinked messages come first in creation order, then each
-        linked pair by its owner message's row, owner before reply. A
+        Each linked pair goes by its owner message's row, owner before
+        reply; an unlinked message, such as a Mail reply notice, sits
+        among them by its creation time (task 735). A
         resume run's reply (task 333) has no owner message of its own; it
         places after the original run's owner message, whose place it
         takes.
@@ -313,16 +315,18 @@ class ConversationStore:
                 run_id = resume_links[run_id]
             return run_id
 
-        def placement(row: MessageRow) -> tuple[int, str, str, int, int]:
+        def placement(row: MessageRow) -> Link:
             # A steered owner message (task 340) sits between the message
             # that started the run it joined and that run's reply, which
             # answers it too; the stable sort keeps several in send order.
             if row[13] is not None and row[13] in owner_row:
-                return (1, "", "", owner_row[row[13]], 1)
+                return (owner_row[row[13]], 1)
             answering = answering_run(row[5])
             owner = owner_row.get(answering) if answering is not None else None
             if owner is None:
-                return (0, row[4], row[0], 0, 0)
-            return (1, "", "", owner, 2 if row[2] != "user" else 0)
+                return None
+            return (owner, 2 if row[2] != "user" else 0)
 
-        return [row_to_message(row) for row in sorted(rows, key=placement)]
+        owner_stamps = {row[8]: (row[4], row[0]) for row in rows if row[2] == "user"}
+        ordered = interleave(rows, placement, lambda row: (row[4], row[0]), owner_stamps)
+        return [row_to_message(row) for row in ordered]

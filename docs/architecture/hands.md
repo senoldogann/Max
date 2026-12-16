@@ -1,9 +1,9 @@
 # Hands: shell, files and apps (planned)
 
 Everything on this page is **planned** (tasks 316 and 322), except app opening (task 323), the shell tools (task
-321, engine-side), conversation taint for its current sources and memory writes (task 319) and the `run_commands`
-category (task 320), which have landed. The shell uses the shared conversation taint and Run commands
-policy (task 687).
+321, engine-side), conversation taint for its current sources and memory writes (task 319), the `run_commands`
+category (task 320) and `apple_script` (task 324), which have landed. The shell uses the shared conversation taint
+and Run commands policy (task 687).
 
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
@@ -50,11 +50,11 @@ A conversation is **tainted** once untrusted text has entered it.
   - memory, goal and schedule writes ask, on a card showing the full text that will be stored.
   - steps classified as `system_settings` ask after taint, including accessing a known
     local network destination. A permission Block still refuses instead of asking.
-  - every generic Mac input step asks before dispatch in every mode, even when the target's
-    visible label cannot describe its effect; desktop observation still follows its normal policy.
-    This covers app and menu actions, shortcuts, editing controls, and activity in a different
-    app through the desktop, without guessing from keys, labels or app names. A decision made before
-    taint cannot dispatch after taint. Existing explicit Blocks still refuse.
+  - **Shipped:** generic Mac input asks in every mode; desktop observation follows its normal policy.
+    App/menu actions, shortcuts, editing controls and other apps are included. Decisions made
+    before taint cannot dispatch after taint, and explicit Blocks refuse.
+    [Task 699 proposes effect floors](desktop.md#effect-floors-proposed) in `agent/tools/gate_categories.py`.
+    The current gate and all other rules stay until a replacement is reviewed and implemented.
   - Mac approval cards remove invisible characters from display labels, show reviewable typed text
     with known secrets redacted, and require opening the card rather than allowing from a push
     summary. Overlong text is left to the owner. The native driver refuses protected startup
@@ -150,8 +150,8 @@ notification an older app posted opens the app instead of allowing from the summ
 
 ## `desktop_act` in a tainted chat (task 371, design)
 
-Design only; no code until the lead and one independent reviewer accept this section. It answers the open
-question from the review of PR #312: #312 makes the writes that can launder untrusted content ask the owner
+**Historical design, not the shipped rule or task 699.** See [Taint](#taint-task-319).
+This proposal answers PR #312: that design makes writes of untrusted content ask the owner
 even under Full Auto (memory, goals, schedules, SOUL.md, and every shell command), but `desktop_act` is not
 on that list. In a tainted chat under Full Auto the agent can still type into any app, press keys and click,
 reaching a terminal, a mail compose window, a chat app and System Settings. Typing page text into another
@@ -352,10 +352,13 @@ data and masked against known secrets.
 - exec of `/usr/bin/security`.
 
 **Classification.**
-- Only a single simple command, with no `$ \ ; | & < >`, newline or glob, from a trimmed allowlist with per-command
-  flag denylists, is `safe` (it still uses Run commands, but uses the restricted startup and PATH above). A long flag is denied
-  by any prefix of a denied one, as `getopt_long` resolves abbreviations (`sort --out=v`, `file --comp m`); a
-  command whose extra positional writes (`uniq`, `xxd`, `base64`) is safe with at most one, and `uniq`/`xxd` stop
+- Only allowlisted commands joined by nothing but `|`, `;` and `&` (no `$ \ < >`, newline or glob anywhere), each
+  from a trimmed allowlist with per-command flag denylists, are `safe` (task 719: `ps -Ao pcpu,comm -r | head` reads
+  only). The system checks `ps`, `top`, `sysctl`, `memory_pressure`, `pmset` and `diskutil` are safe only in their
+  read forms: no `ps` environment flags (`e`, `E`), `top` with `-l` 1 to 10, `sysctl` with no `-w`, `-f` or
+  `name=value`, `memory_pressure` with nothing but `-Q`, `pmset -g`, `diskutil list` and `diskutil info`. A safe
+  line still uses Run commands, but with the restricted startup and PATH above. A long flag is denied by any prefix
+  of a denied one, as `getopt_long` resolves abbreviations (`sort --out=v`, `file --comp m`); a command whose extra positional writes (`uniq`, `xxd`, `base64`) is safe with at most one, and `uniq`/`xxd` stop
   reading options at their first positional, so every later word — a dash word included — is the output file
   (`uniq in -x.zsh` writes `-x.zsh`, `xxd in -c` writes `-c`); `xxd` is read by each word's first letter as it
   parses them (`xxd -ps in out` writes `out`); and Spotlight's `mdls -plist` output option asks, including the
@@ -390,6 +393,10 @@ echo program. It persists taint before requesting Run commands approval, recheck
 and uses the no-network sandbox. After a controlled stop the helper must reap its child; escalation to
 killing the helper alone reports unverified child cleanup. General command launch and model-facing I/O
 remain out of scope until device-side isolation, output masking, and whole-session cleanup are proven.
+
+A separate unregistered output adapter converts terminal bytes to inert text. It drops terminal control
+sequences across reads, masks supplied known secrets before clipping the head/tail window, then uses the
+existing untrusted-output fence. It does not expose a live terminal or identify unknown secrets.
 
 ## File tools (task 322)
 
@@ -456,6 +463,11 @@ tries on macOS 26 (task 314).
 **Gate.** Opening an app is `desktop_control`, gated on the resolved bundle ID. Max's own apps are refused.
 
 ## `apple_script` (task 324, landed)
+
+One tool runs AppleScript or JavaScript for Automation through `/usr/bin/osascript`, ported from Dot
+(github.com/senoldogann/Dot at f220a1e, `src/dotagent/tools/apple.py` and `src/dotagent/desktop/script.py`) and
+adapted to Max's gate. The prompt prefers it for Notes, Reminders, Mail, Music, Finder and System Events;
+Calendar stays on EventKit (`calendar_events`), which reads without driving the app.
 
 - **Gate.** A script is arbitrary code that can also send and delete, so the call falls under `run_commands`
   (primary), `send` and `delete` together: a Block on any of them refuses it with no card, an explicit Ask
