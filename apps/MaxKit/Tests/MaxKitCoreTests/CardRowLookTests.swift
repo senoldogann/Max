@@ -14,20 +14,13 @@ final class CardRowLookTests: XCTestCase {
         XCTAssertEqual(CardRowLook(cardCount: 0), .singleRow)
     }
 
-    /// Task 683: the owner saw a grey letter box on every card. A card
-    /// with no image has no picture area; only a row where some card has
-    /// an image keeps the top area, empty, so heights stay equal.
-    func testACardWithoutAnImageInAnImagelessRowIsCompactText() {
-        XCTAssertEqual(CardPictureLook(hasImage: false, rowHasImage: false), .none)
-    }
-
-    func testACardWithoutAnImageInAMixedRowKeepsAnEmptyTop() {
-        XCTAssertEqual(CardPictureLook(hasImage: false, rowHasImage: true), .emptyTop)
-    }
-
-    func testACardWithAnImageKeepsItsPicture() {
-        XCTAssertEqual(CardPictureLook(hasImage: true, rowHasImage: true), .picture)
-        XCTAssertEqual(CardPictureLook(hasImage: true, rowHasImage: false), .picture)
+    /// Task 683: the owner saw a grey letter box on every card, so a row
+    /// with no image is compact text. Task 882: a row with any image gives
+    /// every card the picture area, where a card without one draws its
+    /// kind's outline icon instead of an empty top.
+    func testARowWithoutImagesIsCompactAndARowWithOneHasPictures() {
+        XCTAssertEqual(CardPictureLook(rowHasImage: false), .compact)
+        XCTAssertEqual(CardPictureLook(rowHasImage: true), .picture)
     }
 
     func testTwoOrMoreCardsDrawTheSidewaysRow() {

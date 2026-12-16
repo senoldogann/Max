@@ -20,6 +20,7 @@ from typing import cast
 import pytest
 
 from maxd.agent.tools.gate import ToolTarget
+from maxd.approvals.types import Approval
 from maxd.diagnostics.current import set_sink, utc_now, write_run_end
 from maxd.diagnostics.lines import RunAdmitted
 from maxd.diagnostics.sink import SINK_FILE_NAME, DiagnosticsSink
@@ -80,27 +81,45 @@ def test_a_check_cancelled_after_the_owner_answered_writes_that_answer(tmp_path:
     assert line["reason"] == "ended"
 
 
-def test_a_check_cancelled_through_end_run_writes_expired(tmp_path: Path) -> None:
-    """``broker.end_run`` cancels the waiter itself; the gate still writes
-    its line, resolution ``expired`` and reason ``ended`` (task 478)."""
+def test_a_check_cancelled_through_end_run_writes_expired(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run end cancels a listening check (task 478). The merge-queue flake
+    (task 891): a visible row alone does not mean the broker is listening yet.
+    """
     log_dir = tmp_path / "logs"
     set_sink(DiagnosticsSink(log_dir, utc_now))
     try:
-        fixture = PolicyFixture(tmp_path, 3)
+        # Only end_run should expire this card, not an unrelated timer under load.
+        fixture = PolicyFixture(tmp_path, float("inf"))
         fixture.set_policy("web_browsing", "ask")
         run = fixture.run("full_auto")
 
         async def scenario() -> None:
+            opened = asyncio.Future[Approval]()
+
+            class Notifier:
+                async def approval_needed(self, card: Approval) -> None:
+                    # No yield: the broker reaches its waiter before this test resumes.
+                    opened.set_result(card)
+
+            monkeypatch.setattr(fixture.broker, "notify", Notifier())
             task = asyncio.create_task(fixture.gate.check(run, "browser_open", _TARGET))
-            await _pending_card(fixture)
-            await fixture.broker.end_run(run.run_id)
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
+                card = await opened
+                [pending] = fixture.store.list(["pending"], 10)
+                assert pending.id == card.id and pending.run_id == run.run_id
+                await fixture.broker.end_run(run.run_id)
+                await asyncio.wait({task})
             with pytest.raises(asyncio.CancelledError):
                 await task
+            assert fixture.store.status_of(card.id) == "expired"
 
         asyncio.run(scenario())
     finally:
         set_sink(None)
     [line] = _lines(log_dir, "gate_decision")
+    assert line["run_id"] == run.run_id
     assert line["decision"] == "asked"
     assert line["resolution"] == "expired"
     assert line["reason"] == "ended"

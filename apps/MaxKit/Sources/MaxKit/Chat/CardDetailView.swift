@@ -8,6 +8,8 @@ import SwiftUI
 /// view so it stacks over the detail.
 public struct CardDetailView: View {
     let list: CardList
+    /// Where the cards' pictures load from: the chat session's loader.
+    let images: CardImageLoader?
     let onBuy: (RichCard) -> Void
     let onReply: (RichCard) -> Void
     let onClose: () -> Void
@@ -19,11 +21,13 @@ public struct CardDetailView: View {
 
     public init(
         selection: CardDetailSelection,
+        images: CardImageLoader?,
         onBuy: @escaping (RichCard) -> Void,
         onReply: @escaping (RichCard) -> Void,
         onClose: @escaping () -> Void
     ) {
         list = selection.list
+        self.images = images
         self.onBuy = onBuy
         self.onReply = onReply
         self.onClose = onClose
@@ -103,6 +107,7 @@ public struct CardDetailView: View {
         CardDetailPage(
             card: card,
             index: offset,
+            images: images,
             onBuy: { onBuy(card) },
             onReply: { onReply(card) }
         )
