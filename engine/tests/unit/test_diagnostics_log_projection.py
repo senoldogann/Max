@@ -30,6 +30,8 @@ def test_file_rows_do_not_get_to_supply_arbitrary_strings() -> None:
         "outcome": "error",
         "duration_ms": 3.0,
         "code": "transient",
+        "model_gap_ms": None,
+        "ttft_ms": None,
     }
 
 

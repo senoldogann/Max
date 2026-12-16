@@ -52,6 +52,16 @@ def usage_tokens(usage: JsonObject) -> tuple[int, int]:
     return input_tokens, json_int(usage.get("output_tokens"))
 
 
+def usage_breakdown(usage: JsonObject) -> tuple[int, int, int, int]:
+    """Fresh input, cache creation, cache read and output tokens, kept apart."""
+    return (
+        json_int(usage.get("input_tokens")),
+        json_int(usage.get("cache_creation_input_tokens")),
+        json_int(usage.get("cache_read_input_tokens")),
+        json_int(usage.get("output_tokens")),
+    )
+
+
 def model_usage_tokens(line: JsonObject) -> tuple[int, int] | None:
     """The run's tokens from a ``result`` line's ``modelUsage``, every model summed, or
     ``None`` when the line has none. The CLI counts it from each message's final usage,
@@ -160,5 +170,19 @@ def result_events(line: JsonObject) -> list[ProviderEvent]:
                 message=message if isinstance(message, str) and message else "claude failed",
             )
         ]
-    input_tokens, output_tokens = usage_tokens(json_object(line.get("usage")) or {})
-    return [Usage(input_tokens=input_tokens, output_tokens=output_tokens), Done()]
+    fresh, cache_creation, cache_read, output_tokens = usage_breakdown(
+        json_object(line.get("usage")) or {}
+    )
+    turns = line.get("num_turns")
+    num_turns = turns if isinstance(turns, int) and not isinstance(turns, bool) else None
+    return [
+        Usage(
+            input_tokens=fresh + cache_creation + cache_read,
+            output_tokens=output_tokens,
+            fresh_input_tokens=fresh,
+            cache_read_tokens=cache_read,
+            cache_creation_tokens=cache_creation,
+            num_turns=num_turns,
+        ),
+        Done(),
+    ]

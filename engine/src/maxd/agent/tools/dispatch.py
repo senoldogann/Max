@@ -117,7 +117,13 @@ WAIT_SLICE_SECONDS = MCP_WAIT_MS / 1000 - 120
 
 
 def _sink_step(
-    run_id: str, registry: ToolRegistry, name: str, result: ToolResult, started: float
+    run_id: str,
+    registry: ToolRegistry,
+    name: str,
+    result: ToolResult,
+    started: float,
+    model_gap_ms: int | None = None,
+    ttft_ms: int | None = None,
 ) -> None:
     """One ``tool_step`` line per call; a name the registry does not know is ``external``."""
     tool = name if name in {spec.name for spec in registry.specs} else "external"
@@ -128,6 +134,8 @@ def _sink_step(
             "error" if result.is_error else "ok",
             round((perf_counter() - started) * 1000, 3),
             result.error_code if result.is_error else None,
+            model_gap_ms=model_gap_ms,
+            ttft_ms=ttft_ms,
         )
     )
 
@@ -406,11 +414,20 @@ async def dispatch_tool(
     clear_step_refusal()
     reset_call_timings()
     note_step_call(call_id)
+    model_gap_ms, ttft_ms = run.activity.call_timing(step_call_id())
     # A run the progress watchdog stopped runs no more tools; the
     # refusal repeats the reason until the stream ends the run.
     refusal = stop_refusal(run)
     if refusal is not None:
-        _sink_step(run.run_id, registry, name, refusal, started)
+        _sink_step(
+            run.run_id,
+            registry,
+            name,
+            refusal,
+            started,
+            model_gap_ms=model_gap_ms,
+            ttft_ms=ttft_ms,
+        )
         await _record_step(run, registry, name, arguments, refusal, started_at, started, False, ())
         return refusal
     # Count this call so an item tool can tell whether another tool is
@@ -429,7 +446,15 @@ async def dispatch_tool(
     finally:
         refusals = refusal_recording.end_refusals(batch)
         run.activity.end()
-        _sink_step(run.run_id, registry, name, result, started)
+        _sink_step(
+            run.run_id,
+            registry,
+            name,
+            result,
+            started,
+            model_gap_ms=model_gap_ms,
+            ttft_ms=ttft_ms,
+        )
         # The agent wait came before the call, so the step names its agent here; a
         # stop during that wait still records the step (found in review 529 r1).
         await _record_step(

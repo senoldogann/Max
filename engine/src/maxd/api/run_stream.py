@@ -48,6 +48,7 @@ from maxd.providers.base import (
     TextDelta,
     ToolCall,
     ToolResult,
+    Usage,
 )
 from maxd.providers.events import event_to_dict
 from maxd.providers.opencode_go import OpenCodeGo
@@ -316,6 +317,8 @@ async def stream_run(
     store = RunStore(settings.database_path)
     text: list[TextDelta] = []
     ttft_ms: int | None = None
+    model_gap_ms: int | None = None
+    usage: Usage | None = None
     tail_start = 0
     question_start: int | None = None
     ledger = ToolLedger(plan.keep_tool_digest)
@@ -367,6 +370,8 @@ async def stream_run(
                 if stopped is not None:
                     code = "no_progress"
                     return stopped
+                if isinstance(event, Usage):
+                    usage = event
                 if isinstance(event, Done):
                     ttft_ms = event.ttft_ms
                     # A private reply is committed later, in the shielded
@@ -396,6 +401,8 @@ async def stream_run(
                     # first fetch ask as a send, though its address was chosen
                     # before any outside text entered.
                     await mark_tainted(ConversationTaintStore(settings.database_path), run)
+                if isinstance(event, ToolCall):
+                    model_gap_ms = event.model_gap_ms
                 if isinstance(event, ToolResult):
                     ledger.note_result(event)
                     continue
@@ -441,5 +448,15 @@ async def stream_run(
                 prompt_chars=prompt_chars,
                 history_chars=history_chars,
                 prompt_version=prompt_version,
+                tokens_in=(
+                    usage.fresh_input_tokens
+                    if usage is not None and usage.fresh_input_tokens is not None
+                    else (usage.input_tokens if usage is not None else None)
+                ),
+                tokens_out=usage.output_tokens if usage is not None else None,
+                cache_read=usage.cache_read_tokens if usage is not None else None,
+                cache_creation=usage.cache_creation_tokens if usage is not None else None,
+                num_turns=usage.num_turns if usage is not None else None,
+                model_gap_ms=model_gap_ms,
             )
         )

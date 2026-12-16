@@ -1,10 +1,13 @@
 """Run events serialise to JSON and back, with protocol error codes."""
 
 import json
+from typing import Literal
 
 import pytest
+from pydantic import BaseModel
 
-from maxd.api.responses import ErrorEvent, run_event_from_json
+from maxd.api.responses import ErrorEvent, UsageEvent, run_event_from_json
+from maxd.json_types import JsonObject
 from maxd.providers.base import Done, Error, TextDelta, ToolCall, Usage, VaultFill
 from maxd.providers.events import event_from_dict, event_to_dict
 
@@ -33,6 +36,53 @@ def test_usage_round_trip() -> None:
         "input_tokens": None,
         "output_tokens": None,
     }
+
+
+def test_usage_breakdown_round_trip() -> None:
+    event = Usage(
+        input_tokens=942,
+        output_tokens=8,
+        fresh_input_tokens=2,
+        cache_read_tokens=10,
+        cache_creation_tokens=930,
+        num_turns=3,
+    )
+    assert event_from_dict(event_to_dict(event)) == event
+    parsed = run_event_from_json(event_to_dict(event))
+    assert isinstance(parsed, UsageEvent)
+    assert (parsed.fresh_input_tokens, parsed.cache_read_tokens) == (2, 10)
+
+
+def test_usage_wire_versions_both_ways() -> None:
+    """An old reader takes a new payload; this build reads an old payload as zeros."""
+
+    class LegacyUsageEvent(BaseModel):
+        type: Literal["usage"]
+        input_tokens: int | None
+        output_tokens: int | None
+
+    new_payload = event_to_dict(
+        Usage(
+            input_tokens=942,
+            output_tokens=8,
+            fresh_input_tokens=2,
+            cache_read_tokens=10,
+            cache_creation_tokens=930,
+            num_turns=3,
+        )
+    )
+    old = LegacyUsageEvent.model_validate(new_payload)
+    assert (old.input_tokens, old.output_tokens) == (942, 8)
+    old_payload: JsonObject = {"type": "usage", "input_tokens": 3, "output_tokens": 2}
+    parsed = event_from_dict(old_payload)
+    assert parsed == Usage(input_tokens=3, output_tokens=2)
+    assert isinstance(parsed, Usage)
+    assert (
+        parsed.fresh_input_tokens,
+        parsed.cache_read_tokens,
+        parsed.cache_creation_tokens,
+        parsed.num_turns,
+    ) == (None, None, None, None)
 
 
 def test_done_round_trip() -> None:

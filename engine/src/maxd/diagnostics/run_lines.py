@@ -89,6 +89,12 @@ def provider_call(
     code: ErrorCode | None,
     ttft_ms: int | None,
     *,
+    model_gap_ms: int | None = None,
+    tokens_in: int | None = None,
+    tokens_out: int | None = None,
+    cache_read: int | None = None,
+    cache_creation: int | None = None,
+    num_turns: int | None = None,
     prompt_chars: int | None = None,
     history_chars: int | None = None,
     prompt_version: int | None = None,
@@ -97,9 +103,11 @@ def provider_call(
 
     The stream reports neither an HTTP status nor token counts, so those fields
     stay empty, and the model is ``custom`` because the stream does not name it.
-    ``ttft_ms`` is the provider's measured first-token time, when it gave one.
+    ``ttft_ms`` is the provider's measured first-token time, when it gave one;
+    ``model_gap_ms`` is the stream's last measured model gap.
     ``prompt_chars`` and ``history_chars`` are the sizes of the system prompt and
     history this run sent, tied to ``prompt_version``.
+    ``tokens_in`` is fresh input; cache reads and writes stay in their own fields.
     """
     return ProviderCall(
         run_id,
@@ -108,12 +116,16 @@ def provider_call(
         duration_ms,
         None,
         code,
-        None,
-        None,
-        ttft_ms,
-        prompt_chars,
-        history_chars,
-        prompt_version,
+        tokens_in,
+        tokens_out,
+        ttft_ms=ttft_ms,
+        prompt_chars=prompt_chars,
+        history_chars=history_chars,
+        prompt_version=prompt_version,
+        cache_read=cache_read,
+        cache_creation=cache_creation,
+        num_turns=num_turns,
+        model_gap_ms=model_gap_ms,
     )
 
 
