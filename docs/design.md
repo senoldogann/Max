@@ -21,7 +21,9 @@ branding: avatar, illustrations and colors for identity are Max's own.
   and Increase Contrast fall back to the opaque raised surface (one `surface` fill, a hairline border, a
   soft shadow), so text and icons keep 4.5:1 in light and dark over anything that scrolls underneath;
   every control stays at least 44 pt. The tab bar is already system glass; leave it.
-- Outline icons only, one stroke weight everywhere.
+- Bold monochrome outline icons only, one stroke weight everywhere. Icons are bare: no tile or circle
+  behind a row, card or state icon, and no colored glyphs. Status shows only as a small dot or badge;
+  one accent per screen, for the main action.
 - System font (SF Pro, Dynamic Type). Monospace (SF Mono) only for metadata: dates, codes, card subtitles.
 - No emoji in UI chrome.
 - One place per thing. A piece of information or a control shows in one place at a time. It moves elsewhere
