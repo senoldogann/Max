@@ -4,6 +4,7 @@ import asyncio
 
 from playwright.async_api import BrowserContext, Playwright, async_playwright
 
+from maxd.browser.driver.shutdown import DRIVER_STOP_TIMEOUT_SECONDS, bounded_step
 from maxd.browser.driver.types import BrowserConfig
 from maxd.browser.profile.keychain import (
     KeychainMode,
@@ -16,6 +17,7 @@ from maxd.browser.profile.preferences import (
     keep_session_cookies,
     turn_off_chrome_saving,
 )
+from maxd.teardown import finish_teardown, start_or_cleanup
 
 
 def ignored_default_args(channel: str | None, mode: KeychainMode | None = None) -> list[str]:
@@ -51,13 +53,22 @@ async def launch_context(config: BrowserConfig) -> tuple[Playwright, BrowserCont
     are accepted into Playwright's own temporary folder; the run's
     files adapter copies each one into the run's downloads folder.
     """
-    mode = await asyncio.to_thread(read_keychain_mode, config.profile_dir, config.channel)
+    # The profile writes finish even when the caller is cancelled:
+    # a thread left writing preferences would race the next launch.
+    mode = await finish_teardown(
+        asyncio.to_thread(read_keychain_mode, config.profile_dir, config.channel)
+    )
     # Session cookies (imported or signed in) survive the start only
     # when the last run is said to have crashed (profile/preferences).
-    await asyncio.to_thread(keep_session_cookies, config.profile_dir, create=False)
+    await finish_teardown(asyncio.to_thread(keep_session_cookies, config.profile_dir, create=False))
     # Nothing the sign-in window may have saved is filled by Chrome itself.
-    await asyncio.to_thread(turn_off_chrome_saving, config.profile_dir)
-    playwright = await async_playwright().start()
+    await finish_teardown(asyncio.to_thread(turn_off_chrome_saving, config.profile_dir))
+    # Provisional ownership: a cancellation while the driver starts
+    # still stops the driver it started (task 724, finding 2).
+    playwright = await start_or_cleanup(
+        async_playwright().start(),
+        lambda started: bounded_step("driver_stop", started.stop(), DRIVER_STOP_TIMEOUT_SECONDS),
+    )
     # Two explicit calls, so every argument stays typed: the
     # production launch, and the test launch that adds
     # --host-resolver-rules (tests only: map a named test host onto
@@ -104,7 +115,12 @@ async def launch_context(config: BrowserConfig) -> tuple[Playwright, BrowserCont
                 ignore_default_args=ignored_default_args(config.channel, mode),
                 args=[HIDE_CRASH_BUBBLE, f"--host-resolver-rules={config.host_resolver_rules}"],
             )
-    except BaseException:
-        await playwright.stop()
+    except BaseException as error:
+        # Shielded and bounded: a second cancellation must not skip
+        # the stop and leave the driver (and its Chrome) behind.
+        await finish_teardown(
+            bounded_step("driver_stop", playwright.stop(), DRIVER_STOP_TIMEOUT_SECONDS),
+            pending=error,
+        )
         raise
     return playwright, context

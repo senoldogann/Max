@@ -17,6 +17,12 @@ from typing import Any, cast
 
 logger = logging.getLogger(__name__)
 
+#: How long a cancelled caller waits for a start still in flight before
+#: handing the handle's cleanup to the start's own completion (task 724).
+CANCELLED_START_GRACE_SECONDS = 5.0
+#: Abandoned starts and their cleanups, held until they end.
+_ORPHANS: set[asyncio.Future[Any]] = set()
+
 
 async def finish_teardown[T](
     work: Coroutine[Any, Any, T],
@@ -73,3 +79,78 @@ def _report(error: BaseException, on_failure: Callable[[BaseException], None] | 
         on_failure(error)
     else:
         logger.warning("teardown_failed", extra={"error": str(error)})
+
+
+async def start_or_cleanup[T](
+    work: Coroutine[Any, Any, T],
+    cleanup: Callable[[T], Coroutine[Any, Any, Any]],
+) -> T:
+    """Start something whose handle only exists once ``work`` returns.
+
+    Provisional ownership (task 724, finding 2): the start runs to
+    completion even when the caller is cancelled, because cancelling
+    the wait would lose the handle — a driver process, a tab, a CDP
+    session — that the start may already have created. When the
+    caller was cancelled, ``cleanup`` releases the handle that
+    arrived and the cancellation then propagates; when the start
+    itself failed, its error propagates (under the cancellation, if
+    both happened). Without a cancellation this is a plain await.
+
+    A cancelled caller waits for the start at most
+    ``CANCELLED_START_GRACE_SECONDS``: a start that never answers must
+    not stall Stop or shutdown. Past the grace the start is handed to
+    :func:`_clean_when_done`, which releases its handle whenever it
+    arrives, and the cancellation propagates at once.
+    """
+    starting = asyncio.ensure_future(work)
+    loop = asyncio.get_running_loop()
+    deadline: float | None = None
+    while not starting.done():
+        remaining = None if deadline is None else deadline - loop.time()
+        if remaining is not None and remaining <= 0:
+            _clean_when_done(starting, cleanup)
+            raise asyncio.CancelledError
+        try:
+            await asyncio.wait((starting,), timeout=remaining)
+        except asyncio.CancelledError:
+            if deadline is None:
+                deadline = loop.time() + CANCELLED_START_GRACE_SECONDS
+    cancelled = deadline is not None
+    if starting.cancelled():
+        raise asyncio.CancelledError
+    failure = starting.exception()
+    if cancelled:
+        if failure is None:
+            await finish_teardown(cleanup(starting.result()), pending=asyncio.CancelledError())
+        raise asyncio.CancelledError from failure
+    if failure is not None:
+        raise failure
+    return starting.result()
+
+
+def _clean_when_done[T](
+    starting: asyncio.Future[T], cleanup: Callable[[T], Coroutine[Any, Any, Any]]
+) -> None:
+    """Release a late start's handle when it arrives; nothing is left behind.
+
+    The start and its cleanup are held in ``_ORPHANS`` until they end,
+    so neither is garbage-collected mid-flight.
+    """
+    logger.warning("start_abandoned_on_cancel")
+    _ORPHANS.add(starting)
+
+    def arrived(done: asyncio.Future[T]) -> None:
+        _ORPHANS.discard(done)
+        if done.cancelled() or done.exception() is not None:
+            return
+        cleaning = asyncio.ensure_future(cleanup(done.result()))
+        _ORPHANS.add(cleaning)
+        cleaning.add_done_callback(_cleaned)
+
+    starting.add_done_callback(arrived)
+
+
+def _cleaned(cleaning: asyncio.Future[Any]) -> None:
+    _ORPHANS.discard(cleaning)
+    if not cleaning.cancelled() and (error := cleaning.exception()) is not None:
+        logger.warning("start_cleanup_failed", extra={"error": str(error)})

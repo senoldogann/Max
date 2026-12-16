@@ -16,7 +16,7 @@ from starlette.types import Receive, Scope, Send
 
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
-from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
+from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.api import create_app
 from maxd.api.app import MemoryMaintenance, create_app_with_maintenance
@@ -205,7 +205,6 @@ def test_only_mcp_server_errors_write_access_records(
         BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
     )
     tools = LocalMcp(browser, ToolRegistry(()), RunTokens())
-    tidy = LocalMcp(browser, ToolRegistry(()), RunTokens())
     files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
     app = create_app_with_maintenance(
         settings,
@@ -224,7 +223,6 @@ def test_only_mcp_server_errors_write_access_records(
                     tmp_path / BACKUP_DIR_NAME,
                 ),
             ),
-            tidy,
         ),
     )
     listener = Listeners(app, app.state.tailnet_app, settings.tailnet_port)
@@ -241,7 +239,7 @@ def test_only_mcp_server_errors_write_access_records(
                 base_url=f"http://127.0.0.1:{settings.port}",
             ) as client,
         ):
-            for path, endpoint in ((MCP_PATH, tools), (MEMORY_MCP_PATH, tidy)):
+            for path, endpoint in ((MCP_PATH, tools),):
                 token = endpoint.tokens.mint(
                     RunContext(
                         "fixture", "full_auto", None, "fixture-chat", ConversationTaint(False)
@@ -271,7 +269,5 @@ def test_only_mcp_server_errors_write_access_records(
     ]
     assert [(r["levelname"], r["path"], r["status"]) for r in requests] == [
         ("WARNING", MCP_PATH, 503),
-        ("INFO", "<unmatched>", 404),
-        ("WARNING", MEMORY_MCP_PATH, 503),
         ("INFO", "<unmatched>", 404),
     ]

@@ -19,7 +19,7 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.browser_actions import ReplayRunner
 from maxd.agent.tools.mcp_server import LocalMcp
-from maxd.agent.tools.memory import MemoryTools, consolidation_registry
+from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.owner_control import OwnerControlGate
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.agent.tools.schedule_actions import ScheduledActions
@@ -179,9 +179,9 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
         consolidation = MemoryConsolidation(
             settings.data_dir, memory_files, policy, COOLDOWN, memory_tools.writer
         )
-        # Task 546: no tidy trigger. The consolidation object remains
-        # only for its (now unreachable) endpoint until removal; the
-        # app wires keyed memory review on both writers instead.
+        # Task 546: no tidy trigger and no tidy endpoint. The
+        # consolidation object remains only until the final removal
+        # slice; the app wires keyed memory review on both writers.
         trail = ReplayTrail()
         registry = tool_registry(
             settings,
@@ -212,21 +212,12 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             executable=claude,
             cwd=config.cwd,
         )
-        # Tidy runs get a separate endpoint and token set: their tokens open nothing on /mcp,
-        # and with no steering database the tidy endpoint can never steer (task 340).
-        # Their gate shares the broker and policy but checks liveness
-        # against the tidy token set, never the chat one.
-        tidy_tokens = RunTokens()
-        tidy_gate = OwnerControlGate(
-            ApprovalGate(broker, tidy_tokens, policy), browser.owner_control
-        )
-        tidy = LocalMcp(browser, consolidation_registry(consolidation, tidy_gate), tidy_tokens)
         app = create_app_with_maintenance(
             settings,
             claude_provider,
             mcp,
             broker,
-            MemoryMaintenance(consolidation, tidy, memory_tools.writer),
+            MemoryMaintenance(consolidation, memory_tools.writer),
             secret_broker,
             shell_tools,
         )
