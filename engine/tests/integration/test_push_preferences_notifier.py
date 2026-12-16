@@ -110,7 +110,7 @@ def test_a_switched_off_push_does_not_stop_another_kind(tmp_path: Path) -> None:
         assert preferences.set("finished", False)["finished"] is False
         notifier, sender = _notifier(settings, preferences)
         # No switch covers a SOUL.md change, and blocked is still on.
-        notifier.soul_changed("run-1", "conv-1")
+        notifier.standing_changed("soul", "run-1", "conv-1")
         await notifier.approval_needed(_approval())
         record = Run("run-2", "conv-1", "finished", NOW.isoformat(), None)
         await notifier.run_ended(record, Error("quota", "The window is used up."), "", True)

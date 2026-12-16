@@ -81,6 +81,7 @@ def collect_export(
         chats=export_chats(conversations),
         soul=contents.soul,
         memory=contents.memory,
+        identity=contents.identity,
         goals=export_goals(goals),
         schedules=export_schedules(schedules),
         settings=export_settings(settings),

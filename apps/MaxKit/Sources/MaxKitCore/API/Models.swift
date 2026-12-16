@@ -466,6 +466,10 @@ public struct VersionOut: Codable, Equatable, Sendable {
     /// Whether this Mac can send pushes: nil from an older engine, which
     /// never said, so the phone keeps asking as before.
     public var pushAvailable: Bool?
+    /// Whether this engine serves IDENTITY.md beside Soul and Memory:
+    /// nil from an older engine, which the profile then never asks for
+    /// the identity document (task 540).
+    public var identityFile: Bool?
     /// The optional route families this engine has, in its own words. Absent
     /// from an engine that predates the list, where every one of them is off.
     public var features: [String]?
@@ -509,6 +513,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
         case engineBuild = "engine_build"
         case chatQueue = "chat_queue"
         case pushAvailable = "push_available"
+        case identityFile = "identity_file"
         case features
         case attachmentLimits = "attachment_limits"
         case goalHierarchy = "goal_hierarchy"
