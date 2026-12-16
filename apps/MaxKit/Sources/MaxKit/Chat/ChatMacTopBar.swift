@@ -13,15 +13,28 @@ import SwiftUI
         let showsMascot: Bool
 
         func body(content: Content) -> some View {
-            content.safeAreaBar(edge: .top, spacing: 0) {
-                ZStack {
-                    Color.clear.frame(height: 48)
+            content
+                // The bar holds only clear space: its container clips
+                // whatever draws past it, and the mascot (up to 56 pt,
+                // with jumps and sparkles past its square) is taller
+                // than the 48 pt bar. Like the iPhone's `TopChromeBar`,
+                // the mascot draws in an overlay at the same place,
+                // where nothing clips it.
+                .safeAreaBar(edge: .top, spacing: 0) {
+                    Color.clear
+                        .frame(height: 48)
+                        .frame(maxWidth: .infinity)
+                        .allowsHitTesting(false)
+                }
+                .overlay(alignment: .top) {
                     if showsMascot {
                         ChatHeaderMascot(session: session)
+                            // The pills centre at y=30; the mascot's
+                            // 48 pt frame centred in the bar would sit
+                            // at y=24, so drop it onto their line.
+                            .offset(y: 6)
                     }
                 }
-                .frame(maxWidth: .infinity)
-            }
         }
     }
 

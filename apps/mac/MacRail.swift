@@ -77,7 +77,9 @@ struct MacRail: View {
                         .background {
                             Button("", action: onAvatar)
                                 .keyboardShortcut("i", modifiers: .command)
+                                .frame(width: 0, height: 0)
                                 .opacity(0)
+                                .allowsHitTesting(false)
                                 .accessibilityHidden(true)
                         }
                 }
