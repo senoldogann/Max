@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(UIKit)
+    import UIKit
+#endif
 
 /// The state of one macOS grant, as `GET /v1/permissions` names it.
 ///
@@ -142,7 +145,7 @@ public enum PermissionRequestKind: String, Sendable {
         switch pane {
         case .calendar: self = .calendar
         case .reminders: self = .reminders
-        case .accessibility, .screenRecording, .automation, .fullDiskAccess, .inputMonitoring, .contacts:
+        case .accessibility, .screenRecording, .automation, .fullDiskAccess, .inputMonitoring, .contacts, .microphone:
             return nil
         }
     }
@@ -162,6 +165,7 @@ public enum PermissionPane: String, Hashable, Sendable {
     case contacts = "Contacts"
     case calendar = "Calendars"
     case reminders = "Reminders"
+    case microphone = "Microphone"
 
     /// The pane as the owner reads it, from the MaxKit catalog.
     /// The raw value stays English: it is the pane's identity.
@@ -177,6 +181,7 @@ public enum PermissionPane: String, Hashable, Sendable {
         case .contacts: return String(localized: "Contacts", table: "Permissions", bundle: .module)
         case .calendar: return String(localized: "Calendars", table: "Permissions", bundle: .module)
         case .reminders: return String(localized: "Reminders", table: "Permissions", bundle: .module)
+        case .microphone: return String(localized: "Microphone", table: "Permissions", bundle: .module)
         }
     }
 
@@ -192,9 +197,21 @@ public enum PermissionPane: String, Hashable, Sendable {
         case .contacts: target = "Privacy_Contacts"
         case .calendar: target = "Privacy_Calendars"
         case .reminders: target = "Privacy_Reminders"
+        case .microphone: target = "Privacy_Microphone"
         }
         return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(target)")
     }
+}
+
+/// Where the owner turns the microphone back on: the Microphone pane
+/// of System Settings on the Mac, Max's own page in Settings on iOS
+/// (task 870). A fixed local link, never from the engine or a tool.
+public var microphoneSettingsURL: URL? {
+    #if os(iOS)
+    return URL(string: UIApplication.openSettingsURLString)
+    #else
+    return PermissionPane.microphone.settingsURL
+    #endif
 }
 
 public struct PermissionRow: Identifiable, Equatable, Sendable {
@@ -384,6 +401,8 @@ public func permissionDetail(for pane: PermissionPane) -> String {
         return String(localized: "Lets Max read your calendar.", table: "Permissions", bundle: .module)
     case .reminders:
         return String(localized: "Lets Max read your reminders.", table: "Permissions", bundle: .module)
+    case .microphone:
+        return String(localized: "Lets Max hear you for dictation.", table: "Permissions", bundle: .module)
     }
 }
 
