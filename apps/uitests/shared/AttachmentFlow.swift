@@ -113,6 +113,88 @@ enum AttachmentFlow {
         // Looked up as any element: on the Mac the plus is a Menu, not
         // a Button, in the accessibility tree.
         assertAppears(E2EHarness.ID.attach, in: app, "no attach button in the composer")
+        try await runLibraryDetailActions(in: app)
+    }
+
+    /// Task 904: one tap on a library photo opens its detail with
+    /// the action bar already visible at the bottom — Share and
+    /// Save (Show in Finder on the Mac) exist and are hittable
+    /// with no second tap and no scroll.
+    @MainActor
+    private static func runLibraryDetailActions(in app: XCUIApplication) async throws {
+        #if os(macOS)
+            let segment = app.buttons[E2EHarness.ID.inspectorLibrary].firstMatch
+            if !segment.exists {
+                let opener = app.buttons[E2EHarness.ID.showInspector].firstMatch
+                XCTAssertTrue(
+                    opener.waitForExistence(timeout: 10),
+                    "no way to the library inspector. Accessibility tree:\n\(app.debugDescription)"
+                )
+                E2EHarness.activate(opener)
+            }
+        #else
+            let opener = app.buttons[E2EHarness.ID.openProfile].firstMatch
+            E2EHarness.requireConnected(
+                opener, what: "the profile opener (\(E2EHarness.ID.openProfile))",
+                in: app, timeout: 20
+            )
+            E2EHarness.activate(opener)
+            let profileItem = app.buttons[E2EHarness.ID.openProfileMenuItem].firstMatch
+            if profileItem.waitForExistence(timeout: 3) {
+                E2EHarness.activate(profileItem)
+            }
+            let segment = app.buttons[E2EHarness.ID.profileLibrary].firstMatch
+        #endif
+        XCTAssertTrue(
+            segment.waitForExistence(timeout: 10),
+            "no Library segment. Accessibility tree:\n\(app.debugDescription)"
+        )
+        E2EHarness.activate(segment)
+        assertAppears(
+            E2EHarness.ID.libraryMediaTab, in: app, timeout: 15,
+            "the library has no Media tab"
+        )
+        E2EHarness.activate(E2EHarness.element(E2EHarness.ID.libraryMediaTab, in: app))
+        assertAppears(
+            E2EHarness.ID.libraryMediaCell, in: app, timeout: 15,
+            "the seeded photo is not in the library media grid"
+        )
+        // The one tap: the detail opens on it.
+        E2EHarness.activate(E2EHarness.element(E2EHarness.ID.libraryMediaCell, in: app))
+        assertAppears(
+            E2EHarness.ID.libraryDetailActions, in: app, timeout: 10,
+            "the library detail has no pinned action bar"
+        )
+        #if os(macOS)
+            let secondAction = E2EHarness.ID.libraryDetailShowFinder
+        #else
+            let secondAction = E2EHarness.ID.libraryDetailSave
+        #endif
+        for identifier in [E2EHarness.ID.libraryDetailShare, secondAction] {
+            let action = E2EHarness.element(identifier, in: app)
+            // Wait out the sheet's presentation, then the action
+            // must be hittable as it stands: no second tap, no
+            // scroll (task 904).
+            let hittable = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == true AND isHittable == true"),
+                object: action
+            )
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [hittable], timeout: 10), .completed,
+                "the library detail action \(identifier) is not hittable on open; "
+                    + "it must show at once, with no second tap or scroll. "
+                    + "Accessibility tree:\n\(app.debugDescription)"
+            )
+        }
+        E2EHarness.activate(E2EHarness.element(E2EHarness.ID.libraryDetailClose, in: app))
+        let closed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: E2EHarness.element(E2EHarness.ID.libraryDetailActions, in: app)
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [closed], timeout: 10), .completed,
+            "the library detail stayed open after its close control"
+        )
     }
 
     /// The video flow (task 574 patch B): seed a video message,
