@@ -120,6 +120,30 @@ def test_a_retry_shorter_than_what_went_out_adds_nothing() -> None:
     assert stream.parse(_delta(" ready.")) == []
 
 
+def test_a_final_answer_shorter_than_the_retried_partial_starts_a_new_turn() -> None:
+    """Found by dot's audit of main d7a237a5 (task 783): a retried partial "Count: 120"
+    then a completed "Count: 12" left 120 as the answer."""
+    stream = ReplyStream()
+    events: list[ProviderEvent] = stream.parse(_message_start("retry-1"))
+    events += stream.parse(_delta("Count: 120"))
+    events += stream.parse(_message_start("retry-2"))
+    events += stream.parse(_delta("Count: 12"))
+    events += stream.parse(_assistant_text("Count: 12"))
+    assert events == [TextDelta("Count: 120")]
+    assert stream.parse(_result("Count: 12")) == [
+        TextDelta("\n\nCount: 12", starts_turn=True),
+        Usage(input_tokens=2, output_tokens=3),
+        Done(),
+    ]
+
+
+def test_a_final_answer_trimming_only_trailing_whitespace_adds_nothing() -> None:
+    stream = ReplyStream()
+    assert stream.parse(_message_start("m1")) == []
+    assert stream.parse(_delta("Count: 12\n\n")) == [TextDelta("Count: 12\n\n")]
+    assert stream.parse(_result("Count: 12")) == [Usage(input_tokens=2, output_tokens=3), Done()]
+
+
 def test_a_diverging_assistant_line_starts_a_new_turn_with_its_whole_text() -> None:
     stream = ReplyStream()
     assert stream.parse(_message_start("message-1")) == []

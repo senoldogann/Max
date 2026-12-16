@@ -63,7 +63,12 @@ from maxd.providers.claude_cli.names import (
     TOOL_SEARCH_TOOL,
 )
 from maxd.providers.claude_cli.recovery_steps import RecoverySteps
-from maxd.providers.claude_cli.retry import align_leading_whitespace, plan_emission
+from maxd.providers.claude_cli.retry import (
+    Emission,
+    align_leading_whitespace,
+    plan_emission,
+    plan_final_emission,
+)
 
 __all__ = [
     "MCP_TOKEN_ENV",
@@ -235,8 +240,10 @@ class ReplyStream:
                 if not isinstance(result, str) or not result:
                     return events
                 aligned = align_leading_whitespace(self._emitted_text, result)
-                text_events, _ = self._emit_text(aligned, 0)
-                return [*text_events, *events]
+                return [
+                    *self._emit_planned(plan_final_emission(self._emitted_text, aligned)),
+                    *events,
+                ]
             case _:
                 return _line_events(line)
 
@@ -247,10 +254,13 @@ class ReplyStream:
         that departs from what went out carries its own turn break.
         """
         plan = plan_emission(self._emitted_text, raw, emitted)
+        return self._emit_planned(plan), plan.consumed
+
+    def _emit_planned(self, plan: Emission) -> list[ProviderEvent]:
         self._emitted_text = plan.emitted_text
         if not plan.text:
-            return [], plan.consumed
-        return [self._text_event(plan.text, plan.starts_turn)], plan.consumed
+            return []
+        return [self._text_event(plan.text, plan.starts_turn)]
 
     def _text_event(self, text: str, diverges: bool) -> TextDelta:
         starts_turn = diverges or self._starts_turn
