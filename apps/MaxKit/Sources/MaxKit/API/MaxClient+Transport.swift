@@ -291,6 +291,10 @@ extension MaxClient {
                 ClientVersion.current.apiHeaderValue,
                 forHTTPHeaderField: ClientVersion.apiHeaderField
             )
+            // This build gates Allow behind reading a full-text approval
+            // row whole (task 361), so the engine may send one verbatim;
+            // a build without the declaration keeps the excerpt row.
+            request.setValue("approval-full-text", forHTTPHeaderField: "X-Max-Capabilities")
         }
         return request
     }
