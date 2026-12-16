@@ -15,6 +15,13 @@ extension MacRootView {
     func connect(
         request: MacConnectRequest = .connect(recoverOfflineChat: false, retry: false)
     ) async {
+        // The screen tour pins a connection screen in test mode (task
+        // 665); a retry lands back on the same screen, as a failed retry
+        // against a down maxd does.
+        if let fixture = MacConnection.tourFixture {
+            connection = fixture
+            return
+        }
         guard case .run(let first) = reconnectMachine.apply(.request(request)) else { return }
         await runConnects(from: first)
     }
@@ -79,6 +86,13 @@ extension MacRootView {
             ideasSession = IdeasSession(client: client)
             schedulesSession = SchedulesSession(client: client)
             approvalsSession = ApprovalsSession(client: client)
+            // The same sessions on the new client, so a draft typed
+            // before the offline spell saves against its base hash.
+            if let memoryDocuments {
+                memoryDocuments.adopt(client: client)
+            } else {
+                memoryDocuments = MemoryDocumentsSession(client: client)
+            }
             sideChatList = SideChatList(client: client)
         case .offline(let kept) where kept === previous:
             guard connection.session === kept else { return }

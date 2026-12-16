@@ -27,6 +27,7 @@ from maxd.attachments.limits import MAX_UPLOAD_BYTES
 from maxd.attachments.names import InvalidName, decode_header_name, encode_header_name
 from maxd.attachments.prepare import ImageTooLarge, TooLarge, TooManyPages, prepare_staged
 from maxd.attachments.sniff import UnsupportedAttachment
+from maxd.json_types import JsonObject
 from maxd.store.attachment_files import StagedUpload, UploadSlot, UploadTooLarge
 from maxd.store.attachments import (
     AttachmentCapacity,
@@ -44,6 +45,7 @@ _NOT_FOUND = "attachment not found"
 _RATE_LIMIT = "Too many attachments. Try again later."
 _CLAIMED = "A message already uses this attachment."
 _LOG = logging.getLogger(__name__)
+_BINARY_SCHEMA: JsonObject = {"type": "string", "format": "binary"}
 
 
 def _attachment_key(raw: str) -> UUID:
@@ -241,7 +243,22 @@ async def _stream_and_store(
 def register_attachments(router: APIRouter, store: AttachmentStore) -> None:
     """Register the upload, read and delete routes on a protected router."""
 
-    @router.put("/v1/attachments/{attachment_id}", status_code=201)
+    @router.put(
+        "/v1/attachments/{attachment_id}",
+        status_code=201,
+        responses={
+            200: {
+                "description": "The same bytes are already stored under this id.",
+                "content": {"application/json": {"schema": {}}},
+            },
+        },
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {"*/*": {"schema": _BINARY_SCHEMA}},
+            }
+        },
+    )
     async def put_attachment(
         request: Request,
         attachment_id: str,
@@ -249,7 +266,16 @@ def register_attachments(router: APIRouter, store: AttachmentStore) -> None:
     ) -> Response:
         return await _store_upload(store, request, attachment_id, device_id)
 
-    @router.get("/v1/attachments/{attachment_id}")
+    @router.get(
+        "/v1/attachments/{attachment_id}",
+        response_class=Response,
+        responses={
+            200: {
+                "description": "The stored bytes with their stored media type.",
+                "content": {"*/*": {"schema": _BINARY_SCHEMA}},
+            },
+        },
+    )
     def get_attachment(attachment_id: str) -> Response:
         record = store.get(attachment_id)
         if record is None:

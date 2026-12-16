@@ -19,6 +19,7 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.types import Approval, ApprovalOpenRefusal, ApprovalRequest, ApprovalStatus
 from maxd.schedules.due import DueSlot
@@ -34,7 +35,6 @@ from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
 from support.approval_fixture import (
     approval_fixture,
-    decision_proof,
     enroll_proof_key,
     start_run,
 )
@@ -113,26 +113,15 @@ def test_first_decision_wins_and_denial_sticks(tmp_path: Path, allow: bool) -> N
             unauthorized = await client.post(
                 decision_path,
                 json={"allow": True},
-                headers={"X-Max-API": "3", "Authorization": "Bearer invalid"},
+                headers={"X-Max-API": str(API_VERSION), "Authorization": "Bearer invalid"},
             )
             assert unauthorized.status_code == 401
             # A change in the conversation cannot change the run already waiting.
-            private, device_id = await _loosen_with_proof(client, path, tmp_path)
-            if allow:
-                # The loosening enrolled a proof key, so allowing now
-                # needs proof too (task 215): the bearer alone is
-                # refused and the approval stays pending.
-                refused = await client.post(decision_path, json={"allow": allow})
-                assert refused.status_code == 403, refused.text
-                assert refused.json()["detail"]["code"] == "needs_device_proof"
-                proof = await decision_proof(client, private, device_id, approval["id"])
-                decision = await client.post(decision_path, json={"allow": allow, "proof": proof})
-                expected_kind = "device_proof"
-            else:
-                # Denying tightens and never needs proof, key or not:
-                # the bearer alone decides and the row says so.
-                decision = await client.post(decision_path, json={"allow": allow})
-                expected_kind = "bearer"
+            await _loosen_with_proof(client, path, tmp_path)
+            # Approvals are bearer-only (task 717), even though the
+            # loosening above enrolled a proof key on this device.
+            decision = await client.post(decision_path, json={"allow": allow})
+            expected_kind = "bearer"
             assert decision.status_code == 200 and isinstance(
                 decision.json()["decided_by_device"], int
             )
@@ -305,7 +294,9 @@ def test_listing_accepts_a_status_list_in_one_request(tmp_path: Path) -> None:
     assert approvals.list([], 10) == []
     client = cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+        TestClient(
+            app, headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
+        ),
     )
     with client:
         rows: list[dict[str, Any]] = client.get(
@@ -372,7 +363,9 @@ def test_listing_names_the_chat_or_scheduled_job(tmp_path: Path) -> None:
     assert scheduled_approval is not None
     client = cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+        TestClient(
+            app, headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
+        ),
     )
     with client:
         rows: list[dict[str, Any]] = client.get("/v1/approvals?status=pending&limit=10").json()

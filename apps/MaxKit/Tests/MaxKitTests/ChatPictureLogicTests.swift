@@ -42,6 +42,27 @@ final class ChatPictureLogicTests: XCTestCase {
         XCTAssertEqual(size.height, 280, accuracy: 0.001)
     }
 
+    /// Task 791: sending a portrait on iPhone must not change the
+    /// larger reply picture limits on either platform.
+    @MainActor
+    func testSentPhotoAndReplyUseTheirOwnBounds() {
+        let photo = ChatPictureFrame.sentPhoto(pixelWidth: 600, pixelHeight: 1000)
+        let reply = ChatPictureFrame.reply(aspectRatio: 0.6)
+        #if os(macOS)
+            XCTAssertEqual(sentPhotoThumbnailPixels(scale: 2), 320)
+            XCTAssertEqual(photo.maxWidth, 96, accuracy: 0.001)
+            XCTAssertEqual(photo.maxHeight, 160, accuracy: 0.001)
+            XCTAssertEqual(reply.maxWidth, 360)
+            XCTAssertEqual(reply.maxHeight, 420)
+        #else
+            XCTAssertEqual(sentPhotoThumbnailPixels(scale: 3), 360)
+            XCTAssertEqual(photo.maxWidth, 72, accuracy: 0.001)
+            XCTAssertEqual(photo.maxHeight, 120, accuracy: 0.001)
+            XCTAssertEqual(reply.maxWidth, 280)
+            XCTAssertEqual(reply.maxHeight, 340)
+        #endif
+    }
+
     /// Found in the review of PR #561: a 2048 px picture decoded at
     /// full size to draw a 280 pt thumbnail. The bound is the box the
     /// picture draws in, at the screen's scale.

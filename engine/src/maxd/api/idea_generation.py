@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from functools import partial
@@ -16,6 +17,7 @@ from maxd.engine_closing import EngineClosing
 from maxd.engine_message_copy import IDEAS_PROMPT, IDEAS_READY
 from maxd.erase_generation import ERASE_GENERATION
 from maxd.hidden_text import strip_hidden_characters
+from maxd.ideas.daily_push import DailyIdeaPush
 from maxd.ideas.models import parse_ideas
 from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS, has_morning_summary, morning_summary_idea
 from maxd.ideas.store import MAX_OPEN_IDEAS, IdeaStore
@@ -83,6 +85,8 @@ class IdeaGeneration:
     #: The last UTC day a failed daily check was logged; the scheduler
     #: ticks every minute, and a failure that repeats is logged once a day.
     warned_day: date | None = None
+    daily_push: DailyIdeaPush | None = None
+    push_task: asyncio.Task[None] | None = None
 
     def _active_run(self) -> str | None:
         key = self.current_run
@@ -92,10 +96,17 @@ class IdeaGeneration:
                 return key
         return None
 
-    def _save(self, zone: str, read_at: int, text: str) -> str:
+    def _save(self, zone: str, read_at: int, manual: bool, text: str) -> str:
         # A batch built from what an owner erase removed is dropped (review-386).
-        if not self.store.add(parse_ideas(text), self.clock.now(), zone, read_at):
-            _LOG.info("ideas_dropped_after_erase")
+        batch, now = parse_ideas(text), self.clock.now()
+        push = self.daily_push
+        admitted = (
+            self.store.add_daily(batch, now, zone, read_at, push.stage)
+            if not manual and push is not None
+            else self.store.add(batch, now, zone, read_at)
+        )
+        if not admitted:
+            _LOG.info("ideas_batch_not_admitted")
         return IDEAS_READY
 
     def _memory(self) -> str:
@@ -137,7 +148,7 @@ class IdeaGeneration:
             if not memory.strip() or memory.strip() == template.strip():
                 return None
         system = f"{SYSTEM_PROMPT}\n\n{context_block(now, zone, self.locale())}\n"
-        save = partial(self._save, zone, read_at)
+        save = partial(self._save, zone, read_at, manual)
         return TextJob(IDEAS_PROMPT, "ideas", system, _input(goals, memory), save)
 
     async def start(self, now: datetime, manual: bool) -> str | None:
@@ -214,6 +225,26 @@ class IdeaGeneration:
             await self._give_back(day, reservation.before)
             raise
         return self.current_run
+
+    def tick_push(self) -> None:
+        """Use the scheduler heartbeat without blocking due jobs on APNs."""
+        if self.daily_push is not None and (self.push_task is None or self.push_task.done()):
+            self.push_task = asyncio.create_task(
+                self._deliver_push(self.daily_push), name="daily-idea-push"
+            )
+
+    async def _deliver_push(self, push: DailyIdeaPush) -> None:
+        try:
+            await push.deliver()
+        except Exception as error:
+            _LOG.warning("daily_idea_push_failed", extra={"error_type": type(error).__name__})
+
+    async def stop_push(self) -> None:
+        task, self.push_task = self.push_task, None
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
 
     async def daily(self, now: datetime) -> None:
         """Check the internal daily slot and the morning summary starter on the

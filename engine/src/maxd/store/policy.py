@@ -60,7 +60,8 @@ _ASK_RISKY_ASKS: frozenset[CategoryId] = frozenset(
 )
 #: What a tainted conversation asks for even where the policy resolves to
 #: Allow, Full Auto included (docs/architecture/hands.md, task 319): a
-#: command an injected page could have written. ``system_settings`` is
+#: command an injected page could have written, and a delete (a move to
+#: the Trash, task 322) it could have asked for. ``system_settings`` is
 #: also where the desktop steps the classifier recognizes land: a submit
 #: key (Return, Enter, Cmd+Return) in a terminal, Cmd+R or a Run item in a
 #: script editor, opening a local page, a settings change (fix-312-r4
@@ -71,7 +72,7 @@ _ASK_RISKY_ASKS: frozenset[CategoryId] = frozenset(
 #: keyboard shortcut, an editor's built-in terminal, a Save panel); they
 #: predate taint and are a follow-up task. Memory writes ask by tool name
 #: instead (``maxd.agent.taint``), since a memory read never asks.
-_TAINT_ASKS: frozenset[CategoryId] = frozenset({"run_commands", "system_settings"})
+_TAINT_ASKS: frozenset[CategoryId] = frozenset({"run_commands", "system_settings", "delete"})
 _RANK: dict[EffectiveResult, int] = {"allow": 0, "ask": 1, "block": 2}
 # Column names are fixed here, never built from request input.
 _COLUMNS: dict[CategoryId, str] = {category: f'"{category}"' for category in CATEGORIES}
@@ -134,6 +135,9 @@ class CategoryChoice:
 class Policy:
     revision: int
     categories: tuple[CategoryChoice, ...]
+    #: The stored per-site Web rules (task 246), host order. Empty when
+    #: read from a gate snapshot row, which checks rules separately.
+    site_rules: tuple[SiteRule, ...] = ()
 
     def choice_for(self, category: CategoryId) -> StoredChoice:
         for row in self.categories:
@@ -215,9 +219,11 @@ def policy_from_row(row: tuple[object, ...] | None) -> Policy:
 def _read(connection: sqlite3.Connection) -> Policy:
     try:
         row = cast("tuple[object, ...] | None", connection.execute(_SELECT).fetchone())
+        rules = list_site_rules(connection)
     except sqlite3.Error as error:
         raise PolicyCorruptError("the permission policy table is unreadable") from error
-    return policy_from_row(row)
+    policy = policy_from_row(row)
+    return Policy(policy.revision, policy.categories, rules)
 
 
 def _write(
@@ -278,12 +284,17 @@ class PolicyStore:
         with closing(connect(self.database_path)) as connection:
             return list_site_rules(connection)
 
-    def remove_site_rule(self, rule: SiteRule) -> bool:
-        """Remove one per-site rule; tightening, so no proof is needed."""
+    def remove_site_rule(self, rule: SiteRule, expected_revision: int) -> Policy | None:
+        """Remove one rule at ``expected_revision``; tightening, so no
+        proof. None when no such rule is stored."""
         self.initialize()
         with closing(connect(self.database_path)) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
-            return remove_site_rule(connection, rule)
+            if _read(connection).revision != expected_revision:
+                raise StalePolicyRevisionError("the permission policy revision has moved")
+            if not remove_site_rule(connection, rule):
+                return None
+            return _read(connection)
 
     def patch(self, category: CategoryId, choice: Choice, expected_revision: int) -> Policy:
         """Tighten one category and bump the revision in the same transaction.

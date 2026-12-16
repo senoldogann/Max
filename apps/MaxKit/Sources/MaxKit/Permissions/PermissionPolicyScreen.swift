@@ -251,7 +251,7 @@ public struct PermissionPolicyScreen: View {
                     ?? deviceProofFailureText(.challengeInvalid, locale: locale)
             }
         case .unknownCategory, .unknownChoice, .preconditionRequired, .needsDeviceKey,
-            .unexpected:
+            .unknownSiteRule, .unexpected:
             notice = failureText(for: error)
         }
     }

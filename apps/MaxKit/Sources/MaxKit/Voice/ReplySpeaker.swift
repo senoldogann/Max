@@ -24,6 +24,9 @@ protocol ReplySynthesizing: AnyObject {
     var onUtteranceFinished: (@MainActor (ObjectIdentifier) -> Void)? { get set }
     func speak(_ utterance: AVSpeechUtterance)
     func stopSpeaking()
+    /// Holds the current utterance where it is, for barge-in ducking.
+    func pauseSpeaking()
+    func continueSpeaking()
 }
 
 /// Speaks reply sentences with `AVSpeechSynthesizer`, sentence by sentence as
@@ -59,6 +62,11 @@ public final class ReplySpeaker: NSObject, ReplySpeaking {
     /// Speech is held back: an interruption or a lost route stopped it,
     /// and sentences arriving meanwhile are dropped, not queued.
     private var isHeldBack = false
+    /// Paused for a barge-in candidate (task 618 slice 2b). The
+    /// synthesizer has no gain to duck with, so ducking holds the
+    /// utterance where it is; a confirmed onset stops it for good
+    /// through `stop()`, a false candidate resumes it with `unduck()`.
+    private var isDucked = false
 
     public override convenience init() {
         self.init(
@@ -99,6 +107,22 @@ public final class ReplySpeaker: NSObject, ReplySpeaking {
         synthesizer.speak(utterance)
     }
 
+    /// Ducks for a barge-in candidate: the voice holds within the
+    /// endpointer's 250 ms budget while the onset is confirmed.
+    public func duck() {
+        guard isSpeaking, !isDucked else { return }
+        isDucked = true
+        synthesizer.pauseSpeaking()
+    }
+
+    /// The candidate was a cough or a door: the voice resumes where
+    /// it held, queue intact.
+    public func unduck() {
+        guard isDucked else { return }
+        isDucked = false
+        synthesizer.continueSpeaking()
+    }
+
     public func stop() {
         // An explicit stop (a new reply, leaving the chat) also releases
         // the hold-back, so the next reply can speak.
@@ -114,6 +138,7 @@ public final class ReplySpeaker: NSObject, ReplySpeaking {
     }
 
     private func stopSpeaking() {
+        isDucked = false
         activeUtterances.removeAll()
         synthesizer.stopSpeaking()
         releaseAudioSession()
@@ -214,6 +239,14 @@ final class SystemReplySynthesizer: NSObject, ReplySynthesizing {
 
     func stopSpeaking() {
         synthesizer.stopSpeaking(at: .immediate)
+    }
+
+    func pauseSpeaking() {
+        synthesizer.pauseSpeaking(at: .immediate)
+    }
+
+    func continueSpeaking() {
+        synthesizer.continueSpeaking()
     }
 }
 

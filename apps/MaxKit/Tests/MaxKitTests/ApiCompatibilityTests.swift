@@ -10,7 +10,10 @@ final class ApiCompatibilityTests: XCTestCase {
     }
 
     func testSameApiVersionIsOk() {
-        XCTAssertEqual(compatibility(server: server(3), client: .current), .ok)
+        XCTAssertEqual(
+            compatibility(server: server(ClientVersion.current.apiVersion), client: .current),
+            .ok
+        )
     }
 
     /// The client 3 table: an API 2 engine asks for a Mac update, API 3
@@ -136,9 +139,10 @@ final class ApiCompatibilityTests: XCTestCase {
     }
 
     func testAnEngineDecodesThePublishedVersionFields() throws {
-        let json = Data(#"{"api_version":3,"engine_version":"0.1.0"}"#.utf8)
+        let current = ClientVersion.current.apiVersion
+        let json = Data(#"{"api_version":\#(current),"engine_version":"0.1.0"}"#.utf8)
         let decoded = try JSONDecoder().decode(VersionOut.self, from: json)
-        XCTAssertEqual(decoded, server(3))
+        XCTAssertEqual(decoded, server(current))
         XCTAssertEqual(compatibility(server: decoded, client: .current), .ok)
     }
 

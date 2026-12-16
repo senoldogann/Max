@@ -8,8 +8,10 @@ from uuid import UUID
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from maxd.agent.instant.admission import MessageSource
 from maxd.attachments.limits import MAX_PER_MESSAGE
 from maxd.reply_to import ReplyTarget
+from maxd.turn_location import TurnLocation
 
 # One message is at most this many characters; over it the route answers 422.
 MAX_MESSAGE_TEXT_LENGTH = 100_000
@@ -66,6 +68,25 @@ class MessageText(BaseModel):
     text: str = Field(min_length=1, max_length=MAX_MESSAGE_TEXT_LENGTH)
 
 
+class LocatedMessageBody(BaseModel):
+    """Body of PUT .../located-messages/{id} (task 460).
+
+    Its own route, like the literal one: a field added to the message
+    bodies would be a breaking change for a new app on an old engine,
+    which refuses unknown fields. The route is guarded by the
+    `turn_location` feature, so the phone sends here only when the
+    engine lists it.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=MAX_MESSAGE_TEXT_LENGTH)
+    location: TurnLocation
+    #: What this message replies to (task 641); a reply keeps its target when
+    #: it also carries a location.
+    reply_to: ReplyToBody | None = None
+
+
 class PutMessageBody(MessageText):
     """Body of the idempotent message PUT: the text and what it replies to.
 
@@ -74,6 +95,8 @@ class PutMessageBody(MessageText):
     """
 
     reply_to: ReplyToBody | None = None
+    #: Where the message came from (task 691); absent claims nothing.
+    source: MessageSource | None = None
 
 
 class CreateMessageBody(BaseModel):
@@ -93,6 +116,8 @@ class CreateMessageBody(BaseModel):
     #: The message, or the one card or option in it, this message replies to
     #: (task 641). Omitted by an app that sends no reply.
     reply_to: ReplyToBody | None = None
+    #: Where the message came from (task 691); absent claims nothing.
+    source: MessageSource | None = None
 
     @model_validator(mode="after")
     def _has_content(self) -> Self:

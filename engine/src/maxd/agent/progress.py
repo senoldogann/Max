@@ -32,13 +32,16 @@ file name of a ``browser_screenshot``, the revision of a
 failing and a streak of failures; calls that succeed and change nothing
 are left to the run's time limit.
 
-Pure observation calls (``browser_look``, ``browser_find``,
-``browser_wait_text``, ``desktop_look`` and a ``browser_act`` whose steps
-are all ``wait_for``)
-escalate more slowly when they succeed with the identical result, because
-polling an unchanged screen is also how a run waits for a slow page: the
-sixth identical observation nudges, the tenth spanning five minutes asks,
-the fourteenth spanning ten minutes stops, and an alternating pair of
+A call that only reads a surface is a pure observation; a call that
+changes something is an action. The observations are ``browser_look``,
+``browser_find``, ``browser_links``, ``browser_extract``,
+``browser_console``, ``browser_network``, ``browser_wait_text``,
+``desktop_look``, ``desktop_search`` and a ``browser_act`` whose steps
+are all ``wait_for``. They escalate more slowly when they succeed with
+the identical result, because polling an unchanged screen is also how a
+run waits for a slow page: the sixth identical observation nudges, the
+tenth spanning five minutes asks, the fourteenth spanning ten minutes
+stops, and an alternating pair of
 observation calls takes twice those counts over the same spans. Failing
 observations and every action call keep the counts above, so a
 scroll-and-look loop at the end of a page still stops at the sixth call.
@@ -104,8 +107,19 @@ _VIEW_NONCE: re.Pattern[str] = re.compile(
 )
 
 #: Calls that only read a surface; a wait-only ``browser_act`` joins them.
+#: A tool that changes something is an action and stays out (task 381).
 _OBSERVATION_TOOLS = frozenset(
-    {"browser_look", "browser_find", "browser_wait_text", "desktop_look"}
+    {
+        "browser_look",
+        "browser_find",
+        "browser_links",
+        "browser_extract",
+        "browser_console",
+        "browser_network",
+        "browser_wait_text",
+        "desktop_look",
+        "desktop_search",
+    }
 )
 
 #: Tool name prefixes parked while the owner holds the live view.

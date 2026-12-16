@@ -1,120 +1,5 @@
 import Foundation
 
-/// The glyphs an approval card may carry, mirroring the engine's
-/// `ApprovalIcon`. An unknown kind from a newer engine decodes as
-/// `.unknown` instead of failing the whole approval, and reads as the
-/// generic glyph.
-public enum ApprovalIcon: OpenEnum {
-    case browser
-    case desktop
-    case mail
-    case github
-    case memory
-    case goal
-    case settings
-    case generic
-    case unknown(String)
-
-    public init(rawValue: String) {
-        switch rawValue {
-        case "browser": self = .browser
-        case "desktop": self = .desktop
-        case "mail": self = .mail
-        case "github": self = .github
-        case "memory": self = .memory
-        case "goal": self = .goal
-        case "settings": self = .settings
-        case "generic": self = .generic
-        default: self = .unknown(rawValue)
-        }
-    }
-
-    /// The wire value, so an unknown kind round-trips unchanged.
-    public var rawValue: String {
-        switch self {
-        case .browser: return "browser"
-        case .desktop: return "desktop"
-        case .mail: return "mail"
-        case .github: return "github"
-        case .memory: return "memory"
-        case .goal: return "goal"
-        case .settings: return "settings"
-        case .generic: return "generic"
-        case .unknown(let raw): return raw
-        }
-    }
-
-    /// Whether the engine sent a kind this build does not know yet.
-    public var isUnknown: Bool {
-        if case .unknown = self { return true }
-        return false
-    }
-}
-
-/// The card-title kinds, mirroring the engine's `ApprovalTitleKey`.
-/// The engine sends the kind plus typed arguments and the card words
-/// the question through the catalog, so the headline is in the owner's
-/// language. An unknown kind from a newer engine decodes as `.unknown`
-/// instead of failing the whole approval, and reads as the generic title.
-public enum ApprovalTitleKey: OpenEnum {
-    case browserOpenSite
-    case browserReadSite
-    case browserUseControl
-    case browserSubmitForm
-    case desktopReadApp
-    case desktopControlApp
-    case settingsChange
-    case memoryAppend
-    case memoryEdit
-    case goalRead
-    case goalUpdate
-    case generic
-    case unknown(String)
-
-    public init(rawValue: String) {
-        switch rawValue {
-        case "browser_open_site": self = .browserOpenSite
-        case "browser_read_site": self = .browserReadSite
-        case "browser_use_control": self = .browserUseControl
-        case "browser_submit_form": self = .browserSubmitForm
-        case "desktop_read_app": self = .desktopReadApp
-        case "desktop_control_app": self = .desktopControlApp
-        case "settings_change": self = .settingsChange
-        case "memory_append": self = .memoryAppend
-        case "memory_edit": self = .memoryEdit
-        case "goal_read": self = .goalRead
-        case "goal_update": self = .goalUpdate
-        case "generic": self = .generic
-        default: self = .unknown(rawValue)
-        }
-    }
-
-    /// The wire value, so an unknown kind round-trips unchanged.
-    public var rawValue: String {
-        switch self {
-        case .browserOpenSite: return "browser_open_site"
-        case .browserReadSite: return "browser_read_site"
-        case .browserUseControl: return "browser_use_control"
-        case .browserSubmitForm: return "browser_submit_form"
-        case .desktopReadApp: return "desktop_read_app"
-        case .desktopControlApp: return "desktop_control_app"
-        case .settingsChange: return "settings_change"
-        case .memoryAppend: return "memory_append"
-        case .memoryEdit: return "memory_edit"
-        case .goalRead: return "goal_read"
-        case .goalUpdate: return "goal_update"
-        case .generic: return "generic"
-        case .unknown(let raw): return raw
-        }
-    }
-
-    /// Whether the engine sent a kind this build does not know yet.
-    public var isUnknown: Bool {
-        if case .unknown = self { return true }
-        return false
-    }
-}
-
 /// The typed values a card title may name: a site, an app, the resolved
 /// control, a goal or a memory file. Values only, never a sentence; empty
 /// means the title does not name it.
@@ -210,6 +95,10 @@ public struct ApprovalRequestedEvent: Equatable, Sendable {
     public var titleArgs: ApprovalTitleArgs
     public var icon: ApprovalIcon?
     public var details: [ApprovalDetail]
+    /// The "Always allow this site" offer (task 246): the exact
+    /// `scheme://host` a rule would name. Nil from an older engine or
+    /// when the card carries no offer.
+    public var alwaysAllowSite: String?
 
     public init(
         id: String,
@@ -219,7 +108,8 @@ public struct ApprovalRequestedEvent: Equatable, Sendable {
         titleKey: ApprovalTitleKey? = nil,
         titleArgs: ApprovalTitleArgs = ApprovalTitleArgs(),
         icon: ApprovalIcon? = nil,
-        details: [ApprovalDetail] = []
+        details: [ApprovalDetail] = [],
+        alwaysAllowSite: String? = nil
     ) {
         self.id = id
         self.category = category
@@ -229,6 +119,7 @@ public struct ApprovalRequestedEvent: Equatable, Sendable {
         self.titleArgs = titleArgs
         self.icon = icon
         self.details = details
+        self.alwaysAllowSite = alwaysAllowSite
     }
 }
 
@@ -266,6 +157,8 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
     public var titleArgs: ApprovalTitleArgs?
     public var icon: ApprovalIcon?
     public var details: [ApprovalDetail]?
+    /// The "Always allow this site" offer, as on ApprovalRequestedEvent.
+    public var alwaysAllowSite: String?
 
     public init(
         id: String,
@@ -285,7 +178,8 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         titleKey: ApprovalTitleKey? = nil,
         titleArgs: ApprovalTitleArgs? = nil,
         icon: ApprovalIcon? = nil,
-        details: [ApprovalDetail]? = nil
+        details: [ApprovalDetail]? = nil,
+        alwaysAllowSite: String? = nil
     ) {
         self.id = id
         self.runID = runID
@@ -305,6 +199,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         self.titleArgs = titleArgs
         self.icon = icon
         self.details = details
+        self.alwaysAllowSite = alwaysAllowSite
     }
 
     enum CodingKeys: String, CodingKey {
@@ -326,6 +221,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         case titleArgs = "title_args"
         case icon
         case details
+        case alwaysAllowSite = "always_allow_site"
     }
 
     public init(from decoder: Decoder) throws {
@@ -359,6 +255,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         titleArgs = try container.decodeIfPresent(ApprovalTitleArgs.self, forKey: .titleArgs)
         icon = try container.decodeIfPresent(ApprovalIcon.self, forKey: .icon)
         details = try container.decodeIfPresent([ApprovalDetail].self, forKey: .details)
+        alwaysAllowSite = try container.decodeIfPresent(String.self, forKey: .alwaysAllowSite)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -381,6 +278,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         try container.encodeIfPresent(titleArgs, forKey: .titleArgs)
         try container.encodeIfPresent(icon, forKey: .icon)
         try container.encodeIfPresent(details, forKey: .details)
+        try container.encodeIfPresent(alwaysAllowSite, forKey: .alwaysAllowSite)
     }
 }
 

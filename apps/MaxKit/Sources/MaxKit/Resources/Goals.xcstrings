@@ -453,6 +453,16 @@
         }
       }
     },
+    "This goal changed on another device. Close and try again." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu hedef başka bir cihazda değişti. Kapatıp yeniden dene."
+          }
+        }
+      }
+    },
     "Track this goal" : {
       "localizations" : {
         "en" : {

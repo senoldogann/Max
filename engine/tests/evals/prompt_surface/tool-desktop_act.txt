@@ -1,6 +1,6 @@
 {
   "name": "desktop_act",
-  "description": "Act on Mac refs from desktop_look, desktop_search or the last desktop_act. Batch up to 25 steps: every step those refs already allow goes in one call. The result ends with a fresh look at the app; act on its refs. open starts an app by bundle ID or name; focus brings a running one forward. menu presses a menu bar path such as [\"File\", \"Save As…\"]; key_combo sends a shortcut such as cmd+s to the app; select picks an option in a popup ref. Use double_click, right_click (optional exact menu option), hover, or drag with ref and to_ref from the same look; click accepts modifiers. set_value replaces a focused field. wait takes seconds (max 2 per step); expect_text verifies new exact text after an action. Click a dialog's button to answer it. Send a risky step, open or focus on its own. Max itself, password managers and system agents are refused.",
+  "description": "Act on Mac refs from desktop_look, desktop_search or the last desktop_act. Batch up to 25 steps: every step those refs already allow goes in one call. The result ends with a fresh look at the app; act on its refs. open starts an app by bundle ID or name; focus brings a running one forward. menu presses a menu bar path such as [\"File\", \"Save As…\"]; key_combo sends a shortcut such as cmd+s to the app; select picks an option in a popup ref. Use double_click, right_click (optional exact menu option), hover, or drag with ref and to_ref from the same look; click accepts modifiers. set_value replaces a focused field. wait takes seconds (max 2 per step); expect_text verifies new exact text after an action. Paste inserts text only in a focused editable ref; it never touches the clipboard. Click a dialog's button to answer it. Send a risky step, open or focus on its own. Max itself, password managers and system agents are refused.",
   "input_schema": {
     "$defs": {
       "Step": {
@@ -10,6 +10,7 @@
             "enum": [
               "click",
               "type",
+              "paste",
               "press",
               "scroll",
               "focus",

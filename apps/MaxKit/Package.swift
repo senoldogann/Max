@@ -18,18 +18,32 @@ var products: [Product] = []
 targets += [
     .target(
         name: "MaxKit",
-        dependencies: ["MaxKitCore"],
+        // The drain reads the extensions' inbox (task 444).
+        dependencies: ["MaxKitCore", "MaxKitShare"],
         resources: [.process("Resources")]
     ),
     .testTarget(
         name: "MaxKitTests",
-        dependencies: ["MaxKit"],
+        dependencies: ["MaxKit", "MaxKitShare"],
         // Read from disk by path: the engine's pytest parses the
         // same fixture file, so it is not a bundle resource.
         exclude: ["Fixtures"]
+    ),
+    // The share extensions link only MaxKitShare (task 444): the inbox and
+    // the sheet, without the rest of MaxKit in the extension.
+    .target(
+        name: "MaxKitShare",
+        resources: [.process("Resources")]
+    ),
+    .testTarget(
+        name: "MaxKitShareTests",
+        dependencies: ["MaxKitShare"]
     )
 ]
-products += [.library(name: "MaxKit", targets: ["MaxKit"])]
+products += [
+    .library(name: "MaxKit", targets: ["MaxKit"]),
+    .library(name: "MaxKitShare", targets: ["MaxKitShare"])
+]
 #endif
 
 let package = Package(
