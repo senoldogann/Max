@@ -4,7 +4,7 @@ import SwiftUI
 /// The inspector of `docs/mac-design.md` step 4: the header (name,
 /// rename pencil, connection state only when something is wrong), the
 /// icon segment bar, then the chosen
-/// segment — Activity, Approvals, Live view, Soul and Memory — all on
+/// segment — Activity, Approvals, Live view, Soul and Memory, Library — all on
 /// the window background so the three read as one place.
 ///
 /// The root owns the frame around it: 420 pt until the owner drags its
@@ -30,6 +30,7 @@ struct MacInspector: View {
     let activitySession: ActivitySession?
     let schedulesSession: SchedulesSession?
     let approvalsSession: ApprovalsSession?
+    let librarySession: LibrarySession?
     /// The root's Soul and Memory sessions; nil before the first
     /// connect builds them.
     let memoryDocuments: MemoryDocumentsSession?
@@ -155,6 +156,13 @@ struct MacInspector: View {
         case .live:
             if isShown {
                 livePanel
+            }
+        case .library:
+            if let librarySession {
+                LibraryScreen(session: librarySession, onOpenConversation: onOpenConversation)
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         case .memory:
             if let memoryDocuments {
@@ -324,7 +332,7 @@ extension MacConnectionState {
 /// The inspector's icon segments in a glass capsule, the Mac form of the
 /// iPhone profile's bar: the selected segment on a `surfaceMuted`
 /// capsule inside the glass, the others in `textSecondary`, each with its name as a
-/// tooltip and spoken label, ⌥⌘1 to ⌥⌘4 in segment order, and the
+/// tooltip and spoken label, ⌥⌘1 to ⌥⌘5 in segment order, and the
 /// waiting count badged on Approvals.
 struct MacInspectorSegments: View {
     @Binding var selection: InspectorPanel

@@ -12,7 +12,7 @@ from maxd.agent.tools.registry import ToolResult
 from maxd.browser.driver import BrowserClosedError, BrowserDriverError
 from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.driver.types import ApprovalTargetChangedError
-from maxd.browser.failures import closed_hint, log_browser_failure
+from maxd.browser.failures import closed_hint, failure_code, log_browser_failure
 from maxd.browser.service import BrowserService
 from maxd.browser.view import BrowserView
 from maxd.local_network import is_engine_url, is_local_url
@@ -73,13 +73,19 @@ async def gated_read(
         except PlaywrightError as error:
             reason = log_browser_failure(tool, error)
             return ToolResult(
-                f"The browser could not read this page: {reason}.{closed_hint(reason)}", True
+                f"The browser could not read this page: {reason}.{closed_hint(reason)}",
+                True,
+                error_code=failure_code(error),
             )
         except BrowserClosedError as error:
             # The closed result is the whole text, hint included;
             # embedding it read "...read this page: The browser
             # page is closed..." (task 327 round 9).
-            return ToolResult(str(error), True)
+            return ToolResult(str(error), True, error_code=failure_code(error))
         except BrowserDriverError as error:
             _LOG.warning("browser_tool_failed", extra={"tool": tool, "error": str(error)})
-            return ToolResult(f"The browser could not read this page: {error}.", True)
+            return ToolResult(
+                f"The browser could not read this page: {error}.",
+                True,
+                error_code=failure_code(error),
+            )

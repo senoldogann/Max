@@ -291,7 +291,8 @@ registration or prompt API; after the ask, the exact pane opens when a switch st
 needs flipping there (the registration-only kinds, a refusal, or limited access), and
 stays closed when the ask granted it. An Automation ask names its target with
 `bundle_id`, defaulting to Messages. Full Disk Access has no prompt: its row keeps the
-one-click Finder reveal of MaxAgent beside the pane link and sends no request.
+one-click Finder reveal of MaxAgent beside the pane link and sends no request. The Mac
+microphone row is the app's own grant, read and asked locally, never through the engine.
 A native failure logs only the NSError domain and code, never its message or user info.
 When Mac control is Allow but
 Accessibility is missing, show “Accessibility is off on your Mac” /

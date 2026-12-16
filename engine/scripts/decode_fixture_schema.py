@@ -131,3 +131,29 @@ def omitted_baseline_gets(openapi: JsonObject, routes: Iterable[Route]) -> dict[
         if "get" not in operations:
             omitted[route.name] = route.template
     return omitted
+
+
+def item_rows(openapi: JsonObject) -> dict[str, JsonObject]:
+    """One row per message item type, every declared key filled (task 883).
+
+    A required-only row would leave out an optional key that one type
+    reuses with another JSON shape, which is the break these rows exist
+    to catch: the app decodes every item type into one struct.
+    """
+    components = as_fixture_object(openapi.get("components"), "messages", "openapi components")
+    schemas = as_fixture_object(components.get("schemas"), "messages", "openapi schemas")
+    message = as_fixture_object(schemas.get("MessageOut"), "messages", "MessageOut")
+    props = as_fixture_object(message.get("properties"), "messages", "MessageOut properties")
+    items = as_fixture_object(props.get("items"), "messages", "MessageOut.items")
+    options = items.get("anyOf")
+    arrays = [o for o in options if isinstance(o, dict)] if isinstance(options, list) else [items]
+    union = next((o.get("items") for o in arrays if o.get("type") == "array"), None)
+    refs = as_fixture_object(union, "messages", "MessageOut.items[]").get("oneOf")
+    rows: dict[str, JsonObject] = {}
+    for ref in refs if isinstance(refs, list) else []:
+        name = str(as_fixture_object(ref, "messages", "item ref").get("$ref")).rsplit("/", 1)[-1]
+        variant = as_fixture_object(schemas.get(name), "messages", name)
+        fields = as_fixture_object(variant.get("properties"), "messages", f"{name} properties")
+        row = {key: _minimal(schema, schemas, key) for key, schema in fields.items()}
+        rows[str(row.get("type"))] = row
+    return rows

@@ -8,7 +8,6 @@ from fastapi import FastAPI
 
 from maxd import __version__
 from maxd.agent.local_time import system_locale, system_zone
-from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.shell import ShellTools
 from maxd.api.go_run import public_go_tools
@@ -32,7 +31,7 @@ from maxd.ideas.store import IdeaStore
 from maxd.live import BrowserLiveHub
 from maxd.live.desktop import desktop_hub
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.memory.consolidation import BACKUP_DIR_NAME, MemoryConsolidation
+from maxd.memory.backups import BACKUP_DIR_NAME
 from maxd.memory.reflection_wiring import MemoryReflection
 from maxd.memory.review_trigger import MemoryReview, memory_policy, wire_memory_review
 from maxd.memory.writer import MemoryWriter
@@ -125,20 +124,14 @@ def create_app_with_approvals(
 
 @dataclass(frozen=True, slots=True)
 class MemoryMaintenance:
-    """Memory maintenance wiring (task 546 final wiring).
+    """Memory maintenance wiring (task 546).
 
-    ``writer`` is the chat tools' memory writer: when given, the keyed
-    memory review replaces the tidy — committed writes on that writer
-    and on the app's owner-save writer trigger review passes, and the
-    tidy is never started. ``state``/``tokens`` are the old tidy and
-    its run tokens, kept only until the removal slices delete them
-    (and the legacy start path below, which tests still exercise
-    directly; the tidy MCP endpoint itself is gone).
+    ``writer`` is the chat tools' memory writer: committed writes on
+    that writer and on the app's owner-save writer trigger keyed
+    memory review passes. The old tidy is gone.
     """
 
-    state: MemoryConsolidation
-    writer: MemoryWriter | None = None
-    tokens: RunTokens | None = None
+    writer: MemoryWriter
 
 
 def create_app_with_maintenance(
@@ -155,8 +148,6 @@ def create_app_with_maintenance(
     ``shell_tools`` is the daemon's shared shell tools, so deleting a
     chat kills its background jobs (review-424-r3).
     """
-    if memory.tokens is not None and memory.tokens is mcp.tokens:
-        raise ValueError("The memory tidy run needs its own run tokens.")
     return _create_app(
         settings, provider, mcp.browser, mcp, broker, memory, secret_broker, shell_tools
     )
@@ -170,17 +161,16 @@ def _start_memory_maintenance(
     writer: MemoryWriter,
     provider: Provider | None,
 ) -> MemoryReflection | None:
-    """Start memory maintenance: keyed review when wired, else the tidy.
+    """Start memory maintenance: the keyed review and reflection.
 
-    With ``memory.writer`` set (the daemon), review passes replace the
-    tidy: both writers' committed writes (chat, reflection, owner
-    saves) evaluate, dispatch goes through the launcher's
-    ``memory_review`` entry so Stop, stop-all, the watchdog and
-    shutdown reach the pass, and an over-budget or loose-line file at
-    startup rechecks without waiting for a write. Without it, the
-    legacy tidy start remains for the tidy tests until removal.
+    Both writers' committed writes (chat, reflection, owner saves)
+    evaluate, dispatch goes through the launcher's ``memory_review``
+    entry so Stop, stop-all, the watchdog and shutdown reach the
+    pass, and an over-budget or loose-line file at startup rechecks
+    without waiting for a write. Without a provider there is nothing
+    to run a pass with.
     """
-    if memory.writer is not None and provider is not None:
+    if provider is not None:
         review = MemoryReview(
             data_dir=settings.data_dir,
             files=files,
@@ -208,32 +198,7 @@ def _start_memory_maintenance(
             dispatch=lambda work: launcher.memory_reflection(lambda run: work()),
             refuse=launcher.refuse_when_closing, mode=settings.memory_reflection_mode,
             choice=lambda: settings.claude_choice)  # fmt: skip
-    # The tidy endpoint is removed (task 546); this legacy start path
-    # is test-only until the next removal slice, and its fake
-    # providers call the restricted registry in-process, so the URL
-    # is never served.
-    tidy = RunToolAccess(
-        f"http://127.0.0.1:{settings.port}/mcp/memory-tidy",
-        memory.tokens if memory.tokens is not None else RunTokens(),
-    )
-    memory.state.start_with(
-        lambda snapshot: launcher.consolidate(tidy, snapshot),
-        latest_tidy_finish(settings.database_path),
-        launcher.refuse_when_closing,
-    )
-    # Reconstruction rechecks too (task 779): memory already over
-    # budget at startup schedules the tidy without waiting for a write.
-    # The daemon builds the app on its loop; a synchronous construction
-    # (tests) has no loop to launch or recheck on, and changed() would
-    # stamp a failed finish, so it waits for the first write instead.
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return None
-    try:
-        memory.state.changed(len(files.snapshot("memory").data))
-    except OSError:
-        logger.exception("memory_consolidation_size_check_failed")
+    return None
 
 
 def _prepare_stores(
@@ -400,7 +365,6 @@ def _build_parts(
         shell_tools.kill_chat_jobs if shell_tools is not None else None,
         browser.reset,
         shell_tools.kill_all_jobs if shell_tools is not None else None,
-        memory.state.changed if memory is not None and memory.writer is None else None,
         reflection.run_forever if reflection is not None else None,
     )
 

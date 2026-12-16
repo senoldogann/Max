@@ -397,7 +397,6 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
         w.protected,
         w.parts.files,
         w.parts.memory_writer,
-        w.parts.memory_saved,
         w.settings.database_path,
     ),
     lambda w: register_permissions(w.protected, w.parts.escape_stop),

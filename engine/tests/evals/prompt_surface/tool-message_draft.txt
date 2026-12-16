@@ -1,6 +1,6 @@
 {
   "name": "message_draft",
-  "description": "Save an iMessage draft for the owner to send, edit or discard from its card; it is not sent until the owner taps Send.",
+  "description": "Save an iMessage draft and show it to the owner as a card; it is not sent.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {

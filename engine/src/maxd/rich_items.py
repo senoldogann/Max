@@ -12,11 +12,12 @@ drops what it cannot read and returns nothing rather than raising.
 import json
 import unicodedata
 from collections.abc import Sequence
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from maxd.response_model import ResponseModel
+from maxd.rich_office import OfficeFileItem
 
 #: The version of the envelope shape. It changes only when a field meaning
 #: changes; a new item type or an optional field does not bump it.
@@ -179,9 +180,10 @@ class MailDraftItem(ResponseModel):
 class MessageDraftItem(ResponseModel):
     """One entry of the stored array: an iMessage draft Max saved (task 866).
 
-    The card shows the recipient and the start of Max's own text; Send
-    sends through the gated ``messages_send`` path, Edit changes the
-    text, and Discard closes the draft without sending.
+    The card shows the recipient and the start of Max's own text. ``to``
+    is a list holding the one recipient: every shipped app decodes the
+    ``to`` key of any item as a list of strings, as ``mail_draft`` sends
+    it, so a string there failed the whole history (task 883).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -189,7 +191,9 @@ class MessageDraftItem(ResponseModel):
     id: str = Field(min_length=1, max_length=128)
     type: Literal["message_draft"]
     fallback: str = Field(default="", max_length=MAX_FALLBACK)
-    to: str = Field(default="", max_length=MAX_MESSAGE_RECIPIENT)
+    to: list[Annotated[str, Field(max_length=MAX_MESSAGE_RECIPIENT)]] = Field(
+        default_factory=list[str], max_length=1
+    )
     preview: str = Field(default="", max_length=MAX_MESSAGE_PREVIEW)
 
 
@@ -213,7 +217,13 @@ class MailReplyItem(ResponseModel):
 #: Every item type a message may carry. A new type joins this union, and its
 #: ``type`` literal is what the app and the OpenAPI schema discriminate on.
 MessageItem = Annotated[
-    CardsItem | QuestionItem | PageItem | MailDraftItem | MailReplyItem | MessageDraftItem,
+    CardsItem
+    | QuestionItem
+    | PageItem
+    | MailDraftItem
+    | MailReplyItem
+    | MessageDraftItem
+    | OfficeFileItem,
     Field(discriminator="type"),
 ]
 
@@ -237,10 +247,26 @@ def decode_items(items_json: str | None, items_schema: int | None) -> list[Messa
     if not isinstance(payload, list):
         return None
     try:
-        items = _ITEMS.validate_python(payload)
+        entries = cast(list[object], payload)
+        items = _ITEMS.validate_python([_listed_recipient(entry) for entry in entries])
     except ValidationError:
         return None
     return items or None
+
+
+def _listed_recipient(entry: object) -> object:
+    """A ``message_draft`` entry stored with ``to`` as a string, read as a list.
+
+    Main stored that shape for a few hours before task 883; reading it as
+    a one-recipient list keeps those rows' cards instead of dropping them.
+    """
+    if not isinstance(entry, dict):
+        return entry
+    fields = cast(dict[str, object], entry)
+    recipient = fields.get("to")
+    if fields.get("type") != "message_draft" or not isinstance(recipient, str):
+        return fields
+    return {**fields, "to": [recipient] if recipient else []}
 
 
 def encode_items(items: list[MessageItem]) -> str | None:
@@ -393,7 +419,7 @@ def message_draft_item(draft_id: str, to: str, text: str) -> MessageDraftItem:
         id=draft_id,
         type="message_draft",
         fallback=MESSAGE_DRAFT_TEXT,
-        to=_bounded(to, MAX_MESSAGE_RECIPIENT),
+        to=[_bounded(to, MAX_MESSAGE_RECIPIENT)],
         preview=_bounded(text, MAX_MESSAGE_PREVIEW),
     )
 

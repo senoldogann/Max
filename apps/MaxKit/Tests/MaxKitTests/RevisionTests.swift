@@ -152,7 +152,7 @@ final class RevisionSessionTests: StaleLoadTestCase {
         XCTAssertEqual(session.draft, "from A")
 
         session.setDraft("changed")
-        let sending = Task { await session.sendFromComposer(spoken: false, language: "en") }
+        let sending = Task { await session.sendFromComposer(language: "en") }
         let request = try await held("POST /v1/conversations/A/messages/\(ownerHex)/edit")
         XCTAssertEqual(request.bodyText, #"{"text":"changed"}"#)
         request.answer(#"{"run_id":"run-new","run_state":"running"}"#)
@@ -172,7 +172,7 @@ final class RevisionSessionTests: StaleLoadTestCase {
         session.setDraft("/notes as literal prose")
 
         XCTAssertFalse(session.canUseSkillComposer)
-        await session.sendFromComposer(spoken: false, language: "en")
+        await session.sendFromComposer(language: "en")
         await session.sendSlashAsText(language: "en")
 
         XCTAssertEqual(session.editingMessageID, ownerID)

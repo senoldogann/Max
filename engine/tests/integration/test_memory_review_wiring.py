@@ -24,7 +24,7 @@ from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MEMORY_BUDGET_BYTES, MemoryFiles
-from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
+from maxd.memory.backups import BACKUP_DIR_NAME
 from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
@@ -71,9 +71,6 @@ class _Setup:
         mcp = LocalMcp(browser, self.memory.registry(), RunTokens())
         policy = PolicyStore(self.settings.database_path)
         self.policy = policy
-        consolidation = MemoryConsolidation(
-            tmp_path, self.files, policy, COOLDOWN, self.memory.writer
-        )
         broker = ApprovalBroker(
             ApprovalStore(self.settings.database_path), APPROVAL_TIMEOUT_SECONDS
         )
@@ -83,7 +80,7 @@ class _Setup:
             provider,
             mcp,
             broker,
-            MemoryMaintenance(consolidation, self.memory.writer),
+            MemoryMaintenance(self.memory.writer),
         )
 
     async def settle(self) -> None:

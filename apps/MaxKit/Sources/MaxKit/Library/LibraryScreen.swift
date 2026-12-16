@@ -22,14 +22,16 @@ public func libraryItems(
     }
 }
 
-/// The Library segment both platforms embed (task 863): the files and
-/// photos sent in chats, newest first under day headers, with the
-/// All / Max made / You sent filter chips. A row whose chat is known
-/// opens that chat; the media grid and the detail view are the next
-/// slice. The host names the segment, so the screen has no title.
+/// The Library segment both platforms embed (task 863): files and
+/// photos sent in chats, newest first under day headers, behind the
+/// Files | Media capsule and the source filter chips. A file row
+/// opens its chat; a media cell opens the viewer. The host names
+/// the segment, so the screen has no title.
 public struct LibraryScreen: View {
     @Bindable private var session: LibrarySession
     private let onOpenConversation: (String) -> Void
+    @State private var viewingImage: ChatAttachment?
+    @State private var viewingVideo: ChatAttachment?
 
     public init(
         session: LibrarySession,
@@ -42,6 +44,7 @@ public struct LibraryScreen: View {
     public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                capsule
                 chips
                 content
             }
@@ -56,6 +59,58 @@ public struct LibraryScreen: View {
         .task(id: ObjectIdentifier(session)) {
             await session.loadIfStale(now: .now)
         }
+        #if os(iOS)
+            .fullScreenCover(item: $viewingImage) { attachment in
+                MediaViewer(attachment: attachment, loader: session.attachments)
+            }
+            .fullScreenCover(item: $viewingVideo) { attachment in
+                VideoViewer(
+                    attachment: attachment, loader: session.attachments,
+                    startTime: 0, forceRefresh: false
+                )
+            }
+        #else
+            .sheet(item: $viewingImage) { attachment in
+                MediaViewer(attachment: attachment, loader: session.attachments)
+            }
+            .sheet(item: $viewingVideo) { attachment in
+                VideoViewer(
+                    attachment: attachment, loader: session.attachments,
+                    startTime: 0, forceRefresh: false
+                )
+            }
+        #endif
+    }
+
+    /// The Files | Media segmented capsule: one glass track, the
+    /// chosen half on the muted fill.
+    private var capsule: some View {
+        HStack(spacing: 2) {
+            ForEach(LibraryTab.allCases) { tab in
+                Button {
+                    session.tab = tab
+                } label: {
+                    MaxTheme.text(
+                        tab.title, style: .namePill,
+                        color: session.tab == tab ? .textPrimary : .textSecondary
+                    )
+                    .frame(maxWidth: .infinity, minHeight: 38)
+                    .background {
+                        if session.tab == tab {
+                            Capsule().fill(MaxTheme.ColorToken.surfaceMuted.color)
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(session.tab == tab ? [.isSelected] : [])
+                .accessibilityIdentifier("library-tab-\(tab.rawValue)")
+            }
+        }
+        .padding(3)
+        .maxGlassSurface(Capsule(), interactive: false)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
     }
 
     private var chips: some View {
@@ -87,7 +142,9 @@ public struct LibraryScreen: View {
 
     @ViewBuilder
     private var content: some View {
-        let shown = libraryItems(session.items, filter: session.filter)
+        let filtered = libraryItems(session.items, filter: session.filter)
+        let split = splitLibraryItems(filtered)
+        let shown = session.tab == .files ? split.files : split.media
         if session.isUnavailable {
             MaxStateView(
                 icon: .library,
@@ -123,26 +180,34 @@ public struct LibraryScreen: View {
                 MaxInlineError(message: failure, action: retry)
                     .padding(.bottom, 8)
             }
+            // The loaded window may hold no match while older items
+            // do: say so and offer Load More, instead of stopping
+            // on "Nothing matches" (dot's audit of #1007).
             MaxStateView(
                 icon: .library,
-                title: localized("Nothing matches this filter", table: "Library"),
-                message: localized(
-                    "Try another filter to see the rest of the library.", table: "Library"
-                ),
+                title: emptyTitle,
+                message: session.canLoadMore
+                    ? localized("Older items are not loaded yet.", table: "Library")
+                    : localized(
+                        "Try another filter to see the rest of the library.",
+                        table: "Library"
+                    ),
                 action: nil
             )
             .accessibilityIdentifier("library-filtered-empty")
-            .onAppear {
-                // The first page may hold no match while older items
-                // do; grow the window once per appearance.
-                Task { await session.loadMore() }
+            if session.canLoadMore || session.isLoadingMore {
+                loadMoreButton
             }
         } else {
             if let failure = session.failure {
                 MaxInlineError(message: failure, action: retry)
                     .padding(.bottom, 8)
             }
-            days(shown)
+            if session.tab == .files {
+                days(shown)
+            } else {
+                mediaDays(shown)
+            }
             if session.isLoadingMore {
                 ProgressView()
                     .padding(.vertical, 12)
@@ -165,18 +230,94 @@ public struct LibraryScreen: View {
                         }
                 }
             } header: {
-                MaxTheme.verbatim(
-                    activityDayTitle(
-                        section.day, now: now, calendar: .current, locale: .current
-                    ),
-                    style: .rowTitle
-                )
-                .accessibilityAddTraits(.isHeader)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 8)
-                .background(MaxTheme.ColorToken.background.color)
+                dayHeader(section.day, now: now)
             }
         }
+    }
+
+    private var emptyTitle: LocalizedStringResource {
+        if session.filter != .all {
+            return localized("Nothing matches this filter", table: "Library")
+        }
+        return session.tab == .files
+            ? localized("No files yet", table: "Library")
+            : localized("No media yet", table: "Library")
+    }
+
+    /// The explicit way past the loaded window, with its progress:
+    /// while a page loads, a spinner replaces the label.
+    private var loadMoreButton: some View {
+        Button {
+            Task { await session.loadMore() }
+        } label: {
+            Group {
+                if session.isLoadingMore {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    MaxTheme.text(
+                        localized("Load more", table: "Library"),
+                        style: .namePill, color: .textPrimary
+                    )
+                }
+            }
+            .padding(.horizontal, 20)
+            .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
+            .background {
+                Capsule().fill(MaxTheme.ColorToken.surfaceMuted.color)
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(session.isLoadingMore)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 4)
+        .accessibilityIdentifier("library-load-more")
+    }
+
+    /// The media half: day sections of the three-column grid, the
+    /// last cell growing the window as the rows' end does.
+    private func mediaDays(_ shown: [LibraryEntry]) -> some View {
+        let now = Date.now
+        let sections = libraryDaySections(shown, calendar: .current)
+        let columns = Array(
+            repeating: GridItem(.flexible(), spacing: 3), count: 3
+        )
+        return ForEach(sections) { section in
+            Section {
+                LazyVGrid(columns: columns, spacing: 3) {
+                    ForEach(section.items) { item in
+                        LibraryMediaCell(item: item, loader: session.attachments) {
+                            if item.isVideo {
+                                viewingVideo = item.chatAttachment
+                            } else {
+                                viewingImage = item.chatAttachment
+                            }
+                        }
+                        .onAppear {
+                            if item.id == shown.last?.id {
+                                Task { await session.loadMore() }
+                            }
+                        }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.bottom, 8)
+            } header: {
+                dayHeader(section.day, now: now)
+            }
+        }
+    }
+
+    private func dayHeader(_ day: Date, now: Date) -> some View {
+        MaxTheme.verbatim(
+            activityDayTitle(day, now: now, calendar: .current, locale: .current),
+            style: .rowTitle
+        )
+        .accessibilityAddTraits(.isHeader)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 8)
+        .background(MaxTheme.ColorToken.background.color)
     }
 
     private var retry: MaxStateAction {
@@ -252,19 +393,7 @@ private struct LibraryRow: View {
         let type = (item.name as NSString).pathExtension.uppercased()
         let size = Int64(item.size).formatted(.byteCount(style: .file))
         let time = activityRowTimeText(item.createdAt, calendar: .current, locale: .current)
-        return [type, size, who, time].filter { !$0.isEmpty }.joined(separator: " · ")
+        return [type, size, item.whoText, time].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    private var who: String {
-        switch item.source {
-        case .you:
-            return String(localized: localized("You", table: "Chat"))
-        case .max:
-            return "Max"
-        case .web:
-            return "Web"
-        case .unknown:
-            return ""
-        }
-    }
 }
