@@ -167,7 +167,7 @@ The answer is 200 with what was removed:
 ```
 
 `removed_paths` counts only the paths that existed. A path that could not be deleted (a Chrome profile held open, for instance) is named in `failed_paths`
-instead of failing the whole erase after the rows are already gone; the apps show those names.
+instead of failing the whole erase after the rows are already gone; the apps show those names in a warning that stays until the owner acknowledges it, and only then does the phone return to pairing and the Mac clear its chat cache, so the warning is never dismissed unseen with the screen that shows it.
 
 ## Tests
 
