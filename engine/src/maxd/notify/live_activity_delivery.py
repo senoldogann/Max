@@ -12,7 +12,7 @@ import logging
 from collections.abc import Callable, Sequence
 from typing import Protocol
 
-from maxd.notify.live_activity import LiveActivityState, start_payload, update_payload
+from maxd.notify.live_activity import start_payload, update_payload
 from maxd.notify.live_activity_plan import (
     ActivityCandidate,
     ActivityDecision,
