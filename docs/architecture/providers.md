@@ -26,11 +26,45 @@
     it is sent to the model as written, and Max does not detect every credential-bearing URL.
     Shell, local files, memory, desktop, browser actions and connectors are not available.
     It keeps its own configured model and never takes a run's Claude choice.
-    Conversation taint (tasks 319 and 358) is not on main yet. When it lands, `web_fetch` for Go is
-    marked through the same registry wrapper as for Claude, and `web_search` through its own
-    `UntrustedContentHook`, awaited before results return (task 351): `public_go_tools` is the one place that
-    builds the Go registry, and a wrapped handler is what a Go call runs (tested).
+    Conversation taint (task 319): a Go run yields each tool call to the run stream before it runs the
+    handler, and the stream marks the conversation for a tainting call (`web_fetch`, `web_search`) before
+    it reads the next event, so the mark lands before the result reaches the model. Wrapping the Go
+    registry like the Claude one (task 358) is still open: `public_go_tools` is the one place that builds
+    the Go registry, and a wrapped handler is what a Go call runs (tested).
     An isolated public browser profile is a separate follow-up, subject to independent review.
   - Default: `claude-subscription` (owner's decision). A schedule runs on the configured provider: creating
     or updating one pinned to another provider is refused, and a body that omits the provider gets the
     configured one. No other providers until the owner asks.
+
+## Fast desktop provider (planned, task 699)
+
+Start with the configured `claude-subscription` provider and existing gated MCP path.
+Max now launches one CLI per run, already warm across its internal MCP turns, with no
+saved session. `desktop_act` already appends a looked view/diff to the result; optimize and
+measure that path, not a second look or a new transport. Use an isolated comparison build
+to measure keeping the same reviewable CLI worker warm between requests. The
+[CLI reference](https://code.claude.com/docs/en/cli-reference) documents streamed input,
+not safe cross-run grants. Reuse across runs is a spike: no saved sessions, mixed chat
+state, stale run token or cross-owner reuse. Otherwise keep the run-scoped process.
+
+Keep a stable public instruction/tool prefix before per-request context. The
+[CLI's own caching](https://code.claude.com/docs/en/env-vars) is not a Max-controlled cache API;
+prove hits and latency on the pinned version, do not persist a new screen/history cache.
+Compare time to first fully validated proposal and to verified end result, not tokens
+per second. Test smaller models only for bounded single-step follow-ups; show measured
+results and get consent before a model is chosen, never switch on an error.
+
+One authenticated, revocable consent per provider, resolved model, verified destination and
+disclosure revision. Explain that Max sends the necessary request and “the accessible text
+of that window, which can include text you can't see.” Check before queue claim, transfer
+and input. Changed binding requires fresh consent. No separate Fast activation/device proof
+or biometric prompt for this disclosure. Task 717 owns the action-card biometric change;
+other proofs and authenticated ownership stay. Provider consent is not action approval.
+
+Fence and taint the minimum bounded text before sending; no credential, secure-field,
+unrelated window/history, attachment or Live content. Do not log bodies, headers or raw
+provider errors. An image needs separate review and explicit consent; no transfer is
+authorized by this doc. A streaming API with an independently reviewed, separately configured
+endpoint and Mac Keychain key is optional later, never a subscription credential reuse.
+Missing eligibility fails with a reason, not a fallback. Go keeps its existing public,
+read-only registry and whole-batch checks; no desktop registration here.

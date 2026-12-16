@@ -2,10 +2,12 @@ import XCTest
 
 /// Mac problem-report flow (task 170) against a real local maxd:
 /// Help → Report a Problem…, type a note, Send, and the test maxd
-/// stores it. The stored note is asserted through the shared
-/// `ReportStore` helper, the same one the iPhone report test uses.
-/// Runs in the shared chat phase: the note is unique per run, so
-/// no phase of its own is needed. See `apps/uitests/README.md`.
+/// stores it. The note is typed through the shared
+/// `NoteTyping.typeNote` helper and the stored note is asserted
+/// through the shared `ReportStore` helper, the same ones the
+/// iPhone report test uses. Runs in the shared chat phase: the note
+/// is unique per run, so no phase of its own is needed. See
+/// `apps/uitests/README.md`.
 final class MaxMacReportUITests: XCTestCase {
 
     /// What macOS exposes as a menu item's identifier: its action selector,
@@ -65,7 +67,10 @@ final class MaxMacReportUITests: XCTestCase {
         )
         let note = "E2E report \(UUID().uuidString)"
         E2EHarness.activate(noteField)
-        noteField.typeText(note)
+        app.typeKey("n", modifierFlags: .command)
+        XCTAssertEqual(app.windows.count, 2, "Command-N added a window while the report was key")
+        XCTAssertTrue(noteField.exists, "Command-N dismissed the report")
+        NoteTyping.typeNote(note, into: noteField)
 
         let send = app.descendants(matching: .any)["report-send-button"]
             .firstMatch

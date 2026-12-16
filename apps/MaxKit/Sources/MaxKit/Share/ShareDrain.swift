@@ -12,12 +12,15 @@ public struct ShareDrainCalls: Sendable {
         ShareDrainCalls(
             createConversation: { try await client.createConversation(title: nil).id },
             upload: { id, conversationID, file, data in
-                try await client.uploadAttachment(id: id, conversationID: conversationID,
-                    name: file.name, contentType: file.contentType, data: data)
+                try await client.uploadAttachment(
+                    id: id, conversationID: conversationID, filename: file.name,
+                    data: data, contentType: file.contentType, progress: { _ in })
             },
             send: { conversationID, text, messageID, attachmentIDs in
-                _ = try await client.sendMessage(conversationID: conversationID, text: text,
-                    messageID: messageID, attachmentIDs: attachmentIDs)
+                _ = try await client.sendMessage(
+                    conversationID: conversationID, text: text,
+                    attachmentIDs: attachmentIDs.map { $0.uuidString.lowercased() },
+                    messageID: messageID)
             }
         )
     }

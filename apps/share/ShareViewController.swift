@@ -136,19 +136,13 @@ final class ShareModel {
                     provider.hasItemConformingToTypeIdentifier($0.identifier)
                 }) {
                     guard files.count < maxFiles else { unread += 1; continue }
-                    let url = try await provider.loadFileRepresentation(
-                        forTypeIdentifier: fileType.identifier
-                    )
-                    let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                    guard size <= 20 * 1024 * 1024 else {
-                        throw CocoaError(.fileReadTooLarge)
-                    }
-                    let data = try Data(contentsOf: url)
-                    let name = url.lastPathComponent
+                    let loaded = try await loadFile(provider, typeIdentifier: fileType.identifier)
+                    let name = loaded.name
+                    let data = loaded.data
                     files.append((
                         SharedFile(
                             name: name,
-                            contentType: UTType(filenameExtension: url.pathExtension)?
+                            contentType: UTType(filenameExtension: loaded.pathExtension)?
                                 .preferredMIMEType ?? "application/octet-stream",
                             storedName: "\(files.count)-\(name)"
                         ),
@@ -214,6 +208,41 @@ final class ShareModel {
         } catch {
             problem = ShareInbox.keepFailedMessage
             isSending = false
+        }
+    }
+}
+
+/// A shared file read while the system still holds its copy.
+private struct LoadedFile {
+    let name: String
+    let pathExtension: String
+    let data: Data
+}
+
+/// Reads a shared file inside the completion handler: the copy the system
+/// hands over is deleted when the handler returns, so it cannot be read
+/// afterwards. A file over 20 MB is refused before it is read into memory.
+private func loadFile(_ provider: NSItemProvider, typeIdentifier: String) async throws
+    -> LoadedFile
+{
+    try await withCheckedThrowingContinuation { continuation in
+        _ = provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { url, error in
+            do {
+                guard let url else {
+                    throw error ?? CocoaError(.fileReadUnknown)
+                }
+                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard size <= 20 * 1024 * 1024 else {
+                    throw CocoaError(.fileReadTooLarge)
+                }
+                continuation.resume(returning: LoadedFile(
+                    name: url.lastPathComponent,
+                    pathExtension: url.pathExtension,
+                    data: try Data(contentsOf: url)
+                ))
+            } catch {
+                continuation.resume(throwing: error)
+            }
         }
     }
 }

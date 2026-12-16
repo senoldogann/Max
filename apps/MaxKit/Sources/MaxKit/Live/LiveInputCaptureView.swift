@@ -48,7 +48,7 @@ private final class LiveInputCaptureNSView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         setAccessibilityElement(true)
-        setAccessibilityLabel(String(localized: localized("Live page input")))
+        setAccessibilityLabel(String(localized: localized("Live page input", table: "Live")))
         setAccessibilityIdentifier("live-input-capture")
         // Taking control means typing into the page: start focused.
         window?.makeFirstResponder(self)
@@ -156,6 +156,10 @@ private struct LiveInputCaptureRepresentable: UIViewRepresentable {
     func updateUIView(_ view: LiveInputCaptureUIView, context: Context) {
         view.onEvents = onEvents
     }
+
+    static func dismantleUIView(_ view: LiveInputCaptureUIView, coordinator: ()) {
+        view.releaseDrag()
+    }
 }
 
 /// The iPhone capture: one finger taps or drags on the page, two fingers
@@ -175,7 +179,7 @@ private final class LiveInputCaptureUIView: UIView {
         isMultipleTouchEnabled = true
         isAccessibilityElement = true
         accessibilityIdentifier = "live-input-capture"
-        accessibilityLabel = String(localized: localized("Live page input"))
+        accessibilityLabel = String(localized: localized("Live page input", table: "Live"))
         accessibilityTraits = .allowsDirectInteraction
     }
 
@@ -272,10 +276,14 @@ private final class LiveInputCaptureUIView: UIView {
         lastPoint = nil
     }
 
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+    func releaseDrag() {
         if drag.isDown, let lastPoint, let place = fraction(of: lastPoint) {
             onEvents(drag.end(x: place.x, y: place.y))
         }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        releaseDrag()
         touchStart = nil
         lastPoint = nil
         scrollCentroid = nil

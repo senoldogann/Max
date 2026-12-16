@@ -12,7 +12,14 @@ from dataclasses import dataclass
 from typing import cast
 
 from maxd.agent.resume_note import resumable_error
-from maxd.api.responses import ChatRunState, MessageAttachmentOut, MessageFailureOut, MessageOut
+from maxd.api.reply_out import reply_out
+from maxd.api.responses import (
+    ChatRunState,
+    MessageAttachmentOut,
+    MessageFailureOut,
+    MessageOut,
+    location_out,
+)
 from maxd.attachments.records import AttachmentRecord
 from maxd.engine_message_copy import engine_message_kind
 from maxd.providers.base import ErrorCode
@@ -21,6 +28,7 @@ from maxd.run_error_detail import error_detail
 from maxd.store import ConversationStore, RunStore
 from maxd.store.conversations import Conversation, Message
 from maxd.store.run_resume import resumable_context_ids, resume_origins, resume_root
+from maxd.turn_location import decode_location
 
 USER_ROLE = "user"
 ASSISTANT_ROLE = "assistant"
@@ -172,6 +180,7 @@ def message_responses(
         if pending_skills is not None and conversation.origin == "chat"
         else {}
     )
+    by_id = {message.id: message for message in messages}
     return [
         MessageOut(
             id=message.id,
@@ -189,6 +198,7 @@ def message_responses(
             items_schema=message.items_schema if items else None,
             items=items,
             skill_proposal=_skill_card(message, references),
+            reply_to=reply_out(message, by_id),
             attachments=[
                 MessageAttachmentOut(
                     id=record.id,
@@ -201,6 +211,7 @@ def message_responses(
                 for record in attachments.get(message.id, ())
             ],
             kind="scheduled_event" if message.kind == "scheduled_event" else None,
+            location=location_out(decode_location(message.location_json)),
         )
         for position, message in enumerate(messages, start=1)
         for items in [decode_items(message.items_json, message.items_schema)]

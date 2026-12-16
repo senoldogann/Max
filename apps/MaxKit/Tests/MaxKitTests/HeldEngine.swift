@@ -51,7 +51,9 @@ final class HeldEngine: URLProtocol {
             baseURL: URL(string: "http://\(host)")!,
             deviceToken: "test-token",
             session: URLSession(configuration: configuration),
-            diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 200)
+            diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 200),
+            // The reconnect count is still what the tests check; only the pause is skipped.
+            eventBackoffSleep: { _ in }
         )
         return (client, requests, host)
     }
@@ -225,6 +227,9 @@ final class HeldRequest: @unchecked Sendable {
     }
 
     var loaderID: ObjectIdentifier { ObjectIdentifier(loader) }
+
+    /// The timeout the request was sent with, as URL loading received it.
+    var timeoutInterval: TimeInterval { loader.request.timeoutInterval }
 
     /// The body as text, as the tests read the JSON the app sent.
     var bodyText: String { String(decoding: body, as: UTF8.self) }

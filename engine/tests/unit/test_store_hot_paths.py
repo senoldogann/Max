@@ -1,10 +1,12 @@
 """Task 183: migration 15, folded search, summaries and the SSE wake-up."""
 
 import asyncio
+import importlib.util
 import logging
 import sqlite3
 import threading
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -52,7 +54,7 @@ def test_migration_15_backfills_folded_search_and_indexes(
     monkeypatch.setattr(migrations, "MIGRATIONS", shipped)
     db.initialize_database(path)
 
-    assert _version(path) == len(migrations.MIGRATIONS)
+    assert _version(path) == migrations.known_count()
     with sqlite3.connect(path) as connection:
         indexes = {
             row[0]
@@ -219,6 +221,30 @@ def test_a_cancelled_run_waits_for_its_delta_commit(
 
     asyncio.run(scenario())
     assert [event.type for event in runs.list_events(run.id, 0)] == ["text_delta", "error"]
+
+
+def _benchmark_module() -> ModuleType:
+    path = Path(__file__).parents[2] / "bench" / "store_hot_paths.py"
+    spec = importlib.util.spec_from_file_location("store_hot_paths_bench", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_store_benchmark_seeds_an_active_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bench = _benchmark_module()
+    monkeypatch.setattr(bench, "CHATS", 4)
+    monkeypatch.setattr(bench, "MESSAGES", 20)
+    monkeypatch.setattr(bench, "EVENTS", 100)
+    monkeypatch.setattr(bench, "LONG_CHAT_MESSAGES", 5)
+    path = tmp_path / "maxd.sqlite3"
+    _long_chat, run_id = bench._seed(path)
+    run = RunStore(path).get_run(run_id)
+    assert run is not None and run.status == "running" and run.finished_at is None
+    assert RunStore(path).append_event(run_id, TextDelta("delta")) > 0
 
 
 def test_a_dropped_event_log_names_its_type_not_its_content(

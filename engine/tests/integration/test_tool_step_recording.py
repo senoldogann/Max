@@ -31,6 +31,7 @@ from maxd.api.run_execute import (
 from maxd.approvals.broker import ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.live.handoff import OwnerControl
 from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ChatMessage,
@@ -174,7 +175,7 @@ class _SearchProvider:
         arguments: JsonObject = {"query": "a secret search"}
         yield ToolCall("call-9", "web_search", json.dumps(arguments))
         registry = WebSearchTools(FullAutoGate(), _NoHits(), ignore_untrusted_content).registry()
-        await dispatch_tool(run, registry, "web_search", arguments)
+        await dispatch_tool(run, registry, "web_search", arguments, OwnerControl())
         yield TextDelta("Found it.")
         yield Done()
 
