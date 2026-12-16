@@ -23,7 +23,7 @@ from maxd.attachments.limits import (
 )
 from maxd.attachments.message_limits import check_message_totals
 from maxd.attachments.records import AttachmentKind, AttachmentRecord, PreparedAttachment
-from maxd.attachments.thumbnails import clear_thumbnails
+from maxd.attachments.thumbnails import clear_thumbnails, remove_orphan_thumbnails
 from maxd.store.attachment_files import UploadGate, UploadSlot, publish_bytes, remove_orphans
 from maxd.store.db import connect_existing
 
@@ -386,6 +386,7 @@ class AttachmentStore:
                 clear_thumbnails(self.root, key)
             known = _keys(db.execute("SELECT id FROM attachments").fetchall())
             removed = remove_orphans(self.root, known, now)
+            removed += remove_orphan_thumbnails(self.root, known)
         return (len(stale), len(fileless), removed)
 
 

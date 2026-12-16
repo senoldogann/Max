@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import cast
 from uuid import uuid4
 
+from maxd.attachments.thumbnails import clear_thumbnails
 from maxd.schedules.models import ApprovalMode
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect, initialize_database
@@ -376,6 +377,7 @@ def _unlink_attachments(root: Path, attachment_ids: list[str]) -> None:
     for attachment_id in attachment_ids:
         try:
             (root / attachment_id).unlink(missing_ok=True)
+            clear_thumbnails(root, attachment_id)
         except OSError as error:
             logger.warning(
                 "attachment_cleanup_failed",

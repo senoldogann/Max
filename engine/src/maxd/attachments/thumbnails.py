@@ -6,7 +6,11 @@ cache file. The cache lives in ``attachments/thumbnails/``, inside the
 tree the owner erase already deletes whole (docs/privacy.md), and a name
 carries the attachment id, the size token and the source digest, so a
 replaced source never serves a stale copy. Deleting the attachment clears
-its entries (:func:`clear_thumbnails`, called by the store).
+its entries (:func:`clear_thumbnails`, called by every store path that
+unlinks an original: upload delete, conversation delete, edit and
+ask-again), and the store's sweep removes any entry whose attachment has
+no row (:func:`remove_orphan_thumbnails`), so a thumbnail published just
+after its row went does not outlive it.
 
 Decoding is the one place the engine reads pixels: Pillow is already a
 dependency for the desktop sight, and the header is checked before any
@@ -35,6 +39,9 @@ THUMBNAIL_EDGES: dict[ThumbnailSize, int] = {"small": 256, "medium": 768}
 MAX_THUMBNAIL_CACHE_BYTES = 64 * 1024 * 1024
 
 _CACHE_DIR = "thumbnails"
+
+#: Length of the attachment id (a canonical UUID) a cache file name starts with.
+_ID_LENGTH = 36
 
 
 class NotAnImage(Exception):
@@ -67,6 +74,19 @@ def clear_thumbnails(root: Path, attachment_id: str) -> None:
         path.unlink(missing_ok=True)
 
 
+def remove_orphan_thumbnails(root: Path, known_ids: set[str]) -> int:
+    """Remove cache files whose attachment id has no row; return how many went."""
+    directory = cache_dir(root)
+    if not directory.is_dir() or directory.is_symlink():
+        return 0
+    removed = 0
+    for path in directory.glob("*.jpg"):
+        if path.name[:_ID_LENGTH] not in known_ids:
+            path.unlink(missing_ok=True)
+            removed += 1
+    return removed
+
+
 def thumbnail(root: Path, record: AttachmentRecord, size: ThumbnailSize) -> Path:
     """The cached thumbnail file for ``record`` at ``size``, making it once.
 
@@ -85,7 +105,7 @@ def thumbnail(root: Path, record: AttachmentRecord, size: ThumbnailSize) -> Path
         raise ThumbnailSourceGone(record.id)
     edge = THUMBNAIL_EDGES[size]
     try:
-        with Image.open(source) as image:
+        with Image.open(source, formats=["JPEG", "PNG"]) as image:
             if image.format not in ("JPEG", "PNG"):
                 raise NotAnImage(str(image.format))
             width, height = image.size
