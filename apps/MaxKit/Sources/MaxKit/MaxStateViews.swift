@@ -19,7 +19,7 @@ public struct MaxStateAction {
     }
 }
 
-/// What sits above a state's title: the icon in its muted circle, or the
+/// What sits above a state's title: the bare monochrome icon, or the
 /// mascot in one of its states. The Mac's not-running screen is the one
 /// avatar state (the sleeping mascot, task 665); every other state keeps
 /// the icon, so the avatar still means "Max itself is asleep".
@@ -36,7 +36,7 @@ public enum MaxStateActionStyle: Sendable {
     case filledAccent
 }
 
-/// A full-area state: an icon in a muted circle, a short title, one or two
+/// A full-area state: a bare monochrome icon, a short title, one or two
 /// sentences, and at most one action. Centered, at most 320 pt wide, and
 /// placed `topInset` below whatever sits above it.
 public struct MaxStateView: View {
@@ -51,7 +51,6 @@ public struct MaxStateView: View {
     private let action: MaxStateAction?
     private let hero: MaxStateHero
     private let actionStyle: MaxStateActionStyle
-    @Environment(\.maxStateFill) private var fill
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
 
     /// An empty or informational state whose message comes from a catalog.
@@ -114,9 +113,7 @@ public struct MaxStateView: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
-                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                .frame(width: MaxStateMetrics.iconCircle, height: MaxStateMetrics.iconCircle)
-                .background(fill.color, in: Circle())
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .accessibilityHidden(true)
         case .avatar(let state):
             AvatarView(
@@ -192,7 +189,7 @@ public struct MaxInlineError: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 16, height: 16)
-                .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .accessibilityHidden(true)
             MaxTheme.verbatim(message, style: .caption)
                 .fixedSize(horizontal: false, vertical: true)
@@ -296,7 +293,7 @@ public struct MaxPressedOpacityStyle: ButtonStyle {
 }
 
 extension EnvironmentValues {
-    /// The fill of a state's icon circle, inline error and action capsule:
+    /// The fill of a state's inline error and action capsule:
     /// `surfaceMuted` on a screen's `background`, `groupedSurface` on a grouped
     /// settings page, where `surfaceMuted` would match the page in light mode.
     @Entry public var maxStateFill: MaxTheme.ColorToken = .surfaceMuted
@@ -304,8 +301,7 @@ extension EnvironmentValues {
 
 /// The measures of the shared states, from `docs/design/states.md`, "States".
 public enum MaxStateMetrics {
-    public static let iconCircle: CGFloat = 56
-    /// The mascot above a connection state: larger than the icon circle it
+    /// The mascot above a connection state: larger than the icon it
     /// replaces, smaller than the inspector header's 120 pt avatar.
     public static let avatarSize: CGFloat = 96
     public static let textWidth: CGFloat = 320

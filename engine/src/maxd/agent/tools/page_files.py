@@ -31,11 +31,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
-from maxd.rich_items import MAX_TITLE, page_item
+from maxd.rich_items import MAX_TITLE, items_bytes, items_overflow, page_item
 
 #: The largest shown page, HTML and written-in files together, in UTF-8
-#: bytes. A stored reply keeps its items under 64 KB beside the reply
-#: text; a page past this would be dropped there, so it is refused here.
+#: bytes, before it is read whole. The stored reply's items budget
+#: (``rich_items.ITEMS_MAX_BYTES``) is checked on the page as stored too.
 PAGE_MAX_BYTES = 56_000
 
 #: The sandbox a shown page runs in: no network, no disk, no frames; only
@@ -311,7 +311,18 @@ class PresentPage:
         except PageRefused as refused:
             return ToolResult(str(refused), True)
         title = payload.title or page.title
-        run.activity.add(page_item(f"call_{token_hex(8)}", title, page.html))
+        item = page_item(f"call_{token_hex(8)}", title, page.html)
+        over = items_overflow(run.activity.items(), item)
+        if over > 0:
+            # The stored reply would drop it, so it is never acknowledged
+            # (task 762); the path is what the model can still give.
+            return ToolResult(
+                f"Not shown: {payload.path} takes {items_bytes([item])} bytes in the stored "
+                f"reply, {over} more than this reply can still hold. Make the page or its "
+                f"files smaller, or give the owner its workspace path {payload.path} instead.",
+                True,
+            )
+        run.activity.add(item)
         notes = [f'Page "{title}" presented.']
         if page.written:
             notes.append(f"Written in: {', '.join(page.written)}.")

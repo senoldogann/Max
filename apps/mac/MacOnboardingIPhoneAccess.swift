@@ -91,7 +91,7 @@ struct MacOnboardingIPhoneAccess: View {
     private var connectFailure: some View {
         HStack(spacing: 10) {
             MaxIcon.alert.view(size: 16)
-                .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .accessibilityHidden(true)
             MaxTheme.text("Max isn’t running", style: .caption)
             Spacer(minLength: 12)

@@ -60,7 +60,7 @@ bottom:
   centered. Clicking it opens the inspector on its header segment (below). One place per thing
   (the owner's decision, task 262): on the pages where the status pill is not visible (Feed,
   Ideas, Goals, Activity, Schedules) a status dot on its lower-right edge carries connection
-  state: `statusGreen` connected, `badgeYellow` reconnecting, `destructive` not running. In
+  state: `statusGreen` connected, `statusAmber` reconnecting, `destructive` not running. In
   chat the status pill carries the state instead, and the inspector header while the inspector
   is open, so the dot stands down there.
 - **Destinations, vertically centered**, 24 pt Lucide outline icons, no text labels:
@@ -217,7 +217,7 @@ controls; there is no shared page frame, no 900 pt page column and no `macPageTi
 use, although the tokens exist. The target frame is: a centered column, maximum 900 pt wide; a
 large bold title (~34 pt, `macPageTitle`) top-left; a round `ellipsis` button top-right holding
 the page's actions (refresh, filters, create where the page has one); content below with the
-soft top scroll edge. Rows are 56 pt leading tiles or avatars where the screen already has
+soft top scroll edge. Rows are bare icons in the 40 pt column (no tiles) or avatars where the screen already has
 them, `rowTitle` over `rowSubtitle`, hairline dividers, hover highlight (`surfaceMuted`) and
 right-click menus for row actions that today hide behind swipe or buttons.
 
@@ -231,7 +231,7 @@ right-click menus for row actions that today hide behind swipe or buttons.
   or avatar left, bold title, relative time and `ellipsis` right, body with accent inline
   links, a large rounded image when the post has one, then heart and Discuss actions — shown
   only when they work.
-- **Ideas** keeps its rows (tile, title, detail) in the page frame, with the create actions the
+- **Ideas** keeps its rows (bare icon with its status dot, title, detail) in the page frame, with the create actions the
   screen already has in the `ellipsis` menu and as a filled pill beside the title when the
   list is empty.
 - **Goals** shows a "Tracking" status line with a green dot, then checkbox rows (24 pt square
@@ -332,8 +332,8 @@ and the pairing sheet/prompt (the connection screens pinned by the test-mode fix
 
 ## Menu bar
 
-The menu bar item keeps its contract from `docs/design/macos.md`: a status line with a Lucide
-glyph in its tint and the words in `textPrimary` (idle, working with a task count, needs you
+The menu bar item keeps its contract from `docs/design/macos.md`: a status line with a
+monochrome Lucide glyph and its status dot, and the words in `textPrimary` (idle, working with a task count, needs you
 with a waiting-approval count, or not running), a warning row with "Fix" only while Max is not
 running in the background, "Open Max", "Show live view" and "Report a Problem…" as Lucide menu
 rows, and destructive "Stop everything" with the inline question (no dialog over a menu bar
@@ -390,7 +390,8 @@ scaling with Dynamic Type relative to `largeTitle` from that 34 pt base.
 17 and the Mac's 13 pt body, scaling with Dynamic Type relative to `body` from that 16 pt base,
 like every style (task 670). Row titles, subtitles
 and captions keep `rowTitle`, `rowSubtitle` and `caption`. Section captions keep
-`sectionHeader`. No emoji in chrome; Lucide outline icons at 24 pt, stroke 1.75, as everywhere.
+`sectionHeader`. No emoji in chrome; bold monochrome Lucide outline icons at 24 pt, stroke 2.25, bare
+with no tile or circle behind them and status only as a small dot or badge, as everywhere.
 
 `Spacing.pageColumnWidth`, `Radius.modal` and the `macPageTitle` style are defined but not in
 use until steps 5 and 7 land; the scrim token is in use behind the overlay inspector.
