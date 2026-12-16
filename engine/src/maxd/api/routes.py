@@ -108,6 +108,9 @@ from maxd.store.skills import SkillStore
 #: ``feed_generate``: feed prompt card and Generate button (task 659).
 #: ``needs_you``: ``GET /v1/needs-you`` lists what waits on the owner; the apps
 #: ask only when this name is listed (task 334).
+#: ``push_preferences``: ``GET /v1/push-preferences`` and ``PUT
+#: /v1/push-preferences/{kind}`` read and move the four push switches; the
+#: Notifications pane asks only when this name is listed (task 334).
 VERSION_FEATURES: tuple[str, ...] = (
     "message_edit",
     "attachments",
@@ -128,6 +131,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "run_artifacts",
     "permission_request",
     "library",
+    "push_preferences",
     # ``memory_changes``: ``GET /v1/memory-changes`` lists committed
     # MEMORY.md changes; the Recent changes list shows only when this
     # name is listed (task 545).
