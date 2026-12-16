@@ -110,8 +110,14 @@ final class DeletedChatReconnectTests: DeletedChatTestCase {
         try await open(session, "C")
 
         let opening = Task { await session.open(conversationID: "A") }
-        try await held("GET /v1/conversations/A/messages").answer(status: 404, body: notFound)
-        try await held("GET /v1/conversations/A").answer(status: 404, body: notFound)
+        // Both requests are in flight before either is answered: the open
+        // asks for them side by side, and a failed messages answer cancels
+        // the mode request when that has not been sent yet (found on the
+        // merge queue, PR 799, under load).
+        let messages = try await held("GET /v1/conversations/A/messages")
+        let mode = try await held("GET /v1/conversations/A")
+        messages.answer(status: 404, body: notFound)
+        mode.answer(status: 404, body: notFound)
         await opening.value
 
         XCTAssertEqual(session.openConversationID, "C")
