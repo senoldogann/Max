@@ -19,6 +19,7 @@ from maxd.api.approvals import register_approvals
 from maxd.api.attachments import register_attachments
 from maxd.api.auth import API_VERSION, require_api_version, require_device_token
 from maxd.api.browser_teach import TEACH_FEATURE, register_browser_teach
+from maxd.api.chrome_history import register_chrome_history
 from maxd.api.conversations import register_conversations
 from maxd.api.devices import register_proof_key, register_push_token
 from maxd.api.feed import register_feed
@@ -39,6 +40,8 @@ from maxd.api.parts import EngineParts
 from maxd.api.permissions import register_permission_request, register_permissions
 from maxd.api.policy import register_policy
 from maxd.api.privacy import register_privacy
+from maxd.api.providers import register_provider_models
+from maxd.api.push_preferences import register_push_preferences
 from maxd.api.reports import register_reports
 from maxd.api.responses import (
     ActiveRunOut,
@@ -77,7 +80,11 @@ from maxd.store.skills import SkillStore
 #: ``library``: ``GET /v1/library`` lists the files the owner sent and
 #: Max wrote; the apps' Library tab asks only when this name is listed
 #: (task 572).
+#: ``chrome_history``: the Privacy screen's own consent tick and manual
+#: Chrome history import (task 678).
 #: ``feed_generate``: feed prompt card and Generate button (task 659).
+#: ``needs_you``: ``GET /v1/needs-you`` lists what waits on the owner; the apps
+#: ask only when this name is listed (task 334).
 VERSION_FEATURES: tuple[str, ...] = (
     "message_edit",
     "attachments",
@@ -95,7 +102,12 @@ VERSION_FEATURES: tuple[str, ...] = (
     "run_artifacts",
     "permission_request",
     "library",
+    "chrome_history",
+    #: ``provider_models``: ``GET /v1/providers/{provider_id}/models`` lists the
+    #: models and efforts the selected provider accepts (task 629).
+    "provider_models",
     "feed_generate",
+    "needs_you",
 )
 
 
@@ -311,13 +323,16 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     ),
     lambda w: register_memory(w.protected, w.parts.files, w.parts.memory_writer),
     lambda w: register_permissions(w.protected),
+    lambda w: register_provider_models(w.protected),
     lambda w: register_policy(
         w.protected, PolicyStore(w.settings.database_path), w.parts.approval_broker
     ),
     lambda w: register_push_token(w.protected, w.parts.token_store),
+    lambda w: register_push_preferences(w.protected, w.settings.database_path),
     lambda w: register_proof_key(w.protected, w.parts.token_store),
     lambda w: register_reports(w.protected, w.settings),
     lambda w: register_privacy(w.protected, w.settings, w.parts),
+    lambda w: register_chrome_history(w.protected, w.settings),
     lambda w: register_attachments(w.protected, w.parts.attachments),
     lambda w: register_media(
         w.protected, MediaStore(w.settings.database_path, w.settings.media_dir)

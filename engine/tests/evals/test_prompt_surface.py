@@ -119,10 +119,13 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "mail_search",
         "mail_read",
         "mail_draft",
+        "contacts_lookup",
         "web_fetch",
         # Task 616: the flight search is asked for on demand, so it waits
         # behind the ToolSearch lookup like web_fetch.
         "flight_search",
+        # Task 679: imported history is searched on request, like Mail.
+        "history_search",
         # Task 619: help is looked up only when the model needs it.
         "find_help",
         # Task 321: the shell tools are deferred like the goal tools;

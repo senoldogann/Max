@@ -82,6 +82,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "desktop_act": "untrusted",
     # Element names from the app's own view, like a look (task 354).
     "desktop_search": "untrusted",
+    # Only Max's own fixed sentence comes back (task 692): the pointer
+    # moves to a ref from an earlier look, which already marked the chat.
+    "desktop_point": "trusted",
     # The owner's own Safari is a page like any other (task 634).
     "safari_open": "untrusted",
     "safari_read": "untrusted",
@@ -100,6 +103,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # Other people's mail (task 612): search results and a mail's text.
     "mail_search": "untrusted",
     "mail_read": "untrusted",
+    # Imported Chrome history (task 679): page titles and addresses are
+    # the pages' own words, like a browser read.
+    "history_search": "untrusted",
     # It only saves a draft for the owner to send; the result is a fixed
     # confirmation. Like messages_send it asks in every mode.
     "mail_draft": "trusted",
@@ -108,6 +114,8 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "shell_run": "untrusted",
     "shell_poll": "untrusted",
     "shell_kill": "untrusted",
+    # Contact names and addresses may come from a shared address book.
+    "contacts_lookup": "untrusted",
     # The owner's own stored rows and write confirmations. A goal or
     # schedule written while tainted was approved by the owner on a card
     # showing its full text, so reading it back does not taint.
@@ -215,7 +223,9 @@ def asks_when_tainted(tool: str, tainted: bool) -> bool:
 
 #: The tools that bring other people's words into a chat through the
 #: seam main added before taint landed (task 611).
-type TaintSource = Literal["messages_read", "one_time_code", "mail_search", "mail_read"]
+type TaintSource = Literal[
+    "messages_read", "one_time_code", "mail_search", "mail_read", "history_search"
+]
 
 #: The Messages calls that ask in every mode (task 611, review 528 r1
 #: M1): on main every chat counted as tainted while taint was unknown.
