@@ -44,7 +44,6 @@ from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
 from support.approval_fixture import (
     approval_fixture,
-    decision_proof,
     enroll_proof_key,
     start_run,
 )
@@ -127,22 +126,11 @@ def test_first_decision_wins_and_denial_sticks(tmp_path: Path, allow: bool) -> N
             )
             assert unauthorized.status_code == 401
             # A change in the conversation cannot change the run already waiting.
-            private, device_id = await _loosen_with_proof(client, path, tmp_path)
-            if allow:
-                # The loosening enrolled a proof key, so allowing now
-                # needs proof too (task 215): the bearer alone is
-                # refused and the approval stays pending.
-                refused = await client.post(decision_path, json={"allow": allow})
-                assert refused.status_code == 403, refused.text
-                assert refused.json()["detail"]["code"] == "needs_device_proof"
-                proof = await decision_proof(client, private, device_id, approval["id"])
-                decision = await client.post(decision_path, json={"allow": allow, "proof": proof})
-                expected_kind = "device_proof"
-            else:
-                # Denying tightens and never needs proof, key or not:
-                # the bearer alone decides and the row says so.
-                decision = await client.post(decision_path, json={"allow": allow})
-                expected_kind = "bearer"
+            await _loosen_with_proof(client, path, tmp_path)
+            # Approvals are bearer-only (task 717), even though the
+            # loosening above enrolled a proof key on this device.
+            decision = await client.post(decision_path, json={"allow": allow})
+            expected_kind = "bearer"
             assert decision.status_code == 200 and isinstance(
                 decision.json()["decided_by_device"], int
             )
@@ -419,7 +407,9 @@ def test_listing_names_the_chat_or_scheduled_job(tmp_path: Path) -> None:
     )
     assert scheduled_run is not None
     # Stored queued in its home chat (task 566); claim it first.
-    claimed = claim_next_chat_message(settings.database_path, scheduled_run.conversation_id)
+    claimed = claim_next_chat_message(
+        settings.database_path, scheduled_run.require_conversation_id()
+    )
     assert claimed is not None and claimed.id == scheduled_run.id
     scheduled_approval = approvals.open(
         ApprovalRequest(
@@ -483,7 +473,11 @@ def test_soul_approval_expires_as_a_permit_when_the_run_token_is_revoked(tmp_pat
         )
         assert record is not None
         run = RunContext(
-            record.id, record.approval_mode, None, record.conversation_id, ConversationTaint(False)
+            record.id,
+            record.approval_mode,
+            None,
+            record.require_conversation_id(),
+            ConversationTaint(False),
         )
         store = ApprovalStore(settings.database_path)
         tokens = RunTokens()

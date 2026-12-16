@@ -10,7 +10,7 @@ import Foundation
 public func requestingApproval(
     _ request: ApprovalRequestedEvent, in transcript: ChatTranscript
 ) -> ChatTranscript {
-    var next = completingReplySegment(in: transcript)
+    var next = transcript
     guard !next.approvals.contains(where: { $0.id == request.id }) else { return next }
     next.approvals.append(
         ChatApproval(
@@ -24,7 +24,7 @@ public func requestingApproval(
             details: request.details,
             fullText: request.fullText,
             status: .pending,
-            afterMessageID: next.messages.prefix(replyInsertionIndex(next)).last?.id,
+            afterMessageID: lastVisibleMessageBeforeReply(in: next),
             isDeciding: false,
             decisionError: nil
         )

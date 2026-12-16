@@ -65,6 +65,7 @@ public struct ChatApproval: Identifiable, Equatable, Sendable {
 /// secret request and an approval that share an id never stand in for
 /// each other.
 public enum PendingChatCard: Equatable, Hashable, Sendable {
+    case help(String)
     case secret(String)
     case approval(String)
 }
@@ -80,14 +81,16 @@ public struct ChatTranscript: Equatable, Sendable {
     /// The secret cards asked in this chat, in the order Max asked them.
     /// The typed values are never here; see `ChatSecretRequest`.
     public var secretRequests: [ChatSecretRequest] = []
+    public var helpRequests: [ChatHelpRequest] = []
     var recoverySteps: [ChatRecoveryStep] = []
     /// The steps refused before any card in this chat, in the order
     /// they were refused, equal adjacent rows collapsed.
     var refusedSteps: [ChatRefusedStep] = []
     /// The reply segment still being collected from text deltas. It stays
-    /// hidden until a non-text event or the end of the run completes it,
-    /// then the whole bubble pops in at once.
+    /// hidden until the run ends; a tool call drops the provisional text.
     public var collectingReplyID: UUID?
+    /// A disconnected chat can show the unfinished candidate without making it cacheable.
+    var interruptedReplyID: UUID?
     /// The reply segment most recently completed, so its bubble can pop in.
     /// Nil until a segment completes in this transcript.
     public var completedReplyID: UUID?
@@ -150,6 +153,14 @@ public struct ChatTranscript: Equatable, Sendable {
         secretRequests.contains { $0.status == .pending }
     }
 
+    /// Whether Max waits on the owner to finish a step (task 249).
+    public var hasPendingHelp: Bool { helpRequests.contains { $0.status == .pending } }
+
+    /// The help card waiting on the owner, if any.
+    public var pendingHelpRequest: ChatHelpRequest? {
+        helpRequests.first { $0.status == .pending }
+    }
+
     /// The secret card waiting on the owner, for the live viewer's banner.
     public var pendingSecretRequest: ChatSecretRequest? {
         secretRequests.first { $0.status == .pending }
@@ -164,6 +175,7 @@ public struct ChatTranscript: Equatable, Sendable {
     /// before an approval, the caption's own order. Nil when the run
     /// waits on nobody.
     public var pendingCard: PendingChatCard? {
+        if let request = pendingHelpRequest { return .help(request.id) }
         if let request = pendingSecretRequest { return .secret(request.id) }
         if let approval = pendingApproval { return .approval(approval.id) }
         return nil
@@ -221,9 +233,7 @@ public func applying(
         next.streamedTextLength += text.count
         appendReplyText(text, at: date, to: &next)
     case .toolCall(_, let name, let argumentsJSON):
-        // A tool call closes the reply segment before it; the tool itself
-        // never shows in the transcript.
-        next = completingReplySegment(in: next)
+        next = discardingProvisionalReply(in: next)
         next.activeToolName = name
         // Saving to SOUL.md or MEMORY.md plays the one-shot reaction, so
         // a quick write still shows even when text replaces the tool at once.
@@ -266,9 +276,20 @@ public func applying(
         next = requestingSecret(request, in: next)
     case .secretResolved(let id, let status, _):
         next = resolvingSecret(id: id, status: status, in: next)
+    case .helpRequested(let request):
+        next = requestingHelp(request, in: next)
+    case .helpResolved(let id, let status):
+        next = resolvingHelp(id: id, status: status, in: next)
     case .stepRefused(let event):
         next = refusingStep(event, in: next)
     case .done:
+        // If there is no final text, the stored-message reload supplies
+        // the engine's fallback. Do not show a whitespace-only bubble.
+        if let message = next.messages.last(where: { $0.id == next.collectingReplyID }),
+           message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
+            next = discardingProvisionalReply(in: next)
+        }
         next = endingRun(next)
         next.pendingReactions.insert(.completed)
     case .error(let code, let message, let detail):
@@ -294,6 +315,7 @@ func completingReplySegment(in transcript: ChatTranscript) -> ChatTranscript {
     guard let id = transcript.collectingReplyID else { return transcript }
     var next = transcript
     next.collectingReplyID = nil
+    next.interruptedReplyID = nil
     next.completedReplyID = id
     return next
 }
@@ -311,7 +333,8 @@ public func avatarSnapshot(of transcript: ChatTranscript, isConnected: Bool) -> 
     AvatarSnapshot(
         isConnected: isConnected,
         isVoiceActive: false,
-        isAwaitingApproval: transcript.hasPendingApproval || transcript.hasPendingSecretRequest,
+        isAwaitingApproval: transcript.hasPendingApproval
+            || transcript.hasPendingSecretRequest || transcript.hasPendingHelp,
         pendingReactions: transcript.pendingReactions,
         activeToolName: transcript.activeToolName,
         streamedTextLength: transcript.streamedTextLength,

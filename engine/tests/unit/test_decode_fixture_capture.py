@@ -23,6 +23,7 @@ from decode_fixture_card_picture import (  # noqa: E402
 from decode_fixture_routes import (  # noqa: E402
     Capture,
     _capture_attachment,  # pyright: ignore[reportPrivateUsage]
+    _capture_browser_profile,  # pyright: ignore[reportPrivateUsage]
     _capture_conversation_change,  # pyright: ignore[reportPrivateUsage]
     _capture_run_resume,  # pyright: ignore[reportPrivateUsage]
     _capture_secret_settings,  # pyright: ignore[reportPrivateUsage]
@@ -154,6 +155,28 @@ def test_the_attachment_read_is_captured_as_bytes(
     assert entry["file"] == "attachment-read.bin"
     assert entry["source"] == "live"
     assert (tmp_path / "attachment-read.bin").read_bytes() == png
+
+
+def test_the_browser_profile_fixtures_are_synthesised(tmp_path: Path) -> None:
+    """Found in the task 555 review (PR #418): the Chrome sign-in
+    routes MaxKit calls had no fixture row, and calling them in the
+    capture would copy the owner's real Chrome profile and open a
+    real window, so their fixtures are built, never called.
+    """
+    capture = Capture(tmp_path)
+
+    _capture_browser_profile(capture)
+
+    assert capture.bodies["browser-import-chrome"] == {
+        "source_profile": "Default",
+        "readable_cookies": 7,
+        "copied": [{"name": "Cookies", "byte_size": 8192}],
+        "staging_left": None,
+    }
+    assert capture.bodies["browser-sign-in-window"] == {"opened": True}
+    for name in ("browser-import-chrome", "browser-sign-in-window"):
+        assert _entry(capture, name)["source"] == "synthesised"
+        assert json.loads((tmp_path / f"{name}.json").read_text()) == capture.bodies[name]
 
 
 def test_teach_fixtures_cover_every_response_without_opening_chrome(
