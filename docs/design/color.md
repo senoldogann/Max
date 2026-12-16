@@ -9,11 +9,11 @@ Part of [Max design language](../design.md).
 | `background` | `#FAFAFA` | `#000000` | screen background |
 | `surface` | `#FFFFFF` | `#1C1C1E` | grouped cards, sheets, tab bar |
 | `surfaceMuted` | `#F2F2F3` | `#2C2C2E` | selected tab capsule, state circles and capsule buttons |
-| `assistantBubble` | `#EBEBED` | `#1F1F1F` | assistant chat bubble and typing dots (its edge must show on `background`) |
+| `assistantBubble` | `#EBEBED` | `#1F1F1F` | card, question and mail surfaces inside a reply (assistant text itself has no bubble) |
 | `textPrimary` | `#111111` | `#F5F5F5` | titles, body |
 | `textSecondary` | `#6B6B70` | `#9A9AA0` | subtitles, timestamps |
 | `textTertiary` | `#A1A1A6` | `#6B6B70` | placeholders and disabled controls only, never text the owner must read |
-| `userBubble` | `#111111` | `#F5F5F5` | owner's chat bubble in the default ink chat theme (inverted text) |
+| `userBubble` | `#111111` | `#F5F5F5` | inverted ink fill (capsules, selected rows); the ink chat bubble itself is softer, see themes.md |
 | `separator` | `#E6E6E8` | `#2C2C2E` | list dividers |
 | `controlStroke` | `#C7C7CC` | `#48484A` | unchecked checkbox and other control outlines |
 | `link` | `#2F6FDE` | `#5A93F0` | inline links, PR/issue refs |
