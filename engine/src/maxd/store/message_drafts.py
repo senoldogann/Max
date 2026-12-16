@@ -3,8 +3,11 @@
 A draft is a row with its recipient, text and status. The card's Send
 action goes through the gated ``messages_send`` path; Edit changes the
 text while the draft is pending; Discard closes it without sending.
+Cutting the turn that saved a draft (an edit or ask-again) deletes its
+pending draft in the same transaction, so no draft outlives its card.
 """
 
+import sqlite3
 import uuid
 from contextlib import closing
 from dataclasses import dataclass
@@ -113,3 +116,23 @@ class MessageDraftStore:
     def discard(self, draft_id: str) -> MessageDraft | None:
         """Close a pending draft without sending; None when missing or closed."""
         return self._close(draft_id, "discarded")
+
+
+def delete_cut_drafts(
+    db: sqlite3.Connection, conversation_id: str, cut_ids: tuple[str, ...], owner_id: str
+) -> int:
+    """Delete the pending drafts of the runs an edit or ask-again cuts (task 883).
+
+    Called inside the revision's transaction, before the cut messages go:
+    the runs are those of the cut messages and the old run of the owner
+    turn asked again, so a draft whose card the cut removes, or that never
+    got a card, cannot be acted on later. Returns how many rows went.
+    """
+    message_ids = (*cut_ids, owner_id)
+    placeholders = ", ".join("?" for _ in message_ids)
+    return db.execute(
+        "DELETE FROM message_drafts WHERE status = 'pending' AND conversation_id = ?"
+        " AND run_id IN (SELECT run_id FROM messages WHERE run_id IS NOT NULL"
+        f" AND conversation_id = ? AND id IN ({placeholders}))",
+        (conversation_id, conversation_id, *message_ids),
+    ).rowcount

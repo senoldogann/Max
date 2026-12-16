@@ -15,7 +15,13 @@ import json
 import re
 from pathlib import Path
 
-from decode_fixture_schema import as_fixture_object, declares_slot, schema_row
+from decode_fixture_schema import (
+    FixtureShapeError,
+    as_fixture_object,
+    declares_slot,
+    item_rows,
+    schema_row,
+)
 from decode_fixture_table import (
     ENUM_SLOTS,
     EVENT_SLOTS,
@@ -196,6 +202,21 @@ def enum_fixtures(
     return entries, coverage
 
 
+def _with_item(body: Json, key: str, openapi: JsonObject) -> Json:
+    """The messages body with its first message carrying one whole item of
+    the type that declares ``key`` (task 883): a bare ``{key: value}``
+    under ``items`` is no item any app decodes, and the seed stores none."""
+    item = next((row for row in item_rows(openapi).values() if key in row), None)
+    if item is None:
+        raise FixtureShapeError(f"messages: no item type declares {key}")
+    clone = copy.deepcopy(body)
+    rows = clone if isinstance(clone, list) else [clone]
+    first = as_fixture_object(rows[0] if rows else None, "messages", "[0]")
+    first["items"] = [copy.deepcopy(item)]
+    first["items_schema"] = 1
+    return clone
+
+
 def _cover_slot(
     slot: EnumSlot,
     bodies: dict[str, Json],
@@ -217,6 +238,8 @@ def _cover_slot(
         if isinstance(base, dict) and slot.field.startswith("[]."):
             rows: list[Json] = [base]
             base = rows
+        if slot.fixture == "messages" and slot.field.startswith("[].items[]."):
+            base = _with_item(base, slot.field.rsplit(".", 1)[-1], openapi)
         name = f"synth-{slot.fixture}-{_slug(slot.field)}-{_slug(value)}"
         variant = _set_value(base, slot.field, value, slot.fixture)
         (out / f"{name}.json").write_text(json.dumps(variant, indent=2) + "\n")
