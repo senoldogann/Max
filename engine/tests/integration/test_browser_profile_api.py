@@ -464,3 +464,54 @@ def test_a_cancelled_request_keeps_the_profile_lock_until_the_work_ends(
         assert not browser._lifecycle.locked()  # pyright: ignore[reportPrivateUsage]
 
     asyncio.run(check())
+
+
+def test_a_cancelled_sign_in_keeps_the_lock_until_the_window_holds(
+    tmp_path: Path,
+) -> None:
+    """Task 715: cancelling the sign-in request during the bounded wait
+    for the window's Chrome to hold the profile freed the lifecycle lock
+    at once, so a browser action could launch the runs' Chrome on the
+    profile before the window's Chrome took it. The wait now runs to
+    its end before the cancellation is answered."""
+    client, _, _ = _client(tmp_path, _source(tmp_path))
+    browser = cast(BrowserService, client.app.state.browser)  # pyright: ignore[reportAttributeAccessIssue,reportUnknownMemberType]
+    actions = cast(BrowserProfileActions, client.app.state.actions)  # pyright: ignore[reportAttributeAccessIssue,reportUnknownMemberType]
+    held = threading.Event()
+    polled = threading.Event()
+
+    def holder(user_data_dir: Path) -> int | None:
+        polled.set()
+        return 4242 if held.is_set() else None
+
+    app = FastAPI()
+    register_browser_profile(
+        router := APIRouter(),
+        replace(
+            actions,
+            holder=holder,
+            window_hold_timeout_seconds=HANG_GUARD_SECONDS,
+            window_hold_poll_seconds=0.01,
+        ),
+    )
+    app.include_router(router)
+
+    async def check() -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://local.test") as http:
+            request = asyncio.create_task(http.post("/v1/browser/sign-in-window", json={}))
+            assert await asyncio.to_thread(polled.wait, HANG_GUARD_SECONDS)
+            request.cancel()
+            try:
+                for _ in range(10):
+                    await asyncio.sleep(0)
+                assert not request.done()
+                assert browser._lifecycle.locked()  # pyright: ignore[reportPrivateUsage]
+                held.set()
+                with pytest.raises(asyncio.CancelledError):
+                    await request
+            finally:
+                held.set()
+        assert not browser._lifecycle.locked()  # pyright: ignore[reportPrivateUsage]
+
+    asyncio.run(check())

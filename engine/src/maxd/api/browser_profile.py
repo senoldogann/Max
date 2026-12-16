@@ -14,8 +14,9 @@ browser lesson's tab is open, and the sign-in route keeps the browser
 until the window's Chrome holds the profile (PR #418 review); if that
 bounded wait runs out it answers ``opened=false`` with the named reason
 ``window_hold_timeout``, never a claimed window. A cancelled request
-does not free the profile early either: the import and the window open
-run to their end under the lock before the cancellation is answered.
+does not free the profile early either: the import, the window open
+and the wait for the window to hold the profile run to their end
+under the lock before the cancellation is answered (task 715).
 """
 
 import asyncio
@@ -55,8 +56,10 @@ logger = logging.getLogger(__name__)
 #: Where the owner's Chrome keeps its profiles on macOS.
 DEFAULT_CHROME_SOURCE_DIR = Path.home() / "Library/Application Support/Google/Chrome"
 DEFAULT_SOURCE_PROFILE = "Default"
-#: How long the readable count may take, a Keychain prompt included; past
-#: it the browser's lifecycle lock is freed for the runs again.
+#: How long the readable count may take, a Keychain prompt included.
+#: Past it the count is answered as failed once the Chrome it launched
+#: has been closed (``profile/readable.py``, task 715), and only then
+#: is the browser's lifecycle lock freed for the runs again.
 COUNT_TIMEOUT_SECONDS = 120.0
 #: How long the sign-in route keeps the browser's lifecycle lock after
 #: starting the window, waiting for its Chrome to hold the profile, and how
@@ -208,7 +211,7 @@ async def _open_sign_in_window(
     try:
         async with actions.browser.profile_work(actions.lesson_open):
             pid = await _open_sign_in_window_idle(actions, url)
-            reason = await _await_window_hold(actions, pid)
+            reason = await _to_completion(_await_window_hold(actions, pid))
     except (BrowserInUseError, BrowserErasing) as error:
         raise _refusal(409, error) from error
     return SignInWindowOut(opened=reason is None, reason=reason)
