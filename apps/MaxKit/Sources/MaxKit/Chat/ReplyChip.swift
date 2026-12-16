@@ -41,11 +41,9 @@ struct ReplyChip: View {
             Spacer(minLength: 8)
             Button(action: onClear) {
                 MaxIcon.close.view(size: 16)
-                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                     .frame(width: MaxTheme.Spacing.minTouchTarget, height: MaxTheme.Spacing.minTouchTarget)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(MaxPressedOpacityStyle())
+            .buttonStyle(MaxIconButtonStyle.chrome)
             #if os(macOS)
                 .keyboardShortcut(.escape, modifiers: [])
             #endif

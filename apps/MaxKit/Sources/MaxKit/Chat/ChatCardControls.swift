@@ -87,6 +87,7 @@ public struct ChatCardButton: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .maxPointerCursor()
     }
 
     private var label: Text {

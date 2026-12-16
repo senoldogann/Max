@@ -41,6 +41,7 @@ struct MacReportsPane: View {
                     Button("Report a Problem…") {
                         openWindow.openReport(center: center)
                     }
+                    .maxPointerCursor()
                     .accessibilityIdentifier("settings-row-report-problem")
                 }
             }

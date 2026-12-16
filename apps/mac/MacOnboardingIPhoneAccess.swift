@@ -83,6 +83,7 @@ struct MacOnboardingIPhoneAccess: View {
             Button("Save and restart") {
                 Task { await settings.save() }
             }
+            .maxPointerCursor()
             .disabled(!settings.hasChanges || settings.phase != .ready)
             .accessibilityIdentifier("onboarding-iphone-save")
         }
@@ -98,6 +99,7 @@ struct MacOnboardingIPhoneAccess: View {
             Button("Try again") {
                 Task { await start() }
             }
+            .maxPointerCursor()
             .controlSize(.small)
             .accessibilityIdentifier("onboarding-iphone-retry")
         }

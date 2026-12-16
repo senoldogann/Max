@@ -55,6 +55,7 @@ struct GoalRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .maxPointerCursor()
             .padding(-Self.hitOutset(MaxTheme.Spacing.rowIconSize))
             .accessibilityLabel(toggleLabel)
             .accessibilityIdentifier("goal-checkbox-\(goal.id)")
@@ -102,15 +103,13 @@ struct GoalRow: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 20, height: 20)
-                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .frame(
                     width: MaxTheme.Spacing.minTouchTarget,
                     height: MaxTheme.Spacing.minTouchTarget
                 )
-                .contentShape(Rectangle())
         }
         .menuIndicator(.hidden)
-        .buttonStyle(.plain)
+        .buttonStyle(MaxIconButtonStyle.quiet)
         .padding(-Self.hitOutset(20))
         .accessibilityLabel(Text(localized("Options for \(goal.title)", table: "Shared")))
         .accessibilityIdentifier("goal-options-\(goal.id)")
@@ -173,7 +172,7 @@ struct GoalCategoryRow: View {
             }
             .frame(minHeight: GoalCategoryRow.height)
             .contentShape(Rectangle())
-            .maxRowHover()
+            .maxRowHover(wholeRow: true)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(localized("Create a goal: \(category.label)", table: "Goals")))

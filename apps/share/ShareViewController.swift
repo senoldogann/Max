@@ -75,7 +75,7 @@ private struct ShareSheet: View {
             isSending: model.isSending,
             isReading: model.isReading,
             canSend: model.canSend,
-            onCancel: model.onCancel,
+            onCancel: { model.cancel() },
             onSend: { Task { await model.send() } }
         )
     }
@@ -91,7 +91,9 @@ final class ShareModel {
 
     private var texts: [String] = []
     private var urls: [String] = []
-    private var files: [(file: SharedFile, data: Data)] = []
+    private var files: [(file: SharedFile, kept: ShareKeptFile)] = []
+    /// Video copies this sheet owns until Send copies them into the inbox.
+    private var ownedCopies: [URL] = []
     var isReading = true
 
     private let items: [NSExtensionItem]
@@ -129,18 +131,31 @@ final class ShareModel {
             do {
                 // A movie first: it also conforms to fileURL, and loading
                 // it as one can hand back an address the sandbox cannot
-                // read. loadFileRepresentation copies into the container;
-                // the copy is read inside the handler, before the system
-                // deletes it.
+                // read. loadFileRepresentation copies into the container.
                 if let fileType = [UTType.movie, UTType.fileURL].first(where: {
                     provider.hasItemConformingToTypeIdentifier($0.identifier)
                 }) {
-                    switch try await loadFile(provider, typeIdentifier: fileType.identifier) {
-                    case let .refused(refusal, name):
-                        problems.append(refusal.message(fileName: name))
-                    case let .read(name, contentType, kind, data):
+                    let loaded = try await loadFile(provider, typeIdentifier: fileType.identifier)
+                    let name = loaded.name
+                    guard let kind = loaded.kind else {
+                        problems.append(ShareAdmissionRefusal.unsupported.message(fileName: name))
+                        continue
+                    }
+                    guard let kept = loaded.kept else {
+                        problems.append(ShareAdmissionRefusal.tooLarge.message(fileName: name))
+                        continue
+                    }
+                    switch kept {
+                    case .file(let copy):
+                        // Never read into the extension's memory: check
+                        // the limits on its size, then keep the copy.
+                        try keepVideo(
+                            name: name, contentType: loaded.contentType, copy: copy,
+                            bytes: loaded.size, admission: &admission, problems: &problems
+                        )
+                    case .data(let data):
                         try keep(
-                            name: name, contentType: contentType, kind: kind,
+                            name: name, contentType: loaded.contentType, kind: kind,
                             data: data, admission: &admission, problems: &problems
                         )
                     }
@@ -209,8 +224,45 @@ final class ShareModel {
                 name: name, contentType: contentType,
                 storedName: "\(files.count)-\(name)"
             ),
-            data
+            .data(data)
         ))
+    }
+
+    /// Checks a video against the limits on its size. `copy` is a
+    /// file this sheet owns, made without reading the video's bytes;
+    /// Send copies it into the inbox and the copy is dropped with the
+    /// sheet. A refused video's copy is dropped at once.
+    private func keepVideo(
+        name: String, contentType: String, copy: URL, bytes: Int,
+        admission: inout ShareAdmission, problems: inout [String]
+    ) throws {
+        if let refusal = admission.admit(kind: .video, bytes: bytes) {
+            try? FileManager.default.removeItem(at: copy)
+            problems.append(refusal.message(fileName: name))
+            return
+        }
+        ownedCopies.append(copy)
+        files.append((
+            SharedFile(
+                name: name, contentType: contentType,
+                storedName: "\(files.count)-\(name)"
+            ),
+            .file(copy)
+        ))
+    }
+
+    /// Closes the sheet without keeping anything, dropping the
+    /// video copies this sheet owns.
+    func cancel() {
+        dropOwnedCopies()
+        onCancel()
+    }
+
+    private func dropOwnedCopies() {
+        for copy in ownedCopies {
+            try? FileManager.default.removeItem(at: copy)
+        }
+        ownedCopies = []
     }
 
     /// Keeps the share in the App Group inbox and closes the sheet. Max
@@ -228,7 +280,8 @@ final class ShareModel {
             guard let inbox = ShareInbox.inAppGroup() else {
                 throw CocoaError(.fileWriteUnknown)
             }
-            try inbox.keep(payload, fileData: files.map(\.data))
+            try inbox.keep(payload, files: files.map(\.kept))
+            dropOwnedCopies()
             onDone()
         } catch {
             problem = ShareInbox.keepFailedMessage
@@ -237,17 +290,25 @@ final class ShareModel {
     }
 }
 
-/// A shared file read while the system still holds its copy, or the
-/// reason maxd cannot take it.
-private enum LoadedFile {
-    case refused(ShareAdmissionRefusal, name: String)
-    case read(name: String, contentType: String, kind: ShareFileKind, data: Data)
+/// A shared file read while the system still holds its copy. `data` is
+/// nil when the file is one maxd cannot take (`kind` nil) or is over the
+/// limit for one message, so it is never read into memory.
+private struct LoadedFile {
+    let name: String
+    let contentType: String
+    /// nil when maxd cannot take the file.
+    let kind: ShareFileKind?
+    let size: Int
+    /// The bytes, or for a video a copy this sheet owns; nil when the
+    /// file is unsupported or over the sheet's total, so nothing of it
+    /// is read or copied.
+    let kept: ShareKeptFile?
 }
 
-/// Reads a shared file inside the completion handler: the copy the system
-/// hands over is deleted when the handler returns, so it cannot be read
-/// afterwards. A file maxd cannot take, or one over the 20 MB limit, is
-/// refused before it is read into memory.
+/// Reads a shared file inside the completion handler: the copy the
+/// system hands over is deleted when the handler returns, so it cannot
+/// be read afterwards. A video is copied to a file of the sheet's own,
+/// never read into memory; a file over the sheet's total is neither.
 private func loadFile(_ provider: NSItemProvider, typeIdentifier: String) async throws
     -> LoadedFile
 {
@@ -257,26 +318,28 @@ private func loadFile(_ provider: NSItemProvider, typeIdentifier: String) async 
                 guard let url else {
                     throw error ?? CocoaError(.fileReadUnknown)
                 }
-                continuation.resume(returning: try readSharedFile(at: url))
+                let name = url.lastPathComponent
+                let contentType = UTType(filenameExtension: url.pathExtension)?
+                    .preferredMIMEType ?? "application/octet-stream"
+                let kind = ShareFileKind.of(name: name, contentType: contentType)
+                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                var kept: ShareKeptFile?
+                if let kind, size <= ShareAdmission.maxTotalBytes {
+                    if kind == .video {
+                        let copy = FileManager.default.temporaryDirectory.appending(
+                            path: "share-video-\(UUID().uuidString)-\(name)")
+                        try FileManager.default.copyItem(at: url, to: copy)
+                        kept = .file(copy)
+                    } else {
+                        kept = .data(try Data(contentsOf: url))
+                    }
+                }
+                continuation.resume(returning: LoadedFile(
+                    name: name, contentType: contentType, kind: kind, size: size, kept: kept
+                ))
             } catch {
                 continuation.resume(throwing: error)
             }
         }
     }
-}
-
-private func readSharedFile(at url: URL) throws -> LoadedFile {
-    let name = url.lastPathComponent
-    let contentType = UTType(filenameExtension: url.pathExtension)?
-        .preferredMIMEType ?? "application/octet-stream"
-    guard let kind = ShareFileKind.of(name: name, contentType: contentType) else {
-        return .refused(.unsupported, name: name)
-    }
-    let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-    guard size <= ShareAdmission.maxTotalBytes else {
-        return .refused(.tooLarge, name: name)
-    }
-    return .read(
-        name: name, contentType: contentType, kind: kind, data: try Data(contentsOf: url)
-    )
 }

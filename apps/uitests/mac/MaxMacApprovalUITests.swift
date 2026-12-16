@@ -102,6 +102,41 @@ final class MaxMacApprovalUITests: XCTestCase {
         )
     }
 
+
+    /// Full text (task 361), on the approvals-full-text fixture: the chat
+    /// card's Allow rests until the sheet was scrolled to its end, Deny
+    /// never rests, and closing the sheet leaves the card's Allow open.
+    /// The inspector row shares the same block and gate. Identifiers and
+    /// enabled state only, never words.
+    @MainActor
+    func testFullTextGateOpensAfterScrollingToEnd() async throws {
+        _ = try requirePhase("MAX_E2E_FULL_TEXT")
+        let app = try await launchAskRiskyChat()
+        requireActingWindow()
+        send(E2EHarness.outgoingText, in: app)
+        E2EHarness.assertApprovalCardTitle(naming: ["SOUL.md"], in: app)
+        let allow = app.buttons[Card.allow].firstMatch
+        XCTAssertTrue(allow.waitForExistence(timeout: 5), "no Allow button")
+        XCTAssertFalse(allow.isEnabled, "Allow enabled before the full text was read")
+        XCTAssertTrue(app.buttons[Card.deny].firstMatch.isEnabled, "Deny must never be gated")
+        let open = app.buttons[E2EHarness.ID.approvalFullTextOpen].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 5), "no full-text open button")
+        E2EHarness.activate(open)
+        let sheetAllow = app.buttons[E2EHarness.ID.approvalFullTextAllow].firstMatch
+        XCTAssertTrue(sheetAllow.waitForExistence(timeout: 5), "no sheet Allow")
+        XCTAssertFalse(sheetAllow.isEnabled, "sheet Allow enabled before scrolling")
+        let scroll = app.scrollViews[E2EHarness.ID.approvalFullTextScroll].firstMatch
+        E2EHarness.activate(scroll)
+        for _ in 0..<20 where !sheetAllow.isEnabled {
+            scroll.scroll(byDeltaX: 0, deltaY: -600)
+        }
+        XCTAssertTrue(sheetAllow.isEnabled, "sheet Allow never enabled at the end")
+        E2EHarness.activate(app.buttons[E2EHarness.ID.approvalFullTextClose].firstMatch)
+        XCTAssertTrue(allow.isEnabled, "card Allow still gated after reading")
+        decide(Card.allow, in: app)
+        assertText(Self.allowedText, in: app, timeout: 8)
+    }
+
     /// Expire: nobody answers within the phase's 30 s approval timeout;
     /// the card's buttons go away and the run ends as denied. A long
     /// window in this phase fails the test here and within a minute.

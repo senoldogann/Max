@@ -80,6 +80,7 @@ struct LiveControlControls: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .maxPointerCursor()
         .accessibilityIdentifier(identifier)
     }
 

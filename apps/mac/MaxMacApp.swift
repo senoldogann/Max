@@ -170,7 +170,7 @@ struct MaxMacApp: App {
                 .appearanceSettings(appearance)
                 .macAppearance(appearance.settings.mode)
         }
-        .defaultSize(width: 600, height: 620)
+        .defaultSize(width: 720, height: 720)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .windowResizability(.contentMinSize)
@@ -210,6 +210,10 @@ struct MaxMacApp: App {
                 agent: agentRegistration,
                 engineInstall: engineInstall,
                 reportCenter: reportCenter,
+                onOpenApprovals: {
+                    approvalNotifier.openApprovals(approvalID: nil)
+                    openWindow.openMaxMainWindow()
+                },
                 showInspector: $showInspector,
                 liveViewRequestCount: $liveViewRequestCount
             )

@@ -56,6 +56,7 @@ public struct BrowserTeachView: View {
                         } label: {
                             Text(localized("Try again", table: "Shared"))
                         }
+                        .maxPointerCursor()
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -101,6 +102,7 @@ public struct BrowserTeachView: View {
                 } label: {
                     Text(localized("Stop recording", table: "Live"))
                 }
+                .maxPointerCursor()
                 .accessibilityIdentifier("browser-teach-stop")
             case .review:
                 ScrollView {
@@ -128,6 +130,7 @@ public struct BrowserTeachView: View {
                 } label: {
                     Text(localized("Save action", table: "Live"))
                 }
+                .maxPointerCursor()
                 .disabled(!browserTeachNameIsValid(name))
                 .accessibilityIdentifier("browser-teach-save")
             case .unsupported:
@@ -140,6 +143,7 @@ public struct BrowserTeachView: View {
             } label: {
                 Text(localized("Discard recording", table: "Live"))
             }
+            .maxPointerCursor()
             .accessibilityIdentifier("browser-teach-discard")
         } else {
             Button {
@@ -148,6 +152,7 @@ public struct BrowserTeachView: View {
             } label: {
                 Text(localized("Start recording", table: "Live"))
             }
+            .maxPointerCursor()
             .accessibilityIdentifier("browser-teach-start")
         }
     }

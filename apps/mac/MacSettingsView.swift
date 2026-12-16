@@ -27,7 +27,7 @@ struct MacSettingsView: View {
     /// Raised after an owner erase, so the main window drops its live chat.
     let ownerErase: OwnerEraseSignal
     /// The app's one share drain; the erase clears its inbox here,
-    /// started before the window's own wait for it (task 673).
+    /// even with no main window open (task 673).
     let shareDrain: ShareDrainCoordinator
 
     @Environment(\.openWindow) private var openWindow
@@ -245,6 +245,7 @@ struct MacSettingsView: View {
                     Text(verbatim: dictationLanguageName(stored: "en-US")).tag("en-US")
                 }
                 .pickerStyle(.segmented)
+                .maxPointerCursor()
                 LabeledContent {
                     HStack(spacing: 8) {
                         Text(verbatim: dictationModelStatusText(onboarding.modelState))
@@ -280,6 +281,7 @@ struct MacSettingsView: View {
                     Button("Show welcome window") {
                         openWindow(id: "onboarding")
                     }
+                    .maxPointerCursor()
                 }
             }
         }

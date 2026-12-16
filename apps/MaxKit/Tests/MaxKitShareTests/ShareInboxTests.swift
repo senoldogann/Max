@@ -54,13 +54,34 @@ final class ShareInboxTests: XCTestCase {
         inbox.clear()
         XCTAssertEqual(inbox.pending(), [])
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
-        // A whole-second date: the inbox stores seconds, so a
-        // sub-second `Date()` would not round-trip equal.
+        // A fixed date: `Date()` does not survive the
+        // seconds-since-1970 encoding bit for bit.
         let next = SharePayload(createdAt: Date(timeIntervalSince1970: 20),
                                 target: .newChat, note: "", texts: ["next"],
                                 urls: [], files: [])
         try inbox.keep(next, fileData: [])
         XCTAssertEqual(inbox.pending(), [next])
+    }
+
+    func testKeepCopiesAFileSourceAndHandsBackItsURL() throws {
+        let source = directory.appending(path: "clip.mov")
+        try FileManager.default.createDirectory(
+            at: directory, withIntermediateDirectories: true)
+        try Data("movie".utf8).write(to: source)
+        let file = SharedFile(
+            name: "clip.mov", contentType: "video/quicktime", storedName: "0-clip.mov")
+        // A fixed date, as the other round-trip tests use: `Date()` does
+        // not survive the seconds-since-1970 encoding bit for bit.
+        let payload = SharePayload(
+            createdAt: Date(timeIntervalSince1970: 10),
+            target: .newChat, note: "", texts: [], urls: [], files: [file])
+        try inbox.keep(payload, files: [.file(source)])
+        XCTAssertEqual(inbox.pending(), [payload])
+        let kept = try inbox.fileURL(for: file, in: payload)
+        XCTAssertEqual(try Data(contentsOf: kept), Data("movie".utf8))
+        // The copy stands on its own once the source is gone.
+        try FileManager.default.removeItem(at: source)
+        XCTAssertEqual(try inbox.data(for: file, in: payload), Data("movie".utf8))
     }
 
     func testPendingIsOldestFirstAndSkipsUnfinishedWrites() throws {

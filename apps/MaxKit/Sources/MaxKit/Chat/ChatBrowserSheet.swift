@@ -37,9 +37,8 @@ public struct ChatBrowserSheet: View {
                         .scaledToFit()
                         .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
                         .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MaxIconButtonStyle.chrome)
                 .accessibilityLabel(Text(localized("Close browser", table: "Chat")))
             }
             if let pendingSecret {
