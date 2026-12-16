@@ -290,7 +290,9 @@ final class ShareModel {
     }
 }
 
-/// A shared file read while the system still holds its copy.
+/// A shared file read while the system still holds its copy. `data` is
+/// nil when the file is one maxd cannot take (`kind` nil) or is over the
+/// limit for one message, so it is never read into memory.
 private struct LoadedFile {
     let name: String
     let contentType: String

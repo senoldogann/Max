@@ -98,6 +98,7 @@ extension MacRootView {
                     session: connection.session,
                     connectionState: railConnectionState,
                     pendingApprovals: approvalNotifier.pendingCount,
+                    needsYouCount: needsYou?.count ?? 0,
                     // The dot and badge ride the rail mascot wherever
                     // it shows, so the state has one home in every
                     // connection state (task 795).
@@ -109,6 +110,7 @@ extension MacRootView {
                     onSearch: toggleCommandPalette,
                     onNewChat: startNewChat,
                     onAvatar: toggleInspector,
+                    onNeedsYou: openNeedsYou,
                     onStopEverything: stopEverythingAction,
                     onSettings: { showSettings.toggle() }
                 )
@@ -292,38 +294,21 @@ extension MacRootView {
     /// The live chat: no toolbar of its own, the root frame's floating
     /// pill toggles the inspector in both states (task 534).
     private func liveChat(session: ChatSession) -> some View {
+        // Connection moves are promoted by the stable root
+        // (`MacRootView`), so recovery is seen from every destination
+        // (task 728, item 2).
         chatColumn(session: session, hasInspector: true)
-            .onChange(of: session.connectionState) { _, state in
-                switch state {
-                case .lost:
-                    switchToOffline(session: session)
-                case .staleToken:
-                    Task { await connect() }
-                case .updateNeeded:
-                    // Re-probing lands on the needs-update screen the
-                    // version gate shows, naming the side to update.
-                    Task { await connect() }
-                case .live:
-                    break
-                }
-            }
     }
 
     /// The chat on its cached history. Its own line under the composer
     /// offers the retry; a retry that reaches maxd turns the session live,
     /// and the root then reconnects fully so Goals and Live come back.
     private func offlineChat(session: ChatSession) -> some View {
-        // No inspector here, so an empty chat centres its mascot.
+        // No inspector here, so an empty chat centres its mascot. The
+        // retry that reaches maxd is promoted by the stable root, so
+        // Goals and Live come back even from another destination
+        // (task 728, item 2).
         chatColumn(session: session, hasInspector: false)
-            .onChange(of: session.isConnected) { _, connected in
-                if connected {
-                    Task { await connect(request: .connect(recoverOfflineChat: true, retry: false)) }
-                }
-            }
-            .onChange(of: session.connectionState) { _, state in
-                if state == .staleToken { Task { await connect() } }
-                if case .updateNeeded = state { Task { await connect() } }
-            }
     }
 
     /// The schedules screen, or a short wait while its session is made.
