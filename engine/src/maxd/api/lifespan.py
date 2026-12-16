@@ -25,6 +25,7 @@ from maxd.pairing.state import Pairing
 from maxd.schedules.scheduler import FAILURE_BACKOFF_SECONDS, Clock, Scheduler
 from maxd.store.attachments import AttachmentStore
 from maxd.store.goals import ScheduleStore
+from maxd.vault.store import VaultStore
 
 logger = logging.getLogger(__name__)
 
@@ -65,10 +66,19 @@ def engine_lifespan(
     desktop: DesktopLiveHub,
     teach: TeachService,
     attachments: AttachmentStore,
+    vault: VaultStore,
     background: tuple[BackgroundLoop, ...] = (),
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        # Settle any vault write a crash left between the Keychain and
+        # the row, before runs resume and can stage a new entry. A
+        # vault failure never blocks startup; the journal stays for
+        # the next start (task 427).
+        try:
+            await vault.reconcile()
+        except Exception as error:
+            logger.warning("vault_reconcile_failed", extra={"error": type(error).__name__})
         async with AsyncExitStack() as stack:
             stack.push_async_callback(timed_step("browser", browser.close))
             stack.push_async_callback(timed_step("browser_teach", teach.close))
