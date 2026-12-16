@@ -206,7 +206,7 @@ public struct MaxInlineError: View {
                 .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.maxPlain)
             .disabled(action.isRunning)
             .accessibilityIdentifier("inline-error-action")
         }
@@ -288,7 +288,9 @@ public struct MaxPressedOpacityStyle: ButtonStyle {
     public init() {}
 
     public func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
+        configuration.label
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .maxPointerCursor()
     }
 }
 
