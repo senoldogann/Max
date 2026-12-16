@@ -346,6 +346,21 @@ def _apply_one(
     return insert_into_section(rest, op.section, content), row
 
 
+def _round_trips(lines: list[str], row: Row) -> bool:
+    """The applied op is addressable in the result (task 729): exactly one
+    parsed entry carries its key, with the row's text and section, or —
+    for a remove — none does. An unclosed Markdown fence can hide a
+    freshly inserted line from parse(); without this check add reported
+    success for an entry forget then called unknown_key."""
+    matches = [entry for entry in parse("".join(lines)).entries if entry.key == row.key]
+    if row.op == "remove":
+        return not matches
+    if len(matches) != 1 or matches[0].text != row.after:
+        return False
+    section = row.section_before if row.op == "update" else row.section
+    return matches[0].section == section
+
+
 def apply_ops(
     file_text: str,
     ops: tuple[Op, ...],
@@ -363,7 +378,8 @@ def apply_ops(
     per op; refused ops drop and the rest land. ``unchanged`` always just
     drops. ``owner_messages`` are this chat's owner messages, for checking a
     quote is verbatim; ``copy_keys`` is the key set of the snapshot the
-    writer was handed, when it was cut.
+    writer was handed, when it was cut. An op whose result would not
+    parse back to its key refuses as ``not_parseable`` (task 729).
     """
     bad = [index for index, op in enumerate(ops) if _bad_shape(op, actor)]
     if actor == "chat" and bad:
@@ -387,6 +403,12 @@ def apply_ops(
                 return Applied(file_text, (), (Dropped(index, refused.reason),), file_text)
             dropped.append(Dropped(index, refused.reason))
             continue
-        lines, row = _apply_one(lines, op, actor, targets, today, index)
+        new_lines, row = _apply_one(lines, op, actor, targets, today, index)
+        if not _round_trips(new_lines, row):
+            if actor == "chat":
+                return Applied(file_text, (), (Dropped(index, "not_parseable"),), file_text)
+            dropped.append(Dropped(index, "not_parseable"))
+            continue
+        lines = new_lines
         rows.append(row)
     return Applied("".join(lines), tuple(rows), tuple(dropped), file_text)
