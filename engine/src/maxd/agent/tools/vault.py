@@ -108,6 +108,10 @@ FILL_REFUSALS: dict[str, str] = {
     # The same words browser_act refuses with when the page moved on
     # after the gate judged it.
     "changed": TARGET_CHANGED,
+    "payment_changed": (
+        "error [vault_payment_changed]: The amount or destination changed or could not "
+        "be confirmed. This field was not filled. Review the checkout before trying again."
+    ),
     # Not a driver code: the store refuses a read an erase overtook
     # (task 637), and the refs the model holds may be stale.
     "erased": (
@@ -312,6 +316,9 @@ class VaultTools:
                 # Only the fixed processors may host a card field
                 # cross-origin; refuse before the gate and any secret.
                 return ToolResult(FILL_REFUSALS["cross_origin_frame"], True)
+            # Never approve an amount or processor the card cannot show in full.
+            if not amount or len(amount) > 80 or len(frame_host or "") > 160:
+                return ToolResult(FILL_REFUSALS["payment_changed"], True)
             if frame_host == host:
                 frame_host = None
         # A fill can sign in, so it goes through the gate like any
@@ -372,6 +379,7 @@ class VaultTools:
             read_at,
             frame_host is not None,
             frame_host,
+            target.fill_amount,
         )
 
     @staticmethod
@@ -401,6 +409,7 @@ class VaultTools:
         read_at: int,
         allow_processor_frame: bool,
         approved_frame_host: str | None,
+        approved_amount: str | None,
     ) -> ToolResult:
         """The browser fill and its fixed-code outcome as a tool result.
 
@@ -436,6 +445,7 @@ class VaultTools:
                 field_tokens=frozenset({role}) if role else None,
                 allow_processor_frame=allow_processor_frame,
                 approved_frame_host=approved_frame_host,
+                approved_amount=approved_amount,
             )
         except BrowserErasing:
             return ToolResult(FILL_REFUSALS["erased"], True)

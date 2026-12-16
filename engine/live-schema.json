@@ -19,6 +19,25 @@
       "title": "LiveTokenMessage",
       "type": "object"
     },
+    "LivePresenceMessage": {
+      "additionalProperties": false,
+      "description": "The client is in the foreground, or has left it (task 884).\n\nSent on the live socket when the app comes to the foreground or\nleaves it, and repeated while it stays in the foreground; the\nengine expires a foreground report after 90 seconds, so a client\nthat never sends one keeps today's push behaviour.",
+      "properties": {
+        "presence": {
+          "enum": [
+            "foreground",
+            "background"
+          ],
+          "title": "Presence",
+          "type": "string"
+        }
+      },
+      "required": [
+        "presence"
+      ],
+      "title": "LivePresenceMessage",
+      "type": "object"
+    },
     "LiveWatchMessage": {
       "additionalProperties": true,
       "description": "Watch one stream at most this large; ``run_id`` picks the run's page.",

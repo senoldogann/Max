@@ -110,11 +110,16 @@ private func statusWord(_ approval: Approval, _ locale: Locale) -> String {
 private func undatedText(_ locale: Locale) -> String {
     String(localized: LocalizedStringResource(
         "Undated", table: "Approvals", locale: locale, bundle: .module)) }
+/// The "×N" count on the soft state-glass capsule (task 873, slice 3):
+/// the airy inactive wash with its hairline rim, never a flat fill. The
+/// words keep `textPrimary`, because `textSecondary` on the blended
+/// inactive wash dips under 4.5:1 on the light `background`.
 private struct ApprovalHistoryBadge: View {
     let text: String
     var body: some View {
-        MaxTheme.verbatim(text, style: .caption).padding(.horizontal, 6).padding(.vertical, 1)
-            .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
+        MaxTheme.verbatim(text, style: .caption, color: .textPrimary)
+            .padding(.horizontal, 6).padding(.vertical, 1)
+            .maxStateGlassCapsule(active: false)
     }
 }
 private struct ApprovalHistoryStatusMarkView: View {

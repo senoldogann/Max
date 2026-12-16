@@ -772,6 +772,45 @@
         }
       }
     },
+    "/v1/message-drafts/{draft_id}/send": {
+      "post": {
+        "summary": "Send Message Draft",
+        "operationId": "send_message_draft_v1_message_drafts__draft_id__send_post",
+        "parameters": [
+          {
+            "name": "draft_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Draft Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageDraftOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/turn-location": {
       "get": {
         "summary": "Get Turn Location",
@@ -6339,6 +6378,20 @@
         ],
         "title": "DeviceOut"
       },
+      "DisplayRefusalCategory": {
+        "type": "string",
+        "enum": [
+          "web_browsing",
+          "desktop_control",
+          "memory",
+          "payment",
+          "send",
+          "delete",
+          "system_settings",
+          "run_commands",
+          "unknown"
+        ]
+      },
       "DoneEvent": {
         "properties": {
           "type": {
@@ -6613,6 +6666,17 @@
                 "type": "null"
               }
             ]
+          },
+          "picture_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picture Id"
           }
         },
         "type": "object",
@@ -7126,6 +7190,17 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "emoji": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emoji"
           }
         },
         "type": "object",
@@ -7717,6 +7792,40 @@
         "title": "MessageDraftItem",
         "description": "One entry of the stored array: an iMessage draft Max saved (task 866).\n\nThe card shows the recipient and the start of Max's own text. ``to``\nis a list holding the one recipient: every shipped app decodes the\n``to`` key of any item as a list of strings, as ``mail_draft`` sends\nit, so a string there failed the whole history (task 883)."
       },
+      "MessageDraftOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "to": {
+            "type": "string",
+            "title": "To"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "sent",
+              "discarded"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "to",
+          "text",
+          "status"
+        ],
+        "title": "MessageDraftOut",
+        "description": "A draft card's current state after an owner action."
+      },
       "MessageFailureOut": {
         "properties": {
           "code": {
@@ -8162,6 +8271,12 @@
             "maxLength": 1024,
             "title": "Path",
             "default": ""
+          },
+          "open_path": {
+            "type": "string",
+            "maxLength": 4096,
+            "title": "Open Path",
+            "default": ""
           }
         },
         "additionalProperties": false,
@@ -8175,10 +8290,11 @@
           "action",
           "summary",
           "size_bytes",
-          "path"
+          "path",
+          "open_path"
         ],
         "title": "OfficeFileItem",
-        "description": "One entry of the stored array: an office file Max wrote (task 865).\n\n``path`` is the file's place on the Mac, shortened to ``~/...`` when it\nsits under the owner's home. The Mac card opens it or shows it in\nFinder; the iPhone card only copies the path, because the file itself\nlives on the Mac."
+        "description": "One entry of the stored array: an office file Max wrote (task 865).\n\n``path`` is display text: the file's place on the Mac, shortened to\n``~/...`` under the owner's home, escaped and bounded, so nothing may\nact on it. ``open_path`` is the exact absolute path: the Mac card opens\nthe file or shows it in Finder only after checking it against the\nallowed roots, and the iPhone card copies it, because the file itself\nlives on the Mac. A card without it acts on nothing (tasks 887, 889)."
       },
       "PageItem": {
         "properties": {
@@ -8840,7 +8956,8 @@
           "policy_unreadable",
           "owner_control",
           "hard_denied",
-          "unshowable"
+          "unshowable",
+          "unknown"
         ]
       },
       "RenameDeviceBody": {
@@ -8922,6 +9039,17 @@
               }
             ],
             "title": "Original Price"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
           },
           "image": {
             "anyOf": [
@@ -10356,7 +10484,7 @@
           },
           "categories": {
             "items": {
-              "$ref": "#/components/schemas/ApprovalCategory"
+              "$ref": "#/components/schemas/DisplayRefusalCategory"
             },
             "type": "array",
             "title": "Categories"
@@ -10848,7 +10976,8 @@
           "file_trash",
           "command_run",
           "approval_ask",
-          "subagent_start"
+          "subagent_start",
+          "unknown"
         ]
       },
       "ToolStepOut": {

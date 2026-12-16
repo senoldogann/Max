@@ -106,21 +106,26 @@ extension View {
     }
 }
 
-/// Every switch in the apps: the system switch on a `statusGreen` track, so the
-/// white knob reads in both appearances. The app's ink tint would put a white
-/// knob on a near-white track in dark mode.
+/// Every switch in the apps: the system switch on a softened
+/// `statusGreen` track (`MaxStateGlass.switchTrackOpacity`, task 873) —
+/// a translucent sage wash instead of the loud saturated fill, still dark
+/// enough that the white knob reads in both appearances. The app's ink
+/// tint would put a white knob on a near-white track in dark mode.
 public struct MaxSwitchToggleStyle: ToggleStyle {
     public init() {}
 
     public func makeBody(configuration: Configuration) -> some View {
         Toggle(configuration)
             .toggleStyle(.switch)
-            .tint(MaxTheme.ColorToken.statusGreen.color)
+            .tint(
+                MaxTheme.ColorToken.statusGreen.color
+                    .opacity(MaxStateGlass.switchTrackOpacity)
+            )
             .maxPointerCursor()
     }
 }
 
 extension ToggleStyle where Self == MaxSwitchToggleStyle {
-    /// The green-track switch every toggle uses. See `MaxSwitchToggleStyle`.
+    /// The soft sage-track switch every toggle uses. See `MaxSwitchToggleStyle`.
     public static var maxSwitch: MaxSwitchToggleStyle { MaxSwitchToggleStyle() }
 }

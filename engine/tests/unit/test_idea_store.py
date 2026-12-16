@@ -1,11 +1,15 @@
 """Private atomic storage keeps open ideas bounded and remembers the daily slot."""
 
+import json
 import stat
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Literal
 
 import pytest
+from pydantic import BaseModel, ConfigDict
 
+from maxd.ideas import store as idea_store
 from maxd.ideas.models import ChatIdea, ScheduleIdea
 from maxd.ideas.store import IdeaStore, IdeaStoreError, Reservation, remember
 
@@ -55,7 +59,13 @@ def test_only_twenty_distinct_open_ideas_survive(tmp_path: Path) -> None:
     for start in range(0, 25, 5):
         store.add(
             [
-                ChatIdea(kind="chat", title=f"Idea {n}", why="It saves time.", prompt=f"Do {n}")
+                ChatIdea(
+                    kind="chat",
+                    title=f"Idea {n}",
+                    why="It saves time.",
+                    prompt=f"Do {n}",
+                    emoji="🫖",
+                )
                 for n in range(start, start + 5)
             ],
             now,
@@ -63,6 +73,9 @@ def test_only_twenty_distinct_open_ideas_survive(tmp_path: Path) -> None:
         )
     listed = store.list_open()
     assert len(listed) == 20
+    assert {idea.spec.emoji for idea in listed} == {"🫖"}
+    glyphs = json.loads((tmp_path / ".ideas-emoji.cache.tmp").read_bytes())
+    assert glyphs == {idea.id: "🫖" for idea in listed}
     assert {idea.spec.title for idea in listed} == {f"Idea {n}" for n in range(5, 25)}
     assert not store.reserve(now.date(), False).taken
     already_open = listed[0]
@@ -145,3 +158,77 @@ def test_a_corrupt_file_is_a_store_error_not_a_validation_error(tmp_path: Path) 
     _ = path.write_bytes(b"\xff\xfe not json")
     with pytest.raises(IdeaStoreError):
         _ = IdeaStore(path).reserve(date(2026, 12, 12), False)
+
+
+# The strict v1 shape shipped before task 908. This fixture uses chat ideas,
+# so the legacy parser needs only the old chat side of the tagged union.
+class _LegacyChatSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["chat"]
+    title: str
+    why: str
+    prompt: str
+
+
+class _LegacyStoredChat(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    created_at: datetime
+    spec: _LegacyChatSpec
+    timezone: str = "Etc/UTC"
+
+
+class _LegacyIdeas(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: Literal[1] = 1
+    last_attempt: date | None = None
+    ideas: list[_LegacyStoredChat]
+    dismissed: list[str]
+
+
+def test_emoji_storage_keeps_old_idea_shape_and_follows_the_open_idea(tmp_path: Path) -> None:
+    """Task 908: a rollback still reads ideas; optional glyphs live and die with their IDs."""
+    path = tmp_path / "ideas.json"
+    glyphs = tmp_path / ".ideas-emoji.cache.tmp"
+    now = datetime(2026, 12, 16, 9, tzinfo=UTC)
+    spec = ChatIdea(kind="chat", title="Tea", why="Good time.", prompt="Plan tea", emoji="🫖")
+    assert IdeaStore(path).add([spec], now, "Etc/UTC")
+    reopened = IdeaStore(path)
+    (idea,) = reopened.list_open()
+    assert idea.spec.emoji == "🫖"
+    assert stat.S_IMODE(glyphs.stat().st_mode) == 0o600
+    (legacy,) = _LegacyIdeas.model_validate_json(path.read_bytes()).ideas
+    assert legacy.id == idea.id and legacy.spec.prompt == idea.spec.prompt
+    assert json.loads(glyphs.read_bytes()) == {idea.id: "🫖"}
+
+    taken = reopened.take(idea.id, ())
+    assert taken == idea
+    assert not glyphs.exists()
+    assert taken is not None
+    reopened.restore(taken, ())
+    assert reopened.list_open() == [idea]
+    _ = glyphs.write_text("{", encoding="utf-8")
+    (plain,) = reopened.list_open()
+    assert plain.spec.emoji is None
+    assert reopened.dismiss(idea.id) == plain
+    assert not glyphs.exists()
+
+
+def test_decoration_write_failure_does_not_unpublish_ideas(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Task 908: a failed sidecar write must not report a committed idea as failed."""
+    write = idea_store._atomic_write  # pyright: ignore[reportPrivateUsage]
+
+    def without_decoration(path: Path, content: str) -> None:
+        if path.name == ".ideas-emoji.cache.tmp":
+            raise OSError("fixture: cannot replace cache")
+        write(path, content)
+
+    monkeypatch.setattr(idea_store, "_atomic_write", without_decoration)
+    store = IdeaStore(tmp_path / "ideas.json")
+    spec = ChatIdea(kind="chat", title="Tea", why="Good time.", prompt="Plan tea", emoji="🫖")
+    assert store.add([spec], datetime(2026, 12, 16, 9, tzinfo=UTC), "Etc/UTC")
+    (idea,) = store.list_open()
+    assert idea.spec.title == "Tea" and idea.spec.emoji is None
+    assert "idea_emoji_write_failed" in caplog.messages

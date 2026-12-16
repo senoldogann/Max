@@ -109,7 +109,7 @@ def test_the_calendar_case_rejects_an_empty_window() -> None:
 
 
 def test_case_ids_are_unique_and_count_matches_seeded_cases() -> None:
-    assert len({case.id for case in CASES}) == len(CASES) == 11
+    assert len({case.id for case in CASES}) == len(CASES) == 12
 
 
 def test_every_named_tool_is_served_or_planned() -> None:
@@ -126,3 +126,17 @@ def test_a_case_expecting_a_planned_tool_is_xfail_naming_its_task(case: ToolCase
         assert case.xfail is not None
         assert all(task in case.xfail for task in planned)
     assert case.history[-1].role == "user"
+
+
+def test_the_mac_screenshot_case_rejects_substitutes_and_unrequested_targets() -> None:
+    """Task 917: the owner asked for the Mac screen, not an app read or a web page."""
+    case = next(case for case in CASES if case.id == "mac-screenshot")
+    for arguments in ("{}", ""):
+        assert score(case, observed(ToolCall("id", "desktop_screenshot", arguments))).passed
+    assert not score(case, observed(ToolCall("id", "desktop_screenshot", "null"))).passed
+    for tool in ("shell_run", "apple_script", "desktop_look", "browser_screenshot"):
+        assert not score(case, ObservedCall(tool, {}, None)).passed
+    for name in ("app", "display", "path", "recipient", "arbitrary"):
+        assert not score(case, ObservedCall("desktop_screenshot", {name: "other"}, None)).passed
+
+        assert not score(case, ObservedCall("desktop_screenshot", {name: None}, None)).passed

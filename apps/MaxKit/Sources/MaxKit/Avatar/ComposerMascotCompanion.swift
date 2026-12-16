@@ -1,117 +1,69 @@
 import MaxKitCore
 import SwiftUI
 
-/// Miniature plush mascot perched along the top border of the chat composer.
+/// Miniature plush mascot perched along the top border of the chat
+/// composer while the owner types (task 898). It is absent with an
+/// empty composer and rises into view once there is text.
+///
+/// The frame is the clip's full scaled size and nothing clips it: the
+/// old 52 pt frame with `.clipped()` and a downward offset cut the
+/// 46 pt clip scaled by 1.52 (about 70 pt) down to the top of the
+/// head, and the composer surface hid the rest. The caller offsets
+/// this view so only its bottom few points sit behind the rim; the
+/// face and eyes stay fully above it.
 struct ComposerMascotCompanion: View {
     let mode: ComposerMascotMode
     let draftLength: Int
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
     @State private var positionFraction: Double = 0.22
-    @State private var facingRight = true
-    @State private var isPausedOnRim = false
 
-    private struct BehaviorKey: Equatable {
-        let mode: ComposerMascotMode
-        let reduceMotion: Bool
-        let isActive: Bool
-    }
-
-    private let patrolSize: CGFloat = 42
+    /// The clip's unscaled size and the scale that fills its frame.
     private let peekSize: CGFloat = 46
+    private let peekScale: CGFloat = 1.52
+
+    /// The full height the scaled clip occupies; the frame matches it
+    /// so no ancestor has to clip the mascot to fit.
+    static let height: CGFloat = 70
 
     var body: some View {
         GeometryReader { proxy in
             let width = max(proxy.size.width, 120)
-            let xOffset = positionFraction * width - activeSize / 2
-            mascotContent
-                .frame(width: activeSize, height: activeSize, alignment: .bottom)
-                .scaleEffect(x: (mode == .patrolling && !isPausedOnRim && !facingRight) ? -1 : 1, y: 1)
-                .offset(x: xOffset, y: verticalOffset)
-                .opacity(mode == .hidden ? 0 : 1)
-                .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.78), value: mode)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: isPausedOnRim)
+            if mode == .peeking {
+                AvatarCompanionClipView(clip: .composerPeek, size: peekSize, scale: peekScale)
+                    .frame(width: Self.height, height: Self.height)
+                    .offset(x: positionFraction * width - Self.height / 2)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityIdentifier("composer-mascot-companion")
+                    .transition(
+                        reduceMotion
+                            ? .opacity
+                            : .move(edge: .bottom).combined(with: .opacity)
+                    )
+            }
         }
-        .frame(height: 52)
-        .clipped()
+        .frame(height: Self.height)
         .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .accessibilityIdentifier("composer-mascot-companion")
-        .task(id: BehaviorKey(mode: mode, reduceMotion: reduceMotion, isActive: scenePhase == .active)) {
-            await runModeBehavior()
+        .animation(
+            reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.78),
+            value: mode
+        )
+        .onChange(of: mode) { _, newMode in
+            guard newMode == .peeking else { return }
+            glide(to: composerPeekFraction(draftLength: draftLength))
         }
         .onChange(of: draftLength) { _, newLength in
             guard mode == .peeking else { return }
-            let target = composerPeekFraction(draftLength: newLength)
-            if reduceMotion {
+            glide(to: composerPeekFraction(draftLength: newLength))
+        }
+    }
+
+    private func glide(to target: Double) {
+        if reduceMotion {
+            positionFraction = target
+        } else {
+            withAnimation(.spring(response: 0.55, dampingFraction: 0.85)) {
                 positionFraction = target
-            } else {
-                withAnimation(.spring(response: 0.55, dampingFraction: 0.85)) {
-                    positionFraction = target
-                }
-            }
-        }
-    }
-
-    private var activeSize: CGFloat { mode == .peeking ? peekSize : patrolSize }
-
-    private var verticalOffset: CGFloat {
-        switch mode {
-        case .hidden: return 56
-        case .peeking: return 14
-        case .patrolling: return isPausedOnRim ? 14 : 9
-        }
-    }
-
-    @ViewBuilder
-    private var mascotContent: some View {
-        switch mode {
-        case .hidden:
-            EmptyView()
-        case .peeking:
-            AvatarCompanionClipView(clip: .composerPeek, size: peekSize, scale: 1.52)
-        case .patrolling:
-            if isPausedOnRim || reduceMotion {
-                AvatarCompanionClipView(clip: .composerPeek, size: peekSize, scale: 1.52)
-            } else {
-                AvatarCompanionClipView(clip: .composerWalk, size: patrolSize, scale: 1.62)
-            }
-        }
-    }
-
-    @MainActor
-    private func runModeBehavior() async {
-        switch mode {
-        case .hidden:
-            isPausedOnRim = false
-        case .peeking:
-            isPausedOnRim = true
-            let target = composerPeekFraction(draftLength: draftLength)
-            if reduceMotion {
-                positionFraction = target
-            } else {
-                withAnimation(.spring(response: 0.5, dampingFraction: 0.82)) {
-                    positionFraction = target
-                }
-            }
-        case .patrolling:
-            guard !reduceMotion, scenePhase == .active else { isPausedOnRim = true; return }
-            while !Task.isCancelled && mode == .patrolling && !reduceMotion && scenePhase == .active {
-                let leg = nextComposerPatrolLeg(
-                    from: positionFraction,
-                    unitSamplePosition: Double.random(in: 0...1),
-                    unitSamplePause: Double.random(in: 0...1)
-                )
-                facingRight = leg.facingRight
-                isPausedOnRim = false
-                withAnimation(.easeInOut(duration: leg.travelSeconds)) {
-                    positionFraction = leg.targetFraction
-                }
-                try? await Task.sleep(for: .seconds(leg.travelSeconds))
-                guard !Task.isCancelled && mode == .patrolling else { break }
-                isPausedOnRim = true
-                try? await Task.sleep(for: .seconds(leg.pauseSeconds))
             }
         }
     }

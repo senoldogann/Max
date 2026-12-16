@@ -81,6 +81,7 @@ _BASE_PARTS: tuple[str, ...] = (
     work.WEB_FETCH_RULE,
     work.SHELL_RULE,
     work.APPLE_SCRIPT_RULE,
+    rules.SHELL_PRIVACY_RULE,
     rules.SHELL_STEP_RULE,
     work.WATCH_VIDEO_RULE,
     work.GENERATE_IMAGE_RULE,

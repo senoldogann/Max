@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Literal
 
 from maxd.activity.actions import ActivityActionKind
 from maxd.engine_message_copy import EngineMessageKind
-from maxd.step_refused import StepRefusal, refusal_from_dict
+from maxd.step_refused import RefusalView, replay_refusal
 from maxd.store.conversations import EngineTitleKind
 
 if TYPE_CHECKING:
@@ -102,7 +102,7 @@ class ActivityItem:
     subagents: int = 0
     #: The run was cut off and the owner may resume it (task 333).
     can_resume: bool = False
-    refusal: StepRefusal | None = None
+    refusal: RefusalView | None = None
     #: The stored one-line outcome and narrative (task 539); ``None``
     #: for a run still in flight or ended before they were recorded.
     outcome: str | None = None
@@ -114,14 +114,14 @@ class ActivityItem:
     outcome_kind: EngineMessageKind | None = None
 
 
-def refusal_of(events: Iterable["RunEvent"]) -> StepRefusal | None:
+def refusal_of(events: Iterable["RunEvent"]) -> RefusalView | None:
     """The last step refused before any card in a run, if any (task 387);
     a malformed stored event reads as no refusal, never a failed feed."""
-    refusal: StepRefusal | None = None
+    refusal: RefusalView | None = None
     for event in events:
         if event.type == "step_refused":
             try:
-                refusal = refusal_from_dict(event.data)
+                refusal = replay_refusal(event.data)
             except ValueError:
                 refusal = None
     return refusal

@@ -201,6 +201,13 @@ public actor MaxClient {
         return SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// The live socket's address and the token it authenticates with,
+    /// for the presence reporter (task 884): it keeps its own socket,
+    /// because the live view's exists only while the owner watches.
+    func liveSocketAddress() -> (baseURL: URL, token: String)? {
+        liveWebSocketBaseURL(from: baseURL).map { ($0, deviceToken) }
+    }
+
     /// Reuses the existing device-authenticated browser stream for an explicit chat view.
     public func makeChatLiveView() async -> LiveViewModel? {
         guard let webSocketURL = liveWebSocketBaseURL(from: baseURL) else { return nil }

@@ -14,7 +14,16 @@ from pydantic import ValidationError
 from maxd.api.auth import API_VERSION, API_VERSION_MISMATCH, api_version_error, api_version_matches
 from maxd.live import BrowserIdle, BrowserLiveHub, LiveSubscription, LiveSubscriptionClosed
 from maxd.live.browser_input import InputUnavailable
-from maxd.live.control import Control, DesktopAck, Input, KeyFrame, Stop, Watch, parse_control
+from maxd.live.control import (
+    Control,
+    DesktopAck,
+    Input,
+    KeyFrame,
+    Presence,
+    Stop,
+    Watch,
+    parse_control,
+)
 from maxd.live.desktop import DesktopLiveHub, DesktopSubscription
 from maxd.live.desktop_capture import DesktopLiveError
 from maxd.live.frames import StreamKind
@@ -27,6 +36,7 @@ from maxd.live.messages import (
     LiveTokenMessage,
     LiveVersionMismatchMessage,
 )
+from maxd.notify.presence import ClientPresence
 from maxd.pairing.sessions import DeviceSessions
 from maxd.store.device_status import is_active
 
@@ -153,6 +163,9 @@ class _Viewer:
     desktop: DesktopLiveHub
     control: OwnerControl
     run_is_live: Callable[[str], bool]
+    #: This connection's device and the shared foreground registry.
+    device_id: int
+    presence: ClientPresence
     #: This connection, as the owner holding control of a run.
     connection: str = field(default_factory=lambda: secrets.token_hex(8))
     subscription: LiveSubscription | DesktopSubscription | None = None
@@ -285,6 +298,8 @@ async def _controls(
             fields = await _receive_object(websocket)
             command = parse_control(fields) if fields is not None else "expected a JSON object"
             match command:
+                case Presence(foreground):
+                    viewer.presence.report(viewer.device_id, foreground)
                 case DesktopAck(sequence):
                     if not _acknowledge(viewer, sequence):
                         return _LiveEnd(1008)
@@ -344,6 +359,7 @@ def register_live_route(
     desktop: DesktopLiveHub,
     control: OwnerControl,
     run_is_live: Callable[[str], bool],
+    presence: ClientPresence,
 ) -> None:
     """Register the device-authenticated binary live-view WebSocket."""
 
@@ -370,7 +386,7 @@ def register_live_route(
             return
         if device_id is None:
             return
-        viewer = _Viewer(hub, desktop, control, run_is_live)
+        viewer = _Viewer(hub, desktop, control, run_is_live, device_id, presence)
         ending = await _end_after_watch(websocket, sessions, device_id, viewer)
         if ending is not None:
             # Close last. A peer can leave as soon as it receives a close; the

@@ -73,12 +73,19 @@ struct MacStatusPill: View {
                     .fill(dotToken.color)
                     .frame(width: 8, height: 8)
                     .accessibilityHidden(true)
-                MaxTheme.verbatim(
-                    statusText, style: .namePill,
-                    color: statusLine?.needsApproval == true ? .link : .textPrimary
-                )
-                .lineLimit(1)
-                .truncationMode(.middle)
+                // An active run's words wear the white shimmer
+                // (task 902), as on the iPhone name pill; the
+                // waiting and connection lines stay plain.
+                if statusLine?.isRunActive == true {
+                    RunStatusText(text: statusText, style: .namePill, isRunActive: true)
+                } else {
+                    MaxTheme.verbatim(
+                        statusText, style: .namePill,
+                        color: statusLine?.needsApproval == true ? .link : .textPrimary
+                    )
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                }
             }
             .padding(.horizontal, 14)
             .frame(maxWidth: MaxTheme.Spacing.macStatusPillMaxWidth)

@@ -6,7 +6,7 @@ carry no image addresses, while every page itself named one in its head.
 These tests pin the order and the shapes a product page uses.
 """
 
-from maxd.media.head import MAX_HTML_CHARS, image_from_html
+from maxd.media.head import MAX_HTML_CHARS, image_from_html, social_images_from_html
 
 _PAGE = "https://shop.example/product/1"
 
@@ -88,3 +88,15 @@ def test_only_the_bounded_start_of_a_page_is_read() -> None:
 
 def test_a_page_with_no_picture_gives_nothing() -> None:
     assert image_from_html(_head("<title>Only words</title>"), _PAGE) is None
+
+
+def test_social_images_are_only_og_then_twitter() -> None:
+    html = _head(
+        '<meta name="twitter:image" content="https://cdn.example/t.png">'
+        '<meta property="og:image" content="https://cdn.example/o.png">'
+        '<script type="application/ld+json">{"@type":"Product","image":"/ld.png"}</script>'
+    )
+    assert social_images_from_html(html, _PAGE) == [
+        "https://cdn.example/o.png",
+        "https://cdn.example/t.png",
+    ]

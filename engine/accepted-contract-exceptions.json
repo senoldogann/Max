@@ -67,14 +67,8 @@
   },
   {
     "tag": "stable-20261216",
-    "pair": "old_app_new_engine",
-    "detail": "GET /v1/approvals response 200[].decided_credential_kind: value 'never_ask' added",
-    "reason": "task 830 slice 3 (exceptions list task 561): at stable-20261216 Approval decodes decided_credential_kind with decodeIfPresent as String? (apps/MaxKit/Sources/MaxKitCore/Approvals/ApprovalCardModels.swift:154,265-266), so the new 'never_ask' value reads as an unknown string and decoding never fails; it marks a card the Never ask mode resolved, never an owner tap"
-  },
-  {
-    "tag": "stable-20261216",
-    "pair": "old_app_new_engine",
-    "detail": "POST /v1/approvals/{approval_id}/decision response 200.decided_credential_kind: value 'never_ask' added",
-    "reason": "task 830 slice 3 (exceptions list task 561): at stable-20261216 Approval decodes decided_credential_kind with decodeIfPresent as String? (apps/MaxKit/Sources/MaxKitCore/Approvals/ApprovalCardModels.swift:154,265-266), so the new 'never_ask' value reads as an unknown string and decoding never fails; it marks a card the Never ask mode resolved, never an owner tap (POST decision decodes the same Approval type)"
+    "pair": "new_app_old_engine",
+    "detail": "GET /v1/live client LivePresenceMessage: message added",
+    "reason": "task 884 slice 2 (exceptions list task 561), lead-accepted (message 8006): at stable-20261216 parse_control (engine/src/maxd/live/control.py) knows no presence key, so a presence report falls to its uncoded error 'expected watch browser, watch desktop, request key frame, stop, control, or input', sent as {error} without closing the socket; presence never registers and today's alerts keep sending. The app drops that reply in LiveClient.isPresenceRefusal (apps/MaxKit/Sources/MaxKit/Live/LiveClient.swift), proven by testPresenceRefusalFromAnOldEngineIsDropped in LiveRemoteInputTests.swift, so no banner or visible state changes"
   }
 ]

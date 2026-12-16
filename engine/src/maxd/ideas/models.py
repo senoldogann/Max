@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
@@ -43,12 +44,26 @@ Reason = Annotated[
 ]
 
 
+def valid_emoji(value: object) -> str | None:
+    """Keep only an exact, fully qualified emoji sequence; never repair or guess."""
+    if not isinstance(value, str) or not 1 <= len(value) <= 16:
+        return None
+
+    # Load Unicode data only when an Ideas payload actually contains a candidate.
+    from emoji import EMOJI_DATA, STATUS
+
+    entry: dict[str, object] | None = EMOJI_DATA.get(value)
+    return value if entry is not None and entry.get("status") == STATUS["fully_qualified"] else None
+
+
 class _BaseIdea(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     title: Title
     why: Reason
     prompt: Prompt
+    # This decoration is saved separately so older engines can still read ideas.json.
+    emoji: Annotated[str | None, BeforeValidator(valid_emoji)] = Field(default=None, exclude=True)
 
 
 class ChatIdea(_BaseIdea):

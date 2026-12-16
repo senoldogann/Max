@@ -66,6 +66,14 @@ extension View {
         )
     }
 
+    /// The glass dress of a round floating icon button: the chat's
+    /// corner circles and its jump-to-end circle (task 901). One shared
+    /// form, so every such circle wears the same glass as the tab bar
+    /// and the composer, never a flat plate of its own.
+    public func maxGlassCircle() -> some View {
+        maxGlassSurface(Circle())
+    }
+
     /// The one primary action's glass: regular glass tinted with the
     /// accent, so it reads as the screen's main action while the label
     /// keeps the ink chosen for that accent. The opaque fallback is the

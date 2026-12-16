@@ -355,6 +355,9 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("DELETE", "/v1/browser/profiles/{name}"): (
         "no MaxKit call site deletes a browser profile yet"
     ),
+    ("POST", "/v1/message-drafts/{draft_id}/send"): (
+        "the iPhone/Mac message draft card actions land in the next slice"
+    ),
 }
 
 
@@ -442,6 +445,7 @@ _STEP_KINDS = (
     *("goal_read", "goal_write", "schedule_read", "schedule_write", "file_read"),
     *("file_write", "file_move", "file_trash", "command_run", "approval_ask"),
     "subagent_start",
+    "unknown",
 )
 _STEP_REASONS = (
     *("owner_denied", "approval_expired", "already_asking", "policy_blocked"),
@@ -481,6 +485,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "owner_control",
             "hard_denied",
             "unshowable",
+            "unknown",
         ),
     ),
     _slot("activity", "[].refusal.title_key", _TITLE_KEYS),

@@ -28,11 +28,14 @@ private nonisolated struct PresentationCompletion: @unchecked Sendable {
 }
 
 extension PushRegistrar: UNUserNotificationCenterDelegate {
-    /// While the owner is in the app, only a push that needs their
-    /// answer banners (task 884); a finished run about the chat
+    /// While the owner is in the app, no push banners or sounds,
+    /// whatever its kind (task 884): an approval, secret or help
+    /// card is already in the app. A finished run about the chat
     /// already on screen refreshes it instead (task 229), and
-    /// everything else presents nothing, because the live app already
-    /// shows what it is about.
+    /// everything else presents nothing, because the live app
+    /// already shows what it is about. In the background and on the
+    /// lock screen everything banners as before, badge included:
+    /// only the foreground presentation is quiet.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,

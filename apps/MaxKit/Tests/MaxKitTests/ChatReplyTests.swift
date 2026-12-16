@@ -60,6 +60,14 @@ final class ChatReplyTests: XCTestCase {
         XCTAssertFalse(target.quote.isOwnerAuthor)
     }
 
+    func testTheQuoteKeepsItsTextButDisplaysAPlainPreview() {
+        let quote = chatReplyQuote(
+            from: ReplyToOut(messageID: engineMessageID(UUID()), author: "max", snippet: "**Hi**")
+        )
+        XCTAssertEqual(replyChipTitle(quote), "Hi")
+        XCTAssertEqual(quote.snippet, "**Hi**")
+    }
+
     func testTheSnippetFoldsAndCutsAt160Characters() {
         let snippet = replySnippet(String(repeating: "word ", count: 60))
         XCTAssertEqual(snippet.count, 160)
@@ -79,6 +87,131 @@ final class ChatReplyTests: XCTestCase {
             from: Data(#"{"isOwnerAuthor":false,"snippet":"Hi","initial":"H","deleted":false}"#.utf8)
         )
         XCTAssertNil(old.targetID)
+        // Task 890: the old journal's letter is ignored and no kind was
+        // stored, so the thumbnail falls back to what the price proves.
+        XCTAssertNil(old.itemKind)
+        XCTAssertEqual(old.cardKind, .link)
+    }
+
+    /// Task 890: the chip's thumbnail needs the card's picture and kind,
+    /// so the target's quote carries both; a place card keeps its pin.
+    func testACardTargetQuotesThePictureAndKindForTheThumbnail() {
+        let card = RichCard(
+            id: "c", title: "Cafe", subtitle: "Maps", price: "",
+            url: URL(string: "https://maps.apple.com/?q=cafe")!,
+            imageID: "11111111-1111-1111-1111-111111111111"
+        )
+        let list = CardList(id: "call_1", fallback: "", cards: [card], messageID: "abc")
+        let quote = cardReplyTarget(for: card, in: list, conversationID: "chat").quote
+        XCTAssertEqual(quote.imageID, card.imageID)
+        XCTAssertEqual(quote.cardKind, .place)
+        // The thumbnail's picture choice is the shared rule: a loaded
+        // photo fills it, never a letter in any state.
+        XCTAssertEqual(
+            CardPictureContent(hasImage: quote.imageID != nil,
+                               load: .loaded(width: 512, height: 384), kind: quote.cardKind),
+            .photo)
+        XCTAssertEqual(
+            CardPictureContent(hasImage: false, load: .pending, kind: quote.cardKind),
+            .kindIcon(.place))
+    }
+
+    /// Task 890: a stored reply's quote resolves its kind from the
+    /// engine item's price and link, and its picture id; a place card
+    /// with no picture keeps its pin.
+    func testAStoredQuoteResolvesKindAndPictureFromTheEngineItem() throws {
+        let priced = chatReplyQuote(from: ReplyToOut(
+            messageID: engineMessageID(UUID()), author: "max",
+            item: ReplyItemOut(
+                title: "Shoe", price: "", originalPrice: "€90",
+                image: CardImageOut(id: "11111111-1111-1111-1111-111111111111"))))
+        XCTAssertEqual(priced.cardKind, .product)
+        XCTAssertEqual(priced.imageID, "11111111-1111-1111-1111-111111111111")
+        let place = chatReplyQuote(from: ReplyToOut(
+            messageID: engineMessageID(UUID()), author: "max",
+            item: ReplyItemOut(
+                title: "Cafe", price: "", url: "https://maps.apple.com/?q=cafe")))
+        XCTAssertEqual(place.cardKind, .place)
+        XCTAssertNil(place.imageID)
+        let plain = chatReplyQuote(from: ReplyToOut(
+            messageID: engineMessageID(UUID()), author: "max",
+            item: ReplyItemOut(title: "Page")))
+        XCTAssertEqual(plain.cardKind, .link)
+        XCTAssertNil(plain.imageID)
+        // The engine spells it `original_price` on the wire, and the
+        // card's link rides as `url` (task 890 slice 2).
+        let wire = try JSONDecoder().decode(
+            ReplyItemOut.self,
+            from: Data(
+                #"{"title":"Shoe","original_price":"€90","url":"https://shop.example/1"}"#.utf8))
+        XCTAssertEqual(wire.originalPrice, "€90")
+        XCTAssertEqual(wire.url, "https://shop.example/1")
+    }
+
+    /// Task 921 (release blocker): a journal written by this build —
+    /// one pending quoted reply and one ordinary entry — decodes with
+    /// the stable app's shapes, whose quote requires `initial` and
+    /// knows no `itemKind`. On the code before the fix the quoted
+    /// entry throws `keyNotFound(initial)`, which aborted the stable
+    /// store's whole journal load after a rollback.
+    func testAPendingQuotedReplyStaysReadableByTheStableApp() throws {
+        // The stable shapes, exactly as its decoder sees them.
+        struct StableQuote: Decodable {
+            let isOwnerAuthor: Bool
+            let snippet: String
+            let itemTitle: String?
+            let itemPrice: String?
+            let imageID: String?
+            let initial: String
+            let deleted: Bool
+            let targetID: UUID?
+        }
+        struct StableTarget: Decodable {
+            let conversationID: String
+            let quote: StableQuote
+        }
+        struct StableSend: Decodable {
+            let id: UUID
+            let conversationID: String
+            let text: String
+            let dictated: Bool
+            let replyTarget: StableTarget?
+        }
+        let quoted = PendingChatSend(
+            id: UUID(), conversationID: "chat", text: "and this one?",
+            date: Date(timeIntervalSince1970: 1_700_000_000),
+            spokenLanguage: nil, dictated: false,
+            replyTarget: ChatReplyTarget(
+                conversationID: "chat",
+                reply: ReplyToIn(messageID: "abc", itemID: "call_1", optionID: "1"),
+                quote: ChatReplyQuote(
+                    isOwnerAuthor: false, snippet: "", itemTitle: "Cafe",
+                    itemKind: CardKind.place.storedName
+                )
+            )
+        )
+        let ordinary = PendingChatSend(
+            id: UUID(), conversationID: "chat", text: "hello",
+            date: Date(timeIntervalSince1970: 1_700_000_060),
+            spokenLanguage: nil, dictated: false
+        )
+        let journal = [quoted, ordinary]
+        let decoded = try journal.map {
+            try JSONDecoder().decode(
+                StableSend.self, from: JSONEncoder().encode($0)
+            )
+        }
+        XCTAssertEqual(decoded.map(\.id), journal.map(\.id))
+        XCTAssertEqual(decoded[0].replyTarget?.quote.initial, "C")
+        XCTAssertEqual(decoded[0].replyTarget?.quote.itemTitle, "Cafe")
+        XCTAssertNil(decoded[1].replyTarget)
+        // This build still reads its own journal back unchanged.
+        let reread = try journal.map {
+            try JSONDecoder().decode(
+                PendingChatSend.self, from: JSONEncoder().encode($0)
+            )
+        }
+        XCTAssertEqual(reread, journal)
     }
 
     /// Regression for #566 (task 275): card 2 of 3 encodes `option_id` 2.

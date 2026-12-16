@@ -5,9 +5,11 @@ import Observation
 import UserNotifications
 import os
 
-/// Posts a local notification when an approval starts waiting while the main
-/// window is not key, so a scheduled run waiting on the owner is noticed with
-/// no chat open, and answers it from the banner.
+/// Posts a local notification when an approval starts waiting while Max
+/// is not the active app and the main window is not key, so a scheduled
+/// run waiting on the owner is noticed with no chat open, and answers
+/// it from the banner. While the owner is in Max the approval card is
+/// already there, so nothing posts (task 884).
 ///
 /// Owned by the app; `MaxStatusPoller` hands it each poll's pending list, so
 /// the app keeps one polling loop for the bar, the Dock badge and the banners.
@@ -195,8 +197,9 @@ final class ApprovalNotifier: NSObject {
         await drainQueuedReplies(origin: origin)
     }
 
-    /// Posts a banner for each approval never seen before, while the main
-    /// window is not key and notifications are allowed.
+    /// Posts a banner for each approval never seen before, while Max
+    /// is not the active app, the main window is not key and
+    /// notifications are allowed (task 884).
     private func notifyFresh(
         pending: [Approval], pendingIDs: [String], pendingLimit: Int, origin: String
     ) async {
@@ -209,7 +212,7 @@ final class ApprovalNotifier: NSObject {
                 remembered: seenIDs, pendingApprovalIDs: pendingIDs, pendingLimit: pendingLimit
             )
         )
-        guard !fresh.isEmpty, !AppWindows.mainIsKey else { return }
+        guard !fresh.isEmpty, !NSApp.isActive, !AppWindows.mainIsKey else { return }
         guard await NotificationPermission.granted() else { return }
         for approval in fresh where notificationConnection.client(for: origin) != nil {
             await post(approval, origin: origin)

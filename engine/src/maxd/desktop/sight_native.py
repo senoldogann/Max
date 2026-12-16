@@ -50,7 +50,7 @@ def _response(start: Callable[[Callable[[Any, Any], None]], None]) -> Any:
         raise DesktopError("The Mac did not answer the screenshot request in time.")
     value, error = result[0]
     if error is not None or value is None:
-        raise DesktopError("The Mac could not return a screenshot. Check Screen Recording.")
+        raise DesktopError("The Mac could not return a screenshot.")
     return value
 
 

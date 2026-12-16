@@ -15,7 +15,7 @@ extension ChatScreen {
             } else if SkillSlashDraft(session.draft).isSlashLeading {
                 SkillComposerLane(session: session)
             } else if let target = session.visibleReplyTarget {
-                ReplyChip(target: target) { session.clearReplyTarget() }
+                ReplyChip(target: target, images: session.cardImages) { session.clearReplyTarget() }
             }
             // The picker host owns the photo, video, camera and file
             // presentation (and the Mac's drop and paste on the
@@ -75,14 +75,15 @@ extension ChatScreen {
                 .background(alignment: .top) {
                     ComposerMascotCompanion(
                         mode: resolveComposerMascotMode(
-                            isRunning: session.runningRunID != nil,
-                            isComposerFocused: composerFocused,
+                            draftText: session.draft,
                             isBehindDrawer: isBehindDrawer,
                             isReadOnly: session.isReadOnly
                         ),
                         draftLength: session.draft.count
                     )
-                    .offset(y: -46)
+                    // Only the bottom few points sit behind the rim;
+                    // the whole face stays above the composer.
+                    .offset(y: -(ComposerMascotCompanion.height - 6))
                 }
             }
             dictationStatus

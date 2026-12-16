@@ -5,7 +5,11 @@ import Foundation
 ///
 /// The file lives on the Mac, so the Mac card opens it or shows it in
 /// Finder and the iPhone card only copies its path; there is never a
-/// dead Open button on the iPhone.
+/// dead Open button on the iPhone. Both act only on `openPath`, the
+/// exact path the engine verified for the card (task 889): `path` is
+/// display text, escaped and shortened, and is never acted on or
+/// copied. A legacy card without `openPath` keeps its name and action
+/// text with its buttons disabled.
 public struct OfficeFileCard: Identifiable, Hashable, Sendable {
     public enum Format: Hashable, Sendable {
         case docx
@@ -26,8 +30,12 @@ public struct OfficeFileCard: Identifiable, Hashable, Sendable {
     /// The engine's one-line description, such as a sheet or slide count.
     public let summary: String
     public let sizeBytes: Int?
-    /// The file's place on the Mac, shortened to `~/...` under the home.
+    /// The file's place on the Mac, shortened to `~/...` under the
+    /// home. Display text only.
     public let path: String
+    /// The exact absolute path the engine verified for this card, or
+    /// empty when the card carries none this build may act on.
+    public let openPath: String
     public let fallback: String
 
     public init(
@@ -38,6 +46,7 @@ public struct OfficeFileCard: Identifiable, Hashable, Sendable {
         summary: String,
         sizeBytes: Int?,
         path: String,
+        openPath: String = "",
         fallback: String
     ) {
         self.id = id
@@ -47,16 +56,49 @@ public struct OfficeFileCard: Identifiable, Hashable, Sendable {
         self.summary = summary
         self.sizeBytes = sizeBytes
         self.path = path
+        self.openPath = openPath
         self.fallback = fallback
     }
 
-    /// The file itself on this Mac, for Open and Show in Finder; nil when
-    /// the item named no path this build can open.
+    /// The one path this card may act on: the engine's verified
+    /// `openPath`, when it is absolute and names a file of this card's
+    /// format, so a wire-named path can never make Open launch
+    /// something that is not the office file the card claims. Nil
+    /// for a legacy
+    /// card, an empty or relative path, or a mismatched suffix; the
+    /// display `path` is never a fallback.
+    public var verifiedPath: String? {
+        guard openPath.hasPrefix("/") else { return nil }
+        let suffix: String
+        switch format {
+        case .docx: suffix = "docx"
+        case .xlsx: suffix = "xlsx"
+        case .pptx: suffix = "pptx"
+        }
+        guard (openPath as NSString).pathExtension.lowercased() == suffix else { return nil }
+        return openPath
+    }
+
+    /// The file itself on this Mac, for Open and Show in Finder; nil
+    /// when the card carries no verified path, or the path sits
+    /// outside the allowed roots: the owner's home and mounted
+    /// volumes, the places the engine writes office files. A path
+    /// elsewhere on disk is not this card's to open, however exact.
     public var fileURL: URL? {
-        guard !path.isEmpty else { return nil }
-        let expanded = (path as NSString).expandingTildeInPath
-        guard expanded.hasPrefix("/") else { return nil }
-        return URL(fileURLWithPath: expanded)
+        #if os(macOS)
+            fileURL(home: NSHomeDirectory())
+        #else
+            nil
+        #endif
+    }
+
+    func fileURL(home: String) -> URL? {
+        guard let verifiedPath else { return nil }
+        let roots = [home, "/Volumes"]
+        let allowed = roots.contains { root in
+            verifiedPath == root || verifiedPath.hasPrefix(root + "/")
+        }
+        return allowed ? URL(fileURLWithPath: verifiedPath) : nil
     }
 }
 
@@ -90,6 +132,7 @@ func officeFileCards(from message: MessageOut) -> [OfficeFileCard] {
             summary: item.summary ?? "",
             sizeBytes: item.sizeBytes,
             path: item.path ?? "",
+            openPath: item.openPath ?? "",
             fallback: item.fallback
         )
     }

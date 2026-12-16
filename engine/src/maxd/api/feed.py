@@ -36,6 +36,7 @@ class FeedItemOut(BaseModel):
     conversation_id: str
     error_code: str | None
     error_detail: RunErrorDetail | None
+    picture_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class FeedPromptOut(BaseModel):
