@@ -164,7 +164,7 @@ public struct RefusedShareRow: View {
         } label: {
             MaxTheme.text(
                 LocalizedStringResource(
-                    "Try again", table: shareTable, bundle: .module
+                    "Try again", table: "Shared", bundle: .module
                 ),
                 style: .namePill, color: .background
             )
