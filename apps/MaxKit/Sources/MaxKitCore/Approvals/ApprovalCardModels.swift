@@ -95,6 +95,7 @@ public struct ApprovalRequestedEvent: Equatable, Sendable {
     public var titleArgs: ApprovalTitleArgs
     public var icon: ApprovalIcon?
     public var details: [ApprovalDetail]
+    public var fullText: [ApprovalFullTextRow]
     /// Whether the card offers "Allow for this run" (task 392); false
     /// from an older engine, which never offers it.
     public var scopeOffered: Bool
@@ -112,6 +113,7 @@ public struct ApprovalRequestedEvent: Equatable, Sendable {
         titleArgs: ApprovalTitleArgs = ApprovalTitleArgs(),
         icon: ApprovalIcon? = nil,
         details: [ApprovalDetail] = [],
+        fullText: [ApprovalFullTextRow] = [],
         scopeOffered: Bool = false,
         alwaysAllowSite: String? = nil
     ) {
@@ -123,6 +125,7 @@ public struct ApprovalRequestedEvent: Equatable, Sendable {
         self.titleArgs = titleArgs
         self.icon = icon
         self.details = details
+        self.fullText = fullText
         self.scopeOffered = scopeOffered
         self.alwaysAllowSite = alwaysAllowSite
     }
@@ -162,6 +165,8 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
     public var titleArgs: ApprovalTitleArgs?
     public var icon: ApprovalIcon?
     public var details: [ApprovalDetail]?
+    /// Verbatim text rows (task 361); nil when the engine sent none.
+    public var fullText: [ApprovalFullTextRow]?
     /// Whether the card offers "Allow for this run" (task 392); false
     /// from an older engine, which never offers it.
     public var scopeOffered: Bool
@@ -187,6 +192,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         titleArgs: ApprovalTitleArgs? = nil,
         icon: ApprovalIcon? = nil,
         details: [ApprovalDetail]? = nil,
+        fullText: [ApprovalFullTextRow]? = nil,
         scopeOffered: Bool = false,
         alwaysAllowSite: String? = nil
     ) {
@@ -208,6 +214,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         self.titleArgs = titleArgs
         self.icon = icon
         self.details = details
+        self.fullText = fullText
         self.scopeOffered = scopeOffered
         self.alwaysAllowSite = alwaysAllowSite
     }
@@ -231,6 +238,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         case titleArgs = "title_args"
         case icon
         case details
+        case fullText = "full_text"
         case scopeOffered = "scope_offered"
         case alwaysAllowSite = "always_allow_site"
     }
@@ -266,6 +274,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         titleArgs = try container.decodeIfPresent(ApprovalTitleArgs.self, forKey: .titleArgs)
         icon = try container.decodeIfPresent(ApprovalIcon.self, forKey: .icon)
         details = try container.decodeIfPresent([ApprovalDetail].self, forKey: .details)
+        fullText = try container.decodeIfPresent([ApprovalFullTextRow].self, forKey: .fullText)
         scopeOffered = try container.decodeIfPresent(Bool.self, forKey: .scopeOffered) ?? false
         alwaysAllowSite = try container.decodeIfPresent(String.self, forKey: .alwaysAllowSite)
     }
@@ -290,6 +299,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         try container.encodeIfPresent(titleArgs, forKey: .titleArgs)
         try container.encodeIfPresent(icon, forKey: .icon)
         try container.encodeIfPresent(details, forKey: .details)
+        try container.encodeIfPresent(fullText, forKey: .fullText)
         try container.encode(scopeOffered, forKey: .scopeOffered)
         try container.encodeIfPresent(alwaysAllowSite, forKey: .alwaysAllowSite)
     }

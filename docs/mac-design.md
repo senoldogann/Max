@@ -125,10 +125,11 @@ The chat is the home screen and the one the reference leads with.
   row with no snapping, since a Mac window shows several cards at once. One card
   keeps the shared full-width row.
 - **Product detail** (task 642). A click on a result card opens a sheet over the chat, about
-  560 × 720 pt, `background` fill: a close icon top-right, two plain arrows top-left
-  (dimmed at either end), the large picture, the brand or store, the title, the price with the
-  original price struck through, "Buy with Max" as the primary capsule, "Open page", a Reply
-  icon and a `…` menu (Copy link, Share), then the page dots. The left and right arrow keys page
+  560 × 720 pt, `background` fill: a close icon top-right, the large picture, the brand or
+  store, the title, the price with the original price struck through, "Buy with Max" as the
+  primary capsule, a Reply icon and a `…` menu (Open page, Copy link, Share), and at the
+  bottom the previous/next plain arrows exactly centred with the page dots between them
+  (dimmed at either end, task 796). The left and right arrow keys page
   through the reply's cards; Escape closes. A sheet rather than the inspector: the inspector's
   segments stay about the run, and the detail belongs to one reply.
 - **Reply chip.** "Reply" sits in a message's right-click menu and hover actions, ⌘R replies to the
@@ -143,10 +144,12 @@ The chat is the home screen and the one the reference leads with.
 - **Suggested replies** render as dashed-outline rounded boxes under the assistant reply
   (1 pt dashed `controlStroke`, radius 12), stacked full-width, when the engine offers them.
   Until the engine sends suggestions, nothing shows.
-- **Hover actions.** Hovering a message shows small icon buttons at its trailing edge (beside
-  the owner bubble): reply, copy, and `ellipsis` for the rest. They appear on hover only, never shift the
-  layout, and every action
-  is also in the right-click menu.
+- **Hover actions** (task 796). Hovering a reply shows small plain icon buttons in a row
+  under it, left-aligned with its text: reply, copy, and `ellipsis` for the rest, no
+  background plate. The row is always in the layout, only faded, so revealing it never
+  shifts the text. The owner's bubble reserves no row: hovering it shows the same icons
+  overlaid beside the bubble, over the column's empty side. Tabbing to a button reveals
+  them too, and every action is also in the right-click menu.
 - **Composer.** A floating Liquid Glass pill at the bottom of the column, 64 pt tall: `plus` on the
   left (hidden until attachments work, per the unbuilt-parts rule), placeholder "Message", `mic` on
   the right; with text present, a prominent-glass round send button tinted with the theme accent
