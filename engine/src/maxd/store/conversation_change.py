@@ -25,8 +25,9 @@ def conversation_change_token(database_path: Path, conversation_id: str) -> str 
     """An opaque token that moves on every visible change, or ``None``.
 
     Derived from the rows themselves, so no writer has to remember to
-    bump anything. Messages are only ever inserted, so their count and
-    newest rowid move on every new one. Runs are inserted ``queued`` and
+    bump anything. New messages move the count and newest rowid. Editing
+    or asking again can keep the owner's id and cut the tail, but also
+    inserts a fresh run in the same transaction. Runs are inserted ``queued`` and
     only move forward (``queued`` to ``running`` to a terminal status,
     or ``queued`` straight to a terminal one), so every insert and every
     transition changes the total or the queued or running count. ``None``

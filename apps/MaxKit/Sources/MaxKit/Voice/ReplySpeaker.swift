@@ -44,7 +44,9 @@ protocol ReplySynthesizing: AnyObject {
 /// owner explicitly asked to hear the reply. The session is handed back
 /// when speaking ends or stops. An interruption or a lost output route
 /// stops the speech and drops what was queued; nothing resumes on its
-/// own, and sentences arriving while interrupted are dropped.
+/// own, and sentences arriving while either holds are dropped. The two
+/// causes are tracked separately, so one clearing never releases the
+/// other.
 @MainActor
 public final class ReplySpeaker: NSObject, ReplySpeaking {
     public private(set) var isSpeaking = false
@@ -59,9 +61,15 @@ public final class ReplySpeaker: NSObject, ReplySpeaking {
     private var warnedLanguages: Set<String> = []
     /// Whether this speaker holds the playback audio session.
     private var holdsAudioSession = false
-    /// Speech is held back: an interruption or a lost route stopped it,
-    /// and sentences arriving meanwhile are dropped, not queued.
-    private var isHeldBack = false
+    /// Why speech is held back. An interruption and a lost route each
+    /// stop it, and sentences arriving while either holds are dropped,
+    /// not queued; one clearing does not release the other.
+    private enum HoldCause {
+        case interruption
+        case routeLost
+    }
+    private var holdCauses: Set<HoldCause> = []
+    private var isHeldBack: Bool { !holdCauses.isEmpty }
     /// Paused for a barge-in candidate (task 618 slice 2b). The
     /// synthesizer has no gain to duck with, so ducking holds the
     /// utterance where it is; a confirmed onset stops it for good
@@ -81,16 +89,16 @@ public final class ReplySpeaker: NSObject, ReplySpeaking {
             self?.finished(utteranceID)
         }
         audioSession.onInterruptionBegan = { [weak self] in
-            self?.holdBack()
+            self?.holdBack(.interruption)
         }
         audioSession.onInterruptionEnded = { [weak self] in
-            self?.isHeldBack = false
+            self?.holdCauses.remove(.interruption)
         }
         audioSession.onRouteLost = { [weak self] in
-            self?.holdBack()
+            self?.holdBack(.routeLost)
         }
         audioSession.onRouteAvailable = { [weak self] in
-            self?.isHeldBack = false
+            self?.holdCauses.remove(.routeLost)
         }
     }
 
@@ -125,16 +133,16 @@ public final class ReplySpeaker: NSObject, ReplySpeaking {
 
     public func stop() {
         // An explicit stop (a new reply, leaving the chat) also releases
-        // the hold-back, so the next reply can speak.
-        isHeldBack = false
+        // every hold-back, so the next reply can speak.
+        holdCauses.removeAll()
         stopSpeaking()
     }
 
     /// An interruption or a lost route: stop now, drop the queue, and
-    /// hold back sentences that arrive until it clears.
-    private func holdBack() {
+    /// hold back sentences that arrive until that cause clears.
+    private func holdBack(_ cause: HoldCause) {
+        holdCauses.insert(cause)
         stopSpeaking()
-        isHeldBack = true
     }
 
     private func stopSpeaking() {

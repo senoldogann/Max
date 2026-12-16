@@ -17,8 +17,10 @@ struct MacOnboardingIPhoneAccess: View {
 
     var body: some View {
         Section {
-            if let session {
+            if let session, session.snapshot != nil {
                 fields(session)
+            } else if let session, let loadError = session.loadError {
+                loadFailure(loadError)
             } else if connectFailed {
                 connectFailure
             } else {
@@ -61,6 +63,20 @@ struct MacOnboardingIPhoneAccess: View {
             MaxTheme.text("Saved. Max restarted with the new settings.", style: .caption)
                 .accessibilityIdentifier("onboarding-iphone-restarted")
         }
+        if settings.restartUnconfirmed {
+            MaxTheme.verbatim(
+                String(
+                    localized:
+                        "Saved, but Max could not confirm the restart. The settings shown are the ones Max reports now."
+                ),
+                style: .caption
+            )
+            .accessibilityIdentifier("onboarding-iphone-restart-unconfirmed")
+        }
+        if let loadError = settings.loadError {
+            MaxTheme.verbatim(loadError, style: .caption)
+                .accessibilityIdentifier("onboarding-iphone-load-error")
+        }
         if settings.restartFailed {
             MaxTheme.verbatim(
                 String(localized: "Max did not start again. Open Max again, then try once more."),
@@ -86,6 +102,25 @@ struct MacOnboardingIPhoneAccess: View {
             .maxPointerCursor()
             .disabled(!settings.hasChanges || settings.phase != .ready)
             .accessibilityIdentifier("onboarding-iphone-save")
+        }
+    }
+
+    /// The settings could not be read: say why and offer a retry, instead
+    /// of editable fields holding defaults the engine never reported.
+    private func loadFailure(_ text: String) -> some View {
+        HStack(spacing: 10) {
+            MaxIcon.alert.view(size: 16)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .accessibilityHidden(true)
+            MaxTheme.verbatim(text, style: .caption)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 12)
+            Button("Try again") {
+                Task { await start() }
+            }
+            .maxPointerCursor()
+            .controlSize(.small)
+            .accessibilityIdentifier("onboarding-iphone-load-retry")
         }
     }
 

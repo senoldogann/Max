@@ -62,6 +62,31 @@ final class ReplySpeechTests: XCTestCase {
         XCTAssertEqual(speaker.sentences.map(\.text), ["Checking.", "Found it."])
     }
 
+    /// Task 787: Stop speaking silences the rest of the reply that is
+    /// streaming, not only what was queued; the next run speaks again.
+    func testStopSpeakingSilencesTheRestOfTheRunOnly() async {
+        let speaker = FakeSpeaker()
+        let session = await makeSession(speaker: speaker, events: [])
+        defer { session.stopWatching() }
+        session.speakingRunID = "r1"
+        session.speak(
+            .textDelta("One. Two", startsTurn: false), language: "en-US", runID: "r1")
+
+        session.stopSpeaking()
+        session.speak(
+            .textDelta(" three. Four.", startsTurn: false), language: "en-US", runID: "r1")
+        session.speak(.done, language: "en-US", runID: "r1")
+
+        XCTAssertEqual(speaker.sentences.map(\.text), ["One."])
+
+        session.speakingRunID = "r2"
+        session.speak(
+            .textDelta("Next run.", startsTurn: false), language: "en-US", runID: "r2")
+        session.speak(.done, language: "en-US", runID: "r2")
+
+        XCTAssertEqual(speaker.sentences.map(\.text), ["One.", "Next run."])
+    }
+
     func testTypedSendStaysSilent() async {
         let speaker = FakeSpeaker()
         let session = await makeSession(speaker: speaker, events: [

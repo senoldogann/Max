@@ -157,9 +157,15 @@ Two different things are both called "import"; keep them apart:
    this does not even work as assumed (mock keychain, above), and seeding `Login Data`/`Web Data`
    would let Chrome autofill with no engine involvement, no trail and no card approval, breaking
    rules 1–2. Seeding stays cookies-only, and only after build task 0 makes Max's profile use
-   the real key. Chrome's own saving is turned off in Max's profile by policy
-   (`PasswordManagerEnabled=false`, `AutofillCreditCardEnabled=false`,
-   `AutofillAddressEnabled=false`) so Chrome does not re-create the seeding path.
+   the real key. Chrome's own saving is turned off in Max's profile through its user
+   preferences — `credentials_enable_service` and `credentials_enable_autosignin` off, and
+   `autofill.profile_enabled` / `autofill.credit_card_enabled` off, in the profile's
+   `Preferences` file (the user-preference form of `PasswordManagerEnabled=false`,
+   `AutofillCreditCardEnabled=false` and `AutofillAddressEnabled=false`) — written before
+   every launch and every sign-in window, so Chrome does not re-create the seeding path. It
+   is not a managed policy: the owner can turn saving back on in the sign-in window's Chrome
+   settings while that window is open, and a password saved there stays in the profile; the
+   engine turns saving off again before the next start, but does not remove what was saved.
 2. **Vault extraction** (the product path): the signed helper reads Chrome's databases as SQLite,
    decrypts each value with the Safe Storage key it read itself, and writes vault entries.
    Scope: `Login Data` plus `Login Data For Account`; `Web Data` `credit_cards`

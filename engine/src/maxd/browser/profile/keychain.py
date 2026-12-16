@@ -19,6 +19,8 @@ is ``mock``), which is how Max launched before the marker existed.
 from pathlib import Path
 from typing import ClassVar, Literal
 
+from maxd.browser.driver.types import BrowserDriverError
+
 KeychainMode = Literal["mock", "system"]
 
 MARKER_NAME = "max-keychain"
@@ -28,8 +30,13 @@ MOCK_SWITCHES: tuple[str, ...] = ("--use-mock-keychain", "--password-store=basic
 _MARKER_PREVIEW_CHARS = 40
 
 
-class KeychainMarkerError(Exception):
-    """The profile's keychain marker cannot be read or understood."""
+class KeychainMarkerError(BrowserDriverError):
+    """The profile's keychain marker cannot be read or understood.
+
+    A driver error, so the browser tools report it to the model when
+    the runs' session reads the marker as it launches (task 715), as
+    ``MaxProfileHeldError`` already is.
+    """
 
     code: ClassVar[str] = "keychain_marker_error"
 
