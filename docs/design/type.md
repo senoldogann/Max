@@ -22,6 +22,8 @@ same text styles, which resolve to the smaller Mac sizes.
 | `cardMeta` | 12 regular SF Mono (`.caption`), uppercase, tracking +1.5, `cardText` at full opacity (dimming it drops the lightest card stops under 4.5:1) | card subtitle and date |
 | `code` | 15 regular SF Mono (`.subheadline`) | inline code in chat |
 | `namePill` | 15 semibold (`.subheadline`) | avatar name pill |
+| `macPageTitle` | Mac only: 34 bold at the default size, scaling relative to `.largeTitle` | Mac content-page title |
+| `macChatBody` | Mac only: 16 regular at the default size, scaling relative to `.body`, 1.45 line height | Mac chat bubbles and composer |
 
 Line height: system default; chat bubbles use 1.3x (SF Pro's own leading plus 1 pt). Markdown blocks in a bubble
 or a document are 10 pt apart, list items 4 pt, and a heading 6 pt above what it introduces. In a bubble every
