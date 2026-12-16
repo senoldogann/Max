@@ -275,7 +275,8 @@ public struct MessageBubble: View {
             // tapping it scrolls to the original (task 275).
             if index == 0, let quote = message.replyQuote {
                 ReplyQuoteView(
-                    quote: quote, foreground: foregroundColor, images: cardImages,
+                    quote: quote, foreground: foregroundColor,
+                    ink: secondaryInk(requested: 0.85, inset: 0.08), images: cardImages,
                     onTap: quote.deleted ? nil : quote.targetID.flatMap { id in
                         onGoToOriginal.map { go in { go(id) } }
                     }
@@ -292,7 +293,9 @@ public struct MessageBubble: View {
                     Text(verbatim: location.chipText)
                         .font(.caption)
                 }
-                .foregroundStyle(foregroundColor.opacity(0.75))
+                .foregroundStyle(
+                    foregroundColor.opacity(secondaryInk(requested: 0.75).textOpacity)
+                )
                 .accessibilityIdentifier("chat-message-location")
             }
             if isLast {
