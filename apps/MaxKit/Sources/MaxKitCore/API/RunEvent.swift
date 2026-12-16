@@ -70,6 +70,7 @@ extension RunEvent: Decodable {
         case titleArgs = "title_args"
         case icon
         case details
+        case fullText = "full_text"
         case scopeOffered = "scope_offered"
         case alwaysAllowSite = "always_allow_site"
         case status
@@ -155,6 +156,9 @@ extension RunEvent: Decodable {
                     icon: try container.decodeIfPresent(ApprovalIcon.self, forKey: .icon),
                     details: try container.decodeIfPresent(
                         [ApprovalDetail].self, forKey: .details
+                    ) ?? [],
+                    fullText: try container.decodeIfPresent(
+                        [ApprovalFullTextRow].self, forKey: .fullText
                     ) ?? [],
                     scopeOffered: try container.decodeIfPresent(
                         Bool.self, forKey: .scopeOffered
