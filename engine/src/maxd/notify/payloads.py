@@ -85,6 +85,7 @@ KIND_RUN_BLOCKED = "run_blocked"
 KIND_IDENTITY_CHANGED = "identity_changed"
 KIND_SOUL_CHANGED = "soul_changed"
 KIND_RUN_FAILED = "run_failed"
+KIND_DAILY_IDEAS = "daily_ideas"
 KIND_SCHEDULE_DISABLED = "schedule_disabled"
 KIND_BACKGROUND = "background"
 
@@ -345,6 +346,11 @@ def standing_changed_payload(
     kind = KIND_IDENTITY_CHANGED if file == "identity" else KIND_SOUL_CHANGED
     alert: JsonObject = {"title-loc-key": title}
     return {"aps": _aps(alert, None, conversation_id), "kind": kind, "run_id": run_id}
+
+
+def daily_ideas_payload() -> JsonObject:
+    """A fixed localized title, never any idea text, identifier or count."""
+    return {"aps": _aps({"title-loc-key": "Ideas"}, None, None), "kind": KIND_DAILY_IDEAS}
 
 
 def _failed_payload(
