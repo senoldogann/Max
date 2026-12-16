@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable
 
 from playwright.async_api import Page, Route, async_playwright
 
-from maxd.agent.tools.safari import render_view
+from maxd.agent.tools.safari import MAX_ELEMENTS, render_view
 from maxd.json_types import JsonObject
 from maxd.safari.osascript import SAFARI_SCRIPT
 from maxd.safari.page_script import page_command
@@ -64,12 +64,89 @@ async def _command(page: Page, command: JsonObject, adopt: bool = False) -> Json
     return json.loads(said)
 
 
-async def _read(page: Page, adopt: bool = False) -> PageRead:
+async def _read(page: Page, adopt: bool = False, limit: int = 50) -> PageRead:
     reply = ReadReply.model_validate(
-        await _command(page, {"op": "read", "limit": 50, "text_chars": 500}, adopt)
+        await _command(page, {"op": "read", "limit": limit, "text_chars": 500}, adopt)
     )
     assert reply.page is not None, reply
     return reply.page
+
+
+def test_a_redraw_releases_replaced_controls_without_reusing_their_refs() -> None:
+    """Task 765 audit: every read retained all detached controls from earlier reads."""
+
+    async def scenario(page: Page) -> None:
+        await page.evaluate("document.body.innerHTML = '<button>Keep</button><main></main>'")
+        redraw = "document.querySelector('main').innerHTML = '<button>Row</button>'.repeat(49)"
+        await page.evaluate(redraw)
+        first = await _read(page, adopt=True)
+        for _ in range(3):
+            await page.evaluate(redraw)
+            current = await _read(page)
+            assert current.elements[0].ref == first.elements[0].ref
+            assert current.elements[1].ref != first.elements[1].ref
+            assert await page.evaluate("window.__maxSafariRefs.byRef.size") == 50
+        step: JsonObject = {"action": "click", "ref": first.elements[1].ref, "name": "Row"}
+        reply = StepReply.model_validate(await _command(page, {"op": "step", "step": step}))
+        assert reply.step is not None and not reply.step.done
+        await page.evaluate("document.body.replaceChildren()")
+        assert not (await _read(page)).elements
+        assert await page.evaluate("window.__maxSafariRefs.byRef.size") == 0
+
+    _in_chromium(scenario)
+
+
+def test_scrolling_reaches_controls_beyond_the_safari_read_limit() -> None:
+    """Task 765 audit: after scrolling, the same first 250 controls still filled the read."""
+
+    async def scenario(page: Page) -> None:
+        await page.set_viewport_size({"width": 500, "height": 1000})
+        await page.evaluate(
+            """count => {
+               document.body.style.margin = "0";
+               document.body.innerHTML = Array.from({length: count}, (_, i) =>
+                 '<button style="display:block;height:20px;padding:0;border:0">' + i + '</button>'
+               ).join("");
+            }""",
+            MAX_ELEMENTS + 50,
+        )
+        top = await _read(page, adopt=True, limit=MAX_ELEMENTS)
+        await page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+        bottom = await _read(page, limit=MAX_ELEMENTS)
+        assert top.more == bottom.more == 50
+        assert len(top.elements) == len(bottom.elements) == MAX_ELEMENTS
+        assert [int(e.name) for e in bottom.elements[:50]] == list(
+            range(MAX_ELEMENTS, MAX_ELEMENTS + 50)
+        )
+        assert len({e.ref for e in (*top.elements, *bottom.elements)}) == MAX_ELEMENTS + 50
+        # A still-connected control omitted from the latest read is no longer actionable.
+        old = top.elements[-1]
+        step: JsonObject = {"action": "click", "ref": old.ref, "name": old.name}
+        reply = StepReply.model_validate(await _command(page, {"op": "step", "step": step}))
+        assert reply.step is not None and not reply.step.done
+        await page.evaluate("window.scrollTo(0, 0)")
+        assert (await _read(page, limit=MAX_ELEMENTS)).elements == top.elements
+
+    _in_chromium(scenario)
+
+
+def test_safari_prioritizes_the_visible_part_of_a_frame() -> None:
+    """Task 765 audit: a frame's first control can sit above the page viewport."""
+
+    async def scenario(page: Page) -> None:
+        await page.evaluate(
+            """() => {
+               document.body.innerHTML =
+                 '<iframe style="position:fixed;top:-30px;border:0;height:70px"></iframe>';
+               document.querySelector("iframe").contentDocument.body.innerHTML =
+                 '<button style="position:absolute;top:0;height:20px">Above</button>' +
+                 '<button style="position:absolute;top:30px;height:20px">Inside</button>';
+            }"""
+        )
+        read = await _read(page, adopt=True, limit=1)
+        assert read.more == 1 and read.elements[0].name == "Inside"
+
+    _in_chromium(scenario)
 
 
 def test_a_read_never_returns_a_secret_or_card_value() -> None:
